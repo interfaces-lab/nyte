@@ -1,12 +1,14 @@
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import type { ShellUpdates } from "../../shared/bridge-contract.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import type { UpdateChannel } from "../../shared/update-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
+import { OptionSelect, SettingsCardHead, SettingsRow, SettingsSection } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "./shell-value.ts";
 
@@ -15,29 +17,73 @@ const CHANNELS: readonly { readonly value: UpdateChannel; readonly label: string
   { value: "nightly", label: "Nightly" },
 ];
 
-function updateDescription(updates: ShellUpdates | undefined): string | undefined {
-  if (updates === undefined) return undefined;
-  if (updates.unavailable !== undefined) return updates.unavailable;
+const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
-  const { state } = updates;
+const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+];
+
+/** How long ago `iso` was, in its largest whole unit: "2 minutes ago", "yesterday", "just now". */
+export function ago(iso: string, now: number): string | undefined {
+  const at = Date.parse(iso);
+
+  if (Number.isNaN(at)) return undefined;
+  const elapsed = Math.max(0, now - at);
+  const unit = UNITS.find(([, size]) => elapsed >= size);
+
+  return unit === undefined ? "just now" : RELATIVE.format(-Math.floor(elapsed / unit[1]), unit[0]);
+}
+
+function checked(updates: ShellUpdates, now: number): string | undefined {
+  const when = updates.checkedAt === undefined ? undefined : ago(updates.checkedAt, now);
+
+  return when === undefined ? undefined : `Last checked ${when}`;
+}
+
+/** The update card's heading and the line under it, for where this copy's next update stands. */
+export function updateSummary(
+  updates: ShellUpdates,
+  now: number,
+): { readonly title: string; readonly detail: string | undefined } {
+  const last = checked(updates, now);
+  const line = (...parts: (string | undefined)[]): string | undefined =>
+    parts.filter((part) => part !== undefined).join(" · ") || undefined;
+  const { staged, state } = updates;
+
+  if (staged !== undefined) {
+    const built = ago(staged.builtAt, now);
+    const from = `${staged.source.commit.slice(0, 7)}${staged.source.dirty ? " with changes" : ""}`;
+
+    return {
+      title: `Nyte ${staged.version} is ready`,
+      detail: line(built === undefined ? undefined : `Built ${built} from ${from}`, last),
+    };
+  }
+  if (updates.unavailable !== undefined) {
+    return { title: `Nyte ${updates.version}`, detail: updates.unavailable };
+  }
 
   switch (state.kind) {
     case "idle":
-      return undefined;
-    case "checking":
-      return "Checking…";
     case "current":
-      return "Up to date";
+      return { title: "Nyte is up to date", detail: line(`Version ${updates.version}`, last) };
+    case "checking":
+      return { title: "Checking for updates…", detail: line(`Version ${updates.version}`, last) };
     case "unreachable":
-      return `Couldn't check for updates: ${state.message}`;
+      return { title: "Couldn't check for updates", detail: state.message };
     case "downloading":
-      return `Downloading Nyte ${state.version}… ${String(Math.round(state.percent))}%`;
+      return {
+        title: `Downloading Nyte ${state.version}…`,
+        detail: `${String(Math.round(state.percent))}%`,
+      };
     case "ready":
-      return `Nyte ${state.version} is ready to install`;
+      return { title: `Nyte ${state.version} is ready`, detail: last };
     case "installing":
-      return "Restarting…";
+      return { title: `Restarting into Nyte ${state.version}…`, detail: undefined };
     case "failed":
-      return `Couldn't download Nyte ${state.version}: ${state.message}`;
+      return { title: `Couldn't download Nyte ${state.version}`, detail: state.message };
     default: {
       const exhaustive: never = state;
 
@@ -46,11 +92,7 @@ function updateDescription(updates: ShellUpdates | undefined): string | undefine
   }
 }
 
-function UpdateAction({
-  updates,
-}: {
-  readonly updates: ShellUpdates | undefined;
-}): ReactElement | null {
+function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactElement | null {
   const bridge = getShellBridge();
   const failed = (what: string) => (cause: Error) =>
     toast.add({ type: "error", title: `Couldn't ${what}: ${errorMessage(cause)}` });
@@ -59,43 +101,52 @@ function UpdateAction({
     mutationFn: () => bridge.restartToUpdate(),
     onError: failed("restart"),
   });
+  const { state } = updates;
 
-  if (updates === undefined || updates.unavailable !== undefined) return null;
-
-  switch (updates.state.kind) {
-    case "ready":
-      return (
-        <Button
-          variant="solid"
-          tone="primary"
-          disabled={restart.isPending}
-          onClick={() => restart.mutate()}
-        >
-          Restart to Update
-        </Button>
-      );
-    case "installing":
-      return null;
-    default:
-      return (
-        <Button
-          variant="outline"
-          disabled={
-            find.isPending ||
-            updates.state.kind === "checking" ||
-            updates.state.kind === "downloading"
-          }
-          onClick={() => find.mutate()}
-        >
-          Check for Updates
-        </Button>
-      );
+  if (updates.staged !== undefined || state.kind === "ready") {
+    return (
+      <Button
+        variant="solid"
+        tone="primary"
+        loading={restart.isPending}
+        onClick={() => restart.mutate()}
+      >
+        Restart to Update
+      </Button>
+    );
   }
+  if (updates.unavailable !== undefined || state.kind === "installing") return null;
+
+  return (
+    <Button
+      variant="outline"
+      disabled={find.isPending || state.kind === "checking" || state.kind === "downloading"}
+      onClick={() => find.mutate()}
+    >
+      Check Now
+    </Button>
+  );
 }
 
-/** The Updates page: this copy's version and where its next update stands, and the channel it follows. */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+
+  useMountEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+
+    return () => clearInterval(timer);
+  });
+
+  return now;
+}
+
+/**
+ * The Updates page: a card that says where this copy's next update stands, a build an install
+ * staged or one the feed downloaded, with Restart to Update or Check Now, and the channel it follows.
+ */
 export function UpdatesSettings(): ReactElement {
   const bridge = getShellBridge();
+  const now = useMinuteClock();
   const updates = useShellValue(
     () => bridge.getUpdates(),
     (listener) => bridge.onUpdatesChange(listener),
@@ -105,15 +156,13 @@ export function UpdatesSettings(): ReactElement {
     onError: (cause) =>
       toast.add({ type: "error", title: `Couldn't change the channel: ${errorMessage(cause)}` }),
   });
+  const summary = updates === undefined ? undefined : updateSummary(updates, now);
 
   return (
     <SettingsSection>
-      <SettingsRow
-        title={updates === undefined ? "Nyte" : `Nyte ${updates.version}`}
-        description={updateDescription(updates)}
-      >
-        <UpdateAction updates={updates} />
-      </SettingsRow>
+      <SettingsCardHead icon="moon" title={summary?.title ?? "Nyte"} detail={summary?.detail}>
+        {updates !== undefined && <UpdateAction updates={updates} />}
+      </SettingsCardHead>
       <SettingsRow
         title="Channel"
         description="Nightly gets a build each day, before it reaches Stable"

@@ -147,7 +147,7 @@ async function press(within: HTMLElement, name: string): Promise<void> {
   await settle();
 }
 
-test("each kind has its own section, problems show as notices, and sign-in choices send the picked ID", async () => {
+test("added providers, harnesses and ACP agents share one list, problems show as notices, and sign-in choices send the picked ID", async () => {
   const { sent, connection } = signInConnection([
     {
       type: "choose",
@@ -159,24 +159,17 @@ test("each kind has its own section, problems show as notices, and sign-in choic
     },
   ]);
   const host = await render(connection);
-  const providers = section(host, "Model providers");
-  const harnesses = section(host, "Harnesses");
-  const agents = section(host, "ACP agents");
+  const agents = section(host, "Providers");
 
-  expect(providers.textContent).not.toContain("No model provider");
-  expect(providers.textContent).not.toContain("Anthropic");
-  expect(providers.textContent).not.toContain("Claude Code");
-  expect(providers.textContent).not.toContain("Antigravity");
-  expect(buttons(providers)).toEqual(["Add Provider"]);
-
-  expect(harnesses.textContent).toContain("Sign in inside the agent itself");
-  expect(harnesses.textContent).toContain("Claude Code");
-  expect(harnesses.textContent).not.toContain("Installed");
-  expect(buttons(harnesses)).toEqual(["Models for Claude Code"]);
-
-  expect(agents.textContent).toContain("Agent Client Protocol");
+  expect(agents.textContent).not.toContain("Anthropic");
+  expect(agents.textContent).toContain("Claude Code");
+  expect(agents.textContent).not.toContain("Installed");
   expect(agents.textContent).toContain("Antigravity");
-  expect(buttons(agents)).toEqual(["Sign In to Antigravity"]);
+  expect(buttons(agents)).toEqual([
+    "Add Provider…",
+    "Models for Claude Code",
+    "Sign In to Antigravity",
+  ]);
 
   const notices = [...section(host, "Provider problems").querySelectorAll('[role="status"]')];
 
@@ -219,9 +212,9 @@ async function pick(name: string): Promise<void> {
 test("Add Provider offers the providers that aren't added, and the picked one signs in from the list", async () => {
   const { sent, connection } = signInConnection([]);
   const host = await render(connection);
-  const providers = section(host, "Model providers");
+  const providers = section(host, "Providers");
 
-  await press(providers, "Add Provider");
+  await press(providers, "Add Provider…");
 
   const offered = [...document.querySelectorAll('[data-slot="command-item"]')].map(
     (option) => option.textContent,
@@ -238,9 +231,9 @@ test("Add Provider offers the providers that aren't added, and the picked one si
   await press(providers, "Cancel");
 
   expect(providers.textContent).not.toContain("Anthropic");
-  expect(buttons(providers)).toEqual(["Add Provider"]);
+  expect(buttons(providers)).toContain("Add Provider…");
 
-  await press(providers, "Add Provider");
+  await press(providers, "Add Provider…");
   await pick("Anthropic");
 
   const field = providers.querySelector<HTMLInputElement>('input[aria-label="API key"]');

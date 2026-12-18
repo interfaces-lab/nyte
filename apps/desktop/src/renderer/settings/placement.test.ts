@@ -1,61 +1,81 @@
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import { placeSettings, UNSECTIONED_PAGE } from "./placement.ts";
+import { drawnByPage, placeSettings, settingPage } from "./placement.ts";
 
-function setting(id: string, change: Partial<SettingsSetting> = {}): SettingsSetting {
+function setting(id: string, change: Record<string, unknown> = {}): SettingsSetting {
   return { id, title: id, type: "switch", source: "server", ...change };
 }
 
-test("each section the server names becomes a page, in the order first named", () => {
-  const placed = placeSettings([
-    setting("web.search", { section: "Web Search" }),
-    setting("storage.snapshot_days", { section: "Storage", type: "integer" }),
-    setting("notifications.enabled", { section: "Notifications" }),
-    setting("notifications.done", { section: "Notifications" }),
-  ]);
+const ids = (
+  placed: ReturnType<typeof placeSettings>,
+  page: Parameters<ReturnType<typeof placeSettings>["get"]>[0],
+): string[][] => (placed.get(page) ?? []).map((group) => group.settings.map((each) => each.id));
 
-  expect([...placed.custom.keys()]).toEqual(["Web Search", "Storage", "Notifications"]);
-  expect(placed.custom.get("Notifications")?.[0]?.settings.map((entry) => entry.id)).toEqual([
-    "notifications.enabled",
-    "notifications.done",
-  ]);
-  expect(placed.preset.size).toBe(0);
+test("a setting goes on the page its `page` names, whatever its section", () => {
+  expect(settingPage(setting("a", { page: "models", section: "Storage" }))).toBe("models");
+  expect(settingPage(setting("b", { page: "server" }))).toBe("server");
+  expect(settingPage(setting("c", { page: "usage" }))).toBe("extensions");
 });
 
-test("a page groups its settings by the source that declares them", () => {
+test("from a server before pages, today's section titles map to the pages their settings moved to", () => {
+  expect(settingPage(setting("agents.x", { section: "Agents" }))).toBe("server");
+  expect(settingPage(setting("storage.x", { section: "Storage" }))).toBe("server");
+  expect(settingPage(setting("notifications.x", { section: "Notifications" }))).toBe(
+    "notifications",
+  );
+  expect(settingPage(setting("push.apns", { section: "Push" }))).toBe("notifications");
+  expect(settingPage(setting("web.x", { section: "Web Search" }))).toBe("models");
+  expect(settingPage(setting("terminal.x", { section: "Terminal" }))).toBe("appearance");
+});
+
+test("a setting with no page goes on Extensions under its section, or its source with none", () => {
   const placed = placeSettings([
-    setting("a", { section: "Storage" }),
-    setting("b", { section: "Storage", source: "web" }),
-    setting("c", { section: "Storage" }),
+    setting("deploy.region", { section: "Deploy", source: "deploy" }),
+    setting("deploy.token", { section: "Deploy", source: "deploy", type: "secret" }),
+    setting("lint.strict", { source: "lint" }),
+    setting("server.telemetry", { page: "general" }),
   ]);
 
   expect(
-    placed.custom.get("Storage")?.map((group) => [group.owner, group.settings.map((s) => s.id)]),
+    (placed.get("extensions") ?? []).map((group) => [
+      group.title,
+      group.settings.map((each) => each.id),
+    ]),
   ).toEqual([
-    ["server", ["a", "c"]],
-    ["web", ["b"]],
+    ["Deploy", ["deploy.region", "deploy.token"]],
+    ["lint", ["lint.strict"]],
   ]);
+  expect(ids(placed, "general")).toEqual([["server.telemetry"]]);
 });
 
-test("a setting with no section shows on the app's General page, and one naming an app page or its title shows there", () => {
+test("the settings a page draws itself, merged or replaced, never show again as rows", () => {
   const placed = placeSettings([
-    setting("loose"),
-    setting("blank", { section: "  " }),
-    setting("key", { section: "providers", type: "secret" }),
-    setting("agents.pause_on_sleep", { section: "Agents" }),
-    setting("named", { section: "General" }),
+    setting("notifications.when", { type: "multiple", page: "notifications" }),
+    setting("notifications.enabled", { section: "Notifications" }),
+    setting("notifications.dock", { page: "notifications" }),
+    setting("agents.sleep", { type: "choice", page: "server" }),
+    setting("agents.keep_awake", { section: "Agents" }),
+    setting("storage.snapshot_days", { type: "integer", page: "server" }),
+    setting("web.search.provider", { type: "choice", page: "models" }),
+    setting("web.search.key.exa", { type: "secret", page: "models" }),
+    setting("terminal.theme", { type: "choice", section: "Terminal" }),
+    setting("push.devices", { type: "multiple", page: "notifications" }),
   ]);
 
-  expect(UNSECTIONED_PAGE).toBe("general");
-  expect(placed.preset.get("general")?.[0]?.settings.map((s) => s.id)).toEqual([
-    "loose",
-    "blank",
-    "named",
+  expect(drawnByPage("web.search.key.parallel")).toBe(true);
+  expect(ids(placed, "notifications")).toEqual([["push.devices"]]);
+  expect(placed.has("server")).toBe(false);
+  expect(placed.has("models")).toBe(false);
+  expect(placed.has("appearance")).toBe(false);
+});
+
+test("a page groups its rows by the source that declares them, in the order sent", () => {
+  const placed = placeSettings([
+    setting("a", { page: "server" }),
+    setting("b", { page: "server", source: "web" }),
+    setting("c", { page: "server" }),
+    setting("d", { page: "server", type: "map" }),
   ]);
-  expect(placed.custom.has("General")).toBe(false);
-  expect(placed.preset.get("providers")?.[0]?.settings.map((s) => s.id)).toEqual(["key"]);
-  expect(placed.preset.get("agents")?.[0]?.settings.map((s) => s.id)).toEqual([
-    "agents.pause_on_sleep",
-  ]);
-  expect(placed.custom.has("Agents")).toBe(false);
+
+  expect(ids(placed, "server")).toEqual([["a", "c"], ["b"]]);
 });

@@ -1,7 +1,8 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -9,7 +10,9 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
 import { sidebar } from "../theme/schema.stylex.ts";
-import type { NavigationEntry, NavigationGroup, OpenSection } from "./sections.ts";
+import type { NavigationEntry, NavigationGroup, SettingsSection } from "./sections.ts";
+import { STATUS_LABEL } from "./server-state.ts";
+import type { ServerStatus } from "./server-state.ts";
 
 const styles = create({
   navigation: {
@@ -43,13 +46,26 @@ const styles = create({
     overflowY: "auto",
   },
   group: { display: "flex", flexDirection: "column", gap: sidebar.listGap },
-  groupLabel: {
-    margin: 0,
-    paddingInline: sidebar.rowPaddingInline,
-    paddingBlockEnd: space.s1,
-    color: role.contentTertiary,
-    fontWeight: type.weightRegular,
+  serverTile: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: space.s8,
+    height: space.s8,
+    borderRadius: radius.control,
+    backgroundColor: role.fillTertiary,
+    color: role.contentSecondary,
   },
+  serverTitle: { fontWeight: type.weightMedium },
+  status: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
+  dot: {
+    width: space.s1_5,
+    height: space.s1_5,
+    flexShrink: 0,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentTertiary,
+  },
+  dotLit: { backgroundColor: role.contentAccent },
   highlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
   empty: {
     margin: 0,
@@ -65,12 +81,15 @@ const styles = create({
 export function SettingsNavigation({
   section,
   navigation,
+  serverStatus,
   onSection,
 }: {
   /** The page the window shows, when it shows one. */
-  readonly section: OpenSection | undefined;
+  readonly section: SettingsSection | undefined;
   readonly navigation: readonly NavigationGroup[];
-  readonly onSection: (section: OpenSection) => void;
+  /** How the Nyte Server entry reads. */
+  readonly serverStatus: ServerStatus;
+  readonly onSection: (section: SettingsSection) => void;
 }): ReactElement {
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
@@ -91,7 +110,7 @@ export function SettingsNavigation({
       ? undefined
       : Math.min(highlight, results.length - 1);
 
-  const open = (to: OpenSection): void => {
+  const open = (to: SettingsSection): void => {
     setSearch("");
     onSection(to);
   };
@@ -126,6 +145,36 @@ export function SettingsNavigation({
 
   const pageRow = (entry: NavigationEntry, lit: boolean): ReactElement => {
     const current = section === entry.to;
+
+    if (entry.to === "server" && !lit) {
+      return (
+        <Row key={entry.to} size="lg" interactive selected={current} xstyle={rail.navRow}>
+          <Row.Primary aria-current={current ? "page" : undefined} onClick={() => open(entry.to)}>
+            <Row.Leading>
+              <span aria-hidden="true" {...props(styles.serverTile)}>
+                <Icon name={entry.icon} size="sm" />
+              </span>
+            </Row.Leading>
+            <Row.Body>
+              <Row.Label xstyle={styles.serverTitle}>Nyte Server</Row.Label>
+              <Row.Description>
+                <span {...props(styles.status)}>
+                  <span
+                    aria-hidden="true"
+                    {...props(
+                      serverStatus === "update" ? intent.primary : intent.success,
+                      styles.dot,
+                      serverStatus !== "stopped" && styles.dotLit,
+                    )}
+                  />
+                  {STATUS_LABEL[serverStatus]}
+                </span>
+              </Row.Description>
+            </Row.Body>
+          </Row.Primary>
+        </Row>
+      );
+    }
 
     return (
       <Row
@@ -168,12 +217,9 @@ export function SettingsNavigation({
       <div {...props(styles.groups)}>
         {results === undefined ? (
           navigation.map((group) => (
-            <section key={group.title ?? "more"} aria-label={group.title} {...props(styles.group)}>
-              {group.title !== undefined && (
-                <h2 {...props(text.sm, styles.groupLabel)}>{group.title}</h2>
-              )}
+            <div key={group.name} data-nav-group={group.name} {...props(styles.group)}>
               {group.entries.map((entry) => pageRow(entry, false))}
-            </section>
+            </div>
           ))
         ) : results.length === 0 ? (
           <p {...props(text.base, styles.empty)}>No matching settings</p>

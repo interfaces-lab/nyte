@@ -17,7 +17,7 @@ import {
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import type { SettingsSection } from "../settings/sections.ts";
+import type { OpenSection } from "../settings/sections.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { chatSearchStyles as styles } from "./chat-search.stylex.ts";
 
@@ -52,7 +52,7 @@ export interface ChatSearchProps {
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
   /** Opens the Settings window, on `page` or the page it last showed. */
-  readonly onOpenSettings?: (page?: SettingsSection) => void;
+  readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
 }
 
@@ -88,7 +88,7 @@ export function buildSearchActions({
   readonly mac: boolean;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
-  readonly onOpenSettings?: (page?: SettingsSection) => void;
+  readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
 }): readonly ChatSearchAction[] {
   const actions: ChatSearchAction[] = [
@@ -118,7 +118,7 @@ export function buildSearchActions({
       label: string,
       keywords: string,
       icon: IconName,
-      to: SettingsSection,
+      to: OpenSection,
     ): ChatSearchAction => ({
       key,
       label,

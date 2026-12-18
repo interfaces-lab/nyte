@@ -28,7 +28,6 @@ import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ConnectionMenu, ConnectionRow } from "./connection-list.tsx";
 import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
 import type { LoginMethod } from "../account/login-attempts.ts";
-import { LimitCards } from "./limits.tsx";
 import { AddProviderDialog } from "./add-provider.tsx";
 import { providerGroups, providerState } from "./provider-state.ts";
 import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
@@ -664,23 +663,7 @@ export function ProvidersSettings({
     </div>
   );
 
-  const kindSection = (
-    title: string,
-    description: string,
-    body: ReactElement | undefined,
-    action?: ReactElement,
-  ): ReactElement => (
-    <section aria-label={title} {...props(settingsPatterns.section)}>
-      <div {...props(styles.sectionBar)}>
-        <div {...props(settingsPatterns.sectionHeader)}>
-          <h3 {...props(settingsPatterns.sectionTitle)}>{title}</h3>
-          <p {...props(settingsPatterns.sectionDescription)}>{description}</p>
-        </div>
-        {action}
-      </div>
-      {body}
-    </section>
-  );
+  const found = [...groups.harnesses, ...groups.agents];
 
   return (
     <section {...props(styles.providers)}>
@@ -699,20 +682,22 @@ export function ProvidersSettings({
           ))}
         </section>
       )}
-      <LimitCards connection={connection} providers={catalog.providers} />
-      {kindSection(
-        "Model providers",
-        "Models that Nyte calls itself, for Chat and Code. Only the providers you added are here.",
-        modelProviders.length === 0 ? undefined : rows(modelProviders),
-        <Button
-          variant="outline"
-          icon="plus"
-          disabled={addable.length === 0}
-          onClick={() => setFinding(true)}
-        >
-          Add Provider
-        </Button>,
-      )}
+      <section aria-label="Providers" {...props(settingsPatterns.section)}>
+        <div {...props(styles.sectionBar)}>
+          <div {...props(settingsPatterns.sectionHeader)}>
+            <h2 {...props(settingsPatterns.sectionTitle)}>Providers</h2>
+          </div>
+          <Button
+            variant="outline"
+            icon="plus"
+            disabled={addable.length === 0}
+            onClick={() => setFinding(true)}
+          >
+            Add Provider…
+          </Button>
+        </div>
+        {modelProviders.length + found.length > 0 && rows([...modelProviders, ...found])}
+      </section>
       <AddProviderDialog
         open={finding}
         suggested={groups.suggested}
@@ -723,28 +708,6 @@ export function ProvidersSettings({
         onOpenChange={setFinding}
         onAdd={(provider) => setAdding(provider.id)}
       />
-      {kindSection(
-        "Harnesses",
-        "Agents that run on this computer. Sign in inside the agent itself. A harness has full access to this computer.",
-        groups.harnesses.length === 0 ? (
-          <p {...props(settingsPatterns.note, styles.none)}>
-            No harness found. Install Claude Code or Codex, and it shows here.
-          </p>
-        ) : (
-          rows(groups.harnesses)
-        ),
-      )}
-      {kindSection(
-        "ACP agents",
-        "Command-line agents that Nyte talks to over the Agent Client Protocol. An agent has full access to this computer.",
-        groups.agents.length === 0 ? (
-          <p {...props(settingsPatterns.note, styles.none)}>
-            No ACP agent found. Install Antigravity or OpenCode, and it shows here.
-          </p>
-        ) : (
-          rows(groups.agents)
-        ),
-      )}
     </section>
   );
 }

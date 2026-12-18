@@ -9,8 +9,12 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "@nyte-ai/ui/number-field";
+import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { props } from "@stylexjs/stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { usePersisted } from "../lib/persisted.ts";
 import type { Persisted } from "../lib/persisted.ts";
@@ -18,6 +22,77 @@ import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settingsStyles } from "./settings.stylex.ts";
 
 export const ROW_MARK = { "data-settings-row": "" } as const;
+
+const styles = create({
+  head: { flexWrap: "nowrap" },
+  headCopy: { flexDirection: "row", alignItems: "center", gap: space.s3 },
+  tile: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: space.s8,
+    height: space.s8,
+    borderRadius: radius.control,
+    backgroundColor: role.fillTertiary,
+    color: role.contentSecondary,
+  },
+  headText: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
+  headTitle: { fontWeight: type.weightMedium },
+  headDetail: { display: "flex", alignItems: "center", gap: space.s1, minWidth: 0 },
+  headActions: { gap: space.s2, flexWrap: "wrap" },
+});
+
+/**
+ * The row that leads a status card, such as the server's or the update's: an icon, what it is and
+ * where it stands, and the actions that change that.
+ */
+export function SettingsCardHead({
+  icon,
+  title,
+  detail,
+  children,
+}: {
+  readonly icon: IconName;
+  readonly title: ReactNode;
+  readonly detail?: ReactNode;
+  readonly children?: ReactNode;
+}): ReactElement {
+  return (
+    <div
+      {...ROW_MARK}
+      {...props(
+        settingsPatterns.rowRule,
+        settingsPatterns.row,
+        settingsPatterns.rowMinHeight,
+        styles.head,
+      )}
+    >
+      <span {...props(settingsPatterns.rowCopy, styles.headCopy)}>
+        <span aria-hidden="true" {...props(styles.tile)}>
+          <Icon name={icon} size="sm" />
+        </span>
+        <span {...props(styles.headText)}>
+          <span {...props(settingsPatterns.rowTitle, styles.headTitle)}>{title}</span>
+          {detail !== undefined && (
+            <span {...props(settingsPatterns.rowDescription, styles.headDetail)}>{detail}</span>
+          )}
+        </span>
+      </span>
+      {children !== undefined && (
+        <span
+          {...props(
+            settingsPatterns.rowControl,
+            settingsPatterns.rowControlWide,
+            styles.headActions,
+          )}
+        >
+          {children}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function SettingsSection({
   title,

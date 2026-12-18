@@ -1,11 +1,15 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { Connection } from "@nyte-ai/sdk/connect";
-import type { TailscalePairing, TailscaleStatus } from "@nyte-ai/sdk/server";
+import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import type { SettingsSetting, TailscalePairing, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ServerSettings } from "./server.tsx";
+import type { ShellBridge, ShellServerDrift } from "../../shared/bridge-contract.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { ServerSettings, sleepChanges, sleepChoice } from "./server.tsx";
+import type { ServerState } from "./server-state.ts";
+import { serverStatus } from "./server-state.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -57,16 +61,69 @@ afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   document.body.innerHTML = "";
   vi.useRealTimers();
+  delete window.nyteShell;
 });
 
-function fakeConnection(): {
+const fallback = getShellBridge();
+
+function fakeShell(): string[] {
+  const asked: string[] = [];
+  const bridge: ShellBridge = {
+    ...fallback,
+    platform: "darwin",
+    restartServer: async () => {
+      asked.push("restart");
+    },
+    stopServer: async () => {
+      asked.push("stop");
+    },
+    startServer: async () => {
+      asked.push("start");
+    },
+  };
+
+  Object.assign(window, { nyteShell: bridge });
+
+  return asked;
+}
+
+const SAME: ShellServerDrift = {
+  running: { version: "0.4.0", build: "b1" },
+  installed: { version: "0.4.0", build: "b1" },
+};
+
+const OPEN_STATE: ConnectionState = {
+  kind: "open",
+  sameSchema: true,
+  server: { version: "0.4.0", build: "b1", schema: "s", id: "server", name: "Studio" },
+};
+
+function serverState(
+  drift: ShellServerDrift | undefined = SAME,
+  connection: ConnectionState = OPEN_STATE,
+): ServerState {
+  return {
+    status: serverStatus(connection, drift),
+    connection,
+    drift,
+    refresh: () => undefined,
+  };
+}
+
+function fakeConnection(work: unknown = { runs: [], terminals: [] }): {
   readonly connection: Connection;
   readonly pair: (pairing: TailscalePairing) => Promise<void>;
   readonly rename: (name: string) => Promise<void>;
   readonly renames: string[];
 } {
   let pairing: TailscalePairing = { devices: [device(1)] };
-  let server = { name: "Studio", version: "0.4.0" };
+  let server = {
+    name: "Studio",
+    version: "0.4.0",
+    build: "b1",
+    home: "/Users/me/.nyte",
+    started_at: "2026-12-18T10:00:00Z",
+  };
   const renames: string[] = [];
   const wakers = new Set<() => void>();
 
@@ -106,6 +163,10 @@ function fakeConnection(): {
         wake();
       }
 
+      if (method === "server.work") {
+        return work instanceof Error ? Promise.reject(work) : Promise.resolve(work);
+      }
+
       return Promise.resolve(
         method === "server.pairing.open"
           ? { link: "nyte://pair?token=t", qr: counted(["1"], "qr"), until: "2099-01-01T00:00:00Z" }
@@ -139,11 +200,24 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
-async function render(connection: Connection): Promise<void> {
+async function render(
+  connection: Connection,
+  server: ServerState = serverState(),
+  settings: readonly SettingsSetting[] = [],
+): Promise<void> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(<ServerSettings connection={connection} />));
+  act(() =>
+    root.render(
+      <ServerSettings
+        connection={connection}
+        server={server}
+        settings={settings}
+        catalog={undefined}
+      />,
+    ),
+  );
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -222,13 +296,133 @@ test("a name typed here goes to the server, and one given on another device show
   expect(name()?.value).toBe("Desk");
 });
 
-test("the server shows by its name and version, and says it runs while this window reaches it", async () => {
+function button(name: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll("button")].find((node) => node.textContent === name);
+}
+
+async function press(name: string): Promise<void> {
+  await act(async () => button(name)?.click());
+  await advance(0);
+}
+
+test("the card says how long the server has run and on which build, with no Status or hostname rows", async () => {
+  vi.setSystemTime(new Date("2026-12-19T01:57:30Z"));
+  fakeShell();
   const fake = fakeConnection();
   await render(fake.connection);
 
-  expect(shown()).toContain("Status");
-  expect(shown()).toContain("Nyte 0.4.0");
-  expect(shown()).toContain("Running");
+  expect(shown()).toContain("Nyte Server");
+  expect(shown()).toContain("Running for 15h 57m · 0.4.0");
+  expect(button("Restart…")).toBeDefined();
+  expect(button("Stop…")).toBeDefined();
+  expect(shown()).not.toContain("Status");
+  expect(shown()).not.toContain("Hostname");
   expect(shown()).toContain("Serve over Tailscale");
   expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
+});
+
+test("a server on another build than the installed one offers Restart to Use it", async () => {
+  fakeShell();
+  await render(
+    fakeConnection().connection,
+    serverState({
+      running: { version: "0.4.2-nightly.20261218", build: "b1" },
+      installed: { version: "0.4.3-nightly.20261219", build: "b2" },
+    }),
+  );
+
+  expect(shown()).toContain("Running 0.4.2-nightly.20261218 · 0.4.3-nightly.20261219 is installed");
+  expect(button("Restart to Use 0.4.3-nightly.20261219")).toBeDefined();
+  expect(button("Restart…")).toBeUndefined();
+});
+
+test("a stopped server offers Start, and nothing that needs it running", async () => {
+  const asked = fakeShell();
+  await render(
+    fakeConnection().connection,
+    serverState({ installed: { version: "0.4.0", build: "b1" } }, { kind: "closed" }),
+  );
+
+  expect(shown()).toContain("Stopped");
+  expect(shown()).not.toContain("Paired Devices");
+  await press("Start");
+  expect(asked).toEqual(["start"]);
+});
+
+test("Restart runs at once when the server says nothing would be lost", async () => {
+  const asked = fakeShell();
+  await render(
+    fakeConnection({
+      runs: [{ id: "r", chat: "c", title: "t", status: "running", fate: "resumes" }],
+      terminals: [{ id: "t", name: "zsh", resumes: true }],
+    }).connection,
+  );
+
+  await press("Restart…");
+
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(asked).toEqual(["restart"]);
+});
+
+test("Stop asks first, naming what it loses, and stops once confirmed", async () => {
+  const asked = fakeShell();
+  await render(
+    fakeConnection({
+      runs: [
+        {
+          id: "r",
+          chat: "c",
+          title: "t",
+          status: "running",
+          model: { provider: "claude-code", id: "opus" },
+          fate: "fails",
+        },
+      ],
+      terminals: [{ id: "t", name: "pnpm dev" }],
+    }).connection,
+  );
+
+  await press("Stop…");
+
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    "This stops 1 claude-code chat and the pnpm dev terminal.",
+  );
+  expect(asked).toEqual([]);
+  await press("Stop");
+  expect(asked).toEqual(["stop"]);
+});
+
+test("a server that can't count its work is asked about in general terms", async () => {
+  fakeShell();
+  await render(fakeConnection(new Error("unknown method server.work")).connection);
+
+  await press("Restart…");
+
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    "Chats that can pause pick up where they left off.",
+  );
+});
+
+function declared(
+  id: string,
+  value: SettingsSetting["value"],
+  type: SettingsSetting["type"] = "switch",
+): SettingsSetting {
+  return { id, title: id, type, source: "server", value };
+}
+
+test("When the Mac sleeps reads and writes agents.sleep, or the two switches before it", () => {
+  const merged = [declared("agents.sleep", "pause", "choice")];
+  const before = [declared("agents.keep_awake", true), declared("agents.pause_on_sleep", false)];
+
+  expect(sleepChoice(merged)).toBe("pause");
+  expect(sleepChanges(merged, "keep_awake")).toEqual([{ id: "agents.sleep", value: "keep_awake" }]);
+  expect(sleepChoice(before)).toBe("keep_awake");
+  expect(sleepChoice([declared("agents.keep_awake", false)])).toBe("pause");
+  expect(sleepChanges(before, "pause")).toEqual([
+    { id: "agents.keep_awake", value: false },
+    { id: "agents.pause_on_sleep", value: true },
+  ]);
+  expect(sleepChanges(before, "keep_awake")).toEqual([{ id: "agents.keep_awake", value: true }]);
+  expect(sleepChoice([])).toBeUndefined();
 });

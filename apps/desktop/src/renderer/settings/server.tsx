@@ -1,26 +1,31 @@
 import { create, props } from "@stylexjs/stylex";
 import { Input } from "@nyte-ai/ui/input";
 import { Loader } from "@nyte-ai/ui/loader";
-import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { glyph } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { TailscaleStatus } from "@nyte-ai/sdk/server";
+import type { SettingsSetting, TailscaleStatus } from "@nyte-ai/sdk/server";
+import { settingValue } from "@nyte-ai/sdk/view";
+import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { openExternal } from "../lib/open-external.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { PairDeviceDialog, usePairingFeed } from "./pair-device.tsx";
-import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
+import type { SettingChange } from "./notifications.tsx";
+import { OptionSelect, SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
+import { ServerCard } from "./server-card.tsx";
+import type { ServerInfo } from "./server-card.tsx";
+import type { ServerState } from "./server-state.ts";
 import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
-import { connectionText } from "./developer.tsx";
 
 function useTailscaleFeed(connection: Connection): FeedState<TailscaleStatus> {
   return useSnapshotFeed(
@@ -73,56 +78,38 @@ function addressProgress(status: TailscaleStatus): string {
   return "Joining your tailnet…";
 }
 
-const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function ThisServer({
-  connection,
+function NameRow({
   name,
-  version,
   pending,
   onRename,
 }: {
-  readonly connection: Connection;
   readonly name: string;
-  readonly version: string | undefined;
   readonly pending: boolean;
   readonly onRename: (name: string) => void;
 }): ReactElement {
-  const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
   const [draft, setDraft] = useState(name);
 
   const commit = (): void => {
     const next = draft.trim();
 
-    if (next !== name) onRename(next);
+    if (next !== "" && next !== name) onRename(next);
   };
 
   return (
-    <SettingsSection>
-      <SettingsRow
-        title="Name"
-        description="Paired devices and the menu bar show the server by this name"
-      >
-        <Input
-          aria-label="Name"
-          value={draft}
-          placeholder={name}
-          maxLength={64}
-          disabled={pending}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") commit();
-          }}
-        />
-      </SettingsRow>
-      <SettingsRow
-        title="Status"
-        description={version === undefined ? undefined : `Nyte ${version}`}
-      >
-        <span {...props(styles.value)}>{connectionText(state)}</span>
-      </SettingsRow>
-    </SettingsSection>
+    <SettingsRow title="Name" description="Paired devices and the menu bar show this name">
+      <Input
+        aria-label="Name"
+        value={draft}
+        placeholder={name}
+        maxLength={64}
+        disabled={pending}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+      />
+    </SettingsRow>
   );
 }
 
@@ -136,33 +123,31 @@ function RemoteAddress({
   const address = status.https === "available" ? status.address : undefined;
 
   return (
-    <SettingsSection>
-      <FactRow
-        title="Remote Address"
-        detail={
-          address === undefined ? (
-            addressProgress(status)
-          ) : (
-            <span {...props(styles.address)}>{address}</span>
-          )
-        }
-      >
-        {address !== undefined ? (
-          <>
-            <CopyButton label="Address" value={address} />
-            <Button variant="solid" tone="primary" onClick={onPair}>
-              Pair Device…
-            </Button>
-          </>
-        ) : status.state === "stopped" ? (
-          <ConnectionStatus tone="err">Stopped</ConnectionStatus>
-        ) : status.https === "unavailable" ? (
-          <ConnectionStatus tone="warn">No certificate</ConnectionStatus>
+    <FactRow
+      title="Remote address"
+      detail={
+        address === undefined ? (
+          addressProgress(status)
         ) : (
-          status.state !== "needs_login" && <Loader />
-        )}
-      </FactRow>
-    </SettingsSection>
+          <span {...props(styles.address)}>{address}</span>
+        )
+      }
+    >
+      {address !== undefined ? (
+        <>
+          <CopyButton label="Address" value={address} />
+          <Button variant="solid" tone="primary" onClick={onPair}>
+            Pair Device…
+          </Button>
+        </>
+      ) : status.state === "stopped" ? (
+        <ConnectionStatus tone="err">Stopped</ConnectionStatus>
+      ) : status.https === "unavailable" ? (
+        <ConnectionStatus tone="warn">No certificate</ConnectionStatus>
+      ) : (
+        status.state !== "needs_login" && <Loader />
+      )}
+    </FactRow>
   );
 }
 
@@ -170,20 +155,16 @@ function TailscaleSection({
   status,
   pending,
   onEnabled,
-  onHostname,
   onSignIn,
   onSignOut,
 }: {
   readonly status: TailscaleStatus;
   readonly pending: boolean;
-  readonly onEnabled: (enabled: boolean, hostname: string) => void;
-  readonly onHostname: (hostname: string) => void;
+  readonly onEnabled: (enabled: boolean) => void;
   readonly onSignIn: (url: string) => void;
   readonly onSignOut: () => void;
 }): ReactElement {
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
-  const saved = status.hostname;
-  const [hostname, setHostname] = useState(saved);
   const signedIn = status.login_name !== undefined;
   const authUrl = status.auth_url;
   const { title, detail } = account(status);
@@ -209,26 +190,11 @@ function TailscaleSection({
       </FactRow>
       <SettingsSwitchRow
         title="Serve over Tailscale"
+        description="Devices on your tailnet can reach this server"
         checked={status.enabled}
         disabled={pending}
-        onCheckedChange={(enabled) =>
-          onEnabled(enabled, HOSTNAME.test(hostname) ? hostname : saved)
-        }
+        onCheckedChange={onEnabled}
       />
-      <SettingsRow
-        title="Preferred Hostname"
-        description="Tailscale may assign a different address"
-      >
-        <HostnameInput
-          draft={hostname}
-          current={saved}
-          disabled={pending}
-          onDraft={setHostname}
-          onCommit={(next) => {
-            if (status.enabled) onHostname(next);
-          }}
-        />
-      </SettingsRow>
       {confirmingSignOut && (
         <ConfirmDialog
           open
@@ -263,42 +229,6 @@ function TailscaleMark(): ReactElement {
         />
       ))}
     </svg>
-  );
-}
-
-function HostnameInput({
-  draft,
-  current,
-  disabled,
-  onDraft,
-  onCommit,
-}: {
-  readonly draft: string;
-  readonly current: string;
-  readonly disabled: boolean;
-  readonly onDraft: (hostname: string) => void;
-  readonly onCommit: (hostname: string) => void;
-}): ReactElement {
-  const valid = HOSTNAME.test(draft);
-
-  const commit = (): void => {
-    if (valid && draft !== current) onCommit(draft);
-  };
-
-  return (
-    <Input
-      aria-label="Hostname"
-      value={draft}
-      placeholder={current}
-      disabled={disabled}
-      aria-invalid={draft !== "" && !valid}
-      spellCheck={false}
-      onChange={(event) => onDraft(event.currentTarget.value.toLowerCase())}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
-    />
   );
 }
 
@@ -399,19 +329,144 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
   );
 }
 
+const SLEEP_CHOICES = [
+  { value: "keep_awake", label: "Keep it awake" },
+  { value: "pause", label: "Pause them" },
+] as const;
+
+function find(settings: readonly SettingsSetting[], id: string): SettingsSetting | undefined {
+  return settings.find((setting) => setting.id === id);
+}
+
 /**
- * The Server page: this Mac's server by name and status, the address its devices reach it at,
- * Tailscale, and the devices paired with it.
+ * What working agents do when the Mac would sleep, from `agents.sleep`; from a server before it,
+ * from whether it kept the Mac awake. Nothing when the server has neither.
  */
-export function ServerSettings({ connection }: { readonly connection: Connection }): ReactElement {
+export function sleepChoice(settings: readonly SettingsSetting[]): string | undefined {
+  const sleep = find(settings, "agents.sleep");
+
+  if (sleep !== undefined) {
+    const value = settingValue(sleep);
+
+    return typeof value === "string" ? value : undefined;
+  }
+  const awake = find(settings, "agents.keep_awake");
+
+  if (awake === undefined) return undefined;
+
+  return settingValue(awake) === false ? "pause" : "keep_awake";
+}
+
+/** What to set for `choice`: `agents.sleep`, or on a server before it, the two switches. */
+export function sleepChanges(
+  settings: readonly SettingsSetting[],
+  choice: string,
+): readonly SettingChange[] {
+  if (find(settings, "agents.sleep") !== undefined) return [{ id: "agents.sleep", value: choice }];
+  const awake = choice === "keep_awake";
+
+  return [
+    { id: "agents.keep_awake", value: awake },
+    ...(awake || find(settings, "agents.pause_on_sleep") === undefined
+      ? []
+      : [{ id: "agents.pause_on_sleep", value: true }]),
+  ];
+}
+
+const SNAPSHOT_DAYS = [7, 14, 30, 90, 365];
+
+function AgentRows({
+  connection,
+  settings,
+}: {
+  readonly connection: Connection;
+  readonly settings: readonly SettingsSetting[];
+}): ReactElement | null {
+  const change = useMutation({
+    mutationFn: async (changes: readonly SettingChange[]) => {
+      for (const each of changes) await connection.call("settings.set", each);
+    },
+    onError: (cause) =>
+      toast.add({ type: "error", title: `Couldn't change the setting: ${errorMessage(cause)}` }),
+  });
+  const sleep = sleepChoice(settings);
+  const declared = find(settings, "agents.sleep")?.choices;
+  const snapshots = find(settings, "storage.snapshot_days");
+  const days = snapshots === undefined ? undefined : settingValue(snapshots);
+  const kept = typeof days === "number" ? days : undefined;
+
+  if (sleep === undefined && snapshots === undefined) return null;
+
+  return (
+    <SettingsSection>
+      {sleep !== undefined && (
+        <SettingsRow title="When the Mac sleeps" description="Agents that are working">
+          <OptionSelect
+            label="When the Mac sleeps"
+            options={
+              declared === undefined || declared.length === 0
+                ? SLEEP_CHOICES
+                : declared.map((choice) => ({ value: choice.value, label: choice.title }))
+            }
+            value={sleep}
+            onValueChange={(next) => change.mutate(sleepChanges(settings, next))}
+          />
+        </SettingsRow>
+      )}
+      {snapshots !== undefined && (
+        <SettingsRow title="Keep run snapshots for">
+          <OptionSelect
+            label="Keep run snapshots for"
+            options={[...new Set([...SNAPSHOT_DAYS, ...(kept === undefined ? [] : [kept])])]
+              .toSorted((a, b) => a - b)
+              .map((count) => ({
+                value: String(count),
+                label: `${String(count)} ${count === 1 ? "day" : "days"}`,
+              }))}
+            value={kept === undefined ? null : String(kept)}
+            onValueChange={(next) => change.mutate([{ id: snapshots.id, value: Number(next) }])}
+          />
+        </SettingsRow>
+      )}
+    </SettingsSection>
+  );
+}
+
+/**
+ * The Server page: the server's card with restart and stop, its name and the address its devices
+ * reach it at, Tailscale, the devices paired with it, and what agents do while the Mac sleeps.
+ */
+export function ServerSettings({
+  connection,
+  server,
+  settings,
+  catalog,
+}: {
+  readonly connection: Connection;
+  readonly server: ServerState;
+  readonly settings: readonly SettingsSetting[];
+  readonly catalog: ModelCatalog | undefined;
+}): ReactElement {
   const view = useTailscaleFeed(connection);
-  const server = useSnapshotFeed(
+  const watched = useSnapshotFeed(
     "server.watch",
     (signal) => connection.watch("server.watch", {}, { signal }),
     [connection],
   );
   const [pairing, setPairing] = useState(false);
   const status = view.status === "ready" ? view.data : null;
+  const data = watched.status === "ready" ? watched.data : undefined;
+  const startedAt: unknown =
+    data !== undefined && "started_at" in data ? data.started_at : undefined;
+  const info: ServerInfo | undefined =
+    data === undefined
+      ? undefined
+      : {
+          version: data.version,
+          build: data.build,
+          ...(data.home === undefined ? {} : { home: data.home }),
+          ...(typeof startedAt === "string" ? { started_at: startedAt } : {}),
+        };
 
   const failed = (what: string) => (cause: unknown) =>
     toast.add({
@@ -421,14 +476,9 @@ export function ServerSettings({ connection }: { readonly connection: Connection
     });
 
   const change = useMutation({
-    mutationFn: (input: { readonly enabled: boolean; readonly hostname?: string }) =>
-      input.enabled
-        ? connection.call(
-            "server.tailscale.enable",
-            input.hostname === undefined || input.hostname === ""
-              ? {}
-              : { hostname: input.hostname },
-          )
+    mutationFn: (enabled: boolean) =>
+      enabled
+        ? connection.call("server.tailscale.enable", {})
         : connection.call("server.tailscale.disable", {}),
     onError: failed("change Tailscale"),
   });
@@ -443,38 +493,42 @@ export function ServerSettings({ connection }: { readonly connection: Connection
     onError: failed("change the name"),
   });
 
+  const providerName = (provider: string): string =>
+    catalog?.providers.find((entry) => entry.id === provider)?.name ?? provider;
+  const running = server.status !== "stopped";
+
   return (
     <>
-      {server.status === "ready" && (
-        <ThisServer
-          key={server.data.name}
-          connection={connection}
-          name={server.data.name}
-          version={server.data.version}
-          pending={rename.isPending}
-          onRename={(name) => rename.mutate(name)}
-        />
+      <ServerCard connection={connection} server={server} info={info} providerName={providerName} />
+      {running && data !== undefined && (
+        <SettingsSection>
+          <NameRow
+            key={data.name}
+            name={data.name}
+            pending={rename.isPending}
+            onRename={(name) => rename.mutate(name)}
+          />
+          {status?.enabled === true && (
+            <RemoteAddress status={status} onPair={() => setPairing(true)} />
+          )}
+        </SettingsSection>
       )}
-      {status?.enabled === true && (
-        <RemoteAddress status={status} onPair={() => setPairing(true)} />
-      )}
-      {status !== null && (
+      {running && status !== null && (
         <TailscaleSection
-          key={status.hostname}
           status={status}
           pending={change.isPending || signOut.isPending}
-          onEnabled={(enabled, hostname) => change.mutate({ enabled, hostname })}
-          onHostname={(hostname) => change.mutate({ enabled: true, hostname })}
+          onEnabled={(enabled) => change.mutate(enabled)}
           onSignIn={(url) => openExternal(url, "Couldn't open the Tailscale sign-in.")}
           onSignOut={() => signOut.mutate()}
         />
       )}
-      {view.status === "error" && (
+      {running && view.status === "error" && (
         <SettingsSection>
           <FactRow title="Tailscale" detail={view.message} />
         </SettingsSection>
       )}
-      <PairedDevices connection={connection} />
+      {running && <PairedDevices connection={connection} />}
+      {running && <AgentRows connection={connection} settings={settings} />}
       {pairing && (
         <PairDeviceDialog
           connection={connection}
@@ -488,7 +542,6 @@ export function ServerSettings({ connection }: { readonly connection: Connection
 
 const styles = create({
   numbers: { fontVariantNumeric: "tabular-nums" },
-  value: { marginInlineEnd: space.s3, color: role.contentSecondary },
   address: { fontFamily: type.fontMono, overflowWrap: "anywhere" },
   mark: { width: glyph.md, height: glyph.md },
   markLit: { fill: role.contentSecondary },

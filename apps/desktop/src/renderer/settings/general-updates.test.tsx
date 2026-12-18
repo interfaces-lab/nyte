@@ -160,7 +160,7 @@ test("General follows a change made in another window", async () => {
   expect(shown()).toEqual(["Nyte Code", "Nyte"]);
 });
 
-test("off macOS the Default app section hides, and in a browser the page has none of its own rows", async () => {
+test("off macOS the Default app row hides, and in a browser only Developer mode is left", async () => {
   fakeShell({ platform: "linux" });
   const linux = await render(<GeneralSettings />);
 
@@ -170,7 +170,8 @@ test("off macOS the Default app section hides, and in a browser the page has non
   fakeShell({ platform: "web" });
   const web = await render(<GeneralSettings />);
 
-  expect(web.textContent).toBe("");
+  expect(web.textContent).not.toContain("Start with");
+  expect(web.textContent).toContain("Developer mode");
 });
 
 test("a copy where Nyte isn't the default app to claim drops the section", async () => {
@@ -184,11 +185,11 @@ test("Updates checks on a click, then offers the restart once the update is read
   const shell = fakeShell({});
   const host = await render(<UpdatesSettings />);
 
-  expect(host.textContent).toContain("Nyte 0.4.0");
-  expect(host.textContent).toContain("Up to date");
+  expect(host.textContent).toContain("Nyte is up to date");
+  expect(host.textContent).toContain("Version 0.4.0");
   expect(host.textContent).toContain("Nightly gets a build each day, before it reaches Stable");
 
-  await click(button(host, "Check for Updates"));
+  await click(button(host, "Check Now"));
   expect(shell.calls).toEqual(["find"]);
 
   await act(async () =>
@@ -198,7 +199,7 @@ test("Updates checks on a click, then offers the restart once the update is read
       state: { kind: "downloading", version: "0.4.1", percent: 10 },
     }),
   );
-  expect(button(host, "Check for Updates")?.disabled).toBe(true);
+  expect(button(host, "Check Now")?.disabled).toBe(true);
 
   await act(async () =>
     shell.updates({
@@ -207,7 +208,8 @@ test("Updates checks on a click, then offers the restart once the update is read
       state: { kind: "ready", version: "0.4.1" },
     }),
   );
-  expect(button(host, "Check for Updates")).toBeUndefined();
+  expect(button(host, "Check Now")).toBeUndefined();
+  expect(host.textContent).toContain("Nyte 0.4.1 is ready");
 
   await click(button(host, "Restart to Update"));
   expect(shell.calls).toEqual(["find", "restart"]);
@@ -226,6 +228,47 @@ test("a copy that can't update has no button, only the reason", async () => {
 
   expect(host.textContent).toContain("Nyte 0.4.0-dev");
   expect(host.textContent).toContain("This is a development build.");
-  expect(button(host, "Check for Updates")).toBeUndefined();
+  expect(button(host, "Check Now")).toBeUndefined();
   expect(host.querySelector('[aria-label="Channel"]')?.textContent).toBe("Nightly");
+});
+
+test("a staged build is ready to restart into, even where the feed can't update", async () => {
+  const shell = fakeShell({
+    updates: {
+      version: "0.4.2",
+      channel: "nightly",
+      state: { kind: "idle" },
+      unavailable: "NYTE_OFFLINE is set.",
+      checkedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+      staged: {
+        version: "0.4.3-nightly.20261219",
+        builtAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+        source: { commit: "abc1234def", dirty: false },
+        parts: ["app"],
+      },
+    },
+  });
+  const host = await render(<UpdatesSettings />);
+
+  expect(host.textContent).toContain("Nyte 0.4.3-nightly.20261219 is ready");
+  expect(host.textContent).toContain(
+    "Built 2 minutes ago from abc1234 · Last checked 15 minutes ago",
+  );
+
+  await click(button(host, "Restart to Update"));
+  expect(shell.calls).toEqual(["restart"]);
+});
+
+test("an up-to-date copy says when it last checked", async () => {
+  fakeShell({
+    updates: {
+      version: "0.4.0",
+      channel: "stable",
+      state: { kind: "current" },
+      checkedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    },
+  });
+  const host = await render(<UpdatesSettings />);
+
+  expect(host.textContent).toContain("Version 0.4.0 · Last checked 3 hours ago");
 });

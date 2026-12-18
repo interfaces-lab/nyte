@@ -1,57 +1,54 @@
-import type { SettingsSection as DeclaredSection } from "@nyte-ai/sdk/server";
-import { ICON_NAMES } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { SettingsGroup } from "./placement.ts";
 import { SETTINGS_PAGES } from "./pages.tsx";
 import type { SettingsGroupName, SettingsPageInfo } from "./pages.tsx";
 
-/** One of the app's own pages. */
+/** One of the app's pages. */
 export type SettingsSection = keyof typeof SETTINGS_PAGES;
 
-/** A page the server named: the `section` its settings gave. */
+/** A page an earlier Settings had, kept so a window, a link or what was kept still opens its settings. */
+type RetiredSection = "themes" | "chats" | "developer" | "agents" | "providers" | "secrets";
+
+/** A page the server named by its section, as an earlier Settings opened it. */
 export type CustomSection = `page:${string}`;
 
-/** Whatever Settings can show: one of the app's pages, or a page the server named. */
-export type OpenSection = SettingsSection | CustomSection;
+/** Whatever Settings can be asked to show. */
+export type OpenSection = SettingsSection | RetiredSection | CustomSection;
 
-const SERVER_KEPT = "Kept by the server, so every device paired with it shares these.";
+const RETIRED: Readonly<Record<RetiredSection, SettingsSection>> = {
+  themes: "appearance",
+  chats: "appearance",
+  developer: "general",
+  agents: "models",
+  providers: "models",
+  secrets: "models",
+};
 
-const SETTINGS_GROUPS: readonly {
-  readonly name: SettingsGroupName;
-  readonly title: string;
-  readonly scope: string;
-}[] = [
-  { name: "this-mac", title: "This Mac", scope: "Nyte and Nyte Code on this Mac." },
-  { name: "all-devices", title: "All Devices", scope: SERVER_KEPT },
-  { name: "server", title: "Server", scope: SERVER_KEPT },
-];
-
-const PAGE_GROUPS: Readonly<
-  Record<string, { readonly group: SettingsGroupName; readonly before?: SettingsSection }>
-> = {
-  "Web Search": { group: "all-devices" },
-  Notifications: { group: "all-devices" },
-  Push: { group: "all-devices" },
-  Storage: { group: "server", before: "usage" },
-  Terminal: { group: "server", before: "usage" },
+/**
+ * Where the sections the server declared before its settings named a `page` go. Every other
+ * section is an extension's, on the Extensions page.
+ */
+export const SECTION_PAGES: Readonly<Record<string, SettingsSection>> = {
+  Agents: "server",
+  Storage: "server",
+  Notifications: "notifications",
+  Push: "notifications",
+  "Web Search": "models",
+  Terminal: "appearance",
 };
 
 const CUSTOM = "page:";
 
-export function customSection(title: string): CustomSection {
-  return `${CUSTOM}${title}`;
-}
-
-export function namesCustomSection(value: string): value is CustomSection {
+function namesCustomSection(value: string): value is CustomSection {
   return value.startsWith(CUSTOM) && value.length > CUSTOM.length;
-}
-
-export function readCustomSection(section: CustomSection): string {
-  return section.slice(CUSTOM.length);
 }
 
 function namesSettingsSection(value: string): value is SettingsSection {
   return Object.hasOwn(SETTINGS_PAGES, value);
+}
+
+function namesRetiredSection(value: string): value is RetiredSection {
+  return Object.hasOwn(RETIRED, value);
 }
 
 const APP_SECTIONS: readonly SettingsSection[] =
@@ -60,95 +57,76 @@ const APP_SECTIONS: readonly SettingsSection[] =
 /** The page `value` names, from a window, the address or what was kept, or nothing it can show. */
 export function readOpenSection(value: string | null | undefined): OpenSection | undefined {
   if (value === null || value === undefined) return undefined;
-  if (namesSettingsSection(value) || namesCustomSection(value)) return value;
+  if (namesSettingsSection(value) || namesRetiredSection(value) || namesCustomSection(value)) {
+    return value;
+  }
 
   return undefined;
 }
 
-/** The app's page a server setting's `section` names, by the page's ID or its title. */
-export function sectionNamed(name: string): SettingsSection | undefined {
-  if (namesSettingsSection(name)) return name;
+/** The page that shows what `section` named: itself, the page a retired page's settings moved to, or Extensions. */
+export function sectionPage(section: OpenSection): SettingsSection {
+  if (namesSettingsSection(section)) return section;
+  if (namesRetiredSection(section)) return RETIRED[section];
 
-  return APP_SECTIONS.find((id) => SETTINGS_PAGES[id].title === name);
+  return SECTION_PAGES[section.slice(CUSTOM.length)] ?? "extensions";
 }
 
 export interface NavigationEntry {
-  readonly to: OpenSection;
+  readonly to: SettingsSection;
   readonly icon: IconName;
   readonly title: string;
-  /** Where the page's settings apply, the line under its title. */
-  readonly scope: string;
+  /** The line under the page's title, when its title alone doesn't say what it covers. */
+  readonly scope?: string;
   readonly keywords: readonly string[];
 }
 
 export interface NavigationGroup {
-  /** The group's label; the pages the app doesn't place come last, with none. */
-  readonly title: string | undefined;
+  readonly name: SettingsGroupName;
   readonly entries: readonly NavigationEntry[];
 }
 
+const GROUPS: readonly SettingsGroupName[] = ["server", "this-mac", "shared", "data", "more"];
+
 /**
- * The sidebar's groups: the app's pages with the server's pages placed among them, then any page
- * the server named that this app doesn't place. A server page shows the icon its declarer gave its
- * section, and search finds it by the titles of its settings too.
+ * The sidebar's groups, in order and with no headings: the server, this Mac's pages, the pages
+ * every device shares, usage and updates, and Extensions when an extension declared settings.
+ * Search finds a page by the titles of the server settings on it, and by the pages it took over.
  */
 export function settingsNavigation(
-  pages: ReadonlyMap<string, readonly SettingsGroup[]>,
-  sections: readonly DeclaredSection[],
+  placed: ReadonlyMap<SettingsSection, readonly SettingsGroup[]>,
 ): readonly NavigationGroup[] {
-  const serverPage = (title: string, scope: string): NavigationEntry => {
-    const icon = sections.find((section) => section.title === title)?.icon;
-
-    return {
-      to: customSection(title),
-      icon: icon !== undefined && ICON_NAMES.includes(icon) ? icon : "settings",
-      title,
-      scope,
-      keywords: (pages.get(title) ?? []).flatMap((owner) =>
-        owner.settings.map((setting) => setting.title.toLocaleLowerCase()),
-      ),
-    };
-  };
-
-  const groups = SETTINGS_GROUPS.map(({ name, title, scope }) => {
-    const entries: NavigationEntry[] = APP_SECTIONS.flatMap((id) => {
+  return GROUPS.map((name) => ({
+    name,
+    entries: APP_SECTIONS.flatMap((id): NavigationEntry[] => {
       const info: SettingsPageInfo = SETTINGS_PAGES[id];
+      const declared = placed.get(id) ?? [];
 
-      return info.group === name
-        ? [
-            {
-              to: id,
-              icon: info.icon,
-              title: info.title,
-              scope: info.scope ?? scope,
-              keywords: info.keywords,
-            },
-          ]
-        : [];
-    });
+      if (info.group !== name || (id === "extensions" && declared.length === 0)) return [];
 
-    for (const [page, place] of Object.entries(PAGE_GROUPS)) {
-      if (place.group !== name || !pages.has(page)) continue;
-      const at = entries.findIndex((entry) => entry.to === place.before);
-
-      entries.splice(at === -1 ? entries.length : at, 0, serverPage(page, scope));
-    }
-
-    return { title, entries };
-  });
-
-  const unplaced = [...pages.keys()]
-    .filter((page) => !Object.hasOwn(PAGE_GROUPS, page))
-    .map((page) => serverPage(page, SERVER_KEPT));
-
-  return [...groups, { title: undefined, entries: unplaced }].filter(
-    (group) => group.entries.length > 0,
-  );
+      return [
+        {
+          to: id,
+          icon: info.icon,
+          title: info.title,
+          ...(info.scope === undefined ? {} : { scope: info.scope }),
+          keywords: [
+            ...info.keywords,
+            ...declared.flatMap((group) => [
+              ...(group.title === undefined ? [] : [group.title.toLocaleLowerCase()]),
+              ...group.settings.map((setting) => setting.title.toLocaleLowerCase()),
+            ]),
+          ],
+        },
+      ];
+    }),
+  })).filter((group) => group.entries.length > 0);
 }
 
 /**
- * The page the window shows when `kept` is asked for: that page, or while the server's settings
- * load, nothing for a server page it may yet name; otherwise the first page.
+ * The page the window shows when `kept` is asked for: the page it names or whose settings it
+ * took over; while the server's settings load, nothing for Extensions, which only shows once an
+ * extension declared settings; otherwise General.
  */
 export function shownPage(
   navigation: readonly NavigationGroup[],
@@ -157,9 +135,11 @@ export function shownPage(
 ): NavigationEntry | undefined {
   const entries = navigation.flatMap((group) => group.entries);
   const asked = readOpenSection(kept);
-  const found = entries.find((entry) => entry.to === asked);
+  const page = asked === undefined ? undefined : sectionPage(asked);
+  const found = entries.find((entry) => entry.to === page);
 
   if (found !== undefined) return found;
+  if (page === "extensions" && !loaded) return undefined;
 
-  return asked !== undefined && namesCustomSection(asked) && !loaded ? undefined : entries[0];
+  return entries.find((entry) => entry.to === "general") ?? entries[0];
 }

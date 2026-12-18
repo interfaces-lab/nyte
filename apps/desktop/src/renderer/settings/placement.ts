@@ -1,85 +1,111 @@
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
-import { sectionNamed } from "./sections.ts";
+import { SECTION_PAGES } from "./sections.ts";
 import type { SettingsSection } from "./sections.ts";
 
-/** Settings on one page, grouped by the source that declares them, in the order the server sent them. */
+/**
+ * Server settings shown together on a page: on the app's pages, those one source declares; on
+ * Extensions, those under one section title.
+ */
 export interface SettingsGroup {
-  readonly owner: string;
+  readonly key: string;
+  /** The group's heading, when the page has more than one kind to tell apart. */
+  readonly title: string | undefined;
   readonly settings: readonly SettingsSetting[];
 }
 
-export interface PlacedSettings {
-  /** What the server added to each of the app's own pages. */
-  readonly preset: ReadonlyMap<SettingsSection, readonly SettingsGroup[]>;
-  /** The pages the server named itself, by title, in the order first named. */
-  readonly custom: ReadonlyMap<string, readonly SettingsGroup[]>;
-}
+const SETTING_PAGES: ReadonlySet<string> = new Set<SettingsSection>([
+  "general",
+  "appearance",
+  "models",
+  "notifications",
+  "server",
+]);
 
-/** The app's page a setting with no `section` shows on, below the page's own settings. */
-export const UNSECTIONED_PAGE: SettingsSection = "general";
-
-const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
+const FIELD_TYPES: ReadonlySet<string> = new Set([
   "switch",
   "text",
   "number",
   "integer",
   "choice",
   "secret",
+  "multiple",
+]);
+
+const DRAWN: ReadonlySet<string> = new Set([
+  "agents.sleep",
+  "agents.keep_awake",
+  "agents.pause_on_sleep",
+  "storage.snapshot_days",
+  "notifications.when",
+  "notifications.enabled",
+  "notifications.waiting",
+  "notifications.failed",
+  "notifications.done",
+  "notifications.subagents",
+  "notifications.dock",
+  "web.search.provider",
+  "terminal.theme",
 ]);
 
 /**
- * Where each setting `settings.watch` declares shows in Settings, read from the setting's
- * `section`:
- *
- * - the ID or title of one of this app's pages: on that page;
- * - any other text: on a page of its own under that title, shared by every setting naming it;
- * - nothing: on the app's General page.
- *
- * Only settings of a type this client draws a field for are placed.
+ * Whether a page draws `id` with a control of its own rather than as a plain row: the settings
+ * the server merged, under their old and new IDs, and the terminal theme the code theme replaces.
  */
-export function placeSettings(settings: readonly SettingsSetting[]): PlacedSettings {
-  const preset = new Map<SettingsSection, SettingsGroup[]>();
-  const custom = new Map<string, SettingsGroup[]>();
+export function drawnByPage(id: string): boolean {
+  return DRAWN.has(id) || id.startsWith("web.search.key.");
+}
 
-  const place = <Key>(
-    pages: Map<Key, SettingsGroup[]>,
-    key: Key,
-    setting: SettingsSetting,
-  ): void => {
-    const groups = pages.get(key) ?? [];
-    const group = groups.find((entry) => entry.owner === setting.source);
+function namesSettingPage(page: unknown): page is SettingsSection {
+  return typeof page === "string" && SETTING_PAGES.has(page);
+}
+
+function declaredPage(setting: SettingsSetting): SettingsSection | undefined {
+  const page: unknown = "page" in setting ? setting.page : undefined;
+
+  return namesSettingPage(page) ? page : undefined;
+}
+
+/**
+ * The page a server setting shows on: the one its `page` names; for a server from before pages,
+ * the one its section's settings moved to; otherwise Extensions.
+ */
+export function settingPage(setting: SettingsSetting): SettingsSection {
+  return declaredPage(setting) ?? SECTION_PAGES[setting.section?.trim() ?? ""] ?? "extensions";
+}
+
+/**
+ * Where each setting `settings.watch` declares shows in Settings, in the order the server sent
+ * them. On the app's pages they're grouped by the source that declares them; on Extensions, by
+ * their section's title, or their source's when they have none. Only settings of a type this
+ * client draws a field for are placed, and none a page draws itself.
+ */
+export function placeSettings(
+  settings: readonly SettingsSetting[],
+): ReadonlyMap<SettingsSection, readonly SettingsGroup[]> {
+  const pages = new Map<SettingsSection, SettingsGroup[]>();
+
+  for (const setting of settings) {
+    const kind: string = setting.type;
+
+    if (!FIELD_TYPES.has(kind) || drawnByPage(setting.id)) continue;
+    const page = settingPage(setting);
+    const section = setting.section?.trim() ?? "";
+    const key = page === "extensions" && section !== "" ? `section:${section}` : setting.source;
+    const groups = pages.get(page) ?? [];
+    const group = groups.find((entry) => entry.key === key);
 
     pages.set(
-      key,
+      page,
       group === undefined
-        ? [...groups, { owner: setting.source, settings: [setting] }]
+        ? [
+            ...groups,
+            { key, title: section === "" ? setting.source : section, settings: [setting] },
+          ]
         : groups.map((entry) =>
             entry === group ? { ...entry, settings: [...entry.settings, setting] } : entry,
           ),
     );
-  };
-
-  for (const setting of settings) {
-    if (!FIELD_TYPES.has(setting.type)) continue;
-
-    const section = setting.section?.trim() ?? "";
-
-    if (section === "") {
-      place(preset, UNSECTIONED_PAGE, setting);
-
-      continue;
-    }
-
-    const page = sectionNamed(section);
-
-    if (page !== undefined) {
-      place(preset, page, setting);
-
-      continue;
-    }
-
-    place(custom, section, setting);
   }
 
-  return { preset, custom };
+  return pages;
 }

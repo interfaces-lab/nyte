@@ -2,6 +2,8 @@ import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Switch } from "@nyte-ai/ui/switch";
+import { Toggle } from "@nyte-ai/ui/toggle";
+import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -13,7 +15,8 @@ import { useMutation } from "../lib/use-mutation.ts";
 import type { SettingsGroup as PluginGroup } from "./placement.ts";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
-function useApplySetting(connection: Connection) {
+/** Sets a server setting, saying so when the server refuses. */
+export function useApplySetting(connection: Connection) {
   return useMutation({
     mutationFn: (input: { readonly id: string; readonly value: Json }) =>
       connection.call("settings.set", input),
@@ -26,20 +29,26 @@ function useApplySetting(connection: Connection) {
   });
 }
 
-/** Server settings on a page: one section per source, each setting with the field its type calls for. A page with one source's settings needs no heading. */
+/**
+ * Server settings on a page, one card per group, each setting with the field its type calls for.
+ * On Extensions each card has its section's title; on the app's pages, whose own controls lead,
+ * the cards have none.
+ */
 export function PluginGroups({
   connection,
   groups,
+  titled,
 }: {
   readonly connection: Connection;
   readonly groups: readonly PluginGroup[];
+  readonly titled: boolean;
 }): ReactElement {
   const apply = useApplySetting(connection);
 
   return (
     <>
       {groups.map((group) => (
-        <SettingsSection key={group.owner} title={groups.length === 1 ? undefined : group.owner}>
+        <SettingsSection key={group.key} title={titled ? group.title : undefined}>
           {group.settings.map((setting) => (
             <SettingsRow
               key={setting.id}
@@ -70,6 +79,11 @@ export function PluginSetting({
   readonly onApply: (value: Json) => void;
 }): ReactElement {
   const choices = setting.choices ?? [];
+  const kind: string = setting.type;
+
+  if (kind === "multiple") {
+    return <MultipleField setting={setting} disabled={disabled} onApply={onApply} />;
+  }
 
   if (setting.type !== "choice") {
     if (setting.type === "secret") {
@@ -111,6 +125,36 @@ interface FieldProps {
   readonly setting: SettingInfo;
   readonly disabled: boolean;
   readonly onApply: (value: Json) => void;
+}
+
+/** The values a `multiple` setting holds; anything else in it is dropped. */
+export function chosenValues(setting: SettingInfo): readonly string[] {
+  const value = settingValue(setting);
+
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+function MultipleField({ setting, disabled, onApply }: FieldProps): ReactElement {
+  const choices = setting.choices ?? [];
+
+  return (
+    <ToggleGroup
+      multiple
+      aria-label={setting.title}
+      value={[...chosenValues(setting)]}
+      onValueChange={(values) =>
+        onApply(choices.map((choice) => choice.value).filter((value) => values.includes(value)))
+      }
+    >
+      {choices.map((choice) => (
+        <Toggle key={choice.value} value={choice.value} size="sm" disabled={disabled}>
+          {choice.title}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
 }
 
 function TextField({ setting, disabled, onApply }: FieldProps): ReactElement {

@@ -13,35 +13,65 @@ declare global {
 
 const OPEN = { kind: "open", sameSchema: true } as const;
 
-const SETTINGS: readonly SettingsSetting[] = [
-  {
+function declared(change: Record<string, unknown>): SettingsSetting {
+  return { id: "", title: "", type: "switch", source: "server", ...change };
+}
+
+const BEFORE_PAGES: readonly SettingsSetting[] = [
+  declared({
     id: "notifications.enabled",
     title: "Show notifications",
-    type: "switch",
-    source: "server",
     section: "Notifications",
-  },
-  {
+    value: true,
+  }),
+  declared({
+    id: "notifications.waiting",
+    title: "Needs you",
+    section: "Notifications",
+    value: true,
+  }),
+  declared({ id: "notifications.failed", title: "Failed", section: "Notifications", value: false }),
+  declared({ id: "notifications.done", title: "Done", section: "Notifications", value: true }),
+  declared({
+    id: "notifications.dock",
+    title: "Badge and bounce the Dock icon",
+    section: "Notifications",
+  }),
+  declared({
     id: "storage.snapshot_days",
     title: "Keep run snapshots for (days)",
     type: "integer",
-    source: "server",
     section: "Storage",
-  },
-  {
-    id: "server.telemetry",
-    title: "Share crash reports",
-    type: "switch",
-    source: "server",
-  },
+    value: 30,
+  }),
+  declared({ id: "server.telemetry", title: "Share crash reports", section: "Diagnostics" }),
 ];
 
-function fakeConnection(): Connection {
+const WITH_PAGES: readonly SettingsSetting[] = [
+  declared({
+    id: "notifications.when",
+    title: "Notify when a chat",
+    type: "multiple",
+    page: "notifications",
+    choices: [
+      { value: "waiting", title: "Needs you" },
+      { value: "failed", title: "Fails" },
+      { value: "done", title: "Finishes" },
+    ],
+    value: ["waiting", "failed"],
+  }),
+  declared({ id: "server.telemetry", title: "Share crash reports", page: "general" }),
+];
+
+interface Fake {
+  readonly connection: Connection;
+  readonly sets: unknown[];
+}
+
+function fakeConnection(settings: readonly SettingsSetting[] = BEFORE_PAGES): Fake {
+  const sets: unknown[] = [];
   const answers: Readonly<Record<string, unknown>> = {
-    "settings.watch": {
-      settings: SETTINGS,
-      sections: [{ title: "Notifications", icon: "bell" }],
-    },
+    "settings.watch": { settings, sections: [{ title: "Notifications", icon: "bell" }] },
   };
   const stub = {
     state: { get: () => OPEN, subscribe: () => () => undefined },
@@ -49,11 +79,22 @@ function fakeConnection(): Connection {
       if (Object.hasOwn(answers, method)) yield answers[method];
       await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
     },
-    call: () => new Promise(() => undefined),
+    call: (method: string, params: unknown) => {
+      if (method === "settings.set") {
+        sets.push(params);
+
+        return Promise.resolve({});
+      }
+
+      return new Promise(() => undefined);
+    },
   };
 
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the state and watches the Settings window makes.
-  return stub as unknown as Connection;
+  return {
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the state and watches the Settings window makes.
+    connection: stub as unknown as Connection,
+    sets,
+  };
 }
 
 const mounted: (() => void)[] = [];
@@ -67,11 +108,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function render(): Promise<HTMLElement> {
+async function render(connection: Connection = fakeConnection().connection): Promise<HTMLElement> {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
 
-  act(() => root.render(<SettingsApp connection={fakeConnection()} />));
+  act(() => root.render(<SettingsApp connection={connection} />));
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -85,55 +126,98 @@ async function render(): Promise<HTMLElement> {
   return host;
 }
 
-function rows(host: HTMLElement): string[][] {
-  return [...host.querySelectorAll("nav section")].map((group) =>
-    [...group.querySelectorAll("h2, button")].map((node) => node.textContent),
+function groups(host: HTMLElement): string[][] {
+  return [...host.querySelectorAll("nav [data-nav-group]")].map((group) =>
+    [...group.querySelectorAll("button")].map((node) => node.textContent),
   );
 }
 
-test("the sidebar groups the pages under This Mac, All Devices and Server, with no Back row", async () => {
-  settingsPage.set("editor");
-  const host = await render();
+async function open(host: HTMLElement, title: string): Promise<void> {
+  const button = [...host.querySelectorAll("nav button")].find((node) =>
+    node.textContent.startsWith(title),
+  );
 
-  expect(rows(host)).toEqual([
-    ["This Mac", "General", "Appearance", "Themes", "Editor", "Chats", "Updates", "Developer"],
-    ["All Devices", "Agents", "Providers", "Secrets", "Notifications"],
-    ["Server", "Server", "Storage", "Usage"],
+  await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+}
+
+test("the sidebar has the Nyte Server entry with its status, then eight pages in three groups and no headings", async () => {
+  settingsPage.set("editor");
+  const host = await render(fakeConnection(WITH_PAGES).connection);
+
+  expect(groups(host)).toEqual([
+    ["Nyte ServerRunning"],
+    ["General", "Appearance", "Editor"],
+    ["Models", "Notifications"],
+    ["Usage", "Updates"],
   ]);
-  expect(host.textContent).not.toContain("Back");
+  expect(host.querySelector("nav h2")).toBeNull();
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
 });
 
-test("a page says where its settings apply, and picking another is kept for next time", async () => {
-  settingsPage.set("editor");
+test("a server from before pages places its settings by section, and an unknown section makes Extensions", async () => {
+  settingsPage.set("page:Notifications");
   const host = await render();
 
-  expect(host.querySelector("h1")?.textContent).toBe("Editor");
-  expect(host.textContent).toContain("Nyte Code and the Editor tab in Nyte, on this Mac.");
-  expect(host.textContent).toContain("Line numbers");
-
-  const notifications = [...host.querySelectorAll("nav button")].find(
-    (button) => button.textContent === "Notifications",
-  );
-
-  await act(async () => notifications?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-
+  expect(groups(host).at(-1)).toEqual(["Extensions"]);
   expect(host.querySelector("h1")?.textContent).toBe("Notifications");
-  expect(host.textContent).toContain(
-    "Kept by the server, so every device paired with it shares these.",
-  );
-  expect(host.textContent).toContain("Show notifications");
-  expect(settingsPage.get()).toBe("page:Notifications");
+  expect(host.textContent).toContain("Notify me when a chat");
+  expect(host.textContent).not.toContain("Show notifications");
+  expect(host.textContent).toContain("Badge the Dock icon");
+
+  await open(host, "Extensions");
+  expect(host.textContent).toContain("Diagnostics");
+  expect(host.textContent).toContain("Share crash reports");
+  expect(settingsPage.get()).toBe("extensions");
+
+  await open(host, "Nyte Server");
+  expect(host.querySelector("h1")?.textContent).toBe("Server");
+  expect(host.textContent).toContain("Keep run snapshots for");
+  expect(host.textContent).not.toContain("Keep run snapshots for (days)");
 });
 
-test("a server setting with no section shows on the app's General page, with no second General", async () => {
-  settingsPage.set("general");
-  const host = await render();
-  const titles = [...host.querySelectorAll("nav button")].map((button) => button.textContent);
+function toggle(host: HTMLElement, name: string): HTMLButtonElement | undefined {
+  return [
+    ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Notify me when a chat"] button'),
+  ].find((node) => node.textContent === name);
+}
 
-  expect(titles.filter((title) => title === "General")).toHaveLength(1);
-  expect(host.querySelector("h1")?.textContent).toBe("General");
-  expect(host.textContent).toContain("Nyte and Nyte Code on this Mac.");
+test("Notify me when a chat writes the four switches to a server from before notifications.when", async () => {
+  settingsPage.set("notifications");
+  const fake = fakeConnection();
+  const host = await render(fake.connection);
+
+  expect(toggle(host, "Needs you")?.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle(host, "Fails")?.getAttribute("aria-pressed")).toBe("false");
+  expect(toggle(host, "Finishes")?.getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => toggle(host, "Fails")?.click());
+
+  expect(fake.sets).toEqual([
+    { id: "notifications.waiting", value: true },
+    { id: "notifications.failed", value: true },
+    { id: "notifications.done", value: true },
+    { id: "notifications.enabled", value: true },
+  ]);
+});
+
+test("Notify me when a chat writes notifications.when, and settings with a page land on it", async () => {
+  settingsPage.set("notifications");
+  const fake = fakeConnection(WITH_PAGES);
+  const host = await render(fake.connection);
+
+  expect(toggle(host, "Fails")?.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => toggle(host, "Fails")?.click());
+  expect(fake.sets).toEqual([{ id: "notifications.when", value: ["waiting"] }]);
+
+  await open(host, "General");
   expect(host.textContent).toContain("Share crash reports");
-  expect(settingsPage.get()).toBe("general");
+  expect(groups(host).flat()).not.toContain("Extensions");
+});
+
+test("a page an earlier Settings kept opens where its settings went", async () => {
+  settingsPage.set("providers");
+  const host = await render(fakeConnection(WITH_PAGES).connection);
+
+  expect(host.querySelector("h1")?.textContent).toBe("Models");
+  expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe("Models");
 });

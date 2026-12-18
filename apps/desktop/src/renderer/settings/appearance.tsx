@@ -1,6 +1,13 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
+import {
+  NumberField,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from "@nyte-ai/ui/number-field";
 import { Slider } from "@nyte-ai/ui/slider";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -9,21 +16,24 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tabs } from "@nyte-ai/ui/tabs";
+import { Toggle } from "@nyte-ai/ui/toggle";
+import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
-import type { ShellFontCatalog } from "../../shared/bridge-contract.ts";
+import type { ShellFontCatalog, ShellTheme } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { subscribeSystemTransparency, systemReducesTransparency } from "../theme/appearance.ts";
+import type { Persisted } from "../lib/persisted.ts";
 import {
+  CHAT_WIDTH,
   preferences,
   resolveInputs,
   systemAccent,
   useAppearance,
 } from "../theme/appearance-store.ts";
-import type { ModeTheme } from "../theme/appearance-store.ts";
+import type { ModeTheme, Palette } from "../theme/appearance-store.ts";
 import { normalizeHex } from "../theme/color.ts";
 import {
   codeFontFamily,
@@ -37,17 +47,10 @@ import type { BaseAdjustment, ThemeMode, ThemeSwatches } from "../theme/generate
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ACCENT_COLORS, THEME_PRESETS } from "../theme/theme-presets.ts";
 import type { ThemePresetId } from "../theme/theme-presets.ts";
+import { CodeThemeRow } from "./code-theme.tsx";
 import { FontFamilySelect, fontSelectGroups } from "./font-family-select.tsx";
 import type { FontOption } from "./font-family-select.tsx";
-import { TypographyPreview } from "./previews/typography.tsx";
-import {
-  NumberRow,
-  SelectRow,
-  SettingsRow,
-  SettingsSection,
-  SettingsSwitchRow,
-  SwitchRow,
-} from "./rows.tsx";
+import { SettingsRow, SettingsSection } from "./rows.tsx";
 
 const UI_FONT_OPTIONS = [
   { value: "inter", label: "Inter", fontFamily: uiFontFamily("inter") },
@@ -62,6 +65,12 @@ const CODE_FONT_OPTIONS = [
     fontFamily: codeFontFamily("jetbrains-mono"),
   },
 ] as const satisfies readonly FontOption<CodeFont>[];
+
+const SCHEMES = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+] as const satisfies readonly { readonly value: ShellTheme; readonly label: string }[];
 
 const MODES = [
   { value: "light", label: "Light" },
@@ -168,38 +177,105 @@ function PresetTile({
   );
 }
 
-function PresetRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
-  const { theme, system } = useModeTheme(mode);
+/** The palette with `preset`'s colours in both modes. */
+export function presetPalette(preset: (typeof THEME_PRESETS)[number]): Palette {
+  return {
+    light: { preset: preset.id, ...preset.colors.light },
+    dark: { preset: preset.id, ...preset.colors.dark },
+  };
+}
 
-  const keep = (next: ModeTheme): void =>
-    preferences.palette.set({ ...preferences.palette.get(), [mode]: next });
+function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
+  const palette = usePersisted(preferences.palette);
+  const system = usePersisted(systemAccent);
+  const theme = palette[shown];
 
   return (
     <div role="radiogroup" aria-label="Theme" {...props(settingsPatterns.rowRule, styles.presets)}>
-      {THEME_PRESETS.map((preset) => {
-        const inputs: ModeTheme = { preset: preset.id, ...preset.colors[mode] };
-
-        return (
-          <PresetTile
-            key={preset.id}
-            mode={mode}
-            value={preset.id}
-            name={preset.name}
-            swatches={swatchesFor(mode, inputs, system)}
-            checked={theme.preset === preset.id}
-            onSelect={() => keep(inputs)}
-          />
-        );
-      })}
+      {THEME_PRESETS.map((preset) => (
+        <PresetTile
+          key={preset.id}
+          mode={shown}
+          value={preset.id}
+          name={preset.name}
+          swatches={swatchesFor(shown, { preset: preset.id, ...preset.colors[shown] }, system)}
+          checked={theme.preset === preset.id}
+          onSelect={() => preferences.palette.set(presetPalette(preset))}
+        />
+      ))}
       <PresetTile
-        mode={mode}
+        mode={shown}
         value="custom"
         name="Custom"
-        swatches={theme.preset === "custom" ? swatchesFor(mode, theme, system) : null}
+        swatches={theme.preset === "custom" ? swatchesFor(shown, theme, system) : null}
         checked={theme.preset === "custom"}
-        onSelect={() => keep({ ...theme, preset: "custom" })}
+        onSelect={() =>
+          preferences.palette.set({
+            light: { ...palette.light, preset: "custom" },
+            dark: { ...palette.dark, preset: "custom" },
+          })
+        }
       />
     </div>
+  );
+}
+
+function changeBoth(next: Partial<Pick<ModeTheme, "accent" | "contrast">>): void {
+  const kept = preferences.palette.get();
+
+  preferences.palette.set({ light: { ...kept.light, ...next }, dark: { ...kept.dark, ...next } });
+}
+
+function SharedAccentRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
+  const palette = usePersisted(preferences.palette);
+
+  return (
+    <SettingsRow title="Accent" controlWidth="wide">
+      <span role="radiogroup" aria-label="Accent" {...props(styles.dots)}>
+        {ACCENT_COLORS.map((accent) => (
+          <AccentDot
+            key={accent.name}
+            mode="both"
+            value={accent.color}
+            label={accent.name}
+            color={accent.color}
+            checked={palette[shown].accent === accent.color}
+            onSelect={() => changeBoth({ accent: accent.color })}
+          />
+        ))}
+      </span>
+    </SettingsRow>
+  );
+}
+
+function ContrastSlider({
+  value,
+  onChange,
+}: {
+  readonly value: number;
+  readonly onChange: (contrast: number) => void;
+}): ReactElement {
+  return (
+    <Slider.Root min={0} max={100} value={value} xstyle={styles.slider} onValueChange={onChange}>
+      <Slider.Control>
+        <Slider.Track>
+          <Slider.Thumb aria-label="Contrast" aria-valuetext={String(value)} />
+        </Slider.Track>
+      </Slider.Control>
+    </Slider.Root>
+  );
+}
+
+function SharedContrastRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
+  const palette = usePersisted(preferences.palette);
+
+  return (
+    <SettingsRow title="Contrast" controlWidth="wide">
+      <ContrastSlider
+        value={palette[shown].contrast}
+        onChange={(contrast) => changeBoth({ contrast })}
+      />
+    </SettingsRow>
   );
 }
 
@@ -322,7 +398,7 @@ function AccentDot({
   checked,
   onSelect,
 }: {
-  readonly mode: ThemeMode;
+  readonly mode: ThemeMode | "both";
   readonly value: string;
   readonly label: string;
   readonly color: string;
@@ -356,11 +432,7 @@ function AccentRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   return (
     <SettingsRow
       title="Accent"
-      description={
-        theme.accent === "system"
-          ? "Follows the Mac’s accent color. Focus, selection, links and primary buttons"
-          : "Focus, selection, links and primary buttons"
-      }
+      description={theme.accent === "system" ? "Follows the Mac’s accent color" : undefined}
       controlWidth="wide"
     >
       <span role="radiogroup" aria-label="Accent" {...props(styles.dots)}>
@@ -415,101 +487,121 @@ function ContrastRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   const { theme, change } = useModeTheme(mode);
 
   return (
-    <SettingsRow
-      title="Contrast"
-      description="Spreads text, lines and surfaces further apart"
-      controlWidth="wide"
-    >
-      <span {...props(styles.controls)}>
-        <Slider.Root
-          min={0}
-          max={100}
-          value={theme.contrast}
-          xstyle={styles.slider}
-          onValueChange={(contrast) => change({ contrast })}
-        >
-          <Slider.Control>
-            <Slider.Track>
-              <Slider.Thumb aria-label="Contrast" />
-            </Slider.Track>
-          </Slider.Control>
-        </Slider.Root>
-        <span aria-hidden="true" {...props(text.base, styles.contrastValue)}>
-          {theme.contrast}
-        </span>
-      </span>
+    <SettingsRow title="Contrast" controlWidth="wide">
+      <ContrastSlider value={theme.contrast} onChange={(contrast) => change({ contrast })} />
     </SettingsRow>
   );
 }
 
-function ReduceTransparencyRow(): ReactElement {
-  const reduced = usePersisted(preferences.reduceTransparency);
-
-  const system = useSyncExternalStore(
-    subscribeSystemTransparency,
-    systemReducesTransparency,
-    systemReducesTransparency,
-  );
+function ModeRow(): ReactElement {
+  const theme = usePersisted(preferences.theme);
 
   return (
-    <SettingsSwitchRow
-      title="Reduce transparency"
-      description={
-        system
-          ? "Turned on in your system settings"
-          : "Use solid backgrounds in place of the window’s glass"
-      }
-      checked={reduced || system}
-      disabled={system}
-      onCheckedChange={(next) => preferences.reduceTransparency.set(next)}
-    />
+    <SettingsRow title="Mode" description="Follows macOS unless you pick one">
+      <ToggleGroup
+        aria-label="Mode"
+        value={[theme]}
+        onValueChange={(values) => {
+          const picked = SCHEMES.find((scheme) => scheme.value === values.at(-1));
+
+          if (picked !== undefined) preferences.theme.set(picked.value);
+        }}
+      >
+        {SCHEMES.map((scheme) => (
+          <Toggle key={scheme.value} value={scheme.value} size="sm">
+            {scheme.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </SettingsRow>
   );
 }
 
-function ThemeSection(): ReactElement {
-  const shown = useAppearance();
-  const [mode, setMode] = useState<ThemeMode>(shown.dark ? "dark" : "light");
+function CustomTheme({ shown }: { readonly shown: ThemeMode }): ReactElement {
+  const [mode, setMode] = useState<ThemeMode>(shown);
 
   return (
     <Tabs.Root
       variant="segmented"
       value={mode}
-      xstyle={settingsPatterns.section}
+      xstyle={[settingsPatterns.rowRule, styles.custom]}
       onValueChange={(next) => {
         const picked = MODES.find((candidate) => candidate.value === next);
 
         if (picked !== undefined) setMode(picked.value);
       }}
     >
-      <div {...props(settingsPatterns.sectionHeader, styles.header)}>
-        <span {...props(styles.headerCopy)}>
-          <h2 {...props(settingsPatterns.sectionTitle)}>Theme</h2>
-          <p {...props(settingsPatterns.sectionDescription)}>
-            Light and dark each keep their own base, accent and contrast.
-          </p>
-        </span>
-        <Tabs.List aria-label="Mode">
-          {MODES.map((option) => (
-            <Tabs.Tab key={option.value} value={option.value}>
-              {option.label}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </div>
+      <Tabs.List aria-label="Custom theme mode" xstyle={styles.customTabs}>
+        {MODES.map((option) => (
+          <Tabs.Tab key={option.value} value={option.value}>
+            {option.label}
+          </Tabs.Tab>
+        ))}
+      </Tabs.List>
       {MODES.map((option) => (
-        <Tabs.Panel key={option.value} value={option.value} xstyle={settingsPatterns.group}>
-          <PresetRow mode={option.value} />
+        <Tabs.Panel key={option.value} value={option.value} xstyle={styles.customPanel}>
           <BaseRow mode={option.value} />
           <AccentRow mode={option.value} />
           <ContrastRow mode={option.value} />
-          <ReduceTransparencyRow />
         </Tabs.Panel>
       ))}
     </Tabs.Root>
   );
 }
 
-function FontFamilyRows(): ReactElement {
+function ThemeSection(): ReactElement {
+  const shown: ThemeMode = useAppearance().dark ? "dark" : "light";
+  const palette = usePersisted(preferences.palette);
+  const custom = palette[shown].preset === "custom";
+
+  return (
+    <SettingsSection title="Theme" description="Each theme has a light and a dark version">
+      <PresetRow shown={shown} />
+      {custom ? (
+        <CustomTheme key={shown} shown={shown} />
+      ) : (
+        <>
+          <SharedAccentRow shown={shown} />
+          <SharedContrastRow shown={shown} />
+        </>
+      )}
+    </SettingsSection>
+  );
+}
+
+function FontSize({
+  label,
+  setting,
+  min,
+  max,
+}: {
+  readonly label: string;
+  readonly setting: Persisted<number>;
+  readonly min: number;
+  readonly max: number;
+}): ReactElement {
+  const value = usePersisted(setting);
+
+  return (
+    <NumberField
+      key={value}
+      defaultValue={value}
+      min={min}
+      max={max}
+      onValueCommitted={(next) => {
+        if (next !== null) setting.set(next);
+      }}
+    >
+      <NumberFieldGroup xstyle={styles.size}>
+        <NumberFieldDecrement />
+        <NumberFieldInput aria-label={label} />
+        <NumberFieldIncrement />
+      </NumberFieldGroup>
+    </NumberField>
+  );
+}
+
+function FontRows(): ReactElement {
   const uiFont = usePersisted(preferences.uiFont);
   const codeFont = usePersisted(preferences.codeFont);
   const [fonts, setFonts] = useState<ShellFontCatalog>();
@@ -538,95 +630,82 @@ function FontFamilyRows(): ReactElement {
 
   return (
     <>
-      <SettingsRow
-        title="UI font family"
-        description="Text in menus, chat, and labels"
-        controlWidth="wide"
-      >
-        <FontFamilySelect<UiFont>
-          label="UI font family"
-          value={uiFont}
-          groups={uiFontGroups}
-          loading={fonts === undefined}
-          onValueChange={(next) => preferences.uiFont.set(next)}
-        />
+      <SettingsRow title="Interface font" controlWidth="wide">
+        <span {...props(styles.controls)}>
+          <FontFamilySelect<UiFont>
+            label="Interface font"
+            value={uiFont}
+            groups={uiFontGroups}
+            loading={fonts === undefined}
+            onValueChange={(next) => preferences.uiFont.set(next)}
+          />
+          <FontSize
+            label="Interface font size"
+            setting={preferences.uiFontSize}
+            min={12}
+            max={16}
+          />
+        </span>
       </SettingsRow>
       <SettingsRow
-        title="Code font family"
-        description="Code in chat, editors, diffs, and the terminal"
+        title="Code font"
+        description="Chat, editor, diffs and the terminal"
         controlWidth="wide"
       >
-        <FontFamilySelect<CodeFont>
-          label="Code font family"
-          value={codeFont}
-          groups={codeFontGroups}
-          loading={fonts === undefined}
-          onValueChange={(next) => preferences.codeFont.set(next)}
-        />
+        <span {...props(styles.controls)}>
+          <FontFamilySelect<CodeFont>
+            label="Code font"
+            value={codeFont}
+            groups={codeFontGroups}
+            loading={fonts === undefined}
+            onValueChange={(next) => preferences.codeFont.set(next)}
+          />
+          <FontSize label="Code font size" setting={preferences.codeFontSize} min={11} max={15} />
+        </span>
       </SettingsRow>
     </>
   );
 }
 
-function FontSmoothingRow(): ReactElement | null {
-  const smoothing = usePersisted(preferences.fontSmoothing);
-
-  if (getShellBridge().platform !== "darwin") return null;
+function ChatWidthRow(): ReactElement {
+  const width = usePersisted(preferences.chatWidth);
 
   return (
-    <SettingsSwitchRow
-      title="Font smoothing"
-      description="Grayscale anti-aliasing. Text renders thinner and lighter"
-      checked={smoothing === "antialiased"}
-      onCheckedChange={(antialiased) =>
-        preferences.fontSmoothing.set(antialiased ? "antialiased" : "auto")
-      }
-    />
+    <SettingsRow title="Chat width" controlWidth="wide">
+      <Slider.Root
+        min={CHAT_WIDTH.min}
+        max={CHAT_WIDTH.max}
+        step={CHAT_WIDTH.step}
+        value={width}
+        xstyle={styles.slider}
+        onValueChange={(next) => preferences.chatWidth.set(next)}
+      >
+        <Slider.Control>
+          <Slider.Track>
+            <Slider.Thumb aria-label="Chat width" aria-valuetext={`${String(width)} pixels`} />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>
+    </SettingsRow>
   );
 }
 
+/**
+ * The Appearance page: light or dark, the theme both modes share with its accent and contrast,
+ * Custom's colours for each mode, the fonts, the code theme the editor and terminal use, and how
+ * wide a chat grows.
+ */
 export function AppearanceSettings(): ReactElement {
   return (
     <>
       <SettingsSection>
-        <SelectRow
-          setting={preferences.theme}
-          title="Color scheme"
-          description="Follow the system, or always use light or dark"
-          options={[
-            { value: "system", label: "System" },
-            { value: "light", label: "Light" },
-            { value: "dark", label: "Dark" },
-          ]}
-        />
-        <SwitchRow
-          setting={preferences.pointerCursors}
-          title="Use pointer cursors"
-          description="Show a hand cursor over buttons, rows, and links"
-        />
+        <ModeRow />
       </SettingsSection>
       <ThemeSection />
-      <SettingsSection
-        title="Typography"
-        preview={<TypographyPreview />}
-        note="Fonts installed on this Mac appear in both font lists."
-      >
-        <NumberRow
-          setting={preferences.uiFontSize}
-          title="UI font size"
-          description="Text in menus, chat, and labels, in pixels"
-          min={12}
-          max={16}
-        />
-        <NumberRow
-          setting={preferences.codeFontSize}
-          title="Code font size"
-          description="Code in chat, editors, diffs, and the terminal, in pixels"
-          min={11}
-          max={15}
-        />
-        <FontFamilyRows />
-        <FontSmoothingRow />
+      <SettingsSection>
+        <FontRows />
+        <CodeThemeRow />
+        <ChatWidthRow />
       </SettingsSection>
     </>
   );
@@ -635,14 +714,6 @@ export function AppearanceSettings(): ReactElement {
 const TILE_MIN_WIDTH = 72;
 
 const styles = create({
-  header: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: space.s4,
-  },
-  headerCopy: { display: "flex", flexDirection: "column", gap: space.s1, minWidth: 0 },
   presets: {
     display: "grid",
     gridTemplateColumns: `repeat(auto-fill, minmax(${String(TILE_MIN_WIDTH)}px, 1fr))`,
@@ -768,11 +839,9 @@ const styles = create({
   },
   dotOn: { outlineStyle: "solid" },
   dotEmpty: { color: role.contentTertiary },
-  slider: { width: 160, minWidth: 0, flex: "0 1 auto" },
-  contrastValue: {
-    minWidth: space.s6,
-    color: role.contentSecondary,
-    fontVariantNumeric: "tabular-nums",
-    textAlign: "end",
-  },
+  slider: { width: 180, minWidth: 0, flex: "0 1 auto", paddingBlock: space.s2 },
+  size: { width: 104, flexShrink: 0 },
+  custom: { display: "flex", flexDirection: "column", gap: space.s2, paddingBlockStart: space.s3 },
+  customTabs: { alignSelf: "flex-start", marginInline: space.s3 },
+  customPanel: { display: "flex", flexDirection: "column" },
 });

@@ -20,16 +20,11 @@ import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
 import type { PageContext, SettingsPageInfo } from "./pages.tsx";
 import { placeSettings } from "./placement.ts";
-import type { PlacedSettings } from "./placement.ts";
+import type { SettingsGroup } from "./placement.ts";
 import { PluginGroups } from "./server-settings.tsx";
+import { useServerState } from "./server-state.ts";
 import { settingsStyles as page } from "./settings.stylex.ts";
-import {
-  namesCustomSection,
-  readCustomSection,
-  readOpenSection,
-  settingsNavigation,
-  shownPage,
-} from "./sections.ts";
+import { readOpenSection, sectionPage, settingsNavigation, shownPage } from "./sections.ts";
 import type { NavigationEntry } from "./sections.ts";
 
 /** The page the Settings window shows, kept for the next time it opens. */
@@ -94,19 +89,14 @@ const styles = create({
 
 function SettingsPage({
   entry,
-  placed,
+  groups,
   context,
 }: {
   readonly entry: NavigationEntry;
-  readonly placed: PlacedSettings;
+  readonly groups: readonly SettingsGroup[];
   readonly context: PageContext;
 }): ReactElement {
-  const app: SettingsPageInfo | undefined = namesCustomSection(entry.to)
-    ? undefined
-    : SETTINGS_PAGES[entry.to];
-  const groups = namesCustomSection(entry.to)
-    ? placed.custom.get(readCustomSection(entry.to))
-    : placed.preset.get(entry.to);
+  const app: SettingsPageInfo = SETTINGS_PAGES[entry.to];
 
   return (
     <div data-nyte-scrollport="balanced" {...props(page.content)}>
@@ -114,20 +104,24 @@ function SettingsPage({
         <div {...props(page.titleRow, styles.titleRow)}>
           <div {...props(styles.heading)}>
             <h1 {...props(settingsPatterns.pageTitle)}>{entry.title}</h1>
-            <p {...props(styles.scope)}>{entry.scope}</p>
+            {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
           </div>
-          {app?.Actions?.()}
+          {app.Actions?.()}
         </div>
-        {app?.View(context)}
-        <PluginGroups connection={context.connection} groups={groups ?? []} />
+        {app.View(context)}
+        <PluginGroups
+          connection={context.connection}
+          groups={groups}
+          titled={entry.to === "extensions"}
+        />
       </div>
     </div>
   );
 }
 
 /**
- * The Settings window both apps share: its sidebar of pages in three groups, This Mac, All
- * Devices and Server, and the page picked in a card beside it.
+ * The Settings window both apps share: its sidebar, the Nyte Server entry with its status over
+ * the app's pages, and the page picked in a card beside it.
  */
 export function SettingsApp({ connection }: { readonly connection: Connection }): ReactElement {
   const kept = usePersisted(settingsPage);
@@ -145,16 +139,18 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     }),
   );
 
-  const placed = placeSettings(settingsFeed.status === "ready" ? settingsFeed.data.settings : []);
-  const navigation = settingsNavigation(
-    placed.custom,
-    settingsFeed.status === "ready" ? settingsFeed.data.sections : [],
-  );
+  const server = useServerState(connection);
+  const settings = settingsFeed.status === "ready" ? settingsFeed.data.settings : [];
+  const placed = placeSettings(settings);
+  const navigation = settingsNavigation(placed);
   const entry = shownPage(navigation, kept, settingsFeed.status !== "loading");
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
+  const asked = readOpenSection(kept);
 
   const context: PageContext = {
     connection,
+    server,
+    settings,
     modelsView,
     catalog: modelsView === undefined ? undefined : toModelCatalog(modelsView),
     catalogError: modelsFeed.status === "error" ? modelsFeed.message : undefined,
@@ -169,15 +165,21 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
           <aside {...props(styles.sidebar)}>
             <SidebarHead open width={SIDEBAR_WIDTH} />
             <SettingsNavigation
-              section={entry?.to ?? readOpenSection(kept)}
+              section={entry?.to ?? (asked === undefined ? undefined : sectionPage(asked))}
               navigation={navigation}
+              serverStatus={server.status}
               onSection={(section) => settingsPage.set(section)}
             />
           </aside>
           <main {...props(cardSurface, styles.card)}>
             <div aria-hidden {...props(styles.cardDrag)} />
             {entry !== undefined && (
-              <SettingsPage key={entry.to} entry={entry} placed={placed} context={context} />
+              <SettingsPage
+                key={entry.to}
+                entry={entry}
+                groups={placed.get(entry.to) ?? []}
+                context={context}
+              />
             )}
           </main>
           <ToastStack />
