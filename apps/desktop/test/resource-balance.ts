@@ -51,10 +51,6 @@ function takenAt(): string {
     .join("\n");
 }
 
-interface ObservedTarget {
-  readonly observers: Set<object>;
-}
-
 export function trackResources(): ResourceBalance {
   const live = new Map<symbol, Held>();
   let baseline = new Set<symbol>();
@@ -250,7 +246,7 @@ export function trackResources(): ResourceBalance {
       unobserve?(target: Node): void;
       disconnect(): void;
     };
-    const watched = new Map<object, ObservedTarget & { release: Release }>();
+    const watched = new Map<object, { readonly observers: Set<object>; release: Release }>();
 
     class Tracked extends Base {
       override observe(target: Node, options?: unknown): void {

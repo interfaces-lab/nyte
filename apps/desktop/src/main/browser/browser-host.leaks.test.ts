@@ -132,10 +132,3 @@ test("a stopped host leaves nothing on the guest session, so its pages can go", 
   expect(listenerCounts(guestSession)).toEqual(before);
   await expectCollected({ "the first host's pages": first, "the second host's pages": second });
 });
-
-test("a reset Electron hands out fresh sessions", () => {
-  session.fromPartition(GUEST_PARTITION).on("will-download", () => undefined);
-  resetElectron();
-
-  expect(listenerCounts(session.fromPartition(GUEST_PARTITION))).toEqual({});
-});

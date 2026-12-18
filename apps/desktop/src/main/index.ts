@@ -37,7 +37,6 @@ import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
-import { holdSingleInstance } from "./single-instance.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
@@ -100,9 +99,11 @@ const alerts = new Alerts({
 surviveClosedPipe(process.stdout);
 surviveClosedPipe(process.stderr);
 
-const firstCopy = holdSingleInstance(app, () => {
-  void app.whenReady().then(comeForward);
-});
+// WARNING: a second copy would start its proxy on another port and move the windows' origin, and their storage, with it.
+const firstCopy = app.requestSingleInstanceLock();
+
+if (firstCopy) app.on("second-instance", () => void app.whenReady().then(comeForward));
+else app.exit(0);
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
   firstCopy && process.env["NYTE_RENDERER_URL"] === undefined

@@ -22,11 +22,12 @@ export type SplashState = "hold" | "shown" | "leaving" | "gone";
 
 /**
  * Decides when a window shows, and what. The parts that load from the server hold it while they
- * load. When the last lets go within `splashAfterMs`, the window shows the app a frame later and
+ * load. When the last lets go within `SPLASH_AFTER_MS`, the window shows the app a frame later and
  * never the splash; otherwise it shows the splash then, and hands over to the app once the parts
- * have loaded and the splash has been up `atLeastMs`, or once `giveUpMs` has passed. Nothing shows
- * before React's first commit, so the window's first words from main reach a mounted app, unless
- * that commit hasn't come by `giveUpMs`, when the splash shows rather than an empty window.
+ * have loaded and the splash has been up `SPLASH_AT_LEAST_MS`, or once `GIVE_UP_MS` has passed.
+ * Nothing shows before React's first commit, so the window's first words from main reach a mounted
+ * app, unless that commit hasn't come by `GIVE_UP_MS`, when the splash shows rather than an empty
+ * window.
  */
 export interface RevealGate {
   /** Holds the reveal until the answered function is called. Once the app is shown, it does nothing. */
@@ -49,9 +50,6 @@ export interface RevealGateOptions {
    * the splash on, so the window already shows it.
    */
   readonly splashedAt?: number | undefined;
-  readonly splashAfterMs?: number;
-  readonly atLeastMs?: number;
-  readonly giveUpMs?: number;
   /** How long `"leaving"` lasts before `"gone"`: the fade, or none with reduced motion. */
   readonly fadeMs?: number;
   readonly now?: () => number;
@@ -77,9 +75,6 @@ export function createRevealGate({
   show,
   splash,
   splashedAt: carriedAt,
-  splashAfterMs = SPLASH_AFTER_MS,
-  atLeastMs = SPLASH_AT_LEAST_MS,
-  giveUpMs = GIVE_UP_MS,
   fadeMs = 0,
   now = () => performance.now(),
   nextFrame = waitForFrame,
@@ -135,7 +130,7 @@ export function createRevealGate({
           splash("gone");
         }, fadeMs);
       },
-      Math.max(0, splashedAt + atLeastMs - now()),
+      Math.max(0, splashedAt + SPLASH_AT_LEAST_MS - now()),
     );
   };
 
@@ -180,8 +175,8 @@ export function createRevealGate({
     if (phase === "done") return;
     const since = now() - startedAt;
 
-    stopSplash = wait(showSplash, Math.max(0, splashAfterMs - since));
-    stopGivingUp = wait(giveUp, Math.max(0, giveUpMs - since));
+    stopSplash = wait(showSplash, Math.max(0, SPLASH_AFTER_MS - since));
+    stopGivingUp = wait(giveUp, Math.max(0, GIVE_UP_MS - since));
   };
 
   start();

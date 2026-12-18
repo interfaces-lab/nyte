@@ -34,29 +34,20 @@ test("main can't show a window the page is about to show itself", () => {
 
 test("a window's page carries the starting page's chase on, from where it had got to", () => {
   const [carry] = scripts(SPLASH_HEAD);
+  const since = Date.now() - 1200;
 
-  history.replaceState(null, "", `/?chat=1#nyte-splash-since=${String(Date.now() - 1200)}`);
+  history.replaceState(null, "", `/?chat=1#nyte-splash-since=${String(since)}`);
   run(carry ?? "");
 
   const root = document.documentElement;
 
   expect(root.getAttribute(SPLASH_ATTRIBUTE)).toBe("shown");
-  expect(root.hasAttribute(SPLASH_CONTINUE_ATTRIBUTE)).toBe(true);
+  expect(root.getAttribute(SPLASH_CONTINUE_ATTRIBUTE)).toBe(String(since));
   expect(Number.parseFloat(root.style.getPropertyValue("--nyte-splash-phase"))).toBeLessThanOrEqual(
     -1200,
   );
   expect(location.hash).toBe("");
   expect(location.search).toBe("?chat=1");
-});
-
-test("a window's page keeps when the splash it carries on first showed", () => {
-  const [carry] = scripts(SPLASH_HEAD);
-  const since = Date.now() - 1200;
-
-  history.replaceState(null, "", `/#nyte-splash-since=${String(since)}`);
-  run(carry ?? "");
-
-  expect(document.documentElement.getAttribute(SPLASH_CONTINUE_ATTRIBUTE)).toBe(String(since));
 });
 
 test("a window's page that loads before main showed the starting page carries no splash on", () => {
