@@ -35,6 +35,7 @@ import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
+import { holdSingleInstance } from "./single-instance.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
@@ -94,8 +95,12 @@ const alerts = new Alerts({
   openChat,
 });
 
+const firstCopy = holdSingleInstance(app, () => {
+  void app.whenReady().then(comeForward);
+});
+
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
-  process.env["NYTE_RENDERER_URL"] === undefined
+  firstCopy && process.env["NYTE_RENDERER_URL"] === undefined
     ? startLocalProxy({
         socketPath,
         rendererPort: Number(process.env["NYTE_RENDERER_PORT"]) || undefined,
@@ -386,6 +391,16 @@ function frontmostReadyWindow(): BrowserWindow | undefined {
   if (focused !== null && readyWindows.has(focused)) return focused;
 
   return appWindows().findLast((window) => !window.isDestroyed() && readyWindows.has(window));
+}
+
+function comeForward(): void {
+  const front = BrowserWindow.getFocusedWindow() ?? shownWindows().at(-1);
+
+  if (front === undefined) {
+    createWindow();
+  } else if (front.isVisible() || front.isMinimized()) {
+    revealWindow(front);
+  }
 }
 
 function revealWindow(window: BrowserWindow): void {
