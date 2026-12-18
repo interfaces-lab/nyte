@@ -88,12 +88,14 @@ export interface ChartSeries {
   readonly tint?: Tint | undefined;
 }
 
+/** One bar of a {@linkcode BarChart}, such as a day, with one value per series. */
 export interface ChartBucket {
   readonly key: string;
   readonly label: string;
   readonly values: readonly number[];
 }
 
+/** What a {@linkcode BarChart} plots and how it labels it. */
 export interface BarChartProps {
   readonly label: string;
   /** With two or more, each series is named above the first bar it appears in. */
@@ -221,6 +223,7 @@ function Readout({ bucket, series, format }: ReadoutProps): ReactElement | null 
   );
 }
 
+/** Stacked bars over a run of periods, with a readout of each bar's values on hover. */
 export function BarChart({
   label,
   series,
@@ -320,6 +323,7 @@ export function BarChart({
   );
 }
 
+/** The values a {@linkcode Sparkline} draws, and its size and hue. */
 export interface SparklineProps {
   readonly values: readonly number[];
   readonly tint?: Tint;
@@ -333,6 +337,7 @@ export interface SparklineProps {
 
 const SPARK_INSET = 1;
 
+/** A small trend line, sized to sit in a line of text beside the number it tracks. */
 export function Sparkline({
   values,
   tint,

@@ -54,8 +54,10 @@ const sizeStyles = create({
   "2xl": { width: space.s8, height: space.s8 },
 });
 
+/** A {@linkcode Spinner}'s width and height, from 12px (`xs`) to 32px (`2xl`). */
 export type SpinnerSize = keyof typeof sizeStyles;
 
+/** A moon that cycles through its phases while an AI agent works. For other loading, use `Loader`. */
 export function Spinner({
   size = "md",
   label,

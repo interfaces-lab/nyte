@@ -110,6 +110,10 @@ const styles = create({
   },
 });
 
+/**
+ * A checkbox with no label of its own. Name it with `aria-label`, or use `CheckboxField` for a
+ * visible label.
+ */
 export function Checkbox({
   size = "md",
   attention = false,
@@ -156,6 +160,7 @@ export function Checkbox({
   );
 }
 
+/** A checkbox with a visible label beside it and an optional description under the label. */
 export function CheckboxField({
   label,
   description,

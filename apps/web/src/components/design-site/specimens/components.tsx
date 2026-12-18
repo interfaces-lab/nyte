@@ -1,5 +1,4 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@nyte-ai/ui/avatar";
-import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "@nyte-ai/ui/bubble";
 import { Button } from "@nyte-ai/ui/button";
 import { BarChart, Sparkline } from "@nyte-ai/ui/chart";
 import type { ChartBucket, ChartSeries } from "@nyte-ai/ui/chart";
@@ -7,24 +6,8 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Command } from "@nyte-ai/ui/command";
 import { Icon, PanelToggleIcon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { Input, InputGroup, Textarea } from "@nyte-ai/ui/input";
-import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
-import { Message, MessageAvatar, MessageContent, MessageGroup } from "@nyte-ai/ui/message";
-import {
-  MessageScroller,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerProvider,
-  MessageScrollerViewport,
-} from "@nyte-ai/ui/message-scroller";
+import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Meter } from "@nyte-ai/ui/meter";
-import {
-  Questionnaire,
-  QuestionnaireChoice,
-  QuestionnaireChoices,
-  QuestionnaireItem,
-  QuestionnaireTitle,
-} from "@nyte-ai/ui/questionnaire";
 import { Row } from "@nyte-ai/ui/row";
 import { Slider } from "@nyte-ai/ui/slider";
 import { Tabs } from "@nyte-ai/ui/tabs";
@@ -99,7 +82,6 @@ const styles = create({
   },
   slider: { display: "flex", flexDirection: "column", gap: space.s1, width: "100%", maxWidth: 220 },
   sliderHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between" },
-  questionnaire: { width: "100%", maxWidth: 240 },
 });
 
 function AvatarSpecimen() {
@@ -121,19 +103,6 @@ function AvatarSpecimen() {
       <Avatar size="xs" tone="green" corners="rounded">
         <AvatarFallback>GR</AvatarFallback>
       </Avatar>
-    </div>
-  );
-}
-
-function BubbleSpecimen() {
-  return (
-    <div className="design-xray">
-      <BubbleGroup data-xray="BubbleGroup">
-        <Bubble data-xray="Bubble" align="end">
-          <BubbleContent data-xray="BubbleContent">Ship it?</BubbleContent>
-          <BubbleReactions data-xray="BubbleReactions">+1</BubbleReactions>
-        </Bubble>
-      </BubbleGroup>
     </div>
   );
 }
@@ -300,53 +269,6 @@ function InputSpecimen() {
   );
 }
 
-function MarkerSpecimen() {
-  return (
-    <div className="design-xray">
-      <Marker data-xray="Marker" role="status">
-        <MarkerIcon data-xray="MarkerIcon">
-          <Icon name="clock" size="xs" />
-        </MarkerIcon>
-        <MarkerContent data-xray="MarkerContent">Waiting for input</MarkerContent>
-      </Marker>
-    </div>
-  );
-}
-
-function MessageSpecimen() {
-  return (
-    <div className="design-xray">
-      <MessageGroup data-xray="MessageGroup">
-        <Message data-xray="Message">
-          <MessageAvatar data-xray="MessageAvatar">NY</MessageAvatar>
-          <MessageContent data-xray="MessageContent">Inspect this file?</MessageContent>
-        </Message>
-      </MessageGroup>
-    </div>
-  );
-}
-
-function MessageScrollerSpecimen() {
-  return (
-    <div className="design-xray">
-      <MessageScrollerProvider>
-        <MessageScroller data-xray="MessageScroller">
-          <MessageScrollerViewport data-xray="MessageScrollerViewport">
-            <MessageScrollerContent data-xray="MessageScrollerContent">
-              <MessageScrollerItem data-xray="MessageScrollerItem" messageId="question">
-                Hello.
-              </MessageScrollerItem>
-              <MessageScrollerItem data-xray="MessageScrollerItem" messageId="answer">
-                Hi there.
-              </MessageScrollerItem>
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-        </MessageScroller>
-      </MessageScrollerProvider>
-    </div>
-  );
-}
-
 function MeterSpecimen() {
   return (
     <div {...props(styles.stack)}>
@@ -358,22 +280,6 @@ function MeterSpecimen() {
         </Meter.Track>
       </Meter.Root>
     </div>
-  );
-}
-
-const timing = [{ name: "timing", choices: [{ value: "now" }, { value: "review" }] }] as const;
-
-function QuestionnaireSpecimen() {
-  return (
-    <Questionnaire items={timing} xstyle={styles.questionnaire}>
-      <QuestionnaireItem name="timing">
-        <QuestionnaireTitle>When should it run?</QuestionnaireTitle>
-        <QuestionnaireChoices>
-          <QuestionnaireChoice value="now">Now</QuestionnaireChoice>
-          <QuestionnaireChoice value="review">After review</QuestionnaireChoice>
-        </QuestionnaireChoices>
-      </QuestionnaireItem>
-    </Questionnaire>
   );
 }
 
@@ -446,14 +352,6 @@ function TabsSpecimen() {
   );
 }
 
-function TextareaSpecimen() {
-  return (
-    <div {...props(styles.stack)}>
-      <Textarea placeholder="Answer in concise sentences." aria-label="System prompt" />
-    </div>
-  );
-}
-
 function ToastSpecimen() {
   return (
     <div {...props(styles.row)}>
@@ -480,7 +378,6 @@ function ToastSpecimen() {
 export const componentSpecimens = {
   autocomplete: AutocompleteDemo,
   avatar: AvatarSpecimen,
-  bubble: BubbleSpecimen,
   button: ButtonSpecimen,
   chart: ChartSpecimen,
   checkbox: CheckboxDemo,
@@ -491,22 +388,17 @@ export const componentSpecimens = {
   icon: IconSpecimen,
   input: InputSpecimen,
   kbd: KbdDemo,
-  marker: MarkerSpecimen,
   menu: MenuDemo,
-  message: MessageSpecimen,
-  "message-scroller": MessageScrollerSpecimen,
   meter: MeterSpecimen,
   "number-field": NumberFieldDemo,
   popover: PopoverDemo,
   "preview-card": PreviewCardDemo,
-  questionnaire: QuestionnaireSpecimen,
   row: RowSpecimen,
   select: SelectDemo,
   slider: SliderSpecimen,
   spinner: SpinnerSpecimen,
   switch: SwitchDemo,
   tabs: TabsSpecimen,
-  textarea: TextareaSpecimen,
   toast: ToastSpecimen,
   toggle: ToggleGroupDemo,
   toolbar: ToolbarDemo,

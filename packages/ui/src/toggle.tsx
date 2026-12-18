@@ -14,6 +14,10 @@ const styles = create({
   sliding: { backgroundColor: "transparent" },
 });
 
+/**
+ * A button that stays pressed until pressed again. Inside a `ToggleGroup`, its `value` joins the
+ * group's choice.
+ */
 export function Toggle<Value extends string>({
   indicator = "fill",
   size = "md",

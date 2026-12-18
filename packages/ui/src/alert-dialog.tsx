@@ -17,8 +17,10 @@ const styles = create({
   },
 });
 
+/** Makes a handle that opens a `ConfirmDialog` for one item, with `openWithPayload(item)`. */
 export const createConfirmHandle = AlertDialog.createHandle;
 
+/** Opens and closes a `ConfirmDialog` from outside it, carrying the item being confirmed. */
 export type ConfirmHandle<Payload> = AlertDialog.Handle<Payload>;
 
 interface ConfirmContent {

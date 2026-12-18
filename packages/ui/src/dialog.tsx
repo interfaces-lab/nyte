@@ -103,14 +103,23 @@ function DialogPopup({
   );
 }
 
+/** A modal panel in the middle of the window, for a short task the user finishes or cancels. */
 const dialogParts = {
+  /** Holds the open state. Renders nothing itself. */
   Root: Dialog.Root,
+  /** Opens the dialog when pressed. */
   Trigger: styled("Dialog.Trigger", Dialog.Trigger),
+  /** The panel, with its own portal and backdrop. `tint` gives it a hue. */
   Popup: DialogPopup,
+  /** Stacks the title and description. */
   Header: styled("Dialog.Header", "div", styles.header, "dialog-header"),
+  /** The heading, which also labels the dialog for screen readers. */
   Title: styled("Dialog.Title", Dialog.Title, [text.lg, styles.title], "dialog-title"),
+  /** Secondary text under the title, which also describes the dialog for screen readers. */
   Description: styled("Dialog.Description", Dialog.Description, [text.base, styles.description]),
+  /** Lays the buttons out in equal widths, stacking them in a narrow dialog. */
   Footer: styled("Dialog.Footer", "div", styles.footer, "dialog-footer"),
+  /** Closes the dialog when pressed. */
   Close: styled("Dialog.Close", Dialog.Close),
 };
 

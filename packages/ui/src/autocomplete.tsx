@@ -146,12 +146,22 @@ const itemIndicatorVariants = create({
 
 type AutocompleteVariant = keyof typeof inputVariants;
 
+/**
+ * Picks one value from a long list by typing to narrow it down. Holds the value, the search text
+ * and the open state.
+ */
 export const Autocomplete = Combobox.Root;
 
+/**
+ * Groups related options. Pass the group's own `items` and render them with
+ * `AutocompleteCollection`.
+ */
 export const AutocompleteGroup = Combobox.Group;
 
+/** Renders the matching items of the `AutocompleteGroup` it sits in. */
 export const AutocompleteCollection = Combobox.Collection;
 
+/** An outlined button that shows the chosen value and opens the popup. */
 export function AutocompleteTrigger({
   width,
   xstyle,
@@ -169,6 +179,7 @@ export function AutocompleteTrigger({
   );
 }
 
+/** A button that clears the chosen value. Give it an icon and an `aria-label`. */
 export const AutocompleteClear = styled(
   "AutocompleteClear",
   Combobox.Clear,
@@ -176,6 +187,7 @@ export const AutocompleteClear = styled(
   "autocomplete-clear",
 );
 
+/** Props of the autocomplete popup, with the options for where it sits against its trigger. */
 export type AutocompleteContentProps = StyledProps<
   Combobox.Popup.Props,
   Restyle<"AutocompleteContent">
@@ -185,6 +197,7 @@ export type AutocompleteContentProps = StyledProps<
     "side" | "align" | "sideOffset" | "alignOffset" | "anchor" | "collisionAvoidance"
   >;
 
+/** The popup that holds the search field and the list. */
 export function AutocompleteContent({
   side = "bottom",
   align = "start",
@@ -224,6 +237,7 @@ export function AutocompleteContent({
   );
 }
 
+/** The search field that narrows the list as people type. */
 export function AutocompleteInput({
   variant = "popup",
   className,
@@ -251,6 +265,7 @@ export function AutocompleteInput({
   );
 }
 
+/** Holds the options and scrolls when they don't fit. */
 export function AutocompleteList({
   variant = "popup",
   className,
@@ -269,6 +284,7 @@ export function AutocompleteList({
   );
 }
 
+/** One option, with a checkmark when chosen. */
 export function AutocompleteItem({
   variant = "popup",
   children,
@@ -297,6 +313,7 @@ export function AutocompleteItem({
   );
 }
 
+/** A small heading that names an `AutocompleteGroup`. */
 export const AutocompleteGroupLabel = styled(
   "AutocompleteGroupLabel",
   Combobox.GroupLabel,
@@ -304,6 +321,7 @@ export const AutocompleteGroupLabel = styled(
   "autocomplete-group-label",
 );
 
+/** A line between groups of options. */
 export const AutocompleteSeparator = styled(
   "AutocompleteSeparator",
   Combobox.Separator,
@@ -311,6 +329,7 @@ export const AutocompleteSeparator = styled(
   "autocomplete-separator",
 );
 
+/** The message shown when nothing matches the search. */
 export const AutocompleteEmpty = styled(
   "AutocompleteEmpty",
   Combobox.Empty,
@@ -318,6 +337,9 @@ export const AutocompleteEmpty = styled(
   "autocomplete-empty",
 );
 
+/**
+ * A message about the list, such as a loading notice, announced to screen readers when it changes.
+ */
 export const AutocompleteStatus = styled(
   "AutocompleteStatus",
   Combobox.Status,

@@ -80,8 +80,10 @@ const styles = create({
   },
 });
 
+/** Holds a number and its limits. Put a `NumberFieldGroup` inside it. */
 export const NumberField = NumberFieldPrimitive.Root;
 
+/** The frame that joins the decrement button, the value and the increment button. */
 export const NumberFieldGroup = styled(
   "NumberFieldGroup",
   NumberFieldPrimitive.Group,
@@ -89,6 +91,7 @@ export const NumberFieldGroup = styled(
   "number-field-group",
 );
 
+/** The editable value, centred in tabular figures. It needs an `aria-label` or a linked label. */
 export const NumberFieldInput = styled(
   "NumberFieldInput",
   NumberFieldPrimitive.Input,
@@ -96,6 +99,7 @@ export const NumberFieldInput = styled(
   "number-field-input",
 );
 
+/** Steps the value down. It shows a minus sign unless given children. */
 export function NumberFieldDecrement({
   children = "−",
   xstyle,
@@ -117,6 +121,7 @@ export function NumberFieldDecrement({
   );
 }
 
+/** Steps the value up. It shows a plus sign unless given children. */
 export function NumberFieldIncrement({
   children = "+",
   xstyle,

@@ -104,10 +104,12 @@ const glyphSizes = create({
   lg: { width: glyph.lg, height: glyph.lg },
 });
 
+/** An icon's width and height, from 10px (`2xs`) to 20px (`lg`). */
 export type GlyphSize = keyof typeof glyphSizes;
 
 const ControlGlyphContext = createContext(false);
 
+/** Makes every icon inside take the text colour of the control around it, at full opacity. */
 export function ControlGlyphs({ children }: { readonly children: ReactNode }): ReactElement {
   return <ControlGlyphContext value={true}>{children}</ControlGlyphContext>;
 }
@@ -145,6 +147,7 @@ function IconFrame({
   );
 }
 
+/** Which glyph an {@linkcode Icon} draws, at what size, and its accessible name. */
 export type IconProps = {
   readonly size?: GlyphSize;
   readonly label?: string;
@@ -156,6 +159,7 @@ export type IconProps = {
   | { readonly name: FilledIconName; readonly variant: "filled" }
 );
 
+/** One glyph from Nyte's icon set, hidden from screen readers unless it has a `label`. */
 export function Icon(iconProps: IconProps): ReactElement {
   const { size = "md", label, className, style, xstyle } = iconProps;
 
@@ -205,6 +209,7 @@ export function IconSwap(iconProps: IconProps): ReactElement {
   );
 }
 
+/** The edge of the window a {@linkcode PanelToggleIcon}'s panel is on. */
 export type PanelSide = "left" | "right" | "bottom";
 
 const PANES = {
@@ -227,6 +232,10 @@ const PANES = {
 
 const PANEL_FRAME = { x: 2.75, y: 4.75, width: 18.5, height: 14.5, rx: 2 } as const;
 
+/**
+ * A window whose panel grows in or shrinks away as `visible` changes, for a button that shows or
+ * hides a panel.
+ */
 export function PanelToggleIcon({
   side,
   visible,
@@ -260,6 +269,7 @@ export function PanelToggleIcon({
   );
 }
 
+/** Where a {@linkcode SplitPreviewIcon}'s new pane opens. */
 export type SplitSide = "right" | "down";
 
 const SPLITS = {
@@ -275,6 +285,7 @@ const SPLITS = {
   },
 } as const;
 
+/** A window with a divider whose new pane fills in when the control around it is hovered or focused. */
 export function SplitPreviewIcon({
   side,
   size = "md",

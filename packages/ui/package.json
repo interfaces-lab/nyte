@@ -234,11 +234,6 @@
       "types": "./dist/tabs.d.ts",
       "default": "./dist/tabs.js"
     },
-    "./textarea": {
-      "nyte-source": "./src/input.tsx",
-      "types": "./dist/input.d.ts",
-      "default": "./dist/input.js"
-    },
     "./toast": {
       "nyte-source": "./src/toast.tsx",
       "types": "./dist/toast.d.ts",
@@ -314,6 +309,11 @@
       "nyte-source": "./src/avatar.tsx",
       "types": "./dist/avatar.d.ts",
       "default": "./dist/avatar.js"
+    },
+    "./doc": {
+      "nyte-source": "./src/doc.ts",
+      "types": "./dist/doc.d.ts",
+      "default": "./dist/doc.js"
     },
     "./style": {
       "nyte-source": "./src/style.ts",

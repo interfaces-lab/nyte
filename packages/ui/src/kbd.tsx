@@ -81,11 +81,13 @@ const KEY_GLYPHS: Readonly<Partial<Record<string, IconName>>> = {
   "↵": "return",
 };
 
+/** How large a {@linkcode Kbd}'s keys are. */
 export type KbdSize = "sm" | "md";
 
 /** How a {@linkcode Kbd} draws its keys: one pill around them all, a cap per key, or bare text. */
 export type KbdVariant = "pill" | "keycap" | "plain";
 
+/** The keys a {@linkcode Kbd} shows and how it draws them. */
 export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, "children"> & {
   readonly keys: readonly string[];
   readonly size?: KbdSize;
@@ -101,6 +103,7 @@ function KeyLabel({ name, size }: { readonly name: string; readonly size: KbdSiz
   return <Icon name={glyphName} size={size === "md" ? "sm" : "xs"} label={name} />;
 }
 
+/** A keyboard shortcut, drawn as a pill, a row of key caps or plain text. */
 export function Kbd({
   keys,
   size = "sm",

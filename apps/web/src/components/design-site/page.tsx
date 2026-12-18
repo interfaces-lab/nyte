@@ -2,6 +2,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Link } from "@tanstack/react-router";
 import { pageContent } from "~/lib/content";
 import type { DocPage, NavItem } from "~/lib/docs";
+import { ComponentDocs } from "./component-docs";
 import { designMdxComponents } from "./mdx";
 import { DesignMain } from "./shell";
 
@@ -15,6 +16,7 @@ export function DesignPageView({ page }: { page: DocPage }) {
         <hr className="design-rule" />
         <article className="design-article doc-prose">
           <content.body components={designMdxComponents} />
+          <ComponentDocs docs={page.docs} />
         </article>
         {page.previous || page.next ? (
           <>

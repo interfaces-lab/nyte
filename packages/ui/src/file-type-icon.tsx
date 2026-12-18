@@ -136,6 +136,10 @@ function resolveFileIcon(path: string): ResolvedIcon {
   };
 }
 
+/**
+ * The icon for a file's type, picked from its path. It draws from `FileTypeIconSprite`, which has
+ * to be on the page.
+ */
 export function FileTypeIcon({ path }: { readonly path: string }): ReactElement {
   const icon = resolveFileIcon(path);
 
@@ -171,6 +175,7 @@ export function folderIconHtml(): string {
   return `<span aria-hidden="true" class="${folderClass}"><svg width="100%" height="100%" focusable="false"><use href="#${FOLDER_SYMBOL}"></use></svg></span>`;
 }
 
+/** The sprite sheet file type icons draw from. Render it once, near the root of the page. */
 export function FileTypeIconSprite(): ReactElement {
   return (
     <span aria-hidden="true" {...props(styles.sprite)}>

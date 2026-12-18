@@ -308,8 +308,10 @@ const panelStyles = create({
   },
 });
 
+/** The looks `Tabs.Root` can give its tabs. */
 export type TabsVariant = keyof typeof tabs;
 
+/** The sizes `Tabs.Root` can give its tabs. */
 export type TabsSize = "sm" | "md" | "lg";
 
 interface TabsContextValue {
@@ -426,10 +428,19 @@ function TabsTab({ variant: own, xstyle, className, style, ...rest }: TabsTabPro
   );
 }
 
+/** Switches between views that share one place on screen. Set the look once on `Tabs.Root`. */
 export const Tabs = {
+  /** Holds the active tab and sets the variant and size of every tab inside it. */
   Root: TabsRoot,
+  /** Holds the tabs and draws the sliding indicator for segmented and underline tabs. */
   List: TabsList,
+  /** One tab. Its `value` names the panel it shows. */
   Tab: TabsTab,
+  /** The content shown while the tab with the same `value` is active. */
   Panel: styled("Tabs.Panel", TabsPrimitive.Panel, panelStyles.base),
+  /**
+   * A box that follows the active tab, for a tab strip you style yourself. Segmented and underline
+   * lists already draw one.
+   */
   Indicator: styled("Tabs.Indicator", TabsPrimitive.Indicator, indicator.base),
 };

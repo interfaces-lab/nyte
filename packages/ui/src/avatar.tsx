@@ -179,10 +179,13 @@ const toneScopes = {
   green: surfaceTheme.green,
 } as const;
 
+/** The width and height of an {@linkcode Avatar}, from 20px (`xs`) to 36px (`lg`). */
 export type AvatarSize = keyof typeof sizeStyles;
 
+/** Whether an {@linkcode Avatar} is fully round or a rounded square. */
 export type AvatarCorners = "circle" | "rounded";
 
+/** The hue of an {@linkcode Avatar}'s fallback fill and initials. */
 export type AvatarTone = keyof typeof toneScopes;
 
 /** Whether an {@linkcode Avatar} draws a hairline ring around its image (`outline`) or none (`plain`). */
@@ -195,6 +198,7 @@ interface AvatarGroupValue {
 
 const AvatarGroupContext = createContext<AvatarGroupValue>({});
 
+/** A person or account as a photo, with initials in its place until the photo loads or if it fails. */
 export function Avatar({
   className,
   corners,
@@ -237,6 +241,7 @@ export function Avatar({
   );
 }
 
+/** A row of overlapping avatars that shows the first `max` and counts the rest as +N. */
 export function AvatarGroup({
   children,
   className,
@@ -316,6 +321,7 @@ export function AvatarGroup({
   );
 }
 
+/** The photo inside an {@linkcode Avatar}. It stays hidden until it loads. */
 export const AvatarImage = styled(
   "AvatarImage",
   AvatarPrimitive.Image,
@@ -323,6 +329,7 @@ export const AvatarImage = styled(
   "avatar-image",
 );
 
+/** What an {@linkcode Avatar} shows while its photo loads or when it fails, usually initials. */
 export const AvatarFallback = styled(
   "AvatarFallback",
   AvatarPrimitive.Fallback,

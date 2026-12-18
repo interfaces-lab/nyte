@@ -6,6 +6,6 @@
 
 ## Component docs (`content/design/`)
 
-- Typecheck skips MDX. `pnpm --dir apps/web test` checks the design pages against their `meta.json`, the `@nyte-ai/ui` subpaths and the MDX component registry.
+- Typecheck skips MDX. `pnpm --dir apps/web test` checks the design pages against their `meta.json`, the `@nyte-ai/ui` doc files and the MDX component registry.
 - A component page shows `src/components/components/examples/<page>/<example>.tsx` as `<Example name="<page>/<example>" />` under a `##` heading.
-- For a `## Props` section, read names, defaults and union members from the subpath's `nyte-source` file. List every member of every exported union, and leave out Base UI's own props.
+- A page's usage, accessibility and props come from the doc file of each `@nyte-ai/ui` entry it shows, `packages/ui/src/<entry>.doc.ts`, rendered below the examples and appended to the page's Markdown. Write guidance and props there, not in the MDX. Internal entries, Nyte's chat and editor parts, get no page.

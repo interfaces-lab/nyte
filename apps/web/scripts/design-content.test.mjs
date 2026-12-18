@@ -1,26 +1,15 @@
 import { deepEqual } from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const design = join(web, "content/design");
 const examples = join(web, "src/components/components/examples");
-const uiManifest = join(web, "../../packages/ui/package.json");
+const ui = join(web, "../../packages/ui");
 
-const COMPONENT_FOLDERS = ["components", "editor"];
-
-const PAGE_FOR_SUBPATH = {
-  "./alert-dialog": "components/dialog",
-  "./toggle-group": "components/toggle",
-  "./editor/diagnostic": "editor/diagnostic-icon",
-  "./editor/popup": "editor/editor-popup",
-  "./worker-pool": null,
-};
-
-const BODY_LINE =
-  /^(?:#{2,3} \S.*|<Example name="[^"]+"(?: align="(?:center|start|stretch)")? \/>|\|.*\||`.*)$/;
+const BODY_LINE = /^(?:## \S.*|<Example name="[^"]+"(?: align="(?:center|start|stretch)")? \/>)$/;
 
 const readText = (path) => readFileSync(path, "utf8");
 
@@ -89,25 +78,43 @@ await test("every design page is registered in its folder's meta.json, and every
   deepEqual(problems, []);
 });
 
-await test("every component subpath of @nyte-ai/ui has a page", () => {
-  const exportsMap = JSON.parse(readText(uiManifest)).exports;
+await test("every component entry of @nyte-ai/ui has a doc file, and every public one a page", async () => {
+  const exportsMap = JSON.parse(readText(join(ui, "package.json"))).exports;
+  const shown = new Set();
   const problems = [];
 
   for (const [subpath, target] of Object.entries(exportsMap)) {
-    const source = typeof target === "object" && target !== null ? target["nyte-source"] : null;
+    const source = target["nyte-source"];
 
-    if (typeof source !== "string" || !source.endsWith(".tsx")) continue;
+    if (!source?.endsWith(".tsx")) continue;
 
-    const page =
-      subpath in PAGE_FOR_SUBPATH
-        ? PAGE_FOR_SUBPATH[subpath]
-        : subpath.startsWith("./editor/")
-          ? subpath.slice(2)
-          : `components/${subpath.slice(2)}`;
+    const docFile = source.replace(/\.tsx$/, ".doc.ts");
 
-    if (page !== null && !existsSync(join(design, `${page}.mdx`))) {
+    if (!existsSync(join(ui, docFile))) {
       problems.push(
-        `@nyte-ai/ui${subpath.slice(1)} has no page. Add content/design/${page}.mdx and register it in meta.json, or map it in PAGE_FOR_SUBPATH in this test.`,
+        `@nyte-ai/ui${subpath.slice(1)} has no doc file. Add packages/ui/${docFile.slice(2)}, typed as ComponentDoc<typeof import("./${basename(source)}")>.`,
+      );
+      continue;
+    }
+
+    const { doc } = await import(join(ui, docFile));
+
+    if (doc.status === "internal") continue;
+
+    const page = doc.page ?? basename(source, ".tsx");
+
+    shown.add(page);
+    if (!existsSync(join(design, "components", `${page}.mdx`))) {
+      problems.push(
+        `@nyte-ai/ui${subpath.slice(1)} is public but has no page. Add content/design/components/${page}.mdx and register it in meta.json, or set its doc's page.`,
+      );
+    }
+  }
+
+  for (const page of mdxPages("components")) {
+    if (!shown.has(page)) {
+      problems.push(
+        `content/design/components/${page}.mdx shows no public doc. Name it in a doc's page, or delete the page if its entry is internal.`,
       );
     }
   }
@@ -115,38 +122,36 @@ await test("every component subpath of @nyte-ai/ui has a page", () => {
   deepEqual(problems, []);
 });
 
-await test("component pages hold frontmatter, examples and prop tables only", () => {
+await test("component pages hold frontmatter and examples only", () => {
   const problems = [];
 
-  for (const folder of COMPONENT_FOLDERS) {
-    for (const page of mdxPages(folder)) {
-      const where = `content/design/${folder}/${page}.mdx`;
-      const { frontmatter, body } = splitPage(readText(join(design, folder, `${page}.mdx`)));
+  for (const page of mdxPages("components")) {
+    const where = `content/design/components/${page}.mdx`;
+    const { frontmatter, body } = splitPage(readText(join(design, "components", `${page}.mdx`)));
 
-      for (const field of ["title", "description"]) {
-        if (!new RegExp(`^${field}: \\S`, "m").test(frontmatter)) {
-          problems.push(`${where} needs a "${field}" in its frontmatter.`);
-        }
+    for (const field of ["title", "description"]) {
+      if (!new RegExp(`^${field}: \\S`, "m").test(frontmatter)) {
+        problems.push(`${where} needs a "${field}" in its frontmatter.`);
       }
+    }
 
-      for (const line of body.split("\n")) {
-        if (line.trim() === "") continue;
+    for (const line of body.split("\n")) {
+      if (line.trim() === "") continue;
 
-        if (!BODY_LINE.test(line)) {
-          problems.push(
-            `${where}: "${line}" is body prose. A component page is ## headings over <Example name="${page}/<example>" />, and a ## Props section of tables.`,
-          );
-        }
+      if (!BODY_LINE.test(line)) {
+        problems.push(
+          `${where}: "${line}" is body prose. A component page is ## headings over <Example name="${page}/<example>" />. Its usage and props come from the entry's doc file in packages/ui.`,
+        );
       }
+    }
 
-      for (const [, name] of body.matchAll(/<Example name="([^"]+)"/g)) {
-        if (!name?.startsWith(`${page}/`)) {
-          problems.push(`${where} shows "${name}"; its examples live under examples/${page}/.`);
-        } else if (!existsSync(join(examples, `${name}.tsx`))) {
-          problems.push(
-            `${where} shows "${name}", but src/components/components/examples/${name}.tsx doesn't exist.`,
-          );
-        }
+    for (const [, name] of body.matchAll(/<Example name="([^"]+)"/g)) {
+      if (!name?.startsWith(`${page}/`)) {
+        problems.push(`${where} shows "${name}"; its examples live under examples/${page}/.`);
+      } else if (!existsSync(join(examples, `${name}.tsx`))) {
+        problems.push(
+          `${where} shows "${name}", but src/components/components/examples/${name}.tsx doesn't exist.`,
+        );
       }
     }
   }

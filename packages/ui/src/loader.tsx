@@ -22,6 +22,7 @@ const styles = create({
   track: { opacity: 0.25 },
 });
 
+/** A turning ring for waiting on the app or the network. While an AI agent works, use `Spinner`. */
 export function Loader({
   className,
   style,

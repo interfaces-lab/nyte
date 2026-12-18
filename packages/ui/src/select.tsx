@@ -176,12 +176,21 @@ const styles = create({
   itemIndicator: { display: "flex" },
 });
 
+/** The heights a `SelectTrigger` comes in, matching the button sizes of the same name. */
 export type SelectTriggerSize = "sm" | "md" | "lg" | "xl";
 
+/**
+ * Holds a select's chosen value and open state. Put a `SelectTrigger` and a `SelectContent` inside
+ * it.
+ */
 export const Select = SelectPrimitive.Root;
 
+/** Groups related options under a `SelectGroupLabel`. */
 export const SelectGroup = SelectPrimitive.Group;
 
+/**
+ * An outlined button that shows the chosen value and opens the list. Put a `SelectValue` inside it.
+ */
 export function SelectTrigger({
   size = "md",
   width = "standard",
@@ -218,8 +227,10 @@ export function SelectTrigger({
   );
 }
 
+/** Shows the chosen option's label, or a placeholder, inside a `SelectTrigger`. */
 export const SelectValue = SelectPrimitive.Value;
 
+/** The popup that holds a select's options, with scroll arrows when they don't fit. */
 export function SelectContent({
   side = "bottom",
   align = "end",
@@ -289,6 +300,7 @@ export function SelectContent({
   );
 }
 
+/** A small heading that names a `SelectGroup`. */
 export function SelectGroupLabel({
   xstyle,
   className,
@@ -304,6 +316,7 @@ export function SelectGroupLabel({
   );
 }
 
+/** A line between groups of options. */
 export function SelectSeparator({
   inset = false,
   xstyle,
@@ -326,6 +339,7 @@ export function SelectSeparator({
   );
 }
 
+/** One option in a select, with an optional description under its label. */
 export function SelectItem({
   description,
   variant = "default",

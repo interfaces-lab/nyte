@@ -485,22 +485,40 @@ function CommandFooter({
   );
 }
 
+/**
+ * A search palette that opens over the app behind a dimmed backdrop, for finding and running
+ * commands, files and other things.
+ */
 const commandParts = {
+  /** Holds the palette's open state. */
   Root: Dialog.Root,
+  /** Opens the palette. Pass a `Button` through `render`. */
   Trigger: styled("Command.Trigger", Dialog.Trigger),
+  /**
+   * The palette itself. Takes the matching `items` and the search text, and doesn't filter on its
+   * own.
+   */
   Popup: CommandPopup,
+  /** The search field at the top of the palette. It takes focus when the palette opens. */
   Input: CommandInput,
+  /** Holds the palette's groups and items, and scrolls when they don't fit. */
   List: styled("Command.List", Autocomplete.List, styles.list, "command-list"),
+  /** Groups related items under an optional `heading`. */
   Group: CommandGroup,
+  /** A line between groups. */
   Separator: styled(
     "Command.Separator",
     Autocomplete.Separator,
     styles.separator,
     "command-separator",
   ),
+  /** One result. Run its action from `onClick`. */
   Item: CommandItem,
+  /** The message shown when there are no results. */
   Empty: styled("Command.Empty", Autocomplete.Empty, [text.base, styles.empty], "command-empty"),
+  /** A strip under the list with key hints for navigating, choosing and closing. */
   Footer: CommandFooter,
+  /** Closes the palette. Pass a `Button` through `render`. */
   Close: styled("Command.Close", Dialog.Close),
 };
 

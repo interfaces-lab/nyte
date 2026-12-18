@@ -171,6 +171,7 @@ const Section = createContext<"body" | "footer">("body");
 
 type Align = "start" | "center" | "end";
 
+/** How a {@linkcode Table} sizes and frames itself. Other props go to its `table` element. */
 export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "width"> & {
   /** Fixes the layout to this many pixels; the columns take their `TableHead` widths. */
   readonly width?: number | undefined;
@@ -213,10 +214,12 @@ export function Table({
   );
 }
 
+/** The header rows of a {@linkcode Table}. */
 export function TableHeader(rest: ComponentProps<"thead">): ReactElement {
   return <thead data-slot="table-header" {...rest} />;
 }
 
+/** The rows of data in a {@linkcode Table}. */
 export function TableBody(rest: ComponentProps<"tbody">): ReactElement {
   return (
     <Section value="body">
@@ -225,6 +228,7 @@ export function TableBody(rest: ComponentProps<"tbody">): ReactElement {
   );
 }
 
+/** Rows after the data, such as totals, set apart by a rule above. */
 export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
   return (
     <Section value="footer">
@@ -233,11 +237,13 @@ export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
   );
 }
 
+/** How a {@linkcode TableRow} shows hover, focus and selection. */
 export type TableRowProps = ComponentProps<"tr"> & {
   readonly interactive?: boolean;
   readonly selected?: boolean;
 };
 
+/** One row of a {@linkcode Table}. */
 export function TableRow({
   interactive = false,
   selected = false,
@@ -260,6 +266,7 @@ export function TableRow({
   );
 }
 
+/** How a {@linkcode TableHead} aligns its content and how wide its column is. */
 export type TableHeadProps = Omit<
   ComponentProps<"th">,
   "align" | "className" | "style" | "width"
@@ -269,6 +276,7 @@ export type TableHeadProps = Omit<
   readonly width?: number | undefined;
 };
 
+/** A column heading. Put a {@linkcode TableResizer} inside it to make the column resizable. */
 export function TableHead({
   align = "start",
   width,
@@ -299,13 +307,16 @@ export function TableHead({
   );
 }
 
+/** Whether a {@linkcode TableCell} uses primary or secondary text. */
 export type TableCellTone = "primary" | "secondary";
 
+/** How a {@linkcode TableCell} aligns and colours its content. */
 export type TableCellProps = Omit<ComponentProps<"td">, "align" | "className" | "style"> & {
   readonly align?: Align;
   readonly tone?: TableCellTone;
 };
 
+/** One cell of data. In a {@linkcode TableFooter} it takes the footer's rule and weight. */
 export function TableCell({
   align = "start",
   tone = "primary",
@@ -339,6 +350,7 @@ function alignment(align: Align) {
   return align === "center" ? styles.center : align === "end" && styles.end;
 }
 
+/** The path a {@linkcode TablePath} shows. */
 export interface TablePathProps {
   /** The path as the user knows it, such as `packages/ui/src/table.tsx`. */
   readonly path: string;

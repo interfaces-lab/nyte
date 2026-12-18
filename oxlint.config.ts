@@ -428,6 +428,12 @@ export default defineConfig({
       rules: { "eslint/no-restricted-imports": ["error", { paths: runtimeLoadImports }] },
     },
     {
+      files: ["packages/ui/src/**/*.doc.ts"],
+      rules: {
+        "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+      },
+    },
+    {
       files: ["packages/sdk/src/view/**", "packages/sdk/src/react/**"],
       rules: {
         "eslint/no-restricted-imports": [

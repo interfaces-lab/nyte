@@ -26,10 +26,13 @@ const styles = create({
   },
 });
 
+/** Shows more about a link or chip while the pointer rests on it or it has keyboard focus. */
 export const PreviewCard = PreviewCardPrimitive.Root;
 
+/** The link or chip that opens the card. Renders an `a` element. */
 export const PreviewCardTrigger = PreviewCardPrimitive.Trigger;
 
+/** The card, with its own portal and positioner, up to 260px wide. */
 export function PreviewCardContent({
   anchor,
   side,

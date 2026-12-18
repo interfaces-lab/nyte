@@ -233,6 +233,7 @@ function activateRow(event: RowClickEvent) {
   if (!primary.dispatchEvent(new MouseEvent("click", event.nativeEvent))) event.preventDefault();
 }
 
+/** One line of a list. A click on it that misses its other controls runs `Row.Primary`. */
 export function Row({
   className,
   interactive = false,

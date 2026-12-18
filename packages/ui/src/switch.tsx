@@ -125,6 +125,7 @@ function SwitchControl({
   );
 }
 
+/** A switch with no visible label. `label` becomes its accessible name. */
 export function Switch({
   label,
   ...rest
@@ -132,12 +133,14 @@ export function Switch({
   return <SwitchControl aria-label={label} {...rest} />;
 }
 
+/** The props of a labelled switch row: the switch's own plus `label`, `description` and `id`. */
 export type SwitchFieldProps = Omit<
   ComponentProps<typeof SwitchControl>,
   "aria-label" | "aria-labelledby" | "nativeButton" | "className" | "style" | "xstyle"
 > &
   ControlFieldProps<Restyle<"SwitchField">>;
 
+/** A switch at the end of a row, with a visible label and an optional description at the start. */
 export function SwitchField({
   label,
   description,

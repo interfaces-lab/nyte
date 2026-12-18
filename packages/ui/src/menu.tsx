@@ -28,6 +28,10 @@ import { truncate } from "./styles/text.stylex.ts";
 import { Icon } from "./icon.tsx";
 import type { IconName } from "./icon.tsx";
 
+/**
+ * Flips a menu popup to the other side and slides it along the edge when it runs out of room. Pass
+ * it to other popups that should move like a menu.
+ */
 export const MENU_COLLISION: NonNullable<MenuPrimitive.Positioner.Props["collisionAvoidance"]> = {
   side: "flip",
   align: "shift",
@@ -315,18 +319,25 @@ function metaContent(meta: ReactNode): ReactNode {
 
 const checkmark = <Icon name="checkmark" size="2xs" />;
 
+/** Holds a menu's open state. Put a `MenuTrigger` and a `MenuContent` inside it. */
 export const Menu = MenuPrimitive.Root;
 
+/** Opens the menu. Pass a `Button` through `render`. */
 export const MenuTrigger = MenuPrimitive.Trigger;
 
+/** Groups related menu items, optionally under a `MenuGroupLabel`. */
 export const MenuGroup = MenuPrimitive.Group;
 
+/** Holds a set of `MenuRadioItem`s where only one can be chosen. */
 export const MenuRadioGroup = MenuPrimitive.RadioGroup;
 
+/** Holds a submenu. Put a `MenuSubTrigger` and a `MenuSubContent` inside it. */
 export const MenuSub = MenuPrimitive.SubmenuRoot;
 
+/** Makes the `Menu` or `MenuSub` inside it searchable with a `MenuInput`. */
 export const MenuFilterProvider = MenuPrimitive.FilterProvider;
 
+/** The search field of a menu wrapped in `MenuFilterProvider`. */
 export const MenuInput = styled(
   "MenuInput",
   MenuPrimitive.Input,
@@ -334,8 +345,10 @@ export const MenuInput = styled(
   "menu-input",
 );
 
+/** Holds the items of a searchable menu, below its `MenuInput`. */
 export const MenuList = styled("MenuList", MenuPrimitive.List, styles.list, "menu-list");
 
+/** Props of a menu popup, with the options for where it sits against its trigger. */
 export type MenuContentProps = StyledProps<MenuPrimitive.Popup.Props, Restyle<"MenuContent">> &
   Pick<
     MenuPrimitive.Positioner.Props,
@@ -361,6 +374,10 @@ function renderSubPositioner(
   );
 }
 
+/**
+ * The positioned popup that `MenuContent`, `MenuSubContent` and `ContextMenuContent` build on. Use
+ * one of those instead.
+ */
 export function MenuLayer({
   submenu = false,
   motion = "side",
@@ -420,6 +437,7 @@ export function MenuLayer({
   );
 }
 
+/** The popup that holds a menu's items, with an optional footer pinned below them. */
 export function MenuContent({
   side = "bottom",
   align = "start",
@@ -459,6 +477,7 @@ export function MenuContent({
   );
 }
 
+/** The popup of a submenu, opened beside its `MenuSubTrigger`. */
 export function MenuSubContent({
   side,
   sideOffset = 6,
@@ -481,6 +500,7 @@ export function MenuSubContent({
   );
 }
 
+/** A menu item that runs an action when chosen. */
 export function MenuItem({
   variant,
   ...rest
@@ -490,12 +510,14 @@ export function MenuItem({
   return <MenuPrimitive.Item data-slot="menu-item" {...item(rest, variant)} />;
 }
 
+/** A menu item that renders a link to another page. */
 export function MenuLinkItem(rest: ItemProps<MenuPrimitive.LinkItem.Props>): ReactElement {
   return (
     <MenuPrimitive.LinkItem data-slot="menu-link-item" {...item(rest, "default", styles.link)} />
   );
 }
 
+/** One choice in a `MenuRadioGroup`, with a checkmark when chosen. */
 export function MenuRadioItem({
   closeOnClick = true,
   meta,
@@ -520,6 +542,7 @@ export function MenuRadioItem({
   );
 }
 
+/** A menu item that turns a setting on or off, with a checkmark when on. */
 export function MenuCheckboxItem({
   meta,
   ...rest
@@ -542,6 +565,7 @@ export function MenuCheckboxItem({
   );
 }
 
+/** A checkbox menu item drawn with a switch, for a setting that takes effect right away. */
 export function MenuSwitchItem(
   rest: Omit<ItemProps<MenuPrimitive.CheckboxItem.Props>, "meta">,
 ): ReactElement {
@@ -561,6 +585,7 @@ export function MenuSwitchItem(
   );
 }
 
+/** A menu item that opens a submenu and can show the submenu's current choice. */
 export function MenuSubTrigger({
   value,
   meta,
@@ -590,6 +615,7 @@ export function MenuSubTrigger({
   );
 }
 
+/** A line between groups of menu items. */
 export function MenuSeparator({
   inset = false,
   xstyle,
@@ -612,6 +638,7 @@ export function MenuSeparator({
   );
 }
 
+/** A small heading that names a `MenuGroup`. */
 export function MenuGroupLabel({
   inset = false,
   xstyle,

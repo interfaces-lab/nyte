@@ -22,15 +22,19 @@ import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
 import { useMountEffect } from "./use-mount-effect.ts";
 
+/** What Nyte stores on each toast: when it was added and how many times it was added while showing. */
 export interface ToastData {
   readonly at?: number;
   readonly count?: number;
 }
 
+/** What `toast.add` takes, such as `type`, `title`, `description` and `actionProps`. */
 export type ToastOptions = ToastManagerAddOptions<ToastData>;
 
+/** A toast in the stack, as `useToasts` returns it. */
 export type ToastItem = ToastObject<ToastData>;
 
+/** A warning or error toast that left the stack without `toast.close`, kept for `useHeldToasts`. */
 export type HeldToast = Pick<
   ToastItem,
   "id" | "type" | "title" | "description" | "actionProps" | "data"
@@ -252,6 +256,7 @@ const STATUS_ICON = new Map(
   } as const),
 );
 
+/** The status icon for a toast's `type`, for listing toasts outside the stack. */
 export function ToastGlyph({ type: kind }: { readonly type: string | undefined }): ReactElement {
   if (kind === "loading") {
     return (
@@ -396,6 +401,7 @@ function release(id: string): void {
   if (held.some((item) => item.id === id)) setHeld(held.filter((item) => item.id !== id));
 }
 
+/** Whether a toast of this type is kept after it leaves the stack. Warnings and errors are. */
 export function toastHolds(item: Pick<ToastItem, "type">): boolean {
   return item.type === "warning" || item.type === "error";
 }
@@ -478,6 +484,10 @@ function close(id?: string): void {
   else release(id);
 }
 
+/**
+ * Shows and closes toasts from anywhere. Adding an identical toast while it shows counts it up
+ * instead of stacking a copy. `hold` closes a toast into the held list.
+ */
 export const toast: ToastManager<ToastData> & { readonly hold: (id: string) => void } = {
   ...manager,
   add,
@@ -491,10 +501,12 @@ function subscribeHeld(listener: () => void): () => void {
   return () => heldListeners.delete(listener);
 }
 
+/** The warning and error toasts that left the stack without `toast.close`, newest first. */
 export function useHeldToasts(): readonly HeldToast[] {
   return useSyncExternalStore(subscribeHeld, () => held);
 }
 
+/** Connects `toast` to the toasts on screen and shows at most three at a time. Wrap the app in one. */
 export function ToastProvider({ children }: { readonly children: ReactNode }): ReactElement {
   return (
     <Toast.Provider toastManager={toast} limit={3}>
@@ -503,6 +515,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }): R
   );
 }
 
+/** The toasts in the stack right now. */
 export function useToasts(): readonly ToastItem[] {
   return Toast.useToastManager<ToastData>().toasts;
 }

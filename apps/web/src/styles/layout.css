@@ -553,6 +553,11 @@
     white-space: nowrap;
   }
 
+  .doc-prop-value {
+    display: block;
+    margin-top: 5px;
+  }
+
   .doc-table-scroll {
     margin: 0 0 34px;
     overflow-x: auto;

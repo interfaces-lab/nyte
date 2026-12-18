@@ -17,7 +17,9 @@ const nestedEntries = Object.values(manifest.exports)
   .map((target) => relative(".", target["nyte-source"]));
 
 const entryPoints = [
-  ...(await Array.fromAsync(glob(["src/*.ts", "src/*.tsx"], { cwd: packageRoot }))),
+  ...(await Array.fromAsync(
+    glob(["src/*.ts", "src/*.tsx"], { cwd: packageRoot, exclude: ["src/*.doc.ts"] }),
+  )),
   ...nestedEntries,
 ];
 
@@ -35,9 +37,13 @@ const layerStylesheet = {
       for (const entry of entryPoints) {
         if (
           entry.endsWith(".stylex.ts") ||
-          ["style.ts", "surface-theme.ts", "appearance.ts", "platform-colors.ts"].includes(
-            basename(entry),
-          )
+          [
+            "style.ts",
+            "surface-theme.ts",
+            "appearance.ts",
+            "platform-colors.ts",
+            "doc.ts",
+          ].includes(basename(entry))
         ) {
           continue;
         }

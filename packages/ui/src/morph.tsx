@@ -186,14 +186,23 @@ function MorphDescription({
   return <Dialog.Description {...rest} {...mergeStyleProps(props(xstyle), className, style)} />;
 }
 
+/** A modal dialog that grows out of its trigger, for a thing shown at two sizes such as an image. */
 const morphParts = {
+  /** Holds the open state, which it requires, and links the trigger to the popup. */
   Root: MorphRoot,
+  /** The button the popup grows out of. */
   Trigger: MorphTrigger,
+  /** Mounts the backdrop and popup while open, and until they finish animating out. */
   Portal: MorphPortal,
+  /** Dims the page behind the popup. */
   Backdrop: MorphBackdrop,
+  /** The panel that grows out of the trigger. It has no styles of its own. */
   Popup: MorphPopup,
+  /** Closes the popup when pressed. */
   Close: MorphClose,
+  /** The heading, which labels the popup for screen readers. */
   Title: MorphTitle,
+  /** Text that describes the popup for screen readers. */
   Description: MorphDescription,
 };
 

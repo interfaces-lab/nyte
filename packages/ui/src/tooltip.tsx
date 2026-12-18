@@ -44,8 +44,10 @@ const styles = create({
   },
 });
 
+/** The open delay, close delay and skip window that `TooltipProvider` uses, in milliseconds. */
 export const tooltipTiming = { delay: 300, closeDelay: 100, timeout: 200 } as const;
 
+/** Sets Nyte's tooltip timing for every tooltip inside it. Put one near the root of the app. */
 export function TooltipProvider({
   delay = tooltipTiming.delay,
   closeDelay = tooltipTiming.closeDelay,
@@ -57,12 +59,15 @@ export function TooltipProvider({
   );
 }
 
+/** A short label beside a control, shown on hover or keyboard focus. */
 export const Tooltip = TooltipPrimitive.Root;
 
+/** The control the tooltip belongs to. Drops its `title` so the browser's own tooltip doesn't show too. */
 export function TooltipTrigger(props: TooltipPrimitive.Trigger.Props): ReactElement {
   return <TooltipPrimitive.Trigger {...props} title={undefined} />;
 }
 
+/** The tooltip, with its own portal and positioner. `shortcut` shows keycaps after the label. */
 export function TooltipContent({
   anchor,
   side = "bottom",

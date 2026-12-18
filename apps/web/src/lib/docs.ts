@@ -2,6 +2,8 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { SearchAPI } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
+import { docMarkdown } from "@nyte-ai/ui/doc";
+import type { ComponentDoc } from "@nyte-ai/ui/doc";
 import { designContent, docsContent, legalContent } from "./content";
 import type { Site } from "./content";
 import { designRoute, docsRoute } from "./shared";
@@ -23,6 +25,17 @@ const sources = {
 };
 
 type Source = (typeof sources)[Site];
+
+const componentDocs = Object.entries(
+  import.meta.glob<ComponentDoc>("../../../../packages/ui/src/**/*.doc.ts", {
+    eager: true,
+    import: "doc",
+  }),
+).flatMap(([path, doc]) => {
+  if (doc.status === "internal") return [];
+
+  return [{ page: doc.page ?? path.slice(path.lastIndexOf("/") + 1, -".doc.ts".length), doc }];
+});
 
 export interface NavItem {
   title: string;
@@ -53,6 +66,8 @@ export interface DocPage {
   next: NavItem | undefined;
   imageUrl: string;
   markdownUrl: string;
+  /** The docs of the `@nyte-ai/ui` entries a design page shows, from their doc files. */
+  docs: readonly ComponentDoc[];
 }
 
 interface SiteData {
@@ -127,6 +142,12 @@ function build(site: Site, source: Source): SiteData {
     next: placed[index + 1]?.item,
     imageUrl: `/og${page.url}/image.png`,
     markdownUrl: `/llms.mdx${page.url}/content.md`,
+    docs:
+      site === "design"
+        ? componentDocs.flatMap(({ page: name, doc }) =>
+            name === page.slugs.join("/") ? [doc] : [],
+          )
+        : [],
   }));
 
   return {
@@ -193,7 +214,11 @@ function sourcePage(page: DocPage) {
 
 /** The page as Markdown under its title, for agents. */
 export async function pageText(page: DocPage): Promise<string> {
-  return `# ${page.title} (${page.url})\n\n${await sourcePage(page).data.getText("processed")}`;
+  return [
+    `# ${page.title} (${page.url})`,
+    await sourcePage(page).data.getText("processed"),
+    ...page.docs.map((doc) => docMarkdown(doc)),
+  ].join("\n\n");
 }
 
 let searchApi: Promise<SearchAPI> | undefined;

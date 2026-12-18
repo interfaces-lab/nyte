@@ -45,8 +45,10 @@ const styles = create({
   },
 });
 
+/** Whether a toggle group takes one choice or several. */
 export type ToggleGroupMode = "single" | "multiple";
 
+/** Tells a `Toggle` that it sits in a group, and in which mode. It is `null` outside a group. */
 export const ToggleGroupContext = createContext<ToggleGroupMode | null>(null);
 
 function followPressed(indicator: HTMLSpanElement): () => void {
@@ -104,6 +106,7 @@ function followPressed(indicator: HTMLSpanElement): () => void {
   };
 }
 
+/** A set of toggles in one frame. With one choice at a time, a fill slides to the pressed one. */
 export function ToggleGroup<Value extends string>({
   multiple = false,
   xstyle,
