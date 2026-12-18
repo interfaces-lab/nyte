@@ -1,8 +1,7 @@
-import { Button } from "@nyte-ai/ui/button";
+import { Breadcrumbs as Crumbs } from "@nyte-ai/ui/breadcrumbs";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { Icon } from "@nyte-ai/ui/icon";
 import {
   Menu,
   MenuContent,
@@ -13,10 +12,8 @@ import {
 } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { Fragment } from "react";
 import type { ReactElement } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
 
@@ -79,50 +76,38 @@ export function Breadcrumbs({
   const activeSymbol = activeIndex === undefined ? undefined : symbols[activeIndex];
 
   return (
-    <nav aria-label="Breadcrumb" {...props(text.sm, styles.bar, hairline.blockEnd)}>
-      {folders.map((folder, index) => {
-        const directory = folders.slice(0, index + 1).join("/");
+    <div {...props(styles.bar, hairline.blockEnd)}>
+      <Crumbs size="sm" aria-label="Breadcrumb">
+        {folders.map((folder, index) => {
+          const directory = folders.slice(0, index + 1).join("/");
 
-        return (
-          <Fragment key={directory}>
-            {index > 0 && <Separator />}
+          return (
             <FolderCrumb
+              key={directory}
               label={folder}
               directory={directory}
               currentPath={path}
               files={files}
               onSelectFile={onSelectFile}
             />
-          </Fragment>
-        );
-      })}
-      {folders.length > 0 && <Separator />}
-      <FileCrumb
-        fileName={fileName}
-        path={path}
-        directory={parentDirectory}
-        files={files}
-        onSelectFile={onSelectFile}
-      />
-      {activeSymbol !== undefined && (
-        <>
-          <Separator />
+          );
+        })}
+        <FileCrumb
+          fileName={fileName}
+          path={path}
+          directory={parentDirectory}
+          files={files}
+          onSelectFile={onSelectFile}
+        />
+        {activeSymbol !== undefined && (
           <SymbolCrumb
             active={activeSymbol}
             symbols={symbols}
             onSelectLine={(line) => onSelectLine?.(line)}
           />
-        </>
-      )}
-    </nav>
-  );
-}
-
-function Separator(): ReactElement {
-  return (
-    <span aria-hidden="true" {...props(styles.separator)}>
-      <Icon name="chevron-right" size="xs" />
-    </span>
+        )}
+      </Crumbs>
+    </div>
   );
 }
 
@@ -141,13 +126,7 @@ function FolderCrumb({
 }): ReactElement {
   return (
     <Menu>
-      <MenuTrigger
-        render={
-          <Button size="sm" variant="ghost" title={directory} xstyle={styles.crumb}>
-            <span {...props(truncate)}>{label}</span>
-          </Button>
-        }
-      />
+      <MenuTrigger render={<Crumbs.Crumb title={directory}>{label}</Crumbs.Crumb>} />
       <MenuContent align="start" xstyle={styles.menu}>
         <DirectoryItems
           files={files}
@@ -218,10 +197,9 @@ function FileCrumb({
     <Menu>
       <MenuTrigger
         render={
-          <Button size="sm" variant="ghost" title={path} xstyle={styles.crumb}>
-            <FileTypeIcon path={path} />
-            <span {...props(truncate, styles.fileLabel)}>{fileName}</span>
-          </Button>
+          <Crumbs.Crumb current title={path} icon={<FileTypeIcon path={path} />}>
+            {fileName}
+          </Crumbs.Crumb>
         }
       />
       <MenuContent align="start" xstyle={styles.menu}>
@@ -250,10 +228,9 @@ function SymbolCrumb({
     <Menu>
       <MenuTrigger
         render={
-          <Button size="sm" variant="ghost" title={active.name} xstyle={styles.crumb}>
-            <SymbolKindGlyph kind={active.kind} />
-            <span {...props(truncate, styles.symbolLabel)}>{active.name}</span>
-          </Button>
+          <Crumbs.Crumb title={active.name} icon={<SymbolKindGlyph kind={active.kind} />}>
+            <span {...props(styles.symbolLabel)}>{active.name}</span>
+          </Crumbs.Crumb>
         }
       />
       <MenuContent align="start" xstyle={styles.menu}>
@@ -280,26 +257,10 @@ const styles = create({
     height: control.heightMd,
     minWidth: 0,
     paddingInline: space.s2,
-    gap: space.px,
     overflowX: "auto",
     overflowY: "hidden",
-    whiteSpace: "nowrap",
-    color: role.contentSecondary,
   },
-  crumb: { minWidth: 0 },
-  fileLabel: {
-    color: role.contentPrimary,
-    fontWeight: type.weightMedium,
-  },
-  symbolLabel: {
-    color: role.contentPrimary,
-  },
-  separator: {
-    display: "inline-flex",
-    alignItems: "center",
-    flexShrink: 0,
-    color: role.contentQuaternary,
-  },
+  symbolLabel: { color: role.contentPrimary },
   menu: {
     maxWidth: "min(320px, var(--available-width))",
     maxHeight: "min(320px, var(--available-height))",

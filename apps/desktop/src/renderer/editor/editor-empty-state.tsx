@@ -3,12 +3,13 @@ import { useId, useState } from "react";
 import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
+import { EmptyState } from "@nyte-ai/ui/empty-state";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { createFileRanking } from "./file-ranking.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 
@@ -55,7 +56,7 @@ export function EditorEmptyState({
 
   return (
     <div {...props(styles.root)}>
-      <div {...props(styles.content)}>
+      <EmptyState>
         <InputGroup>
           <Icon name="search" size="md" />
           <Input
@@ -119,10 +120,7 @@ export function EditorEmptyState({
           )
         ) : (
           <div {...props(styles.sections)}>
-            <section aria-labelledby={`${id}-start`} {...props(styles.section)}>
-              <h2 id={`${id}-start`} {...props(styles.heading)}>
-                Start
-              </h2>
+            <EmptyState.Section title="Start">
               {!explorerVisible && (
                 <Row interactive>
                   <Row.Primary onClick={onShowExplorer}>
@@ -144,22 +142,20 @@ export function EditorEmptyState({
                   </Row.Meta>
                 </Row.Primary>
               </Row>
-            </section>
-            <ChangedFiles id={`${id}-changes`} changes={changes} byPath={byPath} onOpen={onOpen} />
+            </EmptyState.Section>
+            <ChangedFiles changes={changes} byPath={byPath} onOpen={onOpen} />
           </div>
         )}
-      </div>
+      </EmptyState>
     </div>
   );
 }
 
 function ChangedFiles({
-  id,
   changes,
   byPath,
   onOpen,
 }: {
-  readonly id: string;
   readonly changes: readonly WorktreeFile[];
   readonly byPath: ReadonlyMap<string, MentionFile>;
   readonly onOpen: (file: MentionFile) => void;
@@ -173,10 +169,7 @@ function ChangedFiles({
   if (changed.length === 0) return null;
 
   return (
-    <section aria-labelledby={id} {...props(styles.section)}>
-      <h2 id={id} {...props(styles.heading)}>
-        Changes
-      </h2>
+    <EmptyState.Section title="Changes">
       {changed.map(({ file, status }) => (
         <Row key={file.path} interactive>
           <Row.Primary onClick={() => onOpen(file)}>
@@ -184,7 +177,7 @@ function ChangedFiles({
           </Row.Primary>
         </Row>
       ))}
-    </section>
+    </EmptyState.Section>
   );
 }
 
@@ -224,26 +217,7 @@ const styles = create({
     inset: 0,
     overflowY: "auto",
   },
-  content: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s5,
-    maxWidth: 880,
-    marginInline: "auto",
-    paddingInline: space.s6,
-    paddingBlock: "min(14vh, 96px) 24px",
-  },
   sections: { display: "flex", flexDirection: "column", gap: space.s6 },
-  section: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
-  heading: {
-    margin: 0,
-    paddingInline: space.s2_5,
-    paddingBlockEnd: space.s1,
-    color: role.contentTertiary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
-    fontWeight: type.weightMedium,
-  },
   directory: { marginInlineStart: space.s2, color: role.contentTertiary },
   noMatch: {
     margin: 0,

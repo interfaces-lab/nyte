@@ -24,6 +24,11 @@
       "types": "./dist/badge.d.ts",
       "default": "./dist/badge.js"
     },
+    "./breadcrumbs": {
+      "nyte-source": "./src/breadcrumbs.tsx",
+      "types": "./dist/breadcrumbs.d.ts",
+      "default": "./dist/breadcrumbs.js"
+    },
     "./button": {
       "nyte-source": "./src/button.tsx",
       "types": "./dist/button.d.ts",
@@ -113,6 +118,11 @@
       "nyte-source": "./src/divider.tsx",
       "types": "./dist/divider.d.ts",
       "default": "./dist/divider.js"
+    },
+    "./empty-state": {
+      "nyte-source": "./src/empty-state.tsx",
+      "types": "./dist/empty-state.d.ts",
+      "default": "./dist/empty-state.js"
     },
     "./diffs": {
       "nyte-source": "./src/diffs.ts",
@@ -228,6 +238,11 @@
       "nyte-source": "./src/select.tsx",
       "types": "./dist/select.d.ts",
       "default": "./dist/select.js"
+    },
+    "./skeleton": {
+      "nyte-source": "./src/skeleton.tsx",
+      "types": "./dist/skeleton.d.ts",
+      "default": "./dist/skeleton.js"
     },
     "./slider": {
       "nyte-source": "./src/slider.tsx",

@@ -172,6 +172,13 @@ export const restyleContracts = {
   },
   Divider: placed("packages/ui/src/divider.tsx"),
   Badge: placed("packages/ui/src/badge.tsx", ["tone", "dot"]),
+  Breadcrumbs: sized("packages/ui/src/breadcrumbs.tsx", ["size"]),
+  EmptyState: {
+    file: "packages/ui/src/empty-state.tsx",
+    options: [],
+    allow: ["layout", "width", "height"],
+  },
+  Skeleton: placed("packages/ui/src/skeleton.tsx", ["variant", "width", "height"]),
   Card: {
     file: "packages/ui/src/card.tsx",
     options: ["variant", "padding", "gap"],

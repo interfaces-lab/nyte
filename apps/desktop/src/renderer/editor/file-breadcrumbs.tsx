@@ -1,13 +1,12 @@
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactElement, RefObject } from "react";
-import { Button } from "@nyte-ai/ui/button";
-import { Icon } from "@nyte-ai/ui/icon";
+import { Breadcrumbs } from "@nyte-ai/ui/breadcrumbs";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Popover } from "@nyte-ai/ui/popover";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { fileRow, TreePaths } from "../workbench/tree-paths.ts";
@@ -37,10 +36,6 @@ const styles = create({
     minWidth: 0,
     overflow: "clip",
     "--nyte-content-secondary": role.contentTertiary,
-    color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    whiteSpace: "nowrap",
   },
   cramped: { visibility: "hidden" },
   ruled: {
@@ -53,9 +48,7 @@ const styles = create({
       backgroundColor: role.strokeQuaternary,
     },
   },
-  crumb: { minWidth: 0 },
   label: { overflow: "hidden", textOverflow: "ellipsis" },
-  separator: { display: "inline-flex", flexShrink: 0, color: role.contentQuaternary },
   menu: { maxWidth: "min(320px, var(--available-width))" },
   popup: { width: "min(320px, var(--available-width))", padding: 0 },
   tree: {
@@ -87,49 +80,48 @@ export function FileBreadcrumbs({
   readonly files: readonly MentionFile[] | undefined;
   readonly onOpen: (file: MentionFile) => void;
 }): ReactElement {
-  const nav = useRef<HTMLElement>(null);
+  const nav = useRef<HTMLDivElement>(null);
   const folders = path === undefined || external ? [] : path.split("/").slice(0, -1);
   const hidden = useHiddenFolders(nav, folders.join("/"));
   const folded = folders.slice(0, Math.min(hidden, folders.length - 1));
 
   return (
-    <nav
+    <div
       ref={nav}
-      aria-label="File path"
       {...props(
         styles.path,
         (external || folders.length > 0) && styles.ruled,
         folders.length > 0 && hidden >= folders.length && styles.cramped,
       )}
     >
-      {external && path !== undefined && (
-        <span title={path} {...props(styles.label)}>
-          {path.replace(/[\\/][^\\/]*$/u, "")}
-        </span>
-      )}
-      {folded.length > 0 && (
-        <HiddenFolders
-          directories={folded.map((_, index) => folders.slice(0, index + 1).join("/"))}
-          files={files}
-          onOpen={onOpen}
-        />
-      )}
-      {folders.map((folder, index) => {
-        if (index < folded.length) return null;
-        const directory = folders.slice(0, index + 1).join("/");
+      <Breadcrumbs aria-label="File path">
+        {external && path !== undefined && (
+          <span title={path} {...props(styles.label)}>
+            {path.replace(/[\\/][^\\/]*$/u, "")}
+          </span>
+        )}
+        {folded.length > 0 && (
+          <HiddenFolders
+            directories={folded.map((_, index) => folders.slice(0, index + 1).join("/"))}
+            files={files}
+            onOpen={onOpen}
+          />
+        )}
+        {folders.slice(folded.length).map((folder, index) => {
+          const directory = folders.slice(0, folded.length + index + 1).join("/");
 
-        return (
-          <Fragment key={directory}>
-            {index > 0 && (
-              <span aria-hidden="true" {...props(styles.separator)}>
-                <Icon name="chevron-right" size="2xs" />
-              </span>
-            )}
-            <FileCrumb label={folder} directory={directory} files={files} onOpen={onOpen} />
-          </Fragment>
-        );
-      })}
-    </nav>
+          return (
+            <FileCrumb
+              key={directory}
+              label={folder}
+              directory={directory}
+              files={files}
+              onOpen={onOpen}
+            />
+          );
+        })}
+      </Breadcrumbs>
+    </div>
   );
 }
 
@@ -216,9 +208,9 @@ function HiddenFolders({
       <Menu>
         <MenuTrigger
           render={
-            <Button ref={trigger} variant="ghost" title={directories.at(-1)} xstyle={styles.crumb}>
+            <Breadcrumbs.Crumb ref={trigger} title={directories.at(-1)}>
               {HIDDEN_LABEL}
-            </Button>
+            </Breadcrumbs.Crumb>
           }
         />
         <MenuContent align="start" xstyle={styles.menu}>
@@ -277,13 +269,7 @@ function FileCrumb({
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        render={
-          <Button variant="ghost" title={directory} xstyle={styles.crumb}>
-            <span {...props(styles.label)}>{label}</span>
-          </Button>
-        }
-      />
+      <Popover.Trigger render={<Breadcrumbs.Crumb title={directory}>{label}</Breadcrumbs.Crumb>} />
       <Popover.Portal>
         <Popover.Positioner align="start">
           <Popover.Popup aria-label={directory} xstyle={styles.popup}>
