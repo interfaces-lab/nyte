@@ -1,41 +1,50 @@
 import { createContext, use } from "react";
 import { PlatformColor, useColorScheme } from "react-native";
 import { css } from "react-strict-dom";
+import { colors, radius, space as ndsSpace } from "@nyte-ai/ui/native-tokens";
+import { platformScopes } from "@nyte-ai/ui/platform-colors";
 import { iconTints } from "./icon-tints.ts";
 import type { IconColors, IconTint } from "./icon-tints.ts";
 
-const blue = { light: "#0A66D6", dark: "#459FFE" } as const;
+function ndsRoles(scheme: ColorScheme) {
+  const role = colors[scheme];
+  const tint = platformScopes[scheme];
+
+  return {
+    paper: role.bgBase,
+    groupedSheet: role.bgChrome,
+    groupedCard: role.bgElevated,
+    elevated: role.bgElevated,
+    opaqueCard: role.bgMuted,
+    translucentCard: role.fillTertiary,
+    label: role.contentPrimary,
+    secondaryLabel: role.contentSecondary,
+    tertiaryLabel: role.contentTertiary,
+    inkOnSolid: role.contentOnInteractiveStrong,
+    link: tint.blue.contentAccent,
+    errorInk: tint.red.contentAccent,
+    successInk: tint.green.contentAccent,
+    warningInk: tint.yellow.contentAccent,
+    needsYou: tint.blue.contentAccent,
+    divider: role.strokeQuaternary,
+    quietRule: role.strokeTertiary,
+    humanBubble: role.bgInteractiveStrong,
+    strongAction: role.bgInteractiveStrong,
+    inkOnStrong: role.contentOnInteractiveStrong,
+    selectedAccent: tint.blue.contentAccent,
+    mergeAction: tint.purple.contentAccent,
+    buttonFill: role.fillSecondary,
+  };
+}
 
 const light = {
-  paper: "#FAFAFA",
+  ...ndsRoles("light"),
   sidebarShadeLeading: "#FFFFFF70",
   sidebarShadeMiddle: "#FFFFFFB8",
   sidebarShadeTrailing: "#FFFFFFF7",
-  groupedSheet: "#F4F4F5",
-  groupedCard: "#FFFFFF",
-  elevated: "#FFFFFF",
-  opaqueCard: "#F3F3F5",
-  translucentCard: "#09090B0D",
   glassTint: "#F5F5F794",
   glassButtonTint: "#F3F3F599",
   trayLens: "#11111314",
-  label: "#111113",
-  secondaryLabel: "#63636B",
-  tertiaryLabel: "#6E6E77",
-  inkOnSolid: "#FFFFFF",
-  link: blue.light,
-  errorInk: "#CE2C31",
-  successInk: "#0A7B4B",
-  warningInk: "#9E5B00",
-  needsYou: blue.light,
-  divider: "#09090B14",
-  quietRule: "#E2E2E6",
-  humanBubble: "#09090B",
-  strongAction: "#09090B",
-  inkOnStrong: "#FFFFFF",
-  selectedAccent: blue.light,
-  mergeAction: "#8E3CD1",
-  buttonFill: "#F3F3F5",
   chipOnFill: "#FFFFFF",
   trackMark: "#9A9AA2",
   trackMarkOnFill: "#FFFFFF6B",
@@ -52,39 +61,20 @@ const light = {
   bannerOfflineRule: "#945C0024",
 };
 
-/** The palette's roles. Pending requests and links share the same adaptive blue. */
+/**
+ * The palette's roles: NDS's colours where NDS names the role, and the app's own for glass,
+ * sidebar shades, banners, media and diffs. Pending requests and links share NDS's blue.
+ */
 export type Theme = Record<keyof typeof light, string>;
 
 const dark: Theme = {
-  paper: "#141414",
+  ...ndsRoles("dark"),
   sidebarShadeLeading: "#00000070",
   sidebarShadeMiddle: "#000000B8",
   sidebarShadeTrailing: "#000000F7",
-  groupedSheet: "#1C1C1E",
-  groupedCard: "#2C2C2E",
-  elevated: "#1C1C1E",
-  opaqueCard: "#202020",
-  translucentCard: "#F7EAEA0E",
   glassTint: "#1C1C1EA8",
   glassButtonTint: "#1C1C1E88",
   trayLens: "#FFFFFF1C",
-  label: "#FFFFFF",
-  secondaryLabel: "#EBEBF599",
-  tertiaryLabel: "#EBEBF599",
-  inkOnSolid: "#FFFFFF",
-  link: blue.dark,
-  errorInk: "#FF9592",
-  successInk: "#58B97B",
-  warningInk: "#F2A93B",
-  needsYou: blue.dark,
-  divider: "#FCFCFC14",
-  quietRule: "#3A3A3C",
-  humanBubble: "#242424",
-  strongAction: "#FFFFFF",
-  inkOnStrong: "#0B0B0B",
-  selectedAccent: "#006CEB",
-  mergeAction: "#BF5AF2",
-  buttonFill: "#2C2C2E",
   chipOnFill: "#3A3A3C",
   trackMark: "#636366",
   trackMarkOnFill: "#0B0B0B6B",
@@ -199,17 +189,17 @@ export const darkCustomProperties = Object.fromEntries(
     .map((role) => [String(tokens[role]).replace(VARIABLE_NAME, "$1"), dark[role]]),
 );
 
-/** The one spacing scale, Paper's 4pt grid plus the 6pt gap between a small glyph and its label. */
+/** The one spacing scale, NDS's 4pt steps named by where each gap sits. */
 export const space = {
-  tight: 4,
-  glyphLabel: 6,
-  control: 8,
-  slot: 12,
-  gutter: 16,
-  sheet: 20,
-  turn: 24,
-  section: 32,
-  empty: 48,
+  tight: ndsSpace.s1,
+  glyphLabel: ndsSpace.s1_5,
+  control: ndsSpace.s2,
+  slot: ndsSpace.s3,
+  gutter: ndsSpace.s4,
+  sheet: ndsSpace.s5,
+  turn: ndsSpace.s6,
+  section: ndsSpace.s8,
+  empty: ndsSpace.s8 + ndsSpace.s4,
 } as const;
 
 /** Fixed dimensions that aren't gaps: hit targets, the glyph slot, the text column and lines. */
@@ -323,14 +313,14 @@ export const markupInks = {
 
 export type MarkupInk = keyof typeof markupInks;
 
-/** Corner radii: status tiles, code blocks and tiles, cards, bubbles, grouped sections, capsules. */
+/** Corner radii from NDS: status tiles, code blocks and tiles, cards, bubbles, grouped sections, capsules. */
 export const radii = {
-  tile: 9,
-  code: 12,
-  card: 20,
-  bubble: 22,
-  group: 24,
-  capsule: 999,
+  tile: radius.control,
+  code: radius.card,
+  card: radius.surface,
+  bubble: radius.surface,
+  group: radius.surface,
+  capsule: radius.pill,
 } as const;
 
 /** Geometry the transcript's cards share: question options, tool and canvas cards. */
