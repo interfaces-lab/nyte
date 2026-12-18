@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0
+
+The first published release of `@nyte-ai/ui`, NDS.
+
+- Components, each from its own entry: Alert dialog, Autocomplete, Avatar, Badge, Banner, Breadcrumbs, Button, Card, Chart, Checkbox, Collapsible, Command, Context menu, Dialog, Divider, Empty state, File type icon, Grid, Icon, Input, Kbd, Link, Loader, Markdown, Menu, Meter, Morph, Number field, Popover, Preview card, Resizable, Row, Scroll area, Select, Skeleton, Slider, Spinner, Stack, Switch, Table, Tabs, Text, Toast, Toggle, Toggle group, Toolbar, Tooltip and Virtual list.
+- Native versions of Avatar, Badge, Card, Divider, Kbd, Skeleton, Spinner, Stack and Text for React Native, under the `react-native` condition, with tokens for native code in `native-tokens` and colour values in `platform-colors` and `platform-ramps`.
+- Compiled components with their styles in `ui.css`, so apps don't need the StyleX compiler.
+- Tokens for colour, space, type, radius, shadow and motion, as `--nyte-*` CSS variables in `ui.css` and as StyleX variables in `styles/*.stylex`.
+- Hue scopes and status intents in `surface-theme`, and light and dark display modes in `appearance`.
+- `styles/base.css` for the page reset, `styles/tailwind.css` for Tailwind CSS 4, and the Inter variable font in `fonts/`.
+- Code themes and wrappers for Pierre's diffs, file trees, highlighting and words in `code-themes`, `diffs`, `trees`, `highlights` and `words`.
+- Vite, Rollup and esbuild plugins in `stylex` for apps that compile the components from source.
+- An agent skill in `skills/nds/` with the layout rules and a page per component.
+- Icons drawn with Lucide.

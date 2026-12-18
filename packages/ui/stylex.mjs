@@ -1,6 +1,6 @@
 import unplugin from "@stylexjs/unplugin";
 
-const COMPONENT_SOURCE = /[\\/]packages[\\/]ui[\\/]src[\\/]/;
+const COMPONENT_SOURCE = /[\\/](?:packages[\\/]ui|@nyte-ai[\\/]ui)[\\/]src[\\/]/;
 
 const ATOMIC_PRIORITY = 1000;
 

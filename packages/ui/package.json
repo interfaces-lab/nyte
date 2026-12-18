@@ -1,8 +1,42 @@
 {
   "name": "@nyte-ai/ui",
-  "private": true,
-  "description": "Base UI primitives styled with StyleX. The default entries are compiled; StyleX consumers opt into src with the `nyte-source` condition.",
+  "version": "0.1.0",
+  "private": false,
+  "description": "NDS, Nyte's design system: React components built on Base UI and StyleX, with compiled CSS and the design tokens as CSS variables.",
+  "keywords": [
+    "base-ui",
+    "components",
+    "design-system",
+    "nyte",
+    "react",
+    "react-native",
+    "stylex"
+  ],
+  "homepage": "https://nyte.sh/design",
+  "bugs": "https://github.com/interfaces-lab/nyte/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/interfaces-lab/nyte.git",
+    "directory": "packages/ui"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.doc.ts",
+    "!src/glyphs/central.tsx",
+    "skills",
+    "fonts",
+    "stylex.mjs",
+    "stylex.d.mts",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "*.stylex.ts"
+  ],
   "exports": {
     "./appearance": {
       "nyte-source": "./src/appearance.ts",
@@ -372,8 +406,18 @@
       "types": "./stylex.d.mts",
       "default": "./stylex.mjs"
     },
-    "./platform-colors": "./src/platform-colors.ts",
-    "./platform-ramps": "./src/platform-ramps.ts",
+    "./platform-colors": {
+      "react-native": "./src/platform-colors.ts",
+      "nyte-source": "./src/platform-colors.ts",
+      "types": "./dist/platform-colors.d.ts",
+      "default": "./dist/platform-colors.js"
+    },
+    "./platform-ramps": {
+      "react-native": "./src/platform-ramps.ts",
+      "nyte-source": "./src/platform-ramps.ts",
+      "types": "./dist/platform-ramps.d.ts",
+      "default": "./dist/platform-ramps.js"
+    },
     "./native-tokens": {
       "react-native": "./src/tokens.native.ts"
     },
@@ -425,7 +469,10 @@
     "sync:skill": "node scripts/skill.mjs",
     "check:skill": "node scripts/skill.mjs --check",
     "sync:stylex": "node scripts/stylex-capabilities.mjs",
-    "typecheck": "pnpm check:tokens && pnpm check:skill && tsc --noEmit && tsc -p tsconfig.native.json && pnpm check:stylex"
+    "typecheck": "pnpm check:tokens && pnpm check:skill && tsc --noEmit && tsc -p tsconfig.native.json && pnpm check:stylex",
+    "build:publish": "NYTE_ICONS=lucide pnpm build && pnpm check:publish",
+    "check:publish": "node scripts/check-publish.mjs",
+    "prepack": "pnpm build:publish"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -454,8 +501,18 @@
     "vite": "^8.4.1"
   },
   "peerDependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "@stylexjs/unplugin": "^0.19.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-strict-dom": "^0.0.55"
+  },
+  "peerDependenciesMeta": {
+    "@stylexjs/unplugin": {
+      "optional": true
+    },
+    "react-strict-dom": {
+      "optional": true
+    }
   },
   "optionalDependencies": {
     "central-icons": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",

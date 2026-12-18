@@ -557,8 +557,10 @@ choice. Nyte redistributes the lists under CC BY-SA 3.0.
 - What: the desktop app bundles both as variable WOFF2 files through
   `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono`,
   loaded from `packages/desktop/src/renderer/src/main.tsx`. Inter is the
-  default interface face; JetBrains Mono is a selectable code face. The font
-  files are redistributed unmodified.
+  default interface face; JetBrains Mono is a selectable code face. The
+  published `@nyte-ai/ui` package also ships Inter's variable files in
+  `packages/ui/fonts`, beside its license. The font files are redistributed
+  unmodified.
 
 License: SIL Open Font License, Version 1.1. Copyright 2016 The Inter Project
 Authors; Copyright 2020 The JetBrains Mono Project Authors. The full license
