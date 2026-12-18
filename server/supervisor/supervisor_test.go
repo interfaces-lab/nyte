@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/goleak"
+
 	"github.com/interfaces-lab/nyte/server/supervisor"
 )
 
@@ -44,7 +46,7 @@ func TestMain(m *testing.M) {
 		_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", os.Getenv(playServer)}, Dir: os.TempDir()})
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	goleak.VerifyTestMain(m)
 }
 
 func mkfifo(t *testing.T, dir, name string) string {

@@ -12,6 +12,8 @@ import (
 	"time"
 	"uuid"
 
+	"go.uber.org/goleak"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/gittest"
 	"github.com/interfaces-lab/nyte/server/nytetest"
@@ -28,7 +30,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 
-	os.Exit(m.Run())
+	goleak.VerifyTestMain(m)
 }
 
 func startHoldChild(t *testing.T, tag string) (*exec.Cmd, <-chan struct{}) {

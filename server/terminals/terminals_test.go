@@ -23,6 +23,8 @@ import (
 
 	"go.mitchellh.com/libghostty"
 
+	"go.uber.org/goleak"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/data"
@@ -122,6 +124,10 @@ func TestMain(m *testing.M) {
 	}
 
 	code := m.Run()
+	if err := goleak.Find(); code == 0 && err != nil {
+		fmt.Fprintln(os.Stderr, "goleak:", err)
+		code = 1
+	}
 
 	_ = os.RemoveAll(home)
 	_ = os.RemoveAll(agents)
