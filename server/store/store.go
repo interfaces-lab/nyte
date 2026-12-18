@@ -57,9 +57,10 @@ const (
 	// read on 8 at once at most; a burst past that opens readers it closes.
 	readersKept = 8
 
-	// The writer checkpoints with F_FULLFSYNC on macOS, so losing power
+	// The writer truncates the write-ahead log back to 64 MB after a
+	// checkpoint, and checkpoints with F_FULLFSYNC on macOS, so losing power
 	// while the log is copied into the database can't damage it.
-	writerLog = "_pragma=checkpoint_fullfsync(1)"
+	writerLog = "_pragma=journal_size_limit(67108864)&_pragma=checkpoint_fullfsync(1)"
 
 	// slowHold is how long a write or a job may hold the writer before the
 	// store logs who held it.
@@ -110,6 +111,9 @@ type Store struct {
 	// write.
 	Log *slog.Logger
 
+	// rebuilt is why rebuilding a database made before the store gave pages
+	// back failed, until Checkpoint, which tries again, succeeds. Only the
+	// writer's goroutine touches it once Open returns.
 	rebuilt error
 }
 
@@ -1050,15 +1054,21 @@ func vacuumIncrementally(ctx context.Context, writer *sql.DB) error {
 		return err
 	}
 	defer conn.Close()
+	return rebuild(ctx, conn)
+}
 
+// rebuild rebuilds a database made before the store gave pages back, so it
+// can. It needs no reader on the database, so it can fail on a busy one;
+// Checkpoint tries it again.
+func rebuild(ctx context.Context, conn *sql.Conn) error {
 	var mode int
-	if err = conn.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == autoVacuumIncremental {
+	if err := conn.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == autoVacuumIncremental {
 		return err
 	}
-	_, err = conn.ExecContext(ctx, "PRAGMA temp_store = FILE; PRAGMA auto_vacuum = INCREMENTAL; VACUUM")
+	_, err := conn.ExecContext(ctx, "PRAGMA temp_store = FILE; PRAGMA auto_vacuum = INCREMENTAL; VACUUM")
 	_, restored := conn.ExecContext(ctx, "PRAGMA temp_store = MEMORY")
 	if err = errors.Join(err, restored); err != nil {
-		return fmt.Errorf("the database couldn't be rebuilt to give back its free space, and it tries again on the next start: %w", err)
+		return fmt.Errorf("the database couldn't be rebuilt to give back its free space, and maintenance tries again: %w", err)
 	}
 	return nil
 }

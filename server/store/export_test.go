@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"unsafe"
 
@@ -92,4 +93,40 @@ func (s *Store) Explain(ctx context.Context, query string, params int) (plan []S
 		return rows.Err()
 	})
 	return plan, err
+}
+
+// Count reads a count on the writer.
+func (s *Store) Count(ctx context.Context, query string, args ...any) (n int64, err error) {
+	err = s.execRaw(ctx, func(ctx context.Context) error {
+		return s.wconn.QueryRowContext(ctx, query, args...).Scan(&n)
+	})
+	return n, err
+}
+
+// HoldRead starts a read on a reader from the pool and keeps it open, as a
+// long read does, until release.
+func (s *Store) HoldRead(ctx context.Context) (release func(), err error) {
+	rc, err := s.getReadConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var n int64
+	if _, err := rc.ExecContext(ctx, "BEGIN"); err != nil {
+		return nil, errors.Join(err, rc.close())
+	}
+	if err := rc.conn.QueryRowContext(ctx, "SELECT count(*) FROM chats").Scan(&n); err != nil {
+		return nil, errors.Join(err, rc.close())
+	}
+	return func() {
+		_, _ = rc.ExecContext(context.Background(), "ROLLBACK")
+		s.putReadConn(rc)
+	}, nil
+}
+
+// FailedRebuild leaves the store as one whose rebuild failed when it opened.
+func (s *Store) FailedRebuild(why error) {
+	_ = s.execRaw(context.Background(), func(context.Context) error {
+		s.rebuilt = why
+		return nil
+	})
 }

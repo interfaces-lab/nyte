@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -24,15 +25,58 @@ func (s *Store) WithSentFiles(ctx context.Context, prune func([]string) error) e
 	})
 }
 
-// Checkpoint gives back free pages and truncates the write-ahead log. It also
-// reports a rebuild that failed when the store opened, until one succeeds.
+// reclaimChunk is how many free pages Checkpoint gives back at a time, with
+// the writer free between chunks: on a 2 GB database 2,048 hold it about
+// 200 ms. reclaimPass is the most it gives back in one call, 256 MiB.
+const (
+	reclaimChunk = 2048
+	reclaimPass  = 32 * reclaimChunk
+)
+
+// Checkpoint gives back free pages, up to reclaimPass, and truncates the
+// write-ahead log, a chunk of pages at a time with the writer free between
+// chunks. A reader still on the log keeps it from being truncated; giving
+// back more would only grow it, so Checkpoint stops there and the next one
+// goes on. It first rebuilds a database a failed rebuild left without
+// pages to give back.
 func (s *Store) Checkpoint(ctx context.Context) error {
-	return errors.Join(s.rebuilt, s.execRaw(ctx, func(ctx context.Context) error {
-		// Limit page moves so one maintenance pass cannot monopolize the writer.
-		if _, err := s.wconn.ExecContext(ctx, "PRAGMA incremental_vacuum(1024)"); err != nil {
+	if err := s.execRaw(ctx, func(ctx context.Context) error {
+		if s.rebuilt != nil {
+			s.rebuilt = rebuild(ctx, s.wconn)
+		}
+		return s.rebuilt
+	}); err != nil {
+		return err
+	}
+	for given := 0; given < reclaimPass; given += reclaimChunk {
+		var free int64
+		var busy bool
+		err := s.execRaw(ctx, func(ctx context.Context) error {
+			if _, err := s.wconn.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", reclaimChunk)); err != nil {
+				return err
+			}
+			var err error
+			if busy, err = s.truncateLog(ctx); err != nil {
+				return err
+			}
+			return s.wconn.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free)
+		})
+		if err != nil || free == 0 || busy {
 			return err
 		}
-		_, err := s.wconn.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
-		return err
-	}))
+	}
+	return nil
+}
+
+// truncateLog checkpoints the write-ahead log into the database and
+// truncates it, and reports when a reader still on it kept that from
+// finishing. It never waits for the reader, so the writer doesn't either.
+func (s *Store) truncateLog(ctx context.Context) (busy bool, err error) {
+	if _, err := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
+		return false, err
+	}
+	var pages, moved int64
+	checkpointed := s.wconn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &pages, &moved)
+	_, restored := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 5000")
+	return busy, errors.Join(checkpointed, restored)
 }

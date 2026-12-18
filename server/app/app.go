@@ -142,6 +142,11 @@ type services struct {
 const (
 	maintainEvery = time.Hour
 
+	// firstMaintenance is how long after it starts the server first
+	// maintains its storage, once what starting reads has settled, so space
+	// a deletion freed comes back without waiting an hour.
+	firstMaintenance = 2 * time.Minute
+
 	snapshotsKeptFor = time.Hour
 
 	uploadsKeptFor = 7 * 24 * time.Hour
@@ -308,18 +313,19 @@ func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.secrets.Expire(), a.store.Checkpoint(ctx))
 }
 
-// Upkeep calls Maintain every hour until ctx ends, and logs what each round
-// removed.
+// Upkeep calls Maintain two minutes after the server starts and every hour
+// after, until ctx ends, and logs what each round removed.
 func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
-	every := time.NewTicker(maintainEvery)
-	defer every.Stop()
+	next := time.NewTimer(firstMaintenance)
+	defer next.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-every.C:
+		case <-next.C:
 		}
+		next.Reset(maintainEvery)
 
 		done, err := a.Maintain(ctx)
 		if err != nil && ctx.Err() == nil {

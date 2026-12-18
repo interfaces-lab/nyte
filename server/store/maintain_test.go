@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -358,5 +359,97 @@ func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
 	slices.Sort(found)
 	if want := []string{"DELETE FROM ENTRIES", "INSERT INTO ENTRIES"}; !slices.Equal(slices.Compact(found), want) || strings.Count(strings.Join(found, ","), "DELETE") != 1 {
 		t.Errorf("queries.sql changes entries with %v; entries are only added, and deleted with their chat by DeleteEntries. A changed message is a new entry: rewriting one rewrites its body's pages and its indexes, and breaks what clients hold of it", found)
+	}
+}
+
+func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	root, _ := seedTree(ctx, t, s, 30, 500)
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		tree, err := store.Subtree(ctx, tx, root)
+		if err != nil {
+			return err
+		}
+		return store.DeleteChats(ctx, tx, tree)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	freed, err := s.Count(ctx, "PRAGMA freelist_count")
+	if err != nil || freed < 3*2048 {
+		t.Fatalf("deleting the tree freed %d pages, %v; the test wants several chunks of them", freed, err)
+	}
+
+	release, err := s.HoldRead(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wal, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := s.Count(ctx, "PRAGMA freelist_count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left < freed-2048 || wal.Size() > 2*2048*4096 {
+		t.Errorf("with a reader on the log Checkpoint gave back %d of %d free pages and left a %d MiB log; giving pages back while the log can't be truncated only grows it, so Checkpoint in store/maintain.go has to stop after the chunk whose checkpoint was busy", freed-left, freed, wal.Size()>>20)
+	}
+
+	release()
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := s.Count(ctx, "PRAGMA freelist_count"); err != nil || left != 0 {
+		t.Errorf("once the reader was done Checkpoint left %d free pages, %v; want it to give them back", left, err)
+	}
+	if wal, err := os.Stat(path + "-wal"); err == nil && wal.Size() > 0 {
+		t.Errorf("once the reader was done Checkpoint left a %d byte log; want it truncated", wal.Size())
+	}
+}
+
+func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	seedTree(ctx, t, s, 1, 30)
+
+	// The database is one from before the store gave pages back, whose
+	// rebuild failed when the store opened, as when another program held it.
+	other, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.ExecContext(ctx, "PRAGMA auto_vacuum = NONE; VACUUM"); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := s.Count(ctx, "SELECT count(*) FROM chats WHERE 0 UNION ALL SELECT * FROM pragma_auto_vacuum"); err != nil || mode != 0 {
+		t.Fatalf("the database's auto_vacuum is %d, %v; the test wants one without", mode, err)
+	}
+	s.FailedRebuild(errors.New("the database is locked"))
+
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Errorf("Checkpoint said %v; want it to rebuild the database again, in store/maintain.go, not repeat the error the store opened with", err)
+	}
+	if mode, err := s.Count(ctx, "PRAGMA auto_vacuum"); err != nil || mode != 2 {
+		t.Errorf("auto_vacuum is %d, %v; want 2, incremental, once Checkpoint rebuilt it", mode, err)
 	}
 }

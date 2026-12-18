@@ -245,7 +245,7 @@ func TestEveryConnectionHasTheCacheAndTheProcessTheBudgetTheyAreGiven(t *testing
 	}
 }
 
-func TestTheWriterSyncsItsCheckpoints(t *testing.T) {
+func TestTheWriterSyncsItsCheckpointsAndBoundsItsLog(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -255,9 +255,9 @@ func TestTheWriterSyncsItsCheckpoints(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	for pragma, want := range map[string]int64{"synchronous": 2, "checkpoint_fullfsync": 1} {
+	for pragma, want := range map[string]int64{"synchronous": 2, "checkpoint_fullfsync": 1, "journal_size_limit": 64 << 20} {
 		if got, _, err := s.Pragma(ctx, pragma); err != nil || got != want {
-			t.Errorf("the writer's %s is %d, %v; want %d: writerLog in store/store.go sets it. synchronous FULL with checkpoint_fullfsync keeps a checkpoint a power cut interrupts from damaging the database on macOS", pragma, got, err, want)
+			t.Errorf("the writer's %s is %d, %v; want %d: writerLog in store/store.go sets it. synchronous FULL with checkpoint_fullfsync keeps a checkpoint a power cut interrupts from damaging the database on macOS, and journal_size_limit keeps the write-ahead log from staying as big as its biggest write", pragma, got, err, want)
 		}
 	}
 }
