@@ -1,5 +1,6 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
+import { Card } from "@nyte-ai/ui/card";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
@@ -78,7 +79,14 @@ export function ToolCard({
 }): ReactElement {
   return (
     <Collapsible.Root onOpenChange={onOpenChange}>
-      <div role="group" aria-label={label} {...props(toolCardStyles.card, hairline.ring)}>
+      <Card
+        variant="outline"
+        padding={0}
+        gap={0}
+        role="group"
+        aria-label={label}
+        xstyle={toolCardStyles.card}
+      >
         <Collapsible.Trigger variant="plain" xstyle={[toolCardStyles.header, focus.ringInset]}>
           {mark}
           <span {...props(toolCardStyles.title)}>{title}</span>
@@ -91,7 +99,7 @@ export function ToolCard({
         <Collapsible.Panel data-tool-body>
           <div {...props(toolCardStyles.stack, hairline.blockStart)}>{children}</div>
         </Collapsible.Panel>
-      </div>
+      </Card>
     </Collapsible.Root>
   );
 }

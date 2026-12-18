@@ -2,6 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { use } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Sparkline } from "@nyte-ai/ui/chart";
+import { Badge } from "@nyte-ai/ui/badge";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Meter as MeterControl } from "@nyte-ai/ui/meter";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -12,8 +13,6 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FlushCardContext } from "./surface.tsx";
 
-type Tone = "neutral" | "info" | "success" | "warning" | "danger";
-
 const TONES = {
   neutral: null,
   info: surfaceTheme.blue,
@@ -21,48 +20,6 @@ const TONES = {
   warning: intent.warning,
   danger: intent.danger,
 } as const;
-
-const chip = create({
-  root: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s1,
-    height: space.s5,
-    paddingInline: space.s1_5,
-    borderRadius: radius.indicator,
-    backgroundColor: role.fillTertiary,
-    color: role.contentSecondary,
-    fontWeight: type.weightMedium,
-    fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
-    verticalAlign: "middle",
-  },
-  dot: {
-    width: space.s1_5,
-    height: space.s1_5,
-    flexShrink: 0,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentAccent,
-  },
-  neutralDot: { backgroundColor: role.contentTertiary },
-});
-
-export function Badge({
-  tone = "neutral",
-  dot = false,
-  children,
-}: {
-  readonly tone?: Tone;
-  readonly dot?: boolean;
-  readonly children?: ReactNode;
-}): ReactElement {
-  return (
-    <span {...props(TONES[tone], text.sm, chip.root)}>
-      {dot ? <span {...props(chip.dot, tone === "neutral" && chip.neutralDot)} /> : null}
-      {children}
-    </span>
-  );
-}
 
 function direction(value: string | number): "up" | "down" | "flat" {
   const written = typeof value === "number" ? Math.sign(value) : value.trim().charAt(0);
@@ -86,12 +43,10 @@ export function Delta({
   const shown = typeof value === "number" && value > 0 ? `+${String(value)}` : String(value);
 
   return (
-    <span
-      {...props(way === "flat" ? null : TONES[good ? "success" : "danger"], text.sm, chip.root)}
-    >
+    <Badge tone={way === "flat" ? "neutral" : good ? "success" : "danger"}>
       {way === "flat" ? null : <Icon name={way === "up" ? "arrow-up" : "arrow-down"} size="2xs" />}
       {shown}
-    </span>
+    </Badge>
   );
 }
 
@@ -304,6 +259,7 @@ export function Table({
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
+            // oxlint-disable-next-line react/no-array-index-key -- a canvas's rows have no IDs and keep no state, and a canvas redraws whole
             <tr key={rowIndex}>
               {columns.map((column, index) => (
                 <td
@@ -358,6 +314,7 @@ export function KeyValue({
     <dl {...props(text.base, list.root)}>
       {items.map((item, index) => (
         <div
+          // oxlint-disable-next-line react/no-array-index-key -- a canvas's items have no IDs and keep no state, and a canvas redraws whole
           key={index}
           {...props(list.row, inset && list.inset, index !== items.length - 1 && hairline.blockEnd)}
         >

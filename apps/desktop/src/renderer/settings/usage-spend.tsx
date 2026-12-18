@@ -1,3 +1,4 @@
+import { Card } from "@nyte-ai/ui/card";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -25,7 +26,7 @@ const HEIGHT = 56;
 const WIDTH = 1000;
 
 const styles = create({
-  card: { flex: "1 1 12rem", gap: space.s2 },
+  card: { flex: "1 1 12rem" },
   head: {
     display: "flex",
     alignItems: "baseline",
@@ -141,7 +142,7 @@ export function SpendCard({
   };
 
   return (
-    <section aria-label="Spend" {...props(usageStyles.card, styles.card)}>
+    <Card variant="filled" aria-label="Spend" xstyle={styles.card}>
       <div {...props(text.sm, styles.head)}>
         <span {...props(styles.label)}>
           {usage.measure === "cost" ? "Spent" : "Used"}, {rangeLabel}
@@ -235,17 +236,17 @@ export function SpendCard({
             : `${dayLabel(pointed.day)}: ${format(pointed.value)} so far, ${format(thatDay(cursor, pointed.value))} that day`}
         </span>
       </div>
-    </section>
+    </Card>
   );
 }
 
 export function SpendBone(): ReactElement {
   return (
-    <div aria-hidden="true" {...props(usageStyles.card, styles.card)}>
+    <Card variant="filled" aria-hidden="true" xstyle={styles.card}>
       <Bone width={96} height={12} />
       <Bone width={128} height={24} />
       <Bone width="100%" height={HEIGHT} />
-    </div>
+    </Card>
   );
 }
 

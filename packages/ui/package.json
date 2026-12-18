@@ -19,10 +19,20 @@
       "types": "./dist/autocomplete.d.ts",
       "default": "./dist/autocomplete.js"
     },
+    "./badge": {
+      "nyte-source": "./src/badge.tsx",
+      "types": "./dist/badge.d.ts",
+      "default": "./dist/badge.js"
+    },
     "./button": {
       "nyte-source": "./src/button.tsx",
       "types": "./dist/button.d.ts",
       "default": "./dist/button.js"
+    },
+    "./card": {
+      "nyte-source": "./src/card.tsx",
+      "types": "./dist/card.d.ts",
+      "default": "./dist/card.js"
     },
     "./chart": {
       "nyte-source": "./src/chart.tsx",

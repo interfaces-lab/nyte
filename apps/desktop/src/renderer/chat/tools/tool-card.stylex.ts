@@ -58,15 +58,7 @@ export const toolCardStyles = create({
     userSelect: "text",
   },
   failure: { margin: 0, color: role.contentSecondary, whiteSpace: "pre-wrap" },
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    marginBlock: space.s0_5,
-    overflow: "clip",
-    borderRadius: radius.control,
-    backgroundColor: role.bgBase,
-  },
+  card: { marginBlock: space.s0_5, overflow: "clip", borderRadius: radius.control },
   framed: {
     position: "relative",
     borderWidth: 1,

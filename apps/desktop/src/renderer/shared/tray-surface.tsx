@@ -1,6 +1,7 @@
+import { Card } from "@nyte-ai/ui/card";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
@@ -8,21 +9,7 @@ import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { tray } from "../theme/schema.stylex.ts";
 
 const styles = create({
-  surface: {
-    boxSizing: "border-box",
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    minWidth: 0,
-    overflow: "clip",
-    borderRadius: tray.radius,
-    backgroundColor: role.bgElevated,
-    boxShadow: shadow.shadowMdOutline,
-    color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-  },
+  surface: { width: "100%", overflow: "clip", borderRadius: tray.radius },
   card: {
     display: "flex",
     flexDirection: "column",
@@ -30,6 +17,9 @@ const styles = create({
     minHeight: 0,
     paddingBlock: space.s3,
     paddingInline: tray.paddingInline,
+    color: role.contentSecondary,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
   },
   actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.s2 },
   end: { marginInlineStart: "auto" },
@@ -49,9 +39,16 @@ export function TraySurface({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <section data-slot="tray" aria-label={label} {...props(styles.surface)}>
+    <Card
+      variant="floating"
+      padding={0}
+      gap={0}
+      data-slot="tray"
+      aria-label={label}
+      xstyle={styles.surface}
+    >
       {children}
-    </section>
+    </Card>
   );
 }
 

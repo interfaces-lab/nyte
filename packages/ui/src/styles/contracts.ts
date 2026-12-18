@@ -171,6 +171,13 @@ export const restyleContracts = {
     allow: ["layout", "width", "height"],
   },
   Divider: placed("packages/ui/src/divider.tsx"),
+  Badge: placed("packages/ui/src/badge.tsx", ["tone", "dot"]),
+  Card: {
+    file: "packages/ui/src/card.tsx",
+    options: ["variant", "padding", "gap"],
+    allow: ["layout", "width", "height"],
+    also: ["borderRadius", "overflow"],
+  },
   Questionnaire: { file: questionnaire, options: [], allow: ["layout", "width", "height"] },
   QuestionnaireProgress: sized(questionnaire),
   QuestionnaireItem: placed(questionnaire),

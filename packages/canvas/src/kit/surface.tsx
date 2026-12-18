@@ -1,13 +1,14 @@
 import { create, props } from "@stylexjs/stylex";
 import { Children, createContext, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { Card as UiCard } from "@nyte-ai/ui/card";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { findLayoutRole, flowItems, snapStep } from "./floor.ts";
 import { spaceFlow } from "./layout.tsx";
 
@@ -16,44 +17,8 @@ export const FlushCardContext = createContext(false);
 const PADDINGS = [0, 2, 3, 4] as const;
 
 const card = create({
-  root: {
-    "--nyte-hairline-elevation": shadow.shadowSm,
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    borderRadius: radius.card,
-    backgroundColor: role.bgElevated,
-    color: role.contentPrimary,
-  },
-  head: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    columnGap: space.s3,
-    rowGap: space.s2,
-    minWidth: 0,
-    paddingTop: space.s3,
-    paddingInline: space.s4,
-  },
-  divided: { paddingBottom: space.s3 },
-  titles: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
-  title: {
-    margin: 0,
-    color: role.contentPrimary,
-    fontWeight: type.weightSemibold,
-    overflowWrap: "break-word",
-    textWrap: "balance",
-  },
-  description: { margin: 0, color: role.contentSecondary, textWrap: "pretty" },
-  actions: { display: "flex", alignItems: "center", gap: space.s1, flexShrink: 0 },
-  body: { minWidth: 0 },
+  flow: { minWidth: 0, color: role.contentPrimary },
   inset: { minWidth: 0, paddingBlock: space.s3, paddingInline: space.s4 },
-  titled: { paddingTop: space.s3 },
-  0: { padding: 0 },
-  2: { padding: space.s2 },
-  3: { padding: space.s3 },
-  4: { padding: space.s4 },
 });
 
 export function Card({
@@ -70,27 +35,15 @@ export function Card({
   readonly children?: ReactNode;
 }): ReactElement {
   const padding = snapStep(asked, PADDINGS, 4);
-  const titled = title !== undefined || actions !== undefined;
 
   return (
-    <section {...props(hairline.ring, card.root)}>
-      {titled ? (
-        <header {...props(card.head, padding === 0 && [card.divided, hairline.blockEnd])}>
-          <div {...props(card.titles)}>
-            <h3 {...props(text.base, card.title)}>{title}</h3>
-            {description === undefined ? null : (
-              <p {...props(text.sm, card.description)}>{description}</p>
-            )}
-          </div>
-          {actions === undefined ? null : <div {...props(card.actions)}>{actions}</div>}
-        </header>
-      ) : null}
-      <div {...props(card.body, card[padding], titled && padding !== 0 && card.titled)}>
+    <UiCard title={title} description={description} actions={actions} padding={padding} gap={0}>
+      <div {...props(card.flow)}>
         <FlushCardContext value={padding === 0}>
           {padding === 0 ? insetRuns(children) : spaceBlock(children)}
         </FlushCardContext>
       </div>
-    </section>
+    </UiCard>
   );
 }
 

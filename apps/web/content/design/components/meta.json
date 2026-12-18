@@ -2,7 +2,9 @@
   "pages": [
     "autocomplete",
     "avatar",
+    "badge",
     "button",
+    "card",
     "chart",
     "checkbox",
     "collapsible",
