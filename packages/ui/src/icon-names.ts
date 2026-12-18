@@ -64,6 +64,7 @@ export const ICON_NAMES = [
   "eraser",
   "expand",
   "eye",
+  "eyedropper",
   "file",
   "file-add",
   "file-text",

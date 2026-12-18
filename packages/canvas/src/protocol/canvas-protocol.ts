@@ -66,8 +66,6 @@ function parseSpans(text: string): readonly CanvasFileSpan[] {
 }
 
 export const CANVAS_VARIABLES = [
-  "--nyte-custom-hue",
-  "--nyte-custom-chroma-scale",
   "--nyte-font-family-sans",
   "--nyte-font-family-mono",
   "--nyte-font-size-base",

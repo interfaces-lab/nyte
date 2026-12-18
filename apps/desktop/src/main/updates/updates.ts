@@ -66,7 +66,9 @@ export async function registerUpdates({
 
     return {
       state: (): UpdateState => ({ kind: "idle" }),
+      unavailable,
       click,
+      check: async (): Promise<void> => undefined,
       installOnQuit: (): boolean => false,
       channel: (): UpdateChannel => channel,
       setChannel: (next: UpdateChannel) => operations.run(() => saveChannel(next)),
@@ -105,7 +107,8 @@ export async function registerUpdates({
     beforeInstall: beforeRelaunch,
     publish: (state) => {
       item.label = updateLabel(state);
-      item.enabled = state.kind !== "downloading" && state.kind !== "installing";
+      item.enabled =
+        state.kind !== "checking" && state.kind !== "downloading" && state.kind !== "installing";
       publish(state);
     },
     message: (options) => dialog.showMessageBox(options),
@@ -145,7 +148,9 @@ export async function registerUpdates({
 
   return {
     state: updates.state,
+    unavailable: undefined,
     click,
+    check,
     installOnQuit: (): boolean => {
       if (channel !== "nightly" || updates.state().kind !== "ready") return false;
       autoUpdater.autoRunAppAfterInstall = false;

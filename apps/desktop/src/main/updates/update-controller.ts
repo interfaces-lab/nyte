@@ -65,12 +65,15 @@ export function createUpdateController({
       ready === undefined ? { kind: "current" } : { kind: "ready", version: ready };
     let version: string;
 
+    if (ready === undefined) set({ kind: "checking" });
+
     try {
       log("check-started");
       const result = await updater.checkForUpdates();
 
       if (result?.isUpdateAvailable !== true) {
         log("update-not-available");
+        if (ready === undefined) set({ kind: "current" });
 
         return stay();
       }
@@ -79,6 +82,7 @@ export function createUpdateController({
 
       if ((compareVersions(version, FIRST_VERSION) ?? -1) < 0) {
         log("update-refused", { targetVersion: version });
+        if (ready === undefined) set({ kind: "current" });
 
         return stay();
       }
@@ -91,6 +95,7 @@ export function createUpdateController({
 
         return stay();
       }
+      set({ kind: "unreachable", message: detail });
 
       return { kind: "failed", title: "Couldn't check for updates", detail };
     }

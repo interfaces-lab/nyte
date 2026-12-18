@@ -6,6 +6,7 @@ import { buildSearchActions, filterSearchActions, filterSearchChats } from "./ch
 import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
 import { preferences } from "./sidebar-view.ts";
+import { readOpenSection } from "../settings/sections.ts";
 import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import type { SidebarDraft } from "./sidebar.tsx";
 
@@ -275,12 +276,12 @@ describe("ProfileFooter", () => {
     expect(footer({})).not.toContain("Profile");
   });
 
-  test("the gear is pressed while Settings is open and carries the platform's shortcut", () => {
-    const html = footer({ mac: false, settingsOpen: true });
+  test("the gear opens the Settings window and carries the platform's shortcut", () => {
+    const html = footer({ mac: false });
 
     expect(html).toContain('aria-label="Settings"');
     expect(html).toContain('aria-keyshortcuts="Control+,"');
-    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain("aria-pressed");
     expect(footer({})).toContain('aria-keyshortcuts="Meta+,"');
   });
 });
@@ -315,10 +316,11 @@ describe("ChatSearch", () => {
       "Open Folder…",
     ]);
     expect(filterSearchActions(actions, "settings", "").map((action) => action.label)).toEqual([
-      "General Settings",
+      "Settings",
       "Appearance",
       "Providers",
-      "Profile",
+      "Server",
+      "Usage",
       "Customize",
     ]);
     expect(filterSearchActions(actions, "all", "anthropic").map((action) => action.label)).toEqual([
@@ -326,5 +328,23 @@ describe("ChatSearch", () => {
     ]);
     expect(actions[0]?.shortcut).toEqual(["⌘", "N"]);
     expect(actions[1]?.shortcut).toEqual(["⌘", "O"]);
+  });
+
+  test("each Settings action opens the Settings window on a page it has", () => {
+    const opened: (string | undefined)[] = [];
+    const actions = buildSearchActions({
+      mac: true,
+      onNewChat: vi.fn(),
+      onOpenFolder: vi.fn(),
+      onOpenSettings: (page) => opened.push(page),
+    });
+
+    for (const action of filterSearchActions(actions, "settings", "")) action.run();
+
+    expect(opened).toEqual([undefined, "appearance", "providers", "server", "usage"]);
+    expect(opened.every((page) => page === undefined || readOpenSection(page) === page)).toBe(true);
+    expect(filterSearchActions(actions, "all", "tailscale").map((action) => action.label)).toEqual([
+      "Server",
+    ]);
   });
 });

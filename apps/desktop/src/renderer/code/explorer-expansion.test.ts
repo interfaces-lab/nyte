@@ -43,6 +43,7 @@ describe("createExpansionMemory", () => {
         setItem: (key: string, value: string) => stored.set(key, value),
         removeItem: (key: string) => stored.delete(key),
       },
+      addEventListener: () => undefined,
     });
   });
 

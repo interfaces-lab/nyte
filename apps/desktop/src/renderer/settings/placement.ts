@@ -15,8 +15,8 @@ export interface PlacedSettings {
   readonly custom: ReadonlyMap<string, readonly SettingsGroup[]>;
 }
 
-/** The page a setting with no `section` shows on. */
-export const UNSECTIONED_PAGE = "General";
+/** The app's page a setting with no `section` shows on, below the page's own settings. */
+export const UNSECTIONED_PAGE: SettingsSection = "general";
 
 const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
   "switch",
@@ -33,7 +33,7 @@ const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
  *
  * - the ID or title of one of this app's pages: on that page;
  * - any other text: on a page of its own under that title, shared by every setting naming it;
- * - nothing: on the General page.
+ * - nothing: on the app's General page.
  *
  * Only settings of a type this client draws a field for are placed.
  */
@@ -65,7 +65,7 @@ export function placeSettings(settings: readonly SettingsSetting[]): PlacedSetti
     const section = setting.section?.trim() ?? "";
 
     if (section === "") {
-      place(custom, UNSECTIONED_PAGE, setting);
+      place(preset, UNSECTIONED_PAGE, setting);
 
       continue;
     }

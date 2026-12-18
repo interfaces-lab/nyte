@@ -3,9 +3,9 @@ import { describe, expect, test } from "vitest";
 import { canvasTheme } from "./canvas-theme.ts";
 
 describe("canvas theme", () => {
-  test("names only variables the shell accepts, with the values the window holds, untinted", () => {
+  test("names only variables the shell accepts, with the values the window holds", () => {
     const held = new Map([
-      ["--nyte-custom-hue", "250"],
+      ["--nyte-theme-0", "#ffffff"],
       ["--nyte-font-family-sans", ' InterVariable, "Inter Variable", system-ui '],
       ["--nyte-reduce-transparency", "1"],
       ["--nyte-window-zoom", "1.1"],

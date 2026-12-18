@@ -204,7 +204,6 @@ export async function run(): Promise<string> {
         <App
           connection={stubConnection(calls)}
           folder={FOLDER}
-          home="/Users/test"
           settings={deviceSettings}
           initialTab={{ kind: "file", path: PATH }}
         />

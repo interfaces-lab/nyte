@@ -23,7 +23,7 @@ export default defineConfig({
     splash,
   ],
   server: {
-    warmup: { clientFiles: ["./main.tsx", "./code/main.tsx"] },
+    warmup: { clientFiles: ["./main.tsx", "./code/main.tsx", "./settings/main.tsx"] },
   },
   optimizeDeps: {
     // WARNING: StyleX's unplugin loads each import of a StyleX file; holding deps until the crawl ends deadlocks a cold start.
@@ -42,6 +42,7 @@ export default defineConfig({
       input: [
         resolve(import.meta.dirname, "src/renderer/index.html"),
         resolve(import.meta.dirname, "src/renderer/code.html"),
+        resolve(import.meta.dirname, "src/renderer/settings.html"),
       ],
     },
   },

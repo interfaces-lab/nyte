@@ -85,8 +85,33 @@ function createBrowserFallback(): ShellBridge {
     onNotificationClick: () => () => undefined,
     onMenuCommand: () => () => undefined,
     onOpenFolder: () => () => undefined,
+    openSettings: (page) => {
+      const url = new URL("/settings.html", window.location.href);
+
+      if (page !== undefined) url.searchParams.set("page", page);
+      window.open(url, "nyte-settings");
+    },
+    onSettingsPage: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
+    getGeneralSettings: () => Promise.resolve({ openIn: "nyte", startWith: "nyte" }),
+    setGeneralSettings: () => Promise.reject(new Error("Only the Nyte app keeps these settings.")),
+    onGeneralSettingsChange: () => () => undefined,
+    getDefaultApp: () => Promise.resolve({ kind: "unavailable" }),
+    makeDefaultApp: () => Promise.resolve({ kind: "unavailable" }),
+    getUpdates: () =>
+      Promise.resolve({
+        version: "0.0.0",
+        channel: "stable",
+        state: { kind: "idle" },
+        unavailable: "Updates come with the Nyte app.",
+      }),
+    findUpdate: () => Promise.resolve(),
+    restartToUpdate: () => Promise.resolve(),
+    setUpdateChannel: () => Promise.reject(new Error("Only the Nyte app updates.")),
+    onUpdatesChange: () => () => undefined,
     listFonts: () => Promise.resolve({ sans: [], monospace: [] }),
+    getAccentColor: () => Promise.resolve(null),
+    onAccentColorChange: () => () => undefined,
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
   };
 }

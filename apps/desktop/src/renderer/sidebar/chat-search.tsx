@@ -17,6 +17,7 @@ import {
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
+import type { SettingsSection } from "../settings/sections.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { chatSearchStyles as styles } from "./chat-search.stylex.ts";
 
@@ -50,7 +51,8 @@ export interface ChatSearchProps {
   readonly onSelectChat: (chatId: IdChat) => void;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
-  readonly onOpenSettings?: (section?: string) => void;
+  /** Opens the Settings window, on `page` or the page it last showed. */
+  readonly onOpenSettings?: (page?: SettingsSection) => void;
   readonly onOpenCustomize?: () => void;
 }
 
@@ -86,7 +88,7 @@ export function buildSearchActions({
   readonly mac: boolean;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
-  readonly onOpenSettings?: (section?: string) => void;
+  readonly onOpenSettings?: (page?: SettingsSection) => void;
   readonly onOpenCustomize?: () => void;
 }): readonly ChatSearchAction[] {
   const actions: ChatSearchAction[] = [
@@ -111,43 +113,54 @@ export function buildSearchActions({
   ];
 
   if (onOpenSettings !== undefined) {
+    const page = (
+      key: string,
+      label: string,
+      keywords: string,
+      icon: IconName,
+      to: SettingsSection,
+    ): ChatSearchAction => ({
+      key,
+      label,
+      keywords,
+      icon,
+      group: "settings",
+      shortcut: [],
+      run: () => onOpenSettings(to),
+    });
+
     actions.push(
       {
-        key: "general-settings",
-        label: "General Settings",
+        key: "settings",
+        label: "Settings",
         keywords: "preferences configuration",
         icon: "settings",
         group: "settings",
-        shortcut: [],
-        run: () => onOpenSettings("general"),
+        shortcut: primaryShortcut(",", mac),
+        run: () => onOpenSettings(),
       },
-      {
-        key: "appearance-settings",
-        label: "Appearance",
-        keywords: "theme color interface",
-        icon: "canvas-grid",
-        group: "settings",
-        shortcut: [],
-        run: () => onOpenSettings("appearance"),
-      },
-      {
-        key: "providers-settings",
-        label: "Providers",
-        keywords: "providers api key sign in anthropic openai default reasoning",
-        icon: "box-3d",
-        group: "settings",
-        shortcut: [],
-        run: () => onOpenSettings("providers"),
-      },
-      {
-        key: "profile-settings",
-        label: "Profile",
-        keywords: "account github nyte email login sign in remote access",
-        icon: "user",
-        group: "settings",
-        shortcut: [],
-        run: () => onOpenSettings("profile"),
-      },
+      page(
+        "appearance-settings",
+        "Appearance",
+        "theme color interface font",
+        "canvas-grid",
+        "appearance",
+      ),
+      page(
+        "providers-settings",
+        "Providers",
+        "api key sign in anthropic openai default reasoning",
+        "box-3d",
+        "providers",
+      ),
+      page(
+        "server-settings",
+        "Server",
+        "remote access tailscale pair device iphone address hostname",
+        "server",
+        "server",
+      ),
+      page("usage-settings", "Usage", "tokens cost spend billing limits", "trending", "usage"),
     );
   }
 

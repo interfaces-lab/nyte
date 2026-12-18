@@ -18,14 +18,10 @@ import {
 import { useDraftFolder } from "./composer/draft-folder.ts";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
 import { CustomizeSurface } from "./customize/customize.tsx";
-import { chatsWithJobs, toModelCatalog as toDesktopCatalog } from "@nyte-ai/sdk/view";
+import { chatsWithJobs } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
-import { SettingsNavigation } from "./settings/navigation.tsx";
 import { useFooterIdentity } from "./sidebar/footer-identity.ts";
-import { placeSettings } from "./settings/placement.ts";
-import { firstSettingsSection } from "./settings/sections.ts";
-import type { OpenSection } from "./settings/sections.ts";
-import { SettingsSurface } from "./settings/surface.tsx";
+import { openSettings } from "./settings/open-settings.ts";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { useRevealHold } from "./lib/window-reveal.tsx";
@@ -41,7 +37,6 @@ import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
 import { NeedsYou } from "./shell/needs-you.tsx";
 import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
-import { SidebarLayers } from "./shell/sidebar-layers.tsx";
 import { workbench } from "./workbench/store.ts";
 import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
@@ -68,7 +63,14 @@ import { errorMessage } from "../shared/error-message.ts";
 
 const styles = create({
   screen: { display: "contents" },
-  screenBehindSettings: { display: "none" },
+  sidebar: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "clip",
+  },
 });
 
 const fire = (work: Promise<unknown>): void => {
@@ -221,10 +223,6 @@ export function App({
   const [openedChildren, setOpenedChildren] = useState<
     ReadonlyMap<IdChat, { readonly parent: IdChat; readonly row: ChatsRow | undefined }>
   >(() => new Map());
-  const [settings, setSettings] = useState<{
-    readonly open: boolean;
-    readonly section: OpenSection;
-  }>(() => ({ open: false, section: firstSettingsSection() }));
   const [customize, setCustomize] = useState<CustomizeView | undefined>();
   const chatPanes = useRef<PaneLayoutHandle>(null);
 
@@ -247,9 +245,6 @@ export function App({
   const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
-  const placedSettings = placeSettings(
-    settingsFeed.status === "ready" ? settingsFeed.data.settings : [],
-  );
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const archivedChats = useArchivedChats(
     connection,
@@ -260,7 +255,7 @@ export function App({
   const jobChatIds = chatsWithJobs(activityRecords);
 
   const focused = shown === undefined ? undefined : focusedPane(shown.layout).content;
-  const panesShown = !settings.open && customize === undefined;
+  const panesShown = customize === undefined;
   const selectedChatId =
     customize === undefined && focused?.kind === "chat" ? focused.chat : undefined;
   const activeDraftId =
@@ -273,22 +268,11 @@ export function App({
   const mac = getShellBridge().platform === "darwin";
   const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
 
-  const showPanes = (): void => {
-    setSettings((current) => ({ ...current, open: false }));
-    setCustomize(undefined);
-  };
+  const showPanes = (): void => setCustomize(undefined);
 
   const dispatchLayout = (action: ChatLayoutAction): void => {
     if (action.kind === "open") showPanes();
     layoutStore.dispatch(action);
-  };
-
-  const openSettings = (section?: OpenSection): void => {
-    setSettings((current) => ({ open: true, section: section ?? current.section }));
-  };
-
-  const closeSettings = (): void => {
-    setSettings((current) => ({ ...current, open: false }));
   };
 
   const activeTitle = activeChat?.title;
@@ -318,7 +302,6 @@ export function App({
           ? draftFolder
           : undefined;
 
-    closeSettings();
     setCustomize((current) => ({ section: current?.section, folder: folder ?? current?.folder }));
   };
 
@@ -334,7 +317,7 @@ export function App({
     rows: chatsFeed.status === "ready" ? chats : undefined,
     records: activityFeed.status === "ready" ? activityFeed.data.records : undefined,
     settings: settingsFeed.status === "ready" ? settingsFeed.data.settings : undefined,
-    looking: settings.open ? undefined : selectedChatId,
+    looking: selectedChatId,
     onOpenChat: openChat,
   });
 
@@ -406,7 +389,7 @@ export function App({
         fire(bridge.resetZoom());
         break;
       case "settings":
-        setSettings((current) => ({ ...current, open: !current.open }));
+        openSettings();
         break;
       case "open-code":
         fire(openCode(workbenchFolder ?? draftFolder, codeChat));
@@ -548,18 +531,7 @@ export function App({
         about={aboutInfo}
         onCloseAbout={() => setAboutInfo(undefined)}
         sidebar={
-          <SidebarLayers
-            settingsOpen={settings.open}
-            settings={
-              <SettingsNavigation
-                section={settings.section}
-                customPages={placedSettings.custom}
-                sections={settingsFeed.status === "ready" ? settingsFeed.data.sections : []}
-                onSection={openSettings}
-                onClose={closeSettings}
-              />
-            }
-          >
+          <nav aria-label="Sessions and workspaces" {...props(styles.sidebar)}>
             <Sidebar
               chats={chats}
               drafts={drafts}
@@ -577,7 +549,6 @@ export function App({
                 activeDraftId === undefined ? (workbenchFolder ?? draftFolder) : draftFolder
               }
               mac={mac}
-              settingsOpen={settings.open}
               customizeActive={customize !== undefined}
               onNewChat={startNewChat}
               onOpenSearch={() => setSearchOpen(true)}
@@ -631,22 +602,10 @@ export function App({
               account={identity.account}
               machineName={identity.machineName}
             />
-          </SidebarLayers>
+          </nav>
         }
       >
-        {settings.open && (
-          <SettingsSurface
-            connection={connection}
-            section={settings.section}
-            placed={placedSettings}
-            catalog={modelsView === undefined ? undefined : toDesktopCatalog(modelsView)}
-            catalogError={modelsFeed.status === "error" ? modelsFeed.message : undefined}
-            modelsView={modelsView}
-            workspaces={workspaces}
-            onClose={closeSettings}
-          />
-        )}
-        <div {...props(settings.open ? styles.screenBehindSettings : styles.screen)}>
+        <div {...props(styles.screen)}>
           {customize !== undefined ? (
             <CustomizeSurface
               connection={connection}
@@ -737,6 +696,7 @@ export function App({
         onSelectChat={openChat}
         onNewChat={startNewChat}
         onOpenFolder={() => fire(pickFolder())}
+        onOpenSettings={openSettings}
       />
     </ManageProviders>
   );

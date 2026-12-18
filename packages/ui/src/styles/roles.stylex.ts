@@ -23,9 +23,6 @@ const contrast = <Value extends string>(normal: Value, more: Value) => ({
   "@media (prefers-contrast: more)": more,
 });
 
-const tint = (color: string, strength: string) =>
-  `color-mix(in srgb, ${color}, hsl(from ${color} var(--nyte-custom-hue) 100 l) calc(${strength} * var(--nyte-custom-chroma-scale)))`;
-
 const hover = (role: string) => contrast(shade(role, 0.95, 1.05), shade(role, 0.7, 1.3));
 
 const press = (role: string) => contrast(shade(role, 0.88, 1.12), shade(role, 0.5, 1.4));
@@ -101,13 +98,6 @@ export const tinted = createTheme(roles, hued);
 export const danger = createTheme(roles, {
   ...hued,
   "--nyte-content-secondary": "var(--nyte-content-accent)",
-});
-
-export const surfaceTint = createTheme(roles, {
-  "--nyte-bg-base": tint(step(0, 145), "50%"),
-  "--nyte-bg-chrome": tint(step(5, 150), "100%"),
-  "--nyte-bg-muted": tint(step(10, 140), "50%"),
-  "--nyte-bg-elevated": tint(step(0, 140), "50%"),
 });
 
 export const accent = createTheme(roles, {

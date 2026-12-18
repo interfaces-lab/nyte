@@ -7,6 +7,8 @@ export interface AppMenuOptions {
   readonly dispatch: (command: ShellMenuCommand) => void;
   readonly newWindow: () => void;
   readonly checkForUpdates: () => void;
+  /** Opens the Settings window. */
+  readonly openSettings: () => void;
   /** Links the `nyte` command the app ships; packaged macOS and Linux apps only. */
   readonly installCli?: () => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
@@ -26,6 +28,12 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
     id: "check-for-updates",
     label: "Check for Updates…",
     click: options.checkForUpdates,
+  };
+
+  const settings: MenuItemConstructorOptions = {
+    label: "Settings…",
+    accelerator: "CommandOrControl+,",
+    click: options.openSettings,
   };
 
   const fileActions: MenuItemConstructorOptions[] = [
@@ -80,6 +88,8 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
                 ? []
                 : [{ ...installCli, ...(cliIcon === undefined ? {} : { icon: cliIcon }) }]),
               { type: "separator" },
+              settings,
+              { type: "separator" },
               { role: "services" },
               { type: "separator" },
               { role: "hide" },
@@ -108,6 +118,7 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
             update,
             ...(installCli === undefined ? [] : [installCli]),
             { type: "separator" },
+            settings,
             { role: "quit" },
           ],
     },

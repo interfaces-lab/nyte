@@ -3,7 +3,11 @@ import type { UpdateState } from "./update-state.ts";
 export function updateLabel(state: UpdateState): string {
   switch (state.kind) {
     case "idle":
+    case "current":
+    case "unreachable":
       return "Check for Updates…";
+    case "checking":
+      return "Checking for Updates…";
     case "downloading":
       return "Downloading Update…";
     case "ready":

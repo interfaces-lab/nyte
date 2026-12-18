@@ -10,6 +10,7 @@ import {
 import type { IpcMainEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type { ShellAppInfo, ShellTheme, ShellUpdateStatus } from "../shared/bridge-contract.ts";
+import { systemAccentColor, watchAccentColor } from "./accent-color.ts";
 import { showNotification } from "./alerts.ts";
 import { localFonts } from "./native/fonts.ts";
 import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
@@ -22,6 +23,8 @@ export interface OsVerbsOptions {
   /** Keeps the theme a window asked for, for the next launch's first paint. */
   readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
+  /** Opens the Settings window, on `page` when a window names one. */
+  readonly openSettings: (page?: string) => void;
 }
 
 const MIN_ZOOM = 0.5;
@@ -121,6 +124,10 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
     if (owner !== null && !owner.isDestroyed()) options.onWindowReady(owner);
   });
 
+  listen(SHELL_CHANNELS.openSettings, (_event, page: unknown) => {
+    options.openSettings(typeof page === "string" ? page : undefined);
+  });
+
   handle(SHELL_CHANNELS.getZoom, (event) => event.sender.getZoomFactor());
 
   handle(SHELL_CHANNELS.setZoom, (event, rawFactor: unknown) => {
@@ -168,12 +175,17 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
 
   handle(SHELL_CHANNELS.listFonts, () => localFonts());
 
+  handle(SHELL_CHANNELS.getAccentColor, () => systemAccentColor());
+
+  const unwatchAccentColor = watchAccentColor();
+
   handle(SHELL_CHANNELS.writeClipboardText, async (_event, text: unknown) => {
     if (typeof text !== "string") throw new TypeError("Clipboard text must be a string");
     await clipboard.writeText(text);
   });
 
   return () => {
+    unwatchAccentColor();
     for (const channel of handledChannels) {
       ipcMain.removeHandler(channel);
     }

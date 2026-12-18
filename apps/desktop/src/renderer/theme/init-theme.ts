@@ -1,8 +1,9 @@
-import { applyDisplayMode, applyTint } from "@nyte-ai/ui/appearance";
+import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { applyPointerCursors, applyTransparency, withoutTransitions } from "./appearance.ts";
-import { appearance } from "./appearance-store.ts";
+import { appearance, systemAccent } from "./appearance-store.ts";
 import type { Appearance } from "./appearance-store.ts";
+import { applyGeneratedTheme } from "./apply-theme.ts";
 import { installFocusModality } from "./focus-modality.ts";
 import { codeFontFamily, localFontFamily, uiFontFamily } from "./fonts.ts";
 import { applyVscodeTheme } from "./vscode-theme.ts";
@@ -13,9 +14,7 @@ function apply(shown: Appearance): void {
   applyPointerCursors(shown.pointerCursors);
   applyTransparency(shown.reduceTransparency);
   root.dataset["nyteCodeBlockWordWrap"] = shown.codeBlockWordWrap ? "true" : "false";
-  applyTint();
-  root.style.setProperty("--nyte-custom-hue", String(shown.tintHue));
-  root.style.setProperty("--nyte-custom-chroma-scale", String(shown.tintIntensity / 100));
+  applyGeneratedTheme(shown.dark ? "dark" : "light", shown.themeInputs);
   applyVscodeTheme(shown.vscodeTheme);
   void getShellBridge().setTheme(shown.theme);
   root.style.setProperty("--nyte-font-family-sans", uiFontFamily(shown.uiFont));
@@ -31,6 +30,10 @@ function apply(shown: Appearance): void {
   root.style.setProperty("--nyte-conversation-measure", `${String(shown.chatWidth)}px`);
 }
 
+function keepSystemAccent(color: string | null): void {
+  if (color !== null && color !== systemAccent.get()) systemAccent.set(color);
+}
+
 export function initTheme(): void {
   const shell = getShellBridge();
   const root = document.documentElement;
@@ -38,6 +41,9 @@ export function initTheme(): void {
   root.dataset["platform"] = shell.platform;
 
   installFocusModality();
+
+  void shell.getAccentColor().then(keepSystemAccent);
+  shell.onAccentColorChange(keepSystemAccent);
 
   apply(appearance.get());
   appearance.subscribe(() => withoutTransitions(() => apply(appearance.get())));

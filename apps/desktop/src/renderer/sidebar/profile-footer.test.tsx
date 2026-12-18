@@ -1,10 +1,8 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import { Button } from "@nyte-ai/ui/button";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { SidebarLayers } from "../shell/sidebar-layers.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
 
@@ -100,38 +98,6 @@ test("until the server has said who is signed in, the menu has no GitHub group",
 
   expect(menu.labels).toEqual(["Check for Updates…", "Give Feedback"]);
   expect(document.querySelector('[data-slot="menu-group-label"]')).toBeNull();
-});
-
-test("closing Settings hands the keyboard's focus back to the gear that opened it", () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  const layers = (settingsOpen: boolean): void =>
-    act(() =>
-      root.render(
-        <SidebarLayers
-          settingsOpen={settingsOpen}
-          settings={<Button data-sidebar-return>Back</Button>}
-        >
-          <ProfileFooter
-            mac
-            settingsOpen={settingsOpen}
-            onCheckForUpdates={() => undefined}
-            onOpenExternal={() => undefined}
-          />
-        </SidebarLayers>,
-      ),
-    );
-  mounted.push(() => {
-    act(() => root.unmount());
-    host.remove();
-  });
-
-  layers(true);
-  host.querySelector<HTMLElement>('[data-sidebar-layer="settings"] button')?.focus();
-  layers(false);
-
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Settings");
 });
 
 test("an avatar that can't be loaded gives way to the account glyph", () => {

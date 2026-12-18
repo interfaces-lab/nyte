@@ -1,52 +1,100 @@
-import { props } from "@stylexjs/stylex";
-import type { SettingsSection as DeclaredSection } from "@nyte-ai/sdk/server";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { useRef, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
+import { useRef, useState } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
-import type { SettingsGroup } from "./placement.ts";
-import { settingsNavigation } from "./sections.ts";
-import type { NavigationEntry, OpenSection } from "./sections.ts";
-import { settingsStyles as styles } from "./settings.stylex.ts";
+import { sidebar } from "../theme/schema.stylex.ts";
+import type { NavigationEntry, NavigationGroup, OpenSection } from "./sections.ts";
 
+const styles = create({
+  navigation: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    paddingBlockStart: space.s0_5,
+    userSelect: "none",
+  },
+  search: {
+    gap: sidebar.rowGap,
+    paddingInline: sidebar.rowPaddingInline,
+    flexShrink: 0,
+  },
+  searchIcon: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: sidebar.iconSlot,
+    flexShrink: 0,
+    color: role.contentTertiary,
+  },
+  groups: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.s5,
+    minHeight: 0,
+    paddingBlock: space.s5,
+    overflowY: "auto",
+  },
+  group: { display: "flex", flexDirection: "column", gap: sidebar.listGap },
+  groupLabel: {
+    margin: 0,
+    paddingInline: sidebar.rowPaddingInline,
+    paddingBlockEnd: space.s1,
+    color: role.contentTertiary,
+    fontWeight: type.weightRegular,
+  },
+  highlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
+  empty: {
+    margin: 0,
+    paddingInline: sidebar.rowPaddingInline,
+    color: role.contentSecondary,
+  },
+});
+
+/**
+ * The Settings window's sidebar: a search field over the pages in their groups. While it searches,
+ * the pages that match stand in one list, and Return opens the highlighted one.
+ */
 export function SettingsNavigation({
   section,
-  customPages,
-  sections,
+  navigation,
   onSection,
-  onClose,
 }: {
-  readonly section: OpenSection;
-  /** The pages the server's settings named, in the order first named. */
-  readonly customPages: ReadonlyMap<string, readonly SettingsGroup[]>;
-  /** The icons the server and its extensions gave their sections. */
-  readonly sections: readonly DeclaredSection[];
+  /** The page the window shows, when it shows one. */
+  readonly section: OpenSection | undefined;
+  readonly navigation: readonly NavigationGroup[];
   readonly onSection: (section: OpenSection) => void;
-  readonly onClose: () => void;
 }): ReactElement {
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [highlight, setHighlight] = useState(0);
-
-  const navigation = settingsNavigation(customPages, sections);
   const query = search.trim().toLocaleLowerCase();
-
   const results =
     query === ""
       ? undefined
       : navigation
-          .flat()
+          .flatMap((group) => group.entries)
           .filter(
             ({ title, keywords }) =>
               title.toLocaleLowerCase().includes(query) ||
               keywords.some((keyword) => keyword.includes(query)),
           );
+  const highlighted =
+    results === undefined || results.length === 0
+      ? undefined
+      : Math.min(highlight, results.length - 1);
 
-  const highlighted = results === undefined ? undefined : Math.min(highlight, results.length - 1);
-  const groups = results === undefined ? navigation : [results];
+  const open = (to: OpenSection): void => {
+    setSearch("");
+    onSection(to);
+  };
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Escape") {
@@ -57,58 +105,47 @@ export function SettingsNavigation({
       return;
     }
 
-    if (results === undefined || results.length === 0 || highlighted === undefined) return;
+    if (results === undefined || highlighted === undefined) return;
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const delta = event.key === "ArrowDown" ? 1 : -1;
-      setHighlight((current) => (current + delta + results.length) % results.length);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+
+      setHighlight((highlighted + step + results.length) % results.length);
 
       return;
     }
 
-    if (event.key === "Enter") {
-      const target = results[highlighted];
+    const target = results[highlighted];
 
-      if (target === undefined) return;
+    if (event.key === "Enter" && target !== undefined) {
       event.preventDefault();
-      setSearch("");
-      onSection(target.to);
+      open(target.to);
     }
   };
 
-  const pageRow = ({ to, icon, title }: NavigationEntry, highlighted: boolean): ReactElement => (
-    <Row
-      key={to}
-      interactive
-      selected={section === to}
-      xstyle={[rail.navRow, highlighted && section !== to && styles.navItemHighlighted]}
-    >
-      <Row.Primary
-        aria-current={section === to ? "page" : undefined}
-        onClick={() => {
-          setSearch("");
-          onSection(to);
-        }}
-      >
-        <Row.Leading xstyle={rail.navLeading}>
-          <Icon name={icon} size="sm" />
-        </Row.Leading>
-        <Row.Label>{title}</Row.Label>
-      </Row.Primary>
-    </Row>
-  );
+  const pageRow = (entry: NavigationEntry, lit: boolean): ReactElement => {
+    const current = section === entry.to;
 
-  return (
-    <div {...props(styles.navigation)}>
-      <Row interactive xstyle={[rail.navRow, styles.back]}>
-        <Row.Primary data-sidebar-return onClick={onClose}>
+    return (
+      <Row
+        key={entry.to}
+        interactive
+        selected={current}
+        xstyle={[rail.navRow, lit && !current && styles.highlighted]}
+      >
+        <Row.Primary aria-current={current ? "page" : undefined} onClick={() => open(entry.to)}>
           <Row.Leading xstyle={rail.navLeading}>
-            <Icon name="arrow-left" size="sm" />
+            <Icon name={entry.icon} size="sm" />
           </Row.Leading>
-          <Row.Label>Back</Row.Label>
+          <Row.Label>{entry.title}</Row.Label>
         </Row.Primary>
       </Row>
+    );
+  };
+
+  return (
+    <nav aria-label="Settings" {...props(styles.navigation)}>
       <InputGroup variant="quiet" xstyle={styles.search}>
         <span {...props(styles.searchIcon)}>
           <Icon name="search" size="sm" />
@@ -128,16 +165,24 @@ export function SettingsNavigation({
           onKeyDown={onSearchKeyDown}
         />
       </InputGroup>
-      <div {...props(styles.navGroups)}>
-        {groups.map((group) => (
-          <div key={group[0]?.to ?? "no-matches"} {...props(styles.navList)}>
-            {group.map((entry, index) => pageRow(entry, index === highlighted))}
+      <div {...props(styles.groups)}>
+        {results === undefined ? (
+          navigation.map((group) => (
+            <section key={group.title ?? "more"} aria-label={group.title} {...props(styles.group)}>
+              {group.title !== undefined && (
+                <h2 {...props(text.sm, styles.groupLabel)}>{group.title}</h2>
+              )}
+              {group.entries.map((entry) => pageRow(entry, false))}
+            </section>
+          ))
+        ) : results.length === 0 ? (
+          <p {...props(text.base, styles.empty)}>No matching settings</p>
+        ) : (
+          <div {...props(styles.group)}>
+            {results.map((entry, index) => pageRow(entry, index === highlighted))}
           </div>
-        ))}
-        {results?.length === 0 && (
-          <span {...props(text.sm, styles.emptyNavigation)}>No matching settings</span>
         )}
       </div>
-    </div>
+    </nav>
   );
 }

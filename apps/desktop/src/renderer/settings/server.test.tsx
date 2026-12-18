@@ -5,7 +5,7 @@ import type { TailscalePairing, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RemoteAccess } from "./remote-access.tsx";
+import { ServerSettings } from "./server.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -43,6 +43,8 @@ const device = (connected: number): TailscalePairing["devices"][number] => ({
   connected,
 });
 
+const OPEN = { kind: "open", sameSchema: true } as const;
+
 const mounted: (() => void)[] = [];
 
 beforeEach(() => {
@@ -64,7 +66,7 @@ function fakeConnection(): {
   readonly renames: string[];
 } {
   let pairing: TailscalePairing = { devices: [device(1)] };
-  let server = { name: "Studio" };
+  let server = { name: "Studio", version: "0.4.0" };
   const renames: string[] = [];
   const wakers = new Set<() => void>();
 
@@ -90,6 +92,7 @@ function fakeConnection(): {
   }
 
   const stub = {
+    state: { get: () => OPEN, subscribe: () => () => undefined },
     watch: (method: string, _params: unknown, call: { signal: AbortSignal }) =>
       method === "server.tailscale.watch"
         ? follow(() => STATUS, call.signal)
@@ -99,7 +102,7 @@ function fakeConnection(): {
     call: (method: string, params: { readonly name?: string }) => {
       if (method === "server.rename" && params.name !== undefined) {
         renames.push(params.name);
-        server = { name: params.name };
+        server = { ...server, name: params.name };
         wake();
       }
 
@@ -114,7 +117,7 @@ function fakeConnection(): {
   };
 
   return {
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the watches and calls Remote Access makes.
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the watches and calls the Server page makes.
     connection: stub as unknown as Connection,
     pair: async (next) => {
       pairing = next;
@@ -122,7 +125,7 @@ function fakeConnection(): {
       await advance(0);
     },
     rename: async (name) => {
-      server = { name };
+      server = { ...server, name };
       wake();
       await advance(0);
     },
@@ -140,7 +143,7 @@ async function render(connection: Connection): Promise<void> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(<RemoteAccess connection={connection} />));
+  act(() => root.render(<ServerSettings connection={connection} />));
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -217,4 +220,15 @@ test("a name typed here goes to the server, and one given on another device show
 
   expect(fake.renames).toEqual(["Desk"]);
   expect(name()?.value).toBe("Desk");
+});
+
+test("the server shows by its name and version, and says it runs while this window reaches it", async () => {
+  const fake = fakeConnection();
+  await render(fake.connection);
+
+  expect(shown()).toContain("Status");
+  expect(shown()).toContain("Nyte 0.4.0");
+  expect(shown()).toContain("Running");
+  expect(shown()).toContain("Serve over Tailscale");
+  expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
 });

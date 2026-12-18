@@ -76,7 +76,6 @@ export interface SidebarProps {
   /** Who the footer names: the GitHub account when one is signed in, else the machine. */
   readonly account?: ProfileAccount;
   readonly machineName?: string;
-  readonly settingsOpen?: boolean;
   readonly customizeActive?: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
@@ -498,7 +497,6 @@ export function Sidebar({
   mac,
   account,
   machineName,
-  settingsOpen = false,
   customizeActive = false,
   onNewChat,
   onOpenSearch,
@@ -624,7 +622,6 @@ export function Sidebar({
           account={account}
           machineName={machineName}
           mac={mac}
-          settingsOpen={settingsOpen}
           onOpenSettings={onOpenSettings}
           onCheckForUpdates={onCheckForUpdates}
           onOpenExternal={onOpenExternal}

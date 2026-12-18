@@ -114,8 +114,7 @@ interface Keyed {
   readonly value?: string;
 }
 
-const paint = (scheme: Scheme, tint: Tint): string =>
-  platformScopes[scheme][tint === "custom" ? "blue" : tint].chartSeries;
+const paint = (scheme: Scheme, tint: Tint): string => platformScopes[scheme][tint].chartSeries;
 
 const tintAt = (index: number): Tint => HUES[index % HUES.length] ?? "blue";
 

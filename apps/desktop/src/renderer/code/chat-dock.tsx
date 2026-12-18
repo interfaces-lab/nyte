@@ -37,6 +37,8 @@ import { referenceOpener } from "../editor/reference-opener.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import type { Persisted } from "../lib/persisted.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { ManageProviders } from "../models/picker.tsx";
+import { openSettings } from "../settings/open-settings.ts";
 import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
 import { ChatWindowContext } from "../screens/chat-window.ts";
 import type { ChatWindow } from "../screens/chat-window.ts";
@@ -340,51 +342,53 @@ function DockCard({
           </PaneActions>
         </PaneHeader>
         <PaneBody>
-          <ChatWindowContext value={chatWindow}>
-            <MotionConfig reducedMotion="user">
-              {shows.kind === "chat" ? (
-                <Fragment key={shows.chat}>
-                  <QueuedEditRelease chat={shows.chat} />
-                  <ChatScreen
+          <ManageProviders value={() => openSettings("providers")}>
+            <ChatWindowContext value={chatWindow}>
+              <MotionConfig reducedMotion="user">
+                {shows.kind === "chat" ? (
+                  <Fragment key={shows.chat}>
+                    <QueuedEditRelease chat={shows.chat} />
+                    <ChatScreen
+                      connection={connection}
+                      chatId={shows.chat}
+                      fallbackFolder={row?.folder ?? folder}
+                      modelsView={modelsView}
+                      activityRecords={activityRecords}
+                      chats={chats}
+                      onOpenChat={(child) => openNyte?.(child)}
+                      disabled={!online}
+                      inputRef={inputRef}
+                      onMarkRead={markRead}
+                    />
+                  </Fragment>
+                ) : shows.kind === "draft" ? (
+                  <NewChatScreen
+                    key={shows.draft}
+                    draftId={shows.draft}
                     connection={connection}
-                    chatId={shows.chat}
-                    fallbackFolder={row?.folder ?? folder}
+                    folder={draftFolder}
+                    workspaces={workspaces}
                     modelsView={modelsView}
-                    activityRecords={activityRecords}
-                    chats={chats}
-                    onOpenChat={(child) => openNyte?.(child)}
                     disabled={!online}
                     inputRef={inputRef}
-                    onMarkRead={markRead}
+                    onSelectFolder={setDraftFolder}
+                    onPickFolder={() => fire(pickFolder())}
+                    onCreatedChat={(created) => onShow({ kind: "chat", chat: created })}
                   />
-                </Fragment>
-              ) : shows.kind === "draft" ? (
-                <NewChatScreen
-                  key={shows.draft}
-                  draftId={shows.draft}
-                  connection={connection}
-                  folder={draftFolder}
-                  workspaces={workspaces}
-                  modelsView={modelsView}
-                  disabled={!online}
-                  inputRef={inputRef}
-                  onSelectFolder={setDraftFolder}
-                  onPickFolder={() => fire(pickFolder())}
-                  onCreatedChat={(created) => onShow({ kind: "chat", chat: created })}
-                />
-              ) : (
-                <FolderChats
-                  folder={folder}
-                  chats={offered}
-                  loading={chatsFeed.status === "loading"}
-                  more={more}
-                  onLoadMore={() => watchLimit.loadMore(chatsFeed)}
-                  onPick={(picked) => onShow({ kind: "chat", chat: picked })}
-                  onNewChat={startNewChat}
-                />
-              )}
-            </MotionConfig>
-          </ChatWindowContext>
+                ) : (
+                  <FolderChats
+                    folder={folder}
+                    chats={offered}
+                    loading={chatsFeed.status === "loading"}
+                    more={more}
+                    onLoadMore={() => watchLimit.loadMore(chatsFeed)}
+                    onPick={(picked) => onShow({ kind: "chat", chat: picked })}
+                    onNewChat={startNewChat}
+                  />
+                )}
+              </MotionConfig>
+            </ChatWindowContext>
+          </ManageProviders>
         </PaneBody>
       </div>
       <TrustDialogHost />

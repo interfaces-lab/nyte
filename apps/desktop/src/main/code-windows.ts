@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { BrowserWindow, dialog, ipcMain, screen } from "electron";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import type {
@@ -12,6 +12,7 @@ import type {
 } from "../shared/code-contract.ts";
 import { besideBounds, cascadeBounds, insideRect, tearOffBounds } from "./code-window-layout.ts";
 import type { Point, Rect } from "./code-window-layout.ts";
+import { pathInside } from "./open-with.ts";
 import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
 
 /** What a new Nyte Code window starts on. */
@@ -26,7 +27,8 @@ export interface CodeWindowsPorts {
   readonly create: (start: CodeWindowStart) => BrowserWindow;
   /** Shows the chat window, making one when none is open; with `chat`, on that chat. */
   readonly openNyte: (chat?: string) => void;
-  readonly home: string;
+  /** The folder of the Code window in front, whenever a window opens, comes forward or moves. */
+  readonly onFolder?: (folder: string) => void;
 }
 
 export interface CodeWindows {
@@ -35,7 +37,12 @@ export interface CodeWindows {
    * `chat`, that window docks the chat.
    */
   open(folder: string, from?: BrowserWindow, chat?: string): void;
-  /** The window's page has drawn: hands it the chat asked for while it loaded. */
+  /**
+   * Opens `file`, an absolute path, in the editor of the window last in front whose folder holds
+   * it, or in a new window on the file's folder.
+   */
+  openFile(file: string): void;
+  /** The window's page has drawn: hands it the files asked for while it loaded. */
   ready(window: BrowserWindow): void;
   /** The window's renderer is gone: files and chats asked for wait for its next page to be `ready`. */
   lost(window: BrowserWindow): void;
@@ -50,6 +57,7 @@ interface Entry {
   readonly window: BrowserWindow;
   folder: string;
   ready: boolean;
+  readonly waiting: string[];
   chat: string | undefined;
 }
 
@@ -99,7 +107,6 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       title: codeWindowTitle(folder),
       query: {
         folder,
-        home: ports.home,
         ...(options.tab === undefined ? {} : { tab: JSON.stringify(options.tab) }),
         ...(options.sidebar === false ? { sidebar: "0" } : {}),
         ...(options.chat === undefined ? {} : { chat: options.chat }),
@@ -107,12 +114,14 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
     });
     const id = window.webContents.id;
-    const entry: Entry = { window, folder, ready: false, chat: undefined };
+    const entry: Entry = { window, folder, ready: false, waiting: [], chat: undefined };
 
     entries.set(id, entry);
+    ports.onFolder?.(folder);
     window.on("focus", () => {
       entries.delete(id);
       entries.set(id, entry);
+      ports.onFolder?.(entry.folder);
     });
     window.on("closed", () => {
       entries.delete(id);
@@ -179,11 +188,33 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     });
   };
 
+  const showFile = (entry: Entry, path: string): void => {
+    if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.openFile, path);
+    else entry.waiting.push(path);
+  };
+
+  const openFile = (file: string): void => {
+    const shown = [...entries.values()].findLast(
+      (entry) => !entry.window.isDestroyed() && pathInside(entry.folder, file) !== undefined,
+    );
+    const path = shown === undefined ? undefined : pathInside(shown.folder, file);
+
+    if (shown !== undefined && path !== undefined) {
+      bringForward(shown.window);
+      showFile(shown, path);
+
+      return;
+    }
+
+    create(dirname(file), { tab: { kind: "file", path: basename(file) } });
+  };
+
   const ready = (window: BrowserWindow): void => {
     const entry = entries.get(window.webContents.id);
 
     if (entry === undefined || entry.ready) return;
     entry.ready = true;
+    for (const path of entry.waiting.splice(0)) showFile(entry, path);
     if (entry.chat !== undefined) showChat(entry, entry.chat);
     entry.chat = undefined;
   };
@@ -250,8 +281,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
       if (chosen === undefined) return null;
       entry.folder = chosen;
+      entry.waiting.length = 0;
       entry.chat = undefined;
       entry.window.setTitle(codeWindowTitle(chosen));
+      ports.onFolder?.(chosen);
 
       return chosen;
     }),
@@ -298,6 +331,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   return {
     open,
+    openFile,
     ready,
     lost: (window) => {
       const entry = entries.get(window.webContents.id);

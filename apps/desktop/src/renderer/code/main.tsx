@@ -26,7 +26,6 @@ function Root({
   connection,
   bridge,
   first,
-  home,
   settings,
 }: {
   readonly connection: Connection;
@@ -37,7 +36,6 @@ function Root({
     readonly sidebarOpen: boolean | undefined;
     readonly chat: string | undefined;
   };
-  readonly home: string;
   readonly settings: DeviceSettings;
 }): ReactElement {
   const [folder, setFolder] = useState(first.folder);
@@ -54,6 +52,7 @@ function Root({
             setFolder(picked);
           },
           onCommand: bridge.onCommand,
+          onOpenFile: bridge.onOpenFile,
           onShowChat: bridge.onShowChat,
           openNyte: bridge.openNyte,
           windows: bridge.windows,
@@ -65,7 +64,6 @@ function Root({
         key={folder}
         connection={connection}
         folder={folder}
-        home={home}
         settings={settings}
         {...(host === undefined ? {} : { host })}
         {...(folder === first.folder && first.tab !== undefined ? { initialTab: first.tab } : {})}
@@ -112,7 +110,6 @@ if (container !== null) {
             sidebarOpen: sidebar === null ? undefined : sidebar !== "0",
             chat,
           }}
-          home={query.get("home") ?? ""}
           settings={settings}
         />
       </WindowReveal>

@@ -51,19 +51,14 @@ export function useTerminals({
   connection,
   folder,
   layout,
-  hidden,
   updateLayout,
   newId,
-  onShow,
 }: {
   readonly connection: Connection;
   readonly folder: string;
   readonly layout: SplitLayout;
-  /** The layout itself is out of sight, so no terminal draws. */
-  readonly hidden: boolean;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
-  readonly onShow: () => void;
 }): Terminals {
   const [away, setAway] = useState<readonly TerminalTab[]>([]);
   const [hosts] = useState(() => new Map<string, HTMLElement>());
@@ -108,7 +103,6 @@ export function useTerminals({
   const start = (): void => {
     const tab = fresh();
 
-    onShow();
     setAway([]);
     updateLayout((current) => {
       const home = listPanes(current.root).find((pane) =>
@@ -134,7 +128,6 @@ export function useTerminals({
 
       return;
     }
-    onShow();
     setAway([]);
     updateLayout((current) => showTerminals(current, away, newId));
   };
@@ -162,7 +155,7 @@ export function useTerminals({
             connection={connection}
             folder={folder}
             host={host(tab.id)}
-            visible={!hidden && drawn.has(tab.id)}
+            visible={drawn.has(tab.id)}
             onTitle={(title) => retitle(tab.id, title)}
           />
         ))}

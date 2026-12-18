@@ -37,18 +37,22 @@ test("a page groups its settings by the source that declares them", () => {
   ]);
 });
 
-test("a setting with no section shows on General, and one naming an app page or its title shows there", () => {
+test("a setting with no section shows on the app's General page, and one naming an app page or its title shows there", () => {
   const placed = placeSettings([
     setting("loose"),
     setting("blank", { section: "  " }),
     setting("key", { section: "providers", type: "secret" }),
     setting("agents.pause_on_sleep", { section: "Agents" }),
+    setting("named", { section: "General" }),
   ]);
 
-  expect(placed.custom.get(UNSECTIONED_PAGE)?.[0]?.settings.map((s) => s.id)).toEqual([
+  expect(UNSECTIONED_PAGE).toBe("general");
+  expect(placed.preset.get("general")?.[0]?.settings.map((s) => s.id)).toEqual([
     "loose",
     "blank",
+    "named",
   ]);
+  expect(placed.custom.has("General")).toBe(false);
   expect(placed.preset.get("providers")?.[0]?.settings.map((s) => s.id)).toEqual(["key"]);
   expect(placed.preset.get("agents")?.[0]?.settings.map((s) => s.id)).toEqual([
     "agents.pause_on_sleep",

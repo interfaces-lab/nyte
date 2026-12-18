@@ -16,7 +16,7 @@ export const transparency = defineVars({
 
 export const focusModality = defineVars({
   "--nyte-focus-color": {
-    default: "lab(53.1052% -1.53607 -54.9391)",
+    default: "var(--nyte-accent-focus)",
     "@media (forced-colors: active)": "Highlight",
   },
   "--nyte-focus-ring": "var(--nyte-focus-color)",

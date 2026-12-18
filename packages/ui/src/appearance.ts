@@ -1,6 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
-import { surfaceTint } from "./styles/roles.stylex.ts";
 
 const scheme = create({
   light: { colorScheme: "light" },
@@ -17,8 +16,4 @@ export function applyDisplayMode(mode: "light" | "dark"): void {
   toggle(scheme.dark, mode === "dark");
   toggle(scheme.light, mode === "light");
   document.documentElement.dataset["displayMode"] = mode;
-}
-
-export function applyTint(): void {
-  toggle(surfaceTint, true);
 }

@@ -6,7 +6,7 @@ import jsxRuntime from "react/jsx-runtime";
 import ReactDom from "react-dom";
 import { createRoot } from "react-dom/client";
 import { create, props } from "@stylexjs/stylex";
-import { applyDisplayMode, applyTint } from "@nyte-ai/ui/appearance";
+import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -317,8 +317,6 @@ function apply(context: Partial<CanvasHostContext>): void {
   for (const [name, value] of Object.entries(context.styles.variables)) {
     document.documentElement.style.setProperty(name, value);
   }
-
-  if (context.styles.variables["--nyte-custom-chroma-scale"] !== undefined) applyTint();
 }
 
 function receive(data: unknown): void {

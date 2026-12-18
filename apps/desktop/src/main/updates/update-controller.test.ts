@@ -5,8 +5,9 @@ import { createUpdateController } from "./update-controller.ts";
 
 function setup({
   available = true,
+  unreachable,
   cleanup = async () => undefined,
-}: { available?: boolean; cleanup?: () => Promise<void> } = {}) {
+}: { available?: boolean; unreachable?: Error; cleanup?: () => Promise<void> } = {}) {
   let activity: ServerActivity = { runs: 0, jobs: 0 };
   let download = async (): Promise<string[]> => ["verified.zip"];
   let response = 0;
@@ -28,6 +29,7 @@ function setup({
     updater: {
       checkForUpdates: async () => {
         checks++;
+        if (unreachable !== undefined) throw unreachable;
 
         return { isUpdateAvailable: available, updateInfo: info, versionInfo: info };
       },
@@ -92,8 +94,10 @@ describe("desktop updates", () => {
     await harness.controller.check();
 
     expect(harness.states).toEqual([
+      { kind: "checking" },
       { kind: "downloading", version: "0.4.1", percent: 0 },
       { kind: "failed", version: "0.4.1", message: "checksum mismatch" },
+      { kind: "checking" },
       { kind: "downloading", version: "0.4.1", percent: 0 },
       { kind: "downloading", version: "0.4.1", percent: 42 },
       { kind: "ready", version: "0.4.1" },
@@ -107,6 +111,39 @@ describe("desktop updates", () => {
     await harness.controller.click();
 
     expect(harness.dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
+    expect(harness.states).toEqual([{ kind: "checking" }, { kind: "current" }]);
+  });
+
+  test("a check that can't reach the feed says why, and leaves no dialog", async () => {
+    const harness = setup({ unreachable: new Error("getaddrinfo ENOTFOUND github.com\nstack") });
+    await harness.controller.check();
+
+    expect(harness.states).toEqual([
+      { kind: "checking" },
+      { kind: "unreachable", message: "getaddrinfo ENOTFOUND github.com" },
+    ]);
+    expect(harness.dialogs).toEqual([]);
+  });
+
+  test("a check while the update installs changes nothing", async () => {
+    const cleaning = Promise.withResolvers<void>();
+    const harness = setup({
+      cleanup: () => {
+        cleaning.resolve();
+
+        return new Promise(() => undefined);
+      },
+    });
+    await harness.controller.check();
+    void harness.controller.click();
+    await cleaning.promise;
+    const before = harness.states.length;
+
+    await harness.controller.check();
+
+    expect(harness.states.at(-1)).toEqual({ kind: "installing", version: "0.4.1" });
+    expect(harness.states).toHaveLength(before);
+    expect(harness.checks()).toBe(1);
   });
 
   test("a click shares a running check, then offers the restart and cleans up before installing", async () => {

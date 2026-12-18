@@ -1,8 +1,8 @@
 import { accent, danger, tinted } from "./styles/roles.stylex.ts";
 import {
+  accentHue,
   blue,
   brown,
-  custom,
   gray,
   green,
   orange,
@@ -24,13 +24,12 @@ export const surfaceTheme = {
   pink: [pink, tinted],
   red: [red, tinted],
   teal: [teal, tinted],
-  custom: [custom, tinted],
 } as const;
 
 export type Tint = keyof typeof surfaceTheme;
 
 export const intent = {
-  primary: [blue, accent],
+  primary: [accentHue, accent],
   success: surfaceTheme.green,
   warning: surfaceTheme.yellow,
   danger: [red, danger],

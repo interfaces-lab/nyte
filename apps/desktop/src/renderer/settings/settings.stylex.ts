@@ -1,6 +1,6 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
-import { settings, sidebar } from "../theme/schema.stylex.ts";
+import { settings } from "../theme/schema.stylex.ts";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const settingsStyles = create({
@@ -32,45 +32,6 @@ export const settingsStyles = create({
     fontSize: type.fontSm,
     lineHeight: type.leadingSm,
   },
-  navigation: {
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    minWidth: 0,
-    minHeight: 0,
-    flex: 1,
-    paddingInline: sidebar.gutter,
-    paddingBlock: `${space.s1_5} ${space.s3}`,
-    userSelect: "none",
-  },
-  back: { marginBlockEnd: sidebar.sectionGap },
-  search: {
-    gap: sidebar.rowGap,
-    marginBlockEnd: space.s4,
-    paddingInline: sidebar.rowPaddingInline,
-    flexShrink: 0,
-  },
-  searchIcon: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sidebar.iconSlot,
-    flexShrink: 0,
-  },
-  navGroups: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s4,
-    minHeight: 0,
-    overflowY: "auto",
-  },
-  navList: { display: "flex", flexDirection: "column", gap: sidebar.listGap },
-  navItemHighlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
-  emptyNavigation: {
-    padding: `${space.s1_5} ${space.s1}`,
-    color: role.contentSecondary,
-  },
-  unselectable: { userSelect: "none" },
   content: {
     flex: 1,
     minWidth: 0,
@@ -95,5 +56,4 @@ export const settingsStyles = create({
     gap: space.s2,
     paddingInline: space.s1,
   },
-  panel: { display: "flex", flexDirection: "column", gap: settings.sectionGap },
 });

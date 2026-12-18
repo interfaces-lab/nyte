@@ -262,7 +262,7 @@ describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () =>
     const { controller, dialogs } = await click("0.4.0", input.channel, feed);
 
     expect(feed.requests).toEqual([`/${input.feed}-mac.yml`]);
-    expect(controller.state()).toEqual({ kind: "idle" });
+    expect(controller.state()).toEqual({ kind: "current" });
     expect(dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
   });
 
@@ -274,7 +274,7 @@ describe.skipIf(process.platform !== "darwin")("updates from a fake feed", () =>
 
     expect(feed.requests).toEqual(["/latest-mac.yml"]);
     expect(logs).toEqual(["check-started", "update-refused"]);
-    expect(controller.state()).toEqual({ kind: "idle" });
+    expect(controller.state()).toEqual({ kind: "current" });
     expect(dialogs).toMatchObject([{ message: "Nyte 0.4.0 is up to date" }]);
   });
 });

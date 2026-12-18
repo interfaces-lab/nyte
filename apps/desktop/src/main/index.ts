@@ -1,6 +1,7 @@
+import { readFileSync, statSync } from "node:fs";
 import { homedir, release, userInfo } from "node:os";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
 import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
@@ -8,6 +9,7 @@ import type { ServerActivity } from "../shared/update-state.ts";
 import type {
   ShellAppInfo,
   ShellMenuCommand,
+  ShellUpdates,
   ShellUpdateStatus,
 } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
@@ -22,7 +24,9 @@ import { startCodeWindows } from "./code-windows.ts";
 import type { CodeWindows, CodeWindowStart } from "./code-windows.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
+import { createDefaultApp } from "./default-app.ts";
 import { installStagedCli } from "./dialogs.ts";
+import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
@@ -37,11 +41,17 @@ import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
+import { settingsMenuTemplate } from "./settings-menu.ts";
+import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
+import type { SettingsUpdates } from "./settings-verbs.ts";
+import { startSettingsWindow } from "./settings-window.ts";
+import type { SettingsWindow, SettingsWindowStart } from "./settings-window.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { registerUpdates } from "./updates/updates.ts";
 import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
+import { writeAtomically } from "./write-atomically.ts";
 
 const build = app.isPackaged ? findPackagedBuild(app.getName()) : null;
 
@@ -75,9 +85,11 @@ const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 
 let unregisterOsVerbs: (() => void) | undefined;
 let unregisterCanvasPreview: (() => void) | undefined;
+let unregisterSettingsVerbs: (() => void) | undefined;
 let browserPages: BrowserPages | undefined;
 let browserHost: BrowserHost | undefined;
 let codeWindows: CodeWindows | undefined;
+let settingsWindow: SettingsWindow<BrowserWindow> | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
@@ -143,8 +155,12 @@ function navigationAllowed(url: string): boolean {
   return origin !== undefined && URL.parse(url)?.origin === origin;
 }
 
-function loadCode(window: BrowserWindow, query: Readonly<Record<string, string>>): void {
-  const url = new URL("code.html", rendererUrl());
+function loadPage(
+  window: BrowserWindow,
+  page: string,
+  query: Readonly<Record<string, string>>,
+): void {
+  const url = new URL(page, rendererUrl());
 
   url.search = new URLSearchParams(query).toString();
   void window.loadURL(url.toString());
@@ -158,7 +174,11 @@ function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
   );
 }
 
-function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowStart): BrowserWindow {
+function createWindow(
+  parent?: BrowserWindow,
+  url?: string,
+  code?: CodeWindowStart | SettingsWindowStart,
+): BrowserWindow {
   const parentBounds =
     parent !== undefined && !parent.isDestroyed() ? parent.getBounds() : undefined;
   const window = new BrowserWindow({
@@ -166,8 +186,8 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
     height: parentBounds?.height ?? 820,
     ...(parentBounds === undefined ? {} : { x: parentBounds.x + 24, y: parentBounds.y + 24 }),
     ...code?.bounds,
-    minWidth: code === undefined ? MIN_WIDTH : CODE_MIN_WIDTH,
-    minHeight: MIN_HEIGHT,
+    minWidth: code === undefined ? MIN_WIDTH : "html" in code ? code.minWidth : CODE_MIN_WIDTH,
+    minHeight: code !== undefined && "html" in code ? code.minHeight : MIN_HEIGHT,
     show: false,
     title: code?.title ?? "Nyte",
     backgroundColor: windowBackgroundColor(),
@@ -210,6 +230,7 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
     gone: () => {
       readyWindows.delete(window);
       codeWindows?.lost(window);
+      settingsWindow?.lost(window);
       if (shown) return;
       clearTimeout(revealTimer);
       revealTimer = undefined;
@@ -256,7 +277,7 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
   });
 
   if (code === undefined) loadRenderer(window, url);
-  else loadCode(window, code.query);
+  else loadPage(window, "html" in code ? code.html : "code.html", code.query);
 
   return window;
 }
@@ -266,7 +287,9 @@ function shownWindows(): BrowserWindow[] {
 }
 
 function appWindows(): BrowserWindow[] {
-  return shownWindows().filter((window) => codeWindows?.has(window) !== true);
+  return shownWindows().filter(
+    (window) => codeWindows?.has(window) !== true && settingsWindow?.has(window) !== true,
+  );
 }
 
 function dispatchMenuCommand(command: ShellMenuCommand): void {
@@ -281,6 +304,27 @@ function openNyte(): void {
   const window = appWindows().at(-1) ?? createWindow();
 
   if (readyWindows.has(window)) revealWindow(window);
+}
+
+const settingsBoundsPath = join(app.getPath("userData"), "settings-window.json");
+
+const general = generalSettingsStore(join(app.getPath("userData"), "general.json"));
+
+let launched = false;
+
+function openStartWindow(): void {
+  const start = startWindow(
+    general.get(),
+    general.codeFolder(),
+    (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true,
+  );
+
+  if (start.kind === "code" && codeWindows !== undefined) codeWindows.open(start.folder);
+  else createWindow();
+}
+
+function openSettings(page?: string): void {
+  settingsWindow?.open(page);
 }
 
 function zoomFocused(step: -1 | 0 | 1): void {
@@ -316,9 +360,36 @@ async function checkForUpdates(): Promise<ShellUpdateStatus> {
   if (!app.isPackaged || updates === undefined) return { status: "unavailable" };
   const state = updates.state();
 
-  return state.kind === "idle" || state.kind === "failed"
-    ? { status: "idle" }
-    : { status: "available", version: state.version };
+  return state.kind === "downloading" || state.kind === "ready" || state.kind === "installing"
+    ? { status: "available", version: state.version }
+    : { status: "idle" };
+}
+
+function shellUpdates(): ShellUpdates {
+  const unavailable =
+    updates === undefined
+      ? "Updates didn't start. Restart Nyte to try again."
+      : updates.unavailable;
+
+  return {
+    version: app.getVersion(),
+    channel: updates?.channel() ?? "stable",
+    state: updates?.state() ?? { kind: "idle" },
+    ...(unavailable === undefined ? {} : { unavailable }),
+  };
+}
+
+async function settingsUpdates(): Promise<SettingsUpdates> {
+  await updatesReady.promise;
+
+  return {
+    updates: shellUpdates,
+    check: async () => updates?.check(),
+    restart: async () => {
+      if (updates?.state().kind === "ready") await updates.click();
+    },
+    setChannel: async (channel) => updates?.setChannel(channel),
+  };
 }
 
 const IDLE: ServerActivity = { runs: 0, jobs: 0 };
@@ -419,7 +490,7 @@ function comeForward(): void {
   const front = BrowserWindow.getFocusedWindow() ?? shownWindows().at(-1);
 
   if (front === undefined) {
-    createWindow();
+    if (launched) openStartWindow();
   } else if (front.isVisible() || front.isMinimized()) {
     revealWindow(front);
   }
@@ -446,6 +517,7 @@ function openChat(id: string): void {
 }
 
 const openWith = createOpenWith({
+  route: () => general.get().openIn,
   send: (folder) => {
     const target = frontmostReadyWindow();
 
@@ -456,7 +528,14 @@ const openWith = createOpenWith({
     return true;
   },
   open: () => {
-    if (app.isReady() && appWindows().length === 0) createWindow();
+    if (launched && appWindows().length === 0) createWindow();
+  },
+  code: (item) => {
+    if (!launched || codeWindows === undefined) return false;
+    if (item.file === undefined) codeWindows.open(item.folder);
+    else codeWindows.openFile(item.file);
+
+    return true;
   },
   failed: (path, message) => dialog.showErrorBox(`Couldn't open ${basename(path)}`, message),
 });
@@ -484,7 +563,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
       codeWindows?.ready(window);
-      if (codeWindows?.has(window) === true) return;
+      if (settingsWindow?.has(window) === true) settingsWindow.ready(window);
+      if (codeWindows?.has(window) === true || settingsWindow?.has(window) === true) return;
       readyWindows.add(window);
       openWith.ready();
       if (chatToOpen !== undefined) {
@@ -497,12 +577,32 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       sendZoom(window, factor);
       browserHost?.surfaces.windowZoomed(window);
     },
+    openSettings,
+  });
+  unregisterSettingsVerbs = registerSettingsVerbs({
+    general,
+    defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
+    updates: settingsUpdates,
   });
 
   codeWindows = startCodeWindows({
     create: (start) => createWindow(undefined, undefined, start),
     openNyte: (chat) => (chat === undefined ? openNyte() : openChat(chat)),
-    home: nyteHome,
+    onFolder: (folder) => general.keepCodeFolder(folder),
+  });
+  settingsWindow = startSettingsWindow({
+    create: (start) => createWindow(undefined, undefined, start),
+    kept: () => {
+      try {
+        return readFileSync(settingsBoundsPath, "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+    keep: (text) => {
+      void writeAtomically(settingsBoundsPath, text).catch(() => undefined);
+    },
+    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });
   browserHost = startBrowserHost();
   unregisterCanvasPreview = registerCanvasPreview();
@@ -532,7 +632,9 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     )
     .finally(() => keepServer(link));
 
-  createWindow();
+  launched = true;
+  if (openWith.asked()) openWith.ready();
+  else openStartWindow();
 
   const cli =
     bundledNyte === undefined
@@ -551,6 +653,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     checkForUpdates: () => {
       void checkForUpdates();
     },
+    openSettings: () => openSettings(),
     ...(cli === undefined
       ? {}
       : { installCli: () => void installStagedCli(homedir(), nyteHome, cli) }),
@@ -565,8 +668,9 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
         activity: () => serverActivity(link),
         confirmQuit: () => true,
         beforeRelaunch: async () => undefined,
-        publish: () => undefined,
-        publishChannel: () => undefined,
+        publish: (state) => broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), state }),
+        publishChannel: (channel) =>
+          broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), channel }),
       }).catch((cause: unknown) => {
         console.error("Couldn't set up updates", cause);
 
@@ -583,13 +687,27 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       command: (command) => codeWindows?.command(command),
       newWindow: () => codeWindows?.newWindow(),
       openNyte,
+      openSettings: () => openSettings(),
       zoom: zoomFocused,
+    }),
+  );
+  const settingsMenu = Menu.buildFromTemplate(
+    settingsMenuTemplate({
+      name: app.getName(),
+      openSettings: () => openSettings(),
+      checkForUpdates: () => void checkForUpdates(),
     }),
   );
 
   // WARNING: macOS has one menu bar for the app; it has to follow which kind of window is in front.
   app.on("browser-window-focus", (_event, window) => {
-    Menu.setApplicationMenu(codeWindows?.has(window) === true ? codeMenu : menu);
+    Menu.setApplicationMenu(
+      codeWindows?.has(window) === true
+        ? codeMenu
+        : settingsWindow?.has(window) === true
+          ? settingsMenu
+          : menu,
+    );
   });
   Menu.setApplicationMenu(menu);
 
@@ -610,9 +728,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       openChat,
       openSettings: () => {
         app.focus({ steal: true });
-        const window = appWindows().at(-1) ?? createWindow();
-        revealWindow(window);
-        window.webContents.send(SHELL_CHANNELS.onMenuCommand, "settings");
+        openSettings();
       },
     });
   }
@@ -636,6 +752,8 @@ app.on("will-quit", () => {
   unregisterOsVerbs = undefined;
   unregisterCanvasPreview?.();
   unregisterCanvasPreview = undefined;
+  unregisterSettingsVerbs?.();
+  unregisterSettingsVerbs = undefined;
 });
 
 app.on("window-all-closed", () => {
@@ -644,6 +762,8 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (shownWindows().length === 0) createWindow();
+    if (shownWindows().every((window) => settingsWindow?.has(window) === true)) {
+      openStartWindow();
+    }
   });
 });

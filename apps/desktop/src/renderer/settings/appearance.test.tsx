@@ -4,7 +4,7 @@ import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
-import { preferences } from "../theme/appearance-store.ts";
+import { NYTE_PALETTE, preferences } from "../theme/appearance-store.ts";
 import { initTheme } from "../theme/init-theme.ts";
 import { AppearanceSettings } from "./appearance.tsx";
 import { ThemesSettings } from "./themes.tsx";
@@ -75,31 +75,103 @@ function slide(host: HTMLElement, label: string, value: number): void {
   });
 }
 
-test("the switches change the cursor and code block wrap of the open window", async () => {
+function pick(host: HTMLElement, selector: string): void {
+  act(() => control(host, selector).click());
+}
+
+function type(input: HTMLInputElement, value: string): void {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+function startLight(): void {
+  preferences.theme.set("light");
+  preferences.palette.set(NYTE_PALETTE);
+}
+
+test("the pointer cursor switch changes the open window", async () => {
   preferences.pointerCursors.set(false);
-  preferences.codeBlockWordWrap.set(false);
   const host = await render(<AppearanceSettings />);
   const arrow = root.classList.length;
 
   act(() => control(row(host, "Use pointer cursors"), '[type="checkbox"]').click());
-  act(() => control(row(host, "Code block word wrap"), '[type="checkbox"]').click());
 
   expect(preferences.pointerCursors.get()).toBe(true);
   expect(root.classList.length).toBeLessThan(arrow);
-  expect(root.dataset["nyteCodeBlockWordWrap"]).toBe("true");
 });
 
-test("the tint and chat width sliders repaint the window as they move", async () => {
+test("a preset colours the window, and Nyte takes it back to the built-in tokens", async () => {
+  startLight();
   const host = await render(<AppearanceSettings />);
 
-  slide(host, "Tint hue", 30);
-  slide(host, "Tint intensity", 75);
-  slide(host, "Chat width", 1000);
+  pick(host, 'input[name="theme-preset-light"][value="moss"]');
 
-  expect(preferences.tintHue.get()).toBe(30);
-  expect(root.style.getPropertyValue("--nyte-custom-hue")).toBe("30");
-  expect(root.style.getPropertyValue("--nyte-custom-chroma-scale")).toBe("0.75");
-  expect(root.style.getPropertyValue("--nyte-conversation-measure")).toBe("1000px");
+  expect(preferences.palette.get().light).toEqual({
+    preset: "moss",
+    base: "#f7faf6",
+    accent: "#2f8a4c",
+    contrast: 30,
+  });
+  expect(preferences.palette.get().dark.preset).toBe("nyte");
+  expect(root.style.getPropertyValue("--nyte-theme-0")).toBe("#f7faf6");
+  expect(root.style.getPropertyValue("--nyte-accent-80")).toBe("#2f8a4c");
+
+  pick(host, 'input[name="theme-preset-light"][value="nyte"]');
+
+  expect(root.style.getPropertyValue("--nyte-theme-0")).toBe("");
+  expect(root.style.getPropertyValue("--nyte-accent-80")).toBe("");
+});
+
+test("a typed base makes the theme custom and says when it was toned down", async () => {
+  startLight();
+  const host = await render(<AppearanceSettings />);
+
+  type(control(host, 'input[aria-label="Base color hex"]'), "F00");
+
+  expect(preferences.palette.get().light).toMatchObject({ preset: "custom", base: "#ff0000" });
+  expect(row(host, "Base").textContent).toContain("Toned down");
+  expect(root.style.getPropertyValue("--nyte-theme-0")).not.toBe("");
+
+  type(control(host, 'input[aria-label="Base color hex"]'), "not a colour");
+
+  expect(preferences.palette.get().light.base).toBe("#ff0000");
+});
+
+test("the accent dots and the contrast slider repaint the window as they move", async () => {
+  startLight();
+  const host = await render(<AppearanceSettings />);
+
+  pick(host, 'input[name="accent-light"][value="#e0438f"]');
+  slide(host, "Contrast", 80);
+
+  expect(preferences.palette.get().light).toMatchObject({
+    preset: "custom",
+    accent: "#e0438f",
+    contrast: 80,
+  });
+  expect(root.style.getPropertyValue("--nyte-accent-80")).not.toBe("");
+  expect(root.style.getPropertyValue("--nyte-theme-30")).not.toBe("");
+});
+
+test("the Dark tab edits dark mode without repainting a light window", async () => {
+  startLight();
+  const host = await render(<AppearanceSettings />);
+  const dark = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Dark",
+  );
+
+  act(() => dark?.click());
+  await settle();
+  pick(host, 'input[name="theme-preset-dark"][value="ember"]');
+
+  expect(preferences.palette.get().dark.preset).toBe("ember");
+  expect(preferences.palette.get().light.preset).toBe("nyte");
+  expect(root.style.getPropertyValue("--nyte-theme-145")).toBe("");
 });
 
 test("a font size step is applied when it is committed", async () => {

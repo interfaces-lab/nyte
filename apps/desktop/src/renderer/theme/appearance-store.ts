@@ -7,8 +7,12 @@ import { listenerSet } from "../lib/listener-set.ts";
 import { persisted } from "../lib/persisted.ts";
 import type { Persisted } from "../lib/persisted.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "./appearance.ts";
+import { formatHex, rgbToOklch, toGamut } from "./color.ts";
 import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
 import type { CodeFont, UiFont } from "./fonts.ts";
+import { NYTE_INPUTS } from "./generate-theme.ts";
+import type { ThemeInputs, ThemeMode } from "./generate-theme.ts";
+import type { ThemePresetId } from "./theme-presets.ts";
 import { ThemeChoicesSchema, VscodeThemeSchema, findTheme } from "./vscode-theme.ts";
 import type { VscodeTheme } from "./vscode-theme.ts";
 
@@ -47,11 +51,112 @@ export const CHAT_WIDTH = { min: 600, max: 1600, step: 20 } as const;
 
 const integer = (minimum: number, maximum: number) => Type.Integer({ minimum, maximum });
 
+const PRESETS = ["nyte", "ink", "moss", "dusk", "ember", "custom"] as const satisfies readonly (
+  | ThemePresetId
+  | "custom"
+)[];
+
+const HexSchema = Type.String({ pattern: "^#[0-9a-f]{6}$" });
+
+const ModeThemeSchema = Type.Object({
+  preset: Type.Enum(PRESETS),
+  base: HexSchema,
+  accent: Type.Union([HexSchema, Type.Literal("system")]),
+  contrast: integer(0, 100),
+});
+
+const PaletteSchema = Type.Object({ light: ModeThemeSchema, dark: ModeThemeSchema });
+
+/**
+ * One mode's theme as the owner chose it: the preset it came from, or `"custom"` once edited, and
+ * the base, accent and contrast it is generated from. `accent` is `"system"` to follow the Mac.
+ */
+export type ModeTheme = Static<typeof ModeThemeSchema>;
+
+export type Palette = Static<typeof PaletteSchema>;
+
+export const NYTE_PALETTE: Palette = {
+  light: { preset: "nyte", ...NYTE_INPUTS.light },
+  dark: { preset: "nyte", ...NYTE_INPUTS.dark },
+};
+
+const TINT_CHROMA = 0.03;
+
+const TINT_LIGHTNESS: Readonly<Record<ThemeMode, number>> = { light: 0.975, dark: 0.2221 };
+
+/**
+ * The palette for a window last set with the Hue and Intensity sliders: the hue becomes a tinted
+ * base in both modes, as strong as the intensity, up to the most a base may carry.
+ */
+export function paletteFromTint(hue: unknown, intensity: unknown): Palette {
+  if (typeof intensity !== "number" || !(intensity > 0) || typeof hue !== "number") {
+    return NYTE_PALETTE;
+  }
+  const pure = rgbToOklch(fullHue(hue));
+  const base = (mode: ThemeMode): string =>
+    formatHex(
+      toGamut({
+        l: TINT_LIGHTNESS[mode],
+        c: (TINT_CHROMA * Math.min(intensity, 100)) / 100,
+        h: pure.h,
+      }),
+    );
+
+  return {
+    light: { ...NYTE_PALETTE.light, preset: "custom", base: base("light") },
+    dark: { ...NYTE_PALETTE.dark, preset: "custom", base: base("dark") },
+  };
+}
+
+function fullHue(hue: number): readonly [number, number, number] {
+  const channel = (offset: number): number => {
+    const k = (offset + hue / 30) % 12;
+
+    return 0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+
+  return [channel(0), channel(8), channel(4)];
+}
+
+function definePalette(): Persisted<Palette> {
+  let read: { readonly from: unknown; readonly value: Palette } = {
+    from: undefined,
+    value: NYTE_PALETTE,
+  };
+
+  return {
+    get: () => {
+      const from = stored.get();
+
+      if (read.from !== from) {
+        const kept = from["palette"];
+
+        read = {
+          from,
+          value: Value.Check(PaletteSchema, kept)
+            ? kept
+            : paletteFromTint(from["tintHue"], from["tintIntensity"]),
+        };
+      }
+
+      return read.value;
+    },
+    set: (value) => {
+      const { tintHue: _hue, tintIntensity: _intensity, ...rest } = stored.get();
+
+      stored.set({ ...rest, palette: value });
+    },
+    subscribe: stored.subscribe,
+  };
+}
+
+/** The accent colour macOS last reported, kept so the next window paints with it straight away. */
+export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
+
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
   pointerCursors: definePreference("pointerCursors", Type.Boolean(), false),
-  tintHue: definePreference("tintHue", integer(0, 360), 250),
-  tintIntensity: definePreference("tintIntensity", integer(0, 100), 0),
+  palette: definePalette(),
   themes: definePreference("themes", ThemeChoicesSchema, {
     light: { source: "nyte" },
     dark: { source: "nyte" },
@@ -75,8 +180,8 @@ export interface Appearance {
   readonly theme: ShellTheme;
   readonly dark: boolean;
   readonly pointerCursors: boolean;
-  readonly tintHue: number;
-  readonly tintIntensity: number;
+  /** The active mode's theme inputs, with a `"system"` accent resolved. */
+  readonly themeInputs: ThemeInputs;
   readonly vscodeTheme: VscodeTheme | null;
   readonly uiFont: UiFont;
   readonly codeFont: CodeFont;
@@ -99,8 +204,10 @@ function readAppearance(system: {
     theme,
     dark,
     pointerCursors: preferences.pointerCursors.get(),
-    tintHue: preferences.tintHue.get(),
-    tintIntensity: preferences.tintIntensity.get(),
+    themeInputs: resolveInputs(
+      preferences.palette.get()[dark ? "dark" : "light"],
+      systemAccent.get(),
+    ),
     vscodeTheme: findTheme(
       dark ? "dark" : "light",
       preferences.themes.get(),
@@ -114,6 +221,15 @@ function readAppearance(system: {
     reduceTransparency: preferences.reduceTransparency.get() || system.reducesTransparency,
     codeBlockWordWrap: preferences.codeBlockWordWrap.get(),
     chatWidth: preferences.chatWidth.get(),
+  };
+}
+
+/** A mode's inputs ready to generate from, with a `"system"` accent read as the Mac's, or Nyte's. */
+export function resolveInputs(theme: ModeTheme, system: string | null): ThemeInputs {
+  return {
+    base: theme.base,
+    accent: theme.accent === "system" ? (system ?? NYTE_INPUTS.light.accent) : theme.accent,
+    contrast: theme.contrast,
   };
 }
 
@@ -138,6 +254,7 @@ function watch(): Appearance {
   };
 
   stored.subscribe(refresh);
+  systemAccent.subscribe(refresh);
   colorScheme.addEventListener("change", refresh);
   subscribeSystemTransparency(refresh);
   window.addEventListener("storage", (event) => {

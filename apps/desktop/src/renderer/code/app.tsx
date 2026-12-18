@@ -19,7 +19,9 @@ import { useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
+import { editorSettings, useEditorSetting } from "../editor/editor-settings.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { openSettings } from "../settings/open-settings.ts";
 import { titlebarStyles } from "../shell/titlebar.stylex.ts";
 import { SidebarHead, WindowHead } from "../shell/titlebar.tsx";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
@@ -43,11 +45,7 @@ import { OutlineSection } from "./outline.tsx";
 import { PaneStage } from "./pane-stage.tsx";
 import { ProblemsPanel } from "./problems-panel.tsx";
 import { SearchPanel } from "./search-panel.tsx";
-import { settingsCatalog } from "./settings/catalog.ts";
 import type { DeviceSettings } from "./settings/device.ts";
-import { SettingsScopeContext } from "./settings/server-views.tsx";
-import { SettingsContent, SettingsNavigation } from "./settings/settings-panel.tsx";
-import type { SettingsPlace } from "./settings/settings-panel.tsx";
 import {
   activateTab,
   activeTab,
@@ -102,6 +100,8 @@ const SIDEBAR_VIEWS: readonly {
 export interface HostBridge {
   readonly openFolder: () => Promise<void>;
   readonly onCommand: (listener: (command: string) => void) => () => void;
+  /** A file opened from Finder or the Dock, by its path inside the folder. */
+  readonly onOpenFile?: (listener: (path: string) => void) => () => void;
   /** Shows the chat window, on `chat` when given. */
   readonly openNyte?: (chat?: IdChat) => void;
   /** A chat the Nyte app asked this window to dock. */
@@ -125,7 +125,6 @@ function nextNodeId(): string {
 export function App({
   connection,
   folder,
-  home,
   settings,
   host,
   initialTab,
@@ -134,7 +133,6 @@ export function App({
 }: {
   readonly connection: Connection;
   readonly folder: string;
-  readonly home: string;
   readonly settings: DeviceSettings;
   readonly host?: HostBridge;
   readonly initialTab?: DocumentTab;
@@ -163,7 +161,7 @@ export function App({
     onShowChat: host?.onShowChat,
   });
   const [section, setSection] = useState<SidebarSection>("files");
-  const [outlineOpen, setOutlineOpen] = useState(false);
+  const outlineOpen = useEditorSetting(editorSettings.outline);
   const [paletteQuery, setPaletteQuery] = useState<string | undefined>(undefined);
   const [paletteLineCount, setPaletteLineCount] = useState<number | undefined>(undefined);
   const [explorerCreate, setExplorerCreate] = useState<ExplorerCreateSignal | undefined>(undefined);
@@ -177,18 +175,13 @@ export function App({
     ReadonlyMap<string, readonly DocumentSymbol[]>
   >(new Map());
 
-  const [catalog] = useState(() => settingsCatalog(settings));
-  const [place, setPlace] = useState<SettingsPlace | null>(null);
-  const lastPlace = useRef<SettingsPlace>({ category: "editor", query: "" });
   const openedDocs = useRef(new Map<string, DocumentHandle>());
   const terminals = useTerminals({
     connection,
     folder,
     layout,
-    hidden: place !== null,
     updateLayout: setLayout,
     newId: nextNodeId,
-    onShow: () => setPlace(null),
   });
 
   const panes = listPanes(layout.root);
@@ -211,18 +204,9 @@ export function App({
       ? openedDocs.current.get(documentSlotKey(activePane.id, currentTab.path))
       : undefined;
 
-  const showSettings = (next: SettingsPlace | null): void => {
-    if (next !== null) {
-      lastPlace.current = next;
-      setSidebarOpen(true);
-    }
-    setPlace(next);
-  };
-
   const openPalette = (
     next: string | ((current: string | undefined) => string | undefined),
   ): void => {
-    setPlace(null);
     setPaletteLineCount(activeDocument()?.lineCount());
     setPaletteQuery(next);
   };
@@ -241,13 +225,11 @@ export function App({
 
   const openFind = (replace: boolean): void => {
     if (activeFilePath === null) return;
-    setPlace(null);
     setFindReplace(replace);
     setFindOpen(true);
   };
 
   const showSection = (next: SidebarSection): void => {
-    setPlace(null);
     setSidebarOpen(true);
     setSection(next);
   };
@@ -270,10 +252,7 @@ export function App({
   };
 
   const menuActions: Record<string, () => void> = {
-    settings: () => {
-      setPlace((open) => (open === null ? lastPlace.current : null));
-      setSidebarOpen(true);
-    },
+    settings: () => openSettings(),
     "open-folder": () => {
       if (host !== undefined) void host.openFolder();
     },
@@ -297,7 +276,6 @@ export function App({
     "trigger-completion": () => activeDocument()?.triggerCompletion(),
     "view-diff": () => {
       if (activeFilePath === null) return;
-      setPlace(null);
       setLayout((current) => {
         const pane = focusedPane(current);
         const tab = activeTab(pane);
@@ -333,23 +311,14 @@ export function App({
     "view-changes": () => showSection("changes"),
     "view-outline": () => {
       showSection("files");
-      setOutlineOpen(true);
+      editorSettings.outline.set(true);
     },
-    "toggle-problems": () => {
-      setPlace(null);
-      setProblemsOpen((open) => !open);
-    },
+    "toggle-problems": () => setProblemsOpen((open) => !open),
     "toggle-terminal": terminals.toggle,
     "toggle-chat": chatDock.toggle,
     "new-terminal": terminals.create,
-    "split-right": () => {
-      setPlace(null);
-      split(layout.focus[0], "right");
-    },
-    "split-down": () => {
-      setPlace(null);
-      split(layout.focus[0], "down");
-    },
+    "split-right": () => split(layout.focus[0], "right"),
+    "split-down": () => split(layout.focus[0], "down"),
     "toggle-zoom": () => setLayout((current) => toggleZoomPane(current, current.focus[0])),
     "close-pane": () => setLayout((current) => closePane(current, current.focus[0])),
     "review-next": () => stepReviewFrom(1),
@@ -426,7 +395,6 @@ export function App({
     openedDocs,
     nextNodeId,
     updateLayout: setLayout,
-    onCommit: () => setPlace(null),
   });
 
   const activeSlot =
@@ -449,7 +417,6 @@ export function App({
     tab: Tab,
     options: { readonly inSplit?: boolean; readonly paneId?: string },
   ): void => {
-    setPlace(null);
     setLayout((current) =>
       options.inSplit === true
         ? splitPane(current, options.paneId ?? current.focus[0], "right", nextNodeId, tab)
@@ -495,6 +462,8 @@ export function App({
     });
   };
 
+  const handleOpenFile = useEffectEvent((path: string) => openFile(path));
+
   const openReviewAt = (path: string, at: ReviewJump): void => {
     openFile(path);
     reviews.requestJump(path, at);
@@ -513,6 +482,8 @@ export function App({
     if (step?.kind === "hunk") review?.jumpTo(step.index);
     else if (step?.kind === "file") openReviewAt(step.path, step.at);
   };
+
+  useMountEffect(() => host?.onOpenFile?.(handleOpenFile));
 
   const openDiff = (
     path: string,
@@ -577,316 +548,289 @@ export function App({
     <ToastProvider>
       <div {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
         <FileTypeIconSprite />
-        <SettingsScopeContext value={{ connection, folder, home, active: activePath }}>
-          <div {...props(styles.body)}>
-            {sidebarOpen && (
-              <aside
-                aria-label={place === null ? "Explorer" : "Settings"}
-                {...props(styles.sidebar, styles.sidebarSized(shownSidebarWidth))}
-              >
-                <SidebarHead open width={shownSidebarWidth}>
-                  {host?.openNyte !== undefined && (
-                    <Button
-                      iconOnly
-                      icon="moon"
-                      aria-label="Nyte"
-                      onClick={() => host.openNyte?.()}
-                    />
-                  )}
-                  <ToggleGroup
-                    aria-label="Sidebar views"
-                    value={place === null ? [section] : []}
-                    onValueChange={(value) => {
-                      const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
-
-                      if (next !== undefined) showSection(next.value);
-                    }}
-                  >
-                    {SIDEBAR_VIEWS.map((view) => (
-                      <Toggle
-                        key={view.value}
-                        value={view.value}
-                        size="xs"
-                        iconOnly
-                        icon={view.icon}
-                        aria-label={view.value === "changes" ? changesLabel : view.label}
-                      />
-                    ))}
-                  </ToggleGroup>
-                </SidebarHead>
-
-                <div hidden={place !== null} {...props(styles.fill)}>
-                  <div {...props(styles.workspaceRow)}>
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button size="sm" variant="ghost" xstyle={styles.workspaceMenu}>
-                            <span {...props(styles.folderName, truncate)}>{folderName}</span>
-                            <Icon name="chevron-down" size="xs" />
-                          </Button>
-                        }
-                      />
-                      <MenuContent align="start">
-                        {host !== undefined && (
-                          <MenuItem
-                            icon="folder-open"
-                            meta="⌘O"
-                            onClick={() => {
-                              void host.openFolder();
-                            }}
-                          >
-                            Open Folder…
-                          </MenuItem>
-                        )}
-                        <MenuItem icon="command" meta="⌘K" onClick={() => openPalette(">")}>
-                          Command Menu
-                        </MenuItem>
-                        <MenuItem
-                          icon="settings"
-                          meta="⌘,"
-                          onClick={() => showSettings(lastPlace.current)}
-                        >
-                          Settings…
-                        </MenuItem>
-                      </MenuContent>
-                    </Menu>
-                    {section === "files" && (
-                      <div {...props(styles.workspaceActions)}>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          iconOnly
-                          icon="file-add"
-                          aria-label="New File"
-                          onClick={() => triggerExplorerCreate("file")}
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          iconOnly
-                          icon="folder-add"
-                          aria-label="New Folder"
-                          onClick={() => triggerExplorerCreate("folder")}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {(state.kind === "away" || state.kind === "refused") && (
-                    <div role="alert" {...props(styles.connectionBanner, hairline.ringAfter)}>
-                      <span {...props(styles.connectionMessage)}>{connectionStateText(state)}</span>
-                      <Button size="sm" variant="outline" onClick={() => connection.wake()}>
-                        Retry
-                      </Button>
-                    </div>
-                  )}
-
-                  <div hidden={section !== "files"} {...props(styles.fill)}>
-                    <Explorer
-                      feed={feed}
-                      folder={folder}
-                      connection={connection}
-                      createSignal={explorerCreate}
-                      onOpen={(path, options) => openFile(path, options)}
-                      onRenamed={(from, to) =>
-                        setLayout((current) => updateRenamedTabs(current, from, to))
-                      }
-                      onDeleted={(deletedPath) =>
-                        setLayout((current) => closeDeletedTabs(current, deletedPath))
-                      }
-                    />
-                    <OutlineSection
-                      open={outlineOpen}
-                      onToggle={() => setOutlineOpen((open) => !open)}
-                      path={activeFilePath ?? undefined}
-                      symbols={activeSymbols}
-                      cursorSlot={activeSlot}
-                      onSelectLine={goToLine}
-                    />
-                  </div>
-                  {section === "search" && (
-                    <SearchPanel
-                      connection={connection}
-                      folder={folder}
-                      onOpen={(path, line, options) => openFile(path, { line, ...options })}
-                    />
-                  )}
-                  {section === "changes" && (
-                    <ChangesPanel
-                      connection={connection}
-                      feed={feed}
-                      folder={folder}
-                      activePath={activePath}
-                      onOpenDiff={(path, options) => openDiff(path, options)}
-                    />
-                  )}
-                </div>
-
-                {place !== null && (
-                  <SettingsNavigation
-                    catalog={catalog}
-                    settings={settings}
-                    place={place}
-                    onPlace={showSettings}
-                    onClose={() => showSettings(null)}
+        <div {...props(styles.body)}>
+          {sidebarOpen && (
+            <aside
+              aria-label="Explorer"
+              {...props(styles.sidebar, styles.sidebarSized(shownSidebarWidth))}
+            >
+              <SidebarHead open width={shownSidebarWidth}>
+                {host?.openNyte !== undefined && (
+                  <Button
+                    iconOnly
+                    icon="moon"
+                    aria-label="Nyte"
+                    onClick={() => host.openNyte?.()}
                   />
                 )}
+                <ToggleGroup
+                  aria-label="Sidebar views"
+                  value={[section]}
+                  onValueChange={(value) => {
+                    const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
 
-                <ResizeHandle
-                  orientation="vertical"
-                  label="Resize sidebar"
-                  rule="none"
-                  value={{ now: shownSidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }}
-                  xstyle={styles.sidebarSash}
-                  onDrag={(delta) => setSidebarDrag(clampSidebar(sidebarWidth + delta))}
-                  onDragEnd={(commit, delta) => {
-                    setSidebarDrag(undefined);
-
-                    if (commit) setSidebarWidth(clampSidebar(sidebarWidth + delta));
+                    if (next !== undefined) showSection(next.value);
                   }}
-                  onStep={(step) =>
-                    setSidebarWidth(
-                      step.kind === "start"
-                        ? SIDEBAR_MIN
-                        : step.kind === "end"
-                          ? SIDEBAR_MAX
-                          : clampSidebar(
-                              sidebarWidth + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
-                            ),
-                    )
-                  }
-                  onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-                />
-              </aside>
-            )}
+                >
+                  {SIDEBAR_VIEWS.map((view) => (
+                    <Toggle
+                      key={view.value}
+                      value={view.value}
+                      size="xs"
+                      iconOnly
+                      icon={view.icon}
+                      aria-label={view.value === "changes" ? changesLabel : view.label}
+                    />
+                  ))}
+                </ToggleGroup>
+              </SidebarHead>
 
-            <main {...props(styles.main, !sidebarOpen && styles.mainFull)}>
-              <EditProvider createEditor={createEditor}>
-                <ReviewProvider feed={reviews} openAt={openReviewAt}>
-                  <PaneStage
+              <div {...props(styles.fill)}>
+                <div {...props(styles.workspaceRow)}>
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button size="sm" variant="ghost" xstyle={styles.workspaceMenu}>
+                          <span {...props(styles.folderName, truncate)}>{folderName}</span>
+                          <Icon name="chevron-down" size="xs" />
+                        </Button>
+                      }
+                    />
+                    <MenuContent align="start">
+                      {host !== undefined && (
+                        <MenuItem
+                          icon="folder-open"
+                          meta="⌘O"
+                          onClick={() => {
+                            void host.openFolder();
+                          }}
+                        >
+                          Open Folder…
+                        </MenuItem>
+                      )}
+                      <MenuItem icon="command" meta="⌘K" onClick={() => openPalette(">")}>
+                        Command Menu
+                      </MenuItem>
+                      <MenuItem icon="settings" meta="⌘," onClick={() => openSettings()}>
+                        Settings…
+                      </MenuItem>
+                    </MenuContent>
+                  </Menu>
+                  {section === "files" && (
+                    <div {...props(styles.workspaceActions)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        icon="file-add"
+                        aria-label="New File"
+                        onClick={() => triggerExplorerCreate("file")}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        icon="folder-add"
+                        aria-label="New Folder"
+                        onClick={() => triggerExplorerCreate("folder")}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {(state.kind === "away" || state.kind === "refused") && (
+                  <div role="alert" {...props(styles.connectionBanner, hairline.ringAfter)}>
+                    <span {...props(styles.connectionMessage)}>{connectionStateText(state)}</span>
+                    <Button size="sm" variant="outline" onClick={() => connection.wake()}>
+                      Retry
+                    </Button>
+                  </div>
+                )}
+
+                <div hidden={section !== "files"} {...props(styles.fill)}>
+                  <Explorer
+                    feed={feed}
+                    folder={folder}
+                    connection={connection}
+                    createSignal={explorerCreate}
+                    onOpen={(path, options) => openFile(path, options)}
+                    onRenamed={(from, to) =>
+                      setLayout((current) => updateRenamedTabs(current, from, to))
+                    }
+                    onDeleted={(deletedPath) =>
+                      setLayout((current) => closeDeletedTabs(current, deletedPath))
+                    }
+                  />
+                  <OutlineSection
+                    open={outlineOpen}
+                    onToggle={() => editorSettings.outline.set(!outlineOpen)}
+                    path={activeFilePath ?? undefined}
+                    symbols={activeSymbols}
+                    cursorSlot={activeSlot}
+                    onSelectLine={goToLine}
+                  />
+                </div>
+                {section === "search" && (
+                  <SearchPanel
                     connection={connection}
                     folder={folder}
-                    settings={settings}
-                    layout={layout}
-                    files={workspace.files}
-                    changedPaths={changedPaths}
-                    findOpen={findOpen}
-                    findReplace={findReplace}
-                    dropTarget={tabDrag.dropTarget}
-                    symbols={symbolsByPath}
-                    terminalOpen={terminals.open}
-                    chatOpen={chatDock.dock.open}
-                    terminalHost={terminals.host}
-                    dragging={
-                      tabDrag.activeDrag === null
-                        ? null
-                        : { paneId: tabDrag.activeDrag.sourcePaneId, key: tabDrag.activeDrag.key }
-                    }
-                    hidden={place !== null}
-                    callbacks={{
-                      onLayoutAction: (action) =>
-                        setLayout((current) => applyLayoutAction(current, action, nextNodeId)),
-                      onActivateTab: (paneId, key) => {
-                        flushSync(() => setLayout((current) => activateTab(current, paneId, key)));
-                        const pane = findPane(layout, paneId);
-                        const tab = pane?.content.tabs.find((item) => tabKey(item) === key);
+                    onOpen={(path, line, options) => openFile(path, { line, ...options })}
+                  />
+                )}
+                {section === "changes" && (
+                  <ChangesPanel
+                    connection={connection}
+                    feed={feed}
+                    folder={folder}
+                    activePath={activePath}
+                    onOpenDiff={(path, options) => openDiff(path, options)}
+                  />
+                )}
+              </div>
 
-                        if (tab?.kind === "file") {
-                          openedDocs.current.get(documentSlotKey(paneId, tab.path))?.focus();
-                        }
-                      },
-                      onPinTab: (paneId, key) =>
-                        setLayout((current) => pinTab(current, paneId, key)),
-                      onCloseTab: (paneId, key) =>
-                        setLayout((current) => dismissTab(current, paneId, key)),
-                      onTabPointerDown: tabDrag.beginTabDrag,
-                      onOpenFile: (paneId, path) => openFile(path, { paneId }),
-                      onOpenDiff: (paneId, path) => openDiff(path, { paneId }),
-                      onNavigate: (paneId, target: DefinitionTarget, inSplit) =>
-                        openFile(target.path, { line: target.line, inSplit, paneId }),
-                      onSetDiffStyle: (paneId, key, style: DiffStyle) =>
-                        setLayout((current) => setTabDiffStyle(current, paneId, key, style)),
-                      onSplit: (paneId, edge) =>
-                        split(paneId, edge === "bottom" ? "down" : "right"),
-                      onClosePane: (paneId) => setLayout((current) => closePane(current, paneId)),
-                      onQuickOpen: () => {
-                        setPlace(null);
-                        setPaletteQuery("");
-                      },
-                      onToggleTerminal: terminals.toggle,
-                      onToggleChat: chatDock.toggle,
-                      onCloseFind: () => setFindOpen(false),
-                      onToggleFindReplace: () => setFindReplace((shown) => !shown),
-                      onDiagnosticsChange: (_paneId, path, diagnostics: DocumentDiagnostics) => {
-                        setDiagnosticsByPath((before) =>
-                          before.get(path) === diagnostics.items
-                            ? before
-                            : new Map(before).set(path, diagnostics.items),
-                        );
-                      },
-                      onSymbolsChange: (_paneId, path, symbols) => {
-                        setSymbolsByPath((before) => new Map(before).set(path, symbols));
-                      },
-                      onDocumentOpened: (paneId, path, document) => {
-                        openedDocs.current.set(documentSlotKey(paneId, path), document);
-                      },
-                      onDocumentClosed: handleDocumentClosed,
-                    }}
-                  />
-                </ReviewProvider>
-              </EditProvider>
-              {place === null && problemsOpen && (
-                <div {...props(styles.problemsDock)}>
-                  <ProblemsPanel
-                    diagnostics={allDiagnostics}
-                    onSelect={(path, line) => openFile(path, { line })}
-                    onClose={() => setProblemsOpen(false)}
-                  />
-                </div>
-              )}
-              {terminals.sessions}
-              {place !== null && (
-                <div {...props(styles.settingsCard, !sidebarOpen && styles.settingsCardBelowHead)}>
-                  <SettingsContent catalog={catalog} settings={settings} place={place} />
-                </div>
-              )}
-              <span role="status" {...props(styles.srStatus)}>
-                {connectionStateText(state)}
-              </span>
-            </main>
-            <ChatDock
-              connection={connection}
-              folder={folder}
-              open={chatDock.dock.open}
-              shows={chatDock.dock.shows}
-              width={chatDock.dock.width}
-              onOpenFile={(path, options) => openFile(path, options)}
-              onShowSection={(section) => showSection(section)}
-              inputRef={chatDock.inputRef}
-              onShow={chatDock.show}
-              onWidthChange={chatDock.resize}
-              onClose={chatDock.close}
-              {...(host?.openNyte === undefined ? {} : { openNyte: host.openNyte })}
-            />
-          </div>
-          <StatusBar
+              <ResizeHandle
+                orientation="vertical"
+                label="Resize sidebar"
+                rule="none"
+                value={{ now: shownSidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }}
+                xstyle={styles.sidebarSash}
+                onDrag={(delta) => setSidebarDrag(clampSidebar(sidebarWidth + delta))}
+                onDragEnd={(commit, delta) => {
+                  setSidebarDrag(undefined);
+
+                  if (commit) setSidebarWidth(clampSidebar(sidebarWidth + delta));
+                }}
+                onStep={(step) =>
+                  setSidebarWidth(
+                    step.kind === "start"
+                      ? SIDEBAR_MIN
+                      : step.kind === "end"
+                        ? SIDEBAR_MAX
+                        : clampSidebar(
+                            sidebarWidth + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
+                          ),
+                  )
+                }
+                onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+              />
+            </aside>
+          )}
+
+          <main {...props(styles.main, !sidebarOpen && styles.mainFull)}>
+            <EditProvider createEditor={createEditor}>
+              <ReviewProvider feed={reviews} openAt={openReviewAt}>
+                <PaneStage
+                  connection={connection}
+                  folder={folder}
+                  settings={settings}
+                  layout={layout}
+                  files={workspace.files}
+                  changedPaths={changedPaths}
+                  findOpen={findOpen}
+                  findReplace={findReplace}
+                  dropTarget={tabDrag.dropTarget}
+                  symbols={symbolsByPath}
+                  terminalOpen={terminals.open}
+                  chatOpen={chatDock.dock.open}
+                  terminalHost={terminals.host}
+                  dragging={
+                    tabDrag.activeDrag === null
+                      ? null
+                      : { paneId: tabDrag.activeDrag.sourcePaneId, key: tabDrag.activeDrag.key }
+                  }
+                  callbacks={{
+                    onLayoutAction: (action) =>
+                      setLayout((current) => applyLayoutAction(current, action, nextNodeId)),
+                    onActivateTab: (paneId, key) => {
+                      flushSync(() => setLayout((current) => activateTab(current, paneId, key)));
+                      const pane = findPane(layout, paneId);
+                      const tab = pane?.content.tabs.find((item) => tabKey(item) === key);
+
+                      if (tab?.kind === "file") {
+                        openedDocs.current.get(documentSlotKey(paneId, tab.path))?.focus();
+                      }
+                    },
+                    onPinTab: (paneId, key) => setLayout((current) => pinTab(current, paneId, key)),
+                    onCloseTab: (paneId, key) =>
+                      setLayout((current) => dismissTab(current, paneId, key)),
+                    onTabPointerDown: tabDrag.beginTabDrag,
+                    onOpenFile: (paneId, path) => openFile(path, { paneId }),
+                    onOpenDiff: (paneId, path) => openDiff(path, { paneId }),
+                    onNavigate: (paneId, target: DefinitionTarget, inSplit) =>
+                      openFile(target.path, { line: target.line, inSplit, paneId }),
+                    onSetDiffStyle: (paneId, key, style: DiffStyle) =>
+                      setLayout((current) => setTabDiffStyle(current, paneId, key, style)),
+                    onSplit: (paneId, edge) => split(paneId, edge === "bottom" ? "down" : "right"),
+                    onClosePane: (paneId) => setLayout((current) => closePane(current, paneId)),
+                    onQuickOpen: () => setPaletteQuery(""),
+                    onToggleTerminal: terminals.toggle,
+                    onToggleChat: chatDock.toggle,
+                    onCloseFind: () => setFindOpen(false),
+                    onToggleFindReplace: () => setFindReplace((shown) => !shown),
+                    onDiagnosticsChange: (_paneId, path, diagnostics: DocumentDiagnostics) => {
+                      setDiagnosticsByPath((before) =>
+                        before.get(path) === diagnostics.items
+                          ? before
+                          : new Map(before).set(path, diagnostics.items),
+                      );
+                    },
+                    onSymbolsChange: (_paneId, path, symbols) => {
+                      setSymbolsByPath((before) => new Map(before).set(path, symbols));
+                    },
+                    onDocumentOpened: (paneId, path, document) => {
+                      openedDocs.current.set(documentSlotKey(paneId, path), document);
+                    },
+                    onDocumentClosed: handleDocumentClosed,
+                  }}
+                />
+              </ReviewProvider>
+            </EditProvider>
+            {problemsOpen && (
+              <div {...props(styles.problemsDock)}>
+                <ProblemsPanel
+                  diagnostics={allDiagnostics}
+                  onSelect={(path, line) => openFile(path, { line })}
+                  onClose={() => setProblemsOpen(false)}
+                />
+              </div>
+            )}
+            {terminals.sessions}
+            <span role="status" {...props(styles.srStatus)}>
+              {connectionStateText(state)}
+            </span>
+          </main>
+          <ChatDock
             connection={connection}
             folder={folder}
-            repository={workspace.repository}
-            activePath={activeFilePath}
-            cursorSlot={activeSlot}
-            errors={totalErrors}
-            warnings={totalWarnings}
-            problemsOpen={problemsOpen}
-            terminalOpen={terminals.open}
-            reviewFiles={reviewing.files.length}
-            onReview={() => runMenuCommand("review-next")}
-            onToggleProblems={() => runMenuCommand("toggle-problems")}
-            onToggleTerminal={() => runMenuCommand("toggle-terminal")}
-            onGoToLine={() => openPalette(":")}
-            onOpenLanguageSettings={() => showSettings({ category: "editor", query: "" })}
+            open={chatDock.dock.open}
+            shows={chatDock.dock.shows}
+            width={chatDock.dock.width}
+            onOpenFile={(path, options) => openFile(path, options)}
+            onShowSection={(section) => showSection(section)}
+            inputRef={chatDock.inputRef}
+            onShow={chatDock.show}
+            onWidthChange={chatDock.resize}
+            onClose={chatDock.close}
+            {...(host?.openNyte === undefined ? {} : { openNyte: host.openNyte })}
           />
-        </SettingsScopeContext>
+        </div>
+        <StatusBar
+          connection={connection}
+          folder={folder}
+          repository={workspace.repository}
+          activePath={activeFilePath}
+          cursorSlot={activeSlot}
+          errors={totalErrors}
+          warnings={totalWarnings}
+          problemsOpen={problemsOpen}
+          terminalOpen={terminals.open}
+          reviewFiles={reviewing.files.length}
+          onReview={() => runMenuCommand("review-next")}
+          onToggleProblems={() => runMenuCommand("toggle-problems")}
+          onToggleTerminal={() => runMenuCommand("toggle-terminal")}
+          onGoToLine={() => openPalette(":")}
+          onOpenLanguageSettings={() => openSettings("editor")}
+        />
 
         <CommandMenu
           query={paletteQuery}
@@ -1035,18 +979,6 @@ const styles = create({
     boxShadow: `0 0 0 1px ${role.strokeQuaternary}`,
     overflow: "clip",
   },
-  settingsCard: {
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    borderRadius: shell.cardRadius,
-    backgroundColor: role.surfaceMaterial,
-    boxShadow: `0 0 0 1px ${role.strokeQuaternary}`,
-    overflow: "clip",
-  },
-  settingsCardBelowHead: { marginBlockStart: shell.headerHeight },
   srStatus: {
     position: "absolute",
     width: 1,

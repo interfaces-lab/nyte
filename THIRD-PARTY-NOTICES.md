@@ -730,6 +730,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## OKLab (Björn Ottosson)
+
+- Source: https://bottosson.github.io/posts/oklab/
+- What: the linear sRGB to OKLab matrices and their inverse in
+  `apps/desktop/src/renderer/theme/color.ts`, which the theme generator
+  converts colours with.
+
+License: public domain, as the post dedicates its conversion code (also
+offered under MIT where public domain isn't recognised).
+
 ## Appendix: Apache License 2.0
 
 This is the license for Pierre, Grok Build, and OpenAI Codex above. Section 4

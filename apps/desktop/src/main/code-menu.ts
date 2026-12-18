@@ -7,6 +7,8 @@ export interface CodeMenuOptions {
   readonly command: (command: CodeMenuCommand) => void;
   readonly newWindow: () => void;
   readonly openNyte: () => void;
+  /** Opens the Settings window both apps share. */
+  readonly openSettings: () => void;
   /** Zooms the window in front in or out a step, or back to its actual size. */
   readonly zoom: (step: -1 | 0 | 1) => void;
 }
@@ -19,7 +21,7 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
   const settings: MenuItemConstructorOptions = {
     label: "Settings…",
     accelerator: "CommandOrControl+,",
-    click: send("settings"),
+    click: options.openSettings,
   };
 
   return [

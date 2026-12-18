@@ -1,7 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { IpcRendererEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import type { ShellBridge, ShellMenuCommand } from "../shared/bridge-contract.ts";
+import type {
+  ShellBridge,
+  ShellGeneralSettings,
+  ShellMenuCommand,
+  ShellUpdates,
+} from "../shared/bridge-contract.ts";
 import "./browser-bridge.ts";
 import "./canvas-preview.ts";
 import "./code-bridge.ts";
@@ -56,9 +61,48 @@ const shell: ShellBridge = {
 
     return () => ipcRenderer.off(SHELL_CHANNELS.onOpenFolder, forward);
   },
+  openSettings: (page) => ipcRenderer.send(SHELL_CHANNELS.openSettings, page),
+  onSettingsPage: (listener) => {
+    const forward = (_event: IpcRendererEvent, page: string): void => listener(page);
+
+    ipcRenderer.on(SHELL_CHANNELS.onSettingsPage, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onSettingsPage, forward);
+  },
   getAppInfo: () => ipcRenderer.invoke(SHELL_CHANNELS.getAppInfo),
   checkForUpdates: () => ipcRenderer.invoke(SHELL_CHANNELS.checkForUpdates),
+  getGeneralSettings: () => ipcRenderer.invoke(SHELL_CHANNELS.getGeneralSettings),
+  setGeneralSettings: (change) => ipcRenderer.invoke(SHELL_CHANNELS.setGeneralSettings, change),
+  onGeneralSettingsChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, settings: ShellGeneralSettings): void =>
+      listener(settings);
+
+    ipcRenderer.on(SHELL_CHANNELS.onGeneralSettingsChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onGeneralSettingsChange, forward);
+  },
+  getDefaultApp: () => ipcRenderer.invoke(SHELL_CHANNELS.getDefaultApp),
+  makeDefaultApp: () => ipcRenderer.invoke(SHELL_CHANNELS.makeDefaultApp),
+  getUpdates: () => ipcRenderer.invoke(SHELL_CHANNELS.getUpdates),
+  findUpdate: () => ipcRenderer.invoke(SHELL_CHANNELS.findUpdate),
+  restartToUpdate: () => ipcRenderer.invoke(SHELL_CHANNELS.restartToUpdate),
+  setUpdateChannel: (channel) => ipcRenderer.invoke(SHELL_CHANNELS.setUpdateChannel, channel),
+  onUpdatesChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, updates: ShellUpdates): void => listener(updates);
+
+    ipcRenderer.on(SHELL_CHANNELS.onUpdatesChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onUpdatesChange, forward);
+  },
   listFonts: () => ipcRenderer.invoke(SHELL_CHANNELS.listFonts),
+  getAccentColor: () => ipcRenderer.invoke(SHELL_CHANNELS.getAccentColor),
+  onAccentColorChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, color: string | null): void => listener(color);
+
+    ipcRenderer.on(SHELL_CHANNELS.onAccentColorChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onAccentColorChange, forward);
+  },
   writeClipboardText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.writeClipboardText, text),
 };
 

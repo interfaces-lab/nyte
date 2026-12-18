@@ -187,7 +187,6 @@ export async function run(): Promise<string> {
         <App
           connection={stubConnection()}
           folder={FOLDER}
-          home="/tmp"
           settings={deviceSettings}
           initialSidebarOpen={true}
         />

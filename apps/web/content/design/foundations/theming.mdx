@@ -65,14 +65,6 @@ applyDisplayMode("dark");
 | `surfaceMaterial` | `bgBase` at 84% light · 72% dark        | `bgBase`                                  |
 | `popupMaterial`   | `bgElevated` at 80% light · 90% dark    | `bgElevated`                              |
 
-## Surface tint and custom hue
+## Accent
 
-`applyTint()` tints neutral surfaces (`bgChrome` at 100%, `bgBase`, `bgMuted`, and `bgElevated` at 50%) toward `--nyte-custom-hue` scaled by `--nyte-custom-chroma-scale` (defaults `250` and `1`). `surfaceTheme.custom` scopes a custom OKLCH ramp from the same two variables.
-
-```ts
-import { applyTint } from "@nyte-ai/ui/appearance";
-
-document.documentElement.style.setProperty("--nyte-custom-hue", "210");
-document.documentElement.style.setProperty("--nyte-custom-chroma-scale", "0.6");
-applyTint();
-```
+`intent.primary` reads the `--nyte-accent-*` ramp, which defaults to the blue ramp, and focus rings read `--nyte-accent-focus`. Set those variables on the root to recolour primary buttons, switches, links and focus together; the desktop app generates them from the accent picked in Appearance.

@@ -60,6 +60,7 @@ import { useCodeViewFind } from "./code-view-find.ts";
 import { EditorFind } from "./editor-find.tsx";
 import { MarkdownDocument } from "./markdown-document.tsx";
 import { opensAsMarkdown } from "./markdown-parse.ts";
+import { editorSettings, useEditorSetting } from "./editor-settings.ts";
 import { editorViewOptions } from "./editor-view-options.ts";
 import { opensUnwrapped } from "./long-line.ts";
 import type { FileTab } from "./file-store.ts";
@@ -507,6 +508,8 @@ function useCodeLook(input: {
   const appearance = useAppearance();
   const theme = appearance.dark ? ("dark" as const) : ("light" as const);
   const { codeFont, codeFontSize } = appearance;
+  const lineNumbers = useEditorSetting(editorSettings.lineNumbers);
+  const wordWrap = useEditorSetting(editorSettings.wordWrap);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- resolves the change colours once per appearance on the tab's root, which every viewer the tab mounts inherits
   useLayoutEffect(() => {
@@ -531,8 +534,8 @@ function useCodeLook(input: {
     theme,
     options: editorViewOptions({
       theme,
-      lineNumbers: true,
-      wordWrap: !opensUnwrapped(input.contents),
+      lineNumbers,
+      wordWrap: wordWrap && !opensUnwrapped(input.contents),
       codeFontSize,
     }),
   };

@@ -20,6 +20,15 @@ export function persisted<S extends TSchema, Fallback>(
   const listeners = listenerSet();
   let loaded: { readonly value: Static<S> | Fallback } | undefined;
 
+  // WARNING: another window of this origin, such as Settings, changes the value under this one; only the `storage` event says so.
+  if (area !== undefined) {
+    window.addEventListener("storage", (event) => {
+      if (event.storageArea !== area || (event.key !== null && event.key !== key)) return;
+      loaded = undefined;
+      listeners.notify();
+    });
+  }
+
   return {
     get() {
       if (loaded === undefined) {

@@ -1,9 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import { Input } from "@nyte-ai/ui/input";
 import { Loader } from "@nyte-ai/ui/loader";
-import { glyph } from "@nyte-ai/ui/styles/schema.stylex";
+import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
@@ -20,6 +20,7 @@ import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
 import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
 import { errorMessage } from "../../shared/error-message.ts";
+import { connectionText } from "./developer.tsx";
 
 function useTailscaleFeed(connection: Connection): FeedState<TailscaleStatus> {
   return useSnapshotFeed(
@@ -74,15 +75,20 @@ function addressProgress(status: TailscaleStatus): string {
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-function ServerName({
+function ThisServer({
+  connection,
   name,
+  version,
   pending,
   onRename,
 }: {
+  readonly connection: Connection;
   readonly name: string;
+  readonly version: string | undefined;
   readonly pending: boolean;
   readonly onRename: (name: string) => void;
 }): ReactElement {
+  const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
   const [draft, setDraft] = useState(name);
 
   const commit = (): void => {
@@ -93,7 +99,10 @@ function ServerName({
 
   return (
     <SettingsSection>
-      <SettingsRow title="Name" description="Shown on your paired devices">
+      <SettingsRow
+        title="Name"
+        description="Paired devices and the menu bar show the server by this name"
+      >
         <Input
           aria-label="Name"
           value={draft}
@@ -106,6 +115,12 @@ function ServerName({
             if (event.key === "Enter") commit();
           }}
         />
+      </SettingsRow>
+      <SettingsRow
+        title="Status"
+        description={version === undefined ? undefined : `Nyte ${version}`}
+      >
+        <span {...props(styles.value)}>{connectionText(state)}</span>
       </SettingsRow>
     </SettingsSection>
   );
@@ -384,7 +399,11 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
   );
 }
 
-export function RemoteAccess({ connection }: { readonly connection: Connection }): ReactElement {
+/**
+ * The Server page: this Mac's server by name and status, the address its devices reach it at,
+ * Tailscale, and the devices paired with it.
+ */
+export function ServerSettings({ connection }: { readonly connection: Connection }): ReactElement {
   const view = useTailscaleFeed(connection);
   const server = useSnapshotFeed(
     "server.watch",
@@ -427,9 +446,11 @@ export function RemoteAccess({ connection }: { readonly connection: Connection }
   return (
     <>
       {server.status === "ready" && (
-        <ServerName
+        <ThisServer
           key={server.data.name}
+          connection={connection}
           name={server.data.name}
+          version={server.data.version}
           pending={rename.isPending}
           onRename={(name) => rename.mutate(name)}
         />
@@ -467,6 +488,7 @@ export function RemoteAccess({ connection }: { readonly connection: Connection }
 
 const styles = create({
   numbers: { fontVariantNumeric: "tabular-nums" },
+  value: { marginInlineEnd: space.s3, color: role.contentSecondary },
   address: { fontFamily: type.fontMono, overflowWrap: "anywhere" },
   mark: { width: glyph.md, height: glyph.md },
   markLit: { fill: role.contentSecondary },

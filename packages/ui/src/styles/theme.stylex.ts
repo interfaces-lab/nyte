@@ -450,119 +450,6 @@ const translucent = {
   ],
 };
 
-const template = {
-  l: [
-    "100%",
-    "98.84%",
-    "97.99%",
-    "96.54%",
-    "95.17%",
-    "91.28%",
-    "86.25%",
-    "80.46%",
-    "74.65%",
-    "72.16%",
-    "66.67%",
-    "61.62%",
-    "48.03%",
-    "40.91%",
-    "34.55%",
-    "30.71%",
-    "27.58%",
-    "24.19%",
-    "22.98%",
-    "21.53%",
-  ],
-  c: [
-    "0.0001",
-    "0.0046",
-    "0.0069",
-    "0.0143",
-    "0.0202",
-    "0.0331",
-    "0.0514",
-    "0.0605",
-    "0.072",
-    "0.1147",
-    "0.1317",
-    "0.1215",
-    "0.0778",
-    "0.0687",
-    "0.0472",
-    "0.0335",
-    "0.0241",
-    "0.0135",
-    "0.0109",
-    "0.0084",
-  ],
-  tl: [
-    "100%",
-    "52.95%",
-    "51.39%",
-    "55.29%",
-    "56.01%",
-    "53.97%",
-    "52.26%",
-    "47.61%",
-    "45.79%",
-    "55.19%",
-    "54.5%",
-    "48.41%",
-    "32.45%",
-    "27.73%",
-    "21.21%",
-    "16.91%",
-    "14.16%",
-    "11.1%",
-    "10.21%",
-    "9.44%",
-  ],
-  tc: [
-    "0.0001",
-    "0.1633",
-    "0.1552",
-    "0.1744",
-    "0.1721",
-    "0.1621",
-    "0.1596",
-    "0.1446",
-    "0.1392",
-    "0.1714",
-    "0.1678",
-    "0.1499",
-    "0.0971",
-    "0.0821",
-    "0.0601",
-    "0.0474",
-    "0.039",
-    "0.0304",
-    "0.0283",
-    "0.0255",
-  ],
-  ta: [
-    "0",
-    "0.025",
-    "0.04",
-    "0.073",
-    "0.104",
-    "0.19",
-    "0.286",
-    "0.378",
-    "0.472",
-    "0.593",
-    "0.702",
-    "0.729",
-    "0.78",
-    "0.831",
-    "0.854",
-    "0.863",
-    "0.878",
-    "0.894",
-    "0.901",
-    "0.911",
-  ],
-};
-
 const ramp = (hue: keyof typeof opaque) => ({
   ...Object.fromEntries(steps.map((step, index) => [`--nyte-theme-${step}`, opaque[hue][index]])),
   ...Object.fromEntries(
@@ -587,9 +474,27 @@ export const theme = defineVars({
   ...neutral(130),
 });
 
-export const tint = defineVars({
-  "--nyte-custom-hue": "250",
-  "--nyte-custom-chroma-scale": "1",
+export const accentRamp = defineVars({
+  ...Object.fromEntries(steps.map((step, index) => [`--nyte-accent-${step}`, opaque.blue[index]])),
+  ...Object.fromEntries(
+    steps.map((step, index) => [
+      `--nyte-accent-translucent-${step}`,
+      `light-dark(${translucent.blue[index][0]}, ${translucent.blue[index][1]})`,
+    ]),
+  ),
+  "--nyte-accent-focus": "lab(53.1052% -1.53607 -54.9391)",
+});
+
+export const accentHue = createTheme(theme, {
+  ...Object.fromEntries(
+    steps.map((step) => [`--nyte-theme-${step}`, `var(--nyte-accent-${step})`]),
+  ),
+  ...Object.fromEntries(
+    steps.map((step) => [
+      `--nyte-theme-translucent-${step}`,
+      `var(--nyte-accent-translucent-${step})`,
+    ]),
+  ),
 });
 
 export const gray = createTheme(theme, ramp("gray"));
@@ -627,18 +532,3 @@ export const danger = defineConsts({
 });
 
 export const teal = createTheme(theme, ramp("teal"));
-
-export const custom = createTheme(theme, {
-  ...Object.fromEntries(
-    steps.map((step, index) => [
-      `--nyte-theme-${step}`,
-      `oklch(${template.l[index]} calc(${template.c[index]} * var(--nyte-custom-chroma-scale)) var(--nyte-custom-hue))`,
-    ]),
-  ),
-  ...Object.fromEntries(
-    steps.map((step, index) => [
-      `--nyte-theme-translucent-${step}`,
-      `light-dark(oklch(${template.tl[index]} calc(${template.tc[index]} * var(--nyte-custom-chroma-scale)) var(--nyte-custom-hue) / ${template.ta[index]}), oklch(from ${translucent.blue[index][1]} l calc(c * var(--nyte-custom-chroma-scale)) var(--nyte-custom-hue)))`,
-    ]),
-  ),
-});

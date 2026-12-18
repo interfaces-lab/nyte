@@ -7,16 +7,12 @@ export type CanvasTheme = Pick<CanvasHostContext, "theme" | "styles">;
 
 /**
  * NEW GLUE: the desktop keeps no appearance store, so a canvas takes the window's display mode and
- * the values its own variables hold now, where the old app read them from its preferences. The
- * window draws its surfaces untinted, and the shell tints its own once it is given a tint, so the
- * tint's hue and strength stay out.
+ * the values its own variables hold now, where the old app read them from its preferences.
  */
 export interface CanvasAppearance {
   readonly dark: boolean;
   readonly variable: (name: string) => string;
 }
-
-const UNTINTED = new Set(["--nyte-custom-hue", "--nyte-custom-chroma-scale"]);
 
 export function canvasTheme(appearance: CanvasAppearance): CanvasTheme {
   return {
@@ -24,7 +20,6 @@ export function canvasTheme(appearance: CanvasAppearance): CanvasTheme {
     styles: {
       variables: Object.fromEntries(
         CANVAS_VARIABLES.flatMap((name) => {
-          if (UNTINTED.has(name)) return [];
           const value = appearance.variable(name).trim();
 
           return value === "" ? [] : [[name, value]];

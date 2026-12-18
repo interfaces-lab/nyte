@@ -1,3 +1,4 @@
+import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
   Menu,
@@ -9,7 +10,6 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
-import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -56,8 +56,8 @@ export interface ProfileFooterProps {
   readonly account?: ProfileAccount;
   /** The server's machine, which names the footer when no account is signed in. */
   readonly machineName?: string;
-  readonly settingsOpen?: boolean;
   readonly mac: boolean;
+  /** Opens the Settings window. */
   readonly onOpenSettings?: () => void;
   readonly onCheckForUpdates: () => void;
   readonly onOpenExternal: (url: string) => void;
@@ -66,7 +66,6 @@ export interface ProfileFooterProps {
 export function ProfileFooter({
   account,
   machineName,
-  settingsOpen = false,
   mac,
   onOpenSettings,
   onCheckForUpdates,
@@ -124,14 +123,12 @@ export function ProfileFooter({
             </MenuItem>
           </MenuContent>
         </Menu>
-        <Toggle
+        <Button
           iconOnly
           icon="settings"
           aria-label="Settings"
-          data-sidebar-return
           aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
-          pressed={settingsOpen}
-          onPressedChange={() => onOpenSettings?.()}
+          onClick={() => onOpenSettings?.()}
         />
       </div>
     </div>

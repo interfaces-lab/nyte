@@ -211,7 +211,6 @@ export function useWindowTabDrag(input: {
   readonly openedDocs: RefObject<Map<string, DocumentHandle>>;
   readonly nextNodeId: () => string;
   readonly updateLayout: (updater: (current: SplitLayout) => SplitLayout) => void;
-  readonly onCommit: () => void;
 }): {
   readonly activeDrag: TabDragPreview | null;
   readonly pointer: DragPointer;
@@ -249,7 +248,6 @@ export function useWindowTabDrag(input: {
 
   const handleAcceptTab = useEffectEvent((event: AcceptTabEvent): void => {
     setRemoteDropTarget(null);
-    input.onCommit();
     const target = hitTestStage(event.localX, event.localY);
 
     input.updateLayout((current) =>
@@ -436,7 +434,6 @@ export function useWindowTabDrag(input: {
       if (inside) {
         if (hadExternal) windows?.dragCancel(dragId);
         if (finalTarget !== null) {
-          input.onCommit();
           input.updateLayout((current) =>
             applyLocalDrop(current, paneId, key, finalTarget, input.nextNodeId),
           );

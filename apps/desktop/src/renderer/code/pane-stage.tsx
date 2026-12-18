@@ -99,18 +99,16 @@ function renderPane(pane: Pane): ReactNode {
  */
 export function PaneStage({
   layout,
-  hidden,
   ...stage
 }: StageProps & {
   readonly layout: SplitLayout;
-  readonly hidden: boolean;
 }): ReactElement {
   const { dropTarget, callbacks } = stage;
   const drop: DropPreview | null =
     dropTarget?.kind === "pane" ? { group: dropTarget.paneId, edge: dropTarget.zone } : null;
 
   return (
-    <div data-editor-stage="" hidden={hidden} {...props(styles.stage)}>
+    <div data-editor-stage="" {...props(styles.stage)}>
       <Stage value={stage}>
         <PaneLayout
           layout={layout}
@@ -180,7 +178,7 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
 
 const styles = create({
   stage: {
-    display: { default: "flex", ":is([hidden])": "none" },
+    display: "flex",
     flex: 1,
     minWidth: 0,
     minHeight: 0,

@@ -15,7 +15,7 @@ import { canvasFrameEffects, canvasFrameHeight } from "./canvas-frame.ts";
 
 const hostContext: CanvasHostContext = {
   theme: "dark",
-  styles: { variables: { "--nyte-custom-hue": "250" } },
+  styles: { variables: { "--nyte-font-size-base": "13px" } },
   displayMode: "inline",
   platform: "web",
   deviceCapabilities: { touch: false, hover: true },

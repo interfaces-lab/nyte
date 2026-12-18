@@ -5,6 +5,7 @@ import { sign } from "@electron/osx-sign";
 import { Arch } from "electron-builder";
 import type { AfterPackContext, Configuration, MacConfiguration } from "electron-builder";
 import { findPackagedBuild, PACKAGED_BUILDS } from "./src/shared/desktop-builds.ts";
+import { CODE_CONTENT_TYPES, IMPORTED_CODE_TYPES } from "./src/shared/document-types.ts";
 import packageMetadata from "./package.json" with { type: "json" };
 
 const build = findPackagedBuild(
@@ -132,6 +133,12 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
 
 const DOCUMENT_TYPES = [
   { CFBundleTypeName: "Folder", CFBundleTypeRole: "Editor", LSItemContentTypes: ["public.folder"] },
+  {
+    CFBundleTypeName: "Code and text file",
+    CFBundleTypeRole: "Editor",
+    LSHandlerRank: "Alternate",
+    LSItemContentTypes: CODE_CONTENT_TYPES,
+  },
 ];
 
 const mac = {
@@ -145,7 +152,16 @@ const mac = {
   forceCodeSigning: true,
   entitlements: "build/entitlements.mac.plist",
   entitlementsInherit: "build/entitlements.mac.plist",
-  extendInfo: { CFBundleDocumentTypes: DOCUMENT_TYPES, CFBundleIconName: "Icon" },
+  extendInfo: {
+    CFBundleDocumentTypes: DOCUMENT_TYPES,
+    UTImportedTypeDeclarations: IMPORTED_CODE_TYPES.map((type) => ({
+      UTTypeIdentifier: type.identifier,
+      UTTypeDescription: type.description,
+      UTTypeConformsTo: type.conformsTo,
+      UTTypeTagSpecification: { "public.filename-extension": type.extensions },
+    })),
+    CFBundleIconName: "Icon",
+  },
   extraResources: [
     ...CLI,
     { from: "build/Assets.car", to: "Assets.car" },
