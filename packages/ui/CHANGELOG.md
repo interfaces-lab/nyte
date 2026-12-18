@@ -9,6 +9,7 @@ The first published release of `@nyte-ai/ui`, NDS.
 - Compiled components with their styles in `ui.css`, so apps don't need the StyleX compiler.
 - Tokens for colour, space, type, radius, shadow and motion, as `--nyte-*` CSS variables in `ui.css` and as StyleX variables in `styles/*.stylex`.
 - Hue scopes and status intents in `surface-theme`, and light and dark display modes in `appearance`.
+- An accent ramp, `--nyte-accent-*` and `--nyte-accent-focus`, blue by default. Primary buttons, switches, links and focus rings read it, so overriding it recolours them together.
 - `styles/base.css` for the page reset, `styles/tailwind.css` for Tailwind CSS 4, and the Inter variable font in `fonts/`.
 - Code themes and wrappers for Pierre's diffs, file trees, highlighting and words in `code-themes`, `diffs`, `trees`, `highlights` and `words`.
 - Vite, Rollup and esbuild plugins in `stylex` for apps that compile the components from source.
