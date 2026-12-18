@@ -303,7 +303,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		if query.Get("compress") == "1" {
 			compression = websocket.CompressionNoContextTakeover
 		}
-		conn, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
+		accepted, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
 			// WARNING: iOS's URLSessionWebSocketTask offers permessage-deflate but fails every compressed frame with a protocol error; only opt-in clients set compress=1.
 			CompressionMode:      compression,
 			CompressionThreshold: 512,
@@ -314,6 +314,8 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			}
 			return
 		}
+		defer accepted.Close()
+		conn := accepted.Conn()
 		var ended error
 		if device {
 			opened := time.Now()

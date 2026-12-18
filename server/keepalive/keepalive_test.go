@@ -21,12 +21,13 @@ func TestWriteFragmentsLargeMessagesAndIdleReadDoesNotStall(t *testing.T) {
 	got := make(chan []byte, 1)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := keepalive.Accept(w, r, nil, keepalive.Limits{Quiet: time.Hour, Answer: time.Second, Stall: 5 * time.Second})
+		session, err := keepalive.Accept(w, r, nil, keepalive.Limits{Quiet: time.Hour, Answer: time.Second, Stall: 5 * time.Second})
 		if err != nil {
 			t.Errorf("Accept: %v", err)
 			return
 		}
-		defer func() { _ = ws.CloseNow() }()
+		defer session.Close()
+		ws := session.Conn()
 
 		_, msg, err := ws.Read(r.Context())
 		if err != nil {
@@ -72,12 +73,13 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 	limits := keepalive.Dozing(keepalive.Limits{Quiet: 10 * time.Millisecond, Answer: 20 * time.Millisecond, Stall: 5 * time.Second}, slept)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := keepalive.Accept(w, r, nil, limits)
+		session, err := keepalive.Accept(w, r, nil, limits)
 		if err != nil {
 			t.Errorf("Accept: %v", err)
 			return
 		}
-		defer func() { _ = ws.CloseNow() }()
+		defer session.Close()
+		ws := session.Conn()
 
 		for {
 			kind, msg, err := ws.Read(r.Context())
@@ -166,7 +168,7 @@ func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	srv := &httptest.Server{
 		Listener: &pacedListener{Listener: ln, tick: tick},
 		Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ws, acceptErr := keepalive.Accept(w, r, nil, keepalive.Limits{
+			session, acceptErr := keepalive.Accept(w, r, nil, keepalive.Limits{
 				Quiet:  15 * time.Millisecond,
 				Answer: 40 * time.Millisecond,
 				Stall:  500 * time.Millisecond,
@@ -175,7 +177,8 @@ func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 				writeErr <- acceptErr
 				return
 			}
-			defer func() { _ = ws.CloseNow() }()
+			defer session.Close()
+			ws := session.Conn()
 			ws.CloseRead(r.Context())
 			writeErr <- keepalive.Write(r.Context(), ws, websocket.MessageBinary, payload)
 		})},

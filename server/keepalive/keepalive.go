@@ -69,8 +69,19 @@ func Write(ctx context.Context, ws *websocket.Conn, kind websocket.MessageType, 
 	return w.Close()
 }
 
+// Session is a WebSocket Accept upgraded, and the watchdog that keeps it
+// alive while it is quiet. Close it when the WebSocket is done with, on every
+// path: it ends the watchdog, closes the connection under the WebSocket and
+// waits for the watchdog to return.
+type Session struct {
+	ws      *websocket.Conn
+	conn    *watched
+	watched chan struct{}
+	once    sync.Once
+}
+
 // Accept upgrades an HTTP request to a WebSocket monitored by limits.
-func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOptions, limits Limits) (*websocket.Conn, error) {
+func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOptions, limits Limits) (*Session, error) {
 	if limits.asleep == nil {
 		limits.asleep = asleep
 	}
@@ -79,8 +90,26 @@ func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOption
 	if err != nil {
 		return nil, err
 	}
-	go h.conn.keepalive(ws, limits)
-	return ws, nil
+	s := &Session{ws: ws, conn: h.conn, watched: make(chan struct{})}
+	go func() {
+		defer close(s.watched)
+		h.conn.keepalive(ws, limits)
+	}()
+	return s, nil
+}
+
+// Conn is the session's WebSocket.
+func (s *Session) Conn() *websocket.Conn { return s.ws }
+
+// Close ends the session. A WebSocket closed with a close frame first keeps
+// it; one that wasn't is cut off. It never waits on the network: closing the
+// connection ends whatever the watchdog was sending on it. Calling it again
+// does nothing.
+func (s *Session) Close() {
+	s.once.Do(func() {
+		_ = s.conn.Close()
+		<-s.watched
+	})
 }
 
 type hijacker struct {

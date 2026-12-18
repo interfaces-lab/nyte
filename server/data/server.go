@@ -121,13 +121,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	defer s.streams.Done()
 
-	ws, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
+	session, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
 		Subprotocols:    []string{Bytes, Terminal},
 		CompressionMode: websocket.CompressionDisabled,
 	}, liveness)
 	if err != nil {
 		return
 	}
+	defer session.Close()
+	ws := session.Conn()
 	if ws.Subprotocol() == "" {
 		reject(ws, ErrRejectedSubprotocol)
 		return
