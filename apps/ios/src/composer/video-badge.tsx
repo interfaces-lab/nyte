@@ -1,8 +1,9 @@
 import { StyleSheet, View } from "react-native";
-import { css, html } from "react-strict-dom";
+import { css } from "react-strict-dom";
 import { formatDuration } from "../media/videos.ts";
 import { Glyph } from "../ui/glyph.tsx";
-import { useTheme, space, radii, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, space, radii, textTones } from "../ui/theme.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * How long a library video runs, in the bottom corner of its grid cell or tray tile, as Photos
@@ -19,9 +20,9 @@ export function VideoBadge({ seconds }: { seconds: number }) {
       style={[frame.badge, { backgroundColor: theme.mediaControl }]}
     >
       <Glyph name="video.fill" size="chip" tone="inkOnSolid" />
-      <html.span style={[textStyles.meta, textTones.inkOnSolid, styles.time]}>
+      <Text size="base" tone="secondary" tabular style={[textTones.inkOnSolid, styles.time]}>
         {formatDuration(seconds)}
-      </html.span>
+      </Text>
     </View>
   );
 }

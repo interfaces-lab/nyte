@@ -1,11 +1,12 @@
 import { StyleSheet } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
-import { css, html } from "react-strict-dom";
+import { css } from "react-strict-dom";
 import type { PointMark, Spot } from "../media/staged-photos.ts";
-import { markupInks, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { markupInks, textTones, tokens } from "../ui/theme.ts";
 import { NUDGE } from "./markup-model.ts";
 import type { MarkupAction } from "./markup-model.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const MARKER = { size: 28, ring: 2 } as const;
 
@@ -99,9 +100,9 @@ export function SelectionRing({
 /** A point's number in a filled disc, on the photo and in the point's chip. */
 export function PointNumber({ number }: { number: number }) {
   return (
-    <html.span style={[textStyles.meta, textTones.inkOnSolid, styles.number]}>
+    <Text size="base" tone="secondary" tabular style={[textTones.inkOnSolid, styles.number]}>
       {String(number)}
-    </html.span>
+    </Text>
   );
 }
 

@@ -7,6 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { cards, sizes, textStyles, typeScale, useTheme } from "../ui/theme.ts";
 import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 type Submission =
   | { readonly kind: "idle" }
@@ -66,7 +67,12 @@ export function ApprovalCard({
     <AskCard labelledBy={titleId}>
       <html.div style={askStyles.heading}>
         {origin === undefined ? null : (
-          <html.span style={[textStyles.meta, askStyles.asker]}>{`${origin} asks`}</html.span>
+          <Text
+            size="base"
+            tone="secondary"
+            tabular
+            style={askStyles.asker}
+          >{`${origin} asks`}</Text>
         )}
         <html.h2 id={titleId} style={[textStyles.title, askStyles.flush]}>
           {title}

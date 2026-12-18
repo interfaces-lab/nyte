@@ -9,7 +9,7 @@ import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Skeleton } from "../ui/skeleton.tsx";
-import { opacities, radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { opacities, radii, space, tokens } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import type { MessageChoice } from "./chat-actions.ts";
 import { MessageContextMenu } from "./message-context-menu.tsx";
@@ -17,6 +17,7 @@ import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { ImageRemoved, attachmentQueryKey, loadAttachment } from "./reply-images.ts";
 import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const THUMB = 180;
 
@@ -113,9 +114,9 @@ export function MessagePhotos({
                 {({ pressed }) => (
                   <html.div style={[styles.tile, pressed && styles.pressed, box]}>
                     <Glyph name="doc" size="row" />
-                    <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
+                    <Text size="base" tone="secondary" tabular style={styles.name}>
                       {file.name}
-                    </html.span>
+                    </Text>
                   </html.div>
                 )}
               </Pressable>
@@ -134,9 +135,9 @@ export function MessagePhotos({
                 {...actions}
               >
                 <html.div style={[styles.tile, box]}>
-                  <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
+                  <Text size="base" tone="secondary" tabular style={styles.name}>
                     Image removed to save space
-                  </html.span>
+                  </Text>
                 </html.div>
               </Pressable>
             </MessageContextMenu>

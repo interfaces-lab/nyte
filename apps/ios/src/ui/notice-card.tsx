@@ -13,6 +13,7 @@ import { Glyph } from "./glyph.tsx";
 import { crossfadeTiming } from "./motion.ts";
 import { radii, sizes, space, textStyles, tokens } from "./theme.ts";
 import { useMountEffect } from "./use-mount-effect.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const SETTLE = { damping: 24, stiffness: 260, mass: 0.9 } as const;
 
@@ -136,7 +137,9 @@ export function NoticeCard({
           <html.div style={styles.text}>
             <html.span style={[textStyles.content, styles.title]}>{title}</html.span>
             {body === undefined ? null : (
-              <html.p style={[textStyles.meta, styles.body]}>{body}</html.p>
+              <Text size="base" tone="secondary" tabular style={styles.body}>
+                {body}
+              </Text>
             )}
           </html.div>
           {onPress === undefined ? (

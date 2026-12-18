@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Skeleton } from "../ui/skeleton.tsx";
-import { opacities, radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { opacities, radii, space, tokens } from "../ui/theme.ts";
 import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { REPLY_IMAGE, replyImageSize, replyImageTarget } from "./reply-image-source.ts";
@@ -22,6 +22,7 @@ import { fileName } from "./link-targets.ts";
 import { ReplyImageRefusal, hostImageQueryKey, loadHostImage } from "./reply-images.ts";
 import type { HostImage } from "./reply-images.ts";
 import { ChatFolder } from "./reply-links.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 type Shown =
   | { readonly kind: "loading" }
@@ -238,10 +239,12 @@ function ReplyImage({
             <html.div style={[styles.failed, pressed && styles.pressed]}>
               <Glyph name="photo" size="row" />
               <html.div style={styles.failedText}>
-                <html.span style={[textStyles.meta, styles.line]}>{label}</html.span>
-                <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.line]}>
+                <Text size="base" tone="secondary" tabular style={styles.line}>
+                  {label}
+                </Text>
+                <Text size="base" tone="secondary" tabular style={styles.line}>
                   {`${shown.reason} Tap to try again.`}
-                </html.span>
+                </Text>
               </html.div>
             </html.div>
           )}

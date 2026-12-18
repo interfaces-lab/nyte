@@ -13,5 +13,5 @@
     }
   },
   "include": ["src"],
-  "exclude": ["src/glyphs/central.tsx"]
+  "exclude": ["src/glyphs/central.tsx", "src/**/*.native.ts", "src/**/*.native.tsx"]
 }

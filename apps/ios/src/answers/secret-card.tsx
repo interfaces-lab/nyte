@@ -19,17 +19,9 @@ import { webAddress } from "../chat/link-targets.ts";
 import { Button } from "../ui/button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import {
-  cards,
-  iconSizes,
-  sizes,
-  space,
-  textStyles,
-  textTones,
-  typeScale,
-  useTheme,
-} from "../ui/theme.ts";
+import { cards, iconSizes, sizes, space, textStyles, typeScale, useTheme } from "../ui/theme.ts";
 import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
+import { Text as NdsText } from "@nyte-ai/ui/text";
 
 type Submission =
   | { readonly kind: "idle" }
@@ -105,7 +97,12 @@ export function SecretCard({
     <AskCard labelledBy={titleId}>
       <html.div style={askStyles.heading}>
         {origin === undefined ? null : (
-          <html.span style={[textStyles.meta, askStyles.asker]}>{`${origin} asks`}</html.span>
+          <NdsText
+            size="base"
+            tone="secondary"
+            tabular
+            style={askStyles.asker}
+          >{`${origin} asks`}</NdsText>
         )}
         <html.div style={styles.titleRow}>
           <Glyph name="key.fill" size="chip" />
@@ -114,7 +111,9 @@ export function SecretCard({
           </html.h2>
         </html.div>
         {reason === "" ? null : (
-          <html.p style={[textStyles.meta, askStyles.flush]}>{reason}</html.p>
+          <NdsText size="base" tone="secondary" tabular style={askStyles.flush}>
+            {reason}
+          </NdsText>
         )}
         {record.url === undefined ? null : (
           <html.button
@@ -125,9 +124,9 @@ export function SecretCard({
             style={styles.link}
           >
             <Glyph name="globe" size="chip" tone="link" />
-            <html.span style={[textStyles.meta, textTones.link]}>
+            <NdsText size="base" tone="info" tabular>
               {`Open ${webAddress(record.url)}`}
-            </html.span>
+            </NdsText>
           </html.button>
         )}
       </html.div>
@@ -179,13 +178,13 @@ export function SecretCard({
         </html.button>
       </html.div>
       {missing ? (
-        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, askStyles.flush]}>
+        <NdsText size="base" tone="danger" tabular role="alert" style={askStyles.flush}>
           {`Paste the ${label} first.`}
-        </html.p>
+        </NdsText>
       ) : null}
-      <html.p style={[textStyles.meta, askStyles.flush]}>
+      <NdsText size="base" tone="secondary" tabular style={askStyles.flush}>
         Saved to a private file only the agent&apos;s commands can read.
-      </html.p>
+      </NdsText>
       <html.div style={askStyles.actions}>
         <LifetimeMenu days={days} disabled={blocked} onChange={setDays} />
         <html.div style={askStyles.spacer} />

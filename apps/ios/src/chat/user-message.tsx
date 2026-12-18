@@ -12,6 +12,7 @@ import { useMessageChoices } from "./chat-actions.ts";
 import { MessageContextMenu } from "./message-context-menu.tsx";
 import { MessagePhotos } from "./message-photos.tsx";
 import type { TranscriptRow, UserDelivery } from "./transcript-items.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
@@ -67,9 +68,9 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }
     return (
       <html.div style={styles.delivery}>
         <Glyph name="clock" size="chevron" tone="secondaryLabel" />
-        <html.span style={[textStyles.meta, styles.deliveryText]}>
+        <Text size="base" tone="secondary" tabular style={styles.deliveryText}>
           {queuedSendCopy(hostName)}
-        </html.span>
+        </Text>
       </html.div>
     );
   }
@@ -78,9 +79,9 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }
     return (
       <html.div role="alert" style={styles.delivery}>
         <Glyph name="exclamationmark.circle.fill" size="chip" tone="errorInk" />
-        <html.span style={[textStyles.meta, textTones.errorInk, styles.deliveryText]}>
+        <Text size="base" tone="danger" tabular style={styles.deliveryText}>
           {label}
-        </html.span>
+        </Text>
       </html.div>
     );
   }
@@ -92,7 +93,9 @@ function Delivery({ delivery, label }: { delivery: UserDelivery; label: string }
       ) : (
         <Loader size={iconSizes.chevron} color={theme.secondaryLabel} />
       )}
-      <html.span style={[textStyles.meta, styles.deliveryText]}>{label}</html.span>
+      <Text size="base" tone="secondary" tabular style={styles.deliveryText}>
+        {label}
+      </Text>
     </html.div>
   );
 }

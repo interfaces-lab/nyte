@@ -18,16 +18,7 @@ import { SymbolView } from "expo-symbols";
 import { Button } from "../ui/button.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { haptic } from "../ui/haptics.ts";
-import {
-  iconSizes,
-  radii,
-  sizes,
-  space,
-  textStyles,
-  textTones,
-  tokens,
-  useTheme,
-} from "../ui/theme.ts";
+import { iconSizes, radii, sizes, space, textStyles, tokens, useTheme } from "../ui/theme.ts";
 import { css, html } from "react-strict-dom";
 import { useComposerContext } from "./composer-context.ts";
 import { cardTop } from "./composer-geometry.ts";
@@ -41,6 +32,7 @@ import {
 } from "./hold-tray-geometry.ts";
 import { swipeDismisses, trayInteractive } from "./hold-tray-state.ts";
 import { HoldTrayTile } from "./hold-tray-tile.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const BAND_OPACITY = 0.88;
 
@@ -325,7 +317,9 @@ function PhotoAccessRequestCard({
         <SymbolView name="photo.on.rectangle.angled" size={iconSizes.row} tintColor={theme.label} />
         <html.span style={textStyles.title}>{title}</html.span>
       </html.div>
-      <html.span style={[textStyles.meta, textTones.secondaryLabel]}>{body}</html.span>
+      <Text size="base" tone="secondary" tabular>
+        {body}
+      </Text>
       <html.div style={gateStyles.actions}>
         {denied ? (
           <Button label="Open Settings" size="small" onPress={onOpenSettings} />

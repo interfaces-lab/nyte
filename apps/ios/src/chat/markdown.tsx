@@ -5,7 +5,7 @@ import { setStringAsync } from "expo-clipboard";
 import { css, html } from "react-strict-dom";
 import { useReadingColumn } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { useTheme, typeScale, iconSizes, space, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, typeScale, iconSizes, space } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
 import { markdownStyle } from "./markdown-style.ts";
 import type { MarkdownInk } from "./markdown-style.ts";
@@ -15,6 +15,7 @@ import { useReplyLinks } from "./reply-links.tsx";
 import { skillLinks } from "./skill-links.ts";
 import type { SkillLinks } from "./skill-links.ts";
 import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
+import { Text } from "@nyte-ai/ui/text";
 
 export function Markdown(props: {
   text: string;
@@ -104,9 +105,9 @@ export function Markdown(props: {
       {links.loading === undefined ? null : (
         <html.div role="status" style={styles.loading}>
           <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-          <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.loadingText]}>
+          <Text size="base" tone="secondary" tabular style={styles.loadingText}>
             {`Loading ${fileName(links.loading.path)}\u2026`}
-          </html.span>
+          </Text>
         </html.div>
       )}
     </View>

@@ -5,6 +5,7 @@ import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { Glyph } from "./glyph.tsx";
 import { opacities, sizes, space, textStyles, tokens } from "./theme.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /** The font scale where Dynamic Type's accessibility sizes start, and a row may take more lines. */
 export const ACCESSIBILITY_FONT_SCALE = 1.6;
@@ -154,7 +155,9 @@ function RowBody(props: RowProps & { pressed: boolean }) {
 
   const subtitle =
     typeof props.subtitle === "string" ? (
-      <html.span style={[textStyles.meta, styles.clamp]}>{props.subtitle}</html.span>
+      <Text size="base" tone="secondary" tabular style={styles.clamp}>
+        {props.subtitle}
+      </Text>
     ) : (
       props.subtitle
     );

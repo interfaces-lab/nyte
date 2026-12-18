@@ -30,6 +30,7 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { mobileHostContext, shellEffect, shellScript, startupScript } from "./canvas-host.ts";
 import type { ShellBound } from "./canvas-host.ts";
 import { useOpenWebLink } from "./reply-links.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const HOST_INFO = {
   name: "nyte-ios",
@@ -177,9 +178,9 @@ export function CanvasWebView({
       {shown === undefined ? null : (
         <html.div role="status" style={styles.failure}>
           <Glyph name="exclamationmark.circle.fill" size="status" tone="errorInk" />
-          <html.span style={[textStyles.meta, textTones.errorInk, styles.failureText]}>
+          <Text size="base" tone="danger" tabular style={styles.failureText}>
             {shown.message}
-          </html.span>
+          </Text>
         </html.div>
       )}
     </>

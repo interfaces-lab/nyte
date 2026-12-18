@@ -62,6 +62,7 @@ import type { InboxActions } from "./inbox-actions.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useInboxSearch } from "./inbox-search.ts";
 import { sessionSummary } from "./sessions.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const PLACEHOLDER = "Search chats and commands";
 
@@ -340,11 +341,11 @@ function PaletteContent({
                         closing={closing}
                       />
                       {inbox.copy.shown ? (
-                        <html.p style={[textStyles.meta, styles.connection]}>
+                        <Text size="base" tone="secondary" tabular style={styles.connection}>
                           {[inbox.copy.title, inbox.updated]
                             .filter((part) => part !== undefined)
                             .join(" · ")}
-                        </html.p>
+                        </Text>
                       ) : null}
                     </View>
                   </GestureDetector>
@@ -569,15 +570,14 @@ function ChatChoice({
       needle={needle}
       highlighted={highlighted}
       trailing={
-        <html.span
-          style={[
-            textStyles.stateWord,
-            !quiet && textTones[runStateTones[state]],
-            !large && styles.state,
-          ]}
+        <Text
+          size="sm"
+          tone="secondary"
+          weight="medium"
+          style={[!quiet && textTones[runStateTones[state]], !large && styles.state]}
         >
           {status}
-        </html.span>
+        </Text>
       }
       onPress={onPress}
     />

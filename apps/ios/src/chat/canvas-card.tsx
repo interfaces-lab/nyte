@@ -6,11 +6,12 @@ import { CANVAS_RUNTIME, canvasStartHeight } from "@nyte-ai/canvas/protocol";
 import type { CanvasView } from "@nyte-ai/sdk/server";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { opacities, radii, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { opacities, radii, sizes, space, tokens } from "../ui/theme.ts";
 import { useDrawnCanvas } from "./canvas-reads.ts";
 import type { ChatCanvases } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * A canvas the agent drew, live inside the transcript, read from the server at the revision the
@@ -43,7 +44,9 @@ export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: Cha
       <html.div style={styles.card}>
         <html.div style={styles.header}>
           <Glyph name="rectangle.3.group.fill" size="chip" />
-          <html.span style={[textStyles.meta, styles.title]}>{view.title}</html.span>
+          <Text size="base" tone="secondary" tabular style={styles.title}>
+            {view.title}
+          </Text>
           {view.runtime > CANVAS_RUNTIME ? null : (
             <html.button
               aria-label="Open Full Screen"
@@ -56,9 +59,9 @@ export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: Cha
         </html.div>
         <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
           {read.kind === "failed" ? (
-            <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.missing]}>
+            <Text size="base" tone="secondary" tabular style={styles.missing}>
               This canvas couldn’t be loaded.
-            </html.span>
+            </Text>
           ) : (expanded && !focused) || read.kind === "loading" ? (
             <View style={{ height }} />
           ) : (

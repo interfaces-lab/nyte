@@ -52,6 +52,7 @@ import { EffortDots, EffortSlider } from "./effort-slider.tsx";
 import { useStartChoice } from "./drafts.ts";
 import { chosenModel, useModels } from "./remote-models.ts";
 import type { ModelsRead } from "./remote-models.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * Whose model the picker sets: the server's default for new chats, the chat New Agent starts next,
@@ -181,9 +182,9 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
 function Notice({ text }: { text: string }) {
   return (
     <Inset>
-      <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.notice]}>
+      <Text size="base" tone="danger" tabular role="alert" style={styles.notice}>
         {text}
-      </html.p>
+      </Text>
     </Inset>
   );
 }
@@ -218,7 +219,9 @@ function ModelsPage({
     return (
       <html.div style={styles.loading} role="status">
         <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-        <html.span style={textStyles.meta}>Loading models…</html.span>
+        <Text size="base" tone="secondary" tabular>
+          Loading models…
+        </Text>
       </html.div>
     );
   }
@@ -261,11 +264,11 @@ function ModelsPage({
       </Inset>
       {wheel.length === 0 ? (
         <Inset>
-          <html.p style={[textStyles.meta, styles.caption]}>
+          <Text size="base" tone="secondary" tabular style={styles.caption}>
             {search.trim() === ""
               ? "Every model is hidden. Show some in Settings › Models."
               : "No models match that."}
-          </html.p>
+          </Text>
         </Inset>
       ) : (
         <ModelWheel

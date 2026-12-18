@@ -18,6 +18,7 @@ import { opacities, radii, sizes, space, textStyles, textTones, useTheme } from 
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import type { InboxTabName, TabContextItem } from "./tab-context-items.ts";
 import { TAB_CONTEXT_LIMIT } from "./tab-context-items.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const MENU_WIDTH = 280;
 
@@ -137,17 +138,17 @@ export function TabContextMenu({
               <html.span style={[textStyles.sectionLabel, textTones.secondaryLabel]}>
                 {anchor.label}
               </html.span>
-              <html.span style={[textStyles.stamp, textTones.tertiaryLabel]}>
+              <Text size="sm" tone="tertiary" tabular>
                 {visible.length === 0
                   ? "Empty"
                   : `${String(visible.length)} ${visible.length === 1 ? "item" : "items"}`}
-              </html.span>
+              </Text>
             </html.div>
             {visible.length === 0 ? (
               <html.div style={styles.empty}>
-                <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
+                <Text size="base" tone="secondary" tabular>
                   No recent items yet
-                </html.span>
+                </Text>
               </html.div>
             ) : (
               <View style={frame.list}>
@@ -191,18 +192,18 @@ function ContextRow({ item, onPress }: { item: TabContextItem; onPress: () => vo
       <View style={frame.rowBody}>
         <html.span style={[textStyles.rowTitle, styles.title]}>{item.title}</html.span>
         <View style={frame.metaRow}>
-          <html.span
-            style={[
-              textStyles.stateWord,
-              quiet ? textTones.secondaryLabel : textTones[runStateTones[item.status]],
-            ]}
+          <Text
+            size="sm"
+            tone="secondary"
+            weight="medium"
+            style={quiet ? textTones.secondaryLabel : textTones[runStateTones[item.status]]}
           >
             {item.statusLabel}
-          </html.span>
+          </Text>
           {item.timestamp === undefined ? null : (
-            <html.span style={[textStyles.stamp, textTones.tertiaryLabel]}>
+            <Text size="sm" tone="tertiary" tabular>
               {`\u00B7 ${item.timestamp}`}
-            </html.span>
+            </Text>
           )}
         </View>
       </View>

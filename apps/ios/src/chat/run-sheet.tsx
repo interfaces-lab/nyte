@@ -33,6 +33,7 @@ import { useChildTasks, useStopRun } from "./chat-tasks.tsx";
 import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
 import type { RunSheetScope } from "./run-sheet-row.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const STEP_ESTIMATE = 48;
 
@@ -116,9 +117,9 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
             ListEmptyComponent={
               <Inset start="sheet" end="sheet">
                 <html.div style={styles.empty}>
-                  <html.span style={textStyles.meta}>
+                  <Text size="base" tone="secondary" tabular>
                     {live ? "No steps yet" : "No steps recorded"}
-                  </html.span>
+                  </Text>
                 </html.div>
               </Inset>
             }
@@ -211,7 +212,11 @@ function RunStatus({ run, frozen }: { run: ChatsRunView; frozen: boolean }) {
           <html.span style={textTones[runStateTones[state]]}>{status.word}</html.span>
           {status.rest}
         </html.span>
-        {note === undefined ? null : <html.span style={textStyles.meta}>{note}</html.span>}
+        {note === undefined ? null : (
+          <Text size="base" tone="secondary" tabular>
+            {note}
+          </Text>
+        )}
       </html.div>
     </html.div>
   );

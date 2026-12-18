@@ -13,4 +13,16 @@ execFileSync(process.execPath, [join(__dirname, "scripts/sync-completion-icons.m
   stdio: "inherit",
 });
 
-module.exports = withVoltra(wrapWithReanimatedMetroConfig(getDefaultConfig(__dirname)));
+const config = getDefaultConfig(__dirname);
+
+// WARNING: @nyte-ai/ui's own copy of react-strict-dom has its own theme context, so DarkScheme would miss it.
+config.resolver.resolveRequest = (context, moduleName, platform) =>
+  context.resolveRequest(
+    moduleName === "react-strict-dom"
+      ? { ...context, originModulePath: join(__dirname, "package.json") }
+      : context,
+    moduleName,
+    platform,
+  );
+
+module.exports = withVoltra(wrapWithReanimatedMetroConfig(config));

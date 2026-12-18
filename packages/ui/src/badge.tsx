@@ -1,6 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement } from "react";
 
+import type { BadgeOptions } from "./badge.types.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -15,7 +16,7 @@ const TONES = {
   success: intent.success,
   warning: intent.warning,
   danger: intent.danger,
-} as const;
+} as const satisfies Record<NonNullable<BadgeOptions["tone"]>, unknown>;
 
 const styles = create({
   root: {
@@ -43,10 +44,7 @@ const styles = create({
 });
 
 /** The props of {@linkcode Badge}: a `span`'s props, its tone and whether it shows a dot. */
-export type BadgeProps = StyledProps<ComponentProps<"span">, Restyle<"Badge">> & {
-  readonly tone?: keyof typeof TONES;
-  readonly dot?: boolean;
-};
+export type BadgeProps = StyledProps<ComponentProps<"span">, Restyle<"Badge">> & BadgeOptions;
 
 /** A short status or count in a small tinted label, such as "Passing" or "3 new". */
 export function Badge({

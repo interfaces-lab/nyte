@@ -4,9 +4,10 @@ import { css, html } from "react-strict-dom";
 import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { space, sizes, iconSizes, opacities, textStyles, textTones } from "../ui/theme.ts";
+import { space, sizes, iconSizes, opacities, textTones } from "../ui/theme.ts";
 import type { ComposerStatus } from "./composer-state.ts";
 import { useComposerContext } from "./composer-context.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 
@@ -73,10 +74,10 @@ function NoteRow({
       <html.div style={styles.glyph}>
         <Glyph name={icon} size="chip" />
       </html.div>
-      <html.span style={[textStyles.meta, styles.text]}>
+      <Text size="base" tone="secondary" tabular style={styles.text}>
         <html.span style={textTones.label}>{title}</html.span>
         {detail}
-      </html.span>
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={actionLabel}
@@ -84,9 +85,9 @@ function NoteRow({
         onPress={onPress}
       >
         {({ pressed }) => (
-          <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
+          <Text size="base" tabular style={pressed && styles.pressed}>
             {action}
-          </html.span>
+          </Text>
         )}
       </Pressable>
     </html.div>
@@ -97,23 +98,23 @@ function StatusLine({ status }: { status: ComposerStatus }) {
   switch (status.kind) {
     case "error":
       return (
-        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.line]}>
+        <Text size="base" tone="danger" tabular role="alert" style={styles.line}>
           {status.text}
-        </html.p>
+        </Text>
       );
     case "blocked":
     case "queued":
     case "notice":
       return (
-        <html.p role="status" style={[textStyles.meta, styles.line]}>
+        <Text size="base" tone="secondary" tabular role="status" style={styles.line}>
           {status.text}
-        </html.p>
+        </Text>
       );
     case "limit":
       return (
-        <html.p style={[textStyles.meta, styles.line]}>
+        <Text size="base" tone="secondary" tabular style={styles.line}>
           {`Up to ${String(MAX_ATTACHMENTS)} attachments`}
-        </html.p>
+        </Text>
       );
     default: {
       const exhaustive: never = status;

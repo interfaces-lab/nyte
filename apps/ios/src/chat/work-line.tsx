@@ -21,6 +21,7 @@ import { useActivityElapsed, useActivityLabel } from "./activity-timing.ts";
 import { openActivity } from "./open-activity.ts";
 import type { WorkRow, WorkWords } from "./transcript-items.ts";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * A turn's one quiet line, which opens its steps. While the run works and the pane shows, its
@@ -79,7 +80,9 @@ function RecoveryNote({ recovery }: { recovery: Recovery }) {
 function Note({ text }: { text: string }) {
   return (
     <Inset start="composer" end="composer">
-      <html.p style={[textStyles.meta, styles.note]}>{text}</html.p>
+      <Text size="base" tone="secondary" tabular style={styles.note}>
+        {text}
+      </Text>
     </Inset>
   );
 }
@@ -175,7 +178,9 @@ export function WorkLineBody({
           )}
         </html.span>
         {words.note === undefined ? null : (
-          <html.span style={textStyles.meta}>{words.note}</html.span>
+          <Text size="base" tone="secondary" tabular>
+            {words.note}
+          </Text>
         )}
       </html.div>
       {opens ? <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" /> : null}

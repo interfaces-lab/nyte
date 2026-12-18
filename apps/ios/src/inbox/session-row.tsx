@@ -11,6 +11,7 @@ import { SwipeActions } from "../ui/swipe-actions.tsx";
 import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { activityAt, sessionSummary } from "./sessions.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const SUBTITLE_GAP = 2;
 
@@ -89,7 +90,7 @@ export function SessionRow({
           </html.span>
         }
         subtitle={
-          <html.span style={[textStyles.listDetail, styles.subtitle, singleLine]}>
+          <Text size="base" tone="tertiary" style={[styles.subtitle, singleLine]}>
             <html.span
               style={[
                 styles.status,
@@ -99,9 +100,13 @@ export function SessionRow({
               {status}
             </html.span>
             {trail === "" ? null : ` \u00B7 ${trail}`}
-          </html.span>
+          </Text>
         }
-        meta={<html.span style={[textStyles.stamp, styles.meta]}>{time}</html.span>}
+        meta={
+          <Text size="sm" tone="tertiary" tabular style={styles.meta}>
+            {time}
+          </Text>
+        }
       />
     </SwipeActions>
   );

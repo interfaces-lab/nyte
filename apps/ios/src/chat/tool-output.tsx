@@ -9,13 +9,13 @@ import {
   sizes,
   space,
   textStyles,
-  textTones,
   tokens,
   typeScale,
   useTheme,
 } from "../ui/theme.ts";
 import { textRuns } from "./link-targets.ts";
 import { useOpenWebLink } from "./reply-links.tsx";
+import { Text as NdsText } from "@nyte-ai/ui/text";
 
 const OUTPUT_LINES = 40;
 
@@ -56,7 +56,9 @@ export function ToolOutput({
         {({ pressed }) => (
           <html.div style={[styles.folded, pressed && styles.pressed]}>
             <html.span style={[textStyles.code, styles.firstLine]}>{line}</html.span>
-            <html.span style={[textStyles.meta, textTones.link]}>Show output</html.span>
+            <NdsText size="base" tone="info" tabular>
+              Show output
+            </NdsText>
           </html.div>
         )}
       </Pressable>

@@ -20,6 +20,7 @@ import { useTerminalActions, useTerminals } from "./terminal-actions.ts";
 import type { TerminalActions } from "./terminal-actions.ts";
 import { startedByAgent, terminalState, terminalTitle, terminalsIn } from "./terminal-list.ts";
 import type { TerminalScope } from "./terminal-list.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const MINUTE = 60_000;
 
@@ -141,7 +142,9 @@ export function TerminalsScreen({
             <Inset>
               <html.div style={styles.location}>
                 <Glyph name="folder.fill" size="activity" tone="link" />
-                <html.p style={[textStyles.meta, styles.path]}>{cwd}</html.p>
+                <Text size="base" tone="secondary" tabular style={styles.path}>
+                  {cwd}
+                </Text>
               </html.div>
             </Inset>
           )}
@@ -188,12 +191,16 @@ function TerminalRow({
       leading={<StatusGlyph status={state.status} />}
       title={<html.span style={[textStyles.rowTitle, styles.title]}>{title}</html.span>}
       subtitle={
-        <html.span style={[textStyles.meta, styles.title]}>
+        <Text size="base" tone="secondary" tabular style={styles.title}>
           <html.span style={textTones[runStateTones[state.status]]}>{state.label}</html.span>
           {detail === "" ? null : ` · ${detail}`}
-        </html.span>
+        </Text>
       }
-      meta={<html.span style={[textStyles.stamp, styles.stamp]}>{time}</html.span>}
+      meta={
+        <Text size="sm" tone="tertiary" tabular style={styles.stamp}>
+          {time}
+        </Text>
+      }
     />
   );
 

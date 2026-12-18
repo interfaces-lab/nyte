@@ -10,17 +10,17 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { html } from "react-strict-dom";
 import { scheduleOnRN } from "react-native-worklets";
 import { PhotoPeekView } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 import type { RecentPhoto } from "../media/recent-photos.ts";
 import { spokenDuration } from "../media/videos.ts";
 import { haptic } from "../ui/haptics.ts";
-import { useTheme, sizes, radii, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, sizes, radii, textTones } from "../ui/theme.ts";
 import { ATTACHMENT_SURFACE } from "./attachment-morph.ts";
 import type { AttachmentFrame } from "./attachment-flight.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { VideoBadge } from "./video-badge.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const SELECTED_SCALE = 0.86;
 
@@ -138,7 +138,9 @@ function PhotoCell({
             badgeStyle,
           ]}
         >
-          <html.span style={[textStyles.meta, textTones.inkOnSolid]}>{order}</html.span>
+          <Text size="base" tone="secondary" tabular style={textTones.inkOnSolid}>
+            {order}
+          </Text>
         </Animated.View>
       </Animated.View>
     </GestureDetector>

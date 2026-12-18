@@ -12,12 +12,13 @@ import { replyAge } from "@nyte-ai/sdk/view";
 import { DEVICE_NAME } from "../computers/host-context.tsx";
 import { Button } from "../ui/button.tsx";
 import { Inset, Screen } from "../ui/layout.tsx";
-import { radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { radii, space, tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useTerminalActions, useTerminals } from "./terminal-actions.ts";
 import type { TerminalActions } from "./terminal-actions.ts";
 import { startedByAgent, terminalTitle } from "./terminal-list.ts";
 import { laneOpener, terminalClient } from "./terminal-transport.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const OUTPUT_LINES = 200;
 
@@ -163,9 +164,9 @@ function TerminalHeader({
   if (status.phase === "connecting" || status.phase === "reconnecting") {
     return (
       <html.div style={styles.header}>
-        <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
+        <Text size="base" tone="secondary" tabular>
           {status.phase === "connecting" ? "Connecting…" : status.reason}
-        </html.span>
+        </Text>
       </html.div>
     );
   }
@@ -187,9 +188,9 @@ function TerminalHeader({
 
     return (
       <html.div style={styles.header}>
-        <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
+        <Text size="base" tone="secondary" tabular>
           {exitLine(status)}
-        </html.span>
+        </Text>
         <html.div style={styles.actions}>
           {record === undefined || startedByAgent(record) ? null : (
             <Button
@@ -220,9 +221,9 @@ function TerminalHeader({
   if (onStop !== undefined) {
     return (
       <html.div style={styles.header}>
-        <html.span style={[textStyles.meta, textTones.secondaryLabel]}>
+        <Text size="base" tone="secondary" tabular>
           {`Running · ${sized}`}
-        </html.span>
+        </Text>
         <Button
           label="Stop"
           systemImage="stop.fill"
@@ -250,7 +251,9 @@ function TerminalHeader({
 
   return (
     <html.div style={styles.header}>
-      <html.span style={[textStyles.meta, textTones.secondaryLabel]}>{sized}</html.span>
+      <Text size="base" tone="secondary" tabular>
+        {sized}
+      </Text>
       {record === undefined ? null : (
         <Button
           label="Type on this phone"

@@ -1,12 +1,13 @@
 import { css, html } from "react-strict-dom";
 import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
 import { Inset } from "../ui/layout.tsx";
-import { space, textStyles } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
 import { useChatPresentation } from "./active-chat.tsx";
 import { useFork } from "./chat-actions.ts";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { Markdown } from "./markdown.tsx";
 import { openActivity } from "./open-activity.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /** An answer as plain full-width text at the gutter, with no fill. */
 export function AnswerText({
@@ -46,7 +47,7 @@ export function RelayedMessage({ from, text }: { from: IdChat; text: string }) {
   return (
     <Inset start="composer" end="composer">
       <html.div style={styles.relayed}>
-        <html.span style={textStyles.meta}>{`${sender} reports`}</html.span>
+        <Text size="base" tone="secondary" tabular>{`${sender} reports`}</Text>
         {/\S/u.test(text) ? <Markdown text={text} copyMessage /> : null}
       </html.div>
     </Inset>

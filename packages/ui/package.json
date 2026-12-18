@@ -20,6 +20,7 @@
       "default": "./dist/autocomplete.js"
     },
     "./badge": {
+      "react-native": "./src/badge.native.tsx",
       "nyte-source": "./src/badge.tsx",
       "types": "./dist/badge.d.ts",
       "default": "./dist/badge.js"
@@ -299,6 +300,12 @@
       "types": "./dist/switch.d.ts",
       "default": "./dist/switch.js"
     },
+    "./text": {
+      "react-native": "./src/text.native.tsx",
+      "nyte-source": "./src/text.tsx",
+      "types": "./dist/text.d.ts",
+      "default": "./dist/text.js"
+    },
     "./tabs": {
       "nyte-source": "./src/tabs.tsx",
       "types": "./dist/tabs.d.ts",
@@ -433,6 +440,7 @@
     "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-strict-dom": "^0.0.55",
     "vite": "^8.4.1"
   },
   "peerDependencies": {

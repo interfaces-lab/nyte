@@ -4,9 +4,10 @@ import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { cards, opacities, radii, space, textStyles, tokens } from "../ui/theme.ts";
+import { cards, opacities, radii, space, tokens } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
 import { transcript } from "./transcript-sizes.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const PARENT_TITLE = "Parent agent";
 
@@ -21,7 +22,7 @@ export function ParentMessage({ text, parent }: { text: string; parent: IdChat |
     <Inset start="composer" end="text">
       <html.div style={styles.block}>
         {parent === undefined ? (
-          <html.span style={textStyles.meta}>{`${name} asks`}</html.span>
+          <Text size="base" tone="secondary" tabular>{`${name} asks`}</Text>
         ) : (
           <Pressable
             accessibilityRole="link"
@@ -33,9 +34,9 @@ export function ParentMessage({ text, parent }: { text: string; parent: IdChat |
             }}
           >
             {({ pressed }) => (
-              <html.span style={[textStyles.meta, pressed && styles.pressed]}>
+              <Text size="base" tone="secondary" tabular style={pressed && styles.pressed}>
                 {`${name} asks`}
-              </html.span>
+              </Text>
             )}
           </Pressable>
         )}

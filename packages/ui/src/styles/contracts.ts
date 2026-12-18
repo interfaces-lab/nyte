@@ -172,6 +172,12 @@ export const restyleContracts = {
   },
   Divider: placed("packages/ui/src/divider.tsx"),
   Badge: placed("packages/ui/src/badge.tsx", ["tone", "dot"]),
+  Text: {
+    file: "packages/ui/src/text.tsx",
+    options: ["size", "tone", "weight", "tabular"],
+    allow: ["layout", "width"],
+    also: ["textAlign", "textWrap", "whiteSpace", "overflow", "overflowWrap", "textOverflow"],
+  },
   Banner: placed("packages/ui/src/banner.tsx", ["tone", "icon"]),
   Link: heading("packages/ui/src/link.tsx"),
   ResizeHandle: host("packages/ui/src/resizable.tsx"),

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { css, html } from "react-strict-dom";
 import { Inset } from "../ui/layout.tsx";
-import { textStyles } from "../ui/theme.ts";
 import { transcript } from "./transcript-sizes.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -13,7 +13,9 @@ export function Timestamp({ at }: { at: number }) {
   return (
     <Inset start="composer" end="composer" align="center">
       <html.div style={styles.timestamp}>
-        <html.p style={[textStyles.meta, styles.text]}>{dayAndTime(at, now)}</html.p>
+        <Text size="base" tone="secondary" tabular style={styles.text}>
+          {dayAndTime(at, now)}
+        </Text>
       </html.div>
     </Inset>
   );

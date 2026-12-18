@@ -1,12 +1,12 @@
 import { Link } from "expo-router";
-import { css, html } from "react-strict-dom";
+import { css } from "react-strict-dom";
 import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { Glyph } from "../ui/glyph.tsx";
 import { Disclosure, Row } from "../ui/row.tsx";
-import { textStyles, textTones } from "../ui/theme.ts";
 import { useTerminalActions, useTerminals } from "./terminal-actions.ts";
 import type { TerminalActions } from "./terminal-actions.ts";
 import { terminalsHref, terminalsIn, terminalsSummary } from "./terminal-list.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * A folder page's way into its terminals: "Terminals", with how many run and how many exited, opens
@@ -37,9 +37,9 @@ export function FolderTerminalsRow({
       title="Terminals"
       subtitle={
         summary === undefined ? undefined : (
-          <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.clamp]}>
+          <Text size="base" tone="secondary" tabular style={styles.clamp}>
             {summary}
-          </html.span>
+          </Text>
         )
       }
       trailing={<Disclosure />}

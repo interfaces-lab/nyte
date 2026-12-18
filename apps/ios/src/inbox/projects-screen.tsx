@@ -35,6 +35,7 @@ import { usageDays, usageReport, usageValue } from "./usage.ts";
 import type { Measure } from "./usage.ts";
 import { UsageHeader } from "./usage-header.tsx";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 function useProjectPage(workspace?: IdWorkspace) {
   const shown = useIsFocused();
@@ -230,7 +231,7 @@ function ProjectRow({
       title={<html.span style={[textStyles.rowTitle, styles.name]}>{name}</html.span>}
       subtitle={
         location === undefined && detail === undefined ? undefined : (
-          <html.span style={[textStyles.meta, styles.path]}>
+          <Text size="base" tone="secondary" tabular style={styles.path}>
             {detail === undefined ? null : (
               <html.span
                 style={unavailable ? textTones.secondaryLabel : textTones[runStateTones[status]]}
@@ -240,12 +241,14 @@ function ProjectRow({
             )}
             {detail !== undefined && location !== undefined ? " · " : null}
             {location}
-          </html.span>
+          </Text>
         )
       }
       meta={
         meta === undefined ? undefined : (
-          <html.span style={[textStyles.stamp, styles.stamp]}>{meta}</html.span>
+          <Text size="sm" tone="tertiary" tabular style={styles.stamp}>
+            {meta}
+          </Text>
         )
       }
       trailing={<Disclosure />}
@@ -337,12 +340,14 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
                 <html.div style={styles.summary}>
                   <html.div style={styles.location}>
                     <Glyph name="folder.fill" size="activity" tone="link" />
-                    <html.p style={[textStyles.meta, styles.fullPath]}>{project.path}</html.p>
+                    <Text size="base" tone="secondary" tabular style={styles.fullPath}>
+                      {project.path}
+                    </Text>
                   </html.div>
                   {project.exists ? null : (
-                    <html.p style={[textStyles.meta, styles.fullPath]}>
+                    <Text size="base" tone="secondary" tabular style={styles.fullPath}>
                       This folder cannot start a chat right now.
-                    </html.p>
+                    </Text>
                   )}
                 </html.div>
               </Inset>

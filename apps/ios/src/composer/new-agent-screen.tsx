@@ -7,7 +7,7 @@ import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { useTheme, space, iconSizes, textStyles } from "../ui/theme.ts";
+import { useTheme, space, iconSizes } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { INITIAL_DOCK_HEIGHT } from "./composer-geometry.ts";
 import { Composer } from "./composer.tsx";
@@ -15,6 +15,7 @@ import { useProjects } from "./projects.ts";
 import type { Projects } from "./projects.ts";
 import type { NewTarget } from "./composer-target.ts";
 import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * New Agent as a pushed page: the composer, with project and model choices while composing. Its
@@ -110,7 +111,9 @@ export function NewAgentState({ projects, idle }: { projects: Projects; idle: Re
       return (
         <html.div style={styles.loading} role="status">
           <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-          <html.span style={textStyles.meta}>Loading folders…</html.span>
+          <Text size="base" tone="secondary" tabular>
+            Loading folders…
+          </Text>
         </html.div>
       );
     case "failed":

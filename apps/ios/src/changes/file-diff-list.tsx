@@ -4,12 +4,13 @@ import { RefreshControl, SectionList } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { space, textStyles, tokens, useTheme } from "../ui/theme.ts";
+import { space, tokens, useTheme } from "../ui/theme.ts";
 import { DiffLineView } from "./diff-line.tsx";
 import { diffLines } from "@nyte-ai/sdk/view";
 import type { DiffLine } from "@nyte-ai/sdk/view";
 import type { FileChange, FileGroup } from "./diff-lines.ts";
 import { FileRow } from "./file-row.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const LINE_LIMIT = 400;
 
@@ -145,8 +146,12 @@ function GroupHeading({ title, count }: { title: string; count: number }) {
   return (
     <Inset>
       <html.div style={styles.heading}>
-        <html.span style={textStyles.meta}>{title}</html.span>
-        <html.span style={textStyles.meta}>{String(count)}</html.span>
+        <Text size="base" tone="secondary" tabular>
+          {title}
+        </Text>
+        <Text size="base" tone="secondary" tabular>
+          {String(count)}
+        </Text>
       </html.div>
     </Inset>
   );

@@ -28,6 +28,7 @@ import { useInbox } from "./inbox-data.ts";
 import { INBOX_TABS } from "./inbox-navigation.ts";
 import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
 import { activityAt, sessionSummary } from "./sessions.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const PAGE = 5;
 
@@ -301,23 +302,24 @@ function SidebarRow({
             {status === undefined ? null : (
               <html.div style={styles.activity}>
                 {state === "needsYou" ? null : <StatusGlyph status={state} size="chip" />}
-                <html.span
-                  style={[textStyles.sidebarStatus, textTones[runStateTones[state]], styles.status]}
+                <Text
+                  size="base"
+                  tone="secondary"
+                  style={[textTones[runStateTones[state]], styles.status]}
                 >
                   {status}
-                </html.span>
+                </Text>
               </html.div>
             )}
           </html.div>
-          <html.span
-            style={[
-              textStyles.sidebarStamp,
-              styles.time,
-              status !== undefined && styles.activityTime,
-            ]}
+          <Text
+            size="base"
+            tone="secondary"
+            tabular
+            style={[styles.time, status !== undefined && styles.activityTime]}
           >
             {time}
-          </html.span>
+          </Text>
         </html.div>
       )}
     </Pressable>

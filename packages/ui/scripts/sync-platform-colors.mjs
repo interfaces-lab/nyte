@@ -479,10 +479,80 @@ const textScale = textSteps
   })
   .join("\n");
 
-const nativeOutput = `import { platformColors } from "./platform-colors.ts";
+const schemes = (entries) =>
+  entries
+    .map(([key, light, dark]) => `  ${key}: scheme("${light}", "${dark}"),`)
+    .join("\n");
 
-/** NDS colour roles as hex, by colour scheme, for React Native. */
+declared = neutralDeclarations;
+
+const roleSchemes = schemes(
+  colorNames.map((name) => [
+    colorKey(name),
+    formatHex(resolve(declared[name], "light", [name])),
+    formatHex(resolve(declared[name], "dark", [name])),
+  ]),
+);
+
+const tintRoles = ["--nyte-content-accent", "--nyte-content-secondary", "--nyte-fill-tertiary"];
+
+const tintSchemes = schemes(
+  hues.flatMap((hue) => {
+    declared = {
+      ...neutralDeclarations,
+      ...Object.fromEntries(defaults(themeGroups.get(hue).values)),
+      ...Object.fromEntries(defaults(tinted)),
+    };
+
+    return tintRoles.map((name) => [
+      `${hue}${colorKey(name).replace(/^./, (first) => first.toUpperCase())}`,
+      formatHex(resolve(declared[name], "light", [name])),
+      formatHex(resolve(declared[name], "dark", [name])),
+    ]);
+  }),
+);
+
+declared = neutralDeclarations;
+
+const nativeOutput = `import { css } from "react-strict-dom";
+
+import { platformColors } from "./platform-colors.ts";
+
+const DARK = "@media (prefers-color-scheme: dark)";
+
+const scheme = (light: string, dark: string) => ({ default: light, [DARK]: dark }) as const;
+
+const roleSchemes = {
+${roleSchemes}
+};
+
+const tintSchemes = {
+${tintSchemes}
+};
+
+/** NDS colour roles as hex, by colour scheme, for native props that can't read variables. */
 export const colors = platformColors;
+
+/** NDS colour roles as React Strict DOM variables that follow the colour scheme. */
+export const role = css.defineVars(roleSchemes);
+
+/** Each hue's accent ink, secondary ink and quiet fill, such as \`greenContentAccent\`, as variables. */
+export const tint = css.defineVars(tintSchemes);
+
+const pin = (vars: object, values: Readonly<Record<string, { readonly [DARK]: string }>>) =>
+  Object.entries(vars).map(([key, variable]: [string, unknown]) => [
+    String(variable).slice("var(--".length, -1),
+    values[key]?.[DARK],
+  ]);
+
+/**
+ * \`role\` and \`tint\` held at their dark values, for a \`contexts.ThemeProvider\` that draws its
+ * subtree dark whatever the system appearance.
+ */
+export const darkProperties: Readonly<Record<string, string>> = Object.fromEntries([
+  ...pin(role, roleSchemes),
+  ...pin(tint, tintSchemes),
+]);
 
 /** NDS spacing in points, on the same 4-point steps as \`space\` on the web. */
 export const space = {

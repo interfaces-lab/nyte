@@ -20,6 +20,7 @@ import {
 import type { MarkupInk } from "../ui/theme.ts";
 import { PointNumber } from "./markup-marker.tsx";
 import type { MarkupAction } from "./markup-model.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const INKS = [
   { ink: "red", label: "Red" },
@@ -162,9 +163,9 @@ export function MarkupHint({ saving, error }: { saving: boolean; error: string |
   if (error !== undefined) {
     return (
       <Inset>
-        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.line]}>
+        <Text size="base" tone="danger" tabular role="alert" style={styles.line}>
           {error}
-        </html.p>
+        </Text>
       </Inset>
     );
   }
@@ -173,11 +174,11 @@ export function MarkupHint({ saving, error }: { saving: boolean; error: string |
     <Inset>
       <html.div style={styles.status}>
         {saving ? <Loader size={iconSizes.status} color={theme.secondaryLabel} /> : null}
-        <html.p style={[textStyles.meta, styles.line]}>
+        <Text size="base" tone="secondary" tabular style={styles.line}>
           {saving
             ? "Saving markup…"
             : "Draw on the photo, or add a point and say what should change."}
-        </html.p>
+        </Text>
       </html.div>
     </Inset>
   );

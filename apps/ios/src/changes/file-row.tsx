@@ -16,6 +16,7 @@ import type { FileChange } from "./diff-lines.ts";
 import { useFileActionsContext } from "./file-actions.ts";
 import type { FileMenu } from "./file-actions.ts";
 import { DiffStat } from "./diff-stat.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 const STATUSES: Record<FileStatus, { word: string | undefined; tone: Tone }> = {
   added: { word: "New", tone: "successInk" },
@@ -114,11 +115,11 @@ function FileSubtitle({
   if (context === "" && word === undefined) return null;
 
   return (
-    <html.span style={[textStyles.meta, styles.clamp]}>
+    <Text size="base" tone="secondary" tabular style={styles.clamp}>
       {context}
       {context !== "" && word !== undefined ? " \u00B7 " : null}
       {word === undefined ? null : <html.span style={textTones[tone]}>{word}</html.span>}
-    </html.span>
+    </Text>
   );
 }
 

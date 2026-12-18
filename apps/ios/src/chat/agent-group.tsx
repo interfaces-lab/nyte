@@ -20,6 +20,7 @@ import {
 } from "./agent-status.ts";
 import type { Agent } from "./agent-status.ts";
 import { useChatTasks } from "./chat-tasks.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * Subagents this chat started together, from the calls that started them. Each one still working,
@@ -73,10 +74,10 @@ export function AgentRow({ agent }: { agent: Agent }) {
       </html.div>
       <html.div style={styles.text}>
         <html.span style={[textStyles.cardButton, styles.title]}>{agent.title}</html.span>
-        <html.span style={[textStyles.meta, styles.status]}>
+        <Text size="base" tone="secondary" tabular style={styles.status}>
           <html.span style={textTones[runStateTones[agent.state]]}>{status.word}</html.span>
           {status.rest}
-        </html.span>
+        </Text>
       </html.div>
       {agent.child === undefined ? null : <Disclosure />}
     </html.div>

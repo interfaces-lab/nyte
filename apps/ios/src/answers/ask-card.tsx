@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { css, html } from "react-strict-dom";
 import { Inset } from "../ui/layout.tsx";
-import { cards, radii, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { cards, radii, sizes, space, tokens } from "../ui/theme.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /** The card an ask draws in the transcript's footer, labelled by its heading. */
 export function AskCard({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
@@ -29,18 +30,18 @@ export function AskNote({
 }) {
   if (error !== undefined) {
     return (
-      <html.p role="alert" style={[textStyles.meta, textTones.errorInk, askStyles.flush]}>
+      <Text size="base" tone="danger" tabular role="alert" style={askStyles.flush}>
         {error}
-      </html.p>
+      </Text>
     );
   }
 
   if (away === undefined || done) return null;
 
   return (
-    <html.p role="status" style={[textStyles.meta, askStyles.flush]}>
+    <Text size="base" tone="secondary" tabular role="status" style={askStyles.flush}>
       {away}
-    </html.p>
+    </Text>
   );
 }
 

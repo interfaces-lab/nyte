@@ -6,9 +6,10 @@ import { fileSymbol } from "../media/staged-files.ts";
 import { formatDuration, needsVideoExport, spokenDuration } from "../media/videos.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { useTheme, sizes, space, radii, iconSizes, textStyles, textTones } from "../ui/theme.ts";
+import { useTheme, sizes, space, radii, iconSizes, textStyles } from "../ui/theme.ts";
 import type { StripFile } from "./attachment-selection.ts";
 import { STRIP } from "./composer-geometry.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 const REMOVE = { size: 22, ring: 2, offset: -6, mark: 9 } as const;
 
@@ -58,9 +59,9 @@ export function StagedFileChip({
         <View style={frame.text}>
           <html.div style={styles.text}>
             <html.span style={[textStyles.cardButton, styles.name]}>{file.name}</html.span>
-            <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.meta]}>
+            <Text size="base" tone="secondary" tabular style={styles.meta}>
               {about.meta}
-            </html.span>
+            </Text>
           </html.div>
         </View>
       </View>

@@ -1,7 +1,13 @@
 import { createContext, use } from "react";
 import { PlatformColor, useColorScheme } from "react-native";
 import { css } from "react-strict-dom";
-import { colors, radius, space as ndsSpace } from "@nyte-ai/ui/native-tokens";
+import {
+  colors,
+  darkProperties,
+  radius,
+  space as ndsSpace,
+  text as ndsText,
+} from "@nyte-ai/ui/native-tokens";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
 import { iconTints } from "./icon-tints.ts";
 import type { IconColors, IconTint } from "./icon-tints.ts";
@@ -179,15 +185,19 @@ function namesRole(key: string): key is keyof Theme {
 }
 
 /**
- * The custom properties behind `tokens`, pinned to the dark palette, for `DarkScheme`. This is
+ * The custom properties behind `tokens` and NDS's colours, pinned to the dark palette, for
+ * `DarkScheme`. This is
  * what `css.createTheme` makes at run time; its types don't accept a theme of named tokens in
  * `style`, so the provider takes the values instead.
  */
-export const darkCustomProperties = Object.fromEntries(
-  Object.keys(dark)
-    .filter(namesRole)
-    .map((role) => [String(tokens[role]).replace(VARIABLE_NAME, "$1"), dark[role]]),
-);
+export const darkCustomProperties = {
+  ...darkProperties,
+  ...Object.fromEntries(
+    Object.keys(dark)
+      .filter(namesRole)
+      .map((role) => [String(tokens[role]).replace(VARIABLE_NAME, "$1"), dark[role]]),
+  ),
+};
 
 /** The one spacing scale, NDS's 4pt steps named by where each gap sits. */
 export const space = {
@@ -418,24 +428,21 @@ export const typeScale = {
   button: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   cardButton: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
   cardButtonStrong: { fontSize: 15, lineHeight: 20, fontWeight: 600 },
-  meta: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
+  /** NDS's base step, for captions set through native props. */
+  meta: { ...ndsText.base, fontWeight: 400 },
   /** A chat's title in a card of chats. */
   listTitle: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
-  /** A chat's status line under its title. */
-  listDetail: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
+  /** A chat's status line under its title, at NDS's base step. */
+  listDetail: { ...ndsText.base, fontWeight: 400 },
   /** A section's name over a card, and a short count. */
   sectionLabel: { fontSize: 13, lineHeight: 16, fontWeight: 500 },
-  /** A time at a row's end. */
-  stamp: { fontSize: 12, lineHeight: 16, fontWeight: 400 },
-  /** A run state's word at the end of a command panel row. */
-  stateWord: { fontSize: 12, lineHeight: 16, fontWeight: 500 },
+  /** A time at a row's end, at NDS's small step. */
+  stamp: { ...ndsText.sm, fontWeight: 400 },
   /** A section's name in Home's sidebar, such as a workspace. */
   sidebarSection: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
   sidebarPinned: { fontSize: 17, lineHeight: 22, fontWeight: 600 },
   /** A chat's title in Home's sidebar. */
   sidebarRow: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
-  sidebarStatus: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
-  sidebarStamp: { fontSize: 13, lineHeight: 18, fontWeight: 400 },
   /** "Show N more" under a section of Home's sidebar. */
   sidebarMore: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   mono: { fontSize: 15, lineHeight: 21, fontWeight: 400, fontFamily: MONOSPACE_FONT },
@@ -464,37 +471,16 @@ export const textStyles = css.create({
   button: { ...typeScale.button, lineHeight: "22px", color: tokens.label },
   cardButton: { ...typeScale.cardButton, lineHeight: "20px", color: tokens.label },
   cardButtonStrong: { ...typeScale.cardButtonStrong, lineHeight: "20px", color: tokens.label },
-  meta: {
-    ...typeScale.meta,
-    lineHeight: "18px",
-    color: tokens.secondaryLabel,
-    fontVariant: "tabular-nums",
-  },
   listTitle: { ...typeScale.listTitle, lineHeight: "24px", color: tokens.label },
-  listDetail: { ...typeScale.listDetail, lineHeight: "18px", color: tokens.tertiaryLabel },
   sectionLabel: {
     ...typeScale.sectionLabel,
     lineHeight: "16px",
     color: tokens.secondaryLabel,
     fontVariant: "tabular-nums",
   },
-  stamp: {
-    ...typeScale.stamp,
-    lineHeight: "16px",
-    color: tokens.tertiaryLabel,
-    fontVariant: "tabular-nums",
-  },
-  stateWord: { ...typeScale.stateWord, lineHeight: "16px", color: tokens.secondaryLabel },
   sidebarSection: { ...typeScale.sidebarSection, lineHeight: "22px", color: tokens.secondaryLabel },
   sidebarPinned: { ...typeScale.sidebarPinned, lineHeight: "22px", color: tokens.secondaryLabel },
   sidebarRow: { ...typeScale.sidebarRow, lineHeight: "24px", color: tokens.label },
-  sidebarStatus: { ...typeScale.sidebarStatus, lineHeight: "18px", color: tokens.secondaryLabel },
-  sidebarStamp: {
-    ...typeScale.sidebarStamp,
-    lineHeight: "18px",
-    color: tokens.secondaryLabel,
-    fontVariant: "tabular-nums",
-  },
   sidebarMore: { ...typeScale.sidebarMore, lineHeight: "24px", color: tokens.secondaryLabel },
   mono: { ...typeScale.mono, lineHeight: "21px", color: tokens.label },
   code: { ...typeScale.code, lineHeight: "18px", color: tokens.label },

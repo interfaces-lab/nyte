@@ -2,10 +2,11 @@ import { useId } from "react";
 import { css, html } from "react-strict-dom";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { Button } from "../ui/button.tsx";
-import { space, textStyles, textTones } from "../ui/theme.ts";
+import { space, textStyles } from "../ui/theme.ts";
 import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
 import { answerFelt } from "./chat-asks.tsx";
 import { OwnAnswerField, QuestionChoices } from "./question-choices.tsx";
+import { Text } from "@nyte-ai/ui/text";
 
 /**
  * The questions an agent waits on, one step at a time: pick options, or type an answer in the
@@ -35,25 +36,27 @@ export function QuestionCard({
     <AskCard labelledBy={titleId}>
       <html.div style={askStyles.heading}>
         <html.div style={styles.asker}>
-          <html.span style={[textStyles.meta, styles.header]}>
+          <Text size="base" tone="secondary" tabular style={styles.header}>
             {origin === undefined ? field.header : `${origin} asks`}
-          </html.span>
+          </Text>
           {steps > 1 ? (
-            <html.span style={[textStyles.meta, textTones.tertiaryLabel]}>
+            <Text size="base" tone="tertiary" tabular>
               {`${String(dock.current + 1)} of ${String(steps)}`}
-            </html.span>
+            </Text>
           ) : null}
         </html.div>
         <html.h2 id={titleId} style={[textStyles.title, askStyles.flush]}>
           {field.question}
         </html.h2>
         {field.multiple ? (
-          <html.p style={[textStyles.meta, askStyles.flush]}>Choose any that apply.</html.p>
+          <Text size="base" tone="secondary" tabular style={askStyles.flush}>
+            Choose any that apply.
+          </Text>
         ) : null}
         {dock.record.late === true ? (
-          <html.p style={[textStyles.meta, askStyles.flush]}>
+          <Text size="base" tone="secondary" tabular style={askStyles.flush}>
             This chat kept going. You can still answer.
-          </html.p>
+          </Text>
         ) : null}
       </html.div>
       <QuestionChoices dock={dock} labelledBy={titleId} blocked={blocked} />
@@ -87,9 +90,9 @@ export function QuestionCard({
         />
       </html.div>
       {dock.settled ? (
-        <html.p role="status" style={[textStyles.meta, askStyles.flush]}>
+        <Text size="base" tone="secondary" tabular role="status" style={askStyles.flush}>
           Answers sent.
-        </html.p>
+        </Text>
       ) : (
         <AskNote
           error={dock.error}

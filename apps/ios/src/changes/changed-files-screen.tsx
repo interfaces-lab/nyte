@@ -20,6 +20,7 @@ import { usePullRequest } from "./pull-request.ts";
 import type { PullRequestAction } from "./pull-request.ts";
 import { useChangedFiles } from "./use-changed-files.ts";
 import type { ChangesSource, ChangesView } from "./use-changed-files.ts";
+import { Text as NdsText } from "@nyte-ai/ui/text";
 
 const SOURCES: readonly {
   readonly source: ChangesSource;
@@ -236,9 +237,13 @@ function ChangesHeader({
             ))}
           </Picker>
         </Host>
-        <html.p style={[textStyles.meta, styles.caption]}>{caption}</html.p>
+        <NdsText size="base" tone="secondary" tabular style={styles.caption}>
+          {caption}
+        </NdsText>
         {updated === undefined ? null : (
-          <html.p style={[textStyles.meta, styles.caption]}>{updated}</html.p>
+          <NdsText size="base" tone="secondary" tabular style={styles.caption}>
+            {updated}
+          </NdsText>
         )}
       </html.div>
     </Inset>

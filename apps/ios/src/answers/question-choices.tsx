@@ -13,6 +13,7 @@ import {
   typeScale,
   useTheme,
 } from "../ui/theme.ts";
+import { Text } from "@nyte-ai/ui/text";
 
 /** A question step's options, one or several to pick. */
 export function QuestionChoices({
@@ -53,7 +54,9 @@ export function QuestionChoices({
             <html.div style={styles.choiceText}>
               <html.span style={textStyles.listTitle}>{option.label}</html.span>
               {description === "" ? null : (
-                <html.span style={textStyles.meta}>{description}</html.span>
+                <Text size="base" tone="secondary" tabular>
+                  {description}
+                </Text>
               )}
             </html.div>
             {chosen ? (

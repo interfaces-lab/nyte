@@ -8,6 +8,7 @@ import { Inset } from "../ui/layout.tsx";
 import { sizes, space, textStyles, textTones, useIconTint, useTheme } from "../ui/theme.ts";
 import { usageLabel, usageValue } from "./usage.ts";
 import type { Measure, usageReport } from "./usage.ts";
+import { Text as NdsText } from "@nyte-ai/ui/text";
 
 type Report = ReturnType<typeof usageReport>;
 
@@ -73,18 +74,22 @@ export function UsageHeader({
         </Host>
         {notice === undefined ? null : (
           <html.button onClick={retry} style={styles.notice}>
-            <html.span style={textStyles.meta}>{notice}</html.span>
+            <NdsText size="base" tone="secondary" tabular>
+              {notice}
+            </NdsText>
             <html.span style={[textStyles.content, textTones.link]}>Retry</html.span>
           </html.button>
         )}
         {report === undefined ? (
           notice === undefined ? (
-            <html.span role="status" style={textStyles.meta}>
+            <NdsText size="base" tone="secondary" tabular role="status">
               Loading usage…
-            </html.span>
+            </NdsText>
           ) : null
         ) : report.legend.length === 0 ? (
-          <html.span style={textStyles.meta}>No usage recorded for this period.</html.span>
+          <NdsText size="base" tone="secondary" tabular>
+            No usage recorded for this period.
+          </NdsText>
         ) : (
           <>
             <html.button
@@ -97,14 +102,16 @@ export function UsageHeader({
               </html.span>
               <Glyph name="arrow.up.arrow.down" size="chip" />
             </html.button>
-            <html.span style={textStyles.meta}>
+            <NdsText size="base" tone="secondary" tabular>
               {`${
                 usageValue(report[other], other) +
                 (other === "tokens" ? " tokens" : ` ${costLabel.toLowerCase()}`)
               } · ${period}`}
-            </html.span>
+            </NdsText>
             {report.missingCost ? (
-              <html.span style={textStyles.meta}>Some runs have no reported cost.</html.span>
+              <NdsText size="base" tone="secondary" tabular>
+                Some runs have no reported cost.
+              </NdsText>
             ) : null}
             <View style={frame.chart}>
               {report.bars.map((bar, i) => (
@@ -142,9 +149,9 @@ export function UsageHeader({
                     </View>
                   </View>
                   {range === 7 ? (
-                    <html.span style={textStyles.meta}>
+                    <NdsText size="base" tone="secondary" tabular>
                       {i === 6 ? "Today" : usageLabel(bar.day, true)}
-                    </html.span>
+                    </NdsText>
                   ) : null}
                 </Pressable>
               ))}
@@ -152,26 +159,26 @@ export function UsageHeader({
             {range === 7 ? null : (
               <html.div style={styles.line}>
                 {[days[0], days[Math.floor(days.length / 2)], end].map((day) => (
-                  <html.span key={day} style={textStyles.meta}>
+                  <NdsText size="base" tone="secondary" tabular key={day}>
                     {usageLabel(day)}
-                  </html.span>
+                  </NdsText>
                 ))}
               </html.div>
             )}
             <html.div style={styles.line}>
               <html.h2 style={[textStyles.title, styles.title]}>Models</html.h2>
-              <html.span style={textStyles.meta}>
+              <NdsText size="base" tone="secondary" tabular>
                 {measure === "tokens" ? "Tokens" : costLabel}
-              </html.span>
+              </NdsText>
             </html.div>
             {report.legend.map(({ name, value }, i) => (
               <html.div key={colors[i]} style={styles.line}>
                 <View style={[frame.dot, { backgroundColor: colors[i] }]} />
                 <html.span style={[textStyles.body, styles.grow]}>{name}</html.span>
                 {total === 0 ? null : (
-                  <html.span style={textStyles.meta}>
+                  <NdsText size="base" tone="secondary" tabular>
                     {`${String(Math.round((value / total) * 100))}%`}
-                  </html.span>
+                  </NdsText>
                 )}
                 <html.span style={[textStyles.body, styles.number]}>
                   {usageValue(value, measure)}

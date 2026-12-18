@@ -8,5 +8,5 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "exclude": ["src/glyphs/central.tsx", "src/**/*.doc.ts"]
+  "exclude": ["src/glyphs/central.tsx", "src/**/*.doc.ts", "src/**/*.native.ts", "src/**/*.native.tsx"]
 }
