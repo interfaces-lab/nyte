@@ -56,6 +56,10 @@ const (
 	// read on 8 at once at most; a burst past that opens readers it closes.
 	readersKept = 8
 
+	// The writer checkpoints with F_FULLFSYNC on macOS, so losing power
+	// while the log is copied into the database can't damage it.
+	writerLog = "_pragma=checkpoint_fullfsync(1)"
+
 	// slowHold is how long a write or a job may hold the writer before the
 	// store logs who held it.
 	slowHold = 250 * time.Millisecond
@@ -193,7 +197,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
 
-	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&"+writerCache+"&"+sharedPragmas+"&_txlock=immediate")
+	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&"+writerCache+"&"+writerLog+"&"+sharedPragmas+"&_txlock=immediate")
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}

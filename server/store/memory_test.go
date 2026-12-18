@@ -240,3 +240,20 @@ func TestEveryConnectionHasTheCacheAndTheProcessTheBudgetTheyAreGiven(t *testing
 		t.Errorf("SQLite says it holds %d bytes with a store open: it isn't counting its memory, so it keeps to no budget; budgetSQLite in store/memory.go turns counting on", used)
 	}
 }
+
+func TestTheWriterSyncsItsCheckpoints(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	for pragma, want := range map[string]int64{"synchronous": 2, "checkpoint_fullfsync": 1} {
+		if got, _, err := s.Pragma(ctx, pragma); err != nil || got != want {
+			t.Errorf("the writer's %s is %d, %v; want %d: writerLog in store/store.go sets it. synchronous FULL with checkpoint_fullfsync keeps a checkpoint a power cut interrupts from damaging the database on macOS", pragma, got, err, want)
+		}
+	}
+}
