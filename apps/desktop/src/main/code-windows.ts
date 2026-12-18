@@ -37,6 +37,8 @@ export interface CodeWindows {
   open(folder: string, from?: BrowserWindow, chat?: string): void;
   /** The window's page has drawn: hands it the chat asked for while it loaded. */
   ready(window: BrowserWindow): void;
+  /** The window's renderer is gone: files and chats asked for wait for its next page to be `ready`. */
+  lost(window: BrowserWindow): void;
   has(window: BrowserWindow): boolean;
   /** Sends a menu command to the Nyte Code window in front. */
   command(command: CodeMenuCommand): void;
@@ -297,6 +299,11 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   return {
     open,
     ready,
+    lost: (window) => {
+      const entry = entries.get(window.webContents.id);
+
+      if (entry !== undefined) entry.ready = false;
+    },
     has: (window) => [...entries.values()].some((entry) => entry.window === window),
     command: (command) => front()?.window.webContents.send(CODE_CHANNELS.command, command),
     newWindow: () => newWindow(),

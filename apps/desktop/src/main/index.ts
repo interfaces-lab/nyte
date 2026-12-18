@@ -34,6 +34,7 @@ import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
+import { recoverRenderer } from "./renderer-recovery.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
 import { holdSingleInstance } from "./single-instance.ts";
 import { themeSource } from "./theme-source.ts";
@@ -199,6 +200,22 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
 
   window.webContents.once("did-fail-load", present);
   window.on("page-title-updated", (event) => event.preventDefault());
+
+  const stopRecovering = recoverRenderer(window, {
+    gone: () => {
+      readyWindows.delete(window);
+      codeWindows?.lost(window);
+      if (shown) return;
+      clearTimeout(revealTimer);
+      revealTimer = undefined;
+      window.webContents.once("did-finish-load", () => {
+        revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
+      });
+    },
+    reload: () => window.webContents.reload(),
+  });
+
+  window.once("closed", stopRecovering);
 
   const placeButtons = (): void => placeWindowButtons(window);
   const fullscreenChanged = (): void => {
