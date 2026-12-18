@@ -43,6 +43,14 @@ func (a *App) memory() Memory {
 	sqlite := store.ReadSQLiteMemory()
 	footprint, _ := procinfo.Footprint(os.Getpid())
 
+	subscribers := map[string]int{"desks": a.desks.Watchers(), "workspaces": a.workspaces.Watchers(), "ports": a.ports.Watchers(), "catalogs": a.resources.Watchers()}
+	for kind, n := range a.store.Watchers() {
+		subscribers["store."+kind] = n
+	}
+	for kind, n := range a.files.Subscribers() {
+		subscribers["workspace."+kind] = n
+	}
+
 	return Memory{
 		Footprint:   footprint,
 		Budget:      memoryBudget,
@@ -54,20 +62,9 @@ func (a *App) memory() Memory {
 		Connections: a.store.Connections(),
 		Goroutines:  runtime.NumGoroutine(),
 		Calls:       a.API.Running(),
-		Subscribers: a.subscribers(),
+		Subscribers: subscribers,
 		Terminals:   a.terminals.Held(),
 	}
-}
-
-func (a *App) subscribers() map[string]int {
-	counts := map[string]int{"desks": a.desks.Watchers(), "workspaces": a.workspaces.Watchers(), "ports": a.ports.Watchers(), "catalogs": a.resources.Watchers()}
-	for kind, n := range a.store.Watchers() {
-		counts["store."+kind] = n
-	}
-	for kind, n := range a.files.Subscribers() {
-		counts["workspace."+kind] = n
-	}
-	return counts
 }
 
 // WatchMemory checks what the server holds every minute until ctx ends, and

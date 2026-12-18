@@ -121,7 +121,7 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 		t.Errorf("after 10 windows dropped their connections the server still runs the calls %v, where it ran %v before them: a watch went on after its connection ended", leftOver(before.Calls, now.Calls), before.Calls)
 	}
 	if !maps.Equal(now.Subscribers, before.Subscribers) {
-		t.Errorf("after 10 windows dropped their connections the server keeps %v for watches, over what it kept before them, %v: a watch didn't let go of what it subscribed to when it ended. Each kind is counted by subscribers in app/memory.go", leftOver(before.Subscribers, now.Subscribers), before.Subscribers)
+		t.Errorf("after 10 windows dropped their connections the server keeps %v for watches, over what it kept before them, %v: a watch didn't let go of what it subscribed to when it ended. Each kind is counted in memory in app/memory.go", leftOver(before.Subscribers, now.Subscribers), before.Subscribers)
 	}
 	if now.Goroutines > before.Goroutines {
 		var stacks strings.Builder

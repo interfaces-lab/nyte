@@ -262,13 +262,8 @@ type methodCore struct {
 	resultType reflect.Type
 	params     validator
 	invoke     func(context.Context, Caller, *methodCore, jsontext.Value, func(jsontext.Value) error) (any, error)
-}
 
-// registeredMethod is a method as one Registry serves it, with the calls of
-// it in progress there. A definition can serve in several registries, and
-// each counts its own calls.
-type registeredMethod struct {
-	def     *methodCore
+	// running counts the calls of the method in progress.
 	running atomic.Int64
 }
 
@@ -450,7 +445,7 @@ func describeTypes(schema MethodSchema, params func(reflect.Type, map[string]*js
 
 // call runs the method for caller, counting it in running from when it is
 // allowed until it returns, however it returns.
-func (mc *methodCore) call(ctx context.Context, caller Caller, raw jsontext.Value, emit func(jsontext.Value) error, running *atomic.Int64) (jsontext.Value, error) {
+func (mc *methodCore) call(ctx context.Context, caller Caller, raw jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
 	if !mc.allows(caller) {
 		first := mc.callers[0]
 		return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s is only for %s: call it on %s, not %s", mc.meta.Name, first.Description, first.Socket, caller.schema().Socket)}
@@ -459,8 +454,8 @@ func (mc *methodCore) call(ctx context.Context, caller Caller, raw jsontext.Valu
 		return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s works only on the server's own machine: call it on %s there, not from %s", mc.meta.Name, mc.callers[0].Socket, owner.Device.Name)}
 	}
 
-	running.Add(1)
-	defer running.Add(-1)
+	mc.running.Add(1)
+	defer mc.running.Add(-1)
 	output, err := mc.invoke(ctx, caller, mc, raw, emit)
 	if err != nil {
 		return nil, err
@@ -569,7 +564,7 @@ func describe(method MethodSchema) *jsonschema.Schema {
 
 // Registry routes calls to the methods it was made with.
 type Registry struct {
-	methods  map[string]*registeredMethod
+	methods  map[string]*methodCore
 	services map[string]*Service
 
 	manifestOnce sync.Once
@@ -580,7 +575,7 @@ type Registry struct {
 // defined twice.
 func NewRegistry(methods ...Method) *Registry {
 	r := &Registry{
-		methods:  make(map[string]*registeredMethod, len(methods)),
+		methods:  make(map[string]*methodCore, len(methods)),
 		services: map[string]*Service{},
 	}
 
@@ -596,7 +591,7 @@ func NewRegistry(methods ...Method) *Registry {
 		if _, duplicate := r.methods[m.core.meta.Name]; duplicate {
 			panic(fmt.Sprintf("api: method %q: defined more than once", m.core.meta.Name))
 		}
-		r.methods[m.core.meta.Name] = &registeredMethod{def: m.core}
+		r.methods[m.core.meta.Name] = m.core
 	}
 	return r
 }
@@ -610,8 +605,7 @@ func (r *Registry) Manifest() Manifest {
 			Errors:  codes,
 			Defs:    map[string]*jsonschema.Schema{},
 		}
-		for _, registered := range r.methods {
-			mc := registered.def
+		for _, mc := range r.methods {
 			m.Methods = append(m.Methods, describeTypes(mc.meta, closedShapeFor, mc.params.t, mc.eventsType, mc.resultType, m.Defs))
 		}
 		for _, service := range r.services {
@@ -631,19 +625,19 @@ func (r *Registry) Manifest() Manifest {
 // Ordered reports whether the method name was defined Ordered.
 func (r *Registry) Ordered(name string) bool {
 	m := r.methods[name]
-	return m != nil && m.def.meta.Ordered
+	return m != nil && m.meta.Ordered
 }
 
 // Repeatable reports whether the method name was defined Repeatable.
 func (r *Registry) Repeatable(name string) bool {
 	m := r.methods[name]
-	return m != nil && m.def.meta.Repeatable
+	return m != nil && m.meta.Repeatable
 }
 
 // Snapshots reports whether the method name streams snapshots.
 func (r *Registry) Snapshots(name string) bool {
 	m := r.methods[name]
-	return m != nil && m.def.snapshots
+	return m != nil && m.snapshots
 }
 
 // Described is one method as GET /api/help describes it, with the definitions
@@ -703,7 +697,7 @@ func (r *Registry) Call(ctx context.Context, caller Caller, name string, params 
 		params = emptyObject
 	}
 
-	result, err := m.def.call(ctx, caller, params, emit, &m.running)
+	result, err := m.call(ctx, caller, params, emit)
 	if err == nil {
 		return result, nil
 	}
