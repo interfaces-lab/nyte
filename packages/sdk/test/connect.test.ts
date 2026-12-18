@@ -850,3 +850,40 @@ test("reconnecting an idle turns.watch skips resending the unchanged snapshot an
     connection.close();
   }
 });
+
+test("a turns.watch after the sequence a parked feed holds sends nothing until the chat moves, and ends when the chat is deleted", async () => {
+  const connection = open(localSocket(rig.socket));
+  const chat = newChat();
+
+  try {
+    await opened(connection);
+    await connection.call("chats.create", { id: chat, title: "parked" });
+    const held = await first(connection, chat);
+    const quiet = connection
+      .watch("turns.watch", { chat, after: held.sequence })
+      [Symbol.asyncIterator]();
+    const heard = quiet.next();
+    await connection.call("chats.update", { chat, title: "moved" });
+    const moved = await heard;
+    expect(moved.done === true ? undefined : moved.value.chat.title).toBe("moved");
+    await quiet.return?.();
+
+    const now = await first(connection, chat);
+    const parked = connection
+      .watch("turns.watch", { chat, after: now.sequence })
+      [Symbol.asyncIterator]();
+    const ended = parked.next().then(
+      (step) => (step.done === true ? "ended" : "sent"),
+      () => "failed",
+    );
+    await connection.call("chats.delete", { chat });
+    expect(await ended).not.toBe("sent");
+  } finally {
+    connection.close();
+  }
+});
+
+async function first(connection: Connection, chat: IdChat): Promise<ChatsChange> {
+  for await (const event of connection.watch("turns.watch", { chat })) return event;
+  throw new Error(`turns.watch of ${chat} ended before its first event`);
+}

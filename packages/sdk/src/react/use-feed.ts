@@ -14,7 +14,8 @@ import type {
   WorkspaceChange,
   WorkspacesWorkspaceList,
 } from "../server/client.ts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { runIsActive } from "../view/format.ts";
 
 /**
  * A watched snapshot: idle without a key, loading, ready with the latest data, or the error that
@@ -63,11 +64,25 @@ function sameJSON(a: unknown, b: unknown): boolean {
 }
 
 const IDLE_RETENTION_MS = 5 * 60_000;
-const MAX_RETAINED_IDLE = 3;
+const MAX_RETAINED_IDLE = 16;
+const ENDED_EMPTY = "The watch ended before it sent anything.";
 
 interface Retention {
   readonly all: Set<() => void>;
   readonly idle: Set<() => void>;
+  trimming: boolean;
+}
+
+function trimAfterCommit(retention: Retention): void {
+  if (retention.trimming) return;
+  retention.trimming = true;
+  queueMicrotask(() => {
+    retention.trimming = false;
+    for (const dispose of retention.idle) {
+      if (retention.idle.size <= MAX_RETAINED_IDLE) break;
+      dispose();
+    }
+  });
 }
 
 const retentions = new WeakMap<Connection, Retention>();
@@ -86,7 +101,8 @@ function retentionFor(connection: Connection): Retention {
   const existing = retentions.get(connection);
   if (existing !== undefined) return existing;
 
-  const retention: Retention = { all: new Set(), idle: new Set() };
+  const retention: Retention = { all: new Set(), idle: new Set(), trimming: false };
+  if (connectionHalted(connection)) return retention;
   const unsub = connection.state.subscribe(() => {
     if (!connectionHalted(connection)) return;
     for (const dispose of retention.all) dispose();
@@ -97,23 +113,73 @@ function retentionFor(connection: Connection): Retention {
   return retention;
 }
 
+type OpenStream<T> = (signal: AbortSignal, last: T | undefined) => AsyncIterable<T>;
+
+type Idle<T> =
+  | { readonly kind: "open" }
+  | { readonly kind: "none" }
+  | { readonly kind: "parked"; readonly parkable: (last: T) => boolean };
+
+const KEEP_OPEN = { kind: "open" } as const;
+const KEEP_NONE = { kind: "none" } as const;
+
+interface Follow<T> {
+  readonly update: (data: T) => void;
+  readonly end: (message: string | undefined) => void;
+}
+
+function follow<T>(
+  openStream: (signal: AbortSignal) => AsyncIterable<T>,
+  shown: T | undefined,
+  { update, end }: Follow<T>,
+): () => void {
+  const controller = new AbortController();
+  void (async () => {
+    let last: { readonly data: T } | undefined = shown === undefined ? undefined : { data: shown };
+    try {
+      for await (const snapshot of openStream(controller.signal)) {
+        if (controller.signal.aborted) return;
+        if (last !== undefined && sameJSON(last.data, snapshot)) continue;
+        last = { data: snapshot };
+        update(snapshot);
+      }
+      if (!controller.signal.aborted) end(undefined);
+    } catch (cause: unknown) {
+      if (controller.signal.aborted) return;
+      end(cause instanceof Error ? cause.message : String(cause));
+    }
+  })();
+  return () => controller.abort();
+}
+
 interface SharedEntry<T> {
   state: FeedState<T>;
-  readonly listeners: Set<(state: FeedState<T>) => void>;
+  readonly listeners: Set<() => void>;
   readonly dispose: () => void;
+  readonly park: () => void;
+  readonly restart: () => void;
+  opening: OpenStream<T>;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   ended: boolean;
   disposed: boolean;
+  parked: boolean;
 }
 
 interface FeedPool<T> {
-  peek(connection: Connection, streamKey: string): FeedState<T> | undefined;
+  read(connection: Connection, streamKey: string): FeedState<T> | undefined;
   subscribe(
     connection: Connection,
     streamKey: string,
-    openStream: (signal: AbortSignal) => AsyncIterable<T>,
-    retain: boolean,
-    onUpdate: (state: FeedState<T>) => void,
+    openStream: OpenStream<T>,
+    idle: Idle<T>,
+    onChange: () => void,
+  ): () => void;
+  warm(
+    connection: Connection,
+    streamKey: string,
+    openStream: OpenStream<T>,
+    idle: Idle<T>,
+    holdMs: number,
   ): () => void;
 }
 
@@ -124,44 +190,93 @@ function createFeedPool<T>(): FeedPool<T> {
     entries: Map<string, SharedEntry<T>>,
     retention: Retention,
     streamKey: string,
-    openStream: (signal: AbortSignal) => AsyncIterable<T>,
+    openStream: OpenStream<T>,
+    idle: Idle<T>,
   ): SharedEntry<T> => {
     let stop: () => void = () => undefined;
+    const set = (state: FeedState<T>): void => {
+      entry.state = state;
+      for (const listener of entry.listeners) listener();
+    };
+    const start = (): void => {
+      stop();
+      const shown = entry.state.status === "ready" ? entry.state.data : undefined;
+      stop = follow((signal) => entry.opening(signal, shown), shown, {
+        update: (data) => {
+          if (!entry.parked) return set({ status: "ready", data });
+          if (idle.kind !== "parked" || !idle.parkable(data)) return entry.dispose();
+          entry.state = { status: "ready", data };
+          start();
+        },
+        end: (message) => {
+          if (entry.parked) return entry.dispose();
+          entry.ended = true;
+          if (message !== undefined) set({ status: "error", message });
+          else if (entry.state.status === "loading") set({ status: "error", message: ENDED_EMPTY });
+          if (entry.listeners.size === 0) entry.dispose();
+        },
+      });
+    };
     const entry: SharedEntry<T> = {
       state: LOADING,
       listeners: new Set(),
+      opening: openStream,
       idleTimer: undefined,
       ended: false,
       disposed: false,
+      parked: false,
       dispose: () => {
         if (entry.disposed) return;
         entry.disposed = true;
         clearTimeout(entry.idleTimer);
         retention.idle.delete(entry.dispose);
         retention.all.delete(entry.dispose);
-        if (entries.get(streamKey) === entry) entries.delete(streamKey);
+        if (entry.listeners.size === 0 && entries.get(streamKey) === entry) {
+          entries.delete(streamKey);
+        }
         stop();
       },
+      park: () => {
+        if (entry.disposed || entry.parked || entry.listeners.size > 0) return;
+        if (idle.kind === "open") return;
+        const { state } = entry;
+        if (idle.kind === "none" || state.status !== "ready" || !idle.parkable(state.data)) {
+          return entry.dispose();
+        }
+        entry.parked = true;
+        start();
+      },
+      restart: () => {
+        entry.ended = false;
+        set(LOADING);
+        start();
+      },
     };
-    stop = subscribeSnapshot(openStream, (next) => {
-      if (entry.disposed) return;
-      entry.state = next;
-      if (next.status === "error") entry.ended = true;
-      for (const listener of entry.listeners) listener(next);
-      if (entry.ended && entry.listeners.size === 0) entry.dispose();
-    });
+    start();
     entries.set(streamKey, entry);
     retention.all.add(entry.dispose);
     return entry;
   };
 
-  return {
-    peek(connection, streamKey) {
-      const entry = byConnection.get(connection)?.get(streamKey);
-      if (entry === undefined || entry.ended || entry.state.status === "loading") return undefined;
-      return entry.state;
+  const pool: FeedPool<T> = {
+    read(connection, streamKey) {
+      return byConnection.get(connection)?.get(streamKey)?.state;
     },
-    subscribe(connection, streamKey, openStream, retain, onUpdate) {
+    warm(connection, streamKey, openStream, idle, holdMs) {
+      const release = pool.subscribe(connection, streamKey, openStream, idle, () => undefined);
+      let held = true;
+      const letGo = (): void => {
+        if (!held) return;
+        held = false;
+        clearTimeout(timer);
+        release();
+      };
+      const timer = setTimeout(letGo, holdMs);
+
+      unref(timer);
+      return letGo;
+    },
+    subscribe(connection, streamKey, openStream, idle, onChange) {
       let entries = byConnection.get(connection);
       if (entries === undefined) {
         entries = new Map();
@@ -169,36 +284,40 @@ function createFeedPool<T>(): FeedPool<T> {
       }
       const retention = retentionFor(connection);
       let entry = entries.get(streamKey);
-      if (entry?.ended === true) {
-        entry.dispose();
-        entry = undefined;
-      }
       if (entry === undefined) {
-        entry = open(entries, retention, streamKey, openStream);
+        entry = open(entries, retention, streamKey, openStream, idle);
       } else {
+        entry.opening = openStream;
         clearTimeout(entry.idleTimer);
         entry.idleTimer = undefined;
         retention.idle.delete(entry.dispose);
+        entry.parked = false;
+        if (entry.ended) entry.restart();
       }
 
       const active = entry;
-      active.listeners.add(onUpdate);
-      if (active.state.status !== "loading") onUpdate(active.state);
+      active.listeners.add(onChange);
 
       return () => {
-        active.listeners.delete(onUpdate);
-        if (active.listeners.size > 0 || active.disposed) return;
-        if (!retain || active.ended || connectionHalted(connection)) return active.dispose();
+        active.listeners.delete(onChange);
+        if (active.listeners.size > 0) return;
+        if (active.disposed) {
+          if (entries.get(streamKey) === active) entries.delete(streamKey);
+          return;
+        }
+        if (idle.kind === "none" || active.ended || connectionHalted(connection)) {
+          return active.dispose();
+        }
         retention.idle.add(active.dispose);
         active.idleTimer = setTimeout(active.dispose, IDLE_RETENTION_MS);
         unref(active.idleTimer);
-        for (const dispose of retention.idle) {
-          if (retention.idle.size <= MAX_RETAINED_IDLE) break;
-          dispose();
-        }
+        if (idle.kind === "parked") queueMicrotask(active.park);
+        trimAfterCommit(retention);
       };
     },
   };
+
+  return pool;
 }
 
 function useSharedSnapshotFeed<T>(
@@ -206,30 +325,22 @@ function useSharedSnapshotFeed<T>(
   connection: Connection,
   key: string | undefined,
   streamKey: string | undefined,
-  openStream: (signal: AbortSignal) => AsyncIterable<T>,
-  retain = true,
+  openStream: OpenStream<T>,
+  idle: Idle<T> = KEEP_OPEN,
 ): FeedState<T> {
-  const cached = streamKey === undefined ? undefined : pool.peek(connection, streamKey);
-  const [entry, setEntry] = useState<KeyedFeed<T>>(() => ({
-    key,
-    state: key === undefined ? IDLE : (cached ?? LOADING),
-  }));
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- Subscribes to a shared server watch feed with deduplication and idle retention.
-  useEffect(() => {
-    if (key === undefined || streamKey === undefined) return undefined;
-    return pool.subscribe(connection, streamKey, openStream, retain, (state) => {
-      setEntry((current) =>
-        current.key === key && current.state === state ? current : { key, state },
-      );
-    });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- streamKey and connection uniquely identify the watch.
-  }, [pool, connection, key, streamKey, retain]);
-
-  if (key === undefined) return IDLE;
-  if (entry.key === key && entry.state.status !== "loading") return entry.state;
-  if (cached !== undefined) return cached;
-  return entry.key === key ? entry.state : LOADING;
+  const subscribe = useCallback(
+    (onChange: () => void) =>
+      key === undefined || streamKey === undefined
+        ? () => undefined
+        : pool.subscribe(connection, streamKey, openStream, idle, onChange),
+    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- streamKey and connection name the watch, and key says when to subscribe again.
+    [pool, connection, key, streamKey],
+  );
+  const read = (): FeedState<T> =>
+    key === undefined || streamKey === undefined
+      ? IDLE
+      : (pool.read(connection, streamKey) ?? LOADING);
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 const chatsPool = createFeedPool<ChatsListChange & { readonly limit: number }>();
@@ -253,26 +364,12 @@ export function subscribeSnapshot<T>(
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
   onUpdate: (state: FeedState<T>) => void,
 ): () => void {
-  const controller = new AbortController();
-  void (async () => {
-    let shown: { readonly data: T } | undefined;
-    try {
-      for await (const snapshot of openStream(controller.signal)) {
-        if (controller.signal.aborted) return;
-        if (shown !== undefined && sameJSON(shown.data, snapshot)) continue;
-        shown = { data: snapshot };
-        onUpdate({ status: "ready", data: snapshot });
-      }
-    } catch (cause: unknown) {
-      if (controller.signal.aborted) return;
-      const message = cause instanceof Error ? cause.message : String(cause);
-      onUpdate({ status: "error", message });
-    }
-  })();
-
-  return () => {
-    controller.abort();
-  };
+  return follow(openStream, undefined, {
+    update: (data) => onUpdate({ status: "ready", data }),
+    end: (message) => {
+      if (message !== undefined) onUpdate({ status: "error", message });
+    },
+  });
 }
 
 /**
@@ -353,8 +450,36 @@ export function useChatsFeed(
     "chats.watch",
     `chats.watch:${String(limit)}`,
     (signal) => limitedChats(connection, limit, signal),
-    false,
+    KEEP_NONE,
   );
+}
+
+const parkTurns: Idle<ChatsChange> = {
+  kind: "parked",
+  parkable: (last) => last.sequence !== undefined && !last.runs.some(runIsActive),
+};
+
+const WARM_HOLD_MS = 3000;
+
+function turnsKey(chatId: IdChat, brief: boolean): string {
+  return `turns.watch:${chatId}${brief ? ":brief" : ""}`;
+}
+
+function openTurns(
+  connection: Connection,
+  chatId: IdChat,
+  brief: boolean,
+): OpenStream<ChatsChange> {
+  return (signal, last) =>
+    connection.watch(
+      "turns.watch",
+      {
+        chat: chatId,
+        ...(brief ? { brief } : {}),
+        ...(last?.sequence === undefined ? {} : { after: last.sequence }),
+      },
+      { signal },
+    );
 }
 
 export function useTurnsFeed(
@@ -363,16 +488,34 @@ export function useTurnsFeed(
   attempt = 0,
   { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsChange> {
-  const key =
-    chatId === undefined
-      ? undefined
-      : `turns.watch:${chatId}:${String(attempt)}${brief ? ":brief" : ""}`;
-  return useSharedSnapshotFeed(turnsPool, connection, key, key, (signal) =>
-    connection.watch(
-      "turns.watch",
-      brief ? { chat: chatId ?? "", brief } : { chat: chatId ?? "" },
-      { signal },
-    ),
+  const streamKey = chatId === undefined ? undefined : turnsKey(chatId, brief);
+  return useSharedSnapshotFeed(
+    turnsPool,
+    connection,
+    streamKey === undefined ? undefined : `${streamKey}:${String(attempt)}`,
+    streamKey,
+    openTurns(connection, chatId ?? "", brief),
+    parkTurns,
+  );
+}
+
+/**
+ * Opens a chat's {@linkcode useTurnsFeed} before its screen mounts, such as when the person
+ * points at its row, so the screen draws the chat's rows in its first frame. The feed is held 3 s,
+ * or until the returned function lets it go; a screen that doesn't come by then leaves it as a
+ * chat left is left, watched after its sequence or not at all.
+ */
+export function warmTurnsFeed(
+  connection: Connection,
+  chatId: IdChat,
+  { brief = false }: WorkReadOptions = {},
+): () => void {
+  return turnsPool.warm(
+    connection,
+    turnsKey(chatId, brief),
+    openTurns(connection, chatId, brief),
+    parkTurns,
+    WARM_HOLD_MS,
   );
 }
 
