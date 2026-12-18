@@ -26,6 +26,32 @@ const clipped = new WeakMap<
   { readonly texts: readonly ClippedText[]; readonly feed: TurnSteps | undefined }
 >();
 
+function sameEntries<V>(
+  a: ReadonlyMap<string, V> | undefined,
+  b: ReadonlyMap<string, V> | undefined,
+): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.size !== b.size) return false;
+  for (const [key, value] of a) if (b.get(key) !== value) return false;
+
+  return true;
+}
+
+function matcher<V>(now: ReadonlyMap<string, V> | undefined) {
+  const seen = new Map<ReadonlyMap<string, V> | undefined, boolean>();
+
+  return (held: ReadonlyMap<string, V> | undefined): boolean => {
+    let same = seen.get(held);
+
+    if (same === undefined) {
+      same = sameEntries(held, now);
+      seen.set(held, same);
+    }
+
+    return same;
+  };
+}
+
 function sameFeed(a: TurnSteps | undefined, b: TurnSteps | undefined): boolean {
   if (a === b) return true;
   if (a?.status !== "ready" || b?.status !== "ready") return a?.status === b?.status;
@@ -44,6 +70,8 @@ function sameFeed(a: TurnSteps | undefined, b: TurnSteps | undefined): boolean {
 export function turnViews(input: TranscriptInput): readonly TurnView[] {
   const { turns } = input;
   const runs = new Map(input.runs.map((run) => [run.id, run]));
+  const sameCanvases = matcher(input.canvases);
+  const sameWhole = matcher(input.whole);
   const reads = turns.map((turn, index) => {
     const inputs: ViewInputs = {
       run: runs.get(turn.run),
@@ -62,8 +90,8 @@ export function turnViews(input: TranscriptInput): readonly TurnView[] {
       held.inputs.before === inputs.before &&
       held.inputs.after === inputs.after &&
       held.inputs.live === inputs.live &&
-      held.inputs.canvases === inputs.canvases &&
-      held.inputs.whole === inputs.whole;
+      sameCanvases(held.inputs.canvases) &&
+      sameWhole(held.inputs.whole);
 
     return { turn, inputs, view: same ? held.view : undefined };
   });

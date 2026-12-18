@@ -6,6 +6,19 @@ import { turnClippedTexts } from "./turn-views.ts";
 
 type ReadEntry = (entry: IdEntry) => Promise<ChatsEntry>;
 
+const KEPT_TEXTS = 200;
+
+const kept = new Map<string, string>();
+
+function keep(key: string, text: string): void {
+  kept.delete(key);
+  kept.set(key, text);
+  for (const oldest of kept.keys()) {
+    if (kept.size <= KEPT_TEXTS) break;
+    kept.delete(oldest);
+  }
+}
+
 /** The whole texts of what a chat's snapshots hold cut short; see {@linkcode useWholeText}. */
 export interface WholeText {
   /** The texts read so far, by step key, or by entry for a reply. */
@@ -38,7 +51,14 @@ export function useWholeText(
     return reading;
   };
 
-  const wanted = turnClippedTexts(turns, work).filter((text) => !texts.has(text.key));
+  const clipped = turnClippedTexts(turns, work);
+  const known = clipped.flatMap((text) => {
+    const whole = texts.has(text.key) ? undefined : kept.get(text.key);
+
+    return whole === undefined ? [] : [[text.key, whole] as const];
+  });
+  const shown = known.length === 0 ? texts : new Map([...texts, ...known]);
+  const wanted = clipped.filter((text) => !shown.has(text.key));
   const load = useEffectEvent(() => {
     if (read === undefined) return;
 
@@ -47,6 +67,7 @@ export function useWholeText(
         (whole) => {
           const said = entryText(whole, text.part);
 
+          keep(text.key, said);
           setTexts((current) =>
             current.get(text.key) === said ? current : new Map(current).set(text.key, said),
           );
@@ -63,7 +84,7 @@ export function useWholeText(
   }, [wantedKey]);
 
   return {
-    texts,
+    texts: shown,
     reply:
       read === undefined
         ? undefined
