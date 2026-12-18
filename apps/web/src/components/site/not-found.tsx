@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "@nyte-ai/ui/link";
+import { Link as RouterLink } from "@tanstack/react-router";
 
 export function NotFound() {
   return (
@@ -6,9 +7,7 @@ export function NotFound() {
       <h1 className="text-2xl font-medium">Page not found</h1>
       <p className="text-muted-foreground">
         This page moved or never existed.{" "}
-        <Link to="/docs/$" className="text-foreground underline underline-offset-4">
-          Read the docs
-        </Link>
+        <Link render={<RouterLink to="/docs/$" />}>Read the docs</Link>
       </p>
     </main>
   );

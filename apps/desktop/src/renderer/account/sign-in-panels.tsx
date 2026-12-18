@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
+import { Link } from "@nyte-ai/ui/link";
 import { toast } from "@nyte-ai/ui/toast";
 import { answerLogin } from "./login-attempts.ts";
 import type { LoginAttemptView } from "./login-attempts.ts";
@@ -37,11 +38,10 @@ function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactEleme
         </code>
         <span {...props(text.base, styles.deviceCodeLead)}>
           Enter this code on{" "}
-          <a
+          <Link
             href={verificationUri}
             target="_blank"
             rel="noreferrer"
-            {...props(styles.deviceCodeLink)}
             onClick={(event) => {
               event.preventDefault();
               openExternal(
@@ -51,7 +51,7 @@ function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactEleme
             }}
           >
             {linkText(verificationUri)}
-          </a>
+          </Link>
         </span>
         <Button
           iconOnly

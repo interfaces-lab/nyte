@@ -10,6 +10,7 @@ import type {
 import { NO_DESIGN, webUrl } from "../../shared/browser-contract.ts";
 import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
+import { Banner } from "@nyte-ai/ui/banner";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -136,21 +137,6 @@ const styles = create({
   messageDetail: {
     color: role.contentSecondary,
   },
-  notice: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    flexShrink: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2_5,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: role.strokeQuaternary,
-    color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-  },
-  noticeText: { flex: 1, minWidth: 0 },
   agentBadge: {
     display: "inline-flex",
     alignItems: "center",
@@ -654,15 +640,13 @@ export function BrowserPanel({
         <DesignBar views={design.views} onChange={changeDesign} onPointerDone={page.focus} />
       )}
       {failure !== undefined && (
-        <div role="alert" {...props(styles.notice)}>
-          <span {...props(truncate, styles.noticeText)}>{failure}</span>
-          <Button
-            iconOnly
-            icon="x"
-            aria-label="Dismiss browser error"
-            onClick={() => setFailure(undefined)}
-          />
-        </div>
+        <Banner
+          role="alert"
+          onDismiss={() => setFailure(undefined)}
+          dismissLabel="Dismiss browser error"
+        >
+          {failure}
+        </Banner>
       )}
       {bookmarks.visible && (
         <div aria-label="Bookmark bar" {...props(styles.bookmarks)}>

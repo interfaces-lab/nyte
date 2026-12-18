@@ -1,4 +1,4 @@
-import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -35,14 +35,6 @@ export const signInStyles = create({
     minWidth: 0,
     color: role.contentSecondary,
     overflowWrap: "anywhere",
-  },
-  deviceCodeLink: {
-    color: role.contentPrimary,
-    textDecorationLine: {
-      default: "none",
-      ":hover": { [media.hover]: "underline" },
-    },
-    textUnderlineOffset: 3,
   },
   deviceCodeNote: {
     color: role.contentSecondary,

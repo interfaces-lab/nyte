@@ -1,9 +1,5 @@
+import { Banner } from "@nyte-ai/ui/banner";
 import { Button } from "@nyte-ai/ui/button";
-import { Icon } from "@nyte-ai/ui/icon";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { create, props } from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { LanguageApi } from "./language-api.ts";
 import { findLanguage } from "./language-types.ts";
@@ -16,25 +12,6 @@ type Waiting = Extract<LanguageServerView["state"], { readonly kind: "missing" |
 function waits(state: LanguageServerView["state"]): state is Waiting {
   return state.kind === "missing" || state.kind === "failed";
 }
-
-const styles = create({
-  card: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    flexShrink: 0,
-    marginBlockStart: space.s1_5,
-    marginInline: space.s2,
-    paddingBlock: space.s1_5,
-    paddingInlineStart: space.s2_5,
-    // oxlint-disable-next-line nyte-design/inset-holds-gap -- the trailing buttons carry their own inline padding, so their labels already sit further in than the gap
-    paddingInlineEnd: space.s1_5,
-    borderRadius: radius.control,
-    backgroundColor: role.bgMuted,
-    color: role.contentSecondary,
-  },
-  message: { flex: 1, minWidth: 0, textWrap: "pretty", overflowWrap: "anywhere" },
-});
 
 /**
  * Says above a file why it has no code intelligence: its language server isn't installed, or it
@@ -96,19 +73,12 @@ export function LanguageBar(input: {
   if (notice === dismissed) return null;
 
   return (
-    <div role="status" {...props(text.sm, styles.card)}>
-      <Icon name="circle-info" size="sm" />
-      {waiting.state.kind === "missing" ? (
-        <span {...props(styles.message)}>
-          {language.label} code intelligence needs a language server: {waiting.state.hint}.
-        </span>
-      ) : (
-        <>
-          <span {...props(styles.message)}>
-            {waiting.server} stopped. {waiting.state.reason}
-          </span>
+    <Banner
+      icon="circle-info"
+      action={
+        waiting.state.kind === "failed" && (
           <Button
-            size="xs"
+            size="sm"
             variant="outline"
             onClick={() =>
               void api
@@ -119,15 +89,13 @@ export function LanguageBar(input: {
           >
             Try Again
           </Button>
-        </>
-      )}
-      <Button
-        size="xs"
-        iconOnly
-        icon="close"
-        aria-label="Dismiss"
-        onClick={() => setDismissed(notice)}
-      />
-    </div>
+        )
+      }
+      onDismiss={() => setDismissed(notice)}
+    >
+      {waiting.state.kind === "missing"
+        ? `${language.label} code intelligence needs a language server: ${waiting.state.hint}.`
+        : `${waiting.server} stopped. ${waiting.state.reason}`}
+    </Banner>
   );
 }

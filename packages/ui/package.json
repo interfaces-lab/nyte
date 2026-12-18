@@ -24,6 +24,11 @@
       "types": "./dist/badge.d.ts",
       "default": "./dist/badge.js"
     },
+    "./banner": {
+      "nyte-source": "./src/banner.tsx",
+      "types": "./dist/banner.d.ts",
+      "default": "./dist/banner.js"
+    },
     "./breadcrumbs": {
       "nyte-source": "./src/breadcrumbs.tsx",
       "types": "./dist/breadcrumbs.d.ts",
@@ -58,6 +63,11 @@
       "nyte-source": "./src/marker.tsx",
       "types": "./dist/marker.d.ts",
       "default": "./dist/marker.js"
+    },
+    "./link": {
+      "nyte-source": "./src/link.tsx",
+      "types": "./dist/link.d.ts",
+      "default": "./dist/link.js"
     },
     "./loader": {
       "nyte-source": "./src/loader.tsx",

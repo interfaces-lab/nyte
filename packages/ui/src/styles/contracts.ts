@@ -172,6 +172,8 @@ export const restyleContracts = {
   },
   Divider: placed("packages/ui/src/divider.tsx"),
   Badge: placed("packages/ui/src/badge.tsx", ["tone", "dot"]),
+  Banner: placed("packages/ui/src/banner.tsx", ["tone", "icon"]),
+  Link: heading("packages/ui/src/link.tsx"),
   Breadcrumbs: sized("packages/ui/src/breadcrumbs.tsx", ["size"]),
   EmptyState: {
     file: "packages/ui/src/empty-state.tsx",

@@ -2,12 +2,8 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdTerminal } from "@nyte-ai/sdk/server";
 import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
 import type { LanePosition, LaneSocket, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
+import { Banner } from "@nyte-ai/ui/banner";
 import { Button } from "@nyte-ai/ui/button";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent } from "@nyte-ai/ui/surface-theme";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -736,15 +732,16 @@ function TerminalTabSession(propsInput: {
         />
       )}
       {banner !== null && (
-        <div
-          role={banner.danger ? "alert" : "status"}
-          {...props(text.sm, banner.danger && intent.danger, styles.banner, hairline.blockEnd)}
+        <Banner
+          tone={banner.danger ? "danger" : "neutral"}
+          action={
+            <Button size="sm" variant="outline" icon="refresh" onClick={onRestart}>
+              Restart
+            </Button>
+          }
         >
-          <span>{banner.message}</span>
-          <Button size="sm" variant="outline" icon="refresh" onClick={onRestart}>
-            Restart
-          </Button>
-        </div>
+          {banner.message}
+        </Banner>
       )}
       <div
         ref={containerRef}
@@ -806,16 +803,6 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-  },
-  banner: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s2,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s3,
-    color: role.contentSecondary,
-    flexShrink: 0,
   },
   viewport: { flex: 1, minWidth: 0, minHeight: 0, overflow: "clip" },
 });
