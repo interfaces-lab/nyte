@@ -88,6 +88,8 @@ export interface SidebarProps {
   readonly onRemoveWorkspace?: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
   readonly onUpdateWorkspace?: (workspace: IdWorkspace, change: WorkspaceChange) => void;
   readonly onSelectChat: (chatId: IdChat, intent: OpenChatIntent) => void;
+  /** Starts reading a chat the pointer rests on or presses, so it opens with its rows drawn. */
+  readonly onWarmChat?: (chatId: IdChat) => void;
   readonly onSelectDraft: (draftId: string) => void;
   readonly onDeleteDraft: (draftId: string) => void;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
@@ -252,6 +254,8 @@ function DraftRow({
   );
 }
 
+const WARM_AFTER_MS = 150;
+
 function ChatRow({
   chat,
   selected,
@@ -262,6 +266,7 @@ function ChatRow({
   now,
   showUpdated = true,
   onSelect,
+  onWarm,
   onPin,
   onArchive,
   onDelete,
@@ -276,6 +281,7 @@ function ChatRow({
   readonly now: number;
   readonly showUpdated?: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
+  readonly onWarm?: (chatId: IdChat) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
   readonly onArchive: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onDelete: (chatId: IdChat) => void;
@@ -289,6 +295,11 @@ function ChatRow({
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
   const [confirmDialog] = useState(() => createConfirmHandle<"delete">());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stopResting = (): void => {
+    clearTimeout(resting.current);
+    resting.current = undefined;
+  };
 
   const commitRename = (): void => {
     if (draftName === undefined) return;
@@ -365,7 +376,17 @@ function ChatRow({
       <Row.Primary
         ref={returnFocusRef}
         aria-current={selected ? "page" : undefined}
-        onPointerDown={(event) => beginChatDrag(chat.id, title, event)}
+        onPointerEnter={() => {
+          if (onWarm === undefined || selected) return;
+          stopResting();
+          resting.current = setTimeout(() => onWarm(chat.id), WARM_AFTER_MS);
+        }}
+        onPointerLeave={stopResting}
+        onPointerDown={(event) => {
+          stopResting();
+          if (!selected) onWarm?.(chat.id);
+          beginChatDrag(chat.id, title, event);
+        }}
         onClick={(event) => {
           if (!takeDragClick()) onSelect(chat.id, openIntentForClick(event));
         }}
@@ -488,6 +509,7 @@ export function Sidebar({
   onRemoveWorkspace,
   onUpdateWorkspace,
   onSelectChat,
+  onWarmChat,
   onSelectDraft,
   onDeleteDraft,
   onPinChat,
@@ -535,6 +557,7 @@ export function Sidebar({
         now={now}
         showUpdated={showUpdated}
         onSelect={onSelectChat}
+        onWarm={onWarmChat}
         onPin={onPinChat}
         onArchive={onArchiveChat}
         onDelete={onDeleteChat}

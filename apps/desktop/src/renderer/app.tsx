@@ -13,6 +13,7 @@ import {
   useSettingsFeed,
   useWatchLimit,
   useWorkspacesFeed,
+  warmTurnsFeed,
 } from "@nyte-ai/sdk/react";
 import { useDraftFolder } from "./composer/draft-folder.ts";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
@@ -596,6 +597,7 @@ export function App({
                   )
               }
               onSelectChat={selectChat}
+              onWarmChat={(chatId) => void warmTurnsFeed(connection, chatId)}
               onSelectDraft={showDraft}
               onDeleteDraft={deleteDraft}
               onPinChat={(chatId, pinned) =>
