@@ -77,8 +77,10 @@ export function ToolOutput({
         </Text>
       )}
       {shown.map((block, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the blocks of one tool's output are fixed, known by their place
         <Text key={index} selectable style={textStyle}>
           {textRuns(block).map((run, part) => (
+            // oxlint-disable-next-line react/no-array-index-key -- the runs of one block are fixed, known by their place
             <Fragment key={part}>
               {run.kind === "text" ? (
                 run.text

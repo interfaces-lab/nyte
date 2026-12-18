@@ -89,6 +89,7 @@ export function QuestionCallView({
   return (
     <div role="group" aria-label="Questions" {...props(text.base, styles.card, hairline.ring)}>
       {asked.map((item, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the questions of one call are fixed, and paired with its answers by place
         <dl key={index} {...props(styles.pair, hairline.blockStartBetween)}>
           <dt {...props(styles.question)}>{item.question}</dt>
           {answers[index] === undefined ? (

@@ -8,6 +8,7 @@ import {
   mcpFormServer,
   mcpLaunchLine,
   mcpServerConfig,
+  mcpVariable,
   splitCommandLine,
 } from "./mcp-config.ts";
 
@@ -69,7 +70,7 @@ test("editing a command server keeps what the dialog doesn't show and drops empt
       {
         ...form,
         commandLine: "uvx postgres-mcp --dsn postgresql://localhost/nyte",
-        env: [...form.env, { key: " ", value: "dropped" }],
+        env: [...form.env, mcpVariable(" ", "dropped")],
       },
       postgres,
     ),
@@ -91,7 +92,7 @@ test("a URL server sends its address, headers and exposure, and no command", () 
       transport: "url",
       commandLine: "left over",
       url: " https://mcp.linear.app/mcp ",
-      headers: [{ key: "Authorization", value: "Bearer t" }],
+      headers: [mcpVariable("Authorization", "Bearer t")],
       exposure: "direct",
     }),
   ).toEqual({

@@ -52,7 +52,7 @@ export function FileOutline({
           <ul aria-label="Outline" {...props(styles.list)}>
             {symbols.map((symbol, index) => (
               <OutlineRow
-                key={index}
+                key={`${String(symbol.line)}:${symbol.name}`}
                 viewKey={viewKey}
                 path={file.path}
                 symbol={symbol}

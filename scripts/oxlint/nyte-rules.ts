@@ -112,6 +112,7 @@ const correctness = {
   "react/jsx-no-duplicate-props": "error",
   "react/jsx-no-undef": "error",
   "react/jsx-props-no-spread-multi": "error",
+  "react/no-array-index-key": "error",
   "react/no-children-prop": "error",
   "react/no-danger-with-children": "error",
   "react/no-did-mount-set-state": "error",

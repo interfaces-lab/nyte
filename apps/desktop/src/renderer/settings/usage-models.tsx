@@ -440,6 +440,7 @@ function TopModel({
           <span aria-hidden="true" {...props(cards.spark)}>
             {recent.map((value, index) => (
               <span
+                // oxlint-disable-next-line react/no-array-index-key -- a bar is the day at its place in the spark line
                 key={index}
                 {...props(tintScope(tint), cards.sparkBar, tint !== undefined && cards.sparkLit)}
                 style={{ height: `${String(peak === 0 ? 0 : (value / peak) * 100)}%` }}

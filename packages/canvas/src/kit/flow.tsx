@@ -80,6 +80,7 @@ export function Steps({
         const last = index === items.length - 1;
 
         return (
+          // oxlint-disable-next-line react/no-array-index-key -- a step is numbered by its place, which is its identity
           <li key={index} {...props(steps.item)}>
             <span {...props(steps.rail)}>
               <span
@@ -150,6 +151,7 @@ export function Tracker({
   return (
     <div role="list" aria-label={label} {...props(tracker.root)}>
       {data.map((entry, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- a tracker's cell is the period at its place
         <Tooltip key={index}>
           <TooltipTrigger
             render={

@@ -243,9 +243,11 @@ function Moon({ size }: { size: number }) {
       style={{ width: size, height: size, minWidth: size, minHeight: size }}
     >
       {MOON.map((row, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the mark's rows are a fixed grid, known by their place
         <Voltra.HStack key={index} spacing={gap}>
           {row.map((spot, column) => (
             <Voltra.View
+              // oxlint-disable-next-line react/no-array-index-key -- the mark's spots are a fixed grid, known by their place
               key={column}
               style={{
                 width: cell,

@@ -200,6 +200,7 @@ function PdfPages(input: {
 
         return (
           <div
+            // oxlint-disable-next-line react/no-array-index-key -- a page's number is its identity, and a document's pages never move
             key={index}
             role="img"
             aria-label={

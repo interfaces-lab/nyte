@@ -62,6 +62,7 @@ export const Route = createFileRoute("/opengraph-image.png")({
               }}
             >
               {MOON.map((row, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- the mark's rows are fixed, known by their place
                 <div key={index} style={{ display: "flex", whiteSpace: "pre" }}>
                   {row}
                 </div>

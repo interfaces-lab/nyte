@@ -149,6 +149,7 @@ export function MarkupCanvas({
           <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
             {strokes.map((mark, index) => (
               <Polyline
+                // oxlint-disable-next-line react/no-array-index-key -- strokes are only added and undone at the end, so a stroke keeps its place
                 key={index}
                 points={polyline(mark.points, size)}
                 stroke={markupInks[mark.ink]}

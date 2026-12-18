@@ -87,6 +87,7 @@ function PlanList({ steps }: { readonly steps: readonly PlanStep[] }): ReactElem
     <ol {...props(styles.list)}>
       {steps.map((step, index) => (
         <li
+          // oxlint-disable-next-line react/no-array-index-key -- a step has no ID and keeps no state; a plan that changes redraws it in place
           key={index}
           {...props(
             styles.step,

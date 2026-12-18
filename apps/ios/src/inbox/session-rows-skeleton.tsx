@@ -24,6 +24,7 @@ export function SessionRowsSkeleton() {
   return (
     <>
       {SECTIONS.map((section, sectionIndex) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the placeholder's sections are a fixed shape
         <html.div key={sectionIndex} style={[styles.section, sectionIndex === 0 && styles.first]}>
           <Inset start="composer" end="composer">
             <html.div style={styles.header}>
@@ -32,6 +33,7 @@ export function SessionRowsSkeleton() {
           </Inset>
           {section.map((width, index) => (
             <Row
+              // oxlint-disable-next-line react/no-array-index-key -- the placeholder's rows are a fixed shape
               key={index}
               height="chat"
               inset="composer"

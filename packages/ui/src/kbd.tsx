@@ -144,6 +144,7 @@ export function Kbd({
       {keys.map((key, index) =>
         keycap ? (
           <span
+            // oxlint-disable-next-line react/no-array-index-key -- a shortcut's keys are fixed, and the same key can come twice
             key={`${key}-${index}`}
             {...props(
               styles.cap,
@@ -157,6 +158,7 @@ export function Kbd({
             <KeyLabel name={key} size={size} />
           </span>
         ) : (
+          // oxlint-disable-next-line react/no-array-index-key -- a shortcut's keys are fixed, and the same key can come twice
           <KeyLabel key={`${key}-${index}`} name={key} size={size} />
         ),
       )}

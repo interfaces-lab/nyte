@@ -397,6 +397,7 @@ function ModelRow({
               )}
             </span>
             {cells.map((cell, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- a row's cells are its fixed columns, known by their place
               <span key={index} {...props(styles.cell, index === 1 && styles.second)}>
                 {"share" in cell ? (
                   <>

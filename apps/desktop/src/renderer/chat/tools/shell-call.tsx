@@ -162,6 +162,7 @@ function CommandCode({
           token.text
         ) : (
           <span
+            // oxlint-disable-next-line react/no-array-index-key -- the tokens of one command line, which never change, are known by their place
             key={index}
             {...props(
               token.type === "command" && surfaceTheme.orange,

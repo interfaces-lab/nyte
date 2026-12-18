@@ -167,6 +167,7 @@ function CompletionRow({
       <SymbolKindGlyph kind={item.kind} />
       <span {...props(truncate, styles.label, item.deprecated && styles.deprecated)}>
         {parts.map((part, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- the pieces of one label, split by the match, are known by their place
           <span key={index} {...props(part.matched && styles.match)}>
             {part.text}
           </span>

@@ -109,6 +109,7 @@ export function QuestionCard({
                 <div {...props(styles.progress)}>
                   {dock.questions.map((field, index) => (
                     <Button
+                      // oxlint-disable-next-line react/no-array-index-key -- a questionnaire's questions are fixed, and each button is the step at its place
                       key={index}
                       size="2xs"
                       iconOnly

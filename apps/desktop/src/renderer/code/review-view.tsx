@@ -139,6 +139,7 @@ export function ReviewAnnotation({
               {...props(styles.removed)}
             >
               {hunk.removed.map((removed, offset) => (
+                // oxlint-disable-next-line react/no-array-index-key -- a hunk's removed lines are fixed, and a line's place in it is its identity
                 <div key={offset} {...props(styles.removedLine)}>
                   {removed.replace(/\r?\n$/u, "") || "\n"}
                 </div>

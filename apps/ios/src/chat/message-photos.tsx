@@ -101,6 +101,7 @@ export function MessagePhotos({
 
         if (!shownAsPhoto(file)) {
           return (
+            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
             <MessageContextMenu key={at} choices={choices}>
               <Pressable
                 accessibilityRole="button"
@@ -124,6 +125,7 @@ export function MessagePhotos({
 
         if (load.error instanceof ImageRemoved) {
           return (
+            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
             <MessageContextMenu key={at} choices={choices}>
               <Pressable
                 accessible
@@ -143,6 +145,7 @@ export function MessagePhotos({
 
         if (load.isError) {
           return (
+            // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
             <MessageContextMenu key={at} choices={choices}>
               <Pressable
                 accessibilityRole="button"
@@ -164,6 +167,7 @@ export function MessagePhotos({
         if (load.data === undefined) {
           return (
             <View
+              // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
               key={at}
               accessible
               accessibilityRole="image"
@@ -175,6 +179,7 @@ export function MessagePhotos({
         }
 
         return (
+          // oxlint-disable-next-line react/no-array-index-key -- a sent message's files never change, and the same file can be attached twice
           <MessageContextMenu key={at} choices={choices}>
             <Pressable
               ref={(view) => {

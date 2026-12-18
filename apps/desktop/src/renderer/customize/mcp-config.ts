@@ -83,9 +83,16 @@ export function mcpLaunchLine(view: ExtensionsMCPServer): string {
 
 export type McpTransport = "command" | "url";
 
+/** A variable or header row of the dialog; `id` names the row while it is edited, and isn't sent. */
 export interface McpVariable {
+  readonly id: string;
   readonly key: string;
   readonly value: string;
+}
+
+/** A new row for the dialog's variables or headers. */
+export function mcpVariable(key = "", value = ""): McpVariable {
+  return { id: crypto.randomUUID(), key, value };
 }
 
 /**
@@ -113,7 +120,7 @@ export const EMPTY_MCP_FORM: McpForm = {
 };
 
 function variables(record: Readonly<Record<string, string>> | undefined): McpVariable[] {
-  return Object.entries(record ?? {}).map(([key, value]) => ({ key, value }));
+  return Object.entries(record ?? {}).map(([key, value]) => mcpVariable(key, value));
 }
 
 function record(rows: readonly McpVariable[]): Record<string, string> | undefined {

@@ -19,6 +19,7 @@ import {
   mcpFormProblem,
   mcpFormServer,
   mcpServerConfig,
+  mcpVariable,
 } from "./mcp-config.ts";
 import type { McpForm, McpTransport, McpVariable } from "./mcp-config.ts";
 
@@ -66,7 +67,7 @@ function Variables({
   return (
     <div {...props(styles.variables)}>
       {rows.map((row, index) => (
-        <div key={index} {...props(styles.variable)}>
+        <div key={row.id} {...props(styles.variable)}>
           <Input
             variant="quiet"
             aria-label={`${noun} ${String(index + 1)} name`}
@@ -96,7 +97,7 @@ function Variables({
           />
         </div>
       ))}
-      <Button size="sm" onClick={() => onChange([...rows, { key: "", value: "" }])}>
+      <Button size="sm" onClick={() => onChange([...rows, mcpVariable()])}>
         Add {noun}
       </Button>
     </div>

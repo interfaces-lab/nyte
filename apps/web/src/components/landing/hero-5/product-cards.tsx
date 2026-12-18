@@ -52,6 +52,7 @@ function DotIcon({ glyph }: { glyph: Glyph }) {
           const distance = Math.hypot(x - 3, y - 3);
           return (
             <circle
+              // oxlint-disable-next-line react/no-array-index-key -- a dot of the fixed grid is its column and row
               key={`${x}-${y}`}
               cx={x * PITCH + PITCH / 2}
               cy={y * PITCH + PITCH / 2}

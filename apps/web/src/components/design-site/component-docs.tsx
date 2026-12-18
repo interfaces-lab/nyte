@@ -3,9 +3,14 @@ import type { ComponentDoc } from "@nyte-ai/ui/doc";
 import type { ReactNode } from "react";
 
 function Prose({ text }: { text: string }): ReactNode {
-  return text
-    .split("`")
-    .map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+  return text.split("`").map((part, index) =>
+    index % 2 === 1 ? (
+      // oxlint-disable-next-line react/no-array-index-key -- the pieces of one fixed sentence, known by their place
+      <code key={index}>{part}</code>
+    ) : (
+      part
+    ),
+  );
 }
 
 /**

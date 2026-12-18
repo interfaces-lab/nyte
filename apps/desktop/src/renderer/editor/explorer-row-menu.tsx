@@ -13,7 +13,7 @@ export interface RowMenuTarget {
 }
 
 type RowMenuEntry =
-  | { readonly kind: "separator" }
+  | { readonly kind: "separator"; readonly id: string }
   | { readonly kind: "item"; readonly label: string; readonly run: () => void };
 
 /** The menu of an explorer row, under the row: open, make, reveal, copy the path, rename, duplicate and delete. */
@@ -55,7 +55,7 @@ export function ExplorerRowMenu({
       },
     { kind: "item", label: "New File\u2026", run: () => startNaming("file", folder) },
     { kind: "item", label: "New Folder\u2026", run: () => startNaming("folder", folder) },
-    { kind: "separator" },
+    { kind: "separator", id: "after-new" },
     absolutePath !== undefined &&
       bridge.platform !== "web" && {
         kind: "item",
@@ -63,14 +63,14 @@ export function ExplorerRowMenu({
         run: () => void bridge.revealInFolder(absolutePath),
       },
     { kind: "item", label: "Search Files", run: onSearch },
-    { kind: "separator" },
+    { kind: "separator", id: "after-search" },
     absolutePath !== undefined && {
       kind: "item",
       label: "Copy Path",
       run: () => onCopyPath(absolutePath),
     },
     { kind: "item", label: "Copy Relative Path", run: () => onCopyPath(relative) },
-    { kind: "separator" },
+    { kind: "separator", id: "after-copy" },
     { kind: "item", label: "Rename\u2026", run: () => explorer.model.startRenaming(item.path) },
     { kind: "item", label: "Duplicate", run: () => duplicate(item) },
     { kind: "item", label: "Move to Trash", run: () => remove(item) },
@@ -83,9 +83,9 @@ export function ExplorerRowMenu({
         align="start"
         aria-label={`${relative} actions`}
       >
-        {present.map((entry, index) =>
+        {present.map((entry) =>
           entry.kind === "separator" ? (
-            <MenuSeparator key={index} inset />
+            <MenuSeparator key={entry.id} inset />
           ) : (
             <MenuItem
               key={entry.label}

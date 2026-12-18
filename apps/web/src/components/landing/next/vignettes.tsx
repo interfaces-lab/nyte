@@ -157,6 +157,7 @@ export function ChangesPanel() {
       <div className="py-2 font-mono text-micro/5">
         {lines.map(([sign, code], index) => (
           <p
+            // oxlint-disable-next-line react/no-array-index-key -- the sample diff's lines are fixed, known by their place
             key={index}
             className={`flex gap-3 px-3 whitespace-pre ${sign === "+" ? "bg-diff-add/12" : sign === "-" ? "bg-diff-remove/12" : ""}`}
           >
@@ -224,6 +225,7 @@ export function CanvasPanel() {
       <div className="mt-3 flex h-24 items-end gap-2">
         {bars.map((height, index) => (
           <span
+            // oxlint-disable-next-line react/no-array-index-key -- the sample chart's bars are fixed, known by their place
             key={index}
             className={`flex-1 rounded-t-xs ${height} ${index === bars.length - 1 ? "bg-(--hero-blue)" : "bg-muted"}`}
           />

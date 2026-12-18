@@ -58,9 +58,9 @@ export function FileProblems({
             No Problems in This File
           </MenuItem>
         ) : (
-          sorted.map((problem, index) => (
+          sorted.map((problem) => (
             <MenuItem
-              key={index}
+              key={`${String(problem.range.start.line)}:${String(problem.range.start.utf16Column)}:${problem.source ?? ""}:${problem.code ?? ""}:${problem.message}`}
               layout="plain"
               title={problem.message}
               meta={`Ln ${String(problem.range.start.line + 1)}`}

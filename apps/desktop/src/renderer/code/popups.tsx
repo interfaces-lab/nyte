@@ -363,6 +363,7 @@ function CompletionItemRow({
         <Row.Label>
           <span {...props(text.code, truncate, item.deprecated && styles.deprecated)}>
             {segments.map((segment, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- the pieces of one label, split by the match, are known by their place
               <span key={index} {...props(segment.matched && styles.match)}>
                 {segment.text}
               </span>
