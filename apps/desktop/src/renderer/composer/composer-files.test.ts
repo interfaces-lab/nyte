@@ -9,6 +9,7 @@ import {
   takeFiles,
 } from "./composer-files.ts";
 import type { IntakeEvent } from "./composer-files.ts";
+import { trackResources } from "../../../test/resource-balance.ts";
 
 const landed = (name: string, mime: string): StoreFile => ({
   path: `/srv/attachments/chat_1/${name}`,
@@ -110,4 +111,36 @@ test("taking files counts the read while it runs and attaches what landed", asyn
   expect(attached).toEqual(["a.png"]);
   expect(events.map((event) => event.kind)).toEqual(["reading", "read", "settled"]);
   expect(events.reduce(nextIntake, NO_INTAKE)).toEqual(NO_INTAKE);
+});
+
+test("a take aborted while it uploads attaches nothing and gives back its images' object URLs", async () => {
+  const balance = trackResources();
+  const controller = new AbortController();
+  const attached: string[] = [];
+
+  try {
+    const taken = takeFiles({
+      files: [
+        {
+          file: new File([new Uint8Array(512 * 1024)], "shot.png", { type: "image/png" }),
+          kind: "file",
+        },
+      ],
+      upload: uploadAll,
+      signal: controller.signal,
+      step: () => undefined,
+      attach: (items) => attached.push(...items.map((item) => item.name)),
+    });
+
+    controller.abort();
+
+    await expect(taken).rejects.toThrow(/abort/iu);
+    expect(attached).toEqual([]);
+    expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
+  } finally {
+    for (const held of balance.held()) {
+      if (held.kind === "object URL") URL.revokeObjectURL(held.detail);
+    }
+    balance.restore();
+  }
 });

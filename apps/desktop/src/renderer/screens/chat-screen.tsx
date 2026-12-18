@@ -442,6 +442,7 @@ export function ChatScreen({
   const handleSubmit = (payload: ComposerSubmitPayload): void | Promise<void> => {
     if (queuedEdit !== undefined) return saveQueuedEdit(payload);
     const sentView = draft.composer;
+    const sentImagesSettled = composerDrafts.sending(sentView);
     patchDraft({ kind: "sent" });
     stepPrompts({ kind: "ended" });
     notify(undefined);
@@ -455,6 +456,7 @@ export function ChatScreen({
             suggestionCatalog.status === "ready" ? suggestionCatalog.data.commands : [],
           );
     if (command?.name === SIDECHAT_COMMAND.name && sideHost !== undefined) {
+      sentImagesSettled();
       fire(askOnTheSide(sideHost, command.argument));
 
       return;
@@ -477,10 +479,12 @@ export function ChatScreen({
             text: command.argument,
           });
     fire(
-      sent.catch((cause: unknown) => {
-        patchDraft({ kind: "unsent", view: sentView });
-        notify(errorMessage(cause));
-      }),
+      sent
+        .catch((cause: unknown) => {
+          patchDraft({ kind: "unsent", view: sentView });
+          notify(errorMessage(cause));
+        })
+        .finally(sentImagesSettled),
     );
   };
 

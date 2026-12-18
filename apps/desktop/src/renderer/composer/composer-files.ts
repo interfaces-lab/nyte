@@ -142,7 +142,12 @@ export async function takeFiles(input: {
 
   return attachComposerFiles({ files: input.files, upload: input.upload })
     .then((result) => {
-      input.signal?.throwIfAborted();
+      if (input.signal?.aborted === true) {
+        for (const attachment of result.attachments) {
+          if (attachment.kind === "image") URL.revokeObjectURL(attachment.previewUrl);
+        }
+        input.signal.throwIfAborted();
+      }
 
       if (result.attachments.length > 0) input.attach(result.attachments);
       input.step({ kind: "read", error: result.error });

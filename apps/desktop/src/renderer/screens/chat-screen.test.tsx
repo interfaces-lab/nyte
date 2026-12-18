@@ -109,11 +109,15 @@ test("a send the server refuses brings its files back with the reason", async ()
   const host = await render(fake);
   const form = mainComposer(host);
 
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+
   await pick(form, new File(["png"], "shot.png", { type: "image/png" }));
   await submit(form);
 
-  expect(form.querySelector('img[alt="shot.png"]')).not.toBeNull();
+  expect(form.querySelector('img[alt="shot.png"]')?.getAttribute("src")).toBe("blob:shot");
+  expect(revoke).not.toHaveBeenCalled();
   expect(form.querySelector('[role="alert"]')?.textContent).toBe("shot.png is gone");
+  revoke.mockRestore();
 });
 
 test("editing a queued message sends inbox.edit with its kept files and the new ones", async () => {

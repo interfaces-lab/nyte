@@ -141,6 +141,12 @@ function guardWrite(write: () => void): void {
   }
 }
 
+function readBlobPreview(url: string): Promise<string> {
+  return fetch(url)
+    .then((response) => response.blob())
+    .then(blobDataUrl);
+}
+
 function blobDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -151,6 +157,14 @@ function blobDataUrl(blob: Blob): Promise<string> {
     reader.addEventListener("error", () => reject(reader.error ?? new Error("Can't read.")));
     reader.readAsDataURL(blob);
   });
+}
+
+type ImageAttachment = Extract<ComposerAttachment, { readonly kind: "image" }>;
+
+function images(draft: ComposerDraft): readonly ImageAttachment[] {
+  return [...draft.composer.attachments, ...(draft.edit?.view.attachments ?? [])].filter(
+    (attachment): attachment is ImageAttachment => attachment.kind === "image",
+  );
 }
 
 /**
@@ -164,16 +178,61 @@ export class ComposerDrafts {
   private readonly keyed = new Map<DraftOwner, Set<() => void>>();
   private readonly listeners = new Set<() => void>();
   private readonly previews = new Map<string, string>();
+  private readonly sendingImages = new Map<string, number>();
   private readonly pending = new Set<DraftOwner>();
   private readonly storage: StorageArea | undefined;
+  private readonly readPreview: (url: string) => Promise<string>;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private publishTimer: ReturnType<typeof setTimeout> | undefined;
   private savedIndex = "";
   private listed: ReadonlyMap<string, ListedDraft> | undefined;
 
-  constructor(storage?: StorageArea) {
+  constructor(
+    storage?: StorageArea,
+    options: {
+      /** Reads an image's object URL as a data URL to store; the page's `fetch` and `FileReader` by default. */
+      readonly readPreview?: (url: string) => Promise<string>;
+    } = {},
+  ) {
     this.storage = storage;
+    this.readPreview = options.readPreview ?? readBlobPreview;
     this.restore();
+  }
+
+  /** The image previews kept to store with drafts, read or being read. */
+  previewCount(): number {
+    return this.previews.size;
+  }
+
+  /**
+   * Keeps the images of `sent`, a view about to be taken out of its draft and sent, until the
+   * answered function is called: a send that fails puts the view back, and its images have to
+   * still show. Call it once the send has settled, after a failed one has put the view back.
+   */
+  sending(sent: ComposerView): () => void {
+    const held = sent.attachments.filter(
+      (attachment): attachment is ImageAttachment => attachment.kind === "image",
+    );
+
+    for (const image of held) {
+      this.sendingImages.set(image.id, (this.sendingImages.get(image.id) ?? 0) + 1);
+    }
+    let settled = false;
+
+    return () => {
+      if (settled) return;
+      settled = true;
+      const gone = held.filter((image) => {
+        const left = (this.sendingImages.get(image.id) ?? 1) - 1;
+
+        if (left > 0) this.sendingImages.set(image.id, left);
+        else this.sendingImages.delete(image.id);
+
+        return left <= 0;
+      });
+
+      this.letGo(gone);
+    };
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -210,6 +269,7 @@ export class ComposerDrafts {
     if (draft === before) return draft;
     this.kept.set(owner, { ...previous, draft, updatedAt: Date.now() });
     this.changed(owner, persistedDraft(before), persistedDraft(draft));
+    this.release(before, draft);
 
     return draft;
   }
@@ -253,6 +313,28 @@ export class ComposerDrafts {
     if (previous === undefined) return;
     this.kept.delete(owner);
     this.changed(owner, persistedDraft(previous.draft), EMPTY_DRAFT.composer);
+    this.release(previous.draft, EMPTY_DRAFT);
+  }
+
+  private release(before: ComposerDraft, after: ComposerDraft): void {
+    const still = new Set(images(after).map((image) => image.id));
+
+    this.letGo(images(before).filter((image) => !still.has(image.id)));
+  }
+
+  // WARNING: an image's object URL holds its file for the life of the window until it is revoked.
+  private letGo(gone: readonly ImageAttachment[]): void {
+    if (gone.length === 0) return;
+    const held = new Set([
+      ...[...this.kept.values()].flatMap(({ draft }) => images(draft).map((image) => image.id)),
+      ...this.sendingImages.keys(),
+    ]);
+
+    for (const image of gone) {
+      if (held.has(image.id)) continue;
+      this.previews.delete(image.id);
+      if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+    }
   }
 
   /**
@@ -311,22 +393,24 @@ export class ComposerDrafts {
     }
     this.previews.set(attachment.id, "");
 
-    void fetch(attachment.previewUrl)
-      .then((response) => response.blob())
-      .then(blobDataUrl)
-      .then(
-        (preview) => {
-          this.previews.set(attachment.id, preview);
+    const reading = (): boolean => this.previews.get(attachment.id) === "";
 
-          for (const [owner, kept] of this.kept) {
-            if (persistedDraft(kept.draft).attachments.some((held) => held.id === attachment.id)) {
-              this.pending.add(owner);
-            }
+    void this.readPreview(attachment.previewUrl).then(
+      (preview) => {
+        if (!reading()) return;
+        this.previews.set(attachment.id, preview);
+
+        for (const [owner, kept] of this.kept) {
+          if (persistedDraft(kept.draft).attachments.some((held) => held.id === attachment.id)) {
+            this.pending.add(owner);
           }
-          this.schedule();
-        },
-        () => this.previews.delete(attachment.id),
-      );
+        }
+        this.schedule();
+      },
+      () => {
+        if (reading()) this.previews.delete(attachment.id);
+      },
+    );
   }
 
   private schedule(): void {

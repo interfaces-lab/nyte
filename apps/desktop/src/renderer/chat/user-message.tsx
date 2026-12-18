@@ -5,7 +5,7 @@ import { props } from "@stylexjs/stylex";
 import { Row } from "@nyte-ai/ui/row";
 import { BubbleContent } from "@nyte-ai/ui/bubble";
 import { Message } from "@nyte-ai/ui/message";
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { flushSync } from "react-dom";
@@ -156,6 +156,27 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const images = messageImages(content.files);
 
   const canDismissEdit = edit !== undefined && dismissible(edit, opened, branchModel);
+  const madePreviews = useRef(new Set<string>());
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- gives back the object URLs of images the committed edit no longer shows
+  useEffect(() => {
+    const shown = new Set(
+      edit?.attachments.flatMap((attachment) =>
+        attachment.kind === "image" ? [attachment.previewUrl] : [],
+      ),
+    );
+
+    for (const url of madePreviews.current) {
+      if (shown.has(url)) continue;
+      URL.revokeObjectURL(url);
+      madePreviews.current.delete(url);
+    }
+  }, [edit]);
+
+  useMountEffect(() => () => {
+    for (const url of madePreviews.current) URL.revokeObjectURL(url);
+    madePreviews.current.clear();
+  });
 
   const begin = async (): Promise<void> => {
     if (rowRef.current !== null) transcript?.hold(rowRef.current);
@@ -205,6 +226,15 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
 
     return attachComposerFiles({ files, upload })
       .then((result) => {
+        const previews = result.attachments.flatMap((attachment) =>
+          attachment.kind === "image" ? [attachment.previewUrl] : [],
+        );
+
+        if (signal?.aborted === true || generation !== editGeneration.current) {
+          for (const url of previews) URL.revokeObjectURL(url);
+        } else {
+          for (const url of previews) madePreviews.current.add(url);
+        }
         signal?.throwIfAborted();
         patchSameEdit({ kind: "attached", attachments: result.attachments, error: result.error });
 

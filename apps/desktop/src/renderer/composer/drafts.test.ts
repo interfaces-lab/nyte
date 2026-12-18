@@ -152,3 +152,47 @@ test("a New Chat tab keeps the model picked for it, apart from every other tab, 
   relaunched.forget("tab:tab_a");
   expect(relaunched.start("tab:tab_a")).toEqual({});
 });
+
+test("an image taken out of the only draft that held it gives back its file and its stored preview", () => {
+  vi.useFakeTimers();
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const area = memoryArea();
+  const drafts = new ComposerDrafts(area);
+
+  drafts.update("chat:chat_a", (draft) =>
+    [typed("Look"), { kind: "attached", attachments: [small, large] } as const].reduce(
+      nextDraft,
+      draft,
+    ),
+  );
+  drafts.update("chat:chat_a", (draft) => nextDraft(draft, { kind: "detached", id: "large" }));
+  expect(revoke.mock.calls).toEqual([["blob:large"]]);
+
+  drafts.update("chat:chat_a", (draft) => nextDraft(draft, { kind: "detached", id: "small" }));
+  vi.advanceTimersByTime(200);
+  drafts.update("chat:chat_a", (draft) =>
+    nextDraft(draft, { kind: "attached", attachments: [{ ...small, previewUrl: "blob:again" }] }),
+  );
+  vi.advanceTimersByTime(200);
+
+  expect(JSON.stringify([...area.items.values()])).not.toContain("AA==");
+  expect(revoke.mock.calls).toEqual([["blob:large"]]);
+  revoke.mockRestore();
+});
+
+test("a forgotten draft gives back its images, but not one another draft still holds", () => {
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const drafts = new ComposerDrafts();
+  const attach = (owner: "chat:chat_a" | "chat:chat_b"): void => {
+    drafts.update(owner, (draft) => nextDraft(draft, { kind: "attached", attachments: [large] }));
+  };
+
+  attach("chat:chat_a");
+  attach("chat:chat_b");
+  drafts.forget("chat:chat_a");
+  expect(revoke).not.toHaveBeenCalled();
+
+  drafts.forget("chat:chat_b");
+  expect(revoke.mock.calls).toEqual([["blob:large"]]);
+  revoke.mockRestore();
+});

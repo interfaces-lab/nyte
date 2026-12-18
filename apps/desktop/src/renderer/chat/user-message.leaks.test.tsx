@@ -1,0 +1,129 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { trackResources } from "../../../test/resource-balance.ts";
+import type { ResourceBalance } from "../../../test/resource-balance.ts";
+import { UserMessageView } from "./user-message.tsx";
+import type { MessageEditing } from "./user-message.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+let balance: ResourceBalance;
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  balance = trackResources();
+});
+
+afterEach(() => {
+  for (const held of balance.held()) {
+    if (held.kind === "object URL") URL.revokeObjectURL(held.detail);
+  }
+  balance.restore();
+  document.body.innerHTML = "";
+});
+
+const editing: MessageEditing = {
+  branchModel: {
+    catalog: {
+      connected: true,
+      default: { model: { provider: "anthropic", id: "opus" }, thinking: "medium" },
+      providers: [],
+      disabled: [],
+      listings: [],
+    },
+    model: { provider: "anthropic", id: "opus" },
+    thinkingLevel: "medium",
+  },
+  sources: {
+    suggestionCatalog: { status: "ready", data: { commands: [], skills: [] } },
+    mentionFiles: { status: "ready", data: [] },
+    folder: "/repo",
+  },
+  onStarModel: () => undefined,
+  upload: (file) =>
+    Promise.resolve({
+      path: `/srv/attachments/chat_a/${file.name}`,
+      name: file.name,
+      mime: file.type,
+      size: file.size,
+    }),
+  onEdit: () => Promise.resolve(),
+};
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+}
+
+async function editWithImage(): Promise<{ readonly host: HTMLElement; readonly root: Root }> {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+
+  act(() => {
+    root.render(
+      <UserMessageView
+        content={{ text: "Original message", files: [] }}
+        entry="entry_1"
+        clipped={false}
+        editing={editing}
+      />,
+    );
+  });
+  await act(async () => {
+    host
+      .querySelector('button[aria-keyshortcuts="F2"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    await settle();
+  });
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (input === null) throw new Error("no file input");
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: [new File([new Uint8Array(2048)], "edit-shot.png", { type: "image/png" })],
+  });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+  });
+  expect(balance.held().map((held) => held.kind)).toContain("object URL");
+
+  return { host, root };
+}
+
+test("an image taken out of a message being edited gives its object URL back", async () => {
+  const { host, root } = await editWithImage();
+
+  act(() =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Remove edit-shot.png"]')?.click(),
+  );
+  expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
+  act(() => root.unmount());
+});
+
+test("an edit cancelled with an image in it gives the image's object URL back", async () => {
+  const { host, root } = await editWithImage();
+
+  act(() => {
+    host
+      .querySelector('form[aria-label="Message"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(host.querySelector('form[aria-label="Message"]')).toBeNull();
+  expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
+  act(() => root.unmount());
+});
+
+test("a message unmounted in the middle of an edit gives its images' object URLs back", async () => {
+  const { root } = await editWithImage();
+
+  act(() => root.unmount());
+  expect(balance.held().filter((held) => held.kind === "object URL")).toEqual([]);
+});
