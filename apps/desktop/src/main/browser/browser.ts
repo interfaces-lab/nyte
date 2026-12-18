@@ -34,7 +34,12 @@ import {
 import type { BrowserSurfacesDependencies, Surface, SurfaceRegistry } from "./browser-surface.ts";
 import { guardGuest, leaveFullscreen, wireSurface } from "./browser-surface-events.ts";
 
-const WARM_POOL_LIMIT = 6;
+/**
+ * How many agent pages stay alive, out of sight and held only by their sessions, before the
+ * oldest are closed. A policy number, not a measured one: each costs a renderer of its own (six
+ * held about 128 MB in `bench:memory`), and whether to keep fewer is the owner's call.
+ */
+export const WARM_POOL_LIMIT = 6;
 
 const GUEST_WAIT_MS = 10_000;
 
@@ -70,6 +75,11 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   emit(event: BrowserEvent): void {
     this.dependencies.emit(event);
+  }
+
+  /** Takes the pages' hooks off the agent session, which outlives them, once the host stops. */
+  stop(): void {
+    this.guestSessions.release();
   }
 
   blocking(url: string): BrowserSurfaceState["blocking"] {

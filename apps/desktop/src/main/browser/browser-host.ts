@@ -173,6 +173,7 @@ export function startBrowserHost(): BrowserHost {
         if (contents.getType() === "webview" && !contents.isDestroyed()) contents.close();
       }
 
+      surfaces.stop();
       history.saveNow();
     },
   };

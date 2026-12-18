@@ -83,8 +83,44 @@ export class GuestSessions {
     return this.guest;
   }
 
+  /**
+   * Takes what `configure` put on the agent session off it, so the session, which lives as long as
+   * the app, no longer reaches the pages.
+   */
+  release(): void {
+    const guest = this.guest?.session;
+
+    if (guest === undefined) return;
+    this.guest = undefined;
+    guest.off("will-download", this.download);
+    guest.setPermissionRequestHandler(null);
+    guest.setPermissionCheckHandler(null);
+    guest.webRequest.onBeforeRequest(null);
+    guest.webRequest.onBeforeSendHeaders(null);
+  }
+
+  private readonly download = (
+    event: Electron.Event,
+    item: Electron.DownloadItem,
+    contents: Electron.WebContents,
+  ): void => {
+    const surface = this.options.surface(contents.id);
+
+    if (
+      surface === undefined ||
+      !followsTabPolicy(surface) ||
+      countHolders(surface, "session") > 0
+    ) {
+      event.preventDefault();
+
+      return;
+    }
+
+    this.options.downloads.start(surface, item);
+  };
+
   private configure(guestSession: GuestSession): void {
-    const { dependencies, downloads, surface: surfaceFor, publish } = this.options;
+    const { dependencies, surface: surfaceFor, publish } = this.options;
     const guest = guestSession.session;
 
     guest.setUserAgent(guestUserAgent());
@@ -107,21 +143,7 @@ export class GuestSessions {
     });
     guest.setPermissionCheckHandler((_contents, permission) => permissionAllowed(permission));
 
-    guest.on("will-download", (event, item, contents) => {
-      const surface = surfaceFor(contents.id);
-
-      if (
-        surface === undefined ||
-        !followsTabPolicy(surface) ||
-        countHolders(surface, "session") > 0
-      ) {
-        event.preventDefault();
-
-        return;
-      }
-
-      downloads.start(surface, item);
-    });
+    guest.on("will-download", this.download);
 
     guest.webRequest.onBeforeRequest((details, callback) => {
       const surface =

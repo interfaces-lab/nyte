@@ -1,6 +1,6 @@
 import { homedir, release, userInfo } from "node:os";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
 import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
@@ -37,7 +37,7 @@ import { ensureServer, retireServer } from "./server-process.ts";
 import { themeSource } from "./theme-source.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { registerUpdates } from "./updates/updates.ts";
-import { macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
+import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
 
 const build = app.isPackaged ? findPackagedBuild(app.getName()) : null;
 
@@ -211,23 +211,7 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
   window.on("resize", placeButtons);
   window.on("enter-full-screen", fullscreenChanged);
   window.on("leave-full-screen", fullscreenChanged);
-  screen.on("display-metrics-changed", placeButtons);
-
-  const updateWindowBackground = (): void => {
-    if (window.isDestroyed()) return;
-    window.setBackgroundColor(windowBackgroundColor());
-
-    if (process.platform === "darwin") {
-      window.setVibrancy(nativeTheme.shouldUseHighContrastColors ? null : "sidebar");
-    }
-  };
-
-  nativeTheme.on("updated", updateWindowBackground);
-
-  window.on("closed", () => {
-    nativeTheme.off("updated", updateWindowBackground);
-    screen.off("display-metrics-changed", placeButtons);
-  });
+  followSystem(window, placeButtons);
 
   window.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
     openExternalLink(nextUrl);

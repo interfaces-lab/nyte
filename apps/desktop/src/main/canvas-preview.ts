@@ -186,16 +186,20 @@ export function registerCanvasPreview(): () => void {
       if (!Value.Check(Request, raw)) throw new Error("The canvas preview request is unreadable.");
       const { id, ...request } = raw;
       const stop = new AbortController();
+      const asker = event.sender;
+      const askerGone = (): void => stop.abort();
       running.get(id)?.abort();
       running.set(id, stop);
+      asker.once("destroyed", askerGone);
 
       try {
-        return await previewOffscreen(event.sender.getURL(), request, stop.signal);
+        return await previewOffscreen(asker.getURL(), request, stop.signal);
       } catch (error) {
         throw new Error(`The preview window could not render the canvas: ${errorMessage(error)}`, {
           cause: error,
         });
       } finally {
+        asker.off("destroyed", askerGone);
         if (running.get(id) === stop) running.delete(id);
       }
     },
