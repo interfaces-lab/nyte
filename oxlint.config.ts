@@ -370,6 +370,11 @@ export default defineConfig({
       rules: { "nyte-ios/theme-values": "error" },
     },
     {
+      files: ["apps/ios/src/**/*.{ts,tsx}", "packages/sdk/src/**/*.{ts,tsx}"],
+      excludeFiles: ["packages/sdk/src/server/node.ts", "packages/sdk/src/server/testing.ts"],
+      rules: { "nyte-ios/hermes-apis": "error" },
+    },
+    {
       files: ["apps/ios/src/**/*.{ts,tsx}"],
       excludeFiles: [
         "apps/ios/src/computers/host-http.ts",

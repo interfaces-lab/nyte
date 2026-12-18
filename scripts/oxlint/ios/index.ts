@@ -2,6 +2,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { cssLineHeightRule } from "./rules/css-line-height.ts";
 import { flatSourceRule } from "./rules/flat-source.ts";
+import { hermesApisRule } from "./rules/hermes-apis.ts";
 import { themeValuesRule } from "./rules/theme-values.ts";
 
 const plugin = eslintCompatPlugin({
@@ -9,6 +10,7 @@ const plugin = eslintCompatPlugin({
   rules: {
     "css-line-height": cssLineHeightRule,
     "flat-source": flatSourceRule,
+    "hermes-apis": hermesApisRule,
     "theme-values": themeValuesRule,
   },
 });

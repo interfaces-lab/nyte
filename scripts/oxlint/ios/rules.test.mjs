@@ -68,6 +68,22 @@ export const screen = 1;`,
       "src/chat/barrel.ts": [1],
     },
   },
+  {
+    rule: "nyte-ios/hermes-apis",
+    files: {
+      "src/chat/a.ts": `const words = new Intl.Segmenter("en");
+const list = Intl.ListFormat;
+const all = await Array.fromAsync(items);
+const escaped = globalThis.RegExp.escape(text);
+const plural = new globalThis.Intl.PluralRules();
+const guarded = typeof Intl.Segmenter === "function";
+const date = new Intl.DateTimeFormat();
+const back = items.toReversed();
+const sorted = items.toSorted();
+const iterated = Iterator.from(items);`,
+    },
+    rejected: { "src/chat/a.ts": [1, 2, 3, 4, 5] },
+  },
 ];
 
 await test("iOS rules reject their targets and accept the idioms around them", async () => {

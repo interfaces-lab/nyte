@@ -419,6 +419,9 @@ SOFTWARE.
   `packages/effect-acp/src/client.ts` and
   `packages/provider-acp-registry/src/server/subagentSessions.ts` at commit
   `61c3e166525f6d44925d2d70c70dc5afe07cd90a`.
+- The global-path walk in `scripts/oxlint/ios/rules/hermes-apis.ts` is adapted
+  from `oxlint-plugin-t3code/rules/no-hermes-unsupported-apis.ts` at commit
+  `537f36aa61fff9c8a6cbe0d8d4877eea7453ddc0`.
 - Homepage: https://t3.codes
 
 License: MIT, with the following notice:

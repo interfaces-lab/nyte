@@ -8,6 +8,7 @@ import { TerminalConnection } from "../../modules/nyte-terminal/src/terminal-con
 import type { TerminalStatus } from "../../modules/nyte-terminal/src/terminal-connection.ts";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { replyAge } from "@nyte-ai/sdk/view";
 import { DEVICE_NAME } from "../computers/host-context.tsx";
 import { Button } from "../ui/button.tsx";
 import { Inset, Screen } from "../ui/layout.tsx";
@@ -266,16 +267,8 @@ function exitLine(status: Extract<TerminalStatus, { phase: "exited" }>): string 
   const how = status.code === null ? "Exited" : `Exited with code ${String(status.code)}`;
 
   if (status.exitedAt === null) return how;
-  const minutes = Math.round((status.exitedAt - Date.now()) / 60_000);
-  const ago =
-    Math.abs(minutes) < 1
-      ? "just now"
-      : new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(
-          Math.abs(minutes) < 60 ? minutes : Math.round(minutes / 60),
-          Math.abs(minutes) < 60 ? "minute" : "hour",
-        );
 
-  return `${how} · ${ago}`;
+  return `${how} · ${replyAge(status.exitedAt, Date.now())}`;
 }
 
 const styles = css.create({
