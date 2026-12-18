@@ -189,6 +189,11 @@
       "types": "./dist/trees/react.d.ts",
       "default": "./dist/trees/react.js"
     },
+    "./virtual-list": {
+      "nyte-source": "./src/virtual-list.tsx",
+      "types": "./dist/virtual-list.d.ts",
+      "default": "./dist/virtual-list.js"
+    },
     "./worker-pool": {
       "nyte-source": "./src/worker-pool.tsx",
       "types": "./dist/worker-pool.d.ts",

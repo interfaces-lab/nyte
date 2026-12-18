@@ -43,6 +43,7 @@
     "toast",
     "toggle",
     "toolbar",
-    "tooltip"
+    "tooltip",
+    "virtual-list"
   ]
 }

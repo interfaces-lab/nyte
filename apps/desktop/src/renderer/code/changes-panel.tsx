@@ -11,6 +11,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
+import { VirtualList } from "@nyte-ai/ui/virtual-list";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
@@ -237,14 +238,18 @@ export function ChangesPanel({
       {changes.length === 0 ? (
         <p {...props(styles.empty)}>Working tree clean.</p>
       ) : (
-        <div {...props(styles.list)}>
-          {changes.map((file) => {
+        <VirtualList
+          aria-label="Changes"
+          items={changes}
+          getItemKey={(file) => file.path}
+          xstyle={styles.list}
+          renderItem={(file) => {
             const staged = fileStaged(file);
             const badge = statusBadge(file);
             const selected = file.path === activePath;
 
             return (
-              <Row key={file.path} interactive revealActions selected={selected} title={file.path}>
+              <Row interactive revealActions selected={selected} title={file.path}>
                 <Row.Leading>
                   <Checkbox
                     aria-label={`Stage ${file.path}`}
@@ -282,8 +287,8 @@ export function ChangesPanel({
                 </Row.Actions>
               </Row>
             );
-          })}
-        </div>
+          }}
+        />
       )}
 
       <ConfirmDialog handle={discardDialog} pending={discarding} error={discardError ?? undefined}>
@@ -368,16 +373,7 @@ const styles = create({
     fontWeight: type.weightMedium,
   },
   count: { fontVariantNumeric: "tabular-nums" },
-  list: {
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    paddingInline: space.s1_5,
-    paddingBlockEnd: space.s2,
-    gap: space.px,
-  },
+  list: { flex: 1, paddingInline: space.s1_5, paddingBlockEnd: space.s2 },
   badge: {
     color: role.contentAccent,
     fontFamily: type.fontMono,
