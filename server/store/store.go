@@ -185,16 +185,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errBudget
 	}
 	s, err := open(ctx, path)
-	return s, damaged(path, err)
-}
-
-// damaged names the files to move aside when err says the database at path
-// isn't one or is corrupt, which a server can't repair by itself.
-func damaged(path string, err error) error {
-	if !corrupt(err) {
-		return err
+	// A database that isn't one or is corrupt is one the server can't
+	// repair by itself: name the files to move aside.
+	if corrupt(err) {
+		return nil, fmt.Errorf("the database %s is damaged, so the server can't open it: %w. Move %s, %s-wal and %s-shm aside, together, and start the server again: it starts with an empty database, and the files moved aside keep what can still be recovered", path, err, path, path, path)
 	}
-	return fmt.Errorf("the database %s is damaged, so the server can't open it: %w. Move %s, %s-wal and %s-shm aside, together, and start the server again: it starts with an empty database, and the files moved aside keep what can still be recovered", path, err, path, path, path)
+	return s, err
 }
 
 // corrupt reports whether err says a database isn't one or is corrupt.
@@ -209,10 +205,7 @@ func open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	names, err := migrationNames()
-	if err != nil {
-		return nil, errors.Join(err, unlock(held))
-	}
+	names := migrationNames()
 	if err := refuseNewer(ctx, filepath.Clean(path), names); err != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), unlock(held))
 	}
@@ -232,27 +225,29 @@ func open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(err, unlock(held))
 	}
 	writer.SetMaxOpenConns(1)
-
-	if err := migrate(ctx, writer, names); err != nil {
+	wconn, err := writer.Conn(ctx)
+	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), writer.Close(), unlock(held))
 	}
-	// A rebuild that fails is tried again on the next start, unless it
-	// failed on a damaged database, which no start repairs.
-	rebuilt := vacuumIncrementally(ctx, writer)
+
+	if err := migrate(ctx, wconn, names); err != nil {
+		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), wconn.Close(), writer.Close(), unlock(held))
+	}
+	// A database made before auto_vacuum was set is rebuilt, before anything
+	// reads, so maintenance can return its free pages. A rebuild that fails,
+	// such as on a full disk, leaves the database as it was and is tried
+	// again by Checkpoint, unless it failed on a damaged database, which
+	// nothing repairs.
+	rebuilt := rebuild(ctx, wconn)
 	if corrupt(rebuilt) {
-		return nil, errors.Join(rebuilt, writer.Close(), unlock(held))
+		return nil, errors.Join(rebuilt, wconn.Close(), writer.Close(), unlock(held))
 	}
 
 	reader, err := sql.Open("sqlite", file+"?_pragma=query_only(1)&"+readerCache+"&"+sharedPragmas)
 	if err != nil {
-		return nil, errors.Join(err, writer.Close(), unlock(held))
+		return nil, errors.Join(err, wconn.Close(), writer.Close(), unlock(held))
 	}
 	reader.SetMaxIdleConns(readersKept / 2)
-
-	wconn, err := writer.Conn(ctx)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), reader.Close(), writer.Close(), unlock(held))
-	}
 
 	wdb := newStmtConn(wconn)
 	s := &Store{
@@ -1131,20 +1126,6 @@ func (w writeDBTX) QueryContext(ctx context.Context, query string, args ...any) 
 
 func (w writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
 	return w.stmtConn.QueryRowContext(context.Background(), query, args...)
-}
-
-// vacuumIncrementally rebuilds a database made before auto_vacuum was set, so
-// maintenance can return its free pages. It runs once, before anything reads.
-// The rebuild goes through a temporary file rather than memory, and a failed
-// one, such as on a full disk, leaves the database as it was and is tried
-// again on the next start.
-func vacuumIncrementally(ctx context.Context, writer *sql.DB) error {
-	conn, err := writer.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	return rebuild(ctx, conn)
 }
 
 // rebuild rebuilds a database made before the store gave pages back, so it

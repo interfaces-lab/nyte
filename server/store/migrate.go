@@ -25,16 +25,13 @@ import (
 const ledger = `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT`
 
 // migrationNames are the migrations this build has, in the order they apply.
-func migrationNames() ([]string, error) {
-	steps, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		return nil, err
-	}
+func migrationNames() []string {
+	steps, _ := fs.Glob(migrations, "migrations/*.sql")
 	for i, step := range steps {
 		steps[i] = path.Base(step)
 	}
 	slices.Sort(steps)
-	return steps, nil
+	return steps
 }
 
 // refuseNewer reads the database at file, if there is one, on a read-only
@@ -109,13 +106,7 @@ const positionalLimit = 21
 
 // migrate applies the migrations the database lacks, each in a transaction
 // of its own with its record in the ledger, in the order of their names.
-func migrate(ctx context.Context, writer *sql.DB, names []string) error {
-	conn, err := writer.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
+func migrate(ctx context.Context, conn *sql.Conn, names []string) error {
 	// A migration that rebuilds a table sorts it on disk, not in memory.
 	if _, err := conn.ExecContext(ctx, "PRAGMA temp_store = FILE"); err != nil {
 		return err
@@ -131,10 +122,7 @@ func migrate(ctx context.Context, writer *sql.DB, names []string) error {
 		if done[name] {
 			continue
 		}
-		statements, err := fs.ReadFile(migrations, "migrations/"+name)
-		if err != nil {
-			return err
-		}
+		statements, _ := fs.ReadFile(migrations, "migrations/"+name)
 		if err := inTx(ctx, conn, func() error {
 			if _, err := conn.ExecContext(ctx, string(statements)); err != nil {
 				return fmt.Errorf("%s: %w", name, err)

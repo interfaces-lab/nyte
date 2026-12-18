@@ -59,8 +59,16 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 			if _, err := s.wconn.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", reclaimChunk)); err != nil {
 				return err
 			}
-			var err error
-			if busy, err = s.truncateLog(ctx); err != nil {
+			// Checkpoint the log into the database and truncate it, never
+			// waiting for a reader still on it, so the writer doesn't
+			// either: busy says the reader kept it from finishing.
+			if _, err := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
+				return err
+			}
+			var pages, moved int64
+			checkpointed := s.wconn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &pages, &moved)
+			_, restored := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 5000")
+			if err := errors.Join(checkpointed, restored); err != nil {
 				return err
 			}
 			return s.wconn.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free)
@@ -70,17 +78,4 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// truncateLog checkpoints the write-ahead log into the database and
-// truncates it, and reports when a reader still on it kept that from
-// finishing. It never waits for the reader, so the writer doesn't either.
-func (s *Store) truncateLog(ctx context.Context) (busy bool, err error) {
-	if _, err := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
-		return false, err
-	}
-	var pages, moved int64
-	checkpointed := s.wconn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &pages, &moved)
-	_, restored := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 5000")
-	return busy, errors.Join(checkpointed, restored)
 }
