@@ -12,6 +12,7 @@ import type {
 } from "../shared/code-contract.ts";
 import { besideBounds, cascadeBounds, insideRect, tearOffBounds } from "./code-window-layout.ts";
 import type { Point, Rect } from "./code-window-layout.ts";
+import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
 
 /** What a new Nyte Code window starts on. */
 export interface CodeWindowStart {
@@ -194,80 +195,103 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     });
   };
 
-  ipcMain.on(CODE_CHANNELS.open, (event, folder: string, chat?: string) =>
-    open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, chat),
+  ipcMain.on(
+    CODE_CHANNELS.open,
+    ignoreUntrusted((event, folder: string, chat?: string) =>
+      open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, chat),
+    ),
   );
-  ipcMain.on(CODE_CHANNELS.openNyte, (_event, chat?: string) => ports.openNyte(chat));
-  ipcMain.on(CODE_CHANNELS.newWindow, (event) => newWindow(entries.get(event.sender.id)));
-  ipcMain.on(CODE_CHANNELS.closeWindow, (event) => entries.get(event.sender.id)?.window.close());
-  ipcMain.on(CODE_CHANNELS.dragMove, (event, { dragId, folder, label }: CodeDragMove) => {
-    const senderId = event.sender.id;
-    const hit = dropTarget(senderId, folder, screen.getCursorScreenPoint());
-    const before = activeDrag?.hoveredId ?? null;
+  ipcMain.on(
+    CODE_CHANNELS.openNyte,
+    ignoreUntrusted((_event, chat?: string) => ports.openNyte(chat)),
+  );
+  ipcMain.on(
+    CODE_CHANNELS.newWindow,
+    ignoreUntrusted((event) => newWindow(entries.get(event.sender.id))),
+  );
+  ipcMain.on(
+    CODE_CHANNELS.closeWindow,
+    ignoreUntrusted((event) => entries.get(event.sender.id)?.window.close()),
+  );
+  ipcMain.on(
+    CODE_CHANNELS.dragMove,
+    ignoreUntrusted((event, { dragId, folder, label }: CodeDragMove) => {
+      const senderId = event.sender.id;
+      const hit = dropTarget(senderId, folder, screen.getCursorScreenPoint());
+      const before = activeDrag?.hoveredId ?? null;
 
-    if (before !== null && before !== (hit?.id ?? null)) sendHover(before, null);
-    activeDrag = { dragId, senderId, hoveredId: hit?.id ?? null };
-    if (hit !== undefined) {
-      sendHover(hit.id, { dragId, localX: hit.localX, localY: hit.localY, label });
-    }
-  });
-  ipcMain.on(CODE_CHANNELS.dragCancel, (event, dragId: string) => {
-    if (activeDrag?.dragId === dragId || activeDrag?.senderId === event.sender.id) clearDrag();
-  });
+      if (before !== null && before !== (hit?.id ?? null)) sendHover(before, null);
+      activeDrag = { dragId, senderId, hoveredId: hit?.id ?? null };
+      if (hit !== undefined) {
+        sendHover(hit.id, { dragId, localX: hit.localX, localY: hit.localY, label });
+      }
+    }),
+  );
+  ipcMain.on(
+    CODE_CHANNELS.dragCancel,
+    ignoreUntrusted((event, dragId: string) => {
+      if (activeDrag?.dragId === dragId || activeDrag?.senderId === event.sender.id) clearDrag();
+    }),
+  );
 
-  ipcMain.handle(CODE_CHANNELS.openFolder, async (event): Promise<string | null> => {
-    const entry = entries.get(event.sender.id);
+  ipcMain.handle(
+    CODE_CHANNELS.openFolder,
+    refuseUntrusted(async (event): Promise<string | null> => {
+      const entry = entries.get(event.sender.id);
 
-    if (entry === undefined) return null;
-    const picked = await dialog.showOpenDialog(entry.window, {
-      properties: ["openDirectory", "createDirectory"],
-      defaultPath: entry.folder,
-    });
-    const chosen = picked.filePaths[0];
+      if (entry === undefined) return null;
+      const picked = await dialog.showOpenDialog(entry.window, {
+        properties: ["openDirectory", "createDirectory"],
+        defaultPath: entry.folder,
+      });
+      const chosen = picked.filePaths[0];
 
-    if (chosen === undefined) return null;
-    entry.folder = chosen;
-    entry.chat = undefined;
-    entry.window.setTitle(codeWindowTitle(chosen));
+      if (chosen === undefined) return null;
+      entry.folder = chosen;
+      entry.chat = undefined;
+      entry.window.setTitle(codeWindowTitle(chosen));
 
-    return chosen;
-  });
+      return chosen;
+    }),
+  );
   ipcMain.handle(
     CODE_CHANNELS.commitDrop,
-    (event, { transfer, grabOffset, onlyTab }: CodeCommitDrop): CodeCommitDropResult => {
-      clearDrag();
-      const sender = entries.get(event.sender.id);
+    refuseUntrusted(
+      (event, { transfer, grabOffset, onlyTab }: CodeCommitDrop): CodeCommitDropResult => {
+        clearDrag();
+        const sender = entries.get(event.sender.id);
 
-      if (sender === undefined) return { outcome: "cancelled" };
-      const point = screen.getCursorScreenPoint();
-      const hit = dropTarget(event.sender.id, transfer.folder, point);
+        if (sender === undefined) return { outcome: "cancelled" };
+        const point = screen.getCursorScreenPoint();
+        const hit = dropTarget(event.sender.id, transfer.folder, point);
 
-      if (hit !== undefined) {
-        const accept: CodeAcceptTab = { localX: hit.localX, localY: hit.localY, transfer };
+        if (hit !== undefined) {
+          const accept: CodeAcceptTab = { localX: hit.localX, localY: hit.localY, transfer };
 
-        hit.entry.window.webContents.send(CODE_CHANNELS.acceptTab, accept);
-        reveal(hit.entry.window);
+          hit.entry.window.webContents.send(CODE_CHANNELS.acceptTab, accept);
+          reveal(hit.entry.window);
 
-        return { outcome: "merged", shouldCloseSource: onlyTab && entries.size > 1 };
-      }
-      const bounds = tearOffBounds(
-        point,
-        grabOffset,
-        sender.window.getBounds(),
-        screen.getDisplayNearestPoint(point).workArea,
-      );
-
-      if (onlyTab) {
-        if (!sender.window.isMaximized() && !sender.window.isFullScreen()) {
-          sender.window.setBounds(bounds);
+          return { outcome: "merged", shouldCloseSource: onlyTab && entries.size > 1 };
         }
+        const bounds = tearOffBounds(
+          point,
+          grabOffset,
+          sender.window.getBounds(),
+          screen.getDisplayNearestPoint(point).workArea,
+        );
 
-        return { outcome: "repositioned" };
-      }
-      create(transfer.folder, { tab: transfer.tab, sidebar: false, bounds });
+        if (onlyTab) {
+          if (!sender.window.isMaximized() && !sender.window.isFullScreen()) {
+            sender.window.setBounds(bounds);
+          }
 
-      return { outcome: "torn-off" };
-    },
+          return { outcome: "repositioned" };
+        }
+        create(transfer.folder, { tab: transfer.tab, sidebar: false, bounds });
+
+        return { outcome: "torn-off" };
+      },
+    ),
   );
 
   return {

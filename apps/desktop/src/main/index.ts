@@ -12,6 +12,7 @@ import type {
 } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
+import { guardAppSession } from "./app-permissions.ts";
 import { agentBrowserPages } from "./browser/agent-pages.ts";
 import type { BrowserPages } from "./browser/agent-pages.ts";
 import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
@@ -35,6 +36,7 @@ import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
 import { themeSource } from "./theme-source.ts";
+import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { registerUpdates } from "./updates/updates.ts";
 import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
@@ -168,6 +170,7 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
     },
   });
 
+  trustAppWindow(window);
   if (code === undefined) browserHost?.hostWindow(window);
 
   let shown = false;
@@ -479,6 +482,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   serverLink = link;
   followSnapshot(link);
 
+  guardAppSession(session.defaultSession);
   if (localProxy !== undefined) {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
   }

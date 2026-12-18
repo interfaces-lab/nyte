@@ -4,6 +4,7 @@ import { expectCollected } from "../../../test/collectable.ts";
 import { app, fakeGuest, ipcMain, resetElectron, session } from "../../../test/fake-electron.ts";
 import { listenerCounts } from "../../../test/listener-counts.ts";
 import { BROWSER_CHANNELS } from "../../shared/browser-contract.ts";
+import { trustAppWindow } from "../trusted-sender.ts";
 import { startBrowserHost } from "./browser-host.ts";
 import type { BrowserHost } from "./browser-host.ts";
 
@@ -22,6 +23,8 @@ interface Hosted {
 async function windowWithTabs(host: BrowserHost, tabs: readonly string[]): Promise<Hosted> {
   const window = new BrowserWindow({ show: false });
   const guests: { destroy(): void }[] = [];
+
+  trustAppWindow(window);
   const refs: Record<string, WeakRef<object>> = { window: new WeakRef(window) };
 
   host.hostWindow(window);

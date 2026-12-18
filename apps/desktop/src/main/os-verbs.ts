@@ -12,6 +12,7 @@ import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type { ShellAppInfo, ShellTheme, ShellUpdateStatus } from "../shared/bridge-contract.ts";
 import { showNotification } from "./alerts.ts";
 import { localFonts } from "./native/fonts.ts";
+import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
 
 export interface OsVerbsOptions {
   readonly createWindow: (parent?: BrowserWindow, url?: string) => BrowserWindow;
@@ -48,15 +49,17 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
 
   const handle = (channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void => {
     handledChannels.push(channel);
-    ipcMain.handle(channel, listener);
+    ipcMain.handle(channel, refuseUntrusted(listener));
   };
 
   const listen = (
     channel: string,
     listener: (event: IpcMainEvent, ...args: unknown[]) => void,
   ): void => {
-    listenedChannels.push([channel, listener]);
-    ipcMain.on(channel, listener);
+    const guarded = ignoreUntrusted(listener);
+
+    listenedChannels.push([channel, guarded]);
+    ipcMain.on(channel, guarded);
   };
 
   handle(SHELL_CHANNELS.pickFolder, async (event, rawDefaultPath: unknown) => {

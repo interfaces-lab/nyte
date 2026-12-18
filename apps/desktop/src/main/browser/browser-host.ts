@@ -9,6 +9,7 @@ import { resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { BrowserSurfaces, readOwner } from "./browser.ts";
 import { BrowserHistoryStore } from "./browser-history.ts";
 import { BrowserShieldStore } from "./browser-shield.ts";
+import { trustedSender } from "../trusted-sender.ts";
 import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys.ts";
 
 export interface BrowserHost {
@@ -99,7 +100,9 @@ export function startBrowserHost(): BrowserHost {
   const sender = (event: IpcMainEvent | IpcMainInvokeEvent): HostWindow => {
     const id = event.sender.id;
 
-    if (!windows.has(id)) throw new Error("Only a Nyte window can use the browser.");
+    if (!windows.has(id) || !trustedSender(event)) {
+      throw new Error("Only a Nyte window can use the browser.");
+    }
 
     return id;
   };
@@ -111,9 +114,11 @@ export function startBrowserHost(): BrowserHost {
     call: (input: Input, window: HostWindow) => unknown,
   ): void => {
     handled.push(BROWSER_CHANNELS[name]);
-    ipcMain.handle(BROWSER_CHANNELS[name], (event, input: unknown) =>
-      call(validator.Parse(input), sender(event)),
-    );
+    ipcMain.handle(BROWSER_CHANNELS[name], (event, input: unknown) => {
+      const window = sender(event);
+
+      return call(validator.Parse(input), window);
+    });
   };
   const inputs = BROWSER_CALL_INPUTS;
 
@@ -135,12 +140,12 @@ export function startBrowserHost(): BrowserHost {
   handled.push(BROWSER_CHANNELS.guests);
   ipcMain.handle(BROWSER_CHANNELS.guests, (event) => surfaces.guests(sender(event)));
   ipcMain.on(BROWSER_CHANNELS.setShown, (event, message: unknown) => {
-    if (windows.has(event.sender.id) && browserShown.Check(message)) {
+    if (windows.has(event.sender.id) && trustedSender(event) && browserShown.Check(message)) {
       surfaces.setShown(message, event.sender.id);
     }
   });
   ipcMain.on(BROWSER_CHANNELS.focusWindow, (event) => {
-    const window = windows.get(event.sender.id);
+    const window = trustedSender(event) ? windows.get(event.sender.id) : undefined;
 
     if (window !== undefined && !window.isDestroyed() && !window.webContents.isFocused()) {
       window.webContents.focus();

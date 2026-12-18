@@ -6,6 +6,7 @@ import { ipcMain, resetElectron } from "../../test/fake-electron.ts";
 import { listenerCounts } from "../../test/listener-counts.ts";
 import { CANVAS_PREVIEW_CHANNELS } from "../shared/canvas-preview.ts";
 import { registerCanvasPreview } from "./canvas-preview.ts";
+import { trustAppWindow } from "./trusted-sender.ts";
 
 afterEach(() => {
   resetElectron();
@@ -57,6 +58,8 @@ test("canvas previews that end destroy their offscreen windows and keep nothing 
   const unregister = registerCanvasPreview();
   const asking = new BrowserWindow({ show: false });
 
+  trustAppWindow(asking);
+
   await asking.loadURL("http://127.0.0.1:1/");
   const refs = await previewsThatFail(asking.webContents, 3);
 
@@ -71,6 +74,8 @@ test("canvas previews that end destroy their offscreen windows and keep nothing 
 test("a preview whose asking window goes stops, destroys its offscreen window and leaves nothing on the asker", async () => {
   const unregister = registerCanvasPreview();
   const asking = new BrowserWindow({ show: false });
+
+  trustAppWindow(asking);
 
   await asking.loadURL("http://127.0.0.1:1/");
   const listening = listenerCounts(asking.webContents);

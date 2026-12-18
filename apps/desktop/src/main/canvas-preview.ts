@@ -6,6 +6,7 @@ import { CANVAS_PREVIEW_CHANNELS, CANVAS_PREVIEW_QUERY } from "../shared/canvas-
 import type { CanvasHostContext, CanvasHostInfo, CanvasModule } from "@nyte-ai/canvas/protocol";
 import type { CanvasPreviewReport } from "../shared/canvas-preview.ts";
 import { runCanvasPreview } from "./canvas-preview-run.ts";
+import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
 import { errorMessage } from "../shared/error-message.ts";
 
 const VIEWPORT_LIMIT = 4096;
@@ -182,32 +183,39 @@ export function registerCanvasPreview(): () => void {
 
   ipcMain.handle(
     CANVAS_PREVIEW_CHANNELS.preview,
-    async (event: IpcMainInvokeEvent, raw: unknown): Promise<CanvasPreviewReport> => {
-      if (!Value.Check(Request, raw)) throw new Error("The canvas preview request is unreadable.");
-      const { id, ...request } = raw;
-      const stop = new AbortController();
-      const asker = event.sender;
-      const askerGone = (): void => stop.abort();
-      running.get(id)?.abort();
-      running.set(id, stop);
-      asker.once("destroyed", askerGone);
+    refuseUntrusted(
+      async (event: IpcMainInvokeEvent, raw: unknown): Promise<CanvasPreviewReport> => {
+        if (!Value.Check(Request, raw)) {
+          throw new Error("The canvas preview request is unreadable.");
+        }
+        const { id, ...request } = raw;
+        const stop = new AbortController();
+        const asker = event.sender;
+        const askerGone = (): void => stop.abort();
+        running.get(id)?.abort();
+        running.set(id, stop);
+        asker.once("destroyed", askerGone);
 
-      try {
-        return await previewOffscreen(asker.getURL(), request, stop.signal);
-      } catch (error) {
-        throw new Error(`The preview window could not render the canvas: ${errorMessage(error)}`, {
-          cause: error,
-        });
-      } finally {
-        asker.off("destroyed", askerGone);
-        if (running.get(id) === stop) running.delete(id);
-      }
-    },
+        try {
+          return await previewOffscreen(asker.getURL(), request, stop.signal);
+        } catch (error) {
+          throw new Error(
+            `The preview window could not render the canvas: ${errorMessage(error)}`,
+            {
+              cause: error,
+            },
+          );
+        } finally {
+          asker.off("destroyed", askerGone);
+          if (running.get(id) === stop) running.delete(id);
+        }
+      },
+    ),
   );
 
-  const cancel = (_event: Electron.IpcMainEvent, id: unknown): void => {
+  const cancel = ignoreUntrusted((_event: Electron.IpcMainEvent, id: unknown): void => {
     if (typeof id === "string") running.get(id)?.abort();
-  };
+  });
 
   ipcMain.on(CANVAS_PREVIEW_CHANNELS.cancel, cancel);
 
