@@ -215,6 +215,7 @@ func (e *env) run(opts *runOptions) error {
 	}
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
 	upkeep.Go(func() { server.KeepAwake(ctx, log) })
+	upkeep.Go(func() { server.WatchMemory(ctx, log) })
 	upkeep.Go(func() { serveProfiles(ctx, log, filepath.Join(p.server, "debug.sock")) })
 	if logged {
 		upkeep.Go(func() { keepLog(ctx, log, p.log, hangups) })
@@ -447,6 +448,7 @@ func (e *env) status() error {
 		running serverInfo
 		engine  string
 		state   = "running"
+		memory  *serverMemory
 	)
 	probeCtx, cancel := context.WithTimeout(context.Background(), probeWithin)
 	conn, err := client.Dial(probeCtx, p.owner)
@@ -468,6 +470,9 @@ func (e *env) status() error {
 			if conn.First(probeCtx, "models.watch", nil, &view) == nil && view.Connected {
 				engine = "connected"
 			}
+			if held := new(serverMemory); conn.Call(probeCtx, "server.memory", nil, held) == nil {
+				memory = held
+			}
 		}
 		_ = conn.Close()
 		cancel()
@@ -479,15 +484,16 @@ func (e *env) status() error {
 			Engine string `json:"engine"`
 		}
 		return e.printJSON(struct {
-			State     string  `json:"state"`
-			Name      string  `json:"name,omitzero"`
-			Version   string  `json:"version"`
-			Build     string  `json:"build"`
-			ThisBuild string  `json:"this_build"`
-			Engine    string  `json:"engine,omitzero"`
-			Home      string  `json:"home"`
-			Sockets   sockets `json:"sockets"`
-		}{state, running.Name, running.Version, running.Build, build, engine, p.home, sockets{p.owner, p.engine}})
+			State     string        `json:"state"`
+			Name      string        `json:"name,omitzero"`
+			Version   string        `json:"version"`
+			Build     string        `json:"build"`
+			ThisBuild string        `json:"this_build"`
+			Engine    string        `json:"engine,omitzero"`
+			Memory    *serverMemory `json:"memory,omitzero"`
+			Home      string        `json:"home"`
+			Sockets   sockets       `json:"sockets"`
+		}{state, running.Name, running.Version, running.Build, build, engine, memory, p.home, sockets{p.owner, p.engine}})
 	}
 
 	rows := []row{{"State", state}}
@@ -495,6 +501,9 @@ func (e *env) status() error {
 		rows = append(rows, row{"Name", printable(running.Name)}, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))}, row{"Engine", strings.ReplaceAll(engine, "_", " ")})
 		if running.Build != build {
 			rows = append(rows, row{"This build", build})
+		}
+		if memory != nil {
+			rows = append(rows, memory.row())
 		}
 	}
 	rows = append(rows, row{"Home", p.home}, row{"Owner socket", p.owner}, row{"Engine socket", p.engine})

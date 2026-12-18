@@ -20,11 +20,15 @@ const (
 	procPIDVnodePathInfo = 9
 	vnodePathInfoSize    = 2 * (152 + unix.PathMax)
 	offsetCwdPath        = 152
+	rusageInfoV0         = 0
+	rusageInfoV0Size     = 96
+	offsetPhysFootprint  = 72
 )
 
 var (
-	procPIDInfo  func(pid, flavor int32, arg uint64, buffer *byte, size int32) int32
-	procListPIDs func(kind, info uint32, buffer *int32, size int32) int32
+	procPIDInfo   func(pid, flavor int32, arg uint64, buffer *byte, size int32) int32
+	procListPIDs  func(kind, info uint32, buffer *int32, size int32) int32
+	procPIDRusage func(pid, flavor int32, buffer *byte) int32
 )
 
 var libproc = sync.OnceValue(func() error {
@@ -35,6 +39,7 @@ var libproc = sync.OnceValue(func() error {
 
 	purego.RegisterLibFunc(&procPIDInfo, system, "proc_pidinfo")
 	purego.RegisterLibFunc(&procListPIDs, system, "proc_listpids")
+	purego.RegisterLibFunc(&procPIDRusage, system, "proc_pid_rusage")
 
 	return nil
 })
@@ -149,4 +154,19 @@ func Dir(pid int) (string, error) {
 	}
 
 	return path, nil
+}
+
+// Footprint returns the bytes of memory the system charges pid: its physical
+// footprint, what Activity Monitor shows as its memory.
+func Footprint(pid int) (int64, error) {
+	if err := libproc(); err != nil {
+		return 0, err
+	}
+
+	info := make([]byte, rusageInfoV0Size)
+	if procPIDRusage(int32(pid), rusageInfoV0, &info[0]) != 0 { //nolint:gosec // G115: a pid is 32 bits.
+		return 0, errUnreadable
+	}
+
+	return int64(binary.LittleEndian.Uint64(info[offsetPhysFootprint:])), nil //nolint:gosec // G115: no process holds 8 EiB.
 }

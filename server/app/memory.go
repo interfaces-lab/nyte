@@ -1,0 +1,78 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/procinfo"
+	"github.com/interfaces-lab/nyte/server/store"
+)
+
+// memoryBudget is the footprint past which the server warns that it holds
+// more than it should. A heavy owner's server holds about 250 MB.
+const memoryBudget = 512 << 20
+
+const checkMemoryEvery = time.Minute
+
+// Memory is what the server holds, as server.memory reports it.
+type Memory struct {
+	api.Object
+
+	Footprint   int64 `json:"footprint,omitzero" jsonschema:"bytes of memory the system charges the server: its physical footprint on macOS, what Activity Monitor shows, and its resident set on Linux; absent where it can't be read"`
+	Budget      int64 `json:"budget" jsonschema:"the footprint past which the server logs a warning"`
+	GoHeap      int64 `json:"go_heap" jsonschema:"bytes in the Go heap's spans in use"`
+	GoHeld      int64 `json:"go_held" jsonschema:"bytes the Go runtime holds from the system, its heap's free spans and stacks included"`
+	SQLite      int64 `json:"sqlite" jsonschema:"bytes SQLite holds as it counts them, its page caches first; its allocator takes about twice that from the system"`
+	SQLitePeak  int64 `json:"sqlite_peak" jsonschema:"the most sqlite has been since the server started"`
+	SQLiteLimit int64 `json:"sqlite_limit" jsonschema:"the budget SQLite keeps sqlite to, by reusing the pages it caches"`
+	Connections int   `json:"connections" jsonschema:"connections open to the database, the writer's and the readers'"`
+}
+
+func (a *App) memory() Memory {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	sqlite := store.ReadSQLiteMemory()
+	footprint, _ := procinfo.Footprint(os.Getpid())
+
+	return Memory{
+		Footprint:   footprint,
+		Budget:      memoryBudget,
+		GoHeap:      int64(ms.HeapInuse),             //nolint:gosec // G115: no heap holds 8 EiB.
+		GoHeld:      int64(ms.Sys - ms.HeapReleased), //nolint:gosec // G115: no heap holds 8 EiB.
+		SQLite:      sqlite.Used,
+		SQLitePeak:  sqlite.Peak,
+		SQLiteLimit: sqlite.Limit,
+		Connections: a.store.Connections(),
+	}
+}
+
+// WatchMemory checks what the server holds every minute until ctx ends, and
+// logs a warning when its footprint goes over budget, once until it is back
+// under.
+func (a *App) WatchMemory(ctx context.Context, log *slog.Logger) {
+	every := time.NewTicker(checkMemoryEvery)
+	defer every.Stop()
+
+	over := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-every.C:
+		}
+
+		m := a.memory()
+		switch {
+		case m.Footprint > m.Budget && !over:
+			log.Warn("the server holds more memory than its budget; nyte api call server.memory says where, and a server started with NYTE_PPROF=1 serves heap profiles on debug.sock",
+				"footprint", m.Footprint, "budget", m.Budget, "go_heap", m.GoHeap, "go_held", m.GoHeld, "sqlite", m.SQLite, "sqlite_limit", m.SQLiteLimit, "connections", m.Connections)
+			over = true
+		case m.Footprint <= m.Budget:
+			over = false
+		}
+	}
+}

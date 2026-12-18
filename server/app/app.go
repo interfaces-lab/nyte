@@ -134,6 +134,9 @@ type services struct {
 	tailscale  *tailscale.Node
 	terminals  *terminals.Terminals
 	workspaces *workspaces.Workspaces
+
+	// readMemory reads what the server holds. Manifest leaves it nil.
+	readMemory func() Memory
 }
 
 const (
@@ -247,6 +250,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.canvas = canvas.New(st)
 	a.ports = ports.New(a.data)
 
+	a.readMemory = a.memory
 	a.API = a.registry(opts, st.ID())
 	serveFile := http.HandlerFunc(a.files.ServeFile)
 	a.Routes = map[string]http.Handler{
@@ -436,6 +440,9 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 				}
 				return about(), nil
 			}),
+			api.Define("server.memory", "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; and the connections open to the database. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
+				return s.readMemory(), nil
+			}, api.Repeatable),
 			api.Define("server.stop", "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.", func(context.Context, api.Owner, api.None) (api.None, error) {
 				opts.Stop()
 

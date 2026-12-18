@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -54,4 +55,23 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 	if _, err := procinfo.Argv(1 << 30); err == nil {
 		t.Error("Argv on nonexistent PID succeeded, want error")
 	}
+}
+
+func TestTheServersOwnFootprintIsWhatItHolds(t *testing.T) {
+	t.Parallel()
+
+	before, err := procinfo.Footprint(os.Getpid())
+	if err != nil || before <= 0 {
+		t.Fatalf("Footprint = %d, %v; want the bytes this process holds", before, err)
+	}
+
+	held := make([]byte, 64<<20)
+	for i := range held {
+		held[i] = byte(i)
+	}
+	after, err := procinfo.Footprint(os.Getpid())
+	if err != nil || after-before < 48<<20 {
+		t.Errorf("after writing 64 MiB Footprint went from %d to %d, %v; want it at least 48 MiB higher", before, after, err)
+	}
+	runtime.KeepAlive(held)
 }

@@ -2583,6 +2583,18 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "server.memory": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/app.Memory" }
+      },
+      "description": "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; and the connections open to the database. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "server.pairing.close": {
       "type": "object",
       "properties": {
@@ -3507,6 +3519,49 @@
     "api.Cursor": { "type": "string", "pattern": "^[0-9]+$" },
     "api.JSON": true,
     "api.JSONObject": { "type": "object", "additionalProperties": true },
+    "app.Memory": {
+      "type": "object",
+      "properties": {
+        "footprint": {
+          "type": "integer",
+          "description": "bytes of memory the system charges the server: its physical footprint on macOS, what Activity Monitor shows, and its resident set on Linux; absent where it can't be read"
+        },
+        "budget": {
+          "type": "integer",
+          "description": "the footprint past which the server logs a warning"
+        },
+        "go_heap": { "type": "integer", "description": "bytes in the Go heap's spans in use" },
+        "go_held": {
+          "type": "integer",
+          "description": "bytes the Go runtime holds from the system, its heap's free spans and stacks included"
+        },
+        "sqlite": {
+          "type": "integer",
+          "description": "bytes SQLite holds as it counts them, its page caches first; its allocator takes about twice that from the system"
+        },
+        "sqlite_peak": {
+          "type": "integer",
+          "description": "the most sqlite has been since the server started"
+        },
+        "sqlite_limit": {
+          "type": "integer",
+          "description": "the budget SQLite keeps sqlite to, by reusing the pages it caches"
+        },
+        "connections": {
+          "type": "integer",
+          "description": "connections open to the database, the writer's and the readers'"
+        }
+      },
+      "required": [
+        "budget",
+        "go_heap",
+        "go_held",
+        "sqlite",
+        "sqlite_peak",
+        "sqlite_limit",
+        "connections"
+      ]
+    },
     "canvas.Canvases": {
       "type": "object",
       "properties": { "canvases": { "type": "array", "items": { "$ref": "#/$defs/canvas.View" } } },
@@ -6221,6 +6276,7 @@
     "secrets.list",
     "secrets.put",
     "secrets.remove",
+    "server.memory",
     "server.pairing.close",
     "server.pairing.confirm",
     "server.pairing.open",
@@ -6328,7 +6384,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "d824e0621c4b",
+  "hash": "5abfc8c5c0fe",
   "services": {
     "type": "object",
     "properties": {

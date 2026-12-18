@@ -45,6 +45,16 @@ export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
 export type ApiCursor = string;
 export type ApiJSON = unknown;
 export type ApiJSONObject = { [k: string]: unknown };
+export interface AppMemory {
+  footprint?: number;
+  budget: number;
+  go_heap: number;
+  go_held: number;
+  sqlite: number;
+  sqlite_peak: number;
+  sqlite_limit: number;
+  connections: number;
+}
 export interface CanvasCanvases {
   canvases: CanvasView[];
 }
@@ -2263,6 +2273,10 @@ export interface Methods {
     };
     result: {};
   };
+  "server.memory": {
+    params: {};
+    result: AppMemory;
+  };
   "server.pairing.close": {
     params: {};
     result: {};
@@ -3044,6 +3058,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "secrets.put": {},
   "secrets.remove": {},
+  "server.memory": {
+    "repeatable": true
+  },
   "server.pairing.close": {
     "local": true
   },
@@ -3152,4 +3169,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "d824e0621c4b";
+export const schemaHash = "5abfc8c5c0fe";
