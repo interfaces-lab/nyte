@@ -115,6 +115,45 @@ func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries 
 	return root, all
 }
 
+// deleteTree deletes chat and the chats under it as chats.delete does:
+// marked deleted in one write, then removed in writes of their own. It
+// answers how many writes it took.
+func deleteTree(ctx context.Context, t *testing.T, s *store.Store, chat id.Chat) int {
+	t.Helper()
+
+	done := false
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		tree, err := store.Subtree(ctx, tx, chat)
+		if err != nil {
+			return err
+		}
+		if _, done, err = store.NextToDelete(ctx, tx, chat); err != nil {
+			return err
+		}
+		if done {
+			return store.DeleteChats(ctx, tx, tree)
+		}
+		return store.MarkDeleted(ctx, tx, tree)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writes := 1
+	for !done {
+		if err := s.Write(ctx, func(tx *store.Tx) error {
+			next, last, err := store.NextToDelete(ctx, tx, chat)
+			done = last
+			if err != nil {
+				return err
+			}
+			return store.RemoveDeleted(ctx, tx, next)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		writes++
+	}
+	return writes
+}
+
 // The query pruning used before the files had an index of their own: it
 // reads every message and tool result whole. A file part without a path
 // names no file.
@@ -287,6 +326,104 @@ func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
 	}
 }
 
+func TestMaintenanceGivesSpaceBackWithoutHoldingTheWriter(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	holds := &slowHolds{mu: make(chan struct{}, 1)}
+	s.Log = slog.New(holds)
+
+	root, _ := seedTree(ctx, t, s, 13, 300)
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+	full, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds.logs, holds.took = nil, nil
+
+	writes := deleteTree(ctx, t, s, root)
+	if err := s.WithSentFiles(ctx, func([]string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Twice the store's threshold, so a loaded machine doesn't fail it; the
+	// writes counted below hold the slices to their size exactly.
+	for i, held := range holds.took {
+		if held > slowdown*2*250*time.Millisecond {
+			t.Errorf("maintenance held the writer past 250 ms: %s. A job that takes longer has to give the writer back between chunks, as Checkpoint does with reclaimChunk in store/maintain.go and deleting with deleteSlice in store/state.go", holds.logs[i])
+		}
+	}
+	if writes < 13*300/1000 {
+		t.Errorf("deleting %d entries took %d writes; want them split by deleteSlice in store/state.go, 1,000 at most a write", 13*300, writes)
+	}
+	emptied, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptied.Size() > full.Size()/2 {
+		t.Errorf("after deleting nearly everything and one Checkpoint the database is %d bytes of %d; Checkpoint in store/maintain.go has to give every free page back", emptied.Size(), full.Size())
+	}
+	if free, err := s.Count(ctx, "PRAGMA freelist_count"); err != nil || free != 0 {
+		t.Errorf("after Checkpoint %d pages are free, %v; want none", free, err)
+	}
+	if wal, err := os.Stat(path + "-wal"); err == nil && wal.Size() > 64<<20 {
+		t.Errorf("the write-ahead log is %d bytes, past journal_size_limit's 64 MiB: the writer's DSN in store/store.go sets it", wal.Size())
+	}
+}
+
+func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	root, tree := seedTree(ctx, t, s, 10, 30)
+	kept, _ := seedTree(ctx, t, s, 2, 30)
+	deleteTree(ctx, t, s, root)
+
+	in := "('" + strings.Join(slices.Collect(func(yield func(string) bool) {
+		for _, chat := range tree {
+			if !yield(chat.String()) {
+				return
+			}
+		}
+	}), "','") + "')"
+	for _, left := range []string{
+		"SELECT count(*) FROM chats WHERE id IN " + in + " OR parent IN " + in,
+		"SELECT count(*) FROM entries WHERE chat IN " + in,
+		"SELECT count(*) FROM runs WHERE chat IN " + in,
+		"SELECT count(*) FROM inbox WHERE chat IN " + in + " OR source IN " + in,
+		"SELECT count(*) FROM withdrawn WHERE chat IN " + in,
+		"SELECT count(*) FROM canvases WHERE chat IN " + in,
+		"SELECT count(*) FROM terminals WHERE chat IN " + in,
+	} {
+		if n, err := s.Count(ctx, left); err != nil || n != 0 {
+			t.Errorf("%s = %d, %v; DeleteChats in store/state.go has to delete it with the chat", left, n, err)
+		}
+	}
+	if n, err := s.Count(ctx, "SELECT count(*) FROM deleted_chats WHERE id IN "+in); err != nil || n != int64(len(tree)) {
+		t.Errorf("%d of the %d chats deleted left a tombstone, %v; want each", n, len(tree), err)
+	}
+	if n, err := s.Count(ctx, "SELECT count(*) FROM entries WHERE chat = ?", kept.String()); err != nil || n != 30 {
+		t.Errorf("the chat beside the tree has %d entries, %v; want its 30", n, err)
+	}
+}
+
 // scansAllowed are the queries that may read entries or runs whole, each
 // with what its plan reads and why that is bounded.
 var scansAllowed = map[string]string{
@@ -344,6 +481,15 @@ func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
 	}
 }
 
+// entryDeletes are the queries that may delete entries, each with when.
+var entryDeletes = map[string]string{
+	// A deleted chat's entries go with it.
+	"DeleteEntries": "chat",
+	// A deleted chat too big for one write loses its newest entries a slice
+	// at a time.
+	"DeleteEntriesFrom": "chat",
+}
+
 func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
 	t.Parallel()
 
@@ -351,14 +497,75 @@ func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changes := regexp.MustCompile(`(?is)(UPDATE\s+entries\b|DELETE\s+FROM\s+entries\b|INSERT\s+(OR\s+\w+\s+)?INTO\s+entries\b)`)
-	var found []string
-	for _, statement := range changes.FindAllString(string(source), -1) {
-		found = append(found, strings.ToUpper(strings.Join(strings.Fields(statement), " ")))
+	named := regexp.MustCompile(`(?m)^-- name: (\w+) :\w+\n`)
+	changes := regexp.MustCompile(`(?is)\b(UPDATE\s+entries|DELETE\s+FROM\s+entries|INSERT\s+(OR\s+\w+\s+)?INTO\s+entries)\b`)
+	starts := named.FindAllSubmatchIndex(source, -1)
+	for i, at := range starts {
+		name := string(source[at[2]:at[3]])
+		end := len(source)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		for _, change := range changes.FindAllString(string(source[at[1]:end]), -1) {
+			change = strings.ToUpper(strings.Join(strings.Fields(change), " "))
+			_, deletes := entryDeletes[name]
+			if strings.HasPrefix(change, "INSERT") && name == "InsertEntry" || strings.HasPrefix(change, "DELETE") && deletes {
+				continue
+			}
+			t.Errorf("%s: %s. Entries are only added, by InsertEntry, and deleted with their chat, by the queries entryDeletes names: a changed message is a new entry, as rewriting one rewrites its body's pages and its indexes and breaks what clients hold of it", name, change)
+		}
 	}
-	slices.Sort(found)
-	if want := []string{"DELETE FROM ENTRIES", "INSERT INTO ENTRIES"}; !slices.Equal(slices.Compact(found), want) || strings.Count(strings.Join(found, ","), "DELETE") != 1 {
-		t.Errorf("queries.sql changes entries with %v; entries are only added, and deleted with their chat by DeleteEntries. A changed message is a new entry: rewriting one rewrites its body's pages and its indexes, and breaks what clients hold of it", found)
+}
+
+func TestATreeOfMoreChatsThanSQLiteTakesParametersIsDeleted(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	root, _ := seedTree(ctx, t, s, 1, 2)
+	var run id.Run
+	if err := s.Read(ctx, func(from *store.Snapshot) error {
+		latest, _, err := store.LatestRun(ctx, from, root)
+		run = latest.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// More than the 32,766 parameters one statement takes, written in one
+	// statement as the store's own writes would take long. The race
+	// detector makes deleting them take a minute, so under it the tree only
+	// spans several batches.
+	children := 32_800
+	if slowdown > 1 {
+		children = 3 * 500
+	}
+	if err := s.Exec(ctx, fmt.Sprintf(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+INSERT INTO chats (id, title, folder, parent, parent_run, parent_call, created_at, updated_at)
+SELECT printf('chat_01a28000-0000-7000-8000-%%012x', i), '', '', '%s', '%s', 'call' || i, '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z' FROM n`, children, root, run)); err != nil {
+		t.Fatal(err)
+	}
+
+	var live error
+	if err := s.Read(ctx, func(from *store.Snapshot) error {
+		tree, err := store.Subtree(ctx, from, root)
+		if err == nil {
+			_, _, live = store.LiveRunIn(ctx, from, tree)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if live != nil {
+		t.Errorf("LiveRunIn over the tree's %d chats failed: %v; it has to name chatBatch of them a statement, in store/state.go", children+1, live)
+	}
+	deleteTree(ctx, t, s, root)
+	if left, err := s.Count(ctx, "SELECT count(*) FROM chats"); err != nil || left != 0 {
+		t.Errorf("%d chats are left, %v", left, err)
 	}
 }
 
@@ -374,15 +581,7 @@ func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T
 	t.Cleanup(func() { _ = s.Close() })
 
 	root, _ := seedTree(ctx, t, s, 30, 500)
-	if err := s.Write(ctx, func(tx *store.Tx) error {
-		tree, err := store.Subtree(ctx, tx, root)
-		if err != nil {
-			return err
-		}
-		return store.DeleteChats(ctx, tx, tree)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	deleteTree(ctx, t, s, root)
 	freed, err := s.Count(ctx, "PRAGMA freelist_count")
 	if err != nil || freed < 3*2048 {
 		t.Fatalf("deleting the tree freed %d pages, %v; the test wants several chunks of them", freed, err)
@@ -487,5 +686,59 @@ func TestPruningUploadsLeavesTheWriterFreeForOtherWrites(t *testing.T) {
 		}
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOneChatTooBigForAWriteIsDeletedASliceAtATime(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	// 30 turns of 100 entries, each started by a run of its own.
+	chat := id.NewChat()
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "long", CreatedAt: time.Now().UTC()}); err != nil {
+			return err
+		}
+		var tip *id.Entry
+		for turn := range 30 {
+			run := id.NewRun()
+			for e := range 100 {
+				entry := id.NewEntry()
+				body := seedMessage{Role: "assistant", Parts: []seedPart{{Type: "text", Text: fmt.Sprintf("turn %d entry %d", turn, e)}}}
+				if e == 0 {
+					body.Role = "user"
+				}
+				if _, err := store.Append(ctx, tx, chat, entry, tip, run, body); err != nil {
+					return err
+				}
+				if e == 0 {
+					if err := store.AdmitRun(ctx, tx, run, chat, entry); err != nil {
+						return err
+					}
+				}
+				tip = &entry
+			}
+			if err := store.SetRunStatus(ctx, tx, store.Run{ID: run, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+				return err
+			}
+		}
+		return store.MoveHead(ctx, tx, chat, *tip)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if writes := deleteTree(ctx, t, s, chat); writes < 3000/1000 {
+		t.Errorf("deleting a chat of 3,000 entries took %d writes; want RemoveDeleted in store/state.go to trim it 1,000 entries a write", writes)
+	}
+	for _, table := range []string{"entries", "runs", "chats"} {
+		if left, err := s.Count(ctx, "SELECT count(*) FROM "+table); err != nil || left != 0 {
+			t.Errorf("%d rows are left in %s, %v", left, table, err)
+		}
 	}
 }

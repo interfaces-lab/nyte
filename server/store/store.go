@@ -909,6 +909,9 @@ func (t *Tx) wakeChats(w *waiters[id.Chat]) {
 		}
 		w.wake(chat)
 	}
+	for _, chat := range t.deleted {
+		w.wake(chat)
+	}
 }
 
 func (w *waiters[K]) add(key K) (<-chan struct{}, func()) {

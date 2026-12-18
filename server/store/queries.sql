@@ -30,7 +30,7 @@ UPDATE chats SET parent_run = sqlc.arg(parent_run), parent_call = sqlc.arg(paren
 WHERE id = sqlc.arg(id);
 
 -- name: GetChat :one
-SELECT * FROM chats WHERE id = sqlc.arg(id);
+SELECT * FROM chats WHERE chats.id = sqlc.arg(id) AND NOT EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id);
 
 -- name: TouchChat :exec
 UPDATE chats SET sequence = sqlc.arg(sequence), updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
@@ -84,8 +84,29 @@ WITH RECURSIVE subtree (id) AS (
 )
 SELECT chats.id FROM chats WHERE chats.id IN (SELECT subtree.id FROM subtree) ORDER BY chats.id;
 
+-- name: SubtreeDeepestFirst :many
+WITH RECURSIVE subtree (id, depth) AS (
+	SELECT chats.id, 0 FROM chats WHERE chats.id = sqlc.arg(chat)
+	UNION ALL
+	SELECT chats.id, subtree.depth + 1 FROM chats JOIN subtree ON chats.parent = subtree.id
+)
+SELECT chats.id, (SELECT count(*) FROM entries WHERE entries.chat = chats.id) AS entries
+FROM subtree CROSS JOIN chats ON chats.id = subtree.id
+ORDER BY subtree.depth DESC, chats.id;
+
 -- name: LiveRunIn :one
 SELECT * FROM runs WHERE chat IN (sqlc.slice(chats)) AND status IN ('queued', 'running', 'stopping') LIMIT 1;
+
+-- name: CountDeleted :one
+SELECT count(*) FROM deleted_chats WHERE id IN (sqlc.slice(chats));
+
+-- name: Deleting :many
+SELECT chats.id FROM chats
+WHERE EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id)
+	AND (chats.parent IS NULL OR NOT EXISTS (
+		SELECT 1 FROM chats AS above JOIN deleted_chats ON deleted_chats.id = above.id WHERE above.id = chats.parent
+	))
+ORDER BY chats.id;
 
 -- name: InsertDeleted :exec
 INSERT INTO deleted_chats (id, sequence) VALUES (sqlc.arg(id), sqlc.arg(sequence));
@@ -104,6 +125,18 @@ DELETE FROM runs WHERE chat IN (sqlc.slice(chats));
 
 -- name: DeleteEntries :exec
 DELETE FROM entries WHERE chat IN (sqlc.slice(chats));
+
+-- name: NewestEntries :one
+SELECT CAST(coalesce(min(number), 0) AS INTEGER) AS cutoff, count(*) AS entries FROM (
+	SELECT number FROM entries WHERE chat = sqlc.arg(chat) ORDER BY number DESC LIMIT sqlc.arg(count)
+);
+
+-- name: DeleteRunsFrom :exec
+DELETE FROM runs WHERE runs.chat = sqlc.arg(chat)
+	AND runs.input IN (SELECT entries.id FROM entries WHERE entries.chat = sqlc.arg(chat) AND entries.number >= sqlc.arg(cutoff));
+
+-- name: DeleteEntriesFrom :exec
+DELETE FROM entries WHERE chat = sqlc.arg(chat) AND number >= sqlc.arg(cutoff);
 
 -- name: ReportedTo :many
 SELECT DISTINCT chat FROM inbox WHERE source IN (sqlc.slice(chats)) ORDER BY chat;

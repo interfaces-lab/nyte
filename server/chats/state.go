@@ -30,15 +30,24 @@ func (c *Chats) archive(ctx context.Context, _ api.Owner, p archiveParams) (api.
 	})
 }
 
+// deleteChat deletes the chat and the chats its agents started. A small
+// tree goes in one write. A big one is deleted for everyone in a first
+// write, which refuses it whole while a run of it goes on, and its entries
+// and runs are removed after in writes of their own, deepest chats first, so
+// it never holds the writer long. Nothing can write to the tree once the
+// first write committed, so the removal always finishes; one a stopped
+// server left is finished by Recover.
 func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
-	return c.write(ctx, func(tx *store.Tx) error {
+	done := false
+	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		if _, found, err := store.GetChat(ctx, tx, p.Chat); err != nil {
 			return err
 		} else if !found {
-			if deleted, err := store.Deleted(ctx, tx, p.Chat); err != nil || deleted {
-				return err
+			deleted, err := store.Deleted(ctx, tx, p.Chat)
+			if err == nil && !deleted {
+				err = apiErrf(api.CodeNotFound, "chat %s doesn't exist", p.Chat)
 			}
-			return apiErrf(api.CodeNotFound, "chat %s doesn't exist", p.Chat)
+			return err
 		}
 		chats, err := store.Subtree(ctx, tx, p.Chat)
 		if err != nil {
@@ -52,8 +61,37 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 			}
 			return apiErrf(api.CodeConflict, "chat %s has a subagent, chat %s, with run %s going; stop it with runs.stop before deleting the chat", p.Chat, run.Chat, run.ID)
 		}
-		return store.DeleteChats(ctx, tx, chats)
+		if _, all, err := store.NextToDelete(ctx, tx, p.Chat); err != nil || all {
+			done = all
+			if err != nil {
+				return err
+			}
+			return store.DeleteChats(ctx, tx, chats)
+		}
+		return store.MarkDeleted(ctx, tx, chats)
 	})
+	if err != nil || done {
+		return api.None{}, err
+	}
+	return api.None{}, c.removeDeleted(ctx, p.Chat)
+}
+
+// removeDeleted removes what is left of the tree under chat, which
+// MarkDeleted deleted, a write at a time.
+func (c *Chats) removeDeleted(ctx context.Context, chat id.Chat) error {
+	for last := false; !last; {
+		if err := c.store.Write(ctx, func(tx *store.Tx) error {
+			next, done, err := store.NextToDelete(ctx, tx, chat)
+			last = done
+			if err != nil {
+				return err
+			}
+			return store.RemoveDeleted(ctx, tx, next)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Chats) markRead(ctx context.Context, _ api.Owner, p markReadParams) (api.None, error) {

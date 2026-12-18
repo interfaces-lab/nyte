@@ -526,6 +526,27 @@ func (q *Queries) CopyRun(ctx context.Context, arg CopyRunParams) error {
 	return err
 }
 
+const countDeleted = `-- name: CountDeleted :one
+SELECT count(*) FROM deleted_chats WHERE id IN (/*SLICE:chats*/?)
+`
+
+func (q *Queries) CountDeleted(ctx context.Context, chats []id.Chat) (int64, error) {
+	query := countDeleted
+	var queryParams []interface{}
+	if len(chats) > 0 {
+		for _, v := range chats {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chats*/?", strings.Repeat(",?", len(chats))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chats*/?", "NULL", 1)
+	}
+	row := q.db.QueryRowContext(ctx, query, queryParams...)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteBlob = `-- name: DeleteBlob :exec
 DELETE FROM blobs WHERE name = ?1
 `
@@ -601,6 +622,20 @@ func (q *Queries) DeleteEntries(ctx context.Context, chats []id.Chat) error {
 	return err
 }
 
+const deleteEntriesFrom = `-- name: DeleteEntriesFrom :exec
+DELETE FROM entries WHERE chat = ?1 AND number >= ?2
+`
+
+type DeleteEntriesFromParams struct {
+	Chat   id.Chat
+	Cutoff int64
+}
+
+func (q *Queries) DeleteEntriesFrom(ctx context.Context, arg DeleteEntriesFromParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEntriesFrom, arg.Chat, arg.Cutoff)
+	return err
+}
+
 const deleteInbox = `-- name: DeleteInbox :exec
 DELETE FROM inbox WHERE chat IN (/*SLICE:chats*/?)
 `
@@ -667,6 +702,21 @@ func (q *Queries) DeleteRuns(ctx context.Context, chats []id.Chat) error {
 	return err
 }
 
+const deleteRunsFrom = `-- name: DeleteRunsFrom :exec
+DELETE FROM runs WHERE runs.chat = ?1
+	AND runs.input IN (SELECT entries.id FROM entries WHERE entries.chat = ?1 AND entries.number >= ?2)
+`
+
+type DeleteRunsFromParams struct {
+	Chat   id.Chat
+	Cutoff int64
+}
+
+func (q *Queries) DeleteRunsFrom(ctx context.Context, arg DeleteRunsFromParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRunsFrom, arg.Chat, arg.Cutoff)
+	return err
+}
+
 const deleteTerminal = `-- name: DeleteTerminal :exec
 DELETE FROM terminals WHERE id = ?1
 `
@@ -712,6 +762,38 @@ SELECT id FROM deleted_chats WHERE sequence > ?1
 
 func (q *Queries) DeletedAfter(ctx context.Context, after int64) ([]id.Chat, error) {
 	rows, err := q.db.QueryContext(ctx, deletedAfter, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []id.Chat
+	for rows.Next() {
+		var id id.Chat
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleting = `-- name: Deleting :many
+SELECT chats.id FROM chats
+WHERE EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id)
+	AND (chats.parent IS NULL OR NOT EXISTS (
+		SELECT 1 FROM chats AS above JOIN deleted_chats ON deleted_chats.id = above.id WHERE above.id = chats.parent
+	))
+ORDER BY chats.id
+`
+
+func (q *Queries) Deleting(ctx context.Context) ([]id.Chat, error) {
+	rows, err := q.db.QueryContext(ctx, deleting)
 	if err != nil {
 		return nil, err
 	}
@@ -1000,7 +1082,7 @@ func (q *Queries) GetCanvas(ctx context.Context, arg GetCanvasParams) (Canvas, e
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE id = ?1
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE chats.id = ?1 AND NOT EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id)
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -1561,6 +1643,29 @@ func (q *Queries) MoveHead(ctx context.Context, arg MoveHeadParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const newestEntries = `-- name: NewestEntries :one
+SELECT CAST(coalesce(min(number), 0) AS INTEGER) AS cutoff, count(*) AS entries FROM (
+	SELECT number FROM entries WHERE chat = ?1 ORDER BY number DESC LIMIT ?2
+)
+`
+
+type NewestEntriesParams struct {
+	Chat  id.Chat
+	Count int64
+}
+
+type NewestEntriesRow struct {
+	Cutoff  int64
+	Entries int64
+}
+
+func (q *Queries) NewestEntries(ctx context.Context, arg NewestEntriesParams) (NewestEntriesRow, error) {
+	row := q.db.QueryRowContext(ctx, newestEntries, arg.Chat, arg.Count)
+	var i NewestEntriesRow
+	err := row.Scan(&i.Cutoff, &i.Entries)
+	return i, err
 }
 
 const oldestQueuedRun = `-- name: OldestQueuedRun :one
@@ -2817,6 +2922,45 @@ func (q *Queries) Subtree(ctx context.Context, chat id.Chat) ([]id.Chat, error) 
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const subtreeDeepestFirst = `-- name: SubtreeDeepestFirst :many
+WITH RECURSIVE subtree (id, depth) AS (
+	SELECT chats.id, 0 FROM chats WHERE chats.id = ?1
+	UNION ALL
+	SELECT chats.id, subtree.depth + 1 FROM chats JOIN subtree ON chats.parent = subtree.id
+)
+SELECT chats.id, (SELECT count(*) FROM entries WHERE entries.chat = chats.id) AS entries
+FROM subtree CROSS JOIN chats ON chats.id = subtree.id
+ORDER BY subtree.depth DESC, chats.id
+`
+
+type SubtreeDeepestFirstRow struct {
+	ID      id.Chat
+	Entries int64
+}
+
+func (q *Queries) SubtreeDeepestFirst(ctx context.Context, chat id.Chat) ([]SubtreeDeepestFirstRow, error) {
+	rows, err := q.db.QueryContext(ctx, subtreeDeepestFirst, chat)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubtreeDeepestFirstRow
+	for rows.Next() {
+		var i SubtreeDeepestFirstRow
+		if err := rows.Scan(&i.ID, &i.Entries); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

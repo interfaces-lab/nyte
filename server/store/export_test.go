@@ -103,6 +103,15 @@ func (s *Store) Count(ctx context.Context, query string, args ...any) (n int64, 
 	return n, err
 }
 
+// Exec runs statements on the writer, for a test that seeds more than the
+// store's own writes could quickly.
+func (s *Store) Exec(ctx context.Context, statements string) error {
+	return s.execRaw(ctx, func(ctx context.Context) error {
+		_, err := s.wconn.ExecContext(ctx, statements)
+		return err
+	})
+}
+
 // HoldRead starts a read on a reader from the pool and keeps it open, as a
 // long read does, until release.
 func (s *Store) HoldRead(ctx context.Context) (release func(), err error) {
