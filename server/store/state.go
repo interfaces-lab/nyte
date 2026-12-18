@@ -189,13 +189,23 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 			return err
 		}
 
+		// A chat with more than deleteSlice entries loses its newest
+		// deleteSlice and the runs they started. A parent entry is numbered
+		// before its children and a run's entries after its input, so what
+		// is left refers to nothing removed.
 		if len(batch) == 1 {
-			newest, err := tx.write.NewestEntries(ctx, db.NewestEntriesParams{Chat: batch[0], Count: deleteSlice + 1})
-			if err != nil {
+			chat := batch[0]
+			if more, err := tx.write.NewestEntries(ctx, db.NewestEntriesParams{Chat: chat, Count: deleteSlice + 1}); err != nil {
 				return err
-			}
-			if newest.Entries > deleteSlice {
-				return trimDeleted(ctx, tx, batch[0])
+			} else if more.Entries > deleteSlice {
+				newest, err := tx.write.NewestEntries(ctx, db.NewestEntriesParams{Chat: chat, Count: deleteSlice})
+				if err != nil {
+					return err
+				}
+				if err := tx.write.DeleteRunsFrom(ctx, db.DeleteRunsFromParams{Chat: chat, Cutoff: newest.Cutoff}); err != nil {
+					return err
+				}
+				return tx.write.DeleteEntriesFrom(ctx, db.DeleteEntriesFromParams{Chat: chat, Cutoff: newest.Cutoff})
 			}
 		}
 
@@ -209,20 +219,6 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 
 		return tx.write.DeleteChats(ctx, batch)
 	})
-}
-
-// trimDeleted removes the newest deleteSlice entries of chat and the runs
-// they started. A parent entry is numbered before its children and a run's
-// entries after its input, so what is left refers to nothing removed.
-func trimDeleted(ctx context.Context, tx *Tx, chat id.Chat) error {
-	newest, err := tx.write.NewestEntries(ctx, db.NewestEntriesParams{Chat: chat, Count: deleteSlice})
-	if err != nil {
-		return err
-	}
-	if err := tx.write.DeleteRunsFrom(ctx, db.DeleteRunsFromParams{Chat: chat, Cutoff: newest.Cutoff}); err != nil {
-		return err
-	}
-	return tx.write.DeleteEntriesFrom(ctx, db.DeleteEntriesFromParams{Chat: chat, Cutoff: newest.Cutoff})
 }
 
 // Deleting names the chats MarkDeleted deleted that RemoveDeleted hasn't
