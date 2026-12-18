@@ -44,25 +44,6 @@
     user-select: none !important;
   }
 
-  [data-nyte-scrollport] {
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-    overscroll-behavior: contain;
-  }
-
-  [data-nyte-scrollport] [data-nyte-scrollport] {
-    overscroll-behavior: auto;
-  }
-
-  [data-nyte-scrollport="balanced"] {
-    scrollbar-gutter: stable both-edges;
-  }
-
-  [data-nyte-scrollport]:hover {
-    scrollbar-color: var(--nyte-scrollbar-thumb) transparent;
-  }
-
   [data-nyte-code] span {
     color: var(--diffs-token-light);
   }

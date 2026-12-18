@@ -244,10 +244,20 @@
       "types": "./dist/preview-card.d.ts",
       "default": "./dist/preview-card.js"
     },
+    "./resizable": {
+      "nyte-source": "./src/resizable.tsx",
+      "types": "./dist/resizable.d.ts",
+      "default": "./dist/resizable.js"
+    },
     "./row": {
       "nyte-source": "./src/row.tsx",
       "types": "./dist/row.d.ts",
       "default": "./dist/row.js"
+    },
+    "./scroll-area": {
+      "nyte-source": "./src/scroll-area.tsx",
+      "types": "./dist/scroll-area.d.ts",
+      "default": "./dist/scroll-area.js"
     },
     "./select": {
       "nyte-source": "./src/select.tsx",

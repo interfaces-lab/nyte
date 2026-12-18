@@ -6,8 +6,8 @@ import { workbench } from "./tokens.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Type } from "typebox";
 import { persisted, usePersisted } from "../lib/persisted.ts";
-import { Sash } from "../layout/sash.tsx";
-import type { SashStep } from "../layout/sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
+import type { ResizeStep } from "@nyte-ai/ui/resizable";
 
 const WIDTH_DEFAULT = 200;
 
@@ -106,7 +106,7 @@ export function SidePanel({
     return () => observer.disconnect();
   }, []);
 
-  const step = (input: SashStep): void => {
+  const step = (input: ResizeStep): void => {
     const next =
       input.kind === "start"
         ? WIDTH_MIN
@@ -119,11 +119,11 @@ export function SidePanel({
 
   return (
     <div ref={seatRef} {...props(styles.seat, side === "start" && styles.seatStart)}>
-      <Sash
+      <ResizeHandle
         orientation="vertical"
         label="Resize side panel"
         value={{ now: current, min: WIDTH_MIN, max }}
-        style={[styles.sash, side === "start" && styles.sashStart]}
+        xstyle={[styles.sash, side === "start" && styles.sashStart]}
         onDragStart={() => {
           drag.current = { from: current, next: current };
         }}

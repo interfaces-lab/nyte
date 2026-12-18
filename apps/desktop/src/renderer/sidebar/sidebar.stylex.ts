@@ -52,9 +52,6 @@ export const sidebarStyles = create({
   scroll: {
     position: "relative",
     flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    scrollbarGutter: "auto",
     display: "flex",
     flexDirection: "column",
     gap: sidebar.sectionGap,

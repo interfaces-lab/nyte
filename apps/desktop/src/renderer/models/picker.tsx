@@ -24,6 +24,7 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
+import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -98,11 +99,7 @@ const styles = create({
   list: { marginInline: `calc(${menu.padding} * -1)` },
   scroll: {
     flex: "1 1 auto",
-    minHeight: 0,
     paddingInline: menu.padding,
-    overflowY: "auto",
-    scrollbarGutter: "auto",
-    overscrollBehavior: "contain",
   },
   footer: { paddingInline: menu.padding },
   empty: {
@@ -290,7 +287,7 @@ export function ModelPicker({
           </div>
           <MenuSeparator />
           <MenuList xstyle={styles.list}>
-            <div data-nyte-scrollport {...props(styles.scroll)}>
+            <ScrollArea gutter="none" xstyle={styles.scroll}>
               {groups.length === 0 && <Empty catalog={catalog} query={query.trim()} />}
               {groups.map((group) => (
                 <MenuGroup key={group.id}>
@@ -328,7 +325,7 @@ export function ModelPicker({
                   })}
                 </MenuGroup>
               ))}
-            </div>
+            </ScrollArea>
             {onManageProviders !== undefined && (
               <div {...props(styles.footer)}>
                 <MenuSeparator />

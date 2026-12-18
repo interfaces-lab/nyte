@@ -7,6 +7,7 @@ import { Input } from "@nyte-ai/ui/input";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
+import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import type { Restyle } from "@nyte-ai/ui/styles/contracts";
 import { props } from "@stylexjs/stylex";
@@ -614,10 +615,10 @@ export function Sidebar({
           onOpenCustomize={onOpenCustomize}
         />
 
-        <div data-nyte-scrollport {...props(styles.scroll)}>
+        <ScrollArea gutter="none" xstyle={styles.scroll}>
           <PinnedSection />
           <ChatsSection onOpenFolder={onOpenFolder} />
-        </div>
+        </ScrollArea>
 
         <ProfileFooter
           account={account}

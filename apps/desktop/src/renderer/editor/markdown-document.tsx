@@ -25,6 +25,7 @@ import { fileFromUrl } from "../composer/message-references.ts";
 import { openExternal } from "../lib/open-external.ts";
 import type { HighlightToken } from "@nyte-ai/ui/highlights";
 import { codeBlockStyles, MermaidDiagram, proseStyles } from "@nyte-ai/ui/markdown";
+import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { loadDeferred } from "../markdown/lazy-modules.tsx";
 import { conversation } from "../theme/schema.stylex.ts";
 import { openUrl } from "../workbench/commands.ts";
@@ -57,13 +58,7 @@ interface MarkdownDocumentProps {
 type HighlightLines = readonly (readonly HighlightToken[])[];
 
 const styles = create({
-  scroll: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    overflow: "auto",
-    scrollbarGutter: "stable",
-  },
+  scroll: { flex: 1 },
   column: {
     boxSizing: "border-box",
     width: "100%",
@@ -118,7 +113,7 @@ export function MarkdownDocument(input: MarkdownDocumentProps): ReactElement {
   });
 
   return (
-    <div data-nyte-scrollport {...props(styles.scroll)}>
+    <ScrollArea xstyle={styles.scroll}>
       <div data-slot="markdown-column" {...props(text.lg, styles.column)}>
         {frontmatter !== undefined && frontmatter.length > 0 && (
           <dl aria-label="Properties" {...props(text.base, styles.properties)}>
@@ -132,7 +127,7 @@ export function MarkdownDocument(input: MarkdownDocumentProps): ReactElement {
         )}
         {session !== undefined && <EditorContent editor={session.editor} onClick={session.click} />}
       </div>
-    </div>
+    </ScrollArea>
   );
 }
 

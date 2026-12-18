@@ -4,7 +4,7 @@ const dragHandles = new Map([
   ["packages/ui/src/slider.tsx", new Set(["control"])],
   ["packages/ui/src/table.tsx", new Set(["resizer"])],
   ["apps/desktop/src/renderer/workbench/workbench.stylex.ts", new Set(["sash"])],
-  ["apps/desktop/src/renderer/layout/sash.tsx", new Set(["sash"])],
+  ["packages/ui/src/resizable.tsx", new Set(["handle"])],
   ["apps/desktop/src/renderer/images/markup-stage.tsx", new Set(["svg"])],
   ["packages/canvas/src/board/board.stylex.ts", new Set(["stage"])],
 ]);

@@ -17,7 +17,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
-import { Sash } from "../layout/sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { titlebarStyles } from "../shell/titlebar.stylex.ts";
 import { SidebarHead, WindowHead } from "../shell/titlebar.tsx";
@@ -658,12 +658,12 @@ export function App({
                   />
                 )}
 
-                <Sash
+                <ResizeHandle
                   orientation="vertical"
                   label="Resize sidebar"
                   rule="none"
                   value={{ now: shownSidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }}
-                  style={styles.sidebarSash}
+                  xstyle={styles.sidebarSash}
                   onDrag={(delta) => setSidebarDrag(clampSidebar(sidebarWidth + delta))}
                   onDragEnd={(commit, delta) => {
                     setSidebarDrag(undefined);

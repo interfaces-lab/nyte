@@ -174,6 +174,12 @@ export const restyleContracts = {
   Badge: placed("packages/ui/src/badge.tsx", ["tone", "dot"]),
   Banner: placed("packages/ui/src/banner.tsx", ["tone", "icon"]),
   Link: heading("packages/ui/src/link.tsx"),
+  ResizeHandle: host("packages/ui/src/resizable.tsx"),
+  ScrollArea: {
+    file: "packages/ui/src/scroll-area.tsx",
+    options: ["gutter"],
+    allow: ["layout", "width", "height", "inset", "contents"],
+  },
   Breadcrumbs: sized("packages/ui/src/breadcrumbs.tsx", ["size"]),
   EmptyState: {
     file: "packages/ui/src/empty-state.tsx",

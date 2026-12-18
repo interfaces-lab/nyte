@@ -15,6 +15,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Row } from "@nyte-ai/ui/row";
+import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -107,7 +108,7 @@ const styles = create({
     padding: space.s6,
   },
   body: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
-  history: { flex: 1, minHeight: 0, overflowY: "auto", padding: space.s1 },
+  history: { flex: 1, padding: space.s1 },
   historyHeading: {
     margin: 0,
     paddingBlock: space.s1_5,
@@ -724,7 +725,7 @@ export function BrowserPanel({
         </div>
         {historyVisible && (
           <SidePanel>
-            <nav aria-label="Visit history" data-nyte-scrollport {...props(styles.history)}>
+            <ScrollArea render={<nav aria-label="Visit history" />} xstyle={styles.history}>
               <h2 {...props(text.sm, styles.historyHeading)}>Visit History</h2>
               {history.length === 0 ? (
                 <p {...props(text.sm, styles.historyHeading)}>No pages visited yet</p>
@@ -771,7 +772,7 @@ export function BrowserPanel({
                   </Row>
                 ))
               )}
-            </nav>
+            </ScrollArea>
           </SidePanel>
         )}
       </div>

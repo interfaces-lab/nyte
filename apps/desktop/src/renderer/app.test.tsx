@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { props } from "@stylexjs/stylex";
 import { App } from "./app.tsx";
-import { Sash } from "./layout/sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import { paneHost } from "./shell/pane-marker.stylex.ts";
 
@@ -492,7 +492,7 @@ test("no sash in a gap between cards draws a rule: the sidebar's, the chat panes
     reference.render(
       <>
         {(["none", "hover"] as const).map((rule) => (
-          <Sash
+          <ResizeHandle
             key={rule}
             orientation="vertical"
             label={`reference ${rule}`}

@@ -11,8 +11,8 @@ import type { PaneActionName, PaneLimits } from "./pane-actions.ts";
 import { createPressFocus } from "./press-focus.ts";
 import { measureSeparator, sizesAfterMove } from "./resize.ts";
 import type { Frame } from "./resize.ts";
-import { Sash } from "./sash.tsx";
-import type { SashRule, SashStep } from "./sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
+import type { ResizeHandleProps, ResizeStep } from "@nyte-ai/ui/resizable";
 import {
   findGroup,
   findNode,
@@ -98,7 +98,7 @@ export interface PaneLayoutProps<C> {
   /** Names the separators, as "Resize chat panes". */
   readonly separatorLabel: string;
   /** The line each separator draws: none in a gap that parts the panes, `always` between panes that share a surface. */
-  readonly separatorRule?: SashRule;
+  readonly separatorRule?: ResizeHandleProps["rule"];
   readonly drop?: DropPreview | null;
   /** Makes the content of a new pane beside `pane`; without it no pane offers a split. */
   readonly onSplit?: (pane: string, edge: Edge) => void;
@@ -453,7 +453,7 @@ interface LayoutSashProps {
   readonly root: { readonly current: HTMLDivElement | null };
   readonly metrics: PaneMetrics;
   readonly label: string;
-  readonly rule: SashRule;
+  readonly rule: ResizeHandleProps["rule"];
   readonly onResize: (split: string, sizes: readonly PaneSize[]) => void;
 }
 
@@ -543,7 +543,7 @@ function LayoutSash({
     }
   };
 
-  const step = (input: SashStep): void => {
+  const step = (input: ResizeStep): void => {
     const spans = measured();
 
     if (spans === undefined) return;
@@ -562,14 +562,14 @@ function LayoutSash({
   };
 
   return (
-    <Sash
+    <ResizeHandle
       orientation={separator.direction === "row" ? "vertical" : "horizontal"}
       label={label}
       value={value}
       valueText={`${String(value.now)}%`}
       rule={rule}
       data-nyte-separator={separatorKey(separator)}
-      inline={sashStyle(separator, metrics.gap)}
+      style={sashStyle(separator, metrics.gap)}
       onDragStart={() => {
         pending.current = undefined;
       }}

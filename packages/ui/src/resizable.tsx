@@ -1,49 +1,37 @@
-import { layer, media } from "@nyte-ai/ui/styles/schema.stylex";
-import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import type { StyleXStyles } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactElement, Ref } from "react";
 
-/**
- * The one resize handle: the sidebar's, the workbench's and every pane layout's separator. It owns
- * the gesture, the keys and the accessible value; the caller places it and decides what a move
- * means. A drag reports its distance from where it started, in the inline direction of the page,
- * so a right-to-left window moves the same way under the pointer.
- */
+import { mergeStyleProps } from "./style.ts";
+import type { Restyle } from "./styles/contracts.ts";
+import { layer, media } from "./styles/schema.stylex.ts";
+import { appearance, motion, role } from "./styles/vars.stylex.ts";
 
-export type SashStep =
+/** A key press on a {@linkcode ResizeHandle}: a step toward the start or end, or all the way. */
+export type ResizeStep =
   | { readonly kind: "by"; readonly direction: -1 | 1; readonly large: boolean }
   | { readonly kind: "start" }
   | { readonly kind: "end" };
 
-export type SashRule = "none" | "hover" | "always";
-
-export interface SashProps {
-  /** `vertical` sits between columns and changes widths; `horizontal` sits between rows. */
+/** The props of {@linkcode ResizeHandle}. */
+export interface ResizeHandleProps {
+  /** `vertical` sits between columns and changes widths. `horizontal` sits between rows. */
   readonly orientation: "vertical" | "horizontal";
   readonly label: string;
   readonly value: { readonly now: number; readonly min: number; readonly max: number };
   readonly valueText?: string;
-  /**
-   * The line the sash draws along its middle: `always`, as the divider between two panes that
-   * share a surface; on `hover`, focus and drag only; or `none`, for a sash in a gap that already
-   * parts what it resizes, which then shows the resize cursor and the keyboard's focus outline.
-   */
-  readonly rule?: SashRule;
+  readonly rule?: "none" | "hover" | "always";
   readonly onDragStart?: () => void;
-  /** The pointer's distance from where the drag started, along the sash's axis, in pixels. */
   readonly onDrag: (delta: number) => void;
-  /** `commit` is false when the drag was cancelled with Escape or by the system. */
   readonly onDragEnd: (commit: boolean, delta: number) => void;
-  readonly onStep: (step: SashStep) => void;
-  /** Double-click: back to the default size. */
+  readonly onStep: (step: ResizeStep) => void;
   readonly onReset?: () => void;
   readonly title?: string;
-  readonly style?: StyleXStyles;
-  readonly inline?: CSSProperties;
+  readonly className?: string;
+  readonly style?: CSSProperties;
+  readonly xstyle?: Restyle<"ResizeHandle">;
   readonly ref?: Ref<HTMLDivElement>;
-  readonly "data-nyte-separator"?: string;
+  readonly [data: `data-${string}`]: string | undefined;
 }
 
 interface Drag {
@@ -54,7 +42,7 @@ interface Drag {
 }
 
 const styles = create({
-  sash: {
+  handle: {
     position: "absolute",
     zIndex: layer.sash,
     padding: 0,
@@ -70,15 +58,15 @@ const styles = create({
   vertical: { cursor: "col-resize" },
   horizontal: { cursor: "row-resize" },
   ruled: {
-    "--_sash-rule": {
-      default: "var(--_sash-rest)",
+    "--_handle-rule": {
+      default: "var(--_handle-rest)",
       ":hover": { [media.hover]: role.strokeTertiary },
       ":focus-visible": role.strokeSecondary,
     },
-    "--_sash-delay": { default: "0s", ":hover": { [media.hover]: "300ms" } },
+    "--_handle-delay": { default: "0s", ":hover": { [media.hover]: "300ms" } },
   },
-  ruleHover: { "--_sash-rest": "transparent" },
-  ruleAlways: { "--_sash-rest": role.strokeQuaternary },
+  ruleHover: { "--_handle-rest": "transparent" },
+  ruleAlways: { "--_handle-rest": role.strokeQuaternary },
   ruleVertical: {
     "::after": {
       content: "''",
@@ -86,13 +74,13 @@ const styles = create({
       insetBlock: 0,
       insetInlineStart: "calc(50% - 0.5px)",
       width: 1,
-      backgroundColor: "var(--_sash-rule)",
+      backgroundColor: "var(--_handle-rule)",
       transitionProperty: "background-color",
       transitionDuration: {
         default: motion.durationFast,
         "@media (prefers-reduced-motion: reduce)": "0s",
       },
-      transitionDelay: "var(--_sash-delay)",
+      transitionDelay: "var(--_handle-delay)",
     },
   },
   ruleHorizontal: {
@@ -102,19 +90,25 @@ const styles = create({
       insetInline: 0,
       insetBlockStart: "calc(50% - 0.5px)",
       height: 1,
-      backgroundColor: "var(--_sash-rule)",
+      backgroundColor: "var(--_handle-rule)",
       transitionProperty: "background-color",
       transitionDuration: {
         default: motion.durationFast,
         "@media (prefers-reduced-motion: reduce)": "0s",
       },
-      transitionDelay: "var(--_sash-delay)",
+      transitionDelay: "var(--_handle-delay)",
     },
   },
-  ruleActive: { "--_sash-rule": role.strokeSecondary, "--_sash-delay": "0s" },
+  ruleActive: { "--_handle-rule": role.strokeSecondary, "--_handle-delay": "0s" },
 });
 
-export function Sash({
+/**
+ * The handle between two panes that people drag, or move with the arrow keys, to resize them. It
+ * reports the gesture and the keys, and you decide what they do to the sizes. A drag reports its
+ * distance from where it started in the page's reading direction, so it follows the pointer in a
+ * right-to-left layout too.
+ */
+export function ResizeHandle({
   orientation,
   label,
   value,
@@ -126,11 +120,12 @@ export function Sash({
   onStep,
   onReset,
   title,
+  className,
   style,
-  inline,
+  xstyle,
   ref,
   ...data
-}: SashProps): ReactElement {
+}: ResizeHandleProps): ReactElement {
   const drag = useRef<Drag | undefined>(undefined);
   const [active, setActive] = useState(false);
   const vertical = orientation === "vertical";
@@ -185,7 +180,7 @@ export function Sash({
     const forth = vertical ? "ArrowRight" : "ArrowDown";
     const rtl = vertical && getComputedStyle(event.currentTarget).direction === "rtl";
 
-    const step: SashStep | undefined =
+    const step: ResizeStep | undefined =
       event.key === back
         ? { kind: "by", direction: rtl ? 1 : -1, large: event.shiftKey }
         : event.key === forth
@@ -202,7 +197,7 @@ export function Sash({
   };
 
   const sx = props(
-    styles.sash,
+    styles.handle,
     vertical ? styles.vertical : styles.horizontal,
     rule !== "none" && [
       styles.ruled,
@@ -210,7 +205,7 @@ export function Sash({
       vertical ? styles.ruleVertical : styles.ruleHorizontal,
       active && styles.ruleActive,
     ],
-    style,
+    xstyle,
   );
 
   return (
@@ -227,8 +222,7 @@ export function Sash({
       title={title}
       data-state={active ? "dragging" : undefined}
       {...data}
-      className={sx.className}
-      style={{ ...sx.style, ...inline }}
+      {...mergeStyleProps(sx, className, style)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => end(event.currentTarget, true)}

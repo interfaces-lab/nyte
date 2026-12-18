@@ -11,8 +11,8 @@ import { Tabs } from "@nyte-ai/ui/tabs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PaneLayout, usePane, usePaneActions, usePaneLayout } from "../layout/pane-layout.tsx";
 import type { PaneLayoutHandle } from "../layout/pane-layout.tsx";
-import { Sash } from "../layout/sash.tsx";
-import type { SashStep } from "../layout/sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
+import type { ResizeStep } from "@nyte-ai/ui/resizable";
 import { listGroups } from "../layout/tree.ts";
 import type { PaneNode } from "../layout/tree.ts";
 import {
@@ -329,7 +329,7 @@ export function WorkbenchPanel({
     }
   };
 
-  const step = (input: SashStep): void => {
+  const step = (input: ResizeStep): void => {
     const width =
       input.kind === "start"
         ? bounds.min
@@ -391,14 +391,14 @@ export function WorkbenchPanel({
         )}
       >
         {!covering && (
-          <Sash
+          <ResizeHandle
             orientation="vertical"
             label="Resize workbench"
             value={separator}
             valueText={`${String(separator.now)}%`}
             title="Drag to resize. Double-click to reset."
             rule={card ? "none" : "hover"}
-            style={card ? workbenchStyles.panelSashCard : workbenchStyles.panelSash}
+            xstyle={card ? workbenchStyles.panelSashCard : workbenchStyles.panelSash}
             onDragStart={() => {
               drag.current = { from: panelWidth, next: panelWidth };
             }}

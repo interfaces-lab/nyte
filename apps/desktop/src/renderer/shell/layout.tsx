@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
 import { AboutDialog } from "./about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
-import { Sash } from "../layout/sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { persisted } from "../lib/persisted.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
@@ -110,12 +110,12 @@ export function ShellLayout({
                 </SidebarRail>
               </div>
               {sidebarOpen && (
-                <Sash
+                <ResizeHandle
                   orientation="vertical"
                   label="Resize sidebar"
                   rule="none"
                   value={{ now: width, min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH }}
-                  style={styles.resizeHandle}
+                  xstyle={styles.resizeHandle}
                   onDrag={(delta) => setDragWidth(clampSidebarWidth(sidebarWidth + delta))}
                   onDragEnd={(commit, delta) => {
                     setDragWidth(undefined);

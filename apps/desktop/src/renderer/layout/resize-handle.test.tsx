@@ -4,8 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { Sash } from "./sash.tsx";
-import type { SashProps, SashRule } from "./sash.tsx";
+import { ResizeHandle } from "@nyte-ai/ui/resizable";
+import type { ResizeHandleProps } from "@nyte-ai/ui/resizable";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -23,10 +23,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function draw(rule: SashRule | undefined, orientation: SashProps["orientation"]): HTMLElement {
+function draw(
+  rule: ResizeHandleProps["rule"],
+  orientation: ResizeHandleProps["orientation"],
+): HTMLElement {
   act(() =>
     root.render(
-      <Sash
+      <ResizeHandle
         key={`${String(rule)} ${orientation}`}
         orientation={orientation}
         label="Resize"
@@ -100,7 +103,7 @@ test("a sash with no rule still resizes: it keeps its orientation's cursor style
   expect(classes(draw("none", "vertical"))).not.toEqual(classes(draw("none", "horizontal")));
   act(() =>
     root.render(
-      <Sash
+      <ResizeHandle
         orientation="vertical"
         label="Resize"
         value={{ now: 50, min: 0, max: 100 }}
