@@ -202,6 +202,11 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap 
 			live.reset(next.change.Live, nil)
 		}
 
+		// The bodies of the latest turn spare a going run's next steps a
+		// read; a watch that waits on an idle chat lets go of them.
+		if next.going == nil {
+			next.latestNodes, states[slot^1].latestNodes = nil, nil
+		}
 		last = next
 		select {
 		case <-changed:
@@ -410,10 +415,13 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 					start--
 				}
 				dst.latest = path[start:]
+				// Each node is copied out of the batch page read it in, so
+				// keeping it doesn't keep the batch.
 				dst.latestNodes = make(map[id.Entry]*store.Node[Message], len(dst.latest))
 				for _, entry := range dst.latest {
 					if node, ok := held[entry.ID]; ok {
-						dst.latestNodes[entry.ID] = node
+						kept := *node
+						dst.latestNodes[entry.ID] = &kept
 					}
 				}
 			}

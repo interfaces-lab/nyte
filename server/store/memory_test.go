@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -310,5 +313,125 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
 		if sorted := store.ReadSQLiteMemory().Peak - before; n != 40 || sorted > 4<<20 {
 			t.Errorf("%s read %d of 40 entries of 300 KB, and SQLite held %d KiB more while it did: a query that sorts whole entries holds them all in memory past SQLiteBudget; sort the IDs in a subquery with LIMIT -1 in store/queries.sql and join the rows after", name, n, sorted>>10)
 		}
+	}
+}
+
+type readTools struct{}
+
+func (readTools) Present(string) (chats.ToolView, bool) {
+	return chats.ToolView{Kind: chats.ToolRead, Title: "Read", Subject: "path"}, true
+}
+
+// seedToolTurns writes a chat of turns turns, each a message, results
+// tool calls whose results are cut at 64 KiB, as reads of big files are,
+// and an answer.
+func seedToolTurns(ctx context.Context, t *testing.T, s *store.Store, turns, results int) id.Chat {
+	t.Helper()
+
+	chat := id.NewChat()
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "reads", CreatedAt: time.Now().UTC()}); err != nil {
+			return err
+		}
+		var tip *id.Entry
+		var run id.Run
+		add := func(m chats.Message) error {
+			entry := id.NewEntry()
+			if _, err := store.Append(ctx, tx, chat, entry, tip, run, m); err != nil {
+				return err
+			}
+			if m.Role == chats.RoleUser {
+				if err := store.AdmitRun(ctx, tx, run, chat, entry); err != nil {
+					return err
+				}
+			}
+			tip = &entry
+			return nil
+		}
+		output := strings.Repeat("a line of the file read. ", 64<<10/25)
+		for range turns {
+			run = id.NewRun()
+			if err := add(chats.Message{Role: chats.RoleUser, Parts: []chats.Part{{Type: chats.PartText, Text: "read the files"}}}); err != nil {
+				return err
+			}
+			for i := range results {
+				call := fmt.Sprint("call", i)
+				if err := add(chats.Message{Role: chats.RoleAssistant, Parts: []chats.Part{{Type: chats.PartToolCall, ID: call, Name: "read"}}}); err != nil {
+					return err
+				}
+				if err := add(chats.Message{Role: chats.RoleTool, Parts: []chats.Part{{Type: chats.PartText, Text: output}}, Call: call, Name: "read", Outcome: chats.OutcomeOK}); err != nil {
+					return err
+				}
+			}
+			if err := add(chats.Message{Role: chats.RoleAssistant, Parts: []chats.Part{{Type: chats.PartText, Text: "Read them."}}}); err != nil {
+				return err
+			}
+			if err := store.SetRunStatus(ctx, tx, store.Run{ID: run, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+				return err
+			}
+		}
+		return store.MoveHead(ctx, tx, chat, *tip)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return chat
+}
+
+// idleWatches is how many watches of open chats a client keeps while they
+// aren't shown: the desktop's warm set keeps up to 16.
+const idleWatches = 16
+
+// idleWatchBudget is the most of the Go heap an idle turns.watch may hold:
+// the page it sent and the state it patches the next from. A page of a
+// chat whose turns each read 20 files of 64 KiB holds about 500 KiB.
+const idleWatchBudget = 1 << 20
+
+func TestIdleWatchesOfChatsThatReadBigFilesKeepToTheirBudget(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	// Two chats, each read 10 MiB of files in eight turns.
+	read := []id.Chat{seedToolTurns(ctx, t, s, 8, 20), seedToolTurns(ctx, t, s, 8, 20)}
+	service := chats.New(s, nil, "", nil, nil)
+	service.Present(readTools{})
+	registry := api.NewRegistry(service.Methods()...)
+
+	runtime.GC()
+	before := heapInUse()
+	following, stop := context.WithCancel(ctx)
+	ended := make(chan *api.Error, idleWatches)
+	sent := make(chan struct{}, idleWatches)
+	for i := range idleWatches {
+		go func() {
+			_, failed := registry.Call(following, api.Owner{}, "turns.watch", jsontext.Value(fmt.Sprintf(`{"chat":%q}`, read[i%len(read)])), func(jsontext.Value) error {
+				sent <- struct{}{}
+				return nil
+			})
+			ended <- failed
+		}()
+		select {
+		case <-sent:
+		case failed := <-ended:
+			stop()
+			t.Fatalf("turns.watch failed: %v", failed)
+		}
+	}
+	runtime.GC()
+	held := heapInUse() - before
+	stop()
+	for range idleWatches {
+		if failed := <-ended; failed != nil && failed.Code != api.CodeCanceled {
+			t.Errorf("turns.watch ended with %v", failed)
+		}
+	}
+
+	t.Logf("%d idle turns.watch of chats that read 10 MiB each hold %d KiB of the Go heap, %d KiB each", idleWatches, held>>10, held/idleWatches>>10)
+	if held > idleWatches*idleWatchBudget {
+		t.Errorf("%d idle turns.watch hold %d KiB of the Go heap, %d KiB each, over the %d KiB a watch may: something a watch keeps holds what it read whole, such as a clipped text that still points into the body it was cut from (clip in chats/turns.go)",
+			idleWatches, held>>10, held/idleWatches>>10, idleWatchBudget>>10)
 	}
 }

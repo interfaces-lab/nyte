@@ -4,7 +4,6 @@
 package api
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -319,8 +318,10 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 type Snapshotter[E any] struct {
 	emit      func(jsontext.Value) error
 	emitPatch func(jsontext.Value) error
-	last      jsontext.Value
-	sent      bool
+	// last is the hash of the event sent last, which a watch keeps instead
+	// of the event: an idle watch holds no copy of what it sent.
+	last [sha256.Size]byte
+	sent bool
 }
 
 // TakesPatch reports whether a baseline has been sent and the client accepts
@@ -335,13 +336,14 @@ func (s *Snapshotter[E]) Send(event E) error {
 	if err != nil {
 		return err
 	}
-	if s.sent && bytes.Equal(encoded, s.last) {
+	sum := sha256.Sum256(encoded)
+	if s.sent && sum == s.last {
 		return nil
 	}
 	if err := s.emit(encoded); err != nil {
 		return err
 	}
-	s.last = encoded
+	s.last = sum
 	s.sent = true
 	return nil
 }
@@ -352,7 +354,7 @@ func (s *Snapshotter[E]) SendPatch(patch jsontext.Value) error {
 	if err := s.emitPatch(patch); err != nil {
 		return err
 	}
-	s.last = nil
+	s.last = [sha256.Size]byte{}
 	return nil
 }
 

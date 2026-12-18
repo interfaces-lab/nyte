@@ -529,6 +529,11 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 			live.reset(next.change.Live, nil)
 		}
 
+		// A watch that waits on an idle turn lets go of its bodies; a going
+		// run's next steps read them again if they have to.
+		if next.going == nil {
+			next.turnNodes, states[slot^1].turnNodes = map[id.Entry]*store.Node[Message]{}, nil
+		}
 		last = next
 		select {
 		case <-changed:

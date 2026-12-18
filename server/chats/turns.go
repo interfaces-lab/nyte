@@ -158,13 +158,16 @@ func runeJSONSize(r rune) int {
 	}
 }
 
+// clip cuts text to what takes limit bytes written as JSON, and answers
+// what it cut and, when it cut, how long text was. What it cuts is a copy,
+// so keeping it doesn't keep the whole text, often a tool's whole output.
 func clip(text string, limit int) (cut string, whole int) {
 	written := 0
 	for i := 0; i < len(text); {
 		b := text[i]
 		if b >= 0x20 && b < 0x7f && b != '"' && b != '\\' {
 			if written+1 > limit {
-				return text[:i], len(text)
+				return strings.Clone(text[:i]), len(text)
 			}
 			written++
 			i++
@@ -173,7 +176,7 @@ func clip(text string, limit int) (cut string, whole int) {
 		r, w := utf8.DecodeRuneInString(text[i:])
 		size := runeJSONSize(r)
 		if written+size > limit {
-			return text[:i], len(text)
+			return strings.Clone(text[:i]), len(text)
 		}
 		written += size
 		i += w
