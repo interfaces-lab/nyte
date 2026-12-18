@@ -31,7 +31,7 @@ export function Component() {
         <SelectTrigger width="wide" xstyle={styles.trigger} aria-label="Approval mode">
           <SelectValue placeholder="Select approval mode" />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false} matchAnchorWidth>
+        <SelectContent alignItemWithTrigger={false} matchAnchorWidth>
           {modes.map((mode) => (
             <SelectItem
               key={mode.value}

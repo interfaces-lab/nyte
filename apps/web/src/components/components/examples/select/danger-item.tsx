@@ -23,7 +23,7 @@ export function Component() {
         <SelectTrigger width="wide" xstyle={styles.trigger} aria-label="Session action">
           <SelectValue placeholder="Choose an action" />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectItem value="rename" label="Rename session">
             Rename session
           </SelectItem>

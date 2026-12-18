@@ -31,7 +31,7 @@ export function Component() {
         <SelectTrigger width="wide" xstyle={styles.trigger} aria-label="Model">
           <SelectValue placeholder="Choose a model" />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectGroup>
             <SelectGroupLabel>Anthropic</SelectGroupLabel>
             {anthropic.map((option) => (

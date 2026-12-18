@@ -101,7 +101,7 @@ export const doc: ComponentDoc<typeof import("./select.tsx")> = {
             center: "Centres the list on the trigger.",
             end: "Lines up the list's end edge with the trigger's.",
           },
-          default: "end",
+          default: "start",
         },
         sideOffset: {
           description: "The gap between the trigger and the list, in pixels. Defaults to 4.",

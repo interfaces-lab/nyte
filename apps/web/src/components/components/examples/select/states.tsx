@@ -9,7 +9,7 @@ export function Component() {
         <SelectTrigger width="wide" xstyle={styles.trigger} aria-label="Default branch">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectItem value="main" label="main">
             main
           </SelectItem>
@@ -19,7 +19,7 @@ export function Component() {
         <SelectTrigger width="wide" xstyle={styles.trigger} disabled aria-label="Disabled branch">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectItem value="release" label="release/v2 (locked)">
             release/v2 (locked)
           </SelectItem>
@@ -34,7 +34,7 @@ export function Component() {
         >
           <SelectValue />
         </SelectTrigger>
-        <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectItem value="missing" label="origin/deleted">
             origin/deleted
           </SelectItem>

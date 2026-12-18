@@ -23,7 +23,7 @@ export function Component() {
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent align="start" alignItemWithTrigger={false}>
+          <SelectContent alignItemWithTrigger={false}>
             {sizes.map((item) => (
               <SelectItem key={item.value} value={item.value} label={item.label}>
                 {item.label}

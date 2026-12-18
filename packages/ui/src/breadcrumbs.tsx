@@ -6,6 +6,7 @@ import { Button } from "./button.tsx";
 import type { ButtonProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { mergeStyleProps } from "./style.ts";
+import { titleWhenCut } from "./overflow-title.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
@@ -112,7 +113,9 @@ function BreadcrumbsCrumb({
       xstyle={styles.crumb}
     >
       {icon}
-      <span {...props(truncate, current && styles.current)}>{children}</span>
+      <span onPointerEnter={titleWhenCut} {...props(truncate, current && styles.current)}>
+        {children}
+      </span>
     </Button>
   );
 }

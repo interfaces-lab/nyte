@@ -302,12 +302,6 @@ const segmentedIndicatorRadius = create({
   lg: { borderRadius: button.radiusLg },
 });
 
-const panelStyles = create({
-  base: {
-    outlineStyle: "none",
-  },
-});
-
 /** The looks `Tabs.Root` can give its tabs. */
 export type TabsVariant = keyof typeof tabs;
 
@@ -437,7 +431,7 @@ export const Tabs = {
   /** One tab. Its `value` names the panel it shows. */
   Tab: TabsTab,
   /** The content shown while the tab with the same `value` is active. */
-  Panel: styled("Tabs.Panel", TabsPrimitive.Panel, panelStyles.base),
+  Panel: styled("Tabs.Panel", TabsPrimitive.Panel, focus.ringInset),
   /**
    * A box that follows the active tab, for a tab strip you style yourself. Segmented and underline
    * lists already draw one.

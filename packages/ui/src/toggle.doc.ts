@@ -70,6 +70,7 @@ export const doc: ComponentDoc<typeof import("./toggle.tsx")> = {
           default: false,
         },
         icon: { description: "An icon before the label.", type: "IconName" },
+        iconEnd: { description: "An icon after the label, such as a chevron.", type: "IconName" },
         children: {
           description: "The label. Optional only when `iconOnly` is set.",
           type: "ReactNode",

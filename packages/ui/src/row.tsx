@@ -7,6 +7,7 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 
 import { controlRoot } from "./styles/control.stylex.ts";
 import { control, glyph, media, row, space, target } from "./styles/schema.stylex.ts";
+import { titleWhenCut } from "./overflow-title.ts";
 import { selectionWithin } from "./selection.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps, XStyle } from "./style.ts";
@@ -289,7 +290,7 @@ type RowSlot =
 function rowPart<Style extends XStyle = XStyle>(
   slot: RowSlot,
   part: StyleXStyles,
-  decorative = false,
+  { decorative = false, truncated = false } = {},
 ) {
   return function RowPart({ className, render, style, xstyle, ...rest }: RowPartProps<Style>) {
     return useRender({
@@ -298,6 +299,7 @@ function rowPart<Style extends XStyle = XStyle>(
       props: {
         "data-slot": slot,
         "aria-hidden": decorative ? "true" : undefined,
+        onPointerEnter: truncated && rest.title === undefined ? titleWhenCut : undefined,
         ...rest,
         ...mergeStyleProps(props(part, xstyle), className, style),
       },
@@ -324,18 +326,21 @@ function RowPrimary({
   });
 }
 
-const RowBackdrop = rowPart("row-backdrop", styles.backdrop, true);
+const RowBackdrop = rowPart("row-backdrop", styles.backdrop, { decorative: true });
 
 const RowLeading = rowPart<Restyle<"Row.Leading">>("row-leading", styles.leading);
 
 const RowBody = rowPart<Restyle<"Row.Body">>("row-body", styles.body);
 
-const RowLabel = rowPart<Restyle<"Row.Label">>("row-label", [truncate, styles.label]);
+const RowLabel = rowPart<Restyle<"Row.Label">>("row-label", [truncate, styles.label], {
+  truncated: true,
+});
 
-const RowDescription = rowPart<Restyle<"Row.Description">>("row-description", [
-  truncate,
-  styles.description,
-]);
+const RowDescription = rowPart<Restyle<"Row.Description">>(
+  "row-description",
+  [truncate, styles.description],
+  { truncated: true },
+);
 
 const RowMeta = rowPart<Restyle<"Row.Meta">>("row-meta", styles.meta);
 

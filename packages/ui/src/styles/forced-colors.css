@@ -1,0 +1,43 @@
+/*
+ * In forced colours mode, such as Windows High Contrast, every colour role takes a system colour.
+ * The roles are important so a tinted or danger scope can't bring its own colours back.
+ */
+@layer base {
+  @media (forced-colors: active) {
+    * {
+      --nyte-content-primary: CanvasText !important;
+      --nyte-content-secondary: CanvasText !important;
+      --nyte-content-tertiary: CanvasText !important;
+      --nyte-content-quaternary: CanvasText !important;
+      --nyte-content-disabled: GrayText !important;
+      --nyte-content-accent: CanvasText !important;
+      --nyte-content-on-interactive-strong: HighlightText !important;
+      --nyte-content-on-control: ButtonText !important;
+      --nyte-stroke-primary: CanvasText !important;
+      --nyte-stroke-secondary: CanvasText !important;
+      --nyte-stroke-tertiary: CanvasText !important;
+      --nyte-stroke-quaternary: CanvasText !important;
+      --nyte-stroke-accent: Highlight !important;
+      --nyte-bg-base: Canvas !important;
+      --nyte-bg-chrome: Canvas !important;
+      --nyte-bg-muted: Canvas !important;
+      --nyte-bg-muted-translucent: Canvas !important;
+      --nyte-bg-elevated: Canvas !important;
+      --nyte-bg-interactive-strong: Highlight !important;
+      --nyte-bg-control: ButtonFace !important;
+      --nyte-bg-control-hover: ButtonFace !important;
+      --nyte-bg-control-pressed: ButtonFace !important;
+      --nyte-bg-control-selected: Highlight !important;
+      --nyte-bg-control-selected-hover: Highlight !important;
+      --nyte-bg-control-selected-pressed: Highlight !important;
+      --nyte-fill-primary: Canvas !important;
+      --nyte-fill-secondary: Canvas !important;
+      --nyte-fill-tertiary: Canvas !important;
+      --nyte-button-fill: Highlight !important;
+      --nyte-button-fill-hover: Highlight !important;
+      --nyte-button-fill-pressed: Highlight !important;
+      --nyte-chart-series: CanvasText !important;
+      --nyte-scrollbar-thumb: CanvasText !important;
+    }
+  }
+}

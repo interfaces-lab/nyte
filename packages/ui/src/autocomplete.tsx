@@ -179,8 +179,12 @@ export function AutocompleteTrigger({
   );
 }
 
-/** A button that clears the chosen value. Give it an icon and an `aria-label`. */
-export const AutocompleteClear = styled(
+/** A button that clears the chosen value. Give it an icon, and an `aria-label` to name it. */
+export const AutocompleteClear: (
+  props: StyledProps<Combobox.Clear.Props, Restyle<"AutocompleteClear">> & {
+    readonly "aria-label": string;
+  },
+) => ReactElement = styled(
   "AutocompleteClear",
   Combobox.Clear,
   [styles.clear, focus.ring],

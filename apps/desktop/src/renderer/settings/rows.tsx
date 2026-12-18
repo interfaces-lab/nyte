@@ -170,7 +170,7 @@ export function OptionSelect<T extends string>({
       <SelectTrigger aria-label={label} width={width} xstyle={xstyle}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent align="end">
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value} label={option.label}>
             {option.label}

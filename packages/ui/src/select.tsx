@@ -15,6 +15,7 @@ import { motion, role, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { buttonStyle } from "./button.tsx";
 import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
+import { titleWhenCut } from "./overflow-title.ts";
 import { MENU_COLLISION } from "./menu.tsx";
 
 const triggerWidths = create({
@@ -219,7 +220,9 @@ export function SelectTrigger({
         style,
       })}
     >
-      <span {...props(truncate, styles.triggerValue)}>{children}</span>
+      <span onPointerEnter={titleWhenCut} {...props(truncate, styles.triggerValue)}>
+        {children}
+      </span>
       <SelectPrimitive.Icon {...props(styles.chevron)}>
         <Icon name="chevron-down" size={size === "xl" ? "sm" : "xs"} />
       </SelectPrimitive.Icon>
@@ -233,7 +236,7 @@ export const SelectValue = SelectPrimitive.Value;
 /** The popup that holds a select's options, with scroll arrows when they don't fit. */
 export function SelectContent({
   side = "bottom",
-  align = "end",
+  align = "start",
   sideOffset = 4,
   alignOffset,
   alignItemWithTrigger,

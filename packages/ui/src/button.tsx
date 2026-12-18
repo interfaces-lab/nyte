@@ -17,6 +17,7 @@ import { appearance, motion, role, shadow, strokeWidth, type } from "./styles/va
 import { ControlGlyphs, Icon, IconSwap } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
 import { Loader } from "./loader.tsx";
+import { titleWhenCut } from "./overflow-title.ts";
 
 const disabled = "[data-disabled]:not([aria-busy='true'])";
 
@@ -577,7 +578,9 @@ export function PickerTrigger({
       })}
     >
       <ControlGlyphs>
-        <span {...props(truncate, picker.value)}>{children}</span>
+        <span onPointerEnter={titleWhenCut} {...props(truncate, picker.value)}>
+          {children}
+        </span>
         <Icon name="chevron-down" size="xs" />
       </ControlGlyphs>
     </ButtonPrimitive>

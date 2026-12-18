@@ -24,6 +24,7 @@ export function Toggle<Value extends string>({
   iconOnly = false,
   pill = false,
   icon,
+  iconEnd,
   tone,
   xstyle,
   className,
@@ -46,6 +47,7 @@ export function Toggle<Value extends string>({
         size,
         {
           iconOnly,
+          iconEnd,
           pill,
           tone,
           grouped: group !== null,
@@ -59,6 +61,9 @@ export function Toggle<Value extends string>({
       <ControlGlyphs>
         {icon !== undefined && <Icon name={icon} size={buttonGlyphSize(size, iconOnly)} />}
         {children}
+        {iconEnd !== undefined && !iconOnly && (
+          <Icon name={iconEnd} size={buttonGlyphSize(size, false)} />
+        )}
       </ControlGlyphs>
     </TogglePrimitive>
   );

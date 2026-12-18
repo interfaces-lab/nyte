@@ -1,5 +1,6 @@
 @import "./hairline.css";
 @import "./scroll-area.css";
+@import "./forced-colors.css";
 
 @theme inline {
   --font-heading: var(--nyte-font-family-sans);

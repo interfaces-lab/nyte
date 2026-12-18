@@ -227,7 +227,7 @@ export function SecretCard({
               <SelectTrigger aria-label="Delete after" disabled={blocked}>
                 <SelectValue>{() => <LifetimeLabel days={days} />}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent align="end">
                 {LIFETIMES.map((option) => (
                   <SelectItem key={option.label} value={option.days} label={option.label}>
                     <LifetimeLabel days={option.days} />

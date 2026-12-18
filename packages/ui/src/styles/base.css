@@ -1,5 +1,6 @@
 @import "./hairline.css";
 @import "./scroll-area.css";
+@import "./forced-colors.css";
 
 @layer base {
   *,

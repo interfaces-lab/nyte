@@ -32,7 +32,7 @@ export const doc: ComponentDoc<typeof import("./autocomplete.tsx")> = {
     "Enter picks the highlighted item, Escape closes the popup and focus returns to the trigger.",
     "`AutocompleteEmpty` and `AutocompleteStatus` announce their text to screen readers when it changes.",
     'The trigger only shows the value, so give it an `aria-label` that names the field, such as "Font".',
-    "`AutocompleteClear` has no content of its own. Give it an icon and an `aria-label`.",
+    "`AutocompleteClear` has no content of its own. Give it an icon, and an `aria-label`, which the type requires.",
   ],
   components: {
     Autocomplete: {
@@ -171,7 +171,14 @@ export const doc: ComponentDoc<typeof import("./autocomplete.tsx")> = {
     },
     AutocompleteClear: {
       summary: "A button that clears the chosen value. It has a hit area of at least 28px.",
-      props: { xstyle: placedXstyle },
+      props: {
+        "aria-label": {
+          description: 'The accessible name, such as "Clear model".',
+          type: "string",
+          required: true,
+        },
+        xstyle: placedXstyle,
+      },
     },
   },
 };
