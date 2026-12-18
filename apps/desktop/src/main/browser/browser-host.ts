@@ -14,7 +14,10 @@ import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys
 
 export interface BrowserHost {
   readonly surfaces: BrowserSurfaces;
-  /** Lets the window host page guests, and lets its pages go when it closes, crashes or reloads. */
+  /**
+   * Lets the window host page guests. Its pages go when it closes or crashes; a reload keeps them
+   * for the page that loads next.
+   */
   hostWindow(window: BrowserWindow): void;
   stop(): void;
 }
@@ -163,7 +166,7 @@ export function startBrowserHost(): BrowserHost {
       const ended = (): void => surfaces.releaseWindow(id);
 
       window.webContents.on("render-process-gone", ended);
-      window.webContents.on("did-navigate", ended);
+      window.webContents.on("did-navigate", () => surfaces.reloadWindow(id));
       window.on("closed", () => {
         windows.delete(id);
         ended();

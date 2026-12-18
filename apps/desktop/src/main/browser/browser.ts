@@ -45,6 +45,12 @@ const GUEST_WAIT_MS = 10_000;
 
 const UNBOUND_GUEST_MS = 5000;
 
+/**
+ * How long a reloaded window's page has to open its Browser tabs again before their pages go. It
+ * reads its tabs from the server, which may itself be starting up after a restart.
+ */
+export const REOPEN_MS = 30_000;
+
 export function readOwner(path: string | null | undefined): BrowserOwner {
   return path === null || path === undefined ? { kind: "home" } : { kind: "project", path };
 }
@@ -57,6 +63,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   private readonly downloads: BrowserDownloads;
   private readonly guestSessions: GuestSessions;
   private readonly announced = new Map<HostWindow, readonly BrowserGuest[]>();
+  private readonly reopening = new Map<
+    HostWindow,
+    { readonly tabs: Set<string>; readonly timer: ReturnType<typeof setTimeout> }
+  >();
   private useClock = 0;
 
   constructor(dependencies: BrowserSurfacesDependencies) {
@@ -79,6 +89,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   /** Takes the pages' hooks off the agent session, which outlives them, once the host stops. */
   stop(): void {
+    for (const window of this.reopening.keys()) this.stopReopening(window);
     this.guestSessions.release();
   }
 
@@ -248,6 +259,8 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     if (target === undefined) throw new Error("Only web addresses open in the browser panel.");
 
     const surface = this.retain(input.surface, { kind: "tab", window }, readOwner(input.owner));
+
+    this.reopening.get(window)?.tabs.delete(input.surface);
 
     surface.home = window;
 
@@ -551,6 +564,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   releaseWindow(window: HostWindow): void {
     this.announced.delete(window);
+    this.stopReopening(window);
 
     for (const surface of this.surfaces.values()) {
       if (surface.host?.id === window) {
@@ -567,6 +581,45 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     this.reclaimIdle();
     this.announce();
+  }
+
+  /**
+   * The window's page reloads, and its guests go with the old page. Its pages stay on the window
+   * for the page that loads next to mount again, an agent's among them; a Browser tab that page
+   * doesn't open again within {@linkcode REOPEN_MS} lets its page go, as a closed window's do.
+   */
+  reloadWindow(window: HostWindow): void {
+    this.announced.delete(window);
+    this.stopReopening(window);
+    const tab = holderKey({ kind: "tab", window });
+    const tabs = new Set<string>();
+
+    for (const surface of this.surfaces.values()) {
+      if (surface.host?.id === window) {
+        this.unbind(surface);
+        surface.generation += 1;
+      }
+
+      if (surface.home === window) {
+        surface.home = undefined;
+        surface.visible = false;
+      }
+
+      if (surface.holders.has(tab)) tabs.add(surface.id);
+    }
+
+    if (tabs.size === 0) return;
+    const timer = setTimeout(() => {
+      this.reopening.delete(window);
+      for (const id of tabs) this.release(id, { kind: "tab", window });
+    }, REOPEN_MS);
+
+    this.reopening.set(window, { tabs, timer });
+  }
+
+  private stopReopening(window: HostWindow): void {
+    clearTimeout(this.reopening.get(window)?.timer);
+    this.reopening.delete(window);
   }
 
   private closeUnbound(contents: WebContents, window: BrowserWindow): void {
