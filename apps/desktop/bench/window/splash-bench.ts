@@ -105,13 +105,6 @@ async function capture(app: BenchApp, id: number, name: string): Promise<WindowS
   );
 }
 
-async function windowCreated(app: BenchApp, prefix: string): Promise<number> {
-  return waitFor(
-    async () => (await records(app)).find((record) => record.prefix === prefix)?.id,
-    `the ${prefix} window`,
-  );
-}
-
 async function startRecording(
   app: BenchApp,
   id: number,
@@ -296,7 +289,14 @@ async function downStart(
 
   try {
     const recording = recorded
-      ? await startRecording(app, await windowCreated(app, label), movie)
+      ? await startRecording(
+          app,
+          await waitFor(
+            async () => (await records(app)).find((record) => record.prefix === label)?.id,
+            `the ${label} window`,
+          ),
+          movie,
+        )
       : undefined;
     const id = await windowShown(app, label);
     const page = await screenshot(app, id, `${label}-starting`);
@@ -357,7 +357,7 @@ export async function splashRuns(context: Context): Promise<SplashReport> {
         slow.push(run);
         screenshots.push(...shots);
         if (typeof mark === "number") lightness.push(mark);
-        context.options.log(`${label}: ${JSON.stringify(run.timing)}`);
+        console.log(`${label}: ${JSON.stringify(run.timing)}`);
       }
       for (let index = 0; index < 2; index += 1) {
         const label = `${theme}-down-${String(index + 1)}`;
@@ -367,7 +367,7 @@ export async function splashRuns(context: Context): Promise<SplashReport> {
         starting.push(started.run);
         screenshots.push(...started.shots);
         centers.push(...started.centers);
-        context.options.log(`${label}: ${JSON.stringify(started.run.timing)}`);
+        console.log(`${label}: ${JSON.stringify(started.run.timing)}`);
       }
     } finally {
       await rm(userData, { recursive: true, force: true });

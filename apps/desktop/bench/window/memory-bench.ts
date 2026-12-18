@@ -69,10 +69,7 @@ async function readMedianFootprint(pid: number): Promise<Footprint> {
 
   for (let index = 0; index < 3; index += 1) reads.push(await readFootprint(pid));
 
-  return (
-    reads.toSorted((a, b) => (a.total ?? 0) - (b.total ?? 0))[1] ??
-    reads[0] ?? { total: null, categories: {} }
-  );
+  return reads.toSorted((a, b) => (a.total ?? 0) - (b.total ?? 0))[1];
 }
 
 async function readFootprint(pid: number): Promise<Footprint> {
@@ -416,7 +413,7 @@ export async function memorySession(
     await collect(app);
     const taken = await sampleMemory(app, main, label);
 
-    options.log(`memory ${label}: ${JSON.stringify(taken.totals)} ${JSON.stringify(taken.main)}`);
+    console.log(`memory ${label}: ${JSON.stringify(taken.totals)} ${JSON.stringify(taken.main)}`);
     samples.push(taken);
   };
 

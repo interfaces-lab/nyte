@@ -53,7 +53,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
   const scratch = await scratchFolder("build-");
   const nyte = await nyteBinary(scratch);
 
-  options.log(`nyte: ${nyte}`);
+  console.log(`nyte: ${nyte}`);
   const server = await startServer(nyte);
   const renderer = await serveRenderer(options.renderer);
   const userData = await scratchFolder("userdata-");
@@ -62,7 +62,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
   try {
     const seeded = await seed(server, SEED);
 
-    options.log(
+    console.log(
       `seeded ${String(seeded.short.length + seeded.long.length)} chats in ${server.home}`,
     );
     const context: Context = { options, server, renderer, userData, seeded };

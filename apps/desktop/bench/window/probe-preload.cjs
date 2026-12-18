@@ -181,21 +181,4 @@ contextBridge.exposeInMainWorld("__windowBench", {
   read: () => JSON.parse(JSON.stringify({ ...data, gate: gateMark(), now: now() })),
   view: () => view(),
   sampleFrames: (label, count) => sampleFrames(label, count),
-  outline: (depth) => {
-    const walk = (node, level) => {
-      if (level > depth) return [];
-      const attrs = [...node.attributes]
-        .filter((attr) => attr.name !== "class" && attr.name !== "style")
-        .map((attr) => `${attr.name}=${attr.value.slice(0, 40)}`)
-        .join(" ");
-      const text = node.children.length === 0 ? (node.textContent ?? "").slice(0, 40) : "";
-
-      return [
-        `${"  ".repeat(level)}<${node.tagName.toLowerCase()} ${attrs}> ${text}`,
-        ...[...node.children].flatMap((child) => walk(child, level + 1)),
-      ];
-    };
-
-    return walk(document.body, 0).join("\n");
-  },
 });

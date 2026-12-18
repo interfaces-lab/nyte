@@ -207,17 +207,6 @@ export function streamLag(
   return spread(lags);
 }
 
-/** The last word the engine had sent by `at`. */
-export function sentBy(sent: readonly Sent[], at: number): number {
-  let word = 0;
-
-  for (const chunk of sent) {
-    if (chunk.at <= at) word = chunk.word;
-  }
-
-  return word;
-}
-
 export interface RevealFrames {
   /** From the reveal to the first frame. */
   readonly firstFrameMs: number | null;
@@ -243,7 +232,7 @@ export function revealFrames(
   const frames = (sample?.frames ?? []).map(({ post }) => ({
     ms: round(post.at - revealAt),
     word: post.word,
-    behind: Math.max(0, sentBy(sent, post.at) - post.word),
+    behind: Math.max(0, (sent.findLast((chunk) => chunk.at <= post.at)?.word ?? 0) - post.word),
     distanceFromEnd: post.distanceFromEnd,
   }));
   const first = frames[0];

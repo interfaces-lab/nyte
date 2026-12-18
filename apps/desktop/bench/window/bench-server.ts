@@ -20,17 +20,10 @@ const SERVER_DIR = join(REPO, "server");
 
 export const FOLDER = join(REPO, "apps/desktop");
 
-/**
- * Where the bench keeps what it makes and throws away: `WINDOW_BENCH_SCRATCH`, or
- * `~/nyte-scratch/window-bench`, which a restart doesn't wipe as it does `/tmp`.
- */
-export function scratchRoot(): string {
-  return process.env["WINDOW_BENCH_SCRATCH"] ?? join(homedir(), "nyte-scratch", "window-bench");
-}
-
 // WARNING: a server home holds Unix sockets, whose paths are capped near 104 bytes; keep the scratch root short.
 export async function scratchFolder(prefix: string): Promise<string> {
-  const root = scratchRoot();
+  const root =
+    process.env["WINDOW_BENCH_SCRATCH"] ?? join(homedir(), "nyte-scratch", "window-bench");
 
   await mkdir(root, { recursive: true });
 
@@ -302,11 +295,6 @@ export async function seed(
   return { short, long };
 }
 
-/** Marks every streamed word with its number, so a page can say how far it has got. */
-export function streamWord(index: number): string {
-  return `w${String(index).padStart(5, "0")}`;
-}
-
 export interface Streamed {
   readonly run: Promise<IdRun>;
   /** When each chunk went out, and the last word in it. */
@@ -340,7 +328,7 @@ export function stream(
 
       for (let i = 0; i < options.wordsPerChunk; i += 1) {
         word += 1;
-        words.push(streamWord(word));
+        words.push(`w${String(word).padStart(5, "0")}`);
       }
       chunk += 1;
       const delta = `${words.join(" ")}${chunk % 8 === 0 ? "\n\n" : " "}`;

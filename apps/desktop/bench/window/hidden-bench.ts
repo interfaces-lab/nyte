@@ -197,9 +197,7 @@ export async function hiddenRuns(
     for (const throttling of mode === "visible" ? [true] : [true, false]) {
       const run = await hiddenRun(context, app, id, mode, throttling);
 
-      context.options.log(
-        `${mode} ${throttling ? "throttled" : "unthrottled"}: ${JSON.stringify(run)}`,
-      );
+      console.log(`${mode} ${throttling ? "throttled" : "unthrottled"}: ${JSON.stringify(run)}`);
       runs.push(run);
     }
   }

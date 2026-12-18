@@ -106,7 +106,7 @@ export async function coldLaunches(context: Context): Promise<RevealSummary> {
       const { timing, record } = await readyWindow(app, label, needs);
 
       runs.push({ label, timing, shot: shotName(record), events: record.events });
-      context.options.log(`${label}: ${JSON.stringify(timing)}`);
+      console.log(`${label}: ${JSON.stringify(timing)}`);
       await sleep(300);
     } finally {
       await app.close();
@@ -114,17 +114,6 @@ export async function coldLaunches(context: Context): Promise<RevealSummary> {
   }
 
   return summarize(needs, runs);
-}
-
-async function clickNewWindow(app: BenchApp): Promise<void> {
-  await app.evaluate(({ Menu }) => {
-    const item = Menu.getApplicationMenu()
-      ?.items.flatMap((top) => top.submenu?.items ?? [])
-      .find((entry) => entry.label === "New Window");
-
-    if (item === undefined) throw new Error("The menu has no New Window");
-    item.click();
-  });
 }
 
 type NewWindow = "blank" | "chat" | "code";
@@ -139,7 +128,15 @@ export async function newWindows(
   > = {
     blank: {
       needs: ["sidebar", "composer"],
-      open: () => clickNewWindow(app),
+      open: () =>
+        app.evaluate(({ Menu }) => {
+          const item = Menu.getApplicationMenu()
+            ?.items.flatMap((top) => top.submenu?.items ?? [])
+            .find((entry) => entry.label === "New Window");
+
+          if (item === undefined) throw new Error("The menu has no New Window");
+          item.click();
+        }),
     },
     chat: {
       needs: ["sidebar", "transcript"],
@@ -167,7 +164,7 @@ export async function newWindows(
       const { record, timing } = await readyWindow(app, label, needs);
 
       runs.push({ label, timing, shot: shotName(record), events: record.events });
-      context.options.log(`${label}: ${JSON.stringify(timing)}`);
+      console.log(`${label}: ${JSON.stringify(timing)}`);
       await sleep(300);
       await closeWindow(app, record.id);
       await sleep(200);

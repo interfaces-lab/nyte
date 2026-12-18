@@ -33,7 +33,6 @@ export interface BenchOptions {
   readonly rounds: number;
   /** A `vite build` output to serve in place of `out/renderer`, to measure another build. */
   readonly renderer: string | undefined;
-  readonly log: (line: string) => void;
 }
 
 export interface Context {
@@ -164,9 +163,7 @@ export interface ProcessMetric {
   readonly type: string;
   readonly name: string | undefined;
   readonly cpuSeconds: number | null;
-  readonly idleWakeupsPerSecond: number;
   readonly workingSetKB: number;
-  readonly peakWorkingSetKB: number;
 }
 
 export async function metrics(app: BenchApp): Promise<ProcessMetric[]> {
@@ -176,9 +173,7 @@ export async function metrics(app: BenchApp): Promise<ProcessMetric[]> {
       type: metric.type,
       name: metric.name,
       cpuSeconds: metric.cpu.cumulativeCPUUsage ?? null,
-      idleWakeupsPerSecond: metric.cpu.idleWakeupsPerSecond,
       workingSetKB: metric.memory.workingSetSize,
-      peakWorkingSetKB: metric.memory.peakWorkingSetSize,
     })),
   );
 }

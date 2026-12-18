@@ -61,7 +61,6 @@ describe.skipIf(label === "")(
           modes: modes(process.env["WINDOW_BENCH_MODES"]),
           rounds: count("WINDOW_BENCH_ROUNDS", 3),
           renderer: process.env["WINDOW_BENCH_RENDERER"],
-          log: (line) => console.log(line),
         });
 
         await writeFile(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
