@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +39,20 @@ const (
 	applicationID         = 0x4e595441
 	autoVacuumIncremental = 2
 	maxWriteBatch         = 64
-	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
+	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
+
+	// The writer keeps a 32 MB page cache and each reader 2 MB. Every commit
+	// empties a reader's cache, so a big one barely speeds up reads, and the
+	// allocator SQLite runs on here rounds each 4 KB page it caches up to
+	// 8 KB: a pool of readers at 32 MB each held a gigabyte.
+	writerCache = "_pragma=cache_size(-32000)"
+	readerCache = "_pragma=cache_size(-2000)"
+
+	// readersKept is how many readers stay open between reads: half kept
+	// ready with their statements for Read, half idle in database/sql's pool
+	// for the reads that go to it. A heavy owner's desktop, phone and engine
+	// read on 8 at once at most; a burst past that opens readers it closes.
+	readersKept = 8
 )
 
 // Store is the server's database.
@@ -140,6 +152,9 @@ type Reader interface {
 // Open opens the database at path, creating and migrating it as needed. It
 // refuses one another server holds.
 func Open(ctx context.Context, path string) (*Store, error) {
+	if errBudget != nil {
+		return nil, errBudget
+	}
 	held, err := lock(path)
 	if err != nil {
 		return nil, err
@@ -163,7 +178,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
 
-	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&"+sharedPragmas+"&_txlock=immediate")
+	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&"+writerCache+"&"+sharedPragmas+"&_txlock=immediate")
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}
@@ -174,12 +189,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	rebuilt := vacuumIncrementally(ctx, writer)
 
-	reader, err := sql.Open("sqlite", file+"?_pragma=query_only(1)&"+sharedPragmas)
+	reader, err := sql.Open("sqlite", file+"?_pragma=query_only(1)&"+readerCache+"&"+sharedPragmas)
 	if err != nil {
 		return nil, errors.Join(err, writer.Close(), unlock(held))
 	}
-	maxRead := max(4, runtime.NumCPU())
-	reader.SetMaxIdleConns(maxRead)
+	reader.SetMaxIdleConns(readersKept / 2)
 
 	wconn, err := writer.Conn(ctx)
 	if err != nil {
@@ -195,7 +209,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		writeQueries: db.New(writeDBTX{wdb}),
 		reader:       reader,
 		read:         db.New(reader),
-		maxReadConns: maxRead,
+		maxReadConns: readersKept - readersKept/2,
 		chatSeq:      map[id.Chat]Sequence{},
 		written:      make(chan struct{}),
 		rebuilt:      rebuilt,
