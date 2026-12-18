@@ -25,6 +25,8 @@
     "src",
     "!src/**/*.doc.ts",
     "!src/glyphs/central.tsx",
+    "!src/worker-pool.tsx",
+    "!dist/worker-pool.d.ts",
     "skills",
     "fonts",
     "stylex.mjs",
@@ -234,8 +236,7 @@
     },
     "./worker-pool": {
       "nyte-source": "./src/worker-pool.tsx",
-      "types": "./dist/worker-pool.d.ts",
-      "default": "./dist/worker-pool.js"
+      "types": "./dist/worker-pool.d.ts"
     },
     "./icon": {
       "nyte-source": "./src/icon.tsx",

@@ -20,7 +20,13 @@ const entryPoints = [
   ...(await Array.fromAsync(
     glob(["src/*.ts", "src/*.tsx"], {
       cwd: packageRoot,
-      exclude: ["src/*.doc.ts", "src/*.types.ts", "src/*.native.ts", "src/*.native.tsx"],
+      exclude: [
+        "src/*.doc.ts",
+        "src/*.types.ts",
+        "src/*.native.ts",
+        "src/*.native.tsx",
+        "src/worker-pool.tsx",
+      ],
     }),
   )),
   ...nestedEntries,
