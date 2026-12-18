@@ -392,6 +392,11 @@ func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The delete's own frames are in the log already, as many as it wrote.
+	before, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Checkpoint(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -403,8 +408,8 @@ func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left < freed-2048 || wal.Size() > 2*2048*4096 {
-		t.Errorf("with a reader on the log Checkpoint gave back %d of %d free pages and left a %d MiB log; giving pages back while the log can't be truncated only grows it, so Checkpoint in store/maintain.go has to stop after the chunk whose checkpoint was busy", freed-left, freed, wal.Size()>>20)
+	if grew := wal.Size() - before.Size(); left < freed-2048 || grew > 2*2048*4096 {
+		t.Errorf("with a reader on the log Checkpoint gave back %d of %d free pages and grew the log %d MiB; giving pages back while the log can't be truncated only grows it, so Checkpoint in store/maintain.go has to stop after the chunk whose checkpoint was busy", freed-left, freed, grew>>20)
 	}
 
 	release()
