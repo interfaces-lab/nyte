@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -146,6 +145,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
+	names, err := migrationNames()
+	if err != nil {
+		return nil, errors.Join(err, unlock(held))
+	}
+	if err := refuseNewer(ctx, filepath.Clean(path), names); err != nil {
+		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), unlock(held))
+	}
+
 	created, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
@@ -162,7 +169,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	writer.SetMaxOpenConns(1)
 
-	if err := migrate(ctx, writer); err != nil {
+	if err := migrate(ctx, writer, names); err != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), writer.Close(), unlock(held))
 	}
 	rebuilt := vacuumIncrementally(ctx, writer)
@@ -961,53 +968,4 @@ func vacuumIncrementally(ctx context.Context, writer *sql.DB) error {
 		return fmt.Errorf("the database couldn't be rebuilt to give back its free space, and it tries again on the next start: %w", err)
 	}
 	return nil
-}
-
-func migrate(ctx context.Context, writer *sql.DB) error {
-	steps, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		return err
-	}
-
-	var version int
-	if err := writer.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-
-	var application int64
-	if err := writer.QueryRowContext(ctx, "PRAGMA application_id").Scan(&application); err != nil {
-		return err
-	}
-
-	if version > 0 && application != applicationID {
-		return fmt.Errorf("it wasn't created by this Nyte server (application_id %d); move it aside to start a new one", application)
-	}
-	if version > len(steps) {
-		return fmt.Errorf("its schema version %d is newer than this nyte server reads", version)
-	}
-	if version == len(steps) {
-		return nil
-	}
-
-	tx, err := writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for _, step := range steps[version:] {
-		statements, err := fs.ReadFile(migrations, step)
-		if err != nil {
-			return err
-		}
-		if _, execErr := tx.ExecContext(ctx, string(statements)); execErr != nil {
-			return fmt.Errorf("%s: %w", step, execErr)
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d; PRAGMA application_id = %d", len(steps), applicationID)); err != nil {
-		return err
-	}
-
-	return tx.Commit()
 }
