@@ -14,6 +14,9 @@ import type {
   ToolContent,
 } from "./protocol.ts";
 
+/** The most a terminal's output keeps, its tail, as the server's terminal log does. */
+export const TERMINAL_OUTPUT_LIMIT = 2 << 20;
+
 interface ActiveToolCall {
   readonly name: string;
   kind: string | undefined;
@@ -22,16 +25,17 @@ interface ActiveToolCall {
   content: readonly ToolContent[];
   rawOutput?: unknown;
   streamedOutput: string;
-  isComplete: boolean;
 }
 
 interface ActiveTerminal {
   readonly callId: string;
   command: string;
   output: string;
-  streamed: string;
+  printed: number;
+  streamed: number;
   settled: boolean;
   standaloneEmitted: boolean;
+  released: boolean;
 }
 
 interface ActiveCompaction {
@@ -50,18 +54,39 @@ export interface TurnUpdateTracker {
   hasActiveWork(): boolean;
 }
 
-/** Handles chunked and full-message text/thinking updates without duplicating streamed text. */
+/**
+ * Handles chunked and full-message text/thinking updates without duplicating streamed text.
+ * Only the newest message of each kind keeps its text: a message with a new ID supersedes the one
+ * before, which keeps just its ID, so a late full copy of it is dropped instead of written again.
+ */
 export function createMessageStream(
   writer: Pick<AgentWriter, "text" | "thinking">,
 ): (update: SessionUpdate) => void {
-  const streamed = new Map<string, string>();
+  const live = new Map<"text" | "thinking", { readonly id: string; text: string }>();
+  const superseded = new Set<string>();
+
+  const trackMessage = (
+    kind: "text" | "thinking",
+    id: string,
+  ): { readonly id: string; text: string } | undefined => {
+    if (superseded.has(`${kind}:${id}`)) return undefined;
+    const current = live.get(kind);
+
+    if (current?.id === id) return current;
+    if (current !== undefined) superseded.add(`${kind}:${current.id}`);
+    const next = { id, text: "" };
+
+    live.set(kind, next);
+
+    return next;
+  };
 
   return (update) => {
     if (update.type === "text" || update.type === "thinking") {
       if (update.messageId !== undefined) {
-        const key = `${update.type}:${update.messageId}`;
+        const stream = trackMessage(update.type, update.messageId);
 
-        streamed.set(key, (streamed.get(key) ?? "") + update.text);
+        if (stream !== undefined) stream.text += update.text;
       }
       if (update.type === "text") writer.text(update.text);
       else writer.thinking(update.text);
@@ -70,11 +95,16 @@ export function createMessageStream(
     }
 
     if (update.type !== "message" || update.text === "") return;
-    const key = `${update.role === "assistant" ? "text" : "thinking"}:${update.messageId}`;
-    const already = streamed.get(key) ?? "";
+    const stream = trackMessage(
+      update.role === "assistant" ? "text" : "thinking",
+      update.messageId,
+    );
+
+    if (stream === undefined) return;
+    const already = stream.text;
 
     if (update.text === already || !update.text.startsWith(already)) return;
-    streamed.set(key, update.text);
+    stream.text = update.text;
     const delta = update.text.slice(already.length);
 
     if (update.role === "assistant") writer.text(delta);
@@ -86,6 +116,7 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
   const { writer } = sink;
   const writeMessage = createMessageStream(writer);
   const activeCalls = new Map<string, ActiveToolCall>();
+  const completedCalls = new Set<string>();
   const terminalLinks = new Map<string, string>();
   const lastPlans = new Map<string, string>();
   const terminals = new Map<string, ActiveTerminal>();
@@ -93,7 +124,18 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
   const subagents = new Map<string, ActiveSubagent>();
   let planSeq = 0;
 
-  const hasActiveTools = (): boolean => [...activeCalls.values()].some((call) => !call.isComplete);
+  const hasActiveTools = (): boolean => activeCalls.size > 0;
+
+  const releaseTerminal = (terminalId: string): void => {
+    const active = terminals.get(terminalId);
+    const link = terminalLinks.get(terminalId);
+
+    if (active === undefined || !active.settled || (link !== undefined && activeCalls.has(link))) {
+      return;
+    }
+    active.output = "";
+    active.released = true;
+  };
 
   const registerTerminalLinks = (toolCallId: string, content: readonly ToolContent[]): void => {
     for (const item of content) {
@@ -102,8 +144,8 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
       const existing = terminals.get(item.terminalId);
 
       if (existing !== undefined && !existing.standaloneEmitted && existing.output !== "") {
-        writer.toolOutput(toolCallId, existing.output);
-        existing.streamed = existing.output;
+        writer.toolOutput(toolCallId, terminalTail(existing.output));
+        existing.streamed = existing.printed;
       }
     }
   };
@@ -122,6 +164,7 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
   };
 
   const handleToolCall = (call: ToolCall): void => {
+    if (completedCalls.has(call.id)) return;
     let active = activeCalls.get(call.id);
 
     if (active === undefined) {
@@ -132,12 +175,10 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
         locations: [],
         content: [],
         streamedOutput: "",
-        isComplete: false,
       };
       activeCalls.set(call.id, active);
     }
 
-    if (active.isComplete) return;
     active.kind = call.kind ?? active.kind;
     if (call.rawInput !== undefined) active.input = call.rawInput;
     if (call.locations !== undefined) active.locations = call.locations;
@@ -151,7 +192,8 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
     if (call.status !== "completed" && call.status !== "failed" && call.status !== "cancelled") {
       return;
     }
-    active.isComplete = true;
+    activeCalls.delete(call.id);
+    completedCalls.add(call.id);
 
     const edits: ChatsWrite[] = active.content.flatMap((item) =>
       item.type === "diff"
@@ -166,7 +208,7 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
               const output =
                 item.type === "terminal" ? terminals.get(item.terminalId)?.output : undefined;
 
-              return output === undefined || output === "" ? [] : [output];
+              return output === undefined || output === "" ? [] : [terminalTail(output)];
             })
             .join("\n");
 
@@ -175,12 +217,15 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
       outcome: call.status === "failed" ? "error" : call.status === "cancelled" ? "stopped" : "ok",
       edits,
     });
+    for (const item of active.content) {
+      if (item.type === "terminal") releaseTerminal(item.terminalId);
+    }
   };
 
   const handleToolChunk = (id: string, content: readonly ToolContent[]): void => {
     const active = activeCalls.get(id);
 
-    if (active === undefined || active.isComplete) return;
+    if (active === undefined) return;
     active.content = appendToolContent(active.content, content);
     registerTerminalLinks(id, content);
     streamToolText(id, active);
@@ -209,9 +254,11 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
         callId: `terminal_${terminalId}`,
         command: command ?? terminalId,
         output: "",
-        streamed: "",
+        printed: 0,
+        streamed: 0,
         settled: false,
         standaloneEmitted: false,
+        released: false,
       };
       terminals.set(terminalId, active);
     } else if (command !== undefined) {
@@ -226,9 +273,9 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
     if (!force && hasActiveTools()) return false;
     active.standaloneEmitted = true;
     writer.tool({ id: active.callId, name: "shell", input: { command: active.command } });
-    if (active.output !== "" && active.streamed === "") {
-      writer.toolOutput(active.callId, active.output);
-      active.streamed = active.output;
+    if (active.output !== "" && active.streamed === 0) {
+      writer.toolOutput(active.callId, terminalTail(active.output));
+      active.streamed = active.printed;
     }
 
     return true;
@@ -250,18 +297,18 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
       }
     }
 
-    if (terminal.output !== undefined) {
+    if (terminal.output !== undefined && !active.released) {
+      const snapshot = terminal.output;
       const targetId = active.standaloneEmitted
         ? active.callId
         : terminalLinks.get(terminal.terminalId);
 
-      if (terminal.output.startsWith(active.streamed) && terminal.output !== active.streamed) {
-        if (targetId !== undefined && !active.settled) {
-          writer.toolOutput(targetId, terminal.output.slice(active.streamed.length));
-          active.streamed = terminal.output;
-        }
+      if (targetId !== undefined && !active.settled && extendsStreamed(active, snapshot)) {
+        writer.toolOutput(targetId, snapshot.slice(active.streamed));
+        active.streamed = snapshot.length;
       }
-      active.output = terminal.output;
+      active.output = terminalTail(snapshot);
+      active.printed = snapshot.length;
     }
 
     if (terminal.exit === undefined) {
@@ -290,23 +337,29 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
 
     if (active.standaloneEmitted) {
       writer.toolResult(active.callId, {
-        text: active.output === "" ? exitSummary : active.output,
+        text: active.output === "" ? exitSummary : terminalTail(active.output),
         outcome: failed ? "error" : "ok",
       });
     }
+    releaseTerminal(terminal.terminalId);
   };
 
   const handleTerminalOutput = (terminalId: string, data: string): void => {
     if (data === "") return;
     const active = ensureTerminal(terminalId);
 
+    if (active.released) return;
     if (!terminalLinks.has(terminalId)) emitStandaloneTerminal(active, false);
     active.output += data;
+    active.printed += data.length;
+    if (active.output.length > 2 * TERMINAL_OUTPUT_LIMIT) {
+      active.output = active.output.slice(-TERMINAL_OUTPUT_LIMIT);
+    }
     const targetId = active.standaloneEmitted ? active.callId : terminalLinks.get(terminalId);
 
     if (targetId !== undefined && !active.settled) {
       writer.toolOutput(targetId, data);
-      active.streamed = active.output;
+      active.streamed = active.printed;
     }
   };
 
@@ -457,6 +510,20 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
       [...terminals.values()].some((terminal) => !terminal.settled) ||
       [...subagents.values()].some((subagent) => !subagent.settled),
   };
+}
+
+function terminalTail(output: string): string {
+  return output.length > TERMINAL_OUTPUT_LIMIT ? output.slice(-TERMINAL_OUTPUT_LIMIT) : output;
+}
+
+function extendsStreamed(active: ActiveTerminal, snapshot: string): boolean {
+  if (snapshot.length <= active.streamed) return false;
+  const start = active.printed - active.output.length;
+
+  return (
+    active.streamed <= start ||
+    snapshot.slice(start, active.streamed) === active.output.slice(0, active.streamed - start)
+  );
 }
 
 function appendToolContent(
