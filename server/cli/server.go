@@ -215,6 +215,7 @@ func (e *env) run(opts *runOptions) error {
 	}
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
 	upkeep.Go(func() { server.KeepAwake(ctx, log) })
+	upkeep.Go(func() { serveProfiles(ctx, log, filepath.Join(p.server, "debug.sock")) })
 	if logged {
 		upkeep.Go(func() { keepLog(ctx, log, p.log, hangups) })
 	}

@@ -96,12 +96,15 @@ func runNyte(t *testing.T, home string, args ...string) (stdout, stderr string, 
 	return out.String(), errBuf.String(), 0
 }
 
-func serve(t *testing.T) string {
+// serve runs a server in a home of its own, with env added to the test's
+// environment, and answers with the home once the server answers.
+func serve(t *testing.T, env ...string) string {
 	t.Helper()
 
 	home := shortHome(t, "nf-")
 	var log bytes.Buffer
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, "server", "run", "--home", home, "--engine=false")
+	server.Env = append(os.Environ(), env...)
 	server.Stdout, server.Stderr = &log, &log
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
