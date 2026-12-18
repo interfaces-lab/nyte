@@ -1,6 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Checkbox } from "@nyte-ai/ui/checkbox";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { Divider } from "@nyte-ai/ui/divider";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { Slider } from "@nyte-ai/ui/slider";
@@ -13,7 +14,7 @@ import { Spark, StackedBars } from "./compact.tsx";
 import { BarList, Badge, Delta, DiffStat, KeyValue, Meter, Stat, Table } from "./data.tsx";
 import { nameKit } from "./floor.ts";
 import { FileLink, Steps, Tabs, Tracker } from "./flow.tsx";
-import { Divider, Grid, Pane, Panes, Stack } from "./layout.tsx";
+import { Grid, Pane, Panes, Stack } from "./layout.tsx";
 import { useColorScheme } from "./scheme.ts";
 import { Switch } from "./switch.tsx";
 import { Callout, Card, Code, Section } from "./surface.tsx";

@@ -99,6 +99,11 @@
       "types": "./dist/code-themes.d.ts",
       "default": "./dist/code-themes.js"
     },
+    "./divider": {
+      "nyte-source": "./src/divider.tsx",
+      "types": "./dist/divider.d.ts",
+      "default": "./dist/divider.js"
+    },
     "./diffs": {
       "nyte-source": "./src/diffs.ts",
       "types": "./dist/diffs.d.ts",
@@ -113,6 +118,11 @@
       "nyte-source": "./src/diffs/react.ts",
       "types": "./dist/diffs/react.d.ts",
       "default": "./dist/diffs/react.js"
+    },
+    "./grid": {
+      "nyte-source": "./src/grid.tsx",
+      "types": "./dist/grid.d.ts",
+      "default": "./dist/grid.js"
     },
     "./highlights": {
       "nyte-source": "./src/highlights.ts",
@@ -218,6 +228,11 @@
       "nyte-source": "./src/spinner.tsx",
       "types": "./dist/spinner.d.ts",
       "default": "./dist/spinner.js"
+    },
+    "./stack": {
+      "nyte-source": "./src/stack.tsx",
+      "types": "./dist/stack.d.ts",
+      "default": "./dist/stack.js"
     },
     "./surface-theme": {
       "nyte-source": "./src/surface-theme.ts",

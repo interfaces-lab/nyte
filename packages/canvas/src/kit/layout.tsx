@@ -1,6 +1,9 @@
 import { create, props } from "@stylexjs/stylex";
 import { Children } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { Grid as UiGrid } from "@nyte-ai/ui/grid";
+import { Stack as UiStack } from "@nyte-ai/ui/stack";
+import type { Gap, StackProps } from "@nyte-ai/ui/stack";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -8,18 +11,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { GRID_COLUMN_FLOOR, findLayoutRole, flowItems, pairFloor, snapStep } from "./floor.ts";
 import type { FlowItem } from "./floor.ts";
 
-export type Gap = 0 | 1 | 2 | 3 | 4 | 6;
-
 const GAPS: readonly Gap[] = [0, 1, 2, 3, 4, 6];
-
-const GAP_SPACE = {
-  0: "0px",
-  1: space.s1,
-  2: space.s2,
-  3: space.s3,
-  4: space.s4,
-  6: space.s6,
-} as const;
 
 const spacers = create({
   block: { flexShrink: 0 },
@@ -60,44 +52,6 @@ export function spaceFlow(items: readonly FlowItem[], axis: "block" | "inline"):
   });
 }
 
-const gaps = create({
-  0: { gap: 0 },
-  1: { gap: space.s1 },
-  2: { gap: space.s2 },
-  3: { gap: space.s3 },
-  4: { gap: space.s4 },
-  6: { gap: space.s6 },
-});
-
-const stack = create({
-  base: { display: "flex", minWidth: 0 },
-  column: { flexDirection: "column" },
-  row: { flexDirection: "row" },
-  wrap: { flexWrap: "wrap" },
-  alignStart: { alignItems: "flex-start" },
-  alignCenter: { alignItems: "center" },
-  alignEnd: { alignItems: "flex-end" },
-  alignStretch: { alignItems: "stretch" },
-  justifyStart: { justifyContent: "flex-start" },
-  justifyCenter: { justifyContent: "center" },
-  justifyEnd: { justifyContent: "flex-end" },
-  justifyBetween: { justifyContent: "space-between" },
-});
-
-const aligns = {
-  start: stack.alignStart,
-  center: stack.alignCenter,
-  end: stack.alignEnd,
-  stretch: stack.alignStretch,
-} as const;
-
-const justifies = {
-  start: stack.justifyStart,
-  center: stack.justifyCenter,
-  end: stack.justifyEnd,
-  between: stack.justifyBetween,
-} as const;
-
 export function Stack({
   direction = "column",
   gap: asked = 2,
@@ -108,8 +62,8 @@ export function Stack({
 }: {
   readonly direction?: "row" | "column";
   readonly gap?: Gap;
-  readonly align?: keyof typeof aligns;
-  readonly justify?: keyof typeof justifies;
+  readonly align?: StackProps["align"];
+  readonly justify?: StackProps["justify"];
   readonly wrap?: boolean;
   readonly children?: ReactNode;
 }): ReactElement {
@@ -123,30 +77,19 @@ export function Stack({
       : gap;
 
   return (
-    <div
-      {...props(
-        stack.base,
-        stack[direction],
-        gaps[items === undefined || wrap ? raised : 0],
-        wrap && stack.wrap,
-        align !== undefined && aligns[align],
-        justify !== undefined && justifies[justify],
-      )}
+    <UiStack
+      direction={direction}
+      gap={items === undefined || wrap ? raised : 0}
+      align={align}
+      justify={justify}
+      wrap={wrap}
     >
       {items === undefined || wrap ? children : spaceFlow(items, axis)}
-    </div>
+    </UiStack>
   );
 }
 
-const grid = create({
-  base: { display: "grid", minWidth: 0 },
-  auto: (minWidth: number) => ({
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(${String(minWidth)}px, 100%), 1fr))`,
-  }),
-  fixed: (columns: number, gap: string) => ({
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, max(calc(${space.s1} * ${String(GRID_COLUMN_FLOOR)}), calc((100% - ${String(columns - 1)} * ${gap}) / ${String(columns)}))), 1fr))`,
-  }),
-});
+const COLUMN_FLOOR = `calc(${space.s1} * ${String(GRID_COLUMN_FLOOR)})`;
 
 export function Grid({
   columns: askedColumns = "auto",
@@ -163,34 +106,17 @@ export function Grid({
   const floor = Math.max(0, ...roles.map((role) => pairFloor(role, role, "inline")));
   const gap = snapStep(Math.max(snapStep(asked, GAPS, 2), floor), GAPS, 2);
   const columns = askedColumns === "auto" ? Number.NaN : Math.round(askedColumns);
+  const fixed = Number.isFinite(columns) && columns >= 1;
 
   return (
-    <div
-      {...props(
-        grid.base,
-        gaps[gap],
-        Number.isFinite(columns) && columns >= 1
-          ? grid.fixed(columns, GAP_SPACE[gap])
-          : grid.auto(Number.isFinite(minWidth) ? minWidth : 160),
-      )}
+    <UiGrid
+      columns={fixed ? columns : "auto"}
+      minWidth={fixed ? COLUMN_FLOOR : Number.isFinite(minWidth) ? minWidth : 160}
+      gap={gap}
     >
       {children}
-    </div>
+    </UiGrid>
   );
-}
-
-const divider = create({
-  line: {
-    borderStyle: "none",
-    height: 1,
-    margin: 0,
-    alignSelf: "stretch",
-    backgroundColor: role.strokeTertiary,
-  },
-});
-
-export function Divider(): ReactElement {
-  return <hr {...props(divider.line)} />;
 }
 
 const SIDE_BY_SIDE = "@container (min-width: 600px)";

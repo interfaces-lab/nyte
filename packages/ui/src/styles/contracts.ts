@@ -160,6 +160,17 @@ const collapsible = "packages/ui/src/collapsible.tsx";
 const questionnaire = "packages/ui/src/questionnaire.tsx";
 
 export const restyleContracts = {
+  Stack: {
+    file: "packages/ui/src/stack.tsx",
+    options: ["direction", "gap", "align", "justify", "wrap"],
+    allow: ["layout", "width", "height"],
+  },
+  Grid: {
+    file: "packages/ui/src/grid.tsx",
+    options: ["columns", "minWidth", "gap"],
+    allow: ["layout", "width", "height"],
+  },
+  Divider: placed("packages/ui/src/divider.tsx"),
   Questionnaire: { file: questionnaire, options: [], allow: ["layout", "width", "height"] },
   QuestionnaireProgress: sized(questionnaire),
   QuestionnaireItem: placed(questionnaire),
