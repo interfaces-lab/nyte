@@ -30,6 +30,11 @@ type Memory struct {
 	SQLitePeak  int64 `json:"sqlite_peak" jsonschema:"the most sqlite has been since the server started"`
 	SQLiteLimit int64 `json:"sqlite_limit" jsonschema:"the budget SQLite keeps sqlite to, by reusing the pages it caches"`
 	Connections int   `json:"connections" jsonschema:"connections open to the database, the writer's and the readers'"`
+
+	Goroutines  int            `json:"goroutines" jsonschema:"the goroutines the server runs"`
+	Calls       map[string]int `json:"calls" jsonschema:"the API calls in progress by method, open watches among them, server.memory itself included"`
+	Subscribers map[string]int `json:"subscribers" jsonschema:"what the server keeps for each watch, by kind: store.chat, store.list, store.queue and store.desks are waits on the store's changes; workspace.folders, workspace.repositories and workspace.documents uses of what the workspace follows; and desks, workspaces, ports and catalogs the watches of a poller. Each goes back down when its watch ends"`
+	Terminals   int            `json:"terminals" jsonschema:"the terminals the server holds with their output, up to 2 MB each: the running ones and the exited ones until terminals.remove removes them"`
 }
 
 func (a *App) memory() Memory {
@@ -47,7 +52,22 @@ func (a *App) memory() Memory {
 		SQLitePeak:  sqlite.Peak,
 		SQLiteLimit: sqlite.Limit,
 		Connections: a.store.Connections(),
+		Goroutines:  runtime.NumGoroutine(),
+		Calls:       a.API.Running(),
+		Subscribers: a.subscribers(),
+		Terminals:   a.terminals.Held(),
 	}
+}
+
+func (a *App) subscribers() map[string]int {
+	counts := map[string]int{"desks": a.desks.Watchers(), "workspaces": a.workspaces.Watchers(), "ports": a.ports.Watchers(), "catalogs": a.resources.Watchers()}
+	for kind, n := range a.store.Watchers() {
+		counts["store."+kind] = n
+	}
+	for kind, n := range a.files.Subscribers() {
+		counts["workspace."+kind] = n
+	}
+	return counts
 }
 
 // WatchMemory checks what the server holds every minute until ctx ends, and

@@ -194,3 +194,15 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 		timer.Stop()
 	}
 }
+
+// Watchers counts the watches of every key.
+func (g *Group[K, V]) Watchers() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	n := 0
+	for _, f := range g.feeds {
+		n += f.watchers
+	}
+	return n
+}

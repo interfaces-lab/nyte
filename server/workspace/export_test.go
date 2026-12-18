@@ -11,7 +11,9 @@ func NewIdle(opts Options, idle time.Duration) *Workspace {
 	return w
 }
 
-func (w *Workspace) Followed() (repos, trees []string) {
+// RetainedRoots names the repositories and folders the workspace still
+// follows, with watches or kept idle for idleFor after the last one ended.
+func (w *Workspace) RetainedRoots() (repos, trees []string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for root := range w.repos {

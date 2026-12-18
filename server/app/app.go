@@ -441,7 +441,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 				}
 				return about(), nil
 			}),
-			api.Define("server.memory", "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; and the connections open to the database. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
+			api.Define("server.memory", "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; the connections open to the database; and what it runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
 				return s.readMemory(), nil
 			}, api.Repeatable),
 			api.Define("server.stop", "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.", func(context.Context, api.Owner, api.None) (api.None, error) {

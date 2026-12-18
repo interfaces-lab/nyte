@@ -69,3 +69,19 @@ func ReadSQLiteMemory() SQLiteMemory {
 func (s *Store) Connections() int {
 	return 1 + s.reader.Stats().OpenConnections
 }
+
+// Watchers counts the waits on the store's changes by what they wait on: a
+// chat, the list of chats, the queue of runs or the desks.
+func (s *Store) Watchers() map[string]int {
+	return map[string]int{"chat": s.chatWatchers.count(), "list": s.listWatchers.count(), "queue": s.queueWatchers.count(), "desks": s.deskWatchers.count()}
+}
+
+func (w *waiters[K]) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for _, waiting := range w.byKey {
+		n += len(waiting)
+	}
+	return n
+}

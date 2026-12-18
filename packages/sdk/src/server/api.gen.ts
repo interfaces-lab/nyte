@@ -54,6 +54,10 @@ export interface AppMemory {
   sqlite_peak: number;
   sqlite_limit: number;
   connections: number;
+  goroutines: number;
+  calls: { [k: string]: number };
+  subscribers: { [k: string]: number };
+  terminals: number;
 }
 export interface CanvasCanvases {
   canvases: CanvasView[];
@@ -3170,4 +3174,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "d892b31c865e";
+export const schemaHash = "31db5c07b362";

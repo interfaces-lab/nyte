@@ -2589,7 +2589,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Memory" }
       },
-      "description": "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; and the connections open to the database. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.",
+      "description": "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; the connections open to the database; and what it runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3550,6 +3550,21 @@
         "connections": {
           "type": "integer",
           "description": "connections open to the database, the writer's and the readers'"
+        },
+        "goroutines": { "type": "integer", "description": "the goroutines the server runs" },
+        "calls": {
+          "type": "object",
+          "description": "the API calls in progress by method, open watches among them, server.memory itself included",
+          "additionalProperties": { "type": "integer" }
+        },
+        "subscribers": {
+          "type": "object",
+          "description": "what the server keeps for each watch, by kind: store.chat, store.list, store.queue and store.desks are waits on the store's changes; workspace.folders, workspace.repositories and workspace.documents uses of what the workspace follows; and desks, workspaces, ports and catalogs the watches of a poller. Each goes back down when its watch ends",
+          "additionalProperties": { "type": "integer" }
+        },
+        "terminals": {
+          "type": "integer",
+          "description": "the terminals the server holds with their output, up to 2 MB each: the running ones and the exited ones until terminals.remove removes them"
         }
       },
       "required": [
@@ -3559,7 +3574,11 @@
         "sqlite",
         "sqlite_peak",
         "sqlite_limit",
-        "connections"
+        "connections",
+        "goroutines",
+        "calls",
+        "subscribers",
+        "terminals"
       ]
     },
     "canvas.Canvases": {
@@ -6392,7 +6411,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "d892b31c865e",
+  "hash": "31db5c07b362",
   "services": {
     "type": "object",
     "properties": {
