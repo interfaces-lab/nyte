@@ -36,6 +36,7 @@ const (
 	FrameRequest  = "request"
 	FrameCancel   = "cancel"
 	FrameAck      = "ack"
+	FrameAcks     = "acks"
 	FrameEvent    = "event"
 	FrameResponse = "response"
 )
@@ -476,6 +477,12 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 				return errors.New(why)
 			}
 			go s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
+			continue
+		}
+		if call.Type == FrameAcks {
+			if err := s.writeBinary([]byte{TagAcks, 0}); err != nil {
+				return err
+			}
 			continue
 		}
 		if call.Type == FrameAck {

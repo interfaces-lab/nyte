@@ -110,6 +110,7 @@ const TAG = {
   empty: 6,
   patch: 9,
   ack: 12,
+  acks: 13,
 } as const;
 
 export function patchFailed(cause: unknown): boolean {
@@ -155,6 +156,8 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const lost = new ServerError("unavailable", "The connection to the server closed.");
   let next = 0;
   let closed = false;
+  // WARNING: A server from before December 16, 2026 closes the connection on a TagAck, so acks wait for its answer to TagAcks.
+  let serverTakesAcks = false;
 
   if (useBinary) socket.binaryType = "arraybuffer";
   opened.promise.catch(() => undefined);
@@ -207,6 +210,10 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const handleBinary = (bytes: Uint8Array): void => {
     const len = bytes.length;
     if (len < 2) return;
+    if (bytes[0] === TAG.acks) {
+      serverTakesAcks = true;
+      return;
+    }
     let id = 0;
     let pos = 1;
     const end = Math.min(len, 11);
@@ -326,10 +333,16 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   };
 
   const sendAck = (id: number): void => {
-    if (!useBinary || closed || socket.readyState !== OPEN || !pending.has(id)) return;
+    if (!serverTakesAcks || closed || socket.readyState !== OPEN || !pending.has(id)) return;
     scratch[0] = TAG.ack;
     send(scratch.slice(0, writeVarint(scratch, 1, id)));
   };
+
+  if (useBinary) {
+    const askForAcks = (): void => send(Uint8Array.of(TAG.acks, 0));
+    if (socket.readyState === OPEN) askForAcks();
+    else if (socket.readyState === CONNECTING) queued.push(askForAcks);
+  }
 
   const cancel = (id: number): void => {
     if (!pending.delete(id) || socket.readyState === CONNECTING) return;

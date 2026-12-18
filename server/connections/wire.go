@@ -16,6 +16,14 @@ import (
 // the connection defined, as the iPhone app builds made before December 17,
 // 2026 send every request.
 //
+// TagAck: 12 | uvarint id acknowledges the call's latest binary event, and the
+// first one turns on flow control. A client asks first whether the server reads
+// TagAck with TagAcks: 13 | 0, and the server answers TagAcks | 0. A server from
+// before December 16, 2026 closes the connection on a TagAck naming a running
+// call, and a later one without TagAcks turns flow control on at any TagAck;
+// both answer TagAcks with TagError 0 and go on, so a client acknowledges
+// events only once it got TagAcks back.
+//
 // An event of a stream the manifest marks repeatable may come as TagPatch: 9 |
 // uvarint id | patch, where the patch is JSON that turns the call's previous
 // event, as the client rebuilt it, into this one; api.ApplyPatch rebuilds it.
@@ -61,6 +69,7 @@ const (
 	TagPatch         byte = 9
 	TagDeflated      byte = 10
 	TagAck           byte = 12
+	TagAcks          byte = 13
 
 	maxMethodName = 128
 	maxSlots      = 256
@@ -165,6 +174,8 @@ func decodeBinaryClientFrame(raw []byte, slots map[uint64]string) (callID, inbou
 		return key, inbound{Type: FrameCancel}, nil
 	case TagAck:
 		return key, inbound{Type: FrameAck}, nil
+	case TagAcks:
+		return key, inbound{Type: FrameAcks}, nil
 	case TagRequest:
 		method, rest, err = readMethod(rest)
 	case TagRequestDef, TagRequestRef:

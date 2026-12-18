@@ -347,7 +347,12 @@ it("resolves server.closed on close(), socket close, and an already-closed socke
   await alreadyClosed.closed;
 });
 
-it("sends binary TagAck (12) as watch consumes binary event and patch frames, and not after stream end or on text sockets", async () => {
+function ackingSocket(): {
+  readonly socket: ServerSocket;
+  readonly sent: (string | Uint8Array)[];
+  readonly deliver: (data: unknown) => void;
+  readonly acks: () => Uint8Array[];
+} {
   const sent: (string | Uint8Array)[] = [];
   let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
   const socket: ServerSocket = {
@@ -359,29 +364,78 @@ it("sends binary TagAck (12) as watch consumes binary event and patch frames, an
       if (type === "message") onMessage = listener;
     },
   };
+  return {
+    socket,
+    sent,
+    deliver: (data) => onMessage({ data }),
+    acks: () => sent.filter((f): f is Uint8Array => f instanceof Uint8Array && f[0] === 12),
+  };
+}
 
+it("asks with TagAcks (13) before anything else whether the server reads TagAck", () => {
+  const { socket, sent } = ackingSocket();
+  connect(socket);
+
+  expect(sent).toEqual([new Uint8Array([13, 0])]);
+});
+
+it("sends TagAck (12) as a watch consumes binary event and patch frames once the server answered TagAcks, and not after the stream ends", async () => {
+  const { socket, deliver, acks } = ackingSocket();
+  const server = connect(socket);
+  deliver(binaryFrame(13, 0));
+  const iter = server.watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+
+  deliver(binaryJSON(3, 1, { count: 1 }));
+  deliver(binaryJSON(9, 1, [1, { count: [0, 2] }]));
+  await expect(first).resolves.toEqual({ done: false, value: { count: 1 } });
+  expect(acks()).toEqual([new Uint8Array([12, 1])]);
+
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
+  expect(acks()).toEqual([new Uint8Array([12, 1]), new Uint8Array([12, 1])]);
+
+  deliver(binaryJSON(3, 1, { count: 3 }));
+  deliver(binaryFrame(6, 1));
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 3 } });
+  await expect(iter.next()).resolves.toEqual({ done: true, value: {} });
+  expect(acks()).toHaveLength(2);
+});
+
+it("never sends TagAck to a server that answers TagAcks with an error, as one from before December 18, 2026 does", async () => {
+  const { socket, deliver, acks } = ackingSocket();
   const server = connect(socket);
   const iter = server.watch("models.watch", {})[Symbol.asyncIterator]();
   const first = iter.next();
   await Promise.resolve();
 
-  onMessage({ data: binaryJSON(3, 1, { count: 1 }) });
-  onMessage({ data: binaryJSON(9, 1, [1, { count: [0, 2] }]) });
+  deliver(binaryJSON(3, 1, { count: 1 }));
+  deliver(binaryFrame(5, 0, encode.encode("\u0001unknown binary frame tag")));
   await expect(first).resolves.toEqual({ done: false, value: { count: 1 } });
-
-  const acksAfterFirst = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
-  expect(acksAfterFirst).toEqual([new Uint8Array([12, 1])]);
-
+  deliver(binaryJSON(3, 1, { count: 2 }));
   await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
-  const acksAfterSecond = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
-  expect(acksAfterSecond).toEqual([new Uint8Array([12, 1]), new Uint8Array([12, 1])]);
 
-  onMessage({ data: binaryJSON(3, 1, { count: 3 }) });
-  onMessage({ data: binaryFrame(6, 1) });
-  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 3 } });
-  await expect(iter.next()).resolves.toEqual({ done: true, value: {} });
-  const acksAfterEnd = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
-  expect(acksAfterEnd).toHaveLength(2);
+  expect(acks()).toEqual([]);
+});
+
+it("sends neither TagAcks nor TagAck on a text socket", async () => {
+  const sent: (string | Uint8Array)[] = [];
+  let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
+  const socket: ServerSocket = {
+    readyState: 1,
+    send: (data) => void sent.push(data),
+    close: () => undefined,
+    addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
+      if (type === "message") onMessage = listener;
+    },
+  };
+  const iter = connect(socket).watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+  onMessage({ data: JSON.stringify({ id: "1", type: "event", event: { count: 1 } }) });
+  await first;
+
+  expect(sent.every((frame) => typeof frame === "string")).toBe(true);
 });
 
 it("names the method in every binary request, as TagRequest (1)", async () => {
@@ -402,6 +456,7 @@ it("names the method in every binary request, as TagRequest (1)", async () => {
 
   const method = (name: string): number[] => [name.length, ...encode.encode(name)];
   expect(sent).toEqual([
+    new Uint8Array([13, 0]),
     new Uint8Array([1, 1, ...method("server.version")]),
     new Uint8Array([1, 2, ...method("server.version")]),
     new Uint8Array([1, 3, ...method("chats.read"), ...encode.encode('{"chat":"chat_1"}')]),

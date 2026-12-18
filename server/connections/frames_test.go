@@ -635,3 +635,45 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatalf("canceled call ended with (id %d, tag %d), want (1, TagError)", end.id, end.tag)
 	}
 }
+
+func TestTagAcksIsAnsweredAndLeavesFlowControlOff(t *testing.T) {
+	t.Parallel()
+
+	sendCh := make(chan int, 4)
+	emitted := make(chan error, 4)
+	socket, _ := serve(t,
+		api.Stream("test.feed", "Emit one event per trigger.", func(ctx context.Context, _ api.Owner, _ api.None, emit func(scripted) error) (api.None, error) {
+			for {
+				select {
+				case n := <-sendCh:
+					err := emit(scripted{Data: api.JSONObject(fmt.Sprintf(`{"n":%d}`, n))})
+					emitted <- err
+					if err != nil {
+						return api.None{}, err
+					}
+				case <-ctx.Done():
+					return api.None{}, ctx.Err()
+				}
+			}
+		}, api.Repeatable),
+	)
+
+	conn := dialQuery(t, socket, "?patch=1")
+	r := newReader(t, conn)
+	if err := conn.Write(t.Context(), websocket.MessageBinary, []byte{connections.TagAcks, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if f := r.next(t); f.tag != connections.TagAcks || f.id != 0 {
+		t.Fatalf("TagAcks was answered (id %d, tag %d), want (0, TagAcks)", f.id, f.tag)
+	}
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		sendCh <- i
+		if err := <-emitted; err != nil {
+			t.Fatalf("event %d after TagAcks waited for an ack or failed: %v", i, err)
+		}
+		_ = r.next(t)
+	}
+}
