@@ -4,8 +4,9 @@ import type { ChatsEntry, ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sd
 import { stepEntries, turnParts } from "@nyte-ai/sdk/view";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
 import { ChatTranscript } from "../transcript.tsx";
 import { StepEntryView } from "../steps/group.tsx";
@@ -13,6 +14,21 @@ import { ToolCallView } from "./tool-call.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const mounted: Root[] = [];
+
+afterEach(() => {
+  for (const root of mounted.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+});
+
+function rendered(host: HTMLElement): Root {
+  const root = createRoot(host);
+
+  mounted.push(root);
+
+  return root;
 }
 
 function step(extra: Partial<ChatsStep>): ChatsStep {
@@ -41,7 +57,7 @@ function mount(
   const host = document.body.appendChild(document.createElement("div"));
 
   act(() =>
-    createRoot(host).render(
+    rendered(host).render(
       <TranscriptScopeContext value={{ chatId: "chat_1", readEntry }}>
         <ToolCallView call={message} cwd="/repo" />
       </TranscriptScopeContext>,
@@ -265,7 +281,7 @@ function browsed(
   const host = document.body.appendChild(document.createElement("div"));
 
   act(() =>
-    createRoot(host).render(
+    rendered(host).render(
       <StepEntryView entry={entry} cwd="/repo" thinkingOnly={false} titled={false} live={false} />,
     ),
   );
