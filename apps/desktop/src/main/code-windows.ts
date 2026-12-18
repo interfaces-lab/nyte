@@ -76,6 +76,11 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     window.focus();
   };
 
+  // WARNING: a window its page hasn't shown yet would show empty; the page shows it once it has drawn.
+  const bringForward = (window: BrowserWindow): void => {
+    if (window.isVisible() || window.isMinimized()) reveal(window);
+  };
+
   const create = (folder: string, options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect }) => {
     const window = ports.create({
       title: codeWindowTitle(folder),
@@ -136,7 +141,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
 
     if (shown !== undefined) {
-      reveal(shown.window);
+      bringForward(shown.window);
 
       return;
     }

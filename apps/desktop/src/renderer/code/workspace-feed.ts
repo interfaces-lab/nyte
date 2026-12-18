@@ -7,6 +7,7 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { toLocalPath, toRepoPath } from "./git.ts";
 
 interface WorkspaceSnapshot {
+  readonly listed: boolean;
   readonly files: readonly string[];
   readonly repository: WorkspaceRepository | null;
   readonly changes: readonly WorkspaceFile[];
@@ -36,6 +37,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
   let warmed = false;
 
   let snapshot: WorkspaceSnapshot = {
+    listed,
     files,
     repository: null,
     changes: sortedChanges,
@@ -51,6 +53,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     }
 
     snapshot = {
+      listed,
       files,
       repository,
       changes: sortedChanges,

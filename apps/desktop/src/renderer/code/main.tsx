@@ -9,7 +9,7 @@ import { StrictMode, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { CodeBridge, CodeTab } from "../../shared/code-contract.ts";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { pageRevealGate, WindowReveal } from "../lib/window-reveal.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
 import { App } from "./app.tsx";
 import type { HostBridge } from "./app.tsx";
@@ -92,21 +92,23 @@ if (container !== null) {
   ensureHighlighterPreloaded();
   window.addEventListener("beforeunload", () => connection.close());
 
+  const reveal = pageRevealGate();
+
   createRoot(container).render(
     <StrictMode>
-      <Root
-        connection={connection}
-        bridge={window.nyteCode}
-        first={{
-          folder,
-          tab: tab === null ? undefined : JSON.parse(tab),
-          sidebarOpen: sidebar === null ? undefined : sidebar !== "0",
-        }}
-        home={query.get("home") ?? ""}
-        settings={settings}
-      />
+      <WindowReveal gate={reveal}>
+        <Root
+          connection={connection}
+          bridge={window.nyteCode}
+          first={{
+            folder,
+            tab: tab === null ? undefined : JSON.parse(tab),
+            sidebarOpen: sidebar === null ? undefined : sidebar !== "0",
+          }}
+          home={query.get("home") ?? ""}
+          settings={settings}
+        />
+      </WindowReveal>
     </StrictMode>,
   );
-
-  requestAnimationFrame(() => getShellBridge().windowReady());
 }

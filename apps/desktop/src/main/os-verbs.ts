@@ -9,7 +9,7 @@ import {
 } from "electron";
 import type { IpcMainEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import type { ShellAppInfo, ShellUpdateStatus } from "../shared/bridge-contract.ts";
+import type { ShellAppInfo, ShellTheme, ShellUpdateStatus } from "../shared/bridge-contract.ts";
 import { showNotification } from "./alerts.ts";
 import { localFonts } from "./native/fonts.ts";
 
@@ -18,6 +18,8 @@ export interface OsVerbsOptions {
   readonly checkForUpdates: () => Promise<ShellUpdateStatus>;
   readonly getAppInfo: () => ShellAppInfo;
   readonly onWindowReady: (window: BrowserWindow) => void;
+  /** Keeps the theme a window asked for, for the next launch's first paint. */
+  readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
 }
 
@@ -93,6 +95,7 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
       throw new TypeError("Theme must be system, light, or dark");
     }
     nativeTheme.themeSource = theme;
+    void options.keepTheme(theme).catch(() => undefined);
   });
 
   handle(SHELL_CHANNELS.newWindow, (event, rawUrl: unknown) => {

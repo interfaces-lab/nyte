@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
+import { SPLASH_MARKUP } from "../shared/splash.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -207,13 +208,85 @@ describe("startLocalProxy", () => {
     });
 
     expect(starting.status).toBe(503);
-    expect(await starting.text()).toContain('http-equiv="refresh"');
+    const page = await starting.text();
+
+    expect(page).toContain(SPLASH_MARKUP);
+    expect(page).toContain("location.reload()");
+    expect(page).toContain("#nyte-splash-since=");
 
     const asset = await fetch(`${away.origin}/assets/app.js`, {
       headers: { "x-nyte-shell-token": away.token },
     });
 
     expect(asset.status).toBe(502);
+  });
+
+  it("shows the starting page when the server takes a page and never answers, and lets go of the server's request", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nyte-proxy-"));
+    const socketPath = join(dir, "nyte.sock");
+    const asked = Promise.withResolvers<void>();
+    const letGo = Promise.withResolvers<void>();
+    const stalled = createServer((req) => {
+      req.socket.once("close", () => letGo.resolve());
+      asked.resolve();
+    });
+
+    await new Promise<void>((resolve) => stalled.listen(socketPath, resolve));
+    const proxy = await startLocalProxy({ socketPath, pageWaitMs: 50 });
+
+    cleanups.push(
+      () => rmSync(dir, { recursive: true, force: true }),
+      () =>
+        new Promise<void>((resolve) => {
+          stalled.closeAllConnections();
+          stalled.close(() => resolve());
+        }),
+      () => proxy.close(),
+    );
+
+    const page = await fetch(`${proxy.origin}/`, {
+      headers: { "x-nyte-shell-token": proxy.token, "sec-fetch-dest": "document" },
+      signal: AbortSignal.timeout(2000),
+    });
+
+    expect(page.status).toBe(503);
+    expect(await page.text()).toContain(SPLASH_MARKUP);
+    await letGo.promise;
+  });
+
+  it("lets go of the server's request when the page stops asking", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nyte-proxy-"));
+    const socketPath = join(dir, "nyte.sock");
+    const asked = Promise.withResolvers<void>();
+    const letGo = Promise.withResolvers<void>();
+    const stalled = createServer((req) => {
+      req.socket.once("close", () => letGo.resolve());
+      asked.resolve();
+    });
+
+    await new Promise<void>((resolve) => stalled.listen(socketPath, resolve));
+    const proxy = await startLocalProxy({ socketPath });
+
+    cleanups.push(
+      () => rmSync(dir, { recursive: true, force: true }),
+      () =>
+        new Promise<void>((resolve) => {
+          stalled.closeAllConnections();
+          stalled.close(() => resolve());
+        }),
+      () => proxy.close(),
+    );
+
+    const stop = new AbortController();
+    const poll = fetch(`${proxy.origin}/`, {
+      headers: { "x-nyte-shell-token": proxy.token },
+      signal: stop.signal,
+    });
+
+    await asked.promise;
+    stop.abort();
+    await expect(poll).rejects.toThrow();
+    await letGo.promise;
   });
 
   it("requires exact Origin, Host, and shell credential on WebSocket upgrade", async () => {
@@ -324,7 +397,34 @@ describe("startLocalProxy", () => {
 
     cleanups.push(() => proxy.close());
 
+    const port = Number(new URL(proxy.origin).port);
+
+    expect(port).not.toBe(taken);
+    expect(port).toBeGreaterThanOrEqual(20_000);
+    expect(port).toBeLessThan(40_000);
+    expect(readFileSync(portFile, "utf8").trim()).toBe(String(port));
+  });
+
+  it("keeps the kept port when it can only listen on a port the OS picked", async () => {
+    const upstream = await startMockUpstream();
+    const portFile = join(upstream.dir, "window-port");
+    const squatter = createServer();
+
+    await new Promise<void>((resolve) => squatter.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => squatter.close(() => resolve())));
+    const address = squatter.address();
+    const taken = typeof address === "object" && address !== null ? address.port : 0;
+    writeFileSync(portFile, `${String(taken)}\n`);
+
+    const proxy = await startLocalProxy({
+      socketPath: upstream.socketPath,
+      portFile,
+      pickPort: () => taken,
+    });
+
+    cleanups.push(() => proxy.close());
+
     expect(new URL(proxy.origin).port).not.toBe(String(taken));
-    expect(readFileSync(portFile, "utf8").trim()).toBe(new URL(proxy.origin).port);
+    expect(readFileSync(portFile, "utf8")).toBe(`${String(taken)}\n`);
   });
 });

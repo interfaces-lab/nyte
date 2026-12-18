@@ -9,6 +9,9 @@ import { props } from "@stylexjs/stylex";
 import { App } from "./app.tsx";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { getShellBridge } from "./lib/shell-bridge.ts";
+import { SPLASH_AFTER_MS } from "../shared/splash.ts";
+import { createRevealGate, GIVE_UP_MS, WindowReveal } from "./lib/window-reveal.tsx";
+import type { RevealGate } from "./lib/window-reveal.tsx";
 import { paneHost } from "./shell/pane-marker.stylex.ts";
 
 declare global {
@@ -62,6 +65,7 @@ function fakeConnection(
   initial: ConnectionState,
   chats?: readonly ChatsRow[],
   saved: readonly WireDesk[] = [],
+  answers: Readonly<Record<string, unknown>> = {},
 ): {
   readonly connection: Connection;
   readonly set: (next: ConnectionState) => void;
@@ -84,6 +88,7 @@ function fakeConnection(
       let seen = -1;
 
       if (method === "chats.watch" && chats !== undefined) yield { chats };
+      if (Object.hasOwn(answers, method)) yield answers[method];
 
       while (method === "desks.watch" && call?.signal?.aborted !== true) {
         if (seen !== version) {
@@ -97,7 +102,9 @@ function fakeConnection(
         }
       }
 
-      await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
+      if (call?.signal?.aborted !== true) {
+        await new Promise((resolve) => call?.signal?.addEventListener("abort", resolve));
+      }
     },
     call: (method: string, params: { id: string; label: string; tab: string; pane: string }) => {
       if (method !== "desks.create") return new Promise(() => undefined);
@@ -148,11 +155,21 @@ async function settle(): Promise<void> {
   });
 }
 
-function render(connection: Connection): void {
+function render(connection: Connection, gate?: RevealGate): void {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(<App connection={connection} />));
+  act(() =>
+    root.render(
+      gate === undefined ? (
+        <App connection={connection} />
+      ) : (
+        <WindowReveal gate={gate}>
+          <App connection={connection} />
+        </WindowReveal>
+      ),
+    ),
+  );
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -238,6 +255,72 @@ test("the chat area stays empty until the window's desk arrives", async () => {
 
   await settle();
   expect(document.querySelectorAll("[data-nyte-pane]")).toHaveLength(1);
+});
+
+function revealCounter(): {
+  readonly gate: RevealGate;
+  readonly seen: readonly string[];
+  readonly frame: () => void;
+} {
+  const seen: string[] = [];
+  const frames: (() => void)[] = [];
+  const gate = createRevealGate({
+    show: () => seen.push("show"),
+    splash: (state) => seen.push(state),
+    now: () => Date.now(),
+    nextFrame: (run) => {
+      frames.push(run);
+
+      return () => {
+        frames.splice(frames.indexOf(run), 1);
+      };
+    },
+  });
+
+  return {
+    gate,
+    seen,
+    frame: () => {
+      for (const run of frames.splice(0)) run();
+    },
+  };
+}
+
+const EVERY_FEED = {
+  "activity.watch": { records: [] },
+  "models.watch": { connected: true, providers: [], default: {}, listings: [], disabled: [] },
+  "workspaces.watch": { workspaces: [] },
+};
+
+test("the window shows the app a frame after its desk and the feeds its sidebar and composer draw from have come", async () => {
+  const fake = fakeConnection(OPEN, [], [], EVERY_FEED);
+  const { gate, seen, frame } = revealCounter();
+  render(fake.connection, gate);
+
+  frame();
+  expect(seen).toEqual([]);
+
+  await settle();
+  expect(document.querySelectorAll("[data-nyte-pane]")).toHaveLength(1);
+  frame();
+  expect(seen).toEqual(["gone", "show"]);
+});
+
+test("a feed that never answers shows the splash past the threshold, and the app once the window gives up", async () => {
+  const fake = fakeConnection(OPEN, [], [], { "models.watch": EVERY_FEED["models.watch"] });
+  const { gate, seen, frame } = revealCounter();
+  render(fake.connection, gate);
+
+  await settle();
+  frame();
+  expect(document.querySelectorAll("[data-nyte-pane]")).toHaveLength(1);
+  expect(seen).toEqual([]);
+
+  advance(SPLASH_AFTER_MS);
+  expect(seen).toEqual(["shown", "show"]);
+
+  advance(GIVE_UP_MS - SPLASH_AFTER_MS + 1);
+  expect(seen).toEqual(["shown", "show", "leaving"]);
 });
 
 const paneHosts = (): HTMLElement[] => [
@@ -696,3 +779,4 @@ test("a desk an older version left with several tabs shows one layout, its first
   expect(paneHosts().map((host) => host.getAttribute("aria-label"))).toEqual([CHAT]);
   expect(tabStrip()).toBeNull();
 });
+

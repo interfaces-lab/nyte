@@ -23,6 +23,7 @@ import type {
 } from "react";
 import { createDragHold, saveDrop } from "../editor/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
+import { useRevealHold } from "../lib/window-reveal.tsx";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
@@ -194,6 +195,7 @@ export function Explorer({
   onDeleted,
 }: ExplorerProps): ReactElement {
   const snapshot = useSyncExternalStore(feed.subscribe, feed.get);
+  useRevealHold(!snapshot.listed && snapshot.failure === null);
   const treeStatusTheme = useTreeStatusTheme();
 
   const [drag] = useState(createDragHold);

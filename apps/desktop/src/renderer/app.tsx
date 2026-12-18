@@ -28,6 +28,7 @@ import type { OpenSection } from "./settings/sections.ts";
 import { SettingsSurface } from "./settings/surface.tsx";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
+import { useRevealHold } from "./lib/window-reveal.tsx";
 import type { PaneLayoutHandle } from "./layout/pane-layout.tsx";
 import { focusedPane, listPanes } from "./layout/tree.ts";
 import { useChatStage } from "./screens/published-stage.ts";
@@ -233,6 +234,13 @@ export function App({
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
   const settingsFeed = useSettingsFeed(connection);
+
+  useRevealHold(
+    layoutSnapshot.status === "loading" ||
+      [chatsFeed, activityFeed, modelsFeed, workspacesFeed].some(
+        (feed) => feed.status === "loading",
+      ),
+  );
 
   const chats =
     chatsFeed.status === "ready" ? combinedChats(chatsFeed.data.chats, chatsFeed.data.pinned) : [];

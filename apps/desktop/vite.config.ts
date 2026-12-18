@@ -2,6 +2,14 @@ import { resolve } from "node:path";
 import { stylex } from "@nyte-ai/ui/stylex";
 import react from "@vitejs/plugin-react";
 import { defaultClientConditions, defineConfig } from "vite";
+import type { Plugin } from "vite";
+import { SPLASH_HEAD, SPLASH_MARKUP } from "./src/shared/splash.ts";
+
+const splash: Plugin = {
+  name: "nyte-splash",
+  transformIndexHtml: (html) =>
+    html.replace("</head>", `${SPLASH_HEAD}</head>`).replace("<body>", `<body>${SPLASH_MARKUP}`),
+};
 
 export default defineConfig({
   root: "src/renderer",
@@ -12,6 +20,7 @@ export default defineConfig({
       lightningcssOptions: { targets: { chrome: 123 << 16 } },
     }),
     react({ compiler: true }),
+    splash,
   ],
   server: {
     warmup: { clientFiles: ["./main.tsx", "./code/main.tsx"] },

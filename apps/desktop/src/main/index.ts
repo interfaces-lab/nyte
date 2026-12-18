@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
+import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
 import type { ServerActivity } from "../shared/update-state.ts";
 import type {
   ShellAppInfo,
@@ -33,6 +34,7 @@ import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
+import { themeSource } from "./theme-source.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { registerUpdates } from "./updates/updates.ts";
 import { macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
@@ -64,7 +66,6 @@ const CODE_MIN_WIDTH = 720;
 const ZOOM_STEP = 0.1;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
-const REVEAL_SAFETY_MS = 350;
 
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 
@@ -185,7 +186,7 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
   windowPresenters.set(window, present);
 
   window.once("ready-to-show", () => {
-    revealTimer = setTimeout(present, REVEAL_SAFETY_MS);
+    revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
   });
 
   window.webContents.once("did-fail-load", present);
@@ -445,13 +446,17 @@ app.on("before-quit", (event) => {
   if (updates?.installOnQuit() === true) event.preventDefault();
 });
 
+const theme = themeSource(join(app.getPath("userData"), "theme"));
+
 void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
+  nativeTheme.themeSource = theme.kept;
 
   unregisterOsVerbs = registerOsVerbs({
     createWindow,
     checkForUpdates,
     getAppInfo,
+    keepTheme: (chosen) => theme.keep(chosen),
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
       if (codeWindows?.has(window) === true) return;

@@ -10,12 +10,13 @@ import { CANVAS_PREVIEW_QUERY } from "../shared/canvas-preview.ts";
 import { App } from "./app.tsx";
 import { startCanvasPreviewPage } from "./canvas/canvas-preview-page.ts";
 import { createClientConnection } from "./feeds/connection.ts";
-import { getShellBridge } from "./lib/shell-bridge.ts";
+import { dropSplash, pageRevealGate, WindowReveal } from "./lib/window-reveal.tsx";
 import { initTheme } from "./theme/init-theme.ts";
 
 const container = document.getElementById("root");
 
 if (new URLSearchParams(location.search).has(CANVAS_PREVIEW_QUERY)) {
+  dropSplash();
   startCanvasPreviewPage();
 } else if (container !== null) {
   if (import.meta.env.DEV) void import("react-grab");
@@ -25,13 +26,15 @@ if (new URLSearchParams(location.search).has(CANVAS_PREVIEW_QUERY)) {
 
   window.addEventListener("beforeunload", () => connection.close());
 
+  const reveal = pageRevealGate();
+
   createRoot(container).render(
     <StrictMode>
-      <MotionConfig reducedMotion="user">
-        <App connection={connection} savedTabs />
-      </MotionConfig>
+      <WindowReveal gate={reveal}>
+        <MotionConfig reducedMotion="user">
+          <App connection={connection} savedTabs />
+        </MotionConfig>
+      </WindowReveal>
     </StrictMode>,
   );
-
-  requestAnimationFrame(() => getShellBridge().windowReady());
 }

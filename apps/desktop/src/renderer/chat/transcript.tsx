@@ -80,6 +80,7 @@ import { useWholeText } from "./use-whole-text.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
 import { LiveTurn, RetryMarker } from "./live-turn.tsx";
 import { turnViews } from "./turn-views.ts";
+import { useRevealHold } from "../lib/window-reveal.tsx";
 
 const STOPPED: Failure = { class: "aborted", message: "" };
 
@@ -368,6 +369,7 @@ export function ChatTranscript({
   loadPatch,
 }: ChatTranscriptProps): ReactElement {
   const [mountedAll, setMountedAll] = useState(false);
+  useRevealHold(loading);
   const {
     viewport,
     setViewport,

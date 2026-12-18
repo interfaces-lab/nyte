@@ -4,17 +4,14 @@ import { createServer, request as httpRequest } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
 import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
+import { startingPage } from "../shared/splash.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
 const CREDENTIAL_HEADER = "x-nyte-shell-token";
 
-const STARTING_PAGE = `<!doctype html>
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="1">
-<meta name="color-scheme" content="light dark">
-<title>Nyte</title>
-<p style="font: 13px system-ui; color: GrayText; text-align: center; margin-top: 40vh">Starting Nyte…</p>
-`;
+const STARTING_PAGE = startingPage();
+
+const PAGE_WAIT_MS = 1000;
 
 export interface LocalProxyOptions {
   readonly socketPath: string;
@@ -26,6 +23,17 @@ export interface LocalProxyOptions {
    * when the next launch listens on the same port.
    */
   readonly portFile?: string;
+  /**
+   * How long the server has to start answering for a page before the window gets the starting
+   * page in its place, which asks again until the server answers. One second when left out.
+   */
+  readonly pageWaitMs?: number;
+  /**
+   * Picks a port to try when none is kept or the kept one is taken: one below macOS's ephemeral
+   * range by default. A port the OS picks, the last resort, is never kept: it would move the
+   * window's origin, and its storage with it, to a port the next launch can't count on.
+   */
+  readonly pickPort?: () => number;
 }
 
 export interface LocalProxyHandle {
@@ -148,8 +156,8 @@ function rejectSocket(socket: Duplex): void {
  * Starts a fail-closed loopback HTTP + WebSocket bridge to the Go server's Unix socket so
  * Chromium windows talk to `/api/control` over one native WebSocket with zero data on Electron IPC.
  * The windows' pages come from the server too, the same web UI it serves a browser on the
- * tailnet. A page asked for while no server answers says Nyte is starting and asks again each
- * second.
+ * tailnet. A page asked for while no server answers, or one that takes longer than `pageWaitMs`
+ * to start answering, is the starting page, which asks again until the server answers.
  */
 export async function startLocalProxy(options: LocalProxyOptions): Promise<LocalProxyHandle> {
   const token = randomBytes(32).toString("hex");
@@ -178,6 +186,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     }
 
     const isApi = apiPath(new URL(req.url ?? "/", expectedOrigin).pathname);
+    const page = req.headers["sec-fetch-dest"] === "document";
     const upstream = httpRequest(
       {
         ...(isApi || options.rendererPort === undefined
@@ -188,15 +197,28 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
         headers: strippedHeaders(req.headers),
       },
       (upRes) => {
+        clearTimeout(pageWait);
         res.writeHead(upRes.statusCode ?? 502, upRes.headers);
         upRes.pipe(res);
       },
     );
+    const pageWait = page
+      ? setTimeout(() => {
+          upstream.destroy(new Error("The server didn't answer for the page in time."));
+        }, options.pageWaitMs ?? PAGE_WAIT_MS)
+      : undefined;
+
+    res.on("close", () => {
+      clearTimeout(pageWait);
+      if (!res.writableFinished) upstream.destroy();
+    });
 
     upstream.on("error", () => {
+      clearTimeout(pageWait);
+      if (res.destroyed) return;
       if (res.headersSent) {
         res.end();
-      } else if (req.headers["sec-fetch-dest"] === "document") {
+      } else if (page) {
         res.writeHead(503, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -240,10 +262,15 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
   });
 
   const kept = options.portFile === undefined ? undefined : readKeptPort(options.portFile);
-  const tries = kept === undefined ? [freshPort(), freshPort(), freshPort()] : [kept];
+  const pick = options.pickPort ?? freshPort;
+  const tries = [...(kept === undefined ? [] : [kept]), pick(), pick(), pick()];
+  let chosen = 0;
 
   for (const port of [...tries, 0]) {
-    if (await listen(server, port)) break;
+    if (await listen(server, port)) {
+      chosen = port;
+      break;
+    }
   }
 
   const address = server.address();
@@ -256,7 +283,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
   expectedHost = `127.0.0.1:${address.port}`;
   expectedOrigin = `http://${expectedHost}`;
 
-  if (options.portFile !== undefined && address.port !== kept) {
+  if (options.portFile !== undefined && chosen !== 0 && chosen !== kept) {
     await writeAtomically(options.portFile, `${String(address.port)}\n`).catch((cause: unknown) =>
       console.error("Couldn't keep the window origin's port", cause),
     );
