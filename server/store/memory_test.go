@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/metrics"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -254,6 +255,60 @@ func TestTheWriterSyncsItsCheckpoints(t *testing.T) {
 	for pragma, want := range map[string]int64{"synchronous": 2, "checkpoint_fullfsync": 1} {
 		if got, _, err := s.Pragma(ctx, pragma); err != nil || got != want {
 			t.Errorf("the writer's %s is %d, %v; want %d: writerLog in store/store.go sets it. synchronous FULL with checkpoint_fullfsync keeps a checkpoint a power cut interrupts from damaging the database on macOS", pragma, got, err, want)
+		}
+	}
+}
+
+func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:paralleltest // SQLite's peak is the whole process's, so no other test's store may read beside it.
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	// Tool results as big as the owner's biggest, 300 KB each.
+	chat, run := id.NewChat(), id.NewRun()
+	var head *id.Entry
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "big", CreatedAt: time.Now().UTC()}); err != nil {
+			return err
+		}
+		for e := range 40 {
+			entry := id.NewEntry()
+			if _, err := store.Append(ctx, tx, chat, entry, head, run, budgetBody{Role: "tool", Text: strings.Repeat(strconv.Itoa(e), 300<<10)}); err != nil {
+				return err
+			}
+			if e == 0 {
+				if err := store.AdmitRun(ctx, tx, run, chat, entry); err != nil {
+					return err
+				}
+			}
+			head = &entry
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, read := range map[string]func(*store.Snapshot) (int, error){
+		"EntriesAfter": func(from *store.Snapshot) (int, error) {
+			read, err := store.EntriesAfter[budgetBody](ctx, from, chat, 0)
+			return len(read), err
+		},
+		"Path": func(from *store.Snapshot) (int, error) {
+			read, err := store.Path[budgetBody](ctx, from, chat, *head)
+			return len(read), err
+		},
+	} {
+		store.ResetSQLitePeak()
+		before := store.ReadSQLiteMemory().Used
+		var n int
+		if err := s.Read(ctx, func(from *store.Snapshot) (err error) { n, err = read(from); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if sorted := store.ReadSQLiteMemory().Peak - before; n != 40 || sorted > 4<<20 {
+			t.Errorf("%s read %d of 40 entries of 300 KB, and SQLite held %d KiB more while it did: a query that sorts whole entries holds them all in memory past SQLiteBudget; sort the IDs in a subquery with LIMIT -1 in store/queries.sql and join the rows after", name, n, sorted>>10)
 		}
 	}
 }

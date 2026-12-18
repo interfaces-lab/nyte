@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -282,5 +283,62 @@ func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
 
 	if len(holds.logs) != 1 || !strings.Contains(holds.logs[0], "TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt") {
 		t.Errorf("a quick write and one that held the writer 300 ms logged %q; want one line naming the test that asked for the slow one", holds.logs)
+	}
+}
+
+// scansAllowed are the queries that may read entries or runs whole, each
+// with what its plan reads and why that is bounded.
+var scansAllowed = map[string]string{
+	// Hourly maintenance reads every run, a row per message the owner sent:
+	// 5,000 rows for a heavy owner, read in a few milliseconds.
+	"SnapshotRoots": "runs",
+	// It reads entries_with_files whole, a partial index of the entries
+	// that name a file, 12,000 of 400,000 for a heavy owner.
+	"SentFiles": "entries_with_files",
+}
+
+func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	source, err := os.ReadFile("queries.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := regexp.MustCompile(`(?m)^-- name: (\w+) :\w+\n`)
+	starts := named.FindAllSubmatchIndex(source, -1)
+	if len(starts) < 50 {
+		t.Fatalf("found %d queries in queries.sql", len(starts))
+	}
+	params := regexp.MustCompile(`sqlc\.(n?arg|slice)\(\s*'?(\w+)'?\s*\)`)
+	comments := regexp.MustCompile(`(?m)--.*$`)
+	sortsBodies := regexp.MustCompile(`(?i)SELECT\s+\*\s+FROM\s+entries\b|entries\.\*`)
+	for i, at := range starts {
+		name := string(source[at[2]:at[3]])
+		end := len(source)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		query := comments.ReplaceAllString(params.ReplaceAllString(string(source[at[1]:end]), "?"), "")
+		plan, err := s.Explain(ctx, query, strings.Count(query, "?"))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, step := range plan {
+			scans := strings.HasPrefix(step.Detail, "SCAN entries") || strings.HasPrefix(step.Detail, "SCAN runs")
+			if reads, allowed := scansAllowed[name]; scans && (!allowed || !strings.Contains(step.Detail, reads)) {
+				t.Errorf("%s: %q reads every row of a table that grows with every chat. Give it an index in a migration in store/migrations, or, when the scan is bounded, add it to scansAllowed with why", name, step.Detail)
+			}
+			if step.Parent == 0 && strings.HasPrefix(step.Detail, "USE TEMP B-TREE") && sortsBodies.MatchString(query) {
+				t.Errorf("%s: %q sorts whole entries, bodies included, in memory SQLite can't hold to its budget. Sort the IDs in a subquery with LIMIT -1 and join the rows after, as EntriesAfter does", name, step.Detail)
+			}
+		}
 	}
 }

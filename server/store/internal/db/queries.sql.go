@@ -452,9 +452,10 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 }
 
 const compactionRun = `-- name: CompactionRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(?1 AS TEXT) ORDER BY id DESC LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = ?1 ORDER BY id DESC LIMIT 1
 `
 
+// No CAST around the entry: SQLite can't use the index on json_extract(compact, '$.id') for a value cast.
 func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) {
 	row := q.db.QueryRowContext(ctx, compactionRun, entry)
 	var i Run
@@ -840,7 +841,14 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 }
 
 const entriesAfter = `-- name: EntriesAfter :many
-SELECT id, chat, number, parent, run, at, body, sequence, role FROM entries WHERE chat = ?1 AND sequence > ?2 ORDER BY number
+SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.sequence, entries.role
+FROM (
+	SELECT entries.id, entries.number FROM entries
+	WHERE entries.chat = ?1 AND entries.sequence > ?2
+	ORDER BY entries.number LIMIT -1
+) AS wanted
+CROSS JOIN entries ON entries.id = wanted.id
+ORDER BY wanted.number
 `
 
 type EntriesAfterParams struct {
@@ -1819,9 +1827,12 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
 )
 SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.sequence, entries.role
-FROM path
-CROSS JOIN entries ON entries.id = path.id
-ORDER BY path.depth DESC
+FROM (
+	SELECT entries.id, entries.number FROM path CROSS JOIN entries ON entries.id = path.id
+	ORDER BY entries.number LIMIT -1
+) AS ordered
+CROSS JOIN entries ON entries.id = ordered.id
+ORDER BY ordered.number
 `
 
 type PathParams struct {
@@ -1829,6 +1840,11 @@ type PathParams struct {
 	Tip  id.Entry
 }
 
+// Sorting the IDs alone and joining the rows after keeps whole bodies out of
+// the temporary B-tree, which SQLite keeps in memory past its heap budget.
+// LIMIT -1 keeps SQLite from folding the sort back into the join. A parent
+// is numbered before its children, so the path from the root goes up by
+// number.
 func (q *Queries) Path(ctx context.Context, arg PathParams) ([]Entry, error) {
 	rows, err := q.db.QueryContext(ctx, path, arg.Chat, arg.Tip)
 	if err != nil {

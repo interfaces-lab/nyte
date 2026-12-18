@@ -65,3 +65,31 @@ func ResetSQLitePeak() {
 	at := uintptr(unsafe.Pointer(&counts))
 	sqlite3.Xsqlite3_status64(tls, sqlite3.SQLITE_STATUS_MEMORY_USED, at, at+8, 1)
 }
+
+// Step is a line of a query plan: its node, the node it is under, and what
+// SQLite does there.
+type Step struct {
+	ID, Parent int
+	Detail     string
+}
+
+// Explain reads the plan of query on the writer, with its params null.
+func (s *Store) Explain(ctx context.Context, query string, params int) (plan []Step, err error) {
+	err = s.execRaw(ctx, func(ctx context.Context) error {
+		rows, err := s.wconn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, make([]any, params)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var step Step
+			var unused int
+			if err := rows.Scan(&step.ID, &step.Parent, &unused, &step.Detail); err != nil {
+				return err
+			}
+			plan = append(plan, step)
+		}
+		return rows.Err()
+	})
+	return plan, err
+}

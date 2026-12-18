@@ -153,13 +153,28 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	FROM path
 	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
 )
+-- Sorting the IDs alone and joining the rows after keeps whole bodies out of
+-- the temporary B-tree, which SQLite keeps in memory past its heap budget.
+-- LIMIT -1 keeps SQLite from folding the sort back into the join. A parent
+-- is numbered before its children, so the path from the root goes up by
+-- number.
 SELECT entries.*
-FROM path
-CROSS JOIN entries ON entries.id = path.id
-ORDER BY path.depth DESC;
+FROM (
+	SELECT entries.id, entries.number FROM path CROSS JOIN entries ON entries.id = path.id
+	ORDER BY entries.number LIMIT -1
+) AS ordered
+CROSS JOIN entries ON entries.id = ordered.id
+ORDER BY ordered.number;
 
 -- name: EntriesAfter :many
-SELECT * FROM entries WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY number;
+SELECT entries.*
+FROM (
+	SELECT entries.id, entries.number FROM entries
+	WHERE entries.chat = sqlc.arg(chat) AND entries.sequence > sqlc.arg(after)
+	ORDER BY entries.number LIMIT -1
+) AS wanted
+CROSS JOIN entries ON entries.id = wanted.id
+ORDER BY wanted.number;
 
 -- name: RunEntries :many
 SELECT * FROM entries WHERE run = sqlc.arg(run) ORDER BY number;
@@ -181,7 +196,8 @@ INSERT INTO runs (id, chat, input, status, created_at, sequence, compact, extern
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(created_at), sqlc.arg(sequence), '', 1);
 
 -- name: CompactionRun :one
-SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(sqlc.arg(entry) AS TEXT) ORDER BY id DESC LIMIT 1;
+-- No CAST around the entry: SQLite can't use the index on json_extract(compact, '$.id') for a value cast.
+SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = sqlc.arg(entry) ORDER BY id DESC LIMIT 1;
 
 -- name: GetRun :one
 SELECT * FROM runs WHERE id = sqlc.arg(id);
