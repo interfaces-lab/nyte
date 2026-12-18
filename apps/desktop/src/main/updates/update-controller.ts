@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { ServerActivity, UpdateState } from "../../shared/update-state.ts";
 import type { MessageBoxOptions } from "electron";
 import type { AppUpdater } from "electron-updater";
@@ -25,6 +26,8 @@ interface UpdateDependencies {
   publish: (state: UpdateState) => void;
   message: (options: MessageBoxOptions) => Promise<{ readonly response: number }>;
   log: (event: string, details?: UpdateLogDetails) => void;
+  /** Whether a downloaded file is still where the download left it; the file system's answer by default. */
+  exists?: (path: string) => boolean;
 }
 
 type Outcome =
@@ -42,17 +45,24 @@ export function createUpdateController({
   publish,
   message,
   log,
+  exists = existsSync,
 }: UpdateDependencies) {
   let state: UpdateState = { kind: "idle" };
   let pending: Promise<Outcome> | undefined;
+  let archives: readonly string[] = [];
 
   const set = (next: UpdateState): void => {
     state = next;
     publish(next);
   };
 
+  const downloaded = (): boolean => archives.every((archive) => exists(archive));
+
   const run = async (): Promise<Outcome> => {
-    if (state.kind === "ready") return { kind: "ready", version: state.version };
+    if (state.kind === "installing") return { kind: "ready", version: state.version };
+    const ready = state.kind === "ready" ? state.version : undefined;
+    const stay = (): Outcome =>
+      ready === undefined ? { kind: "current" } : { kind: "ready", version: ready };
     let version: string;
 
     try {
@@ -62,7 +72,7 @@ export function createUpdateController({
       if (result?.isUpdateAvailable !== true) {
         log("update-not-available");
 
-        return { kind: "current" };
+        return stay();
       }
 
       version = result.updateInfo.version;
@@ -70,17 +80,26 @@ export function createUpdateController({
       if ((compareVersions(version, FIRST_VERSION) ?? -1) < 0) {
         log("update-refused", { targetVersion: version });
 
-        return { kind: "current" };
+        return stay();
       }
+      if (ready !== undefined && (compareVersions(version, ready) ?? 0) <= 0) return stay();
     } catch (cause) {
-      return { kind: "failed", title: "Couldn't check for updates", detail: firstLine(cause) };
+      const detail = firstLine(cause);
+
+      if (ready !== undefined) {
+        log("check-failed", { message: detail });
+
+        return stay();
+      }
+
+      return { kind: "failed", title: "Couldn't check for updates", detail };
     }
 
     log("update-available", { targetVersion: version });
     set({ kind: "downloading", version, percent: 0 });
 
     try {
-      await updater.downloadUpdate();
+      archives = await updater.downloadUpdate();
     } catch (cause) {
       const detail = firstLine(cause);
       set({ kind: "failed", version, message: detail });
@@ -98,6 +117,28 @@ export function createUpdateController({
     (pending ??= run().finally(() => {
       pending = undefined;
     }));
+
+  const install = (version: string, quitting: boolean): boolean => {
+    try {
+      updater.quitAndInstall(quitting, !quitting);
+
+      return true;
+    } catch (cause) {
+      const detail = firstLine(cause);
+
+      log("install-failed", { targetVersion: version, message: detail });
+      archives = [];
+      set({ kind: "failed", version, message: detail });
+
+      return false;
+    }
+  };
+
+  const forgetDownload = (version: string): void => {
+    log("update-archive-missing", { targetVersion: version });
+    archives = [];
+    set({ kind: "idle" });
+  };
 
   const restart = async (version: string): Promise<void> => {
     const current = await activity();
@@ -136,7 +177,7 @@ export function createUpdateController({
 
     clearTimeout(timeout);
     log(cleanup.event, cleanup.details);
-    updater.quitAndInstall(false, true);
+    install(version, false);
   };
 
   return {
@@ -145,18 +186,27 @@ export function createUpdateController({
     installOnQuit: (): boolean => {
       if (state.kind !== "ready") return false;
       const version = state.version;
+
+      if (!downloaded()) {
+        forgetDownload(version);
+
+        return false;
+      }
       set({ kind: "installing", version });
       log("quit-install-requested", { fromVersion: currentVersion, targetVersion: version });
-      updater.quitAndInstall(true, false);
 
-      return true;
+      return install(version, true);
     },
     check: async (): Promise<void> => {
       await find();
     },
     click: async (): Promise<void> => {
       if (state.kind === "installing") return;
-      const outcome = await find();
+      if (state.kind === "ready" && !downloaded()) forgetDownload(state.version);
+      const outcome: Outcome =
+        state.kind === "ready" && pending === undefined
+          ? { kind: "ready", version: state.version }
+          : await find();
 
       switch (outcome.kind) {
         case "current":
@@ -186,6 +236,18 @@ export function createUpdateController({
   };
 }
 
-function firstLine(cause: unknown): string {
-  return errorMessage(cause).split("\n", 1)[0] ?? "";
+const URL_PATTERN = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>]+/giu;
+
+function withoutSecrets(url: string): string {
+  const parsed = URL.parse(url);
+
+  return parsed === null ? url : `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+}
+
+/**
+ * An update error's first line, for `updates.log` and the windows, with each URL in it cut to its
+ * origin and path: a feed's URL can carry a password or a token.
+ */
+export function firstLine(cause: unknown): string {
+  return (errorMessage(cause).split("\n", 1)[0] ?? "").replaceAll(URL_PATTERN, withoutSecrets);
 }

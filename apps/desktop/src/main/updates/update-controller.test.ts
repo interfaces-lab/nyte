@@ -55,6 +55,7 @@ function setup({
     log: (event) => {
       logs.push(event);
     },
+    exists: () => true,
   });
 
   return {

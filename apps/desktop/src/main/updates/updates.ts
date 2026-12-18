@@ -7,7 +7,7 @@ import { serial } from "../../shared/serial.ts";
 import { updateLabel } from "../../shared/update-label.ts";
 import type { ServerActivity, UpdateChannel, UpdateState } from "../../shared/update-state.ts";
 import { followChannel, localFeedUrl } from "./update-channel.ts";
-import { createUpdateController } from "./update-controller.ts";
+import { createUpdateController, firstLine } from "./update-controller.ts";
 import type { UpdateLogDetails } from "./update-controller.ts";
 import { UpdateSettingsStore } from "./update-settings.ts";
 
@@ -81,7 +81,7 @@ export async function registerUpdates({
     void logWrites.run(() => appendFile(logPath, line)).catch(() => undefined);
   };
 
-  const logError = (message: string): void => log("error", { message });
+  const logError = (message: string): void => log("error", { message: firstLine(message) });
 
   const { autoUpdater } = electronUpdater;
   autoUpdater.autoDownload = false;
