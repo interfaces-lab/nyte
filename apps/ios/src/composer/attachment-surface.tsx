@@ -369,18 +369,18 @@ function ChoiceRow({
 
   return (
     <Row
-      height="compact"
+      size="compact"
       leading={
         <html.div style={circle.fill}>
           <Glyph name={choice.symbol} size="row" tone="label" />
         </html.div>
       }
-      title={choice.label}
+      label={choice.label}
       accessibilityLabel={choice.label}
       lane="circle"
       trailing={busy ? <Loader size={iconSizes.status} color={theme.secondaryLabel} /> : undefined}
       busy={busy}
-      onPress={onPress}
+      onClick={onPress}
     />
   );
 }

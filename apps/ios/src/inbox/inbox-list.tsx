@@ -71,17 +71,17 @@ export function InboxList({
           content.kind === "rows" && paging !== "complete" ? (
             <Inset start="composer" end="composer">
               <Button
-                variant="plain"
-                label={
-                  paging === "loading"
-                    ? "Loading more chats"
-                    : paging === "retry"
-                      ? "Try again"
-                      : "Show more"
-                }
-                busy={paging === "loading"}
-                onPress={inbox.showMore}
-              />
+                variant="ghost"
+                size="xl"
+                loading={paging === "loading"}
+                onClick={inbox.showMore}
+              >
+                {paging === "loading"
+                  ? "Loading more chats"
+                  : paging === "retry"
+                    ? "Try again"
+                    : "Show more"}
+              </Button>
             </Inset>
           ) : undefined
         }

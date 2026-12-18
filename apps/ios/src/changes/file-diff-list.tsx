@@ -164,11 +164,10 @@ function ShowMore({ hidden, onPress }: { hidden: number; onPress: () => void }) 
     <Inset align="center">
       <html.div style={styles.more}>
         <Button
-          label={`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
-          variant="secondary"
-          size="regular"
-          onPress={onPress}
-        />
+          variant="outline"
+          size="lg"
+          onClick={onPress}
+        >{`Show ${String(hidden)} more ${hidden === 1 ? "line" : "lines"}`}</Button>
       </html.div>
     </Inset>
   );

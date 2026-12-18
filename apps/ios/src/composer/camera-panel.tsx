@@ -134,7 +134,9 @@ function CaptureFailure({ message, onRetry }: { message: string; onRetry: () => 
           <html.p role="alert" style={[textStyles.content, styles.message]}>
             {message}
           </html.p>
-          <Button label="Try again" size="regular" variant="secondary" onPress={onRetry} />
+          <Button size="lg" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
         </html.div>
       </Inset>
     </View>

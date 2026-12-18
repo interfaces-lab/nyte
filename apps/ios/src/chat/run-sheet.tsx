@@ -76,13 +76,15 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
       <Inset>
         <html.div style={styles.footer}>
           <Button
-            label={stop.control(run) === "force" ? "Force stop" : "Stop agent"}
-            systemImage="stop.fill"
-            variant="secondary"
-            destructive
-            busy={stop.control(run) === "stopping"}
-            onPress={() => stop.stop(chat, run)}
-          />
+            icon="stop.fill"
+            size="xl"
+            variant="outline"
+            tone="danger"
+            loading={stop.control(run) === "stopping"}
+            onClick={() => stop.stop(chat, run)}
+          >
+            {stop.control(run) === "force" ? "Force stop" : "Stop agent"}
+          </Button>
         </html.div>
       </Inset>
     ) : undefined;

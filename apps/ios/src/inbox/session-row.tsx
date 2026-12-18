@@ -72,13 +72,13 @@ export function SessionRow({
         accessibilityLabel={[title, status, detail, time, project]
           .filter((part) => part !== undefined)
           .join(", ")}
-        height="chat"
+        size="chat"
         inset="composer"
         separator={!last}
         leading={
           <ProviderTile provider={undefined} status={row.archived === true ? undefined : state} />
         }
-        title={
+        label={
           <html.span
             style={[
               textStyles.listTitle,
@@ -89,7 +89,7 @@ export function SessionRow({
             {title}
           </html.span>
         }
-        subtitle={
+        description={
           <Text size="base" tone="tertiary" style={[styles.subtitle, singleLine]}>
             <html.span
               style={[

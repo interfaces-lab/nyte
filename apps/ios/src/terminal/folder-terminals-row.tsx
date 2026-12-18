@@ -34,8 +34,8 @@ export function FolderTerminalsRow({
       menu={workspace.exists ? newTerminalMenu(workspace.path, actions) : undefined}
       accessibilityLabel={["Terminals", summary].filter(Boolean).join(", ")}
       leading={<Glyph name="apple.terminal" tone="secondaryLabel" />}
-      title="Terminals"
-      subtitle={
+      label="Terminals"
+      description={
         summary === undefined ? undefined : (
           <Text size="base" tone="secondary" tabular style={styles.clamp}>
             {summary}

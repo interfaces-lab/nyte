@@ -194,21 +194,24 @@ function TerminalHeader({
         <html.div style={styles.actions}>
           {record === undefined || startedByAgent(record) ? null : (
             <Button
-              label="Rerun"
-              systemImage="arrow.clockwise"
-              size="regular"
-              onPress={() => void terminal.rerun().catch(() => undefined)}
-            />
+              variant="solid"
+              icon="arrow.clockwise"
+              size="lg"
+              onClick={() => void terminal.rerun().catch(() => undefined)}
+            >
+              Rerun
+            </Button>
           )}
           {chat === undefined ? null : (
             <Button
-              label="Send output to chat"
-              systemImage="text.bubble"
-              variant="secondary"
-              size="regular"
-              busy={sending}
-              onPress={() => void sendOutput()}
-            />
+              icon="text.bubble"
+              variant="outline"
+              size="lg"
+              loading={sending}
+              onClick={() => void sendOutput()}
+            >
+              Send output to chat
+            </Button>
           )}
         </html.div>
       </html.div>
@@ -224,14 +227,9 @@ function TerminalHeader({
         <Text size="base" tone="secondary" tabular>
           {`Running · ${sized}`}
         </Text>
-        <Button
-          label="Stop"
-          systemImage="stop.fill"
-          variant="secondary"
-          size="regular"
-          destructive
-          onPress={onStop}
-        />
+        <Button icon="stop.fill" variant="outline" size="lg" tone="danger" onClick={onStop}>
+          Stop
+        </Button>
       </html.div>
     );
   }
@@ -239,12 +237,9 @@ function TerminalHeader({
   if (size.yours) {
     return (
       <html.div style={styles.header}>
-        <Button
-          label="Sized for this phone · Give back"
-          variant="secondary"
-          size="small"
-          onPress={() => terminal.giveBack()}
-        />
+        <Button variant="outline" size="md" onClick={() => terminal.giveBack()}>
+          Sized for this phone · Give back
+        </Button>
       </html.div>
     );
   }
@@ -255,12 +250,9 @@ function TerminalHeader({
         {sized}
       </Text>
       {record === undefined ? null : (
-        <Button
-          label="Type on this phone"
-          systemImage="keyboard"
-          size="regular"
-          onPress={() => terminal.take()}
-        />
+        <Button variant="solid" icon="keyboard" size="lg" onClick={() => terminal.take()}>
+          Type on this phone
+        </Button>
       )}
     </html.div>
   );

@@ -161,7 +161,7 @@ function SuggestionRow({
 
   return (
     <Row
-      height="line"
+      size="line"
       leading={
         suggestion.kind === "file" ? (
           <CompletionIcon kind="file" path={suggestion.file.path} />
@@ -169,7 +169,7 @@ function SuggestionRow({
           <CompletionIcon kind={suggestion.kind} />
         )
       }
-      title={
+      label={
         <html.span style={[textStyles.rowLabel, lines === 1 ? styles.oneLine : styles.twoLines]}>
           {label}
           {detail === "" ? null : (
@@ -179,7 +179,7 @@ function SuggestionRow({
       }
       separator={!last}
       accessibilityLabel={detail === "" ? label : `${label}, ${detail}`}
-      onPress={() => onAccept(suggestion)}
+      onClick={() => onAccept(suggestion)}
     />
   );
 }

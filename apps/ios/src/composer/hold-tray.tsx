@@ -322,13 +322,21 @@ function PhotoAccessRequestCard({
       </Text>
       <html.div style={gateStyles.actions}>
         {denied ? (
-          <Button label="Open Settings" size="small" onPress={onOpenSettings} />
+          <Button variant="solid" size="md" onClick={onOpenSettings}>
+            Open Settings
+          </Button>
         ) : empty ? (
-          <Button label="Choose Photos" size="small" onPress={onManage} />
+          <Button variant="solid" size="md" onClick={onManage}>
+            Choose Photos
+          </Button>
         ) : (
-          <Button label="Allow Photos" size="small" onPress={onAllow} />
+          <Button variant="solid" size="md" onClick={onAllow}>
+            Allow Photos
+          </Button>
         )}
-        <Button label="Open Album" variant="secondary" size="small" onPress={onOpenAlbum} />
+        <Button variant="outline" size="md" onClick={onOpenAlbum}>
+          Open Album
+        </Button>
       </html.div>
     </html.div>
   );

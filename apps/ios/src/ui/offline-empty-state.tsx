@@ -32,10 +32,12 @@ export function OfflineEmptyState({ resource }: { resource: MissingContent }) {
         {signIn === undefined ? null : (
           <html.div style={styles.action}>
             <Button
-              size="regular"
-              label={signIn}
-              onPress={() => void signInToTailnet(() => connection.wake())}
-            />
+              variant="solid"
+              size="lg"
+              onClick={() => void signInToTailnet(() => connection.wake())}
+            >
+              {signIn}
+            </Button>
           </html.div>
         )}
       </html.div>

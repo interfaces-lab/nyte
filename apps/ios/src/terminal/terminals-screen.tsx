@@ -186,11 +186,11 @@ function TerminalRow({
       href={`/terminal/${terminal.id}`}
       menu={terminalMenu(terminal, actions)}
       accessibilityLabel={[title, state.label, detail, time].filter(Boolean).join(", ")}
-      height="double"
+      size="double"
       separator={!last}
       leading={<StatusGlyph status={state.status} />}
-      title={<html.span style={[textStyles.rowTitle, styles.title]}>{title}</html.span>}
-      subtitle={
+      label={<html.span style={[textStyles.rowTitle, styles.title]}>{title}</html.span>}
+      description={
         <Text size="base" tone="secondary" tabular style={styles.title}>
           <html.span style={textTones[runStateTones[state.status]]}>{state.label}</html.span>
           {detail === "" ? null : ` · ${detail}`}

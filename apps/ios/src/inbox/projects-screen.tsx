@@ -137,7 +137,7 @@ export function UsageScreen() {
               ) : (
                 <Row
                   inset="composer"
-                  title={
+                  label={
                     <html.span style={textStyles.rowTitle}>
                       {item.title || "Untitled chat"}
                     </html.span>
@@ -223,13 +223,13 @@ function ProjectRow({
   return (
     <Row
       inset="composer"
-      onPress={() => openProject(project.id)}
+      onClick={() => openProject(project.id)}
       accessibilityLabel={[name, detail, location === undefined ? undefined : path, meta]
         .filter(Boolean)
         .join(", ")}
       leading={<FolderIcon unavailable={unavailable} waiting={status === "needsYou"} />}
-      title={<html.span style={[textStyles.rowTitle, styles.name]}>{name}</html.span>}
-      subtitle={
+      label={<html.span style={[textStyles.rowTitle, styles.name]}>{name}</html.span>}
+      description={
         location === undefined && detail === undefined ? undefined : (
           <Text size="base" tone="secondary" tabular style={styles.path}>
             {detail === undefined ? null : (

@@ -109,25 +109,28 @@ export function ApprovalCard({
             }}
           />
           <Button
-            label="Send"
-            size="small"
-            busy={submission.kind === "pending"}
+            variant="solid"
+            size="md"
+            loading={submission.kind === "pending"}
             disabled={blocked || value.trim() === ""}
-            onPress={reply}
-          />
+            onClick={reply}
+          >
+            Send
+          </Button>
         </html.div>
       ) : (
         <html.div style={[askStyles.actions, styles.end]}>
           {actions.map((action, index) => (
             <Button
               key={action.id}
-              label={action.label}
-              variant={index === 0 ? "primary" : "secondary"}
-              size="small"
-              busy={submission.kind === "pending" && submission.action === action.id}
+              variant={index === 0 ? "solid" : "outline"}
+              size="md"
+              loading={submission.kind === "pending" && submission.action === action.id}
               disabled={blocked}
-              onPress={() => act({ id: record.id, action: action.id })}
-            />
+              onClick={() => act({ id: record.id, action: action.id })}
+            >
+              {action.label}
+            </Button>
           ))}
         </html.div>
       )}

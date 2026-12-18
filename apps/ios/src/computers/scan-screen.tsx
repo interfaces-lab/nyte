@@ -162,8 +162,14 @@ function CameraNotice({
         {hasCamera ? CAMERA_OFF : NO_CAMERA}
       </html.p>
       <html.div style={styles.noticeActions}>
-        {hasCamera ? <Button label="Allow Camera" onPress={onAllow} /> : null}
-        <Button label="Paste Pairing Link" variant="secondary" onPress={onManual} />
+        {hasCamera ? (
+          <Button variant="solid" size="xl" onClick={onAllow}>
+            Allow Camera
+          </Button>
+        ) : null}
+        <Button variant="outline" size="xl" onClick={onManual}>
+          Paste Pairing Link
+        </Button>
       </html.div>
     </html.div>
   );

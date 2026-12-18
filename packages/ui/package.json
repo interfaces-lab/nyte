@@ -36,6 +36,7 @@
       "default": "./dist/breadcrumbs.js"
     },
     "./button": {
+      "react-native": "./src/button.types.ts",
       "nyte-source": "./src/button.tsx",
       "types": "./dist/button.d.ts",
       "default": "./dist/button.js"

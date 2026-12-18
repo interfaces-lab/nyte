@@ -256,7 +256,7 @@ function ModelsPage({
         <html.div style={styles.search}>
           <SearchField
             value={search}
-            onChangeText={setSearch}
+            onValueChange={setSearch}
             placeholder="Search models"
             autoFocus={false}
           />

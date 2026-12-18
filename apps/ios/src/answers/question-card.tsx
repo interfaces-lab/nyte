@@ -65,29 +65,33 @@ export function QuestionCard({
       ) : null}
       <html.div style={askStyles.actions}>
         <Button
-          label="Dismiss"
-          variant="plain"
-          size="small"
+          variant="ghost"
+          size="md"
           disabled={blocked}
-          onPress={() => answerFelt(dock.dismiss())}
-        />
+          onClick={() => answerFelt(dock.dismiss())}
+        >
+          Dismiss
+        </Button>
         <html.div style={askStyles.spacer} />
         {dock.current === 0 ? null : (
           <Button
-            label="Back"
-            variant="secondary"
-            size="small"
+            variant="outline"
+            size="md"
             disabled={blocked}
-            onPress={() => dock.jump(dock.current - 1)}
-          />
+            onClick={() => dock.jump(dock.current - 1)}
+          >
+            Back
+          </Button>
         )}
         <Button
-          label={dock.last ? "Send Answer" : "Next"}
-          size="small"
-          busy={dock.pending}
+          variant="solid"
+          size="md"
+          loading={dock.pending}
           disabled={(blocked && !dock.pending) || dock.sendWaits !== undefined}
-          onPress={() => answerFelt(dock.advance())}
-        />
+          onClick={() => answerFelt(dock.advance())}
+        >
+          {dock.last ? "Send Answer" : "Next"}
+        </Button>
       </html.div>
       {dock.settled ? (
         <Text size="base" tone="secondary" tabular role="status" style={askStyles.flush}>

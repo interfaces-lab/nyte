@@ -189,20 +189,23 @@ export function SecretCard({
         <LifetimeMenu days={days} disabled={blocked} onChange={setDays} />
         <html.div style={askStyles.spacer} />
         <Button
-          label="Decline"
-          variant="secondary"
-          size="small"
-          busy={submission.kind === "declining"}
+          variant="outline"
+          size="md"
+          loading={submission.kind === "declining"}
           disabled={blocked}
-          onPress={() => act(declineSecretParams(record), "declining")}
-        />
+          onClick={() => act(declineSecretParams(record), "declining")}
+        >
+          Decline
+        </Button>
         <Button
-          label="Save"
-          size="small"
-          busy={submission.kind === "saving"}
+          variant="solid"
+          size="md"
+          loading={submission.kind === "saving"}
           disabled={blocked}
-          onPress={save}
-        />
+          onClick={save}
+        >
+          Save
+        </Button>
       </html.div>
       <AskNote
         error={submission.kind === "failed" ? submission.message : undefined}

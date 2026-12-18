@@ -16,6 +16,7 @@ import { text, truncate } from "./styles/text.stylex.ts";
 import { appearance, motion, role, shadow, strokeWidth, type } from "./styles/vars.stylex.ts";
 import { ControlGlyphs, Icon, IconSwap } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
+import type { ButtonOptions, ButtonSize, ButtonTone, ButtonVariant } from "./button.types.ts";
 import { Loader } from "./loader.tsx";
 import { titleWhenCut } from "./overflow-title.ts";
 
@@ -173,7 +174,7 @@ const buttonSizes = create({
     paddingInline: button.paddingInlineXl,
     gap: button.gapXl,
   },
-});
+}) satisfies Record<ButtonSize, unknown>;
 
 const squareIconStart = create({
   "2xs": { paddingInlineStart: `calc((var(--_btn-height) - ${glyph.xs}) / 2)` },
@@ -318,7 +319,7 @@ const buttonVariants = create({
       transitionDuration: motion.durationNormal,
     },
   },
-});
+}) satisfies Record<ButtonVariant, unknown>;
 
 const contentStyles = create({
   content: {
@@ -340,11 +341,7 @@ const contentStyles = create({
   glyphPressed: { backgroundColor: "transparent", backgroundImage: "none" },
 });
 
-export type ButtonVariant = keyof typeof buttonVariants;
-
-type ButtonTone = "neutral" | keyof typeof intent;
-
-export type ButtonSize = keyof typeof buttonSizes;
+export type { ButtonSize, ButtonTone, ButtonVariant } from "./button.types.ts";
 
 export type ButtonSizing = { readonly size?: ButtonSize; readonly pill?: boolean } & (
   | { readonly iconOnly?: false; readonly children: ReactNode; readonly "aria-label"?: never }
@@ -365,9 +362,8 @@ export type ButtonProps = Omit<
   "xstyle" | "children" | "aria-label"
 > &
   ButtonSizing &
-  ButtonAppearance & {
-    readonly variant?: ButtonVariant;
-    readonly loading?: boolean;
+  ButtonAppearance &
+  Omit<ButtonOptions, "size" | "tone" | "disabled"> & {
     readonly disabledReason?: string;
   };
 

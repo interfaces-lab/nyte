@@ -28,10 +28,15 @@ export const rowHeights = {
   tall: 68,
 } as const;
 
+/**
+ * A row's props, named after NDS's `Row` and its parts: `leading`, `label`, `description` and
+ * `meta` hold what `Row.Leading`, `Row.Label`, `Row.Description` and `Row.Meta` hold on the web,
+ * `size` is its least height and `onClick` its main action.
+ */
 export interface RowProps {
   leading?: ReactNode;
-  title: ReactNode;
-  subtitle?: ReactNode;
+  label: ReactNode;
+  description?: ReactNode;
   /** Short text on the title line, such as a time; it moves under the text at accessibility sizes. */
   meta?: ReactNode;
   /** The row's end: a `Disclosure` or a loader. */
@@ -46,7 +51,7 @@ export interface RowProps {
    * The least height of the row's content, inside its padding. `line` is one line in a floating
    * menu, where the whole row, its padding included, is `rowHeights.single` tall.
    */
-  height?: keyof typeof heights;
+  size?: keyof typeof heights;
   /** Horizontal edge padding: `"screen"` (16pt) or `"composer"` (24pt). */
   inset?: "screen" | "composer";
   /** Vertical placement of the leading glyph slot (`"top"` aligns with the title line on multi-line rows). */
@@ -64,7 +69,7 @@ export interface RowProps {
 }
 
 /** Where the row goes when pressed: a route, an action, or nowhere. */
-export type RowTarget = { href: Href; onPress?: never } | { href?: never; onPress?: () => void };
+export type RowTarget = { href: Href; onClick?: never } | { href?: never; onClick?: () => void };
 
 /** One line in a long or live list. Short fixed groups use a SwiftUI `Form` instead. */
 export function Row(props: RowProps & RowTarget) {
@@ -72,7 +77,7 @@ export function Row(props: RowProps & RowTarget) {
   const busy = props.busy === true;
   const accessibilityState = { disabled, busy, expanded: props.expanded };
   const href = props.href;
-  const onPress = props.onPress;
+  const onClick = props.onClick;
 
   if (href !== undefined) {
     const link = (
@@ -112,7 +117,7 @@ export function Row(props: RowProps & RowTarget) {
     );
   }
 
-  if (onPress !== undefined) {
+  if (onClick !== undefined) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -120,7 +125,7 @@ export function Row(props: RowProps & RowTarget) {
         accessibilityState={accessibilityState}
         disabled={disabled}
         onPress={() => {
-          if (!busy) onPress();
+          if (!busy) onClick();
         }}
       >
         {({ pressed }) => <RowBody {...props} pressed={pressed} />}
@@ -146,20 +151,20 @@ function RowBody(props: RowProps & { pressed: boolean }) {
   const metaBelow = accessibleType && props.meta !== undefined;
   const separated = lane.separated && props.separator !== false;
 
-  const title =
-    typeof props.title === "string" ? (
-      <html.span style={[textStyles.rowLabel, styles.clamp]}>{props.title}</html.span>
+  const label =
+    typeof props.label === "string" ? (
+      <html.span style={[textStyles.rowLabel, styles.clamp]}>{props.label}</html.span>
     ) : (
-      props.title
+      props.label
     );
 
-  const subtitle =
-    typeof props.subtitle === "string" ? (
+  const description =
+    typeof props.description === "string" ? (
       <Text size="base" tone="secondary" tabular style={styles.clamp}>
-        {props.subtitle}
+        {props.description}
       </Text>
     ) : (
-      props.subtitle
+      props.description
     );
 
   const wide = props.inset === "composer";
@@ -183,16 +188,16 @@ function RowBody(props: RowProps & { pressed: boolean }) {
           styles.body,
           wide && styles.bodyComposer,
           props.align === "top" && styles.bodyTop,
-          heights[props.height ?? "single"],
+          heights[props.size ?? "single"],
           separated && styles.hairline,
         ]}
       >
         <html.div style={styles.text}>
           <html.div style={styles.titleLine}>
-            <html.div style={styles.title}>{title}</html.div>
+            <html.div style={styles.title}>{label}</html.div>
             {metaBelow ? null : props.meta}
           </html.div>
-          {subtitle}
+          {description}
           {metaBelow ? props.meta : null}
         </html.div>
         {props.trailing}

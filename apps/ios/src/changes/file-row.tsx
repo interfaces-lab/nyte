@@ -66,19 +66,19 @@ export function FileRow({
 
   const row = (
     <Row
-      onPress={expanded === undefined ? undefined : onToggle}
-      height="double"
+      onClick={expanded === undefined ? undefined : onToggle}
+      size="double"
       separator={separator}
       expanded={expanded}
       busy={busy}
       accessibilityLabel={label}
       leading={<Glyph name="doc.fill" tone={status.tone} />}
-      title={
+      label={
         <html.span style={[textStyles.rowLabel, styles.clamp, deleted && styles.deleted]}>
           {pathLeaf(file.path)}
         </html.span>
       }
-      subtitle={<FileSubtitle context={context} word={status.word} tone={status.tone} />}
+      description={<FileSubtitle context={context} word={status.word} tone={status.tone} />}
       meta={
         file.added === 0 && file.removed === 0 ? undefined : (
           <DiffStat added={file.added} removed={file.removed} />

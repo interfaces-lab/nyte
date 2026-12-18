@@ -7,16 +7,19 @@ const SEARCH_GLYPH = 17;
 
 const PLACEHOLDER = "Search chats and commands";
 
-/** A search field in content: the command palette's, the model sheet's, and the Search tab's in the dock. */
+/**
+ * A search field in content: the command palette's, the model sheet's, and the Search tab's in the
+ * dock. Its props are named as NDS's `Input` names them.
+ */
 export function SearchField({
   value,
-  onChangeText,
+  onValueChange,
   onSubmit,
   placeholder = PLACEHOLDER,
   autoFocus = true,
 }: {
   value: string;
-  onChangeText: (text: string) => void;
+  onValueChange: (value: string) => void;
   onSubmit?: () => void;
   placeholder?: string;
   autoFocus?: boolean;
@@ -29,7 +32,7 @@ export function SearchField({
       <TextInput
         autoFocus={autoFocus}
         value={value}
-        onChangeText={onChangeText}
+        onChangeText={onValueChange}
         placeholder={placeholder}
         placeholderTextColor={theme.secondaryLabel}
         selectionColor={theme.selectedAccent}

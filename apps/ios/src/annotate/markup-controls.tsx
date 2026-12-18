@@ -82,14 +82,9 @@ export function PointChips({
       keyboardShouldPersistTaps="handled"
     >
       <Bar>
-        <Button
-          label="Add Point"
-          systemImage="plus"
-          variant="secondary"
-          size="regular"
-          disabled={disabled}
-          onPress={onAdd}
-        />
+        <Button icon="plus" variant="outline" size="lg" disabled={disabled} onClick={onAdd}>
+          Add Point
+        </Button>
         {points.map((point) => (
           <Pressable
             key={point.number}

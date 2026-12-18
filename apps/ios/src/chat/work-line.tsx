@@ -110,13 +110,14 @@ function CompactAction() {
     <Inset start="composer" end="composer">
       <html.div style={styles.action}>
         <Button
-          label="Compact chat"
-          systemImage="arrow.down.right.and.arrow.up.left"
-          variant="secondary"
-          size="small"
-          busy={compacting}
-          onPress={compact}
-        />
+          icon="arrow.down.right.and.arrow.up.left"
+          variant="outline"
+          size="md"
+          loading={compacting}
+          onClick={compact}
+        >
+          Compact chat
+        </Button>
       </html.div>
     </Inset>
   );

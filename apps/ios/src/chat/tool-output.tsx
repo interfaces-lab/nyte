@@ -102,11 +102,10 @@ export function ToolOutput({
       {cut ? (
         <html.div style={styles.more}>
           <Button
-            label={`Show all ${String(lines.length)} lines`}
-            variant="secondary"
-            size="small"
-            onPress={() => setReach("whole")}
-          />
+            variant="outline"
+            size="md"
+            onClick={() => setReach("whole")}
+          >{`Show all ${String(lines.length)} lines`}</Button>
         </html.div>
       ) : null}
     </html.div>

@@ -2,6 +2,7 @@ import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
 import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
+import type { ButtonOptions, ButtonSize, ButtonTone, ButtonVariant } from "@nyte-ai/ui/button";
 import { Loader } from "./loader.tsx";
 import {
   iconSizes,
@@ -16,45 +17,48 @@ import {
 } from "./theme.ts";
 
 /**
- * How big a button draws. `large` fills the width at 50pt, as a screen's main action. `regular`
- * hugs its label at 44pt. `small` hugs a 15pt label at 44pt, for the actions inside a card; its
- * secondary form draws a ring so it reads against the card's fill.
+ * How big a button draws. `xl` fills the width at 50pt, as a screen's main action. `lg` hugs its
+ * label at 44pt. `md` hugs a 15pt label at 44pt, for the actions inside a card; its outline form
+ * draws a ring so it reads against the card's fill.
  */
-type ButtonSize = "large" | "regular" | "small";
+type Size = Extract<ButtonSize, "md" | "lg" | "xl">;
 
-/** A drawn action in the content layer. Bar actions are toolbar items, and floating ones `GlassButton`. */
+/**
+ * A drawn action in the content layer, with NDS's `Button` props. It draws the `solid`, `outline`
+ * and `ghost` variants, the `md`, `lg` and `xl` sizes and the `neutral` and `danger` tones. Bar
+ * actions are toolbar items, and floating ones `GlassButton`.
+ */
 export function Button({
-  label,
-  systemImage,
-  variant = "primary",
-  size = "large",
-  destructive = false,
-  busy = false,
+  children,
+  icon,
+  variant = "ghost",
+  size = "md",
+  tone = "neutral",
+  loading = false,
   disabled = false,
-  onPress,
-}: {
-  label: string;
-  systemImage?: SFSymbol;
-  variant?: "primary" | "secondary" | "plain";
-  size?: ButtonSize;
-  destructive?: boolean;
-  /** Shows a loader in place of the symbol and ignores presses, keeping the label. */
-  busy?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
+  onClick,
+}: Omit<ButtonOptions, "variant" | "size" | "tone"> & {
+  /** The label. */
+  readonly children: string;
+  /** A symbol before the label. A loading button shows a loader in its place. */
+  readonly icon?: SFSymbol;
+  readonly variant?: Extract<ButtonVariant, "solid" | "outline" | "ghost">;
+  readonly size?: Size;
+  readonly tone?: Extract<ButtonTone, "neutral" | "danger">;
+  readonly onClick: () => void;
 }) {
   const theme = useTheme();
-  const primary = variant === "primary";
-  const ink = inkFor(primary, destructive);
+  const solid = variant === "solid";
+  const ink = inkFor(solid, tone === "danger");
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || busy, busy }}
-      disabled={disabled || busy}
-      onPress={onPress}
-      style={size === "large" ? fill : hug}
+      accessibilityLabel={children}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      disabled={disabled || loading}
+      onPress={onClick}
+      style={size === "xl" ? fill : hug}
     >
       {({ pressed }) => (
         <html.div
@@ -62,17 +66,17 @@ export function Button({
             styles.button,
             heights[size],
             fills[variant],
-            size === "small" && variant === "secondary" && styles.ringed,
+            size === "md" && variant === "outline" && styles.ringed,
             pressed && styles.pressed,
             disabled && styles.disabled,
           ]}
         >
-          {busy ? <Loader size={iconSizes.status} color={theme[ink]} /> : null}
-          {!busy && systemImage !== undefined ? (
-            <SymbolView name={systemImage} size={iconSizes.chip} tintColor={theme[ink]} />
+          {loading ? <Loader size={iconSizes.status} color={theme[ink]} /> : null}
+          {!loading && icon !== undefined ? (
+            <SymbolView name={icon} size={iconSizes.chip} tintColor={theme[ink]} />
           ) : null}
-          <html.span style={[labelStyle(size, primary), textTones[ink], styles.label]}>
-            {label}
+          <html.span style={[labelStyle(size, solid), textTones[ink], styles.label]}>
+            {children}
           </html.span>
         </html.div>
       )}
@@ -80,16 +84,16 @@ export function Button({
   );
 }
 
-function inkFor(primary: boolean, destructive: boolean) {
-  if (destructive) return "errorInk";
+function inkFor(solid: boolean, danger: boolean) {
+  if (danger) return "errorInk";
 
-  return primary ? "inkOnStrong" : "label";
+  return solid ? "inkOnStrong" : "label";
 }
 
-function labelStyle(size: ButtonSize, primary: boolean) {
-  if (size !== "small") return textStyles.button;
+function labelStyle(size: Size, solid: boolean) {
+  if (size !== "md") return textStyles.button;
 
-  return primary ? textStyles.cardButtonStrong : textStyles.cardButton;
+  return solid ? textStyles.cardButtonStrong : textStyles.cardButton;
 }
 
 const fill = { alignSelf: "stretch" } as const;
@@ -119,13 +123,13 @@ const styles = css.create({
 });
 
 const heights = css.create({
-  large: { minHeight: sizes.screenButton, paddingInline: space.gutter },
-  regular: { minHeight: sizes.target },
-  small: { minHeight: sizes.target },
+  xl: { minHeight: sizes.screenButton, paddingInline: space.gutter },
+  lg: { minHeight: sizes.target },
+  md: { minHeight: sizes.target },
 });
 
 const fills = css.create({
-  primary: { backgroundColor: tokens.strongAction },
-  secondary: { backgroundColor: tokens.buttonFill },
-  plain: { backgroundColor: "transparent" },
+  solid: { backgroundColor: tokens.strongAction },
+  outline: { backgroundColor: tokens.buttonFill },
+  ghost: { backgroundColor: "transparent" },
 });
