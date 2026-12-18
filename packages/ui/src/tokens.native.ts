@@ -82,6 +82,17 @@ const tintSchemes = {
   tealFillTertiary: scheme("#00a89017", "#00e6c618"),
 };
 
+const shadowSchemes = {
+  sm: scheme(
+    "0 1px 1px -1px #00000014, 0 1px 2px #0000000a",
+    "0 1px 1px -1px #00000040, 0 1px 2px #00000026",
+  ),
+  lg: scheme(
+    "0 6px 18px #00000005, 0 3px 9px #0000000a, 0 1px 1px #0000000a",
+    "0 6px 18px #0000001f, 0 3px 9px #0000001f, 0 1px 1px #0000001f",
+  ),
+};
+
 /** NDS colour roles as hex, by colour scheme, for native props that can't read variables. */
 export const colors = platformColors;
 
@@ -91,6 +102,9 @@ export const role = css.defineVars(roleSchemes);
 /** Each hue's accent ink, secondary ink and quiet fill, such as `greenContentAccent`, as variables. */
 export const tint = css.defineVars(tintSchemes);
 
+/** NDS's small and large drop shadows as variables that follow the colour scheme. */
+export const shadow = css.defineVars(shadowSchemes);
+
 const pin = (vars: object, values: Readonly<Record<string, { readonly [DARK]: string }>>) =>
   Object.entries(vars).map(([key, variable]: [string, unknown]) => [
     String(variable).slice("var(--".length, -1),
@@ -98,12 +112,13 @@ const pin = (vars: object, values: Readonly<Record<string, { readonly [DARK]: st
   ]);
 
 /**
- * `role` and `tint` held at their dark values, for a `contexts.ThemeProvider` that draws its
- * subtree dark whatever the system appearance.
+ * `role`, `tint` and `shadow` held at their dark values, for a `contexts.ThemeProvider` that
+ * draws its subtree dark whatever the system appearance.
  */
 export const darkProperties: Readonly<Record<string, string>> = Object.fromEntries([
   ...pin(role, roleSchemes),
   ...pin(tint, tintSchemes),
+  ...pin(shadow, shadowSchemes),
 ]);
 
 /** NDS spacing in points, on the same 4-point steps as `space` on the web. */
@@ -129,6 +144,26 @@ export const radius = {
   surface: 16,
   pill: 9999,
 } as const;
+
+/** NDS icon sizes in points, named as `glyph` on the web. */
+export const glyph = {
+  "2xs": 10,
+  xs: 12,
+  sm: 14,
+  md: 16,
+  lg: 20,
+} as const;
+
+/** NDS avatar sizes in points, named as `avatar` on the web. */
+export const avatar = {
+  xs: 20,
+  sm: 24,
+  md: 28,
+  lg: 36,
+} as const;
+
+/** The width of NDS's thin lines and borders, in points. */
+export const hairline = 1;
 
 /** NDS type sizes in points: each step's font size, line height and letter spacing. */
 export const text = {

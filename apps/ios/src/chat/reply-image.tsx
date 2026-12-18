@@ -13,7 +13,6 @@ import { css, html } from "react-strict-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
-import { Skeleton } from "../ui/skeleton.tsx";
 import { opacities, radii, space, tokens } from "../ui/theme.ts";
 import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
@@ -22,6 +21,7 @@ import { fileName } from "./link-targets.ts";
 import { ReplyImageRefusal, hostImageQueryKey, loadHostImage } from "./reply-images.ts";
 import type { HostImage } from "./reply-images.ts";
 import { ChatFolder } from "./reply-links.tsx";
+import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 type Shown =
@@ -256,7 +256,7 @@ function ReplyImage({
           accessibilityLabel={`${label}, loading`}
           style={{ width: size.width, height: size.height }}
         >
-          <Skeleton width={size.width} height={size.height} radius={radii.code} />
+          <Skeleton variant="block" width={size.width} height={size.height} />
           {shown.kind === "ready" ? (
             <Image
               key={attempt}

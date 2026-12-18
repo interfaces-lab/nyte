@@ -480,9 +480,7 @@ const textScale = textSteps
   .join("\n");
 
 const schemes = (entries) =>
-  entries
-    .map(([key, light, dark]) => `  ${key}: scheme("${light}", "${dark}"),`)
-    .join("\n");
+  entries.map(([key, light, dark]) => `  ${key}: scheme("${light}", "${dark}"),`).join("\n");
 
 declared = neutralDeclarations;
 
@@ -514,6 +512,24 @@ const tintSchemes = schemes(
 
 declared = neutralDeclarations;
 
+const elevation = tokenGroups.get("elevation").values;
+
+const shadowSchemes = ["sm", "lg"]
+  .map((step) => {
+    const value = elevation[`--nyte-shadow-${step}`];
+    const pick = (side) =>
+      value.replaceAll(/light-dark\(([^,]+), ([^)]+)\)/g, (_, light, dark) =>
+        side === 0 ? light : dark,
+      );
+
+    return `  ${step}: scheme(\n    "${pick(0)}",\n    "${pick(1)}",\n  ),`;
+  })
+  .join("\n");
+
+const hairlineWidth = Number.parseFloat(
+  tokenGroups.get("strokeWidth").values["--nyte-hairline-width"],
+);
+
 const nativeOutput = `import { css } from "react-strict-dom";
 
 import { platformColors } from "./platform-colors.ts";
@@ -530,6 +546,10 @@ const tintSchemes = {
 ${tintSchemes}
 };
 
+const shadowSchemes = {
+${shadowSchemes}
+};
+
 /** NDS colour roles as hex, by colour scheme, for native props that can't read variables. */
 export const colors = platformColors;
 
@@ -539,6 +559,9 @@ export const role = css.defineVars(roleSchemes);
 /** Each hue's accent ink, secondary ink and quiet fill, such as \`greenContentAccent\`, as variables. */
 export const tint = css.defineVars(tintSchemes);
 
+/** NDS's small and large drop shadows as variables that follow the colour scheme. */
+export const shadow = css.defineVars(shadowSchemes);
+
 const pin = (vars: object, values: Readonly<Record<string, { readonly [DARK]: string }>>) =>
   Object.entries(vars).map(([key, variable]: [string, unknown]) => [
     String(variable).slice("var(--".length, -1),
@@ -546,12 +569,13 @@ const pin = (vars: object, values: Readonly<Record<string, { readonly [DARK]: st
   ]);
 
 /**
- * \`role\` and \`tint\` held at their dark values, for a \`contexts.ThemeProvider\` that draws its
- * subtree dark whatever the system appearance.
+ * \`role\`, \`tint\` and \`shadow\` held at their dark values, for a \`contexts.ThemeProvider\` that
+ * draws its subtree dark whatever the system appearance.
  */
 export const darkProperties: Readonly<Record<string, string>> = Object.fromEntries([
   ...pin(role, roleSchemes),
   ...pin(tint, tintSchemes),
+  ...pin(shadow, shadowSchemes),
 ]);
 
 /** NDS spacing in points, on the same 4-point steps as \`space\` on the web. */
@@ -563,6 +587,19 @@ ${lengths("space")}
 export const radius = {
 ${lengths("radius")}
 } as const;
+
+/** NDS icon sizes in points, named as \`glyph\` on the web. */
+export const glyph = {
+${lengths("glyph")}
+} as const;
+
+/** NDS avatar sizes in points, named as \`avatar\` on the web. */
+export const avatar = {
+${lengths("avatar")}
+} as const;
+
+/** The width of NDS's thin lines and borders, in points. */
+export const hairline = ${hairlineWidth};
 
 /** NDS type sizes in points: each step's font size, line height and letter spacing. */
 export const text = {

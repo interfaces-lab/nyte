@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./kbd.tsx")> = {
   status: "public",
   title: "Kbd",
   summary:
-    "Shows a keyboard shortcut as its keys. Use it in menus, rows and hints wherever an action has a shortcut.",
+    "Shows a keyboard shortcut as its keys. Use it in menus, rows and hints wherever an action has a shortcut. It works on the web and in React Native.",
   guidance: {
     do: [
       'Pass each key as its own entry in `keys`, such as `["⌘", "K"]`. Kbd draws them side by side, without a plus sign.',
@@ -22,7 +22,7 @@ export const doc: ComponentDoc<typeof import("./kbd.tsx")> = {
   },
   accessibility: [
     "Renders a native `kbd` element.",
-    "The keys ⌘, ↑, ↓ and ↵ draw as icons and keep the character as their accessible name. Every other key is plain text.",
+    "On the web, the keys ⌘, ↑, ↓ and ↵ draw as icons and keep the character as their accessible name. Every other key, and every key in React Native, is plain text.",
     "Kbd only shows a shortcut. Set `aria-keyshortcuts` on the control it triggers, so assistive technology can announce it there.",
   ],
   components: {

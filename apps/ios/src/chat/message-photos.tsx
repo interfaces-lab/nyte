@@ -8,7 +8,6 @@ import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { Skeleton } from "../ui/skeleton.tsx";
 import { opacities, radii, space, tokens } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import type { MessageChoice } from "./chat-actions.ts";
@@ -17,6 +16,7 @@ import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { ImageRemoved, attachmentQueryKey, loadAttachment } from "./reply-images.ts";
 import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
+import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 const THUMB = 180;
@@ -174,7 +174,7 @@ export function MessagePhotos({
               accessibilityRole="image"
               accessibilityLabel={`${file.name}, loading`}
             >
-              <Skeleton width={THUMB} height={THUMB} radius={corner} />
+              <Skeleton variant="block" style={styles.box} />
             </View>
           );
         }

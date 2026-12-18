@@ -10,6 +10,13 @@ import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { surfaceTheme } from "./surface-theme.ts";
+import type {
+  AvatarCorners,
+  AvatarGroupOptions,
+  AvatarOptions,
+  AvatarSize,
+  AvatarTone,
+} from "./avatar.types.ts";
 import { role, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
@@ -76,7 +83,7 @@ const sizeStyles = create({
   sm: { width: avatar.sm, height: avatar.sm, fontSize: 10 },
   md: { width: avatar.md, height: avatar.md, fontSize: 11 },
   lg: { width: avatar.lg, height: avatar.lg, fontSize: 14 },
-});
+}) satisfies Record<AvatarSize, unknown>;
 
 const overflowSizeStyles = create({
   xs: { minWidth: avatar.xs, height: avatar.xs, paddingInline: space.s0_5, fontSize: 9 },
@@ -177,19 +184,9 @@ const toneScopes = {
   blue: surfaceTheme.blue,
   violet: surfaceTheme.purple,
   green: surfaceTheme.green,
-} as const;
+} as const satisfies Record<AvatarTone, unknown>;
 
-/** The width and height of an {@linkcode Avatar}, from 20px (`xs`) to 36px (`lg`). */
-export type AvatarSize = keyof typeof sizeStyles;
-
-/** Whether an {@linkcode Avatar} is fully round or a rounded square. */
-export type AvatarCorners = "circle" | "rounded";
-
-/** The hue of an {@linkcode Avatar}'s fallback fill and initials. */
-export type AvatarTone = keyof typeof toneScopes;
-
-/** Whether an {@linkcode Avatar} draws a hairline ring around its image (`outline`) or none (`plain`). */
-export type AvatarVariant = "outline" | "plain";
+export type { AvatarCorners, AvatarSize, AvatarTone, AvatarVariant } from "./avatar.types.ts";
 
 interface AvatarGroupValue {
   readonly corners?: AvatarCorners;
@@ -208,12 +205,7 @@ export function Avatar({
   style,
   xstyle,
   ...rest
-}: StyledProps<AvatarPrimitive.Root.Props, Restyle<"Avatar">> & {
-  readonly corners?: AvatarCorners;
-  readonly variant?: AvatarVariant;
-  readonly size?: AvatarSize;
-  readonly tone?: AvatarTone;
-}) {
+}: StyledProps<AvatarPrimitive.Root.Props, Restyle<"Avatar">> & AvatarOptions) {
   const group = use(AvatarGroupContext);
   const resolvedSize = size ?? group.size ?? "md";
   const resolvedCorners = corners ?? group.corners ?? "circle";
@@ -252,12 +244,7 @@ export function AvatarGroup({
   total,
   xstyle,
   ...rest
-}: StyledProps<ComponentProps<"div">> & {
-  readonly corners?: AvatarCorners;
-  readonly max?: number;
-  readonly size?: AvatarSize;
-  readonly total?: number;
-}): ReactElement {
+}: StyledProps<ComponentProps<"div">> & AvatarGroupOptions): ReactElement {
   const items = Children.toArray(children).filter(isValidElement);
   const visible = items.slice(0, max);
   const overflowCount = Math.max((total ?? items.length) - visible.length, 0);

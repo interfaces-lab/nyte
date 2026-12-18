@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./spinner.tsx")> = {
   status: "public",
   title: "Spinner",
   summary:
-    "A small moon that cycles through its phases while an AI agent works. For loading that isn't AI work, use `Loader`.",
+    "A small moon that cycles through its phases while an AI agent works. For loading that isn't AI work, use `Loader`. It works on the web and in React Native.",
   guidance: {
     do: [
       "Show a Spinner while an agent is thinking, running a tool or writing a reply.",
@@ -26,7 +26,8 @@ export const doc: ComponentDoc<typeof import("./spinner.tsx")> = {
   ],
   components: {
     Spinner: {
-      summary: "The moon, in the colour of the text around it.",
+      summary:
+        "The moon, in the colour of the text around it. In React Native it is always the secondary text colour.",
       props: {
         size: {
           description: "The Spinner's width and height.",

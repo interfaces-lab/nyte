@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./card.tsx")> = {
   status: "public",
   title: "Card",
   summary:
-    "A framed box for one group of content that people read or act on as a whole, such as a chart with its figures or a request waiting for an answer. It can carry a title, a description and actions above its content.",
+    "A framed box for one group of content that people read or act on as a whole, such as a chart with its figures or a request waiting for an answer. It can carry a title, a description and actions above its content. It works on the web and in React Native.",
   guidance: {
     do: [
       "Give a card a `title` when the page shows several of them, so each one says what it holds.",
@@ -25,7 +25,7 @@ export const doc: ComponentDoc<typeof import("./card.tsx")> = {
   components: {
     Card: {
       summary:
-        "The card. Its children are the content, laid out in a column. It passes other props, such as `role` and `aria-label`, to its `section`.",
+        "The card. Its children are the content, laid out in a column. It passes other props, such as `role` and `aria-label`, to its `section`, or in React Native to React Strict DOM's `html.section`.",
       props: {
         variant: {
           description: "How the card is set apart from what's behind it.",

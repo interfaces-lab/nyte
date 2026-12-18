@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./stack.tsx")> = {
   status: "public",
   title: "Stack",
   summary:
-    "Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. Use it in place of a hand-written flex `div`.",
+    "Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. Use it in place of a hand-written flex `div`. It works on the web and in React Native.",
   guidance: {
     do: [
       "Pick the gap by how closely the children belong together: `1` or `2` between parts of one thing, such as an icon and its label, and `3` or `4` between separate groups.",
@@ -23,7 +23,7 @@ export const doc: ComponentDoc<typeof import("./stack.tsx")> = {
   components: {
     Stack: {
       summary:
-        "A flex container. It passes other props, such as `role` and `aria-label`, to its `div`.",
+        "A flex container. It passes other props, such as `role` and `aria-label`, to its `div`, or in React Native to React Strict DOM's `html.div`.",
       props: {
         direction: {
           description: "The way the children run.",

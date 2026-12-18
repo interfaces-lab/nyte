@@ -24,7 +24,7 @@ export const doc: ComponentDoc<typeof import("./avatar.tsx")> = {
   status: "public",
   title: "Avatar",
   summary:
-    "Shows a person or account as a photo, with initials in its place until the photo loads or if it fails. Group several with `AvatarGroup` to show who is involved in something.",
+    "Shows a person or account as a photo, with initials in its place until the photo loads or if it fails. Group several with `AvatarGroup` to show who is involved in something. It works on the web and in React Native.",
   guidance: {
     do: [
       "Put an `AvatarFallback` with one or two initials in every avatar, so it shows something while the photo loads or when there is none.",
@@ -79,7 +79,7 @@ export const doc: ComponentDoc<typeof import("./avatar.tsx")> = {
     },
     AvatarGroup: {
       summary:
-        "A row of overlapping avatars. It shows the first `max` and counts the rest as +N. Each avatar is cut away where the next one overlaps it.",
+        "A row of overlapping avatars. It shows the first `max` and counts the rest as +N. Each avatar is cut away where the next one overlaps it. In React Native a ring in the page colour separates them instead.",
       props: {
         max: {
           description: "How many avatars to show before the rest become a +N count.",

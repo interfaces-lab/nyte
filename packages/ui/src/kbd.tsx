@@ -3,6 +3,7 @@ import type { ComponentProps, ReactElement } from "react";
 
 import { Icon } from "./icon.tsx";
 import type { IconName } from "./icon-names.ts";
+import type { KbdOptions, KbdSize } from "./kbd.types.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -81,21 +82,11 @@ const KEY_GLYPHS: Readonly<Partial<Record<string, IconName>>> = {
   "↵": "return",
 };
 
-/** How large a {@linkcode Kbd}'s keys are. */
-export type KbdSize = "sm" | "md";
-
-/** How a {@linkcode Kbd} draws its keys: one pill around them all, a cap per key, or bare text. */
-export type KbdVariant = "pill" | "keycap" | "plain";
+export type { KbdSize, KbdVariant } from "./kbd.types.ts";
 
 /** The keys a {@linkcode Kbd} shows and how it draws them. */
-export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, "children"> & {
-  readonly keys: readonly string[];
-  readonly size?: KbdSize;
-  readonly variant?: KbdVariant;
-  readonly held?: boolean;
-  readonly inverted?: boolean;
-  readonly disabled?: boolean;
-};
+export type KbdProps = Omit<StyledProps<ComponentProps<"kbd">, Restyle<"Kbd">>, "children"> &
+  KbdOptions;
 
 function KeyLabel({ name, size }: { readonly name: string; readonly size: KbdSize }): ReactElement {
   const glyphName = KEY_GLYPHS[name];

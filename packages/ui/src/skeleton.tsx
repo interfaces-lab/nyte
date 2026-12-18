@@ -4,6 +4,7 @@ import type { ComponentProps, ReactElement } from "react";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
+import type { SkeletonGroupOptions, SkeletonOptions } from "./skeleton.types.ts";
 import { radius, space } from "./styles/schema.stylex.ts";
 import { role } from "./styles/vars.stylex.ts";
 
@@ -44,11 +45,8 @@ const styles = create({
 export type SkeletonProps = Omit<
   StyledProps<ComponentProps<"div">, Restyle<"Skeleton">>,
   "children"
-> & {
-  readonly variant?: "text" | "block";
-  readonly width?: number | string;
-  readonly height?: number | string;
-};
+> &
+  SkeletonOptions;
 
 /**
  * A pulsing shape that holds the place of content still loading, such as a line of text or a
@@ -84,9 +82,8 @@ export function Skeleton({
 }
 
 /** The props of `Skeleton.Group`: a `div`'s props and what is loading. */
-export type SkeletonGroupProps = Omit<ComponentProps<"div">, "className" | "style"> & {
-  readonly label: string;
-};
+export type SkeletonGroupProps = Omit<ComponentProps<"div">, "className" | "style"> &
+  SkeletonGroupOptions;
 
 function SkeletonGroup({ label, ...rest }: SkeletonGroupProps): ReactElement {
   return <div role="status" aria-label={label} {...rest} {...props(styles.group)} />;

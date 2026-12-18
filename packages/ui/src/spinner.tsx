@@ -5,6 +5,7 @@ import type { CSSProperties, ReactElement } from "react";
 import { glyph, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
+import type { SpinnerOptions, SpinnerSize } from "./spinner.types.ts";
 import { SPINNER_DISC_STRIP, SPINNER_LIT_STRIP, SPINNER_SIZE } from "./spinner-frames.ts";
 
 const FRAME_COUNT = 16;
@@ -52,10 +53,9 @@ const sizeStyles = create({
   lg: { width: glyph.lg, height: glyph.lg },
   xl: { width: space.s6, height: space.s6 },
   "2xl": { width: space.s8, height: space.s8 },
-});
+}) satisfies Record<SpinnerSize, unknown>;
 
-/** A {@linkcode Spinner}'s width and height, from 12px (`xs`) to 32px (`2xl`). */
-export type SpinnerSize = keyof typeof sizeStyles;
+export type { SpinnerSize } from "./spinner.types.ts";
 
 /** A moon that cycles through its phases while an AI agent works. For other loading, use `Loader`. */
 export function Spinner({
@@ -64,9 +64,7 @@ export function Spinner({
   className,
   style,
   xstyle,
-}: {
-  readonly size?: SpinnerSize;
-  readonly label?: string;
+}: SpinnerOptions & {
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly xstyle?: Restyle<"Spinner">;

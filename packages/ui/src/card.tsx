@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
-import type { Gap } from "./stack.tsx";
+import type { CardOptions } from "./card.types.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -68,17 +68,11 @@ const FRAMES = {
   outline: [styles.outline, hairline.ring],
   filled: styles.filled,
   floating: styles.floating,
-} as const;
+} as const satisfies Record<NonNullable<CardOptions["variant"]>, unknown>;
 
 /** The props of {@linkcode Card}: a `section`'s props, its look, its heading and how it spaces its content. */
-export type CardProps = Omit<StyledProps<ComponentProps<"section">, Restyle<"Card">>, "title"> & {
-  readonly variant?: keyof typeof FRAMES;
-  readonly title?: ReactNode;
-  readonly description?: ReactNode;
-  readonly actions?: ReactNode;
-  readonly padding?: 0 | 2 | 3 | 4;
-  readonly gap?: Gap;
-};
+export type CardProps = Omit<StyledProps<ComponentProps<"section">, Restyle<"Card">>, "title"> &
+  CardOptions;
 
 /** A framed box that holds one group of content, with an optional title, description and actions above it. */
 export function Card({

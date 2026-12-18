@@ -2,10 +2,8 @@ import { View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Inset } from "../ui/layout.tsx";
 import { Row } from "../ui/row.tsx";
-import { Skeleton } from "../ui/skeleton.tsx";
 import { radii, sizes, space, typeScale } from "../ui/theme.ts";
-
-const LINE = 12;
+import { Skeleton } from "@nyte-ai/ui/skeleton";
 
 const SMALL_LINE = 10;
 
@@ -28,7 +26,7 @@ export function SessionRowsSkeleton() {
         <html.div key={sectionIndex} style={[styles.section, sectionIndex === 0 && styles.first]}>
           <Inset start="composer" end="composer">
             <html.div style={styles.header}>
-              <Skeleton width={SECTION_LABEL} height={LINE} />
+              <Skeleton width={SECTION_LABEL} />
             </html.div>
           </Inset>
           {section.map((width, index) => (
@@ -38,12 +36,10 @@ export function SessionRowsSkeleton() {
               height="chat"
               inset="composer"
               separator={index !== section.length - 1}
-              leading={
-                <Skeleton width={sizes.glyphSlot} height={sizes.glyphSlot} radius={radii.tile} />
-              }
+              leading={<Skeleton variant="block" style={styles.tile} />}
               title={
                 <View style={lines.stack}>
-                  <Skeleton width={`${String(width)}%`} height={LINE} />
+                  <Skeleton width={`${String(width)}%`} />
                   <Skeleton width={`${String(SUBTITLES[index] ?? 42)}%`} height={SMALL_LINE} />
                 </View>
               }
@@ -67,4 +63,5 @@ const styles = css.create({
     justifyContent: "center",
     minHeight: typeScale.rowTitle.lineHeight + space.control * 2,
   },
+  tile: { width: sizes.glyphSlot, height: sizes.glyphSlot, borderRadius: radii.tile },
 });

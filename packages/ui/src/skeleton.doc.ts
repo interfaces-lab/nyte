@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./skeleton.tsx")> = {
   status: "public",
   title: "Skeleton",
   summary:
-    "Pulsing shapes that hold the place of content while it loads, laid out like the content they stand for, so nothing jumps when it arrives.",
+    "Pulsing shapes that hold the place of content while it loads, laid out like the content they stand for, so nothing jumps when it arrives. It works on the web and in React Native.",
   guidance: {
     do: [
       "Arrange the skeletons like the content they stand for: the same widths, heights and gaps.",
@@ -23,7 +23,8 @@ export const doc: ComponentDoc<typeof import("./skeleton.tsx")> = {
   ],
   components: {
     Skeleton: {
-      summary: "One shape. It takes a `div`'s props.",
+      summary:
+        "One shape. It takes a `div`'s props, or in React Native those of React Strict DOM's `html.div`, where `style` can set its corners.",
       props: {
         variant: {
           description: "The shape.",

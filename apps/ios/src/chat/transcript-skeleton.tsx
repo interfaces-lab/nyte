@@ -1,9 +1,7 @@
 import { css, html } from "react-strict-dom";
 import { Inset } from "../ui/layout.tsx";
-import { Skeleton } from "../ui/skeleton.tsx";
 import { space, radii } from "../ui/theme.ts";
-
-const LINE = 12;
+import { Skeleton } from "@nyte-ai/ui/skeleton";
 
 const BUBBLE = 46;
 
@@ -12,13 +10,13 @@ export function TranscriptSkeleton() {
   return (
     <html.div style={styles.transcript}>
       <Inset start="text" align="end">
-        <Skeleton width="72%" height={BUBBLE} radius={radii.bubble} />
+        <Skeleton variant="block" width="72%" height={BUBBLE} style={styles.bubble} />
       </Inset>
       <Inset>
         <html.div style={styles.lines}>
-          <Skeleton width="92%" height={LINE} />
-          <Skeleton width="84%" height={LINE} />
-          <Skeleton width="52%" height={LINE} />
+          <Skeleton width="92%" />
+          <Skeleton width="84%" />
+          <Skeleton width="52%" />
         </html.div>
       </Inset>
     </html.div>
@@ -34,4 +32,5 @@ const styles = css.create({
     width: "100%",
   },
   lines: { display: "flex", flexDirection: "column", gap: space.slot },
+  bubble: { borderRadius: radii.bubble },
 });
