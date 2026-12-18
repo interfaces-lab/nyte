@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/renderer/tsconfig.json && tsc --noEmit -p parity/tsconfig.json && tsc --noEmit -p bench/tsconfig.json",
     "test": "vitest --run",
     "bench": "vitest --run --config bench/vitest.config.ts",
+    "bench:memory": "WINDOW_BENCH=${WINDOW_BENCH:-memory} WINDOW_BENCH_SECTIONS=memory vitest --run --config bench/vitest.config.ts window",
     "parity": "node parity/run-pixel-diff.mjs",
     "clean": "rm -rf node_modules .turbo dist out",
     "package": "node scripts/build.mjs --package --publish never",
