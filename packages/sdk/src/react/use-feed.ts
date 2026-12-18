@@ -120,9 +120,6 @@ type Idle<T> =
   | { readonly kind: "none" }
   | { readonly kind: "parked"; readonly parkable: (last: T) => boolean };
 
-const KEEP_OPEN = { kind: "open" } as const;
-const KEEP_NONE = { kind: "none" } as const;
-
 interface Follow<T> {
   readonly update: (data: T) => void;
   readonly end: (message: string | undefined) => void;
@@ -171,19 +168,11 @@ interface FeedPool<T> {
     connection: Connection,
     streamKey: string,
     openStream: OpenStream<T>,
-    idle: Idle<T>,
     onChange: () => void,
-  ): () => void;
-  warm(
-    connection: Connection,
-    streamKey: string,
-    openStream: OpenStream<T>,
-    idle: Idle<T>,
-    holdMs: number,
   ): () => void;
 }
 
-function createFeedPool<T>(): FeedPool<T> {
+function createFeedPool<T>(idle: Idle<T> = { kind: "open" }): FeedPool<T> {
   const byConnection = new WeakMap<Connection, Map<string, SharedEntry<T>>>();
 
   const open = (
@@ -191,7 +180,6 @@ function createFeedPool<T>(): FeedPool<T> {
     retention: Retention,
     streamKey: string,
     openStream: OpenStream<T>,
-    idle: Idle<T>,
   ): SharedEntry<T> => {
     let stop: () => void = () => undefined;
     const set = (state: FeedState<T>): void => {
@@ -204,7 +192,7 @@ function createFeedPool<T>(): FeedPool<T> {
       stop = follow((signal) => entry.opening(signal, shown), shown, {
         update: (data) => {
           if (!entry.parked) return set({ status: "ready", data });
-          if (idle.kind !== "parked" || !idle.parkable(data)) return entry.dispose();
+          if (!parkable(data)) return entry.dispose();
           entry.state = { status: "ready", data };
           start();
         },
@@ -238,11 +226,8 @@ function createFeedPool<T>(): FeedPool<T> {
       },
       park: () => {
         if (entry.disposed || entry.parked || entry.listeners.size > 0) return;
-        if (idle.kind === "open") return;
         const { state } = entry;
-        if (idle.kind === "none" || state.status !== "ready" || !idle.parkable(state.data)) {
-          return entry.dispose();
-        }
+        if (state.status !== "ready" || !parkable(state.data)) return entry.dispose();
         entry.parked = true;
         start();
       },
@@ -258,25 +243,13 @@ function createFeedPool<T>(): FeedPool<T> {
     return entry;
   };
 
-  const pool: FeedPool<T> = {
+  const parkable = (last: T): boolean => idle.kind === "parked" && idle.parkable(last);
+
+  return {
     read(connection, streamKey) {
       return byConnection.get(connection)?.get(streamKey)?.state;
     },
-    warm(connection, streamKey, openStream, idle, holdMs) {
-      const release = pool.subscribe(connection, streamKey, openStream, idle, () => undefined);
-      let held = true;
-      const letGo = (): void => {
-        if (!held) return;
-        held = false;
-        clearTimeout(timer);
-        release();
-      };
-      const timer = setTimeout(letGo, holdMs);
-
-      unref(timer);
-      return letGo;
-    },
-    subscribe(connection, streamKey, openStream, idle, onChange) {
+    subscribe(connection, streamKey, openStream, onChange) {
       let entries = byConnection.get(connection);
       if (entries === undefined) {
         entries = new Map();
@@ -285,7 +258,7 @@ function createFeedPool<T>(): FeedPool<T> {
       const retention = retentionFor(connection);
       let entry = entries.get(streamKey);
       if (entry === undefined) {
-        entry = open(entries, retention, streamKey, openStream, idle);
+        entry = open(entries, retention, streamKey, openStream);
       } else {
         entry.opening = openStream;
         clearTimeout(entry.idleTimer);
@@ -316,35 +289,34 @@ function createFeedPool<T>(): FeedPool<T> {
       };
     },
   };
-
-  return pool;
 }
 
 function useSharedSnapshotFeed<T>(
   pool: FeedPool<T>,
   connection: Connection,
-  key: string | undefined,
   streamKey: string | undefined,
   openStream: OpenStream<T>,
-  idle: Idle<T> = KEEP_OPEN,
+  attempt = 0,
 ): FeedState<T> {
   const subscribe = useCallback(
     (onChange: () => void) =>
-      key === undefined || streamKey === undefined
+      streamKey === undefined
         ? () => undefined
-        : pool.subscribe(connection, streamKey, openStream, idle, onChange),
-    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- streamKey and connection name the watch, and key says when to subscribe again.
-    [pool, connection, key, streamKey],
+        : // oxlint-disable-next-line react/memo-dependencies -- streamKey and connection name the watch, and a new attempt subscribes again.
+          pool.subscribe(connection, streamKey, openStream, onChange),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the callback never reads attempt, but a new one must subscribe again.
+    [pool, connection, streamKey, attempt],
   );
   const read = (): FeedState<T> =>
-    key === undefined || streamKey === undefined
-      ? IDLE
-      : (pool.read(connection, streamKey) ?? LOADING);
+    streamKey === undefined ? IDLE : (pool.read(connection, streamKey) ?? LOADING);
   return useSyncExternalStore(subscribe, read, read);
 }
 
-const chatsPool = createFeedPool<ChatsListChange & { readonly limit: number }>();
-const turnsPool = createFeedPool<ChatsChange>();
+const chatsPool = createFeedPool<ChatsListChange & { readonly limit: number }>({ kind: "none" });
+const turnsPool = createFeedPool<ChatsChange>({
+  kind: "parked",
+  parkable: (last) => last.sequence !== undefined && !last.runs.some(runIsActive),
+});
 const workPool = createFeedPool<ChatsWorkChange>();
 const activityPool = createFeedPool<ActivityListed>();
 const terminalsPool = createFeedPool<TerminalsListed>();
@@ -444,20 +416,10 @@ export function useChatsFeed(
   connection: Connection,
   limit = 50,
 ): FeedState<ChatsListChange & { readonly limit: number }> {
-  return useSharedSnapshotFeed(
-    chatsPool,
-    connection,
-    "chats.watch",
-    `chats.watch:${String(limit)}`,
-    (signal) => limitedChats(connection, limit, signal),
-    KEEP_NONE,
+  return useSharedSnapshotFeed(chatsPool, connection, `chats.watch:${String(limit)}`, (signal) =>
+    limitedChats(connection, limit, signal),
   );
 }
-
-const parkTurns: Idle<ChatsChange> = {
-  kind: "parked",
-  parkable: (last) => last.sequence !== undefined && !last.runs.some(runIsActive),
-};
 
 const WARM_HOLD_MS = 3000;
 
@@ -488,14 +450,12 @@ export function useTurnsFeed(
   attempt = 0,
   { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsChange> {
-  const streamKey = chatId === undefined ? undefined : turnsKey(chatId, brief);
   return useSharedSnapshotFeed(
     turnsPool,
     connection,
-    streamKey === undefined ? undefined : `${streamKey}:${String(attempt)}`,
-    streamKey,
+    chatId === undefined ? undefined : turnsKey(chatId, brief),
     openTurns(connection, chatId ?? "", brief),
-    parkTurns,
+    attempt,
   );
 }
 
@@ -510,13 +470,23 @@ export function warmTurnsFeed(
   chatId: IdChat,
   { brief = false }: WorkReadOptions = {},
 ): () => void {
-  return turnsPool.warm(
+  const release = turnsPool.subscribe(
     connection,
     turnsKey(chatId, brief),
     openTurns(connection, chatId, brief),
-    parkTurns,
-    WARM_HOLD_MS,
+    () => undefined,
   );
+  let held = true;
+  const letGo = (): void => {
+    if (!held) return;
+    held = false;
+    clearTimeout(timer);
+    release();
+  };
+  const timer = setTimeout(letGo, WARM_HOLD_MS);
+
+  unref(timer);
+  return letGo;
 }
 
 /** How {@linkcode useWorkFeed} and {@linkcode useTurnSteps} read a turn's steps. */
@@ -544,7 +514,7 @@ export function useWorkFeed(
     chatId === undefined || turnId === undefined
       ? undefined
       : `work.watch:${chatId}:${turnId}${brief ? ":brief" : ""}`;
-  return useSharedSnapshotFeed(workPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(workPool, connection, key, (signal) =>
     connection.watch(
       "work.watch",
       { chat: chatId ?? "", turn: turnId ?? "", ...(brief ? { brief } : {}) },
@@ -555,12 +525,8 @@ export function useWorkFeed(
 
 /** What waits on the owner across chats, from `activity.watch`. */
 export function useActivityFeed(connection: Connection): FeedState<ActivityListed> {
-  return useSharedSnapshotFeed(
-    activityPool,
-    connection,
-    "activity.watch",
-    "activity.watch",
-    (signal) => connection.watch("activity.watch", {}, { signal }),
+  return useSharedSnapshotFeed(activityPool, connection, "activity.watch", (signal) =>
+    connection.watch("activity.watch", {}, { signal }),
   );
 }
 
@@ -570,7 +536,7 @@ export function useTerminalsFeed(
   chatId: IdChat | undefined,
 ): FeedState<TerminalsListed> {
   const key = chatId === undefined ? undefined : `terminals.watch:${chatId}`;
-  return useSharedSnapshotFeed(terminalsPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(terminalsPool, connection, key, (signal) =>
     connection.watch("terminals.watch", { chat: chatId }, { signal }),
   );
 }
@@ -581,14 +547,14 @@ export function useCanvasesFeed(
   chatId: IdChat | undefined,
 ): FeedState<CanvasCanvases> {
   const key = chatId === undefined ? undefined : `canvas.watch:${chatId}`;
-  return useSharedSnapshotFeed(canvasesPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(canvasesPool, connection, key, (signal) =>
     connection.watch("canvas.watch", { chat: chatId ?? "" }, { signal }),
   );
 }
 
 /** The providers and models, from `models.watch`. */
 export function useModelsFeed(connection: Connection): FeedState<ModelsView> {
-  return useSharedSnapshotFeed(modelsPool, connection, "models.watch", "models.watch", (signal) =>
+  return useSharedSnapshotFeed(modelsPool, connection, "models.watch", (signal) =>
     connection.watch("models.watch", {}, { signal }),
   );
 }
@@ -599,7 +565,7 @@ export function useCatalogFeed(
   folder: string | undefined,
 ): FeedState<ResourcesCatalog> {
   const key = folder === undefined ? undefined : `catalog.watch:${folder}`;
-  return useSharedSnapshotFeed(catalogPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(catalogPool, connection, key, (signal) =>
     connection.watch("catalog.watch", { folder }, { signal }),
   );
 }
@@ -610,7 +576,7 @@ export function useFolderOrHomeCatalogFeed(
   folder: string | undefined,
 ): FeedState<ResourcesCatalog> {
   const key = `catalog.watch:${folder ?? "~"}`;
-  return useSharedSnapshotFeed(catalogPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(catalogPool, connection, key, (signal) =>
     connection.watch("catalog.watch", folder === undefined ? {} : { folder }, { signal }),
   );
 }
@@ -618,19 +584,15 @@ export function useFolderOrHomeCatalogFeed(
 /** The server's settings, from `settings.watch`. */
 export function useSettingsFeed(connection: Connection): FeedState<Events<"settings.watch">> {
   const key = "settings.watch";
-  return useSharedSnapshotFeed(settingsPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(settingsPool, connection, key, (signal) =>
     connection.watch("settings.watch", {}, { signal }),
   );
 }
 
 /** The owner's workspaces, from `workspaces.watch`. */
 export function useWorkspacesFeed(connection: Connection): FeedState<WorkspacesWorkspaceList> {
-  return useSharedSnapshotFeed(
-    workspacesPool,
-    connection,
-    "workspaces.watch",
-    "workspaces.watch",
-    (signal) => connection.watch("workspaces.watch", {}, { signal }),
+  return useSharedSnapshotFeed(workspacesPool, connection, "workspaces.watch", (signal) =>
+    connection.watch("workspaces.watch", {}, { signal }),
   );
 }
 
@@ -640,7 +602,7 @@ export function useGitFeed(
   folder: string | undefined,
 ): FeedState<WorkspaceChange> {
   const key = folder === undefined ? undefined : `git.watch:${folder}`;
-  return useSharedSnapshotFeed(gitPool, connection, key, key, (signal) =>
+  return useSharedSnapshotFeed(gitPool, connection, key, (signal) =>
     connection.watch("git.watch", { folder: folder ?? "" }, { signal }),
   );
 }

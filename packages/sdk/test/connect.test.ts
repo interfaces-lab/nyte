@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.ts";
 import type { Connection, Upload } from "../src/connect/index.ts";
-import { ServerError } from "../src/server/client.ts";
+import { first, ServerError } from "../src/server/client.ts";
 import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
 import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
@@ -858,7 +858,7 @@ test("a turns.watch after the sequence a parked feed holds sends nothing until t
   try {
     await opened(connection);
     await connection.call("chats.create", { id: chat, title: "parked" });
-    const held = await first(connection, chat);
+    const held = await first(connection, "turns.watch", { chat });
     const quiet = connection
       .watch("turns.watch", { chat, after: held.sequence })
       [Symbol.asyncIterator]();
@@ -868,7 +868,7 @@ test("a turns.watch after the sequence a parked feed holds sends nothing until t
     expect(moved.done === true ? undefined : moved.value.chat.title).toBe("moved");
     await quiet.return?.();
 
-    const now = await first(connection, chat);
+    const now = await first(connection, "turns.watch", { chat });
     const parked = connection
       .watch("turns.watch", { chat, after: now.sequence })
       [Symbol.asyncIterator]();
@@ -882,8 +882,3 @@ test("a turns.watch after the sequence a parked feed holds sends nothing until t
     connection.close();
   }
 });
-
-async function first(connection: Connection, chat: IdChat): Promise<ChatsChange> {
-  for await (const event of connection.watch("turns.watch", { chat })) return event;
-  throw new Error(`turns.watch of ${chat} ended before its first event`);
-}
