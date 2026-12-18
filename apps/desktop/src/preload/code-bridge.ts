@@ -35,6 +35,7 @@ const code: CodeBridge = {
 
     return () => ipcRenderer.off(CODE_CHANNELS.showChat, forward);
   },
+  closing: () => ipcRenderer.sendSync(CODE_CHANNELS.closing) === true,
   windows: {
     dragMove: (payload) => ipcRenderer.send(CODE_CHANNELS.dragMove, payload),
     dragCancel: (dragId) => ipcRenderer.send(CODE_CHANNELS.dragCancel, dragId),

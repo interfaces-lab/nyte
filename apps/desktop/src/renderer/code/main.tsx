@@ -17,6 +17,8 @@ import { applyAppearance } from "./appearance.ts";
 import { baseName } from "./format.ts";
 import { deviceSettings as settings } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
+import type { DocumentTab } from "./split-layout.ts";
+import { keepCodeWindowPlace } from "./window-address.ts";
 
 function windowTitle(folder: string): string {
   return `Nyte Code — ${baseName(folder)}`;
@@ -40,6 +42,9 @@ function Root({
 }): ReactElement {
   const [folder, setFolder] = useState(first.folder);
 
+  const keepPlace = (shown: string, tab: DocumentTab | undefined): void =>
+    keepCodeWindowPlace({ folder: shown, tab }, location, history);
+
   const host: HostBridge | undefined =
     bridge === undefined
       ? undefined
@@ -49,6 +54,7 @@ function Root({
 
             if (picked === null) return;
             document.title = windowTitle(picked);
+            keepPlace(picked, undefined);
             setFolder(picked);
           },
           onCommand: bridge.onCommand,
@@ -65,6 +71,7 @@ function Root({
         connection={connection}
         folder={folder}
         settings={settings}
+        onTabShown={(tab) => keepPlace(folder, tab)}
         {...(host === undefined ? {} : { host })}
         {...(folder === first.folder && first.tab !== undefined ? { initialTab: first.tab } : {})}
         {...(folder === first.folder && first.sidebarOpen !== undefined

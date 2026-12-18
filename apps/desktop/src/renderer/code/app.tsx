@@ -15,7 +15,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
@@ -65,7 +65,7 @@ import {
   updateRenamedTabs,
 } from "./split-layout.ts";
 import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
-import { useTerminals } from "./terminals.tsx";
+import { useTerminals, windowTerminals, withKeptTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
 import type { DocumentSymbol } from "./symbols.ts";
 import { pruneMapKey, useWindowTabDrag } from "./tab-drag.ts";
@@ -130,6 +130,7 @@ export function App({
   initialTab,
   initialSidebarOpen,
   initialChat,
+  onTabShown,
 }: {
   readonly connection: Connection;
   readonly folder: string;
@@ -139,15 +140,22 @@ export function App({
   readonly initialSidebarOpen?: boolean;
   /** The chat to dock, as the Nyte app opened this window from it. */
   readonly initialChat?: IdChat;
+  /** The file or diff in front changed, for the window to open it again after a reload. */
+  readonly onTabShown?: (tab: DocumentTab | undefined) => void;
 }): ReactElement {
   const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
   const [feed] = useState(() => createWorkspaceFeed(connection, folder));
   const workspace = useSyncExternalStore(feed.subscribe, feed.get);
 
+  const [keptTerminals] = useState(() => windowTerminals(folder));
   const [layout, setLayout] = useState(() => {
     const base = createLayout(nextNodeId);
 
-    return initialTab === undefined ? base : openTab(base, initialTab);
+    return withKeptTerminals(
+      initialTab === undefined ? base : openTab(base, initialTab),
+      keptTerminals,
+      nextNodeId,
+    );
   });
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT);
   const [sidebarDrag, setSidebarDrag] = useState<number | undefined>();
@@ -182,6 +190,7 @@ export function App({
     layout,
     updateLayout: setLayout,
     newId: nextNodeId,
+    kept: keptTerminals,
   });
 
   const panes = listPanes(layout.root);
@@ -191,6 +200,17 @@ export function App({
   const activePath =
     currentTab === undefined || currentTab.kind === "terminal" ? null : currentTab.path;
   const activeFilePath = currentTab?.kind === "file" ? currentTab.path : null;
+  const shownTab =
+    currentTab === undefined || currentTab.kind === "terminal" ? undefined : currentTab;
+  const shownTabKey =
+    shownTab === undefined
+      ? ""
+      : `${shownTab.kind === "diff" ? shownTab.style : shownTab.kind}:${shownTab.path}`;
+
+  const tabShown = useEffectEvent(() => onTabShown?.(shownTab));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the window's address, outside React, on the tab in front
+  useEffect(() => tabShown(), [shownTabKey]);
 
   useMountEffect(() => feed.start());
 

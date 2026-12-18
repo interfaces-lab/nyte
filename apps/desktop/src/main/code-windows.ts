@@ -1,5 +1,6 @@
 import { basename, dirname } from "node:path";
 import { BrowserWindow, dialog, ipcMain, screen } from "electron";
+import type { IpcMainEvent } from "electron";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import type {
   CodeAcceptTab,
@@ -59,6 +60,7 @@ interface Entry {
   ready: boolean;
   readonly waiting: string[];
   chat: string | undefined;
+  closing: boolean;
 }
 
 interface ActiveDrag {
@@ -114,7 +116,14 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
     });
     const id = window.webContents.id;
-    const entry: Entry = { window, folder, ready: false, waiting: [], chat: undefined };
+    const entry: Entry = {
+      window,
+      folder,
+      ready: false,
+      waiting: [],
+      chat: undefined,
+      closing: false,
+    };
 
     entries.set(id, entry);
     ports.onFolder?.(folder);
@@ -122,6 +131,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       entries.delete(id);
       entries.set(id, entry);
       ports.onFolder?.(entry.folder);
+    });
+    // WARNING: Electron emits `close` before the page's `beforeunload`, which asks for `closing`; a reload emits none.
+    window.on("close", () => {
+      entry.closing = true;
     });
     window.on("closed", () => {
       entries.delete(id);
@@ -246,6 +259,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     CODE_CHANNELS.closeWindow,
     ignoreUntrusted((event) => entries.get(event.sender.id)?.window.close()),
   );
+  ipcMain.on(CODE_CHANNELS.closing, (event: IpcMainEvent) => {
+    // WARNING: the page waits on this answer, so every sender gets one; a page main doesn't know stops its terminals as before.
+    event.returnValue = entries.get(event.sender.id)?.closing ?? true;
+  });
   ipcMain.on(
     CODE_CHANNELS.dragMove,
     ignoreUntrusted((event, { dragId, folder, label }: CodeDragMove) => {

@@ -12,6 +12,7 @@ export const CODE_CHANNELS = {
   closeWindow: "nyte-code:close-window",
   openFile: "nyte-code:open-file",
   showChat: "nyte-code:show-chat",
+  closing: "nyte-code:closing",
 } as const;
 
 export type CodeMenuCommand =
@@ -110,6 +111,11 @@ export interface CodeBridge {
   readonly onOpenFile: (listener: (path: string) => void) => () => void;
   /** A chat the Nyte app asked this window to dock, as it opened Nyte Code on this folder. */
   readonly onShowChat: (listener: (chat: string) => void) => () => void;
+  /**
+   * Whether this window is closing, asked as its page unloads: a close stops its terminals, a
+   * reload leaves them running for the page that loads next.
+   */
+  readonly closing: () => boolean;
   /** Tabs dragged between Nyte Code windows on one folder. */
   readonly windows: {
     readonly dragMove: (payload: CodeDragMove) => void;

@@ -2,6 +2,8 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { create, props } from "@stylexjs/stylex";
 import { lazy, Suspense, useState } from "react";
 import type { ReactElement } from "react";
+import { keptTerminals } from "./kept-terminals.ts";
+import type { KeptTerminals } from "./kept-terminals.ts";
 import {
   activeTab,
   hideTerminals,
@@ -16,6 +18,39 @@ import type { SplitLayout, TerminalTab } from "./split-layout.ts";
 const TerminalSession = lazy(async () => ({
   default: (await import("./terminal-session.tsx")).TerminalSession,
 }));
+
+function sessionArea(): Storage | undefined {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The window's terminals on `folder`, kept across reloads of its page. */
+export function windowTerminals(folder: string): KeptTerminals {
+  return keptTerminals(sessionArea(), folder);
+}
+
+/**
+ * `layout` with the terminals the page before this one showed back along the bottom edge, as a
+ * reload finds them.
+ */
+export function withKeptTerminals(
+  layout: SplitLayout,
+  kept: KeptTerminals,
+  newId: () => string,
+): SplitLayout {
+  const { away, terminals } = kept.read();
+
+  return away
+    ? layout
+    : showTerminals(
+        layout,
+        terminals.map((each) => each.tab),
+        newId,
+      );
+}
 
 /** The lowest "Terminal N" no open terminal has, so the count starts over once they are closed. */
 export function nextTerminalTitle(titles: readonly string[]): string {
@@ -53,14 +88,21 @@ export function useTerminals({
   layout,
   updateLayout,
   newId,
+  kept,
 }: {
   readonly connection: Connection;
   readonly folder: string;
   readonly layout: SplitLayout;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
+  /** Where the window keeps its terminals for its next page; `withKeptTerminals` shows them. */
+  readonly kept: KeptTerminals;
 }): Terminals {
-  const [away, setAway] = useState<readonly TerminalTab[]>([]);
+  const [away, setAwayState] = useState<readonly TerminalTab[]>(() => {
+    const before = kept.read();
+
+    return before.away ? before.terminals.map((each) => each.tab) : [];
+  });
   const [hosts] = useState(() => new Map<string, HTMLElement>());
   const shown = terminalTabs(layout);
   const drawn = new Set(
@@ -73,10 +115,15 @@ export function useTerminals({
     }),
   );
 
-  const host = (id: string): HTMLElement => {
-    const kept = hosts.get(id);
+  const setAway = (tabs: readonly TerminalTab[]): void => {
+    setAwayState(tabs);
+    kept.putAway(tabs.length > 0);
+  };
 
-    if (kept !== undefined) return kept;
+  const host = (id: string): HTMLElement => {
+    const existing = hosts.get(id);
+
+    if (existing !== undefined) return existing;
     const made = document.createElement("div");
 
     made.className = props(styles.host).className ?? "";
@@ -134,7 +181,8 @@ export function useTerminals({
 
   const retitle = (id: string, title: string): void => {
     updateLayout((current) => renameTerminal(current, id, title));
-    setAway((current) =>
+    kept.retitle(id, title);
+    setAwayState((current) =>
       current.some((tab) => tab.id === id && tab.title !== title)
         ? current.map((tab) => (tab.id === id ? { ...tab, title } : tab))
         : current,
@@ -156,7 +204,10 @@ export function useTerminals({
             folder={folder}
             host={host(tab.id)}
             visible={drawn.has(tab.id)}
+            kept={() => kept.terminal(tab.id)}
             onTitle={(title) => retitle(tab.id, title)}
+            onStart={(terminal) => kept.keep(tab, terminal)}
+            onClose={() => kept.forget(tab.id)}
           />
         ))}
       </Suspense>

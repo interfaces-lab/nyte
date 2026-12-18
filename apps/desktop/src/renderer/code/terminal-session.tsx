@@ -91,6 +91,20 @@ function createTerminalId(): IdTerminal {
   return `term_${crypto.randomUUID().toLowerCase()}`;
 }
 
+const closings = new WeakMap<Event, boolean>();
+
+// WARNING: only main tells a close, which stops the shells, from a reload, which keeps them; without the Code bridge every unload is a close.
+function windowClosing(event: Event): boolean {
+  const known = closings.get(event);
+
+  if (known !== undefined) return known;
+  const closing = window.nyteCode?.closing() ?? true;
+
+  closings.set(event, closing);
+
+  return closing;
+}
+
 function attachTerminalInput(host: {
   readonly terminal: Terminal;
   readonly element: HTMLElement;
@@ -288,8 +302,8 @@ function mountTerminalSession(input: {
 
   window.addEventListener(
     "beforeunload",
-    () => {
-      if (startState !== "idle") cleanupServer();
+    (event) => {
+      if (startState !== "idle" && windowClosing(event)) cleanupServer();
     },
     { capture: true, signal: stop.signal },
   );
@@ -681,10 +695,11 @@ function TerminalTabSession(propsInput: {
   readonly tab: TerminalRun;
   readonly visible: boolean;
   readonly onTitle: (title: string) => void;
+  readonly onStart: (terminal: IdTerminal) => void;
   readonly onStatus: (status: TerminalStatus) => void;
   readonly onRestart: () => void;
 }): ReactElement {
-  const { connection, folder, tab, visible, onTitle, onStatus, onRestart } = propsInput;
+  const { connection, folder, tab, visible, onTitle, onStart, onStatus, onRestart } = propsInput;
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<SessionController | null>(null);
   const initialVisible = useRef(visible);
@@ -693,6 +708,7 @@ function TerminalTabSession(propsInput: {
     const container = containerRef.current;
 
     if (container === null) return;
+    onStart(tab.terminalId);
     const controller = mountTerminalSession({
       connection,
       folder,
@@ -754,26 +770,38 @@ function TerminalTabSession(propsInput: {
 
 /**
  * One terminal's shell, drawn into its host for as long as the terminal has a tab, shown or put
- * away. Its last unmount stops the shell.
+ * away. Its last unmount stops the shell; a reload of the page leaves it running, and the tab the
+ * next page shows from `kept` takes it up again.
  */
 export function TerminalSession({
   connection,
   folder,
   host,
   visible,
+  kept,
   onTitle,
+  onStart,
+  onClose,
 }: {
   readonly connection: Connection;
   readonly folder: string;
   readonly host: HTMLElement;
   readonly visible: boolean;
+  /** The shell the page before this one started for the tab, to show again. */
+  readonly kept: () => IdTerminal | undefined;
   readonly onTitle: (title: string) => void;
+  /** The tab shows `terminal`: its first shell, or the one Restart made. */
+  readonly onStart: (terminal: IdTerminal) => void;
+  /** The tab is gone, and its shell with it. */
+  readonly onClose: () => void;
 }): ReactElement {
   const [run, setRun] = useState<TerminalRun>(() => ({
-    terminalId: createTerminalId(),
+    terminalId: kept() ?? createTerminalId(),
     status: { kind: "starting" },
     generation: 0,
   }));
+
+  useMountEffect(() => onClose);
 
   return createPortal(
     <TerminalTabSession
@@ -783,6 +811,7 @@ export function TerminalSession({
       tab={run}
       visible={visible}
       onTitle={onTitle}
+      onStart={onStart}
       onStatus={(status) => setRun((current) => ({ ...current, status }))}
       onRestart={() =>
         setRun((current) => ({
