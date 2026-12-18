@@ -286,9 +286,6 @@ importers:
       '@tiptap/react':
         specifier: ^3.35.2
         version: 3.35.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
-      beautiful-mermaid:
-        specifier: ^1.1.3
-        version: 1.1.3
       mdast-util-from-markdown:
         specifier: ^2.1.0
         version: 2.1.0(supports-color@8.1.1)
@@ -961,6 +958,9 @@ importers:
       '@tanstack/react-table':
         specifier: ^9.3.1
         version: 9.3.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
+      beautiful-mermaid:
+        specifier: ^1.1.3
+        version: 1.1.3
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)

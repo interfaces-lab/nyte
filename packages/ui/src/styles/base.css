@@ -230,6 +230,10 @@
     background: var(--nyte-bg-scrim);
   }
 
+  [data-nyte-code] span {
+    color: light-dark(var(--diffs-token-light), var(--diffs-token-dark));
+  }
+
   @media (hover: none) and (pointer: coarse) {
     input,
     select,

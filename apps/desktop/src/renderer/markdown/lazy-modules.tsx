@@ -2,8 +2,7 @@ import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 
 const entries = {
-  highlight: () => import("./highlight-code.ts"),
-  mermaid: () => import("./mermaid-render.ts"),
+  highlight: () => import("@nyte-ai/ui/highlights"),
   pdf: () => import("../editor/pdf/pdf.deferred.ts"),
   images: () => import("../images/image-viewer.deferred.tsx"),
 };

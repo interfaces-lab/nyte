@@ -1,16 +1,16 @@
-import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { Button } from "@nyte-ai/ui/button";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { loadDeferred, useDeferred } from "./lazy-modules.tsx";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+
+import { Button } from "../button.tsx";
+import { hairline } from "../styles/hairline.stylex.ts";
+import { radius, space } from "../styles/schema.stylex.ts";
+import { text } from "../styles/text.stylex.ts";
+import { role, type } from "../styles/vars.stylex.ts";
+import { surfaceTheme } from "../surface-theme.ts";
+import { useMountEffect } from "../use-mount-effect.ts";
 import { CodeBlock } from "./code-block.tsx";
-import { MorphText } from "../shared/morph-text.tsx";
+import { loadDeferred, useDeferred } from "./deferred.ts";
 
 const styles = create({
   figure: {
@@ -51,6 +51,11 @@ const styles = create({
   },
 });
 
+/**
+ * A Mermaid diagram drawn from its source, with a button that shows the source instead. The
+ * renderer loads the first time a diagram mounts. A diagram it can't draw, or one too large to
+ * draw quickly, shows as a code block.
+ */
 export function MermaidDiagram({ source }: { readonly source: string }): ReactElement {
   const mermaid = useDeferred("mermaid");
 
@@ -63,7 +68,7 @@ export function MermaidDiagram({ source }: { readonly source: string }): ReactEl
     mermaid === undefined || mermaid === "failed" ? undefined : mermaid.renderDiagram(source);
 
   if (mermaid === "failed" || rendered?.kind === "source") {
-    return <CodeBlock code={source} lang="mermaid" />;
+    return <CodeBlock code={source} language="mermaid" />;
   }
 
   return (
@@ -74,11 +79,11 @@ export function MermaidDiagram({ source }: { readonly source: string }): ReactEl
           aria-expanded={sourceVisible}
           onClick={() => setSourceVisible((visible) => !visible)}
         >
-          <MorphText text={sourceVisible ? "Show diagram" : "Show source"} />
+          {sourceVisible ? "Show Diagram" : "Show Source"}
         </Button>
       </figcaption>
       {sourceVisible ? (
-        <CodeBlock code={source} lang="mermaid" />
+        <CodeBlock code={source} language="mermaid" />
       ) : (
         <div data-nyte-scrollport {...props(styles.viewport)}>
           {rendered === undefined ? (

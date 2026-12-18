@@ -18,7 +18,7 @@ import type { Components } from "@nyte-ai/ui/words/react";
 import { create, props } from "@stylexjs/stylex";
 import type { ComponentProps, ReactElement, SyntheticEvent } from "react";
 import { WORD_CHARACTER, wordStart } from "../editor/completion.ts";
-import { highlightCode } from "../markdown/highlight-code.ts";
+import { highlightCode } from "@nyte-ai/ui/highlights";
 import { fileUriToRelative } from "./lsp.ts";
 import { editorHighlighterOptions } from "./syntax-themes.ts";
 import type {

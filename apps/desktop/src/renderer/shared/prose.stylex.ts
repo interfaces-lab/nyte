@@ -205,52 +205,10 @@ export const proseStyles = create({
   imageLabel: { color: role.contentSecondary },
 });
 
-export const codeBlockStyles = create({
-  figure: {
-    position: "relative",
-    marginBlockStart: { default: space.s2, ":first-child": 0 },
-    marginBlockEnd: { default: space.s2, ":last-child": 0 },
-    marginInline: 0,
-    overflow: "clip",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    borderRadius: radius.card,
-    backgroundColor: role.bgBase,
-    "--_code-copy-opacity": {
-      default: 0,
-      ":hover": { [media.hover]: 1 },
-      ":focus-within": 1,
-      ":has([data-copied])": 1,
-    },
-  },
+export const codeSlotStyles = create({
   slot: {
     marginBlockStart: { default: space.s2, ":first-child": 0 },
     marginBlockEnd: { default: space.s2, ":last-child": 0 },
     marginInline: 0,
-  },
-  scroll: { maxWidth: "100%", overflowX: "auto", overflowY: "hidden" },
-  pre: {
-    margin: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2_5,
-    color: role.contentPrimary,
-    fontWeight: type.weightRegular,
-    whiteSpace: "pre",
-    userSelect: "text",
-  },
-  copy: {
-    position: "absolute",
-    insetBlockStart: space.s1,
-    insetInlineEnd: space.s1,
-    zIndex: 1,
-    display: "flex",
-    opacity: "var(--_code-copy-opacity)",
-    transitionProperty: "opacity",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOut,
   },
 });

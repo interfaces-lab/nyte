@@ -1,4 +1,4 @@
-import { MERMAID_COLORS, cleanMermaidSvg } from "@nyte-ai/ui/mermaid-theme";
+import { MERMAID_COLORS, cleanMermaidSvg } from "../mermaid-theme.ts";
 import { renderMermaidSVG } from "beautiful-mermaid";
 
 export type DiagramResult =

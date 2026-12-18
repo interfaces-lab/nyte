@@ -13,12 +13,10 @@ import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fileFromUrl, referenceTitle } from "../composer/message-references.ts";
 import type { MessageReference } from "../composer/message-references.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { CodeBlock } from "../markdown/code-block.tsx";
-import { MarkdownTable } from "../markdown/table.tsx";
-import type { MarkdownCell, MarkdownRow } from "../markdown/table.tsx";
+import { CodeBlock, MarkdownTable, MermaidDiagram } from "@nyte-ai/ui/markdown";
+import type { MarkdownCell, MarkdownRow } from "@nyte-ai/ui/markdown";
 import { inlineCodeReference } from "../markdown/code-citations.ts";
-import { MermaidDiagram } from "../markdown/mermaid-diagram.tsx";
-import { codeBlockStyles, proseStyles } from "./prose.stylex.ts";
+import { codeSlotStyles, proseStyles } from "./prose.stylex.ts";
 
 const AGENT_LINK = "agent:";
 
@@ -73,7 +71,7 @@ function styled(tag: string, style: { readonly className?: string }): (html: str
 
 const tableHostClass = props(proseStyles.tableHost).className ?? "";
 
-const slotClass = props(codeBlockStyles.slot).className ?? "";
+const slotClass = props(codeSlotStyles.slot).className ?? "";
 
 const inlineCodeClass = props(proseStyles.inlineCode).className ?? "";
 
@@ -294,7 +292,7 @@ function IslandContent({ island }: { readonly island: Island }): ReactNode {
       return !island.open && island.language === "mermaid" ? (
         <MermaidDiagram source={island.code} />
       ) : (
-        <CodeBlock code={island.code} lang={island.language} streaming={island.open} />
+        <CodeBlock code={island.code} language={island.language} streaming={island.open} />
       );
     case "agent":
       return citation({ session: island.session, label: island.label });

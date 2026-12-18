@@ -19,7 +19,7 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
-import { CodeText } from "../markdown/code-block.tsx";
+import { CodeText } from "@nyte-ai/ui/markdown";
 import { Prose } from "../shared/prose.tsx";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { CodeActionsMenu } from "./code-actions-menu.tsx";
@@ -220,7 +220,7 @@ export function DeclarationPopups({
         >
           {parts.signature !== undefined && (
             <EditorPopupSignature>
-              <CodeText code={parts.signature.code} lang={parts.signature.lang} />
+              <CodeText code={parts.signature.code} language={parts.signature.lang} />
             </EditorPopupSignature>
           )}
           {parts.body !== "" && (
