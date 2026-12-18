@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell }
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
 import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
+import { errorMessage } from "../shared/error-message.ts";
 import type { ServerActivity } from "../shared/update-state.ts";
 import type {
   ShellAppInfo,
@@ -30,17 +31,19 @@ import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
-import { installLaunchAgent, LAUNCH_AGENT_LABEL } from "./launchd.ts";
+import { installLaunchAgent, LAUNCH_AGENT_LABEL, launchAgentNyte } from "./launchd.ts";
 import { launchctl, LEGACY_HOST_LABEL, retireLegacyHost } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle } from "./local-proxy.ts";
-import { adoptStagedCli, stageCli } from "./native/cli.ts";
+import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
-import { followServer, readActivity, runWorking } from "./server-link.ts";
+import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import { ensureServer, retireServer } from "./server-process.ts";
+import type { ServerControl } from "./server-control.ts";
+import { drifted, ensureServer, retireServer } from "./server-process.ts";
+import type { ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsUpdates } from "./settings-verbs.ts";
@@ -70,8 +73,8 @@ const nyteHome =
 
 const socketPath = join(nyteHome, "server", "nyte.sock");
 
-const bundledNyte =
-  app.isPackaged && process.platform !== "win32" ? join(process.resourcesPath, "nyte") : undefined;
+const stagesCli = app.isPackaged && process.platform !== "win32";
+const stages = join(app.getPath("userData"), "cli");
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
 
 const MIN_WIDTH = 500;
@@ -95,11 +98,8 @@ let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
 let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
-let serverProcess: Pick<HostProbe, "starting" | "stale" | "failed"> = {
-  starting: false,
-  stale: false,
-  failed: false,
-};
+let serverControl: Promise<ServerControl> | undefined;
+let serverProcess: Pick<HostProbe, "starting" | "failed"> = { starting: false, failed: false };
 
 const updatesReady = Promise.withResolvers<void>();
 const readyWindows = new WeakSet<BrowserWindow>();
@@ -400,47 +400,52 @@ function serverActivity(link: ServerLink): Promise<ServerActivity> {
   return server === undefined ? Promise.resolve(IDLE) : readActivity(server).catch(() => IDLE);
 }
 
-let serverWork: Promise<void> | undefined;
+function reloadWindows(): void {
+  for (const window of shownWindows()) window.webContents.reload();
+}
 
-function keepServer(link: ServerLink): void {
-  if (bundledNyte === undefined) return;
-  const command = { nyte: bundledNyte, nyteHome, node: process.execPath };
+let serverWork: Promise<ServerStart> | undefined;
+
+function keepServer(): Promise<ServerStart> | undefined {
+  const control = serverControl;
+
+  if (control === undefined) return undefined;
 
   serverWork ??= (async () => {
-    serverProcess = { ...serverProcess, starting: true };
+    serverProcess = { starting: true, failed: false };
     hostTray?.refresh();
-    const started = await ensureServer(command, async () => {
-      const activity = await readActivity(link.connection);
-
-      return activity.runs === 0 && activity.jobs === 0;
-    });
+    const started = await control.then(
+      ({ command }) => ensureServer(command),
+      (cause: unknown): ServerStart => ({ kind: "failed", message: errorMessage(cause) }),
+    );
 
     if (started.kind === "failed") {
       console.error(`Couldn't start the Nyte server: ${started.message}`);
     }
     // WARNING: a window's page comes from the server, so one loaded before this build's server ran is another build's renderer.
-    if (started.kind === "started" || started.kind === "replaced") {
-      for (const window of shownWindows()) window.webContents.reload();
+    if (started.kind === "started") reloadWindows();
+    if (started.kind === "running" && drifted(started.status)) {
+      console.info(
+        `The Nyte server runs ${started.status.version ?? "another version"} (build ${started.status.build ?? "unknown"}); this app's is build ${started.status.thisBuild}. It keeps running until it is restarted.`,
+      );
     }
-    serverProcess = {
-      starting: false,
-      stale: started.kind === "stale",
-      failed: started.kind === "failed",
-    };
+    serverProcess = { starting: false, failed: started.kind === "failed" };
+
+    return started;
   })().finally(() => {
     serverWork = undefined;
     hostTray?.refresh();
   });
+
+  return serverWork;
 }
 
-const loginNyte =
-  process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome
-    ? bundledNyte
-    : undefined;
+const startsAtLogin =
+  stagesCli && process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome;
 
 // WARNING: the old app's host serves the same socket; while it runs, the new server can't start.
 async function retireOldHost(): Promise<void> {
-  if (loginNyte === undefined) return;
+  if (!startsAtLogin || serverControl === undefined) return;
 
   const { uid } = userInfo();
   const retired = await retireLegacyHost(launchctl, uid);
@@ -449,32 +454,44 @@ async function retireOldHost(): Promise<void> {
   console.info(
     `Turned off the old Nyte app's host. To undo it: launchctl enable gui/${String(uid)}/${LEGACY_HOST_LABEL}`,
   );
-  await retireServer({ nyte: loginNyte, nyteHome, node: process.execPath });
+  await retireServer((await serverControl).command);
 }
 
-// WARNING: an app run from a disk image or a translocated copy would point the login agent at a path that goes away.
-function startServerAtLogin(): void {
-  if (loginNyte === undefined || !app.isInApplicationsFolder()) return;
+// WARNING: an app run from a disk image or a translocated copy would point the login agent at an Electron that goes away.
+async function startServerAtLogin(): Promise<void> {
+  if (!startsAtLogin || serverControl === undefined || !app.isInApplicationsFolder()) return;
 
-  installLaunchAgent({
-    nyte: loginNyte,
-    nyteHome,
-    node: process.execPath,
+  await installLaunchAgent({
+    ...(await serverControl).command,
+    version: await bundledVersion(process.resourcesPath),
     logPath: join(homedir(), "Library", "Logs", `${LAUNCH_AGENT_LABEL}.log`),
   });
 }
 
-let wasWorking = false;
+async function settleCli(started: ServerStart | undefined): Promise<void> {
+  if (serverControl === undefined || started === undefined || started.kind === "failed") return;
+  const staged = (await serverControl).command.nyte;
+  const running =
+    started.kind === "started"
+      ? staged
+      : started.status.version === undefined
+        ? undefined
+        : stagedNyte(stages, started.status.version);
+  const agent = launchAgentNyte();
+
+  if (running === undefined) return;
+  await adoptStagedCli(
+    nyteHome,
+    staged,
+    await bundledVersion(process.resourcesPath),
+    agent === undefined ? [running] : [running, agent],
+  );
+}
 
 function followSnapshot(link: ServerLink): void {
   link.subscribe((snapshot) => {
     alerts.update(snapshot);
     hostTray?.refresh();
-
-    const working = snapshot.rows.some(runWorking);
-
-    if (serverProcess.stale && snapshot.connected && wasWorking && !working) keepServer(link);
-    wasWorking = working;
   });
 }
 
@@ -624,25 +641,26 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
   }
 
+  const staged = stagesCli ? stageCli({ resources: process.resourcesPath, stages }) : undefined;
+
+  serverControl = staged?.then((nyte) => ({
+    command: { nyte, nyteHome, node: process.execPath },
+    reload: reloadWindows,
+  }));
+
   void retireOldHost()
     .catch((cause: unknown) => console.error("Couldn't turn off the old Nyte app's host", cause))
     .then(startServerAtLogin)
     .catch((cause: unknown) =>
       console.error("Couldn't set Nyte to start its server at login", cause),
     )
-    .finally(() => keepServer(link));
+    .then(keepServer)
+    .then(settleCli)
+    .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));
 
   launched = true;
   if (openWith.asked()) openWith.ready();
   else openStartWindow();
-
-  const cli =
-    bundledNyte === undefined
-      ? undefined
-      : stageCli({
-          resources: process.resourcesPath,
-          stages: join(app.getPath("userData"), "cli"),
-        });
 
   const menu = buildApplicationMenu({
     name: app.getName(),
@@ -654,9 +672,9 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       void checkForUpdates();
     },
     openSettings: () => openSettings(),
-    ...(cli === undefined
+    ...(staged === undefined
       ? {}
-      : { installCli: () => void installStagedCli(homedir(), nyteHome, cli) }),
+      : { installCli: () => void installStagedCli(homedir(), nyteHome, staged) }),
   });
 
   const updateItem = menu.getMenuItemById("check-for-updates");
@@ -714,8 +732,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   if (process.platform === "darwin") {
     hostTray = createHostTray({
       link,
-      process: () => serverProcess,
-      ...(bundledNyte === undefined ? {} : { start: () => keepServer(link) }),
+      process: () => ({ ...serverProcess, stale: false }),
+      ...(serverControl === undefined ? {} : { start: () => void keepServer() }),
       checkForUpdates: () => void checkForUpdates(),
       updateState: () => updates?.state() ?? { kind: "idle" },
       openApp: () => {
@@ -732,10 +750,6 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       },
     });
   }
-
-  void cli
-    ?.then((staged) => adoptStagedCli(nyteHome, staged, app.getVersion()))
-    .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));
 });
 
 app.on("will-quit", () => {

@@ -38,13 +38,29 @@ type PathChange =
   | { readonly kind: "added"; readonly file: string }
   | { readonly kind: "manual"; readonly line: string };
 
+/** The version of the `nyte` the app's bundle holds in `resources`, which may differ from the app's. */
+export async function bundledVersion(resources: string): Promise<string> {
+  return (await readFile(join(resources, "nyte.version"), "utf8")).trim();
+}
+
+/** Where the app stages the `nyte` of `version` for this machine's architecture. */
+export function stagedNyte(stages: string, version: string): string {
+  return join(stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"), "nyte");
+}
+
+/**
+ * Copies the bundle's `nyte` and the engine files it runs beside it into a folder of their own
+ * under `stages`, once per version, and answers the staged `nyte`. The server and the login agent
+ * run from that copy, so replacing the app's bundle never pulls files out from under a running
+ * server. A stage that exists is never written again: a server may be running from it.
+ */
 export async function stageCli(options: {
   readonly resources: string;
   readonly stages: string;
 }): Promise<string> {
-  const version = (await readFile(join(options.resources, "nyte.version"), "utf8")).trim();
-  const directory = join(options.stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"));
-  const staged = join(directory, "nyte");
+  const version = await bundledVersion(options.resources);
+  const staged = stagedNyte(options.stages, version);
+  const directory = dirname(staged);
 
   if ((await stat(staged).catch(() => undefined))?.isFile() === true) return staged;
   await mkdir(directory, { recursive: true });
@@ -67,32 +83,46 @@ export async function stageCli(options: {
   return staged;
 }
 
-/** Points `~/.nyte/bin/nyte` at this app's CLI when it already runs one of the app's, or when it runs an older nyte than the app's, so the newest nyte wins. A missing command stays missing until the user installs it. */
+/**
+ * Settles the staged CLIs once the app knows which server runs. `~/.nyte/bin/nyte` moves to this
+ * app's `nyte` when it points at a stage or runs an older nyte, never when it runs a newer one, so
+ * launching an older app doesn't take the command back. A missing command stays missing until the
+ * user installs it. Every stage but this app's, the one `~/.nyte/bin/nyte` points at, and those
+ * that `keep` names (the running server's, the login agent's) is removed.
+ */
 export async function adoptStagedCli(
   nyteHome: string,
   staged: string,
   version: string,
+  keep: readonly string[],
 ): Promise<void> {
-  const current = dirname(staged);
-  const stages = dirname(current);
+  const stages = dirname(dirname(staged));
   const link = commandLink(nyteHome);
   const linked = await readlink(link).catch(() => undefined);
+  const linkedVersion = await nyteVersion(link);
+  const order = (linkedVersion === undefined ? null : compareVersions(linkedVersion, version)) ?? 0;
+  const ours = linked?.startsWith(`${stages}/`) === true;
 
-  if (linked?.startsWith(`${stages}/`) === true || (await runsOlderCli(link, version))) {
-    await linkCli(nyteHome, staged);
-  }
+  if (order < 0 || (ours && order === 0)) await linkCli(nyteHome, staged);
+
+  const relinked = await readlink(link).catch(() => undefined);
+  const kept = new Set(
+    [staged, ...keep, ...(relinked === undefined ? [] : [relinked])].map((nyte) => dirname(nyte)),
+  );
 
   for (const entry of await readdir(stages)) {
-    if (join(stages, entry) !== current) {
+    if (!kept.has(join(stages, entry))) {
       await rm(join(stages, entry), { recursive: true, force: true });
     }
   }
 }
 
-async function runsOlderCli(path: string, version: string): Promise<boolean> {
+/** The version a `nyte` prints, or undefined when it can't be run. */
+export async function nyteVersion(path: string): Promise<string | undefined> {
   const ran = await execute(path, ["--version"], { timeout: 10_000 }).catch(() => undefined);
+  const version = ran?.stdout.trim();
 
-  return ran !== undefined && (compareVersions(ran.stdout.trim(), version) ?? 0) < 0;
+  return version === "" ? undefined : version;
 }
 
 export async function installCli(

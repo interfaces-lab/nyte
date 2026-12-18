@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { adoptStagedCli, installCli, stageCli } from "./cli.ts";
 
@@ -80,8 +80,66 @@ test("installing links the Nyte home's bin/nyte, and a newer app takes over a li
   );
 
   const newer = await stageCli({ resources: await bundle(root, "1.2.4"), stages });
-  await adoptStagedCli(nyteHome, newer, "1.2.4");
+  await adoptStagedCli(nyteHome, newer, "1.2.4", [newer]);
 
   expect(await readlink(join(nyteHome, "bin", "nyte"))).toBe(newer);
   expect(await readdir(stages)).toEqual([`1.2.4-${process.arch}`]);
+});
+
+test("an older app leaves a newer command linked, and keeps the stages the server and the command run from", async () => {
+  const root = await temporary("nyte-cli-");
+  const home = join(root, "home");
+  const nyteHome = join(home, ".nyte");
+  const stages = join(root, "stages");
+  await mkdir(home, { recursive: true });
+
+  const linked = await stageCli({ resources: await bundle(root, "1.3.0"), stages });
+  await installCli(home, nyteHome, linked, undefined);
+  const running = await stageCli({ resources: await bundle(root, "1.2.4"), stages });
+  await stageCli({ resources: await bundle(root, "1.2.2"), stages });
+  const older = await stageCli({ resources: await bundle(root, "1.2.3"), stages });
+
+  await adoptStagedCli(nyteHome, older, "1.2.3", [running]);
+
+  expect(await readlink(join(nyteHome, "bin", "nyte"))).toBe(linked);
+  expect((await readdir(stages)).toSorted()).toEqual(
+    ["1.2.3", "1.2.4", "1.3.0"].map((version) => `${version}-${process.arch}`),
+  );
+});
+
+test("a command whose stage is gone is linked to this app's", async () => {
+  const root = await temporary("nyte-cli-");
+  const home = join(root, "home");
+  const nyteHome = join(home, ".nyte");
+  const stages = join(root, "stages");
+  await mkdir(home, { recursive: true });
+
+  const gone = await stageCli({ resources: await bundle(root, "2.0.0"), stages });
+  await installCli(home, nyteHome, gone, undefined);
+  await rm(dirname(gone), { recursive: true });
+  const older = await stageCli({ resources: await bundle(root, "1.2.3"), stages });
+
+  await adoptStagedCli(nyteHome, older, "1.2.3", [older]);
+
+  expect(await readlink(join(nyteHome, "bin", "nyte"))).toBe(older);
+});
+
+test("a nyte the user installed elsewhere is taken over only when it is older", async () => {
+  const root = await temporary("nyte-cli-");
+  const nyteHome = join(root, "home", ".nyte");
+  const stages = join(root, "stages");
+  const link = join(nyteHome, "bin", "nyte");
+  await mkdir(join(nyteHome, "bin"), { recursive: true });
+  await writeFile(link, "#!/bin/sh\necho 1.3.0\n");
+  await chmod(link, 0o755);
+  const staged = await stageCli({ resources: await bundle(root, "1.2.3"), stages });
+
+  await adoptStagedCli(nyteHome, staged, "1.2.3", [staged]);
+
+  expect(await readlink(link).catch(() => "a file")).toBe("a file");
+
+  await writeFile(link, "#!/bin/sh\necho 1.2.0\n");
+  await adoptStagedCli(nyteHome, staged, "1.2.3", [staged]);
+
+  expect(await readlink(link)).toBe(staged);
 });

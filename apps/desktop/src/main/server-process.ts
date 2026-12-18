@@ -8,13 +8,16 @@ const execute = promisify(execFile);
 
 export interface ServerStatus {
   readonly state: "running" | "stopped" | "unresponsive";
+  /** The running server's version, when it answers. */
+  readonly version: string | undefined;
   readonly build: string | undefined;
+  /** The build of the `nyte` that read the status. */
   readonly thisBuild: string;
   readonly engine: "connected" | "not_connected" | undefined;
 }
 
 export interface ServerCommand {
-  /** The `nyte` the app ships, beside the engine it runs. */
+  /** The app's staged `nyte`, beside the engine it runs; never the one inside the bundle, which an install replaces. */
   readonly nyte: string;
   readonly nyteHome: string;
   /** The Electron that runs the engine as Node. */
@@ -24,6 +27,7 @@ export interface ServerCommand {
 const printedStatus = Compile(
   Type.Object({
     state: Type.Enum(["running", "stopped", "unresponsive"]),
+    version: Type.Optional(Type.String()),
     build: Type.Optional(Type.String()),
     this_build: Type.String(),
     engine: Type.Optional(Type.Enum(["connected", "not_connected"])),
@@ -35,6 +39,7 @@ function readStatus(stdout: string): ServerStatus {
 
   return {
     state: printed.state,
+    version: printed.version === "" ? undefined : printed.version,
     build: printed.build === "" ? undefined : printed.build,
     thisBuild: printed.this_build,
     engine: printed.engine,
@@ -57,12 +62,17 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
-async function server(command: ServerCommand, verb: "start" | "restart"): Promise<void> {
-  await execute(
-    command.nyte,
-    ["server", verb, "--home", command.nyteHome, "--node", command.node],
-    { env: environment(command), timeout: 60_000 },
-  ).catch((cause: unknown) => {
+/** Runs `nyte server <verb>` for the app's home, with the app's Electron as the engine's Node. */
+export async function runServer(
+  command: ServerCommand,
+  verb: "start" | "restart" | "stop",
+): Promise<void> {
+  const node = verb === "stop" ? [] : ["--node", command.node];
+
+  await execute(command.nyte, ["server", verb, "--home", command.nyteHome, ...node], {
+    env: environment(command),
+    timeout: 60_000,
+  }).catch((cause: unknown) => {
     const stderr =
       typeof cause === "object" &&
       cause !== null &&
@@ -76,30 +86,30 @@ async function server(command: ServerCommand, verb: "start" | "restart"): Promis
 }
 
 export type ServerStart =
-  | { readonly kind: "running" }
+  | { readonly kind: "running"; readonly status: ServerStatus }
   | { readonly kind: "started" }
-  | { readonly kind: "replaced" }
-  | { readonly kind: "stale" }
   | { readonly kind: "failed"; readonly message: string };
 
+/** Whether the server runs another build than the `nyte` that read `status`. */
+export function drifted(status: ServerStatus): boolean {
+  return status.state === "running" && status.build !== status.thisBuild;
+}
+
 /**
- * Makes sure the app's server runs: started with the `nyte` the app ships when it isn't running,
- * and replaced by that build when it runs another one and nothing is working on it (`idle`), so an
- * update reaches the server without ending a run. A server busy on another build is left `stale`.
+ * Makes sure the app's server runs: started with the app's `nyte` when it isn't running, and left
+ * alone when it is, on whatever build. A server on another build, older or newer than the app's,
+ * keeps running until the owner restarts it; the answer carries its status so the drift shows.
  * The server outlives the app, as the old host did.
  *
  * Only a server that answers `server.version` is taken as one: the old app's host listens on the
  * same socket but doesn't speak this API, and `nyte server status` reads it as `unresponsive`.
  */
-export async function ensureServer(
-  command: ServerCommand,
-  idle: () => Promise<boolean>,
-): Promise<ServerStart> {
+export async function ensureServer(command: ServerCommand): Promise<ServerStart> {
   try {
     const status = await serverStatus(command);
 
     if (status.state === "stopped") {
-      await server(command, "start");
+      await runServer(command, "start");
 
       return { kind: "started" };
     }
@@ -111,12 +121,7 @@ export async function ensureServer(
       };
     }
 
-    if (status.build === status.thisBuild) return { kind: "running" };
-
-    if (!(await idle())) return { kind: "stale" };
-    await server(command, "restart");
-
-    return { kind: "replaced" };
+    return { kind: "running", status };
   } catch (cause) {
     return { kind: "failed", message: errorMessage(cause) };
   }

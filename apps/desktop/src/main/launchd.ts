@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { compareVersions } from "../shared/versions.ts";
+import { nyteVersion } from "./native/cli.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 export const LAUNCH_AGENT_LABEL = "ai.nyte.server";
@@ -11,6 +13,8 @@ export interface LaunchAgentConfig extends ServerCommand {
 }
 
 export interface InstallLaunchAgentInput extends LaunchAgentConfig {
+  /** The version `nyte` prints. */
+  readonly version: string;
   readonly homeDir?: string;
 }
 
@@ -77,16 +81,41 @@ function installed(path: string): string | undefined {
   }
 }
 
+function unescapeXml(value: string): string {
+  return value
+    .replaceAll("&apos;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&amp;", "&");
+}
+
+/** The `nyte` the installed login agent runs, if there is one. */
+export function launchAgentNyte(homeDir = homedir()): string | undefined {
+  const plist = installed(launchAgentPath(homeDir));
+  const program = plist === undefined ? null : /<array>\s*<string>([^<]*)<\/string>/u.exec(plist);
+
+  return program?.[1] === undefined ? undefined : unescapeXml(program[1]);
+}
+
 /**
- * Writes the login agent for `input`, replacing one written for another `nyte`, Electron or home.
- * An agent that already matches isn't touched, so macOS doesn't report it as a new login item on
- * every launch. Answers whether it wrote one.
+ * Writes the login agent for `input`, replacing one written for another `nyte`, Electron or home,
+ * unless the `nyte` it runs is newer than `input`'s: launching an older app doesn't take the login
+ * agent back. An agent that already matches isn't touched, so macOS doesn't report it as a new
+ * login item on every launch. Answers whether it wrote one.
  */
-export function installLaunchAgent(input: InstallLaunchAgentInput): boolean {
+export async function installLaunchAgent(input: InstallLaunchAgentInput): Promise<boolean> {
   const path = launchAgentPath(input.homeDir);
   const plist = buildLaunchAgentPlist(input);
 
   if (installed(path) === plist) return false;
+
+  const current = launchAgentNyte(input.homeDir);
+  const currentVersion = current === undefined ? undefined : await nyteVersion(current);
+
+  if (currentVersion !== undefined && (compareVersions(currentVersion, input.version) ?? 0) > 0) {
+    return false;
+  }
 
   const temporaryPath = `${path}.tmp-${String(process.pid)}`;
 
