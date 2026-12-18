@@ -121,6 +121,11 @@ try {
     process.stderr.write(
       `\nInstalled Nyte ${version} in ${seconds}s; ${server} and its engine is connected.\n`,
     );
+    if (desktopOnly) {
+      process.stderr.write(
+        "Only the app's main process and preload changed: windows load their page from the server, so they still run its renderer and SDK. pnpm install:server updates those.\n",
+      );
+    }
   } else {
     process.exitCode = code;
   }
