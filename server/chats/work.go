@@ -326,7 +326,12 @@ func (c *Chats) applyToolResult(called *Step, node *store.Node[Message], detail 
 	called.Calls, called.MoreCalls = c.callViews(message.Calls, message.MoreCalls, detail)
 }
 
-func (c *Chats) appendSteps(lastSteps []Step, lastEarlier string, lastBytes int, chain []*store.Node[Message], running *working, detail stepDetail) ([]Step, int, stepDelta, bool) {
+// appendSteps moves a page of a turn's steps, the latest that fit its bytes,
+// past chain, the entries that followed on the turn: their steps go last and
+// the oldest steps leave as reading the page again would drop them. It
+// reports false when the page has to be read again, as when a result lands
+// on a step before it, or shrinks a step while older steps wait outside it.
+func (c *Chats) appendSteps(lastSteps []Step, lastEarlier string, lastBytes int, chain []*store.Node[Message], running *working, detail stepDetail) ([]Step, string, int, stepDelta, bool) {
 	oldLen := len(lastSteps)
 	delta := stepDelta{oldLen: oldLen}
 	steps := lastSteps
@@ -358,14 +363,18 @@ func (c *Chats) appendSteps(lastSteps []Step, lastEarlier string, lastBytes int,
 					steps = cloned
 					copied = true
 				}
-				used -= stepJSONSize(&steps[idx])
+				size := stepJSONSize(&steps[idx])
 				c.applyToolResult(&steps[idx], node, detail)
-				used += stepJSONSize(&steps[idx])
+				grown := stepJSONSize(&steps[idx])
+				if grown < size && lastEarlier != "" {
+					return nil, "", 0, stepDelta{}, false
+				}
+				used += grown - size
 				if idx < oldLen {
 					delta.modified = addUniqueInt(delta.modified, idx)
 				}
 			case lastEarlier != "":
-				return nil, 0, stepDelta{}, false
+				return nil, "", 0, stepDelta{}, false
 			default:
 				before := len(steps)
 				c.stepInto(&steps, node, &calls, running, detail)
@@ -375,13 +384,17 @@ func (c *Chats) appendSteps(lastSteps []Step, lastEarlier string, lastBytes int,
 			}
 		}
 	}
-	if len(steps) > 1 && used > pageBytes-envelope {
-		return nil, 0, stepDelta{}, false
+	earlier := lastEarlier
+	for len(steps) > 1 && used > pageBytes-envelope {
+		used -= stepJSONSize(&steps[0])
+		steps = steps[1:]
+		earlier = steps[0].Key
+		delta.dropped++
 	}
 	if len(delta.modified) > 1 {
 		slices.Sort(delta.modified)
 	}
-	return steps, used, delta, true
+	return steps, earlier, used, delta, true
 }
 
 // runningInside is what the call named holds of the calls made inside it,
@@ -488,10 +501,16 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 					patch.buf, patch.count = patch.buf[:mark], count
 				}
 			}
+			was, now := last.change.Earlier, next.change.Earlier
+			addsEarlier := patch.diff("earlier", patch.omitted(was, was == ""), patch.omitted(now, now == ""))
 			if err := c.patchLive(&patch, &live, next.going, next.change.Head, detail); err != nil {
 				return api.None{}, err
 			}
-			raw, err := patch.finish(nil)
+			var order []string
+			if addsEarlier && live.valid {
+				order = []string{"head", "steps", "earlier", "live"}
+			}
+			raw, err := patch.finish(order)
 			if err != nil {
 				return api.None{}, err
 			}
@@ -660,8 +679,8 @@ func (c *Chats) followWork(dst *builtWork, chain []*store.Node[Message], nested 
 		return true
 	}
 	if !nested {
-		if steps, used, delta, ok := c.appendSteps(dst.change.Steps, dst.change.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
-			dst.change.Steps, dst.stepsBytes = steps, used
+		if steps, earlier, used, delta, ok := c.appendSteps(dst.change.Steps, dst.change.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
+			dst.change.Steps, dst.change.Earlier, dst.stepsBytes = steps, earlier, used
 			dst.delta.stepsChanged, dst.delta.steps = true, delta
 			return true
 		}

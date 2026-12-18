@@ -577,8 +577,8 @@ func (c *Chats) extend(dst *built, chain []*store.Node[Message], nested bool, de
 	dst.change.Chat.Context, dst.contextDepth = advanceContext(dst.change.Chat.Context, dst.contextDepth, chain)
 	dst.delta.turnChanged = true
 	if !nested {
-		if steps, used, delta, ok := c.appendSteps(turn.Steps, turn.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
-			turn.Steps, dst.stepsBytes, dst.delta.steps = steps, used, delta
+		if steps, earlier, used, delta, ok := c.appendSteps(turn.Steps, turn.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
+			turn.Steps, turn.Earlier, dst.stepsBytes, dst.delta.steps = steps, earlier, used, delta
 			return true
 		}
 	}

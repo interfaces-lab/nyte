@@ -121,10 +121,13 @@ type indexedPatch struct {
 // patching mods among them, and appends tail.
 func (p *objPatch) array(name string, kept int, mods []indexedPatch, tail []jsontext.Value) {
 	p.key(name)
-	p.buf = appendArray(p.buf, kept, mods, tail)
+	p.buf = appendArray(p.buf, 0, kept, mods, tail)
 }
 
-func appendArray(b []byte, kept int, mods []indexedPatch, tail []jsontext.Value) []byte {
+// appendArray appends the patch that keeps kept elements of an array from
+// from on, patching mods among them by their place in what is kept, and
+// appends tail.
+func appendArray(b []byte, from, kept int, mods []indexedPatch, tail []jsontext.Value) []byte {
 	if kept == 0 && len(mods) == 0 {
 		b = append(b, "[0,["...)
 		for i, elem := range tail {
@@ -135,7 +138,9 @@ func appendArray(b []byte, kept int, mods []indexedPatch, tail []jsontext.Value)
 		}
 		return append(b, "]]"...)
 	}
-	b = append(b, "[2,0,"...)
+	b = append(b, "[2,"...)
+	b = strconv.AppendInt(b, int64(from), 10)
+	b = append(b, ',')
 	b = strconv.AppendInt(b, int64(kept), 10)
 	if len(mods) > 0 || len(tail) > 0 {
 		b = append(b, ",{"...)
@@ -163,29 +168,37 @@ func appendArray(b []byte, kept int, mods []indexedPatch, tail []jsontext.Value)
 	return append(b, ']')
 }
 
+// stepDelta says how a page of steps moved: it held oldLen steps, changed
+// those modified names, dropped its first dropped steps as the page filled,
+// and appended the rest.
 type stepDelta struct {
 	oldLen   int
 	modified []int
+	dropped  int
 }
 
-// steps appends the patch from was to now, which kept was's first
-// delta.oldLen steps, changed those delta.modified names and appended the
-// rest, and reports whether they moved, appending nothing when not.
+// steps appends the patch from was to now as delta says they moved, and
+// reports whether they did, appending nothing when not.
 func (p *objPatch) steps(was, now []Step, delta stepDelta) bool {
+	from := min(delta.dropped, delta.oldLen)
+	kept := delta.oldLen - from
 	var mods []indexedPatch
 	for _, at := range delta.modified {
-		if before, after := p.marshal(&was[at]), p.marshal(&now[at]); !bytes.Equal(before, after) {
-			mods = append(mods, indexedPatch{at, api.DiffJSON(before, after)})
+		if at < from {
+			continue
+		}
+		if before, after := p.marshal(&was[at]), p.marshal(&now[at-from]); !bytes.Equal(before, after) {
+			mods = append(mods, indexedPatch{at - from, api.DiffJSON(before, after)})
 		}
 	}
-	if len(mods) == 0 && len(now) == delta.oldLen {
+	if len(mods) == 0 && from == 0 && len(now) == delta.oldLen {
 		return false
 	}
 	var tail []jsontext.Value
-	for i := delta.oldLen; i < len(now); i++ {
+	for i := kept; i < len(now); i++ {
 		tail = append(tail, p.marshal(&now[i]))
 	}
-	p.buf = appendArray(p.buf, delta.oldLen, mods, tail)
+	p.buf = appendArray(p.buf, from, kept, mods, tail)
 	return true
 }
 

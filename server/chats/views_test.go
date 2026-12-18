@@ -746,3 +746,49 @@ func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
 		t.Errorf("tool draft got offset %d len %d, want offset %d len %d", got.Offset, len(got.Text), wantOffset, len(wantText))
 	}
 }
+
+func TestAWatchedTurnThatOutgrowsItsPageShowsWhatAFreshReadDoes(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("go", "steer")
+	s.claims()
+	turns := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	work := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
+
+	landed := func(steps []step, call string) bool {
+		return len(steps) > 0 && steps[len(steps)-1].Key == "call:"+call && steps[len(steps)-1].Result != ""
+	}
+	var earlier string
+	for i := range 48 {
+		call := fmt.Sprintf("c%d", i)
+		s.held.Append(enginetest.Text(fmt.Sprintf("Reading part %d.", i)), enginetest.ToolCall(call, "read", params{"path": fmt.Sprintf("part%d.txt", i)})).AssertOK()
+		s.held.Respond(call, strings.Repeat(fmt.Sprintf("line %d of part %d\n", i, i), 300))
+
+		watched := turns.Until(func(j *nytetest.JSON) bool {
+			return landed(j.Decode[[]step](fmt.Sprintf("turns.%d.steps", len(j.Decode[[]any]("turns"))-1)), call)
+		})
+		last := fmt.Sprintf("turns.%d", len(watched.Decode[[]any]("turns"))-1)
+		read := s.Owner().Call("chats.read", params{"chat": s.chat}).JSON()
+		if got, want := watched.Raw(last+".steps"), read.Raw(last+".steps"); !bytes.Equal(got, want) {
+			t.Fatalf("after call %d turns.watch holds %d bytes of steps, want the %d chats.read has", i, len(got), len(want))
+		}
+		if got, want := watched.Raw(last+".earlier_steps"), read.Raw(last+".earlier_steps"); !bytes.Equal(got, want) {
+			t.Fatalf("after call %d turns.watch says earlier_steps %s, want chats.read's %s", i, got, want)
+		}
+
+		followed := work.Until(func(j *nytetest.JSON) bool { return landed(j.Decode[[]step]("steps"), call) })
+		listed := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).JSON()
+		if got, want := followed.Raw("steps"), listed.Raw("steps"); !bytes.Equal(got, want) {
+			t.Fatalf("after call %d work.watch holds %d bytes of steps, want the %d work.list has", i, len(got), len(want))
+		}
+		page := listed.Decode[workPage]("")
+		if got := followed.Decode[workPage]("").Earlier; got != page.Earlier {
+			t.Fatalf("after call %d work.watch says earlier %q, want work.list's %q", i, got, page.Earlier)
+		}
+		earlier = page.Earlier
+	}
+	if earlier == "" {
+		t.Error("every step still fits one page, so the test shows nothing about a page that outgrows it")
+	}
+}
