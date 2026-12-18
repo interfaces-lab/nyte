@@ -77,7 +77,6 @@ type Session struct {
 	ws      *websocket.Conn
 	conn    *watched
 	watched chan struct{}
-	once    sync.Once
 }
 
 // Accept upgrades an HTTP request to a WebSocket monitored by limits.
@@ -106,10 +105,8 @@ func (s *Session) Conn() *websocket.Conn { return s.ws }
 // connection ends whatever the watchdog was sending on it. Calling it again
 // does nothing.
 func (s *Session) Close() {
-	s.once.Do(func() {
-		_ = s.conn.Close()
-		<-s.watched
-	})
+	_ = s.conn.Close()
+	<-s.watched
 }
 
 type hijacker struct {
