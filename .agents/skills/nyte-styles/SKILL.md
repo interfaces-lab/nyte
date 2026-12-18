@@ -1,9 +1,11 @@
 ---
 name: nyte-styles
 description: >
-  Nyte's StyleX token system, cascade layers, Glass/Classic materials, hairlines, and colour
-  stairs. Load before writing StyleX `create()`, tokens, themes, or `base.css` in `packages/` or
-  `apps/`. Not for marketing site visual direction.
+  How Nyte's own code writes StyleX: what lint checks, how `@nyte-ai/ui` authors custom
+  properties, materials and themes, and what StyleX supports. Load it with the NDS skill
+  (`packages/ui/skills/nds/SKILL.md`), which has the general styling rules and the tokens, before
+  writing StyleX `create()`, tokens, themes, or `base.css` in `packages/` or `apps/`. Not for
+  marketing site visual direction.
 paths:
   - "packages/*/src/**/*.{ts,tsx}"
   - "apps/*/src/**/*.{ts,tsx}"
@@ -12,41 +14,24 @@ contains: "@stylexjs/stylex"
 
 # Nyte styles
 
-Read visual values from tokens; add a token only for a new reusable decision. Lint (`nyte-design/*`) rejects literal colours, off-scale space and sizes, raw weights, `light-dark()` outside tokens, faded ink, `contentDisabled` off a disabled state, `!important`, a hand-written backdrop blur, and an import from a `.stylex` module that isn't a `defineVars`, `defineConsts` or `defineMarker` handle. Its messages name what to use instead. Take line heights from the `text` presets or `type.leading*`. What StyleX supports, `stylex.when.*` markers included, is at the end of this skill.
+Read visual values from tokens; add a token only for a new reusable decision. Lint (`nyte-design/*`) rejects literal colours, off-scale space and sizes, raw weights, `light-dark()` outside tokens, faded ink, `contentDisabled` off a disabled state, `!important`, a hand-written backdrop blur, and an import from a `.stylex` module that isn't a `defineVars`, `defineConsts` or `defineMarker` handle. Its messages name what to use instead. Take line heights from the `text` presets or `type.leading*`.
 
-## Composition and cascade
+The NDS skill at `packages/ui/skills/nds/SKILL.md` has the general rules for styling with NDS: style order, `xstyle`, hairlines and raised boxes. Its `foundations/` pages list the tokens, with the colour steps in `foundations/colour.md`. This file adds what holds for code inside this repo. What StyleX supports, `stylex.when.*` markers included, is at the end.
 
-- Later styles win, so pass `text.*` first and the box's own style after it: `props(text.sm, styles.label)`. Pass `hairline.*` beside the box's style: `props(styles.bar, hairline.blockEnd)`.
+## Writing `@nyte-ai/ui`
+
 - Give a conditional ui custom property no default (`{ default: null, ":not(<state>)": value }`): unconditional custom properties compile outside cascade layers, while conditional ones land inside a layer.
-- Numeric `defineConsts` values compile to strings in production exports. Wrap in `Number()` for JS math or use CSS `calc()`.
 - Preview dynamic styles through `props(fn(value)).style`, never a raw custom property name (StyleX rewrites keys).
+- A real border, not a hairline, is right for a control's own outline (slider thumb, checkbox), a focus or forced-colours outline, and a renderer without box shadows, such as the OG cards.
+- StyleX merges per property with ui's layer below app's, so a hairline's forced-colours edge (`borderImage`, `outline*`) loses to an app style that sets the same property.
 
-## Materials and hairlines
+## Materials
 
-- **Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial` and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast), which turns each material opaque (`bgChrome`, `bgBase`, `bgElevated`). Never add a second set of surface colours.
-- **Draw a dividing edge with `hairline.*`** (`tableCell`, `blockEnd`, `controlRing`, `ring`). It takes no layout space, so nothing needs compensating padding, and it draws its own forced-colours edge. Use an `*After` variant when a child paints over the box. A real border is right for a control's own outline (slider thumb, checkbox), a focus or forced-colours outline, and a renderer without box shadows, such as the OG cards.
-- **One hairline style per box.** Don't combine a hairline with `boxShadow`, an edge style with `borderImage`, or `ring` with `outline*`: forced-colours edges use them, and StyleX merges per property with ui's layer below app's.
-- Put a raised box's shadow in `--nyte-hairline-elevation` (registered non-inherited in `hairline.css`).
-- `ringAfter`, `floatingRing`, `controlRing`, `startsAfter`, `endsAfter`, `inlineStartAfter` and `pressedRing` draw on `::after` and need a positioned box.
-
-## Colour stairs
-
-| Step | Use |
-| --- | --- |
-| `contentPrimary` | Body text and values |
-| `contentSecondary` | Labels, nav, tool rows |
-| `contentTertiary` | Metadata, hints, placeholders |
-| `contentQuaternary` | Separators, idle glyphs (never text). Chevrons are `contentTertiary`, as in the Paper design |
-| `contentDisabled` | Disabled controls only |
-
-- Icons take their label's step; only decoration drops to `contentQuaternary`.
-- **Fills (translucent):** `fillTertiary` (hover, resting chip) -> `fillSecondary` (selected, open, pressed ghost) -> `fillPrimary` (pressed, strong active). Hover steps up one; pressed/open steps up two.
-- **Strokes:** `strokePrimary` (opaque >=3:1 control boundary), `strokeSecondary` (strong/hover), `strokeTertiary` (default border), `strokeQuaternary` (hairline divider).
-- **Accents:** `contentAccent`, `strokeAccent`. Use `intent.danger` for errors (`surfaceTheme.red` is decorative). A danger scope does not recolour an inherited `color`; check which role the element reads. Measure contrast on the composited fill stack.
+**Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial` and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast), which turns each material opaque (`bgChrome`, `bgBase`, `bgElevated`). Never add a second set of surface colours.
 
 ## Tokens and themes
 
-- Put new values in the right `defineVars` group with a handle in `vars` or `schema`.
+- Put new values in the right `defineVars` group with a handle in `vars` or `schema`. Run `pnpm --dir packages/ui sync:tokens` and `sync:skill` after.
 - `createTheme` re-declares every var in its group and masks ancestor values. Group only the vars a theme changes (`roles` is the intentional exception). Keep runtime vars written on `<html>`, such as chat width, out of themed groups.
 - Verify visible changes in both light and dark mode.
 

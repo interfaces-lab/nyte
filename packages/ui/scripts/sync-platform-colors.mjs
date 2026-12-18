@@ -8,6 +8,8 @@ const rampsPath = join(import.meta.dirname, "..", "src", "platform-ramps.ts");
 
 const nativePath = join(import.meta.dirname, "..", "src", "tokens.native.ts");
 
+const scalePath = join(import.meta.dirname, "..", "src", "platform-scale.ts");
+
 const check = process.argv.includes("--check");
 
 const tokenDirectory = join(import.meta.dirname, "..", "src", "styles");
@@ -465,11 +467,11 @@ const lengths = (group) =>
     .map(([key, value]) => `  ${property(key)}: ${evaluate(value, [key])},`)
     .join("\n");
 
-const textSteps = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl", "code"];
+const textSteps = ["xs", "sm", "base", "prose", "lg", "xl", "2xl", "3xl", "code"];
 
 const textScale = textSteps
   .map((step) => {
-    const fontSize = evaluate(`var(--nyte-font-size-${step})`, [step]);
+    const fontSize = evaluate(`var(--nyte-font-size-${step === "prose" ? "base" : step})`, [step]);
     const lineHeight = evaluate(`var(--nyte-line-height-${step})`, [step]);
     const tracking = ["lg", "xl", "2xl", "3xl"].includes(step) ? "lg" : "base";
     const em = Number.parseFloat(declared[`--nyte-letter-spacing-${tracking}`]);
@@ -578,32 +580,77 @@ export const darkProperties: Readonly<Record<string, string>> = Object.fromEntri
   ...pin(shadow, shadowSchemes),
 ]);
 
-/** NDS spacing in points, on the same 4-point steps as \`space\` on the web. */
+export * from "./platform-scale.ts";
+`;
+
+const motion = tokenGroups.get("motion").values;
+
+const durations = Object.entries(motion)
+  .filter(([name]) => name.startsWith("--nyte-duration-"))
+  .map(([name, value]) => `  ${colorKey(name)}: ${Number.parseFloat(value)},`)
+  .join("\n");
+
+const easings = Object.entries(motion)
+  .filter(([name]) => name.startsWith("--nyte-easing-"))
+  .map(([name, value]) => `  ${colorKey(name).replace("easing", "ease")}: "${value}",`)
+  .join("\n");
+
+const weights = Object.entries(tokenGroups.get("typography").values)
+  .filter(([name]) => name.startsWith("--nyte-font-weight-"))
+  .map(([name, value]) => `  ${name.slice("--nyte-font-weight-".length)}: ${value},`)
+  .join("\n");
+
+const targets = ["min", "gap"]
+  .map((name) => {
+    const value = tokenGroups.get("components").values[`--nyte-target-${name}`];
+    const coarse = value["@media (pointer: coarse)"];
+
+    return `  ${name}: ${Number.parseFloat(value.default)},\n  ${name}Touch: ${Number.parseFloat(coarse)},`;
+  })
+  .join("\n");
+
+const scaleOutput = `/** NDS spacing in pixels on the web and points in React Native, on 4-point steps. */
 export const space = {
 ${lengths("space")}
 } as const;
 
-/** NDS corner radii in points, named as \`radius\` on the web. */
+/** NDS corner radii, named as \`radius\` on the web. */
 export const radius = {
 ${lengths("radius")}
 } as const;
 
-/** NDS icon sizes in points, named as \`glyph\` on the web. */
+/** NDS icon sizes, named as \`glyph\` on the web. */
 export const glyph = {
 ${lengths("glyph")}
 } as const;
 
-/** NDS avatar sizes in points, named as \`avatar\` on the web. */
+/** NDS avatar sizes, named as \`avatar\` on the web. */
 export const avatar = {
 ${lengths("avatar")}
 } as const;
 
-/** The width of NDS's thin lines and borders, in points. */
+/** The width of NDS's thin lines and borders. */
 export const hairline = ${hairlineWidth};
 
-/** NDS type sizes in points: each step's font size, line height and letter spacing. */
+/** NDS type sizes: each step's font size, line height and letter spacing. */
 export const text = {
 ${textScale}
+} as const;
+
+/** NDS font weights. */
+export const weight = {
+${weights}
+} as const;
+
+/** NDS durations in milliseconds and easing curves, named as \`motion\` on the web. */
+export const motion = {
+${durations}
+${easings}
+} as const;
+
+/** The least size of a hit area and the least gap between two, with a mouse and on touch screens. */
+export const target = {
+${targets}
 } as const;
 `;
 
@@ -611,6 +658,7 @@ const outputs = [
   [outputPath, `${neutralOutput}\n${scopesOutput}`],
   [rampsPath, rampsOutput],
   [nativePath, nativeOutput],
+  [scalePath, scaleOutput],
 ];
 
 for (const [path, generated] of outputs) {

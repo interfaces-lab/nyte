@@ -1,0 +1,30 @@
+# File type icon
+
+Import from `@nyte-ai/ui/file-type-icon`.
+
+The icon for a file's language or format, picked from its path and tinted to match, such as a blue icon for TypeScript. Use it beside file names in lists, tabs and references.
+
+## Usage
+
+- Render one `FileTypeIconSprite` near the root of the page. Every icon draws its shape from that sprite, and shows nothing without it.
+- Pass the whole path or file name, not only the extension. Some files get their icon from their name, such as `package.json`.
+- Keep the file name as text beside the icon. The icon is decoration and has no accessible name.
+- For HTML that React doesn't render, such as Markdown, use `fileTypeIconHtml(path)` and `folderIconHtml()`. They return the same markup as a string and draw from the same sprite.
+- Don't render a `FileTypeIconSprite` in each list or row. Each copy adds the whole sprite sheet to the page again.
+- Don't use it for folders in React. It always picks a file icon, so use `Icon name="folder"` there.
+- Don't use its colour to show a file's state, such as changed or deleted. The colour only comes from the file type.
+
+## Accessibility
+
+- `FileTypeIcon` and `FileTypeIconSprite` are hidden from assistive technology.
+- Callers owe the file's name as text next to the icon.
+
+## `FileTypeIcon`
+
+The icon for one file, in a 16px box. A file with no known type gets a gray icon. It has no size or style props.
+
+- `path` (`string`, required): The file's path or name. Forward slashes and backslashes both work.
+
+## `FileTypeIconSprite`
+
+The sprite sheet every file type icon draws from, including the folder in `folderIconHtml()`. It draws nothing visible.
