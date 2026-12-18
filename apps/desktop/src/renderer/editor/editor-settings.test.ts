@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
-import { editorSettings, migrateEditorSettings } from "./editor-settings.ts";
+import { editorSettings, mergeWordWrap, migrateEditorSettings } from "./editor-settings.ts";
 
 test("the switches Nyte Code and the Editor tab kept apart move into the one store both read", () => {
   localStorage.setItem("nyte.desktop.code.line-numbers.v1", "false");
@@ -34,4 +34,21 @@ test("the switches Nyte Code and the Editor tab kept apart move into the one sto
     gitBlame: true,
     outline: false,
   });
+});
+
+test("word wrap starts from the chat's code block switch when only that was set, and the editor's wins", () => {
+  localStorage.clear();
+  localStorage.setItem("nyte:appearance:v1", JSON.stringify({ codeBlockWordWrap: false }));
+
+  const editor = (): unknown => JSON.parse(localStorage.getItem("nyte.desktop.editor.v1") ?? "{}");
+
+  mergeWordWrap(localStorage);
+  expect(editor()).toEqual({ wordWrap: false });
+
+  localStorage.setItem(
+    "nyte.desktop.editor.v1",
+    JSON.stringify({ wordWrap: true, outline: false }),
+  );
+  mergeWordWrap(localStorage);
+  expect(editor()).toEqual({ wordWrap: true, outline: false });
 });

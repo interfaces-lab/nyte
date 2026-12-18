@@ -43,8 +43,40 @@ export function migrateEditorSettings(area: Storage): void {
   for (const name of NAMES) area.removeItem(SWITCHES[name].legacy);
 }
 
+const APPEARANCE = "nyte:appearance:v1";
+
+function readRecord(area: Storage, key: string): Readonly<Record<string, unknown>> | undefined {
+  const raw = area.getItem(key);
+  let value: unknown;
+
+  try {
+    value = raw === null ? undefined : JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : undefined;
+}
+
+/**
+ * Word wrap is one switch for the editors and chat code blocks. When only the chat's code block
+ * switch was ever set, the merged switch starts from it; one set in the editor wins.
+ */
+export function mergeWordWrap(area: Storage): void {
+  const editor = readRecord(area, EDITOR) ?? {};
+  const chat = readRecord(area, APPEARANCE)?.["codeBlockWordWrap"];
+
+  if (typeof editor["wordWrap"] === "boolean" || typeof chat !== "boolean") return;
+  area.setItem(EDITOR, JSON.stringify({ ...editor, wordWrap: chat }));
+}
+
 if (globalThis.window !== undefined) {
-  void Promise.try(() => migrateEditorSettings(window.localStorage)).catch(() => undefined);
+  void Promise.try(() => {
+    migrateEditorSettings(window.localStorage);
+    mergeWordWrap(window.localStorage);
+  }).catch(() => undefined);
 }
 
 const NOTHING_STORED: Readonly<Record<string, unknown>> = {};
@@ -66,8 +98,9 @@ function editorSwitch(name: EditorSwitch): Persisted<boolean> {
 }
 
 /**
- * The switches both editors share, Nyte Code's and the Editor tab in Nyte: line numbers and word
- * wrap, Git blame for the caret's line in the status bar, and the outline under the explorer.
+ * The switches both editors share, Nyte Code's and the Editor tab in Nyte: line numbers, word
+ * wrap, which chat code blocks follow too, Git blame for the caret's line in the status bar, and
+ * the outline under the explorer.
  */
 export const editorSettings = {
   lineNumbers: editorSwitch("lineNumbers"),

@@ -100,7 +100,7 @@ test("a window with nothing stored is untinted, 13px, 840px wide and uses arrow 
 
   preferences.pointerCursors.set(true);
 
-  expect(arrow.length).toBeGreaterThan(root.classList.length);
+  expect([...root.classList]).toEqual(arrow);
 });
 
 test("one unreadable value falls back alone and the rest still apply", async () => {

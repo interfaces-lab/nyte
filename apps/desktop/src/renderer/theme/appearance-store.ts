@@ -6,6 +6,7 @@ import type { ShellTheme } from "../../shared/bridge-contract.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import { persisted } from "../lib/persisted.ts";
 import type { Persisted } from "../lib/persisted.ts";
+import { editorSettings } from "../editor/editor-settings.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "./appearance.ts";
 import { formatHex, rgbToOklch, toGamut } from "./color.ts";
 import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
@@ -179,6 +180,11 @@ function definePalette(): Persisted<Palette> {
 /** The accent colour macOS last reported, kept so the next window paints with it straight away. */
 export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
 
+/**
+ * What the owner chose on this Mac. `pointerCursors`, `fontSmoothing`, `reduceTransparency` and
+ * `codeBlockWordWrap` are kept for renderers that still read them, but nothing shows or follows
+ * them: the cursor, smoothing and transparency follow macOS, and word wrap is the editor's switch.
+ */
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
   pointerCursors: definePreference("pointerCursors", Type.Boolean(), false),
@@ -229,7 +235,7 @@ function readAppearance(system: {
   return {
     theme,
     dark,
-    pointerCursors: preferences.pointerCursors.get(),
+    pointerCursors: false,
     themeInputs: resolveInputs(
       preferences.palette.get()[dark ? "dark" : "light"],
       systemAccent.get(),
@@ -243,9 +249,9 @@ function readAppearance(system: {
     codeFont: preferences.codeFont.get(),
     uiFontSize: preferences.uiFontSize.get(),
     codeFontSize: preferences.codeFontSize.get(),
-    antialiased: preferences.fontSmoothing.get() === "antialiased",
-    reduceTransparency: preferences.reduceTransparency.get() || system.reducesTransparency,
-    codeBlockWordWrap: preferences.codeBlockWordWrap.get(),
+    antialiased: true,
+    reduceTransparency: system.reducesTransparency,
+    codeBlockWordWrap: editorSettings.wordWrap.get(),
     chatWidth: preferences.chatWidth.get(),
   };
 }
@@ -280,6 +286,7 @@ function watch(): Appearance {
   };
 
   stored.subscribe(refresh);
+  editorSettings.wordWrap.subscribe(refresh);
   systemAccent.subscribe(refresh);
   colorScheme.addEventListener("change", refresh);
   subscribeSystemTransparency(refresh);
