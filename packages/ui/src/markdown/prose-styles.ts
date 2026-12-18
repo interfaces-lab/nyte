@@ -1,10 +1,14 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation } from "../theme/schema.stylex.ts";
-import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+
+import { control, media, radius, space } from "../styles/schema.stylex.ts";
+import { appearance, motion, role, type } from "../styles/vars.stylex.ts";
 
 const BULLET_SIZE = "5px";
 
+/**
+ * The styles `Markdown` gives each element it draws, for an editor that draws Markdown
+ * as people type and should match it.
+ */
 export const proseStyles = create({
   root: {
     "--_prose-citation-color": role.contentAccent,
@@ -17,13 +21,13 @@ export const proseStyles = create({
   paragraph: {
     marginInline: 0,
     marginBlockStart: {
-      default: conversation.paragraphGap,
+      default: space.s4,
       ":is(h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p)": space.s1,
       ":is(li > p)": 0,
       ":first-child": 0,
     },
     marginBlockEnd: {
-      default: conversation.paragraphGap,
+      default: space.s4,
       ":has(+ ul, + ol)": space.s2,
       ":has(+ figure, + blockquote, + [data-prose-table])": space.s3,
       ":is(li > p)": 0,
@@ -203,10 +207,7 @@ export const proseStyles = create({
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
   },
   imageLabel: { color: role.contentSecondary },
-});
-
-export const codeSlotStyles = create({
-  slot: {
+  codeSlot: {
     marginBlockStart: { default: space.s2, ":first-child": 0 },
     marginBlockEnd: { default: space.s2, ":last-child": 0 },
     marginInline: 0,

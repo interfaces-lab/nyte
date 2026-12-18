@@ -5,7 +5,7 @@ import { openAsks } from "@nyte-ai/sdk/view";
 import type { OpenAsks } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { proseStyles } from "../shared/prose.stylex.ts";
+import { proseStyles } from "@nyte-ai/ui/markdown";
 
 /** The subagent whose ask its parent's dock shows, and how its chat opens. */
 export interface AskOrigin {

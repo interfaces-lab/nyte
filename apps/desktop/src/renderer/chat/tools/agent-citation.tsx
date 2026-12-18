@@ -12,7 +12,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { modelDisplayName, modelIcon } from "../../models/picker-state.ts";
 import { AgentCitationContext } from "../../shared/prose.tsx";
 import type { AgentCitation } from "../../shared/prose.tsx";
-import { proseStyles } from "../../shared/prose.stylex.ts";
+import { proseStyles } from "@nyte-ai/ui/markdown";
 import { TaskMark } from "../../shared/task-mark.tsx";
 import { useTranscriptScope } from "../transcript-context.ts";
 import { SubagentsContext } from "./subagent-call.tsx";
