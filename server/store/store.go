@@ -65,11 +65,16 @@ const (
 	// slowHold is how long a write or a job may hold the writer before the
 	// store logs who held it.
 	slowHold = 250 * time.Millisecond
+
+	// lockWait is how long Open waits for the lock: InUse holds it shared
+	// for a moment while it checks.
+	lockWait = 250 * time.Millisecond
 )
 
 // Store is the server's database.
 type Store struct {
 	lock          *os.File
+	lockPath      string
 	writer        *sql.DB
 	wconn         *sql.Conn
 	wdb           *stmtConn
@@ -252,6 +257,7 @@ func open(ctx context.Context, path string) (*Store, error) {
 	wdb := newStmtConn(wconn)
 	s := &Store{
 		lock:         held,
+		lockPath:     filepath.Clean(path) + ".lock",
 		writer:       writer,
 		wconn:        wconn,
 		wdb:          wdb,
@@ -311,40 +317,117 @@ func (s *Store) ChatSequence(chat id.Chat) (Sequence, bool) {
 	return seq, ok
 }
 
-// InUse reports whether a server holds the database at path.
+// InUse reports whether a server holds the database at path. It takes the
+// lock shared for a moment, and never creates or writes the lock file.
 func InUse(path string) bool {
-	held, err := lock(path)
-	if err == nil {
-		_ = unlock(held)
+	file, err := os.Open(filepath.Clean(path) + ".lock")
+	if err != nil {
+		return false
 	}
-	return errors.Is(err, unix.EWOULDBLOCK)
+	defer file.Close()
+	return errors.Is(unix.Flock(int(file.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK)
 }
 
 func unlock(file *os.File) error {
 	return errors.Join(unix.Flock(int(file.Fd()), unix.LOCK_UN), file.Close())
 }
 
+// lock takes the lock file beside the database at path, waiting lockWait
+// for a check by InUse to end, and writes the pid and the host into it.
 func lock(path string) (*os.File, error) {
-	file, err := os.OpenFile(filepath.Clean(path)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
+	name := filepath.Clean(path) + ".lock"
+	deadline := time.Now().Add(lockWait)
+	for {
+		file, err := os.OpenFile(filepath.Clean(name), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
 
-	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		holder, _ := io.ReadAll(io.LimitReader(file, 256))
-		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, err), file.Close())
-	}
+		err = unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if errors.Is(err, unix.EWOULDBLOCK) && time.Now().Before(deadline) {
+			_ = file.Close()
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			holder, _ := io.ReadAll(io.LimitReader(file, 256))
+			return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, err), file.Close())
+		}
 
-	// The pid and the host only name the holder, so a full disk mustn't
-	// keep the server from starting.
+		// A server that found the file removed may have put its own in its
+		// place between the open and the lock.
+		if at, err := sameFile(file, name); err != nil || !at {
+			if err := errors.Join(err, unlock(file)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		if err := claim(file); err != nil {
+			return nil, errors.Join(err, unlock(file))
+		}
+		return file, nil
+	}
+}
+
+// claim writes the pid and the host into a lock file just taken. They only
+// name the holder, so a full disk mustn't keep the server from starting.
+func claim(file *os.File) error {
 	host, _ := os.Hostname()
 	truncated := file.Truncate(0)
 	_, wrote := file.WriteAt(fmt.Appendf(nil, "%d\n%s\n", os.Getpid(), host), 0)
 	if err := errors.Join(truncated, wrote); err != nil && !errors.Is(err, unix.ENOSPC) && !errors.Is(err, unix.EDQUOT) {
-		return nil, errors.Join(err, unlock(file))
+		return err
+	}
+	return nil
+}
+
+// sameFile reports whether name is file, and not removed or replaced.
+func sameFile(file *os.File, name string) (bool, error) {
+	var held, at unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &held); err != nil {
+		return false, err
+	}
+	if err := unix.Stat(name, &at); errors.Is(err, unix.ENOENT) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return held.Dev == at.Dev && held.Ino == at.Ino, nil
+}
+
+// keepLock checks, before each write, that the lock file beside the
+// database is still the one the store holds. One removed while the server
+// runs is put back. One another server made in its place means that server
+// may have opened the database too, and the write is refused: two servers
+// writing one database undo each other's work.
+func (s *Store) keepLock() error {
+	if at, err := sameFile(s.lock, s.lockPath); err != nil || at {
+		return err
 	}
 
-	return file, nil
+	// A new lock file, taken before it is linked where the old one was, so
+	// a server that opens it meanwhile finds it held.
+	file, err := os.CreateTemp(filepath.Dir(s.lockPath), filepath.Base(s.lockPath)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if err := errors.Join(unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB), claim(file)); err != nil {
+		return errors.Join(err, unlock(file))
+	}
+	if err := os.Link(file.Name(), s.lockPath); err != nil {
+		closed := unlock(file)
+		if errors.Is(err, os.ErrExist) {
+			return errors.Join(fmt.Errorf("another nyte server may be using %s: its lock file %s was replaced while this server held it, so this server stops writing. Stop every nyte server and start one", strings.TrimSuffix(s.lockPath, ".lock"), s.lockPath), closed)
+		}
+		return errors.Join(err, closed)
+	}
+	// The old file is gone from the folder, so letting it go can't fail a
+	// write.
+	_ = unlock(s.lock)
+	s.lock = file
+	return nil
 }
 
 // Close waits for the writes queued, then closes the database.
@@ -460,6 +543,10 @@ func (s *Store) writeLoop() {
 		s.writeQueue = s.writeQueue[1:]
 		s.writeMu.Unlock()
 
+		if first.err = s.keepLock(); first.err != nil {
+			close(first.done)
+			continue
+		}
 		if first.raw == nil {
 			s.commit(first)
 			continue

@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"os"
@@ -518,5 +519,129 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	}
 	if _, ok := s.ChatSequence(chat); ok {
 		t.Fatal("deleted chat still reported in ChatSequence")
+	}
+}
+
+func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "nyte.db")
+	if store.InUse(database) {
+		t.Error("a database nothing opened reads as in use")
+	}
+	if _, err := os.Stat(database + ".lock"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("checking a database nothing opened left %s.lock, %v; InUse in store/store.go only reads the lock file", database, err)
+	}
+
+	// The CLI checks while a server it started opens the database.
+	done := make(chan struct{})
+	checked := make(chan int)
+	go func() {
+		n := 0
+		for {
+			select {
+			case <-done:
+				checked <- n
+				return
+			default:
+				store.InUse(database)
+				n++
+			}
+		}
+	}()
+	var refused []error
+	for range 50 {
+		s, err := store.Open(ctx, database)
+		if err != nil {
+			refused = append(refused, err)
+			continue
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(done)
+	if n := <-checked; len(refused) > 0 {
+		t.Errorf("%d of 50 opens were refused while InUse checked %d times: %v. InUse in store/store.go has to take the lock shared, and lock has to wait out a check", len(refused), n, refused[0])
+	}
+
+	s, err := store.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	holder, err := os.ReadFile(database + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.InUse(database) {
+		t.Error("the open database doesn't read as in use")
+	}
+	if after, err := os.ReadFile(database + ".lock"); err != nil || !bytes.Equal(after, holder) {
+		t.Errorf("checking the open database changed its lock file from %q to %q, %v; it names the server that holds it", holder, after, err)
+	}
+}
+
+func TestALockFileRemovedWhileTheServerRunsIsPutBack(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	if err := os.Remove(database + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write(ctx, func(tx *store.Tx) error {
+		_, err := store.PutBlob(ctx, tx, "after", "removed")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := store.Open(ctx, database); err == nil {
+		_ = second.Close()
+		t.Error("a second store opened the database once its lock file was removed; the store in store/store.go has to put its lock file back before it writes")
+	}
+	if !store.InUse(database) {
+		t.Error("the open database doesn't read as in use once its lock file was put back")
+	}
+}
+
+func TestAServerWhoseLockAnotherTookStopsWriting(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "nyte.db")
+	first, err := store.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = first.Close() })
+
+	if err := os.Remove(database + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+
+	put := func(s *store.Store) error {
+		return s.Write(ctx, func(tx *store.Tx) error {
+			_, err := store.PutBlob(ctx, tx, "by", "whom")
+			return err
+		})
+	}
+	if err := put(first); err == nil || !strings.Contains(err.Error(), "another nyte server") {
+		t.Errorf("the first server wrote once a second held the lock, answering %v; it has to refuse, naming the other server", err)
+	}
+	if err := put(second); err != nil {
+		t.Errorf("the server that holds the lock can't write: %v", err)
 	}
 }
