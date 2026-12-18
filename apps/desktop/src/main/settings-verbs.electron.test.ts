@@ -11,9 +11,11 @@ afterEach(() => {
   resetElectron();
 });
 
-test("the General and Updates pages' verbs answer only a Nyte window's main frame", async () => {
+test("the General, Updates and Server pages' verbs answer only a Nyte window's main frame", async () => {
   const claim = vi.fn(() => Promise.resolve({ kind: "nyte" as const }));
   const setChannel = vi.fn(() => Promise.resolve());
+  const restart = vi.fn(() => Promise.resolve());
+  const stopServer = vi.fn(() => Promise.resolve());
   const general = generalSettingsStore(
     "/nowhere/general.json",
     () => "{}",
@@ -29,6 +31,12 @@ test("the General and Updates pages' verbs answer only a Nyte window's main fram
         restart: () => Promise.resolve(),
         setChannel,
       }),
+    server: {
+      drift: () => Promise.resolve({ installed: { version: "0.4.2", build: "b" } }),
+      restart,
+      stop: stopServer,
+      start: () => Promise.resolve(),
+    },
   });
   const window = new BrowserWindow({ show: false });
 
@@ -38,9 +46,13 @@ test("the General and Updates pages' verbs answer only a Nyte window's main fram
     await askAsStrangers(window, {
       [SHELL_CHANNELS.setGeneralSettings]: [{ openIn: "code" }],
       [SHELL_CHANNELS.setUpdateChannel]: ["nightly"],
+      [SHELL_CHANNELS.restartServer]: [],
+      [SHELL_CHANNELS.stopServer]: [],
     }),
   ).toEqual([]);
   expect(claim).not.toHaveBeenCalled();
+  expect(restart).not.toHaveBeenCalled();
+  expect(stopServer).not.toHaveBeenCalled();
   expect(setChannel).not.toHaveBeenCalled();
   expect(general.get().openIn).not.toBe("code");
 
@@ -48,5 +60,10 @@ test("the General and Updates pages' verbs answer only a Nyte window's main fram
     Promise.resolve(ipcMain.invoke(SHELL_CHANNELS.setUpdateChannel, window.webContents, "nightly")),
   ).resolves.toBeUndefined();
   expect(setChannel).toHaveBeenCalledWith("nightly");
+  await expect(
+    Promise.resolve(ipcMain.invoke(SHELL_CHANNELS.getServerDrift, window.webContents)),
+  ).resolves.toEqual({ installed: { version: "0.4.2", build: "b" } });
+  await ipcMain.invoke(SHELL_CHANNELS.restartServer, window.webContents);
+  expect(restart).toHaveBeenCalledTimes(1);
   stop();
 });

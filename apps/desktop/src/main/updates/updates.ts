@@ -66,6 +66,7 @@ export async function registerUpdates({
 
     return {
       state: (): UpdateState => ({ kind: "idle" }),
+      checkedAt: (): string | undefined => undefined,
       unavailable,
       click,
       check: async (): Promise<void> => undefined,
@@ -148,6 +149,7 @@ export async function registerUpdates({
 
   return {
     state: updates.state,
+    checkedAt: updates.checkedAt,
     unavailable: undefined,
     click,
     check,

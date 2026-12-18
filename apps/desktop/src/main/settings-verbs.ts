@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import type { ShellUpdates } from "../shared/bridge-contract.ts";
+import type { ShellServerDrift, ShellUpdates } from "../shared/bridge-contract.ts";
 import type { UpdateChannel } from "../shared/update-state.ts";
 import type { DefaultApp } from "./default-app.ts";
 import { Value } from "typebox/value";
@@ -17,11 +17,20 @@ export interface SettingsUpdates {
   setChannel(channel: UpdateChannel): Promise<unknown>;
 }
 
+/** What the Server page asks of main about the server process, through `server-control.ts`. */
+export interface SettingsServer {
+  drift(): Promise<ShellServerDrift>;
+  restart(): Promise<void>;
+  stop(): Promise<void>;
+  start(): Promise<void>;
+}
+
 export interface SettingsVerbsOptions {
   readonly general: GeneralSettingsStore;
   readonly defaultApp: DefaultApp;
   /** Updates once they are set up, which happens after the first window opens. */
   readonly updates: () => Promise<SettingsUpdates>;
+  readonly server: SettingsServer;
 }
 
 /** Sends `channel` and `value` to every window, for the pages that follow main's state. */
@@ -31,7 +40,7 @@ export function broadcast(channel: string, value: unknown): void {
   }
 }
 
-/** What the General and Updates pages ask of main. Answers a function that removes every handler. */
+/** What the General, Updates and Server pages ask of main. Answers a function that removes every handler. */
 export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void {
   const handlers: Readonly<Record<string, Parameters<typeof ipcMain.handle>[1]>> = {
     [SHELL_CHANNELS.getGeneralSettings]: () => options.general.get(),
@@ -53,6 +62,10 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
       }
       await (await options.updates()).setChannel(channel);
     },
+    [SHELL_CHANNELS.getServerDrift]: () => options.server.drift(),
+    [SHELL_CHANNELS.restartServer]: () => options.server.restart(),
+    [SHELL_CHANNELS.stopServer]: () => options.server.stop(),
+    [SHELL_CHANNELS.startServer]: () => options.server.start(),
   };
 
   for (const [channel, handler] of Object.entries(handlers)) {

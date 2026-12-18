@@ -54,6 +54,17 @@ export type ShellDefaultApp =
   | { readonly kind: "nyte" }
   | { readonly kind: "other"; readonly name?: string };
 
+/** A build `pnpm install:desktop` put beside the app, which Restart to Update swaps in. */
+export interface ShellStagedBuild {
+  readonly version: string;
+  /** When it was built, as an ISO time. */
+  readonly builtAt: string;
+  /** The commit it was built from, and whether the tree had changes on top. */
+  readonly source: { readonly commit: string; readonly dirty: boolean };
+  /** What changed since the installed build: `app`, `server`, `engine` or `tui`. */
+  readonly parts: readonly string[];
+}
+
 /** This copy of Nyte and its updates. */
 export interface ShellUpdates {
   readonly version: string;
@@ -61,6 +72,22 @@ export interface ShellUpdates {
   readonly state: UpdateState;
   /** Why this copy can't update, such as being a development build; nothing when it can. */
   readonly unavailable?: string;
+  /** When the last check for an update finished, as an ISO time. */
+  readonly checkedAt?: string;
+  /** A local build staged to replace this one; it never goes through `state`. */
+  readonly staged?: ShellStagedBuild;
+}
+
+export interface ShellServerBuild {
+  readonly version: string;
+  readonly build: string;
+}
+
+/** The server build that runs beside the one this app would start; they differ until it restarts. */
+export interface ShellServerDrift {
+  /** Nothing while no server answers. */
+  readonly running?: ShellServerBuild;
+  readonly installed: ShellServerBuild;
 }
 
 /** The font families installed on this computer, by whether their glyphs share one width. */
@@ -121,7 +148,7 @@ export interface ShellBridge {
   getUpdates(): Promise<ShellUpdates>;
   /** Checks for an update and downloads one it finds, with no dialog; `onUpdatesChange` tells each step. */
   findUpdate(): Promise<void>;
-  /** Asks to restart into the update that is ready. */
+  /** Restarts into the staged build when there is one, else asks to restart into the update that is ready. */
   restartToUpdate(): Promise<void>;
   setUpdateChannel(channel: UpdateChannel): Promise<void>;
   /** Hands this window its updates whenever their state or channel changes. */
@@ -133,6 +160,14 @@ export interface ShellBridge {
   onAccentColorChange(listener: (color: string | null) => void): () => void;
   /** What a renderer from v0.4.1 or before copies with; newer ones use `navigator.clipboard`. */
   writeClipboardText(text: string): Promise<void>;
+  /** Which server build runs, and which one this app would start. */
+  getServerDrift(): Promise<ShellServerDrift>;
+  /** Restarts the server on this app's build, then reloads the windows. */
+  restartServer(): Promise<void>;
+  /** Stops the server and waits until it has exited. */
+  stopServer(): Promise<void>;
+  /** Starts this app's build of the server when none runs. */
+  startServer(): Promise<void>;
 }
 
 export const SHELL_CHANNELS = {
@@ -170,6 +205,10 @@ export const SHELL_CHANNELS = {
   getAccentColor: "nyte-shell:get-accent-color",
   onAccentColorChange: "nyte-shell:accent-color-changed",
   writeClipboardText: "nyte-shell:write-clipboard-text",
+  getServerDrift: "nyte-shell:get-server-drift",
+  restartServer: "nyte-shell:restart-server",
+  stopServer: "nyte-shell:stop-server",
+  startServer: "nyte-shell:start-server",
 } as const satisfies Record<
   Exclude<keyof ShellBridge, "platform" | "pathForFile">,
   `nyte-shell:${string}`

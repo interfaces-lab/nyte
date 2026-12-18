@@ -28,6 +28,8 @@ interface UpdateDependencies {
   log: (event: string, details?: UpdateLogDetails) => void;
   /** Whether a downloaded file is still where the download left it; the file system's answer by default. */
   exists?: (path: string) => boolean;
+  /** The time a check finishes at; the clock's by default. */
+  now?: () => Date;
 }
 
 type Outcome =
@@ -46,8 +48,10 @@ export function createUpdateController({
   message,
   log,
   exists = existsSync,
+  now = () => new Date(),
 }: UpdateDependencies) {
   let state: UpdateState = { kind: "idle" };
+  let checkedAt: string | undefined;
   let pending: Promise<Outcome> | undefined;
   let archives: readonly string[] = [];
 
@@ -70,6 +74,9 @@ export function createUpdateController({
     try {
       log("check-started");
       const result = await updater.checkForUpdates();
+
+      checkedAt = now().toISOString();
+      if (ready !== undefined) publish(state);
 
       if (result?.isUpdateAvailable !== true) {
         log("update-not-available");
@@ -187,6 +194,7 @@ export function createUpdateController({
 
   return {
     state: () => state,
+    checkedAt: () => checkedAt,
     reset: (): void => set({ kind: "idle" }),
     installOnQuit: (): boolean => {
       if (state.kind !== "ready") return false;

@@ -104,6 +104,10 @@ const shell: ShellBridge = {
     return () => ipcRenderer.off(SHELL_CHANNELS.onAccentColorChange, forward);
   },
   writeClipboardText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.writeClipboardText, text),
+  getServerDrift: () => ipcRenderer.invoke(SHELL_CHANNELS.getServerDrift),
+  restartServer: () => ipcRenderer.invoke(SHELL_CHANNELS.restartServer),
+  stopServer: () => ipcRenderer.invoke(SHELL_CHANNELS.stopServer),
+  startServer: () => ipcRenderer.invoke(SHELL_CHANNELS.startServer),
 };
 
 contextBridge.exposeInMainWorld("nyteShell", shell);

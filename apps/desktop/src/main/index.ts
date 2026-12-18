@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir, release, userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
@@ -41,17 +41,21 @@ import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
+import { readServerDrift, restartServer, startServer, stopServer } from "./server-control.ts";
 import type { ServerControl } from "./server-control.ts";
 import { drifted, ensureServer, retireServer } from "./server-process.ts";
 import type { ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
-import type { SettingsUpdates } from "./settings-verbs.ts";
+import type { SettingsServer, SettingsUpdates } from "./settings-verbs.ts";
 import { startSettingsWindow } from "./settings-window.ts";
 import type { SettingsWindow, SettingsWindowStart } from "./settings-window.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
+import { restartToUpdate, shellUpdates as updatesView } from "./updates/shell-updates.ts";
+import { installStagedBuild, readStagedBuild, watchStagedBuild } from "./updates/staged-build.ts";
+import type { StagedBuild } from "./updates/staged-build.ts";
 import { registerUpdates } from "./updates/updates.ts";
 import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
 import { writeAtomically } from "./write-atomically.ts";
@@ -72,6 +76,13 @@ const nyteHome =
   process.env["NYTE_HOME"] ?? join(homedir(), app.isPackaged ? ".nyte" : ".nyte-dev");
 
 const socketPath = join(nyteHome, "server", "nyte.sock");
+
+const stagedJson = join(nyteHome, "updates", "staged.json");
+
+// WARNING: a development build runs from node_modules; its staged build replaces the installed app.
+const appBundle = app.isPackaged
+  ? dirname(dirname(dirname(process.execPath)))
+  : "/Applications/Nyte.app";
 
 const stagesCli = app.isPackaged && process.platform !== "win32";
 const stages = join(app.getPath("userData"), "cli");
@@ -99,6 +110,9 @@ let hostTray: HostTray | undefined;
 let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
 let serverControl: Promise<ServerControl> | undefined;
+let stagedBuild: StagedBuild | undefined;
+let installingStaged = false;
+let stopWatchingStaged: (() => void) | undefined;
 let serverProcess: Pick<HostProbe, "starting" | "failed"> = { starting: false, failed: false };
 
 const updatesReady = Promise.withResolvers<void>();
@@ -371,12 +385,14 @@ function shellUpdates(): ShellUpdates {
       ? "Updates didn't start. Restart Nyte to try again."
       : updates.unavailable;
 
-  return {
+  return updatesView({
     version: app.getVersion(),
     channel: updates?.channel() ?? "stable",
     state: updates?.state() ?? { kind: "idle" },
-    ...(unavailable === undefined ? {} : { unavailable }),
-  };
+    unavailable,
+    checkedAt: updates?.checkedAt(),
+    staged: stagedBuild,
+  });
 }
 
 async function settingsUpdates(): Promise<SettingsUpdates> {
@@ -386,7 +402,16 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     updates: shellUpdates,
     check: async () => updates?.check(),
     restart: async () => {
-      if (updates?.state().kind === "ready") await updates.click();
+      if (installingStaged) return;
+      await restartToUpdate({
+        staged: () => readStagedBuild(stagedJson),
+        installStaged: (staged) => {
+          installingStaged = true;
+          installStagedBuild({ staged, bundle: appBundle, stagedJson, quit: () => app.quit() });
+        },
+        feedReady: () => updates?.state().kind === "ready",
+        restartIntoFeed: async () => updates?.click(),
+      });
     },
     setChannel: async (channel) => updates?.setChannel(channel),
   };
@@ -399,6 +424,35 @@ function serverActivity(link: ServerLink): Promise<ServerActivity> {
 
   return server === undefined ? Promise.resolve(IDLE) : readActivity(server).catch(() => IDLE);
 }
+
+function controlledServer(): Promise<ServerControl> {
+  return (
+    serverControl ??
+    Promise.reject(
+      new Error("This copy of Nyte doesn't run its own server. Use nyte server instead."),
+    )
+  );
+}
+
+const settingsServer: SettingsServer = {
+  drift: async () => {
+    const { running, installed } = await readServerDrift(await controlledServer());
+
+    return running === undefined ? { installed } : { running, installed };
+  },
+  restart: async () => {
+    await restartServer(await controlledServer());
+    hostTray?.refresh();
+  },
+  stop: async () => {
+    await stopServer(await controlledServer());
+    hostTray?.refresh();
+  },
+  start: async () => {
+    await startServer(await controlledServer());
+    hostTray?.refresh();
+  },
+};
 
 function reloadWindows(): void {
   for (const window of shownWindows()) window.webContents.reload();
@@ -563,7 +617,7 @@ app.on("open-file", (event, path) => {
 });
 
 app.on("before-quit", (event) => {
-  if (updates?.installOnQuit() === true) event.preventDefault();
+  if (!installingStaged && updates?.installOnQuit() === true) event.preventDefault();
 });
 
 const theme = themeSource(join(app.getPath("userData"), "theme"));
@@ -600,6 +654,13 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     general,
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
     updates: settingsUpdates,
+    server: settingsServer,
+  });
+
+  stagedBuild = readStagedBuild(stagedJson);
+  stopWatchingStaged = watchStagedBuild(stagedJson, (staged) => {
+    stagedBuild = staged;
+    broadcast(SHELL_CHANNELS.onUpdatesChange, shellUpdates());
   });
 
   codeWindows = startCodeWindows({
@@ -768,6 +829,8 @@ app.on("will-quit", () => {
   unregisterCanvasPreview = undefined;
   unregisterSettingsVerbs?.();
   unregisterSettingsVerbs = undefined;
+  stopWatchingStaged?.();
+  stopWatchingStaged = undefined;
 });
 
 app.on("window-all-closed", () => {

@@ -113,6 +113,10 @@ function createBrowserFallback(): ShellBridge {
     getAccentColor: () => Promise.resolve(null),
     onAccentColorChange: () => () => undefined,
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
+    getServerDrift: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    restartServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    stopServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    startServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
   };
 }
 

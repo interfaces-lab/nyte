@@ -114,6 +114,21 @@ describe("desktop updates", () => {
     expect(harness.states).toEqual([{ kind: "checking" }, { kind: "current" }]);
   });
 
+  test("each check that reaches the feed records when it finished; one that can't doesn't", async () => {
+    const harness = setup({ available: false });
+
+    expect(harness.controller.checkedAt()).toBeUndefined();
+    await harness.controller.check();
+    const first = harness.controller.checkedAt();
+
+    expect(first).toMatch(/^\d{4}-\d\d-\d\dT/u);
+
+    const offline = setup({ unreachable: new Error("offline") });
+
+    await offline.controller.check();
+    expect(offline.controller.checkedAt()).toBeUndefined();
+  });
+
   test("a check that can't reach the feed says why, and leaves no dialog", async () => {
     const harness = setup({ unreachable: new Error("getaddrinfo ENOTFOUND github.com\nstack") });
     await harness.controller.check();
