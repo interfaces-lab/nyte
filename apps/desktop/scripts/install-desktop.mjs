@@ -1,31 +1,52 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
-  closeSync,
+  chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
-  openSync,
-  readSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import {
+  installMode,
+  migrationRefusal,
+  parseOptions,
+  parseSources,
+  parseStaged,
+  readDatabase,
+  rememberSources,
+  sourceHashes,
+  STAGED_FOLDER,
+  stagedFolder,
+  stagedManifest,
+  USAGE,
+  versionPlan,
+} from "./install-plan.mjs";
 
-const desktop = fileURLToPath(new URL("../", import.meta.url));
-
-const root = join(desktop, "..", "..");
+const root = fileURLToPath(new URL("../../../", import.meta.url));
 
 const application = "/Applications/Nyte.app";
 
-const built = join(desktop, "dist", "mac-arm64", "Nyte.app");
+const applicationNyte = join(application, "Contents", "Resources", "nyte");
 
-const nyte = join(application, "Contents", "Resources", "nyte");
+const home = process.env["NYTE_HOME"] || join(homedir(), ".nyte");
 
-const electron = join(application, "Contents", "MacOS", "Nyte");
+const updates = join(home, "updates");
 
-const resources = join(application, "Contents", "Resources");
+const stagedJson = join(updates, "staged.json");
+
+const sourcesJson = join(updates, "sources.json");
+
+const headTree = join(home, "build", "head");
 
 const CLI = [
   "nyte",
@@ -36,50 +57,47 @@ const CLI = [
   "quickjs.wasm",
 ];
 
-const INSTALL = "--install-built";
+// WARNING: a fresh worktree lacks these gitignored files; without them it fetches EasyList and may pick another icon set.
+const SEEDED = [
+  "apps/desktop/resources/adblock.generated.bin",
+  "packages/ui/src/glyphs/selected.generated.ts",
+];
 
-const options = process.argv.slice(2).filter((argument) => argument !== "--");
-
-const SERVER = "--server";
-
-if (options[0] === INSTALL) {
-  try {
-    await install(options[1] !== SERVER);
-  } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
-  }
-  process.exit(0);
-}
-
-const desktopOnly = options.length === 0;
-
-if (!desktopOnly && options.join(" ") !== SERVER) {
-  fail(
-    "Usage:\n  pnpm install:desktop  update the app; the server, its engine and their runs keep going\n  pnpm install:server   update the server, engine, TUI and app, and restart the server; running tasks stop",
-    2,
-  );
-}
+const options = parseOptions(process.argv.slice(2)) ?? fail(USAGE, 2);
 
 if (process.platform !== "darwin" || process.arch !== "arm64") {
   fail(`Installing Nyte needs an Apple Silicon Mac; this is ${process.platform}/${process.arch}.`);
 }
 
-if (desktopOnly && !existsSync(nyte)) {
-  fail(
-    `install:desktop keeps the installed server, but there is none in ${application}. Run pnpm install:server first.`,
-  );
-}
-
-const kept = desktopOnly ? mkdtempSync(join(tmpdir(), "nyte-cli-")) : undefined;
+let kept;
 
 try {
   const started = performance.now();
-  const version = desktopOnly
-    ? execFileSync(nyte, ["version"], { encoding: "utf8" }).trim()
-    : nightlyVersion();
+  const baseline = readBaseline();
 
-  for (const name of kept === undefined ? [] : CLI) {
-    copyFileSync(join(resources, name), join(kept, name));
+  if (!options.server && baseline === undefined) {
+    throw new Error(
+      `install:desktop keeps the installed server, but there is none in ${application}. Run pnpm install:server first.`,
+    );
+  }
+  const status = serverStatus();
+  const tree = options.head ? prepareHead() : root;
+
+  if (options.server) refuseMismatchedDatabase(tree, status?.home ?? home);
+
+  const hashes = options.server ? sourceHashes(dryRun(tree)) : undefined;
+  const plan = versionPlan({
+    server: options.server,
+    baseline,
+    recorded: parseSources(readOptional(sourcesJson) ?? "{}"),
+    hashes: hashes ?? {},
+  });
+  const version = plan.keep ? baseline.version : nightlyVersion(tree);
+
+  if (plan.keep) {
+    kept = mkdtempSync(join(tmpdir(), "nyte-cli-"));
+
+    for (const name of CLI) copyFileSync(join(baseline.resources, name), join(kept, name));
   }
 
   // WARNING: Every piece must build under this one version; the server turns away an engine of any other.
@@ -88,13 +106,13 @@ try {
     NYTE_RELEASE_VERSION: version,
     ...(kept === undefined ? {} : { NYTE_CLI_FROM: kept }),
   };
-  const packages = desktopOnly
+  const packages = plan.keep
     ? ["@nyte-ai/desktop"]
     : ["server", "@nyte-ai/agent", "@nyte-ai/desktop", "@nyte-ai/tui"];
 
   step(
-    desktopOnly
-      ? `Building the app around the installed server ${version}`
+    plan.keep
+      ? `Building the app around the ${baseline.staged ? "staged" : "installed"} server, engine and TUI ${version}${options.server ? ", whose sources haven't changed" : ""}`
       : `Building Nyte ${version}`,
   );
   run(
@@ -106,85 +124,210 @@ try {
       ...packages.map((name) => `--filter=${name}`),
       "--output-logs=errors-only",
     ],
-    { cwd: root, env },
+    { cwd: tree, env },
   );
   run("node", ["scripts/build.mjs", "--compiled", "--package", "--dir", "--mac", "--arm64"], {
-    cwd: desktop,
+    cwd: join(tree, "apps", "desktop"),
     env,
   });
 
-  const code = await installDetached(desktopOnly);
+  const built = join(tree, "apps", "desktop", "dist", "mac-arm64", "Nyte.app");
 
-  if (code === 0) {
-    const seconds = Math.round((performance.now() - started) / 1000);
-    const server = desktopOnly ? "the server kept running" : "the server restarted";
-    process.stderr.write(
-      `\nInstalled Nyte ${version} in ${seconds}s; ${server} and its engine is connected.\n`,
+  if (hashes !== undefined && !plan.keep) {
+    mkdirSync(updates, { recursive: true });
+    const recorded = parseSources(readOptional(sourcesJson) ?? "{}");
+    writeAtomically(
+      sourcesJson,
+      `${JSON.stringify(rememberSources(recorded, version, hashes), null, 2)}\n`,
     );
-    if (desktopOnly) {
-      process.stderr.write(
-        "Only the app's main process and preload changed: windows load their page from the server, so they still run its renderer and SDK. pnpm install:server updates those.\n",
-      );
-    }
+  }
+
+  const seconds = () => Math.round((performance.now() - started) / 1000);
+  const mode = installMode({
+    installed: existsSync(application),
+    appRunning:
+      spawnSync("lsappinfo", ["find", "bundleid=ai.nyte.desktop"], {
+        encoding: "utf8",
+      }).stdout.trim() !== "",
+    serverState: serverStatus()?.state,
+  });
+
+  if (mode === "direct") {
+    await installDirect(built);
+    process.stderr.write(
+      `\nInstalled Nyte ${version} in ${seconds()}s. Nothing was running, so it went straight to ${application}.\n`,
+    );
   } else {
-    process.exitCode = code;
+    const app = stage(built, { version, tree, parts: plan.parts });
+    const restart = plan.parts.some((part) => part !== "app")
+      ? "Settings → Updates restarts the app into it, then Settings → Server restarts the server into the new version."
+      : `Settings → Updates restarts the app into it; the server stays on ${version}.`;
+    process.stderr.write(
+      `\nStaged Nyte ${version} (${plan.parts.join(", ")}) in ${seconds()}s, and stopped nothing:\n  ${app}\n${restart}\n`,
+    );
+  }
+
+  if (!options.server) {
+    process.stderr.write(
+      "Only the app's main process and preload change: windows load their page from the server, so they still run its renderer and SDK. pnpm install:server updates those.\n",
+    );
   }
 } catch (error) {
-  fail(error instanceof Error ? error.message : String(error));
+  process.stderr.write(`\n✗ ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
 } finally {
   if (kept !== undefined) rmSync(kept, { recursive: true, force: true });
 }
 
-async function install(desktopOnly) {
-  step(`Installing ${application}`);
-  await quit();
-  rmSync(application, { recursive: true, force: true });
-  run("ditto", [built, application]);
-  if (!desktopOnly) run(nyte, ["server", "restart", "--node", electron]);
-  run("open", ["-a", application]);
-  await engineConnected();
+function readBaseline() {
+  const staged = parseStaged(readOptional(stagedJson) ?? "");
+  const app = staged !== undefined && existsSync(staged.app) ? staged.app : application;
+  const resources = join(app, "Contents", "Resources");
+  const version = readOptional(join(resources, "nyte.version"))?.trim();
+
+  if (version === undefined || !CLI.every((name) => existsSync(join(resources, name)))) {
+    return undefined;
+  }
+
+  return { app, resources, version, staged: app !== application };
 }
 
-// WARNING: Run from Nyte, the server ends this script's session and NYTE_TREE when it restarts; the install must hold neither.
-async function installDetached(desktopOnly) {
-  const log = join(mkdtempSync(join(tmpdir(), "nyte-install-")), "install.log");
-  const written = openSync(log, "w");
-  const { NYTE_TREE: _tree, ...env } = process.env;
-  const child = spawn(
-    process.execPath,
-    [import.meta.filename, INSTALL, ...(desktopOnly ? [] : [SERVER])],
-    { cwd: desktop, env, detached: true, stdio: ["ignore", written, written] },
-  );
-  closeSync(written);
+function serverStatus() {
+  for (const nyte of [join(home, "bin", "nyte"), applicationNyte]) {
+    if (!existsSync(nyte)) continue;
+    const printed = spawnSync(nyte, ["server", "status", "--json"], {
+      encoding: "utf8",
+      timeout: 15_000,
+    });
 
-  const exited = new Promise((resolveExit, rejectExit) => {
-    child.once("error", rejectExit);
-    child.once("exit", (code, signal) => resolveExit(signal === null ? (code ?? 1) : 1));
-  });
-  const reading = openSync(log, "r");
-  const chunk = Buffer.alloc(64 * 1024);
-  let done = false;
-  void exited.finally(() => {
-    done = true;
-  });
-
-  process.stderr.write(`\nThe install goes on if this command ends; it logs to ${log}\n`);
-
-  try {
-    for (;;) {
-      const finished = done;
-      let read;
-
-      while ((read = readSync(reading, chunk, 0, chunk.length, null)) > 0) {
-        process.stderr.write(chunk.subarray(0, read));
+    if (printed.status === 0) {
+      try {
+        return JSON.parse(printed.stdout);
+      } catch {
+        return undefined;
       }
-
-      if (finished) return await exited;
-      await sleep(200);
     }
-  } finally {
-    closeSync(reading);
   }
+
+  return undefined;
+}
+
+function refuseMismatchedDatabase(tree, nyteHome) {
+  const file = join(nyteHome, "server", "nyte.db");
+  const available = readdirSync(join(tree, "server", "store", "migrations")).filter((name) =>
+    name.endsWith(".sql"),
+  );
+  const refusal = migrationRefusal(readDatabase(file), available);
+
+  if (refusal === undefined) return;
+  const fix = options.head
+    ? "Build without --head, from the working tree that has it."
+    : "Build from a tree with every migration the running server applied.";
+
+  throw new Error(
+    `The running server's database ${file} doesn't match this build: ${refusal}. Its server would refuse the database, so nothing was built or staged. ${fix}`,
+  );
+}
+
+function dryRun(tree) {
+  const { NYTE_RELEASE_VERSION: _version, ...env } = process.env;
+  const printed = execFileSync(
+    "pnpm",
+    [
+      "exec",
+      "turbo",
+      "build",
+      "--filter=server",
+      "--filter=@nyte-ai/agent",
+      "--filter=@nyte-ai/tui",
+      "--dry=json",
+    ],
+    { cwd: tree, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+
+  return JSON.parse(printed);
+}
+
+// WARNING: The worktree is this script's own: each run forces it to HEAD and cleans it, so work left there is lost.
+function prepareHead() {
+  const commit = git(root, "rev-parse", "HEAD");
+  step(`Checking out ${commit.slice(0, 10)} in ${headTree}`);
+
+  if (existsSync(join(headTree, ".git"))) {
+    git(headTree, "checkout", "--quiet", "--force", "--detach", commit);
+    git(headTree, "clean", "-fdq");
+  } else {
+    git(root, "worktree", "prune");
+    mkdirSync(dirname(headTree), { recursive: true });
+    git(root, "worktree", "add", "--quiet", "--detach", headTree, commit);
+  }
+  run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: headTree });
+
+  for (const path of SEEDED) {
+    const from = join(root, path);
+    const to = join(headTree, path);
+
+    if (existsSync(from) && readOptional(to, null)?.equals(readFileSync(from)) !== true) {
+      cpSync(from, to, { preserveTimestamps: true });
+    }
+  }
+
+  return headTree;
+}
+
+function nightlyVersion(tree) {
+  const time = new Date().toISOString().slice(11, 19).replaceAll(":", "");
+
+  return execFileSync("node", ["scripts/release-version.mjs", "resolve", "--nightly"], {
+    cwd: tree,
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_RUN_NUMBER: String(Math.max(1, Number(time))) },
+  })
+    .trim()
+    .replace(/^version=/u, "");
+}
+
+function stage(built, { version, tree, parts }) {
+  const builtAt = new Date();
+  const folder = join(updates, stagedFolder(version, builtAt));
+  const app = join(folder, "Nyte.app");
+  step(`Staging ${app}`);
+  mkdirSync(updates, { recursive: true });
+  const incoming = mkdtempSync(join(updates, ".incoming-"));
+  chmodSync(incoming, 0o755);
+  run("ditto", [built, join(incoming, "Nyte.app")]);
+  renameSync(incoming, folder);
+
+  const manifest = stagedManifest({
+    version,
+    app,
+    builtAt,
+    commit: git(tree, "rev-parse", "HEAD"),
+    dirty: git(tree, "status", "--porcelain") !== "",
+    parts,
+  });
+  writeAtomically(stagedJson, `${JSON.stringify(manifest, null, 2)}\n`);
+  removeStaged(basename(folder));
+
+  return app;
+}
+
+function removeStaged(keep) {
+  for (const entry of existsSync(updates) ? readdirSync(updates) : []) {
+    if (entry !== keep && (STAGED_FOLDER.test(entry) || entry.startsWith(".incoming-"))) {
+      rmSync(join(updates, entry), { recursive: true, force: true });
+    }
+  }
+}
+
+async function installDirect(built) {
+  step(`Installing ${application}`);
+  rmSync(application, { recursive: true, force: true });
+  run("ditto", [built, application]);
+  rmSync(stagedJson, { force: true });
+  removeStaged(undefined);
+  run("open", ["-a", application]);
+  await engineConnected();
 }
 
 async function engineConnected() {
@@ -192,7 +335,9 @@ async function engineConnected() {
   let status;
 
   while (Date.now() < deadline) {
-    const printed = spawnSync(nyte, ["server", "status", "--json"], { encoding: "utf8" });
+    const printed = spawnSync(applicationNyte, ["server", "status", "--json"], {
+      encoding: "utf8",
+    });
     status = printed.status === 0 ? JSON.parse(printed.stdout) : undefined;
 
     if (status?.engine === "connected") return;
@@ -204,39 +349,26 @@ async function engineConnected() {
   throw new Error(`Nyte is installed, but its engine didn't connect within 30s. See ${log}.`);
 }
 
-function nightlyVersion() {
-  const time = new Date().toISOString().slice(11, 19).replaceAll(":", "");
-
-  return execFileSync("node", ["scripts/release-version.mjs", "resolve", "--nightly"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, GITHUB_RUN_NUMBER: String(Math.max(1, Number(time))) },
-  })
-    .trim()
-    .replace(/^version=/u, "");
+function writeAtomically(file, text) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, text);
+  renameSync(temporary, file);
 }
 
-function running() {
-  return (
-    spawnSync("lsappinfo", ["find", "bundleid=ai.nyte.desktop"], {
-      encoding: "utf8",
-    }).stdout.trim() !== ""
-  );
-}
-
-async function quit() {
-  if (!running()) return;
-  run("osascript", ["-e", 'tell application id "ai.nyte.desktop" to quit']);
-  const deadline = Date.now() + 120_000;
-
-  while (running()) {
-    if (Date.now() > deadline) throw new Error("Nyte didn't quit within 2 minutes.");
-    await sleep(500);
+function readOptional(file, encoding = "utf8") {
+  try {
+    return readFileSync(file, encoding);
+  } catch {
+    return undefined;
   }
 }
 
+function git(cwd, ...args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { cwd: desktop, stdio: "inherit", ...options });
+  const result = spawnSync(command, args, { cwd: root, stdio: "inherit", ...options });
 
   if (result.error) throw result.error;
 
