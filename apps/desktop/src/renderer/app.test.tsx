@@ -13,6 +13,7 @@ import { SPLASH_AFTER_MS } from "../shared/splash.ts";
 import { createRevealGate, GIVE_UP_MS, WindowReveal } from "./lib/window-reveal.tsx";
 import type { RevealGate } from "./lib/window-reveal.tsx";
 import { paneHost } from "./shell/pane-marker.stylex.ts";
+import { trackResources } from "../../test/resource-balance.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -780,3 +781,65 @@ test("a desk an older version left with several tabs shows one layout, its first
   expect(tabStrip()).toBeNull();
 });
 
+const IDLE_FEEDS_GO_AFTER_MS = 5 * 60_000 + 1;
+
+const FOLDER_FILES = { "files.watch": { root: "/work", files: ["a.ts"] } };
+
+const OTHER_CHAT = "Fix the pager";
+
+function otherChat(): ChatsRow {
+  return {
+    ...folderChat(),
+    id: "chat_other",
+    title: OTHER_CHAT,
+    updated_at: "2026-12-11T13:00:00Z",
+  };
+}
+
+function openChat(title: string): void {
+  const row = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-primary"]')].find(
+    (candidate) => candidate.textContent.includes(title),
+  );
+
+  act(() => row?.click());
+}
+
+async function workTheWindow(connection: Connection): Promise<void> {
+  render(connection);
+  await settle();
+  openChat(OTHER_CHAT);
+  await settle();
+  openChat(CHAT);
+  await settle();
+  act(() => control(CHAT, "Split Right").click());
+  await settle();
+  act(() => control(CHAT, "Open workbench panel").click());
+  await settle();
+  act(() => document.querySelector<HTMLElement>('[data-testid="new-chat-button"]')?.click());
+  await settle();
+  act(() => control("New Chat", "Close Pane").click());
+  await settle();
+  for (const unmount of mounted.splice(0)) unmount();
+  document.body.innerHTML = "";
+  advance(IDLE_FEEDS_GO_AFTER_MS);
+  await settle();
+}
+
+test("a window that switches chats, splits, opens the workbench, closes a pane and goes gives back every timer, listener, observer and watch it took", async () => {
+  const balance = trackResources();
+
+  try {
+    await workTheWindow(
+      fakeConnection(OPEN, [folderChat(), otherChat()], [], FOLDER_FILES).connection,
+    );
+    balance.rebase();
+    await workTheWindow(
+      balance.watching(
+        fakeConnection(OPEN, [folderChat(), otherChat()], [], FOLDER_FILES).connection,
+      ),
+    );
+    balance.expectBalanced();
+  } finally {
+    balance.restore();
+  }
+});
