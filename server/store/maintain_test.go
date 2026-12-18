@@ -1,0 +1,166 @@
+package store_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/store"
+)
+
+type seedPart struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitzero"`
+	Path string `json:"path,omitzero"`
+	Name string `json:"name,omitzero"`
+}
+
+type seedMessage struct {
+	Role  string     `json:"role"`
+	Parts []seedPart `json:"parts"`
+}
+
+// seedTree writes a chat and chats its agents started under it, children
+// and grandchildren, each with a run of entries that name files at every
+// place a part can be, an inbox, a message taken back, a canvas and a
+// terminal. It answers the chat and every chat under it.
+func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries int) (id.Chat, []id.Chat) {
+	t.Helper()
+
+	root := id.NewChat()
+	all := []id.Chat{root}
+	runs := map[id.Chat]id.Run{}
+	for c := range chats {
+		chat := root
+		var parent *store.Parent
+		if c > 0 {
+			chat = id.NewChat()
+			above := all[(c-1)/3]
+			parent = &store.Parent{Chat: above, Run: runs[above], Call: fmt.Sprint("call", c)}
+			all = append(all, chat)
+		}
+		run := id.NewRun()
+		runs[chat] = run
+		if err := s.Write(ctx, func(tx *store.Tx) error {
+			if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: fmt.Sprint("chat ", c), Parent: parent, CreatedAt: time.Now().UTC()}); err != nil {
+				return err
+			}
+			var head *id.Entry
+			for e := range entries {
+				entry := id.NewEntry()
+				body := seedMessage{Role: "assistant", Parts: []seedPart{{Type: "text", Text: strings.Repeat(fmt.Sprintf("entry %d of chat %d ", e, c), 30+e%60)}}}
+				switch {
+				case e == 0:
+					body.Role = "user"
+					body.Parts = append(body.Parts, seedPart{Type: "file", Path: fmt.Sprintf("uploads/%d/0.png", c), Name: "0.png"})
+				case e%5 == 1:
+					body.Role = "tool"
+					// A file at the first, second or third part.
+					file := seedPart{Type: "file", Path: fmt.Sprintf("outputs/%d/%d.txt", c, e), Name: "output.txt"}
+					body.Parts = slices.Insert(body.Parts, min(e%3, len(body.Parts)), file)
+					if e%3 == 2 {
+						body.Parts = append(body.Parts, seedPart{Type: "text", Text: "and more"})
+						body.Parts = slices.Insert(body.Parts, 0, seedPart{Type: "text", Text: "first"})
+					}
+				case e%5 == 3:
+					body.Role = "tool"
+					// Text that quotes a file part names no file.
+					body.Parts[0].Text = `the part was {"type":"file","path":"not/a/file"}`
+				case e%7 == 4:
+					// A file part that lost its path names none either.
+					body.Role = "user"
+					body.Parts = append(body.Parts, seedPart{Type: "file", Name: "lost.png"})
+				}
+				if _, err := store.Append(ctx, tx, chat, entry, head, run, body); err != nil {
+					return err
+				}
+				if e == 0 {
+					if err := store.AdmitRun(ctx, tx, run, chat, entry); err != nil {
+						return err
+					}
+				}
+				head = &entry
+			}
+			if err := store.SetRunStatus(ctx, tx, store.Run{ID: run, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+				return err
+			}
+			waiting, taken := id.NewEntry(), id.NewEntry()
+			for _, item := range []id.Entry{waiting, taken} {
+				if err := store.Enqueue(ctx, tx, chat, store.Item{ID: item, Delivery: store.DeliveryQueue, Text: "later", Files: []store.File{{Path: fmt.Sprintf("uploads/%d/%s.png", c, item), Name: "x.png"}}}); err != nil {
+					return err
+				}
+			}
+			if _, err := store.Withdraw(ctx, tx, chat, taken); err != nil {
+				return err
+			}
+			if _, err := store.PutCanvas(ctx, tx, store.Canvas{Chat: chat, ID: "canvas", Call: "call", Title: "drawn", Code: "export default 1"}, false); err != nil {
+				return err
+			}
+			return store.InsertTerminal(ctx, tx, store.Terminal{ID: id.NewTerminal(), Chat: &chat, Folder: "/", Command: "sh", Columns: 80, Rows: 24})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, all
+}
+
+// The query pruning used before the files had an index of their own: it
+// reads every message and tool result whole. A file part without a path
+// names no file.
+const everySentFile = `SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE entries.role IN ('user', 'tool') AND part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
+UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
+UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL`
+
+func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	seedTree(ctx, t, s, 7, 40)
+
+	var sent []string
+	if err := s.WithSentFiles(ctx, func(files []string) error { sent = slices.Clone(files); return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	everything, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer everything.Close()
+	rows, err := everything.QueryContext(ctx, everySentFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for rows.Next() {
+		var file string
+		if err := rows.Scan(&file); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, file)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(sent)
+	slices.Sort(want)
+	if !slices.Equal(sent, want) {
+		t.Errorf("SentFiles names %d files and reading every entry %d; a file it misses is an upload pruning deletes while a message still names it: %v",
+			len(sent), len(want), slices.DeleteFunc(slices.Clone(want), func(f string) bool { _, found := slices.BinarySearch(sent, f); return found }))
+	}
+	if len(want) < 7*10 || slices.Contains(want, "not/a/file") {
+		t.Errorf("the seed names %d files (%v), so the test shows little", len(want), want[:min(len(want), 5)])
+	}
+}

@@ -36,7 +36,7 @@ func migrationFiles(t *testing.T) []string {
 	return files
 }
 
-func TestMigrationsAreNumberedOnce(t *testing.T) {
+func TestMigrationsAreNumberedOnceAndInTurn(t *testing.T) {
 	t.Parallel()
 
 	numbered := regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
@@ -54,7 +54,10 @@ func TestMigrationsAreNumberedOnce(t *testing.T) {
 	}
 	for n := 1; n <= last; n++ {
 		files := byNumber[n]
-		if len(files) > 1 && n != sharedPrefix {
+		switch {
+		case len(files) == 0:
+			t.Errorf("no migration is numbered %04d, between %04d and %04d: number them in turn", n, n-1, n+1)
+		case len(files) > 1 && n != sharedPrefix:
 			t.Errorf("migrations %s share the number %04d. Give the one that isn't committed yet the next free number, %04d: the store applies migrations by name in the order of their names, and two of a number apply in an order nobody chose", strings.Join(files, " and "), n, last+1)
 		}
 	}

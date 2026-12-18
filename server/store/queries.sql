@@ -434,7 +434,9 @@ UNION SELECT edit.value ->> '$.old' FROM entries, json_each(entries.body, '$.edi
 UNION SELECT edit.value ->> '$.new' FROM entries, json_each(entries.body, '$.edits') AS edit WHERE json_type(entries.body, '$.edits') IS NOT NULL AND entries.at >= sqlc.arg(since) AND edit.value ->> '$.new' IS NOT NULL;
 
 -- name: SentFiles :many
-SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE entries.role IN ('user', 'tool') AND part.value ->> '$.type' = 'file'
+SELECT CAST(part.value ->> '$.path' AS TEXT) AS path
+FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
+WHERE entries.role IN ('user', 'tool') AND instr(entries.body, '"type":"file"') > 0 AND part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL;
 
