@@ -32,13 +32,7 @@ import {
   uiFontFamily,
 } from "../theme/fonts.ts";
 import type { CodeFont, UiFont } from "../theme/fonts.ts";
-import {
-  DEFAULT_CONTRAST,
-  generateTheme,
-  NYTE_INPUTS,
-  themeSwatches,
-  toneBase,
-} from "../theme/generate-theme.ts";
+import { generateTheme, NYTE_INPUTS, themeSwatches, toneBase } from "../theme/generate-theme.ts";
 import type { BaseAdjustment, ThemeMode, ThemeSwatches } from "../theme/generate-theme.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ACCENT_COLORS, THEME_PRESETS } from "../theme/theme-presets.ts";
@@ -183,11 +177,7 @@ function PresetRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   return (
     <div role="radiogroup" aria-label="Theme" {...props(settingsPatterns.rowRule, styles.presets)}>
       {THEME_PRESETS.map((preset) => {
-        const inputs: ModeTheme = {
-          preset: preset.id,
-          ...preset.colors[mode],
-          contrast: DEFAULT_CONTRAST,
-        };
+        const inputs: ModeTheme = { preset: preset.id, ...preset.colors[mode] };
 
         return (
           <PresetTile

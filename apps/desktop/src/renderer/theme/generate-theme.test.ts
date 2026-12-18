@@ -28,7 +28,7 @@ const hex = (value: string): Oklch => {
 };
 
 const presetInputs = (mode: ThemeMode): readonly [string, ThemeInputs][] =>
-  THEME_PRESETS.map((preset) => [preset.name, { ...preset.colors[mode], contrast: 30 }]);
+  THEME_PRESETS.map((preset) => [preset.name, preset.colors[mode]]);
 
 const EXTREMES: Readonly<Record<ThemeMode, readonly string[]>> = {
   light: ["#ff0000", "#00ff00", "#c8c8c8", "#d9e8ff", "#808080"],
@@ -168,8 +168,8 @@ describe("rule (d): contrast moves text lightness and ink alpha only", () => {
   test.each(MODES)("in %s mode the base and the ink hold still as contrast moves", (mode) => {
     const at = (contrast: number) =>
       generateTheme(mode, {
-        base: THEME_PRESETS[2].colors[mode].base,
-        accent: "#2f8a4c",
+        base: THEME_PRESETS[3].colors[mode].base,
+        accent: "#c6613f",
         contrast,
       });
     const low = at(0);

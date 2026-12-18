@@ -12,6 +12,7 @@ import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
 import type { CodeFont, UiFont } from "./fonts.ts";
 import { NYTE_INPUTS } from "./generate-theme.ts";
 import type { ThemeInputs, ThemeMode } from "./generate-theme.ts";
+import { RETIRED_PRESET_IDS } from "./theme-presets.ts";
 import type { ThemePresetId } from "./theme-presets.ts";
 import { ThemeChoicesSchema, VscodeThemeSchema, findTheme } from "./vscode-theme.ts";
 import type { VscodeTheme } from "./vscode-theme.ts";
@@ -51,10 +52,14 @@ export const CHAT_WIDTH = { min: 600, max: 1600, step: 20 } as const;
 
 const integer = (minimum: number, maximum: number) => Type.Integer({ minimum, maximum });
 
-const PRESETS = ["nyte", "ink", "moss", "dusk", "ember", "custom"] as const satisfies readonly (
-  | ThemePresetId
-  | "custom"
-)[];
+const PRESETS = [
+  "linear",
+  "vercel",
+  "nyte",
+  "claude",
+  "vesper",
+  "custom",
+] as const satisfies readonly (ThemePresetId | "custom")[];
 
 const HexSchema = Type.String({ pattern: "^#[0-9a-f]{6}$" });
 
@@ -118,6 +123,27 @@ function fullHue(hue: number): readonly [number, number, number] {
   return [channel(0), channel(8), channel(4)];
 }
 
+function withoutRetiredPresets(palette: unknown): unknown {
+  if (typeof palette !== "object" || palette === null) return palette;
+  const modes: Record<string, unknown> = { ...palette };
+
+  for (const mode of ["light", "dark"]) {
+    const theme = modes[mode];
+
+    if (
+      typeof theme === "object" &&
+      theme !== null &&
+      "preset" in theme &&
+      typeof theme.preset === "string" &&
+      RETIRED_PRESET_IDS.includes(theme.preset)
+    ) {
+      modes[mode] = { ...theme, preset: "custom" };
+    }
+  }
+
+  return modes;
+}
+
 function definePalette(): Persisted<Palette> {
   let read: { readonly from: unknown; readonly value: Palette } = {
     from: undefined,
@@ -129,7 +155,7 @@ function definePalette(): Persisted<Palette> {
       const from = stored.get();
 
       if (read.from !== from) {
-        const kept = from["palette"];
+        const kept = withoutRetiredPresets(from["palette"]);
 
         read = {
           from,

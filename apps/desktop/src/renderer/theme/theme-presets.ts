@@ -3,54 +3,63 @@ import type { ThemeMode } from "./generate-theme.ts";
 export interface ThemePreset {
   readonly id: string;
   readonly name: string;
-  readonly colors: Readonly<Record<ThemeMode, { readonly base: string; readonly accent: string }>>;
+  readonly colors: Readonly<
+    Record<ThemeMode, { readonly base: string; readonly accent: string; readonly contrast: number }>
+  >;
 }
 
-/** The built-in themes: each is only a base and an accent per mode, at contrast 30. */
+/**
+ * The built-in themes, each a base, an accent and a contrast per mode, taken from the product it
+ * is named after: Linear's own theme seeds, Geist's background and blue-700, claude.ai's ivory and
+ * clay, and Vesper's editor theme, whose peach is deepened to carry the white label.
+ */
 export const THEME_PRESETS = [
+  {
+    id: "linear",
+    name: "Linear",
+    colors: {
+      light: { base: "#f9f9fa", accent: "#6d78d5", contrast: 30 },
+      dark: { base: "#121213", accent: "#5e6ad2", contrast: 27 },
+    },
+  },
+  {
+    id: "vercel",
+    name: "Vercel",
+    colors: {
+      light: { base: "#ffffff", accent: "#0072f5", contrast: 30 },
+      dark: { base: "#0a0a0a", accent: "#006efe", contrast: 30 },
+    },
+  },
   {
     id: "nyte",
     name: "Nyte",
     colors: {
-      light: { base: "#ffffff", accent: "#3884d2" },
-      dark: { base: "#1b1b1b", accent: "#3884d2" },
+      light: { base: "#ffffff", accent: "#3884d2", contrast: 30 },
+      dark: { base: "#1b1b1b", accent: "#3884d2", contrast: 30 },
     },
   },
   {
-    id: "ink",
-    name: "Ink",
+    id: "claude",
+    name: "Claude",
     colors: {
-      light: { base: "#f7f9fd", accent: "#3f6fd8" },
-      dark: { base: "#161b26", accent: "#6b93f0" },
+      light: { base: "#faf9f5", accent: "#c6613f", contrast: 30 },
+      dark: { base: "#1f1e1d", accent: "#c6613f", contrast: 30 },
     },
   },
   {
-    id: "moss",
-    name: "Moss",
+    id: "vesper",
+    name: "Vesper",
     colors: {
-      light: { base: "#f7faf6", accent: "#2f8a4c" },
-      dark: { base: "#151c16", accent: "#4fb36c" },
-    },
-  },
-  {
-    id: "dusk",
-    name: "Dusk",
-    colors: {
-      light: { base: "#fbf7fc", accent: "#9547b8" },
-      dark: { base: "#1d1622", accent: "#b77ed6" },
-    },
-  },
-  {
-    id: "ember",
-    name: "Ember",
-    colors: {
-      light: { base: "#fcf8f4", accent: "#d2641f" },
-      dark: { base: "#1e1712", accent: "#e88a4a" },
+      light: { base: "#f5f4f2", accent: "#9c5319", contrast: 30 },
+      dark: { base: "#101010", accent: "#bd7634", contrast: 30 },
     },
   },
 ] as const satisfies readonly ThemePreset[];
 
 export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
+
+/** Presets an earlier build offered. A palette stored with one keeps its colours as custom. */
+export const RETIRED_PRESET_IDS: readonly string[] = ["ink", "moss", "dusk", "ember"];
 
 /** The accent colours offered beside System and a custom colour. */
 export const ACCENT_COLORS = [

@@ -35,9 +35,9 @@ async function boot(stored: Record<string, unknown>, systemAccent: string | null
   };
 }
 
-const moss: Palette = {
-  light: { preset: "moss", base: "#f7faf6", accent: "#2f8a4c", contrast: 30 },
-  dark: { preset: "moss", base: "#151c16", accent: "#4fb36c", contrast: 30 },
+const claude: Palette = {
+  light: { preset: "claude", base: "#faf9f5", accent: "#c6613f", contrast: 30 },
+  dark: { preset: "claude", base: "#1f1e1d", accent: "#c6613f", contrast: 30 },
 };
 
 beforeAll(async () => {
@@ -55,7 +55,7 @@ beforeEach(() => {
 test("the stored appearance lands on the window when it boots", async () => {
   const { setTheme } = await boot({
     theme: "dark",
-    palette: moss,
+    palette: claude,
     uiFontSize: 15,
     codeFontSize: 14,
     uiFont: "local:Avenir Next",
@@ -65,7 +65,7 @@ test("the stored appearance lands on the window when it boots", async () => {
 
   expect(root.dataset["displayMode"]).toBe("dark");
   expect(setTheme).toHaveBeenCalledWith("dark");
-  expect(variable("--nyte-theme-145")).toBe("#151c16");
+  expect(variable("--nyte-theme-145")).toBe("#1f1e1d");
   expect(variable("--nyte-accent-focus")).not.toBe("");
   expect(variable("--nyte-font-size-base")).toBe("15px");
   expect(variable("--nyte-font-size-code")).toBe("14px");
@@ -106,7 +106,7 @@ test("a window with nothing stored is untinted, 13px, 840px wide and uses arrow 
 test("one unreadable value falls back alone and the rest still apply", async () => {
   await boot({
     theme: "light",
-    palette: { ...moss, light: { ...moss.light, contrast: 400 } },
+    palette: { ...claude, light: { ...claude.light, contrast: 400 } },
     uiFontSize: "huge",
     chatWidth: 1200,
   });
@@ -135,6 +135,20 @@ test("the old Hue and Intensity become a tinted base in both modes", async () =>
   });
 });
 
+test("a palette kept from a retired preset keeps its colours as custom", async () => {
+  const moss = { preset: "moss", base: "#f7faf6", accent: "#2f8a4c", contrast: 30 };
+  const { preferences } = await boot({
+    theme: "light",
+    palette: { light: moss, dark: claude.dark },
+  });
+
+  expect(preferences.palette.get()).toEqual({
+    light: { ...moss, preset: "custom" },
+    dark: claude.dark,
+  });
+  expect(variable("--nyte-theme-0")).toBe("#f7faf6");
+});
+
 test("a tint left at zero intensity is plain Nyte", async () => {
   const { preferences } = await boot({ tintHue: 30, tintIntensity: 0 });
 
@@ -143,15 +157,15 @@ test("a tint left at zero intensity is plain Nyte", async () => {
 });
 
 test("each mode draws from its own inputs, and switching modes regenerates", async () => {
-  const { preferences } = await boot({ theme: "light", palette: moss });
+  const { preferences } = await boot({ theme: "light", palette: claude });
 
-  expect(variable("--nyte-theme-0")).toBe("#f7faf6");
-  expect(variable("--nyte-accent-80")).toBe("#2f8a4c");
+  expect(variable("--nyte-theme-0")).toBe("#faf9f5");
+  expect(variable("--nyte-accent-80")).toBe("#c6613f");
 
   preferences.theme.set("dark");
 
-  expect(variable("--nyte-theme-145")).toBe("#151c16");
-  expect(variable("--nyte-theme-0")).not.toBe("#f7faf6");
+  expect(variable("--nyte-theme-145")).toBe("#1f1e1d");
+  expect(variable("--nyte-theme-0")).not.toBe("#faf9f5");
 });
 
 test("a System accent follows the Mac's, now and when it changes", async () => {
@@ -159,7 +173,7 @@ test("a System accent follows the Mac's, now and when it changes", async () => {
     {
       theme: "light",
       palette: {
-        ...moss,
+        ...claude,
         light: { preset: "custom", base: "#ffffff", accent: "system", contrast: 30 },
       },
     },
@@ -179,13 +193,13 @@ test("a changed preference repaints this window and is kept for the next one", a
   const { preferences } = await boot({ chatWidth: 700 });
 
   preferences.chatWidth.set(800);
-  preferences.palette.set(moss);
+  preferences.palette.set(claude);
 
   expect(variable("--nyte-conversation-measure")).toBe("800px");
-  expect(variable("--nyte-accent-80")).toBe("#2f8a4c");
+  expect(variable("--nyte-accent-80")).toBe("#c6613f");
   expect(JSON.parse(localStorage.getItem(APPEARANCE) ?? "{}")).toEqual({
     chatWidth: 800,
-    palette: moss,
+    palette: claude,
   });
 });
 

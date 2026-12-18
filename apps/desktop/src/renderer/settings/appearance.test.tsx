@@ -109,17 +109,17 @@ test("a preset colours the window, and Nyte takes it back to the built-in tokens
   startLight();
   const host = await render(<AppearanceSettings />);
 
-  pick(host, 'input[name="theme-preset-light"][value="moss"]');
+  pick(host, 'input[name="theme-preset-light"][value="claude"]');
 
   expect(preferences.palette.get().light).toEqual({
-    preset: "moss",
-    base: "#f7faf6",
-    accent: "#2f8a4c",
+    preset: "claude",
+    base: "#faf9f5",
+    accent: "#c6613f",
     contrast: 30,
   });
   expect(preferences.palette.get().dark.preset).toBe("nyte");
-  expect(root.style.getPropertyValue("--nyte-theme-0")).toBe("#f7faf6");
-  expect(root.style.getPropertyValue("--nyte-accent-80")).toBe("#2f8a4c");
+  expect(root.style.getPropertyValue("--nyte-theme-0")).toBe("#faf9f5");
+  expect(root.style.getPropertyValue("--nyte-accent-80")).toBe("#c6613f");
 
   pick(host, 'input[name="theme-preset-light"][value="nyte"]');
 
@@ -167,9 +167,9 @@ test("the Dark tab edits dark mode without repainting a light window", async () 
 
   act(() => dark?.click());
   await settle();
-  pick(host, 'input[name="theme-preset-dark"][value="ember"]');
+  pick(host, 'input[name="theme-preset-dark"][value="linear"]');
 
-  expect(preferences.palette.get().dark.preset).toBe("ember");
+  expect(preferences.palette.get().dark).toMatchObject({ preset: "linear", contrast: 27 });
   expect(preferences.palette.get().light.preset).toBe("nyte");
   expect(root.style.getPropertyValue("--nyte-theme-145")).toBe("");
 });
