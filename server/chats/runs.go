@@ -825,6 +825,7 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 	}
 
 	var edits []Edit
+	var moreEdits int
 	if len(p.Edits) > 0 {
 		var first *Entry
 		var folder string
@@ -855,7 +856,7 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 		if first != nil {
 			return entryResult{Entry: *first}, nil
 		}
-		edits = c.record(ctx, folder, p.Edits)
+		edits, moreEdits = c.record(ctx, folder, p.Edits)
 		c.review(ctx, chat, p.Edits)
 	}
 
@@ -917,7 +918,7 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 				return apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
 			}
 		}
-		answered := resultMessage(called, text, cmp.Or(p.Outcome, OutcomeOK), edits)
+		answered := resultMessage(called, text, cmp.Or(p.Outcome, OutcomeOK), edits, moreEdits)
 		if output != nil {
 			answered.Parts = append(answered.Parts, *output)
 		}
@@ -1460,7 +1461,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 
 	head := chat.Head
 	for _, call := range open {
-		unknown := resultMessage(call, "No result was saved for this call before its run ended. The tool may or may not have run.", OutcomeUnknown, nil)
+		unknown := resultMessage(call, "No result was saved for this call before its run ended. The tool may or may not have run.", OutcomeUnknown, nil, 0)
 		if inside, ok := unsaved[call.ID]; ok {
 			unknown.Calls, unknown.MoreCalls = settledCalls(inside.calls), inside.more
 		}

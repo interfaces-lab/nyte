@@ -319,6 +319,7 @@ func (c *Chats) applyToolResult(called *Step, node *store.Node[Message], detail 
 			}
 			called.Edits = append(called.Edits, EditView(edit))
 		}
+		called.More += message.MoreEdits
 	} else {
 		called.Text, called.Clipped = "", 0
 	}

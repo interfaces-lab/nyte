@@ -342,3 +342,21 @@ func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
+	t.Parallel()
+
+	source, err := os.ReadFile("queries.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := regexp.MustCompile(`(?is)(UPDATE\s+entries\b|DELETE\s+FROM\s+entries\b|INSERT\s+(OR\s+\w+\s+)?INTO\s+entries\b)`)
+	var found []string
+	for _, statement := range changes.FindAllString(string(source), -1) {
+		found = append(found, strings.ToUpper(strings.Join(strings.Fields(statement), " ")))
+	}
+	slices.Sort(found)
+	if want := []string{"DELETE FROM ENTRIES", "INSERT INTO ENTRIES"}; !slices.Equal(slices.Compact(found), want) || strings.Count(strings.Join(found, ","), "DELETE") != 1 {
+		t.Errorf("queries.sql changes entries with %v; entries are only added, and deleted with their chat by DeleteEntries. A changed message is a new entry: rewriting one rewrites its body's pages and its indexes, and breaks what clients hold of it", found)
+	}
+}

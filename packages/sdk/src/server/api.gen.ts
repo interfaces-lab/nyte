@@ -278,6 +278,7 @@ export interface ChatsMessage {
   name?: string;
   outcome?: ChatsOutcome;
   edits?: ChatsEdit[];
+  more_edits?: number;
   from?: IdChat;
   end?: StoreEnd;
   answers?: StoreAnswers;
@@ -3169,4 +3170,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "5abfc8c5c0fe";
+export const schemaHash = "d892b31c865e";

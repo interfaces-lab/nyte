@@ -4082,7 +4082,15 @@
         "call": { "type": "string" },
         "name": { "type": "string" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
-        "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Edit" } },
+        "edits": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.Edit" },
+          "description": "on a tool result, the files it wrote, the first 256"
+        },
+        "more_edits": {
+          "type": "integer",
+          "description": "how many files it wrote past those in edits"
+        },
         "from": {
           "$ref": "#/$defs/id.Chat",
           "description": "on a subagent's report to its parent, the subagent's chat"
@@ -6384,7 +6392,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "5abfc8c5c0fe",
+  "hash": "d892b31c865e",
   "services": {
     "type": "object",
     "properties": {

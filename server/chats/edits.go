@@ -50,9 +50,18 @@ type Edit struct {
 
 type trees struct{ before, after string }
 
-func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edit {
-	edits := make([]Edit, 0, len(writes))
+// record keeps what writes wrote, the first editRecords of the files they
+// changed, and answers how many more they changed, which it doesn't keep.
+func (c *Chats) record(ctx context.Context, folder string, writes []Write) (edits []Edit, more int) {
+	edits = make([]Edit, 0, min(len(writes), editRecords))
 	for _, w := range writes {
+		if w.OldText != nil && w.NewText != nil && *w.OldText == *w.NewText {
+			continue
+		}
+		if len(edits) == editRecords {
+			more++
+			continue
+		}
 		var before, after string
 		edit := Edit{Path: filepath.Clean(w.Path), Status: EditModified}
 		switch {
@@ -60,8 +69,6 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edi
 			edit.Status, after = EditAdded, *w.NewText
 		case w.NewText == nil:
 			edit.Status, before = EditDeleted, *w.OldText
-		case *w.OldText == *w.NewText:
-			continue
 		default:
 			before, after = *w.OldText, *w.NewText
 		}
@@ -74,7 +81,7 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edi
 		}
 		edits = append(edits, edit)
 	}
-	return edits
+	return edits, more
 }
 
 // review tells c.Review what an agent of chat wrote.

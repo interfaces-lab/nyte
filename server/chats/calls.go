@@ -14,6 +14,10 @@ import (
 )
 
 const (
+	// editRecords is how many of the files a tool result wrote its entry
+	// keeps, so one result that rewrote a whole tree stays a small row: an
+	// edit takes about 160 bytes, and the most one result wrote was 4,252.
+	editRecords   = 256
 	nestedRecords = 256
 	nestedInput   = 2 << 10
 	nestedText    = 2 << 10
@@ -41,9 +45,11 @@ type ToolCall struct {
 	record int
 
 	// Guarded by chats.mu: the calls nested in it write to them.
-	edits  []Edit
-	writes []Write
-	nest   nesting
+	// moreEdits counts the files written past the editRecords kept.
+	edits     []Edit
+	moreEdits int
+	writes    []Write
+	nest      nesting
 	// imaged counts the images taken for the result, kept and still being
 	// kept; images are those kept.
 	imaged int
@@ -309,18 +315,29 @@ func (t *ToolCall) Wrote(write Write) {
 		t.parent.Wrote(write)
 		return
 	}
-	var recorded []Edit
-	if !t.direct {
-		t.chats.review(t.Context, t.run.Chat, []Write{write})
-		recorded = t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})
-	}
-	t.chats.mu.Lock()
-	defer t.chats.mu.Unlock()
 	if t.direct {
+		t.chats.mu.Lock()
+		defer t.chats.mu.Unlock()
 		t.writes = append(t.writes, write)
 		return
 	}
-	t.edits = append(t.edits, recorded...)
+	t.chats.review(t.Context, t.run.Chat, []Write{write})
+	t.chats.mu.Lock()
+	kept := len(t.edits)
+	t.chats.mu.Unlock()
+	var recorded []Edit
+	var more int
+	if kept < editRecords {
+		recorded, more = t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})
+	} else if write.OldText == nil || write.NewText == nil || *write.OldText != *write.NewText {
+		more = 1
+	}
+	t.chats.mu.Lock()
+	defer t.chats.mu.Unlock()
+	if room := editRecords - len(t.edits); len(recorded) > room {
+		recorded, more = recorded[:room], more+len(recorded)-room
+	}
+	t.edits, t.moreEdits = append(t.edits, recorded...), t.moreEdits+more
 }
 
 // Settle records a nested call's result on its parent and lets the call go.
@@ -361,7 +378,7 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		if run.Status != store.RunRunning && run.Status != store.RunStopping {
 			return ended(run.ID, string(run.Status))
 		}
-		message := resultMessage(t.Part, text, outcome, t.edits)
+		message := resultMessage(t.Part, text, outcome, t.edits, t.moreEdits)
 		message.Child = t.child
 		t.chats.mu.Lock()
 		message.Calls, message.MoreCalls = settledCalls(t.nest.calls), t.nest.more
@@ -382,9 +399,9 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	return entry, err
 }
 
-func resultMessage(call Part, text string, outcome Outcome, edits []Edit) Message {
+func resultMessage(call Part, text string, outcome Outcome, edits []Edit, moreEdits int) Message {
 	msg := textMessage(RoleTool, text)
-	msg.Call, msg.Name, msg.Outcome, msg.Edits = call.ID, call.Name, outcome, edits
+	msg.Call, msg.Name, msg.Outcome, msg.Edits, msg.MoreEdits = call.ID, call.Name, outcome, edits, moreEdits
 	return msg
 }
 

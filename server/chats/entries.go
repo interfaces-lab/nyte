@@ -87,7 +87,8 @@ type Message struct {
 	Call      string       `json:"call,omitzero"`
 	Name      string       `json:"name,omitzero"`
 	Outcome   Outcome      `json:"outcome,omitzero"`
-	Edits     []Edit       `json:"edits,omitzero"`
+	Edits     []Edit       `json:"edits,omitzero" jsonschema:"on a tool result, the files it wrote, the first 256"`
+	MoreEdits int          `json:"more_edits,omitzero" jsonschema:"how many files it wrote past those in edits"`
 	From      *id.Chat     `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
 	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
 	Answers   *Answers     `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
