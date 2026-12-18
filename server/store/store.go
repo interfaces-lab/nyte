@@ -28,7 +28,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"golang.org/x/sys/unix"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
@@ -174,6 +175,26 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if errBudget != nil {
 		return nil, errBudget
 	}
+	s, err := open(ctx, path)
+	return s, damaged(path, err)
+}
+
+// damaged names the files to move aside when err says the database at path
+// isn't one or is corrupt, which a server can't repair by itself.
+func damaged(path string, err error) error {
+	if !corrupt(err) {
+		return err
+	}
+	return fmt.Errorf("the database %s is damaged, so the server can't open it: %w. Move %s, %s-wal and %s-shm aside, together, and start the server again: it starts with an empty database, and the files moved aside keep what can still be recovered", path, err, path, path, path)
+}
+
+// corrupt reports whether err says a database isn't one or is corrupt.
+func corrupt(err error) bool {
+	var failed *sqlite.Error
+	return errors.As(err, &failed) && (failed.Code()&0xff == sqlite3.SQLITE_CORRUPT || failed.Code()&0xff == sqlite3.SQLITE_NOTADB)
+}
+
+func open(ctx context.Context, path string) (*Store, error) {
 	held, err := lock(path)
 	if err != nil {
 		return nil, err
@@ -206,7 +227,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := migrate(ctx, writer, names); err != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), writer.Close(), unlock(held))
 	}
+	// A rebuild that fails is tried again on the next start, unless it
+	// failed on a damaged database, which no start repairs.
 	rebuilt := vacuumIncrementally(ctx, writer)
+	if corrupt(rebuilt) {
+		return nil, errors.Join(rebuilt, writer.Close(), unlock(held))
+	}
 
 	reader, err := sql.Open("sqlite", file+"?_pragma=query_only(1)&"+readerCache+"&"+sharedPragmas)
 	if err != nil {
@@ -305,10 +331,12 @@ func lock(path string) (*os.File, error) {
 		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, err), file.Close())
 	}
 
+	// The pid and the host only name the holder, so a full disk mustn't
+	// keep the server from starting.
 	host, _ := os.Hostname()
 	truncated := file.Truncate(0)
 	_, wrote := file.WriteAt(fmt.Appendf(nil, "%d\n%s\n", os.Getpid(), host), 0)
-	if err := errors.Join(truncated, wrote); err != nil {
+	if err := errors.Join(truncated, wrote); err != nil && !errors.Is(err, unix.ENOSPC) && !errors.Is(err, unix.EDQUOT) {
 		return nil, errors.Join(err, unlock(file))
 	}
 

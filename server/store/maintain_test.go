@@ -1,10 +1,12 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -163,6 +165,71 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
 	}
 	if len(want) < 7*10 || slices.Contains(want, "not/a/file") {
 		t.Errorf("the seed names %d files (%v), so the test shows little", len(want), want[:min(len(want), 5)])
+	}
+}
+
+func TestADamagedDatabaseNamesTheFilesToMoveAside(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("not a database "), 1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(t.Context(), path)
+	if err == nil {
+		_ = s.Close()
+		t.Fatal("a file of text opened as a database")
+	}
+	for _, named := range []string{path + ",", path + "-wal", path + "-shm", "aside"} {
+		if !strings.Contains(err.Error(), named) {
+			t.Errorf("opening a damaged database says %q, which doesn't name %q", err, named)
+		}
+	}
+}
+
+func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nyte.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedTree(ctx, t, s, 1, 30)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A database from before the store gave pages back, which it rebuilds on
+	// open, damaged where its entries are.
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, "PRAGMA auto_vacuum = NONE; VACUUM"); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(content) - 4*4096; i < len(content); i++ {
+		content[i] = 0xff
+	}
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = store.Open(ctx, path)
+	if err == nil {
+		_ = s.Close()
+		t.Fatal("a database damaged where its entries are opened: open has to fail on what the rebuild found, in open in store/store.go")
+	}
+	if !strings.Contains(err.Error(), path+"-wal") || !strings.Contains(err.Error(), "aside") {
+		t.Errorf("opening it says %q, which doesn't name the files to move aside", err)
 	}
 }
 
