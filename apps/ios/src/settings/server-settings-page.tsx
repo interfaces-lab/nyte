@@ -80,6 +80,8 @@ function SettingRow({ setting }: { setting: SettingsSetting }) {
       return <SwitchRow setting={setting} apply={apply} />;
     case "choice":
       return <ChoiceRow setting={setting} apply={apply} />;
+    case "multiple":
+      return <MultipleRow setting={setting} apply={apply} />;
     case "text":
     case "number":
     case "integer":
@@ -137,6 +139,37 @@ function ChoiceRow({ setting, apply }: { setting: SettingsSetting; apply: Apply 
         </Text>
       ))}
     </Picker>
+  );
+}
+
+function MultipleRow({ setting, apply }: { setting: SettingsSetting; apply: Apply }) {
+  const value = settingValue(setting);
+  const chosen = Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const pending = usePendingValue(chosen.join("\n"));
+  const shown = pending.shown === "" ? [] : pending.shown.split("\n");
+  const choices = setting.choices ?? [];
+
+  return (
+    <>
+      <SettingLabel setting={setting} />
+      {choices.map((choice) => (
+        <Toggle
+          key={choice.value}
+          isOn={shown.includes(choice.value)}
+          onIsOnChange={(on) => {
+            const next = choices
+              .map((each) => each.value)
+              .filter((each) => (each === choice.value ? on : shown.includes(each)));
+
+            pending.change(next.join("\n"), () => apply(next));
+          }}
+        >
+          <Text>{choice.title}</Text>
+        </Toggle>
+      ))}
+    </>
   );
 }
 
