@@ -4,7 +4,9 @@ import type { Provider, SignIn } from "./provider.ts";
 
 /** Something `models.json` set that was refused or left out, and why. It never quotes a value. */
 export interface Problem {
+  /** The provider it is about, absent when it is about the whole file. */
   readonly provider?: string;
+  /** What was refused or left out and why, written for the owner. */
   readonly message: string;
 }
 
@@ -202,19 +204,26 @@ export function readCatalog(value: unknown): Provider[] | undefined {
 }
 
 /**
- * Applies a `models.json`, in Pi's format, to a catalog's providers. Each key under `providers`
- * is a provider ID: the catalog's ID changes that provider, and any other adds one, which lists
- * its `models`. A provider's `baseUrl`, `headers` and `compat` reach all its models, `models` adds
- * models or replaces the one with the same ID, and `modelOverrides` changes models by ID. A model
- * or override sets the fields a catalog's model has: `cost`, `headers`, `compat`,
- * `thinkingLevelMap` and `samplingParams` merge field by field, and the rest replace. `apiKey` is
- * the key used when none is stored, and `authHeader` sends it as `Authorization: Bearer`. Setting
- * `api` on the catalog's provider replaces its models with the ones listed.
+ * Applies a `models.json`, in Pi's format, to a catalog's providers. It returns the providers
+ * Nyte calls, and a problem for each thing in the file it refused or left out.
  *
- * A provider that can't be called is refused, dropping the catalog's provider of its ID too, and
- * a model that can't be called is left out, each with a problem. An ID in `reserved`, which names
- * what holds it, is refused, and the catalog's provider of that ID is dropped. A field of the
- * wrong type is ignored.
+ * Each key under `providers` is a provider ID. A key the catalog has changes that provider, and
+ * any other key adds a provider, which must list its `models`. On a provider:
+ *
+ * - `baseUrl`, `headers` and `compat` reach all its models.
+ * - `models` adds models, or replaces the catalog's model with the same ID.
+ * - `modelOverrides` changes models by ID.
+ * - `apiKey` is the key used when none is stored, and `authHeader` sends it as
+ *   `Authorization: Bearer`.
+ * - `api` on a catalog provider replaces its models with the ones listed.
+ *
+ * A model or an override sets the fields a catalog model has. `cost`, `headers`, `compat`,
+ * `thinkingLevelMap` and `samplingParams` merge field by field, and the rest replace.
+ *
+ * A provider that can't be called is refused, and the catalog's provider with its ID is dropped
+ * too. A model that can't be called is left out. `reserved` maps the IDs a custom provider can't
+ * take to what holds them, such as an agent: such an ID is refused, and the catalog's provider
+ * with it is dropped. A field of the wrong type is ignored.
  */
 export function applyModelsJson(
   catalog: readonly Provider[],

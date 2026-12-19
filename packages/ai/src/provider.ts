@@ -37,11 +37,17 @@ export type SignIn =
       /** Variables read, in order, when no key is stored. */
       readonly env: readonly string[];
     }
-  | { readonly method: "oauth"; readonly flow: string };
+  | {
+      readonly method: "oauth";
+      /** The sign-in flow's ID, such as `anthropic`. A client offers only the flows it knows. */
+      readonly flow: string;
+    };
 
 /** A provider as the catalog lists it: Nyte calls it over `api`, or an ACP agent runs it. */
 export interface ProviderRow {
+  /** The ID chats and `models.json` name the provider by. */
   readonly id: string;
+  /** The name shown to the owner. */
   readonly name: string;
   /** Absent when an agent runs this provider and Nyte never calls it. */
   readonly api?: Api;

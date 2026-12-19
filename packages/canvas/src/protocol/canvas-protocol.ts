@@ -65,6 +65,10 @@ function parseSpans(text: string): readonly CanvasFileSpan[] {
   }
 }
 
+/**
+ * The CSS custom properties a host may set on a canvas through its context's styles.
+ * {@link sanitizeCanvasVariables} drops every other name.
+ */
 export const CANVAS_VARIABLES = [
   "--nyte-font-family-sans",
   "--nyte-font-family-mono",

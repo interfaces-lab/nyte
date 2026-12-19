@@ -22,6 +22,12 @@ import { Callout, Card, Code, Section } from "./surface.tsx";
 import { Icon } from "./icon.tsx";
 import { Heading, Text } from "./text.tsx";
 
+/**
+ * Every part a canvas can import from `nyte/canvas`, by the name it imports.
+ *
+ * The shell serves this object as the `nyte/canvas` module, and the layout checks use it to name
+ * the kit parts they find in a canvas's tree.
+ */
 export const kit = {
   Stack,
   Grid,
