@@ -33,7 +33,8 @@ type UsageChat struct {
 	Folder string  `json:"folder,omitzero"`
 }
 
-// UsageList is what runs spent, as usage.list reads it.
+// UsageList is what usage.list answers with: what the runs spent, by day,
+// chat and model, and the chats those entries count toward.
 type UsageList struct {
 	api.Object
 

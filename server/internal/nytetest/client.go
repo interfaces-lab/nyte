@@ -10,8 +10,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/client"
 )
 
-// Client is one connection to the server, on the owner's socket or the
-// engine's.
+// Client is one connection to the server, on the owner's socket, the
+// engine's or a device's. A call on it waits up to [Patience] for its answer.
 type Client struct {
 	app    *App
 	socket string
@@ -45,8 +45,9 @@ func (c *Client) Dial() *Client {
 	return c.Serve(nil)
 }
 
-// Serve opens another connection on c's socket that serves services, whose
-// callbacks answer handles, as a client offering the browser does.
+// Serve opens another connection on c's socket that offers services to the
+// server, as a client offering the browser does. answer handles the calls
+// the server makes to them.
 func (c *Client) Serve(answer client.Answer, services ...string) *Client {
 	c.app.t.Helper()
 
@@ -56,7 +57,8 @@ func (c *Client) Serve(answer client.Answer, services ...string) *Client {
 	return served
 }
 
-// Close hangs up, as a client whose process exits does.
+// Close hangs up, as a client whose process exits does. It fails the test
+// when the connection won't close.
 func (c *Client) Close() {
 	c.app.t.Helper()
 	if err := c.current().Close(); err != nil {
@@ -64,10 +66,11 @@ func (c *Client) Close() {
 	}
 }
 
-// Socket is the path of the Unix socket c is connected on.
+// Socket returns the path of the Unix socket c is connected on.
 func (c *Client) Socket() string { return c.socket }
 
-// Call makes a call and waits for its answer.
+// Call calls method with params and waits for the answer. The Result says
+// whether the server answered or refused.
 func (c *Client) Call(method string, params any) *Result {
 	c.app.t.Helper()
 
@@ -96,6 +99,8 @@ func (c *Client) First(method string, params any) *Result {
 	return c.answered(method, event, err)
 }
 
+// answered makes the Result of a call. A canceled call counts as refused
+// with api.CodeCanceled.
 func (c *Client) answered(method string, answer jsontext.Value, err error) *Result {
 	r := &Result{t: c.app.t, method: method, raw: answer}
 
@@ -113,6 +118,7 @@ func (c *Client) answered(method string, answer jsontext.Value, err error) *Resu
 // Watch makes a call that streams, such as turns.watch or runs.claim, and
 // follows its events until it answers or the test ends. A call that only
 // answers can be watched too, to wait for its answer while the test goes on.
+// Watch returns at once. The call is canceled when the test ends.
 func (c *Client) Watch(method string, params any) *Stream {
 	c.app.t.Helper()
 

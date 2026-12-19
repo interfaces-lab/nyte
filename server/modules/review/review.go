@@ -26,7 +26,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// Review is the service that keeps the ledger.
+// Review is the service that keeps the ledger. It is safe for concurrent
+// use.
 type Review struct {
 	store *store.Store
 	files *workspace.Workspace
@@ -47,7 +48,8 @@ func New(s *store.Store, files *workspace.Workspace) *Review {
 	return &Review{store: s, files: files, entries: map[string]store.ReviewFile{}, changed: make(chan struct{})}
 }
 
-// Load reads the entries a server before this one kept.
+// Load reads the entries a server before this one kept. Call it once, before
+// the service serves.
 func (r *Review) Load(ctx context.Context) error {
 	return r.store.Read(ctx, func(from *store.Snapshot) error {
 		files, err := store.ReviewFiles(ctx, from)
@@ -67,7 +69,7 @@ func (r *Review) Load(ctx context.Context) error {
 // File is a file waiting for review, as review.watch sends it.
 type File struct {
 	Path     string    `json:"path" jsonschema:"the file's path, relative to folder, with slashes"`
-	Base     *string   `json:"base,omitzero" jsonschema:"the file's text as the owner last accepted it; absent when an agent made the file and none of it is kept yet, or when it is too_large"`
+	Base     *string   `json:"base,omitzero" jsonschema:"the file's text as the owner last accepted it. It is absent when an agent made the file and none of it is kept yet, or when it is too_large"`
 	TooLarge bool      `json:"too_large,omitzero" jsonschema:"base is over 8 MB, the most files.read reads, so it is left out"`
 	Created  bool      `json:"created" jsonschema:"an agent made the file, which wasn't there when it was first changed"`
 	Chats    []id.Chat `json:"chats" jsonschema:"the chats whose agents wrote the file, oldest first"`
@@ -93,13 +95,13 @@ type keepParams struct {
 	Folder  abs.Path `json:"folder"`
 	Path    string   `json:"path"`
 	Version int64    `json:"version" jsonschema:"the entry's version, as review.watch last sent it"`
-	Base    *string  `json:"base,omitzero" jsonschema:"the text the file's base becomes: the base you hold with the hunks the owner kept applied; leave it out to keep everything"`
+	Base    *string  `json:"base,omitzero" jsonschema:"the text the file's base becomes: the base you hold with the hunks the owner kept applied. Leave it out to keep everything"`
 }
 
 type keptFile struct {
 	api.Object
 
-	Version int64 `json:"version,omitzero" jsonschema:"the entry's new version; absent when nothing is left to review and the entry is gone"`
+	Version int64 `json:"version,omitzero" jsonschema:"the entry's new version, absent when nothing is left to review and the entry is gone"`
 }
 
 type keptAll struct {
@@ -111,8 +113,8 @@ type keptAll struct {
 // Methods returns the API methods the service serves.
 func (r *Review) Methods() []api.Method {
 	return []api.Method{
-		api.Stream("review.watch", "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's; writes from outside the server, such as another editor's, are not folded and show in the difference. To undo a change, put its lines back as base has them and save: once the file is as base has it, its entry is gone. To undo a file an agent made, remove it with files.remove, which drops its entry; files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.", r.watch, api.Repeatable),
-		api.Define("review.keep", "Keep agents' changes to a file, at path relative to folder. With base, that text becomes the file's base: send the base you hold with the hunks the owner kept applied, and the hunks left still wait. Without base, everything waiting in the file is kept. When nothing is left to review, because base was left out or is the file as it is now, the entry is gone and the answer has no version; otherwise version is the entry's new one. version is the entry's version as review.watch last sent it: when the entry changed since, the call is a conflict that changes nothing, so take the next event and keep again. A path with no entry is not_found, and one that leads out of folder is bad_request.", r.keep),
+		api.Stream("review.watch", "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. Writes from outside the server, such as another editor's, are not folded and show in the difference. To undo a change, put its lines back as base has them and save: once the file is as base has it, its entry is gone. To undo a file an agent made, remove it with files.remove, which drops its entry. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.", r.watch, api.Repeatable),
+		api.Define("review.keep", "Keep agents' changes to a file, at path relative to folder. With base, that text becomes the file's base: send the base you hold with the hunks the owner kept applied, and the hunks left still wait. Without base, everything waiting in the file is kept. When nothing is left to review, because base was left out or is the file as it is now, the entry is gone and the answer has no version. Otherwise, version is the entry's new one. version is the entry's version as review.watch last sent it: when the entry changed since, the call is a conflict that changes nothing, so take the next event and keep again. A path with no entry is not_found, and one that leads out of folder is bad_request.", r.keep),
 		api.Define("review.keep_all", "Keep every change waiting in the files under folder, whatever they hold now, and drop their entries. The answer says how many files had changes waiting. folder is an absolute path.", r.keepAll, api.Repeatable),
 	}
 }
@@ -223,7 +225,7 @@ func (r *Review) Written(ctx context.Context, chat id.Chat, path string, oldText
 	})
 }
 
-// Reviewing reports whether path has an entry.
+// Reviewing reports whether path, an absolute path, has an entry.
 func (r *Review) Reviewing(path string) bool {
 	path = canonical(path)
 	r.mu.Lock()
@@ -255,7 +257,8 @@ func (r *Review) Saved(ctx context.Context, path string, prev, next []byte) {
 	_ = r.commit(ctx, f)
 }
 
-// Moved moves the entries of from, a file or a folder, to to.
+// Moved moves the entries at from, a file or a folder, to the same places
+// under to, and gives each a new version.
 func (r *Review) Moved(ctx context.Context, from, to string) {
 	ctx, from, to = context.WithoutCancel(ctx), canonical(from), canonical(to)
 	r.mu.Lock()

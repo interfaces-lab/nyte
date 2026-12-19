@@ -10,6 +10,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
+// failures is a testing.TB that records the failures it is told of instead
+// of failing the test.
 type failures struct {
 	testing.TB
 
@@ -30,6 +32,8 @@ func (f *failures) Fatalf(format string, args ...any) {
 
 func (f *failures) Helper() {}
 
+// failed runs assert against a failures and returns the messages it failed
+// with.
 func failed(t *testing.T, assert func(tb testing.TB)) []string {
 	t.Helper()
 

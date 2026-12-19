@@ -2,8 +2,8 @@
 
 package power
 
-// Awake does nothing where the server doesn't manage sleep.
+// Awake does nothing off macOS, where the server doesn't manage sleep.
 type Awake struct{}
 
-// Set is a no-op on platforms where the server does not hold sleep assertions.
+// Set does nothing and returns nil.
 func (*Awake) Set(hold bool) error { return nil }

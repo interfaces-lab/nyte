@@ -7,7 +7,8 @@ import (
 )
 
 // Clock times the waits a test decides, such as how long Stop waits for an
-// engine to confirm. None of them passes until the test lets it with Pass.
+// engine to confirm. None of them passes until the test lets it with Pass,
+// so a test never sleeps for a fixed time.
 type Clock struct {
 	t testing.TB
 
@@ -21,6 +22,8 @@ type waiting struct {
 	fire chan time.Time
 }
 
+// after is the server's timer. It returns a channel that fires once the test
+// passes wait, and wakes a Pass that is waiting for it.
 func (c *Clock) after(wait time.Duration) <-chan time.Time {
 	fire := make(chan time.Time, 1)
 
@@ -33,8 +36,9 @@ func (c *Clock) after(wait time.Duration) <-chan time.Time {
 	return fire
 }
 
-// Pass waits until the server waits on something for at most wait, then lets
-// wait pass for everything waiting that long or less.
+// Pass waits until the server is in a wait of wait or less, which it may be
+// already, then ends every wait of wait or less. It fails the test when the
+// server starts none within Patience.
 func (c *Clock) Pass(wait time.Duration) {
 	c.t.Helper()
 

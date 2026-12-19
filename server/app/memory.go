@@ -12,8 +12,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// memoryBudget is the footprint past which the server warns that it holds
-// more than it should. A heavy owner's server holds about 250 MB.
+// memoryBudget is the footprint in bytes past which the server warns that it
+// holds more than it should. A heavy owner's server holds about 250 MB.
 const memoryBudget = 512 << 20
 
 const checkMemoryEvery = time.Minute
@@ -23,17 +23,17 @@ type Memory struct {
 	api.Object
 
 	Footprint   int64 `json:"footprint,omitzero" jsonschema:"bytes of memory the system charges the server: its physical footprint on macOS, what Activity Monitor shows, and its resident set on Linux; absent where it can't be read"`
-	Budget      int64 `json:"budget" jsonschema:"the footprint past which the server logs a warning"`
+	Budget      int64 `json:"budget" jsonschema:"the footprint in bytes past which the server logs a warning"`
 	GoHeap      int64 `json:"go_heap" jsonschema:"bytes in the Go heap's spans in use"`
 	GoHeld      int64 `json:"go_held" jsonschema:"bytes the Go runtime holds from the system, its heap's free spans and stacks included"`
 	SQLite      int64 `json:"sqlite" jsonschema:"bytes SQLite holds as it counts them, its page caches first; its allocator takes about twice that from the system"`
-	SQLitePeak  int64 `json:"sqlite_peak" jsonschema:"the most sqlite has been since the server started"`
-	SQLiteLimit int64 `json:"sqlite_limit" jsonschema:"the budget SQLite keeps sqlite to, by reusing the pages it caches"`
+	SQLitePeak  int64 `json:"sqlite_peak" jsonschema:"the most bytes SQLite has held since the server started"`
+	SQLiteLimit int64 `json:"sqlite_limit" jsonschema:"the bytes SQLite keeps to by reusing the pages it caches"`
 	Connections int   `json:"connections" jsonschema:"connections open to the database, the writer's and the readers'"`
 
 	Goroutines  int            `json:"goroutines" jsonschema:"the goroutines the server runs"`
 	Calls       map[string]int `json:"calls" jsonschema:"the API calls in progress by method, open watches among them, server.memory itself included"`
-	Subscribers map[string]int `json:"subscribers" jsonschema:"what the server keeps for each watch, by kind: store.chat, store.list, store.queue and store.desks are waits on the store's changes; workspace.folders, workspace.repositories and workspace.documents uses of what the workspace follows; and desks, workspaces, ports and catalogs the watches of a poller. Each goes back down when its watch ends"`
+	Subscribers map[string]int `json:"subscribers" jsonschema:"what the server keeps for the open watches, counted by kind. store.chat, store.list, store.queue and store.desks count waits on the store's changes. workspace.folders, workspace.repositories and workspace.documents count uses of what the workspace follows. desks, workspaces, ports and catalogs count the watches of a poller. Each count goes back down when its watch ends"`
 	Terminals   int            `json:"terminals" jsonschema:"the terminals the server holds with their output, up to 2 MB each: the running ones and the exited ones until terminals.remove removes them"`
 }
 

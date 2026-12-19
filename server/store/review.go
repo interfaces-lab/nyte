@@ -10,14 +10,20 @@ import (
 
 // ReviewFile is a file agents changed that the owner hasn't reviewed all of.
 type ReviewFile struct {
-	Path    string
-	Base    *string
+	// Path is the file's absolute path.
+	Path string
+	// Base is the file's text as the owner last accepted it, or nil when an
+	// agent made the file and none of it is kept yet.
+	Base *string
+	// Created says an agent made the file.
 	Created bool
-	Chats   []id.Chat
+	// Chats names the chats whose agents changed the file.
+	Chats []id.Chat
+	// Version changes with every change to the file's entry.
 	Version int64
 }
 
-// ReviewFiles reads every file waiting for review, by path.
+// ReviewFiles reads every file waiting for review, ordered by path.
 func ReviewFiles(ctx context.Context, from Reader) ([]ReviewFile, error) {
 	rows, err := from.queries().ReviewFiles(ctx)
 	if err != nil {

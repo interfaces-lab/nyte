@@ -17,6 +17,8 @@ const (
 	immutable = "public, max-age=31536000, immutable"
 )
 
+// get sends h a method request for target and returns the response. It
+// checks the nosniff header that every response carries.
 func get(t *testing.T, h http.Handler, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()

@@ -9,7 +9,7 @@ import (
 )
 
 // Stream follows a call's events, in the order the server sent them, and then
-// its answer.
+// its answer. [Client.Watch] makes one.
 type Stream struct {
 	t      testing.TB
 	method string
@@ -54,7 +54,8 @@ func (s *Stream) Next() *JSON {
 	}
 }
 
-// Until skips events until one passes want, and returns it.
+// Until skips events until one passes want, and returns it. It fails the
+// test when none does within Patience.
 func (s *Stream) Until(want func(*JSON) bool) *JSON {
 	s.t.Helper()
 
@@ -105,7 +106,8 @@ func (s *Stream) Answered() bool {
 	}
 }
 
-// End waits for the call's answer, within Patience.
+// End waits for the call's answer and returns it. It fails the test when no
+// answer comes within Patience.
 func (s *Stream) End() *Result {
 	s.t.Helper()
 
@@ -118,6 +120,7 @@ func (s *Stream) End() *Result {
 	return s.answer
 }
 
+// take removes and returns the oldest event the test hasn't read.
 func (s *Stream) take() (jsontext.Value, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

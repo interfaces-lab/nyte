@@ -11,6 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// The flavours, sizes and offsets of the libproc calls and structures, from
+// <libproc.h> and <sys/proc_info.h>.
 const (
 	procUIDOnly          = 4
 	pidSize              = 4
@@ -31,6 +33,8 @@ var (
 	procPIDRusage func(pid, flavor int32, buffer *byte) int32
 )
 
+// libproc loads the libproc functions from libSystem the first time a
+// function here needs them, without cgo.
 var libproc = sync.OnceValue(func() error {
 	system, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
@@ -75,14 +79,14 @@ func Own() ([]int, error) {
 	return own, nil
 }
 
-// Argv returns the command-line arguments of pid.
+// Argv returns the command-line arguments of pid, the program first.
 func Argv(pid int) ([]string, error) {
 	argv, _, err := procargs(pid)
 
 	return argv, err
 }
 
-// Environ returns the environment entries of pid.
+// Environ returns the environment of pid as KEY=value entries.
 func Environ(pid int) ([]string, error) {
 	_, env, err := procargs(pid)
 
@@ -107,6 +111,8 @@ func Started(pid int) (time.Time, error) {
 	return time.Unix(int64(seconds), int64(micros)*int64(time.Microsecond)), nil //nolint:gosec // G115: a start time fits.
 }
 
+// procargs reads pid's kern.procargs2: the argument count, the executable's
+// path, then the arguments and the environment, each ending in a NUL byte.
 func procargs(pid int) (argv, env []string, err error) {
 	raw, err := unix.SysctlRaw("kern.procargs2", pid)
 	if err != nil {

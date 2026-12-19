@@ -34,25 +34,27 @@ type Row struct {
 	Failure      Failure
 }
 
-// Mark is where a page of rows ends, and the text its titles must hold.
+// Mark is a cursor into a list of chats. Sequence and Chat are those of the
+// last row already listed, and the next page starts after it. Query, when
+// set, lists only chats whose titles hold it, ignoring case.
 type Mark struct {
 	Query    string
 	Sequence Sequence
 	Chat     id.Chat
 }
 
-// Top is the mark of the first page.
+// Top is the mark of the first page, with no query.
 var Top = Mark{Sequence: Sequence(1<<63 - 1)}
 
-// RootRows lists up to count chats the owner started past after, newest
-// change first, leaving archived chats out.
+// RootRows lists up to count chats the owner started that come after the
+// mark after, newest change first, leaving archived chats out.
 func RootRows(ctx context.Context, from Reader, after Mark, count int) ([]Row, error) {
 	rows, err := from.queries().RootRows(ctx, db.RootRowsParams{Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
 	return rowsFrom(rows, err)
 }
 
-// ArchivedRows lists up to count archived chats the owner started past after,
-// newest change first.
+// ArchivedRows lists up to count archived chats the owner started that come
+// after the mark after, newest change first.
 func ArchivedRows(ctx context.Context, from Reader, after Mark, count int) ([]Row, error) {
 	rows, err := from.queries().RootRows(ctx, db.RootRowsParams{Archived: true, Before: int64(after.Sequence), BeforeID: after.Chat.String(), Search: after.Query, Count: int64(count)})
 	return rowsFrom(rows, err)
@@ -77,13 +79,15 @@ func BusyChildRows(ctx context.Context, from Reader) ([]Row, error) {
 	return rowsFrom(rows, err)
 }
 
-// ChangedRows lists the chats that changed, or were marked read, past after,
-// newest change first.
+// ChangedRows lists every chat that changed or was marked read after the
+// sequence after, newest change first, so a client can catch its list up.
 func ChangedRows(ctx context.Context, from Reader, after Sequence) ([]Row, error) {
 	rows, err := from.queries().ChangedRows(ctx, int64(after))
 	return rowsFrom(rows, err)
 }
 
+// rowsFrom decodes rows. A row whose run is stopping and has an error shows
+// as unresponsive, as in runFrom.
 func rowsFrom(rows []db.ChatRow, err error) ([]Row, error) {
 	if err != nil {
 		return nil, err

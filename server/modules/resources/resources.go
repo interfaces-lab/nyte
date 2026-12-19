@@ -33,7 +33,9 @@ const (
 	descriptionLimit = 250
 )
 
-// Resources serves folder catalogs, trust decisions, and run instructions.
+// Resources is the service that serves folder catalogs, keeps trust
+// decisions and builds run instructions. Its methods are safe for concurrent
+// use once [Resources.Add] has been called.
 type Resources struct {
 	store    *store.Store
 	home     string
@@ -45,32 +47,39 @@ type Resources struct {
 }
 
 type (
-	// Added holds prompt sections and skills contributed by extensions.
+	// Added holds the prompt sections and skills that extensions add.
 	Added struct {
 		Sections []Section
 		Skills   []Skill
 	}
-	// Adder supplies extension-provided prompt sections and skills.
+	// Adder reports the prompt sections and skills that extensions add. Its
+	// Added method is called for every catalog and every run, so it should
+	// be quick.
 	Adder interface{ Added() Added }
 
-	// Scope identifies where a context file or skill was discovered.
+	// Scope says where a context file or skill was found.
 	Scope string
 
-	// ContextFile describes a discovered context markdown file.
+	// ContextFile is a context file, such as AGENTS.md, found for a folder.
+	// ID is unique within a catalog. Name is the file's base name.
 	ContextFile struct {
 		ID    string `json:"id"`
 		Name  string `json:"name"`
 		Scope Scope  `json:"scope"`
 		Path  string `json:"path"`
 	}
-	// Skill describes a discovered skill and its SKILL.md path.
+	// Skill is a skill found for a folder. Path is the absolute path of its
+	// SKILL.md, and Description comes from that file's front matter. The
+	// description of catalog.watch says how a skill is named.
 	Skill struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		Scope       Scope  `json:"scope"`
 		Path        string `json:"path"`
 	}
-	// Catalog is the set of context files and skills available for a folder.
+	// Catalog is what catalog.watch sends for a folder: its context files and
+	// skills, whether the owner trusts it, and the home the user scope's
+	// files are found in.
 	Catalog struct {
 		api.Object
 		Home         string        `json:"home,omitzero"`
@@ -78,13 +87,17 @@ type (
 		ContextFiles []ContextFile `json:"context_files"`
 		Skills       []Skill       `json:"skills"`
 	}
-	// Instructions holds the prompt sections and system prompt overrides for a run.
+	// Instructions is what a run's prompt is built from. Sections go into the
+	// prompt in their Order. System is the text of the SYSTEM.md that
+	// replaces the system prompt, and Append that of the APPEND_SYSTEM.md
+	// added after it. Either is empty when no such file applies.
 	Instructions struct {
 		Sections []Section `json:"sections"`
 		System   string    `json:"system,omitzero"`
 		Append   string    `json:"append,omitzero"`
 	}
-	// Section is one ordered block of prompt instructions.
+	// Section is one block of a run's prompt. ID names it, and Order places
+	// it among the others, lowest first.
 	Section struct {
 		ID    string `json:"id"`
 		Order int    `json:"order"`
@@ -108,7 +121,7 @@ const (
 	ScopeAncestor Scope = "ancestor"
 	// ScopeProject is the chat's folder.
 	ScopeProject Scope = "project"
-	// ScopeExtension is an extension.
+	// ScopeExtension is a skill an extension adds.
 	ScopeExtension Scope = "extension"
 )
 
@@ -118,7 +131,7 @@ func (Scope) JSONSchema() *jsonschema.Schema {
 }
 
 // New returns the service. It keeps trust decisions in s, and finds the user
-// scope's files in home.
+// scope's files in home. With home empty, there is no user scope.
 func New(s *store.Store, home string) *Resources {
 	if home != "" {
 		home = filepath.Clean(home)
@@ -131,7 +144,8 @@ func New(s *store.Store, home string) *Resources {
 	return r
 }
 
-// Add has the catalogs and instructions include what adder adds.
+// Add has the catalogs and instructions include what adder adds. Call it
+// once, before the service serves.
 func (r *Resources) Add(adder Adder) { r.adder = adder }
 
 func (r *Resources) added() Added {
@@ -143,9 +157,9 @@ func (r *Resources) added() Added {
 
 // Methods returns the API methods the service serves.
 func (r *Resources) Methods() []api.Method {
-	const folder = " folder is the chat's absolute path; without one, only the home's are found."
+	const folder = " folder is the chat's absolute path. Without one, only the home's are found."
 	return []api.Method{
-		api.Stream("catalog.watch", "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. home is the owner's home folder, the one the user skills are found in, so a client can show those paths from it and make a skill there; it is absent when the server has none. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list; skills lists them either way. Cancel the request to stop."+folder, r.watch, api.Repeatable),
+		api.Stream("catalog.watch", "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed: replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project). A file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user). Its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. home is the owner's home folder, the one the user skills are found in, so a client can show those paths from it and make a skill there; it is absent when the server has none. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list. skills lists them either way. Cancel the request to stop."+folder, r.watch, api.Repeatable),
 		api.Define("workspace.trust", "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.", r.trust),
 	}
 }
@@ -153,7 +167,8 @@ func (r *Resources) Methods() []api.Method {
 // Instructions returns what a run in folder is given: a section with the
 // context files, the sections extensions add, a section listing the skills,
 // and the SYSTEM.md and APPEND_SYSTEM.md that apply. A folder the owner
-// doesn't trust adds none of its own files.
+// doesn't trust adds none of its own files. With folder empty, only the
+// home's files apply. It fails only when the trust decisions can't be read.
 func (r *Resources) Instructions(ctx context.Context, folder string) (Instructions, error) {
 	if folder != "" {
 		folder = filepath.Clean(folder)
@@ -245,6 +260,8 @@ func (r *Resources) trust(ctx context.Context, _ api.Owner, p trustParams) (api.
 	return api.None{}, nil
 }
 
+// find reads whether the owner trusts folder and scans what it brings,
+// for a catalog or for a run as mode says.
 func (r *Resources) find(ctx context.Context, folder string, mode scanMode) (scanned, error) {
 	var decisions map[string]bool
 	if folder != "" {
@@ -272,6 +289,8 @@ func (s scanned) catalog(home string) Catalog {
 	return Catalog{Home: home, Trusted: s.trusted, ContextFiles: files, Skills: s.skills}
 }
 
+// cleanFolder cleans the folder a call to method gave. It refuses a relative
+// path, and keeps an empty one empty.
 func cleanFolder(method, folder string) (string, error) {
 	if folder == "" {
 		return "", nil

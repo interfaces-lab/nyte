@@ -7,6 +7,10 @@ import (
 	"uuid"
 )
 
+// resumable returns the command that resumes the agent session argv names,
+// for claude, codex or opencode, run directly or by node, bun or deno. It
+// returns nil when argv names no session, or runs an agent in a mode that
+// can't be resumed, such as claude -p.
 func resumable(argv []string) []string {
 	if len(argv) > 1 && slices.Contains([]string{"node", "bun", "deno"}, program(argv[0])) {
 		argv = argv[1:]
@@ -48,6 +52,10 @@ func resumable(argv []string) []string {
 	return nil
 }
 
+// codexSession returns the session codex resume args name: the first
+// argument after resume when it isn't a flag, or else the one UUID among the
+// arguments that isn't a flag's value. It returns "" when there is none, or
+// more than one.
 func codexSession(args []string) string {
 	if len(args) < 2 || args[0] != "resume" {
 		return ""
@@ -77,12 +85,15 @@ func codexSession(args []string) string {
 	return found[0]
 }
 
+// program returns the name of the program at path, without its extension.
 func program(path string) string {
 	name := filepath.Base(path)
 
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
+// flagValue returns the value of the first flag in args that is one of
+// flags, given as flag=value or as flag value, or "" when there is none.
 func flagValue(args []string, flags ...string) string {
 	for i, arg := range args {
 		for _, flag := range flags {
@@ -99,6 +110,8 @@ func flagValue(args []string, flags ...string) string {
 	return ""
 }
 
+// commandLine quotes each argument of argv for sh, and joins them with
+// spaces.
 func commandLine(argv []string) string {
 	quoted := make([]string, len(argv))
 

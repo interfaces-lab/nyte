@@ -53,10 +53,10 @@ type actResult struct {
 // engine's action to it.
 func Methods() []api.Method {
 	browser := api.NewService[api.Owner]("browser", "Drive the pages of the owner's browser for an agent, a set of pages for each chat. The engine's browser.act brings each action to the latest client serving browser.")
-	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with why the action couldn't be done, such as a ref that is gone, so the model can try again.")
+	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.")
 
 	return []api.Method{
 		browser.Method(),
-		api.Forward[api.Engine](act, "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told. Refused as a conflict when no client serving browser is connected; when the client fails the action, the call fails with its error."),
+		api.Forward[api.Engine](act, "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told. The call is a conflict when no client serving browser is connected. When the client fails the action, the call fails with its error."),
 	}
 }

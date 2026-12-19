@@ -14,7 +14,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Model is a model by its provider and its ID there.
+// Model names a model: the provider that serves it, and the model's ID at
+// that provider.
 type Model struct {
 	Provider string `json:"provider"`
 	ID       string `json:"id"`
@@ -39,7 +40,9 @@ func (Thinking) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax}}
 }
 
-// Chat is a chat as the store keeps it.
+// Chat is a chat as the store keeps it. Head is the last entry of the path
+// the chat shows. Held says its waiting messages are held, so none starts a
+// run until they are let go.
 type Chat struct {
 	ID        id.Chat   `json:"id"`
 	Title     string    `json:"title"`
@@ -53,11 +56,14 @@ type Chat struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	Fork        *Fork    `json:"-"`
+	Fork *Fork `json:"-"`
+	// ReadThrough is the sequence the owner has read the chat through.
 	ReadThrough Sequence `json:"-"`
-	Sequence    Sequence `json:"-"`
-	MarkedAt    Sequence `json:"-"`
-	Side        *Side    `json:"side,omitzero"`
+	// Sequence is the sequence of the chat's latest change, and MarkedAt
+	// that of the latest write that marked it read. See [Chat.Version].
+	Sequence Sequence `json:"-"`
+	MarkedAt Sequence `json:"-"`
+	Side     *Side    `json:"side,omitzero"`
 	// Tools names the tool kinds the chat's runs may use, or is nil when they
 	// may use every kind.
 	Tools []string `json:"-"`
@@ -80,8 +86,9 @@ type Side struct {
 	Entry *id.Entry `json:"entry,omitzero"`
 }
 
-// Parent names the chat, run and call that started a subagent, and how it
-// reports back: in the background, and whether it has.
+// Parent names the chat, run and tool call that started a subagent.
+// Background says the subagent runs in the background and sends its report
+// to the parent's inbox when it ends. Reported says it has sent it.
 type Parent struct {
 	Chat       id.Chat `json:"chat"`
 	Run        id.Run  `json:"run"`
@@ -90,7 +97,8 @@ type Parent struct {
 	Reported   bool    `json:"-"`
 }
 
-// InsertChat adds chat.
+// InsertChat adds chat, with its model, parent, fork, side and tools when it
+// has them.
 func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 	insert := db.InsertChatParams{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, Thinking: string(chat.Thinking), CreatedAt: timestamp(chat.CreatedAt)}
 
@@ -171,7 +179,9 @@ func SetReported(ctx context.Context, tx *Tx, chat id.Chat) error {
 	return tx.write.SetReported(ctx, chat)
 }
 
-// SetParent sets how chat, a subagent, reports to its parent.
+// SetParent sets the run and tool call that chat, a subagent, answers to, and
+// how it reports back. It keeps the parent chat chat has, and doesn't read
+// parent.Chat.
 func SetParent(ctx context.Context, tx *Tx, chat id.Chat, parent Parent) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err
@@ -197,7 +207,8 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 	return tx.write.SetChatThinking(ctx, db.SetChatThinkingParams{ID: chat, Thinking: string(thinking)})
 }
 
-// ChatsByFolder counts the chats the owner started in each folder.
+// ChatsByFolder counts the chats the owner started in each folder, archived
+// ones included. Subagents and side chats don't count.
 func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
 	rows, err := from.queries().ChatsByFolder(ctx)
 	if err != nil {
@@ -219,8 +230,8 @@ type Default struct {
 	Thinking Thinking `json:"thinking,omitzero"`
 }
 
-// Listing is how the owner lists a model among those offered: hidden or
-// starred.
+// Listing records whether the owner hid or starred a model among those
+// offered.
 type Listing struct {
 	Model   Model `json:"model"`
 	Hidden  bool  `json:"hidden,omitzero"`
@@ -243,17 +254,18 @@ func PutDefault(ctx context.Context, tx *Tx, chosen Default) error {
 	return PutSetting(ctx, tx, defaultSetting, chosen)
 }
 
-// GetListings reads how the owner lists each model.
+// GetListings reads the models the owner hid or starred.
 func GetListings(ctx context.Context, from Reader) ([]Listing, error) {
 	return Setting[[]Listing](ctx, from, listingsSetting)
 }
 
-// PutListings sets how the owner lists each model.
+// PutListings replaces the models the owner hid or starred with listings.
 func PutListings(ctx context.Context, tx *Tx, listings []Listing) error {
 	return PutSetting(ctx, tx, listingsSetting, listings)
 }
 
-// GetDisabled is the IDs of the harnesses and ACP agents the owner switched off.
+// GetDisabled reads the IDs of the harnesses and ACP agents the owner
+// switched off.
 func GetDisabled(ctx context.Context, from Reader) ([]string, error) {
 	return Setting[[]string](ctx, from, disabledSetting)
 }
@@ -264,7 +276,9 @@ func PutDisabled(ctx context.Context, tx *Tx, disabled []string) error {
 	return PutSetting(ctx, tx, disabledSetting, disabled)
 }
 
-// Setting reads the setting name, or the zero T when it was never set.
+// Setting reads the setting name as JSON into a T, or returns the zero T
+// when it was never set. It fails when the stored value doesn't decode as a
+// T.
 func Setting[T any](ctx context.Context, from Reader, name string) (T, error) {
 	var chosen T
 
@@ -282,7 +296,7 @@ func Setting[T any](ctx context.Context, from Reader, name string) (T, error) {
 	return chosen, err
 }
 
-// PutSetting sets the setting name to value.
+// PutSetting sets the setting name to value, kept as JSON.
 func PutSetting(ctx context.Context, tx *Tx, name string, value any) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -292,7 +306,8 @@ func PutSetting(ctx context.Context, tx *Tx, name string, value any) error {
 	return tx.write.PutSetting(ctx, db.PutSettingParams{Name: name, Value: string(encoded)})
 }
 
-// PinChat pins chat or unpins it.
+// PinChat pins chat when *pinned is true and unpins it when false. pinned
+// must not be nil.
 func PinChat(ctx context.Context, tx *Tx, chat id.Chat, pinned *bool) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err
@@ -309,7 +324,7 @@ func RenameChat(ctx context.Context, tx *Tx, chat id.Chat, title string) error {
 	return tx.write.RenameChat(ctx, db.RenameChatParams{ID: chat, Title: title})
 }
 
-// MoveHead moves chat's path to end at head.
+// MoveHead moves chat's path to end at head, the entry the chat shows last.
 func MoveHead(ctx context.Context, tx *Tx, chat id.Chat, head id.Entry) error {
 	sequence, err := tx.stampUpdated(ctx, chat)
 	if err != nil {

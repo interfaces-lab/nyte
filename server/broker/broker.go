@@ -383,8 +383,8 @@ func (s *streamed) flush() {
 }
 
 // stop shows nothing more. It waits for a show in flight to end, so nothing
-// shows after the call's result, unless the call is canceled: then what
-// show waits for may be waiting for the call to end.
+// shows after the call's result. Once the call is canceled it stops waiting,
+// because the show in flight may itself be waiting for the call to end.
 func (s *streamed) stop() {
 	s.mu.Lock()
 	s.stopped = true
@@ -400,7 +400,8 @@ func (s *streamed) stop() {
 	}
 }
 
-// runeEnd is where text ends without a character cut short at its end.
+// runeEnd returns the length of text without a character cut short at its
+// end.
 func runeEnd[T string | []byte](text T) int {
 	for back := 1; back <= utf8.UTFMax && back <= len(text); back++ {
 		if at := len(text) - back; utf8.RuneStart(text[at]) {

@@ -10,11 +10,11 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// SQLiteBudget is what SQLite may hold in the whole process, its page caches
-// first: past it, SQLite reuses the pages it caches instead of taking more.
-// It holds the writer's cache and every reader's, with room for statements
-// and schemas. SQLite counts what it asked for; the allocator it runs on
-// here takes about twice that from the system.
+// SQLiteBudget is the most memory, in bytes, that SQLite aims to hold across
+// the whole process. Past it, SQLite reuses the pages it caches instead of
+// taking more. It covers the writer's page cache and every reader's, with
+// room for statements and schemas. SQLite counts what it asks for, and the
+// allocator it runs on here takes about twice that from the system.
 const SQLiteBudget = 64 << 20
 
 // errBudget is why SQLite runs without its budget. SQLite only enforces a
@@ -22,6 +22,9 @@ const SQLiteBudget = 64 << 20
 // default, and counting has to be turned on before it starts.
 var errBudget = budgetSQLite()
 
+// budgetSQLite turns on SQLite's memory counting and sets its soft heap limit
+// to SQLiteBudget. It runs once, as the package starts, before anything
+// opens a database.
 func budgetSQLite() error {
 	tls := libc.NewTLS()
 	defer tls.Close()
@@ -49,7 +52,8 @@ type SQLiteMemory struct {
 	Limit int64
 }
 
-// ReadSQLiteMemory reads what SQLite holds now.
+// ReadSQLiteMemory reads what SQLite holds now, its peak and its budget. It
+// is safe to call from any goroutine.
 func ReadSQLiteMemory() SQLiteMemory {
 	tls := libc.NewTLS()
 	defer tls.Close()

@@ -7,8 +7,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// FilesChange is an event of files.watch: the folder's whole listing first,
-// then what joined and left it since the event before.
+// FilesChange is an event of files.watch. The first event lists the whole
+// folder. Each event after it has From set, and lists only what joined or
+// left the listing since the event before.
 type FilesChange struct {
 	api.Object
 	Cursor    Cursor   `json:"cursor"`

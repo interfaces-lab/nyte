@@ -8,9 +8,11 @@ import (
 	"time"
 )
 
+// userHz is USER_HZ, the clock ticks per second that /proc/<pid>/stat counts
+// a process's start time in. It is 100 on every Linux the server runs on.
 const userHz = 100
 
-// Argv returns the command-line arguments of pid.
+// Argv returns the command-line arguments of pid, the program first.
 func Argv(pid int) ([]string, error) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	if err != nil {
@@ -47,7 +49,7 @@ func Own() ([]int, error) {
 	return own, nil
 }
 
-// Environ returns the environment entries of pid.
+// Environ returns the environment of pid as KEY=value entries.
 func Environ(pid int) ([]string, error) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 	if err != nil {

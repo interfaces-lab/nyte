@@ -1,7 +1,8 @@
-// Command mobile seeds a fresh home with chats of 20, 200 and 2,000 turns and
-// serves it as nyte server run does. It prints the seeded chats as one JSON
-// line, then a line of its CPU time and allocations on each SIGUSR1, for
-// scripts/mobile-bench to read per delta.
+// Command mobile seeds a fresh home with chats of 20, 200 and 2,000 turns, and
+// 30 background chats of two turns each so chats.watch has a list to send,
+// and serves it as nyte server run does. It prints the three bench chats as
+// one JSON line, then a line of its CPU time and allocations on each SIGUSR1,
+// for scripts/mobile-bench to read per delta.
 package main
 
 import (

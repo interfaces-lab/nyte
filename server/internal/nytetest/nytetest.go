@@ -82,8 +82,9 @@ func New(tb testing.TB) *App {
 	return start(tb, nil, nil)
 }
 
-// NewRegistry serves a domain's registry over the same sockets. The test owns
-// its services. A nil registry starts the full app.
+// NewRegistry starts a server that serves registry instead of the full app,
+// on sockets of its own, as New does. The test owns the services behind
+// registry, and [App.Server] returns nil. A nil registry starts the full app.
 func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	tb.Helper()
 
@@ -91,7 +92,8 @@ func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 }
 
 // NewRoutes is NewRegistry with HTTP routes on the owner's socket beside the
-// API, as the app serves /api/data.
+// API, the way the app serves /api/data. routes maps a pattern, as
+// http.ServeMux takes it, to its handler.
 func NewRoutes(tb testing.TB, registry *api.Registry, routes map[string]http.Handler) *App {
 	tb.Helper()
 
@@ -121,28 +123,31 @@ func start(tb testing.TB, registry *api.Registry, routes map[string]http.Handler
 	return a
 }
 
-// Owner is the owner's connection, the one every client holds.
+// Owner returns the owner's connection, the kind every client holds.
 func (a *App) Owner() *Client { return a.owner }
 
-// Engine is a connection on the engine's socket. It holds no claim, so to a
-// run another connection claimed it is a stranger.
+// Engine returns a connection on the engine's socket. It claims no runs, so
+// the server treats it as a stranger to a run another connection claimed.
 func (a *App) Engine() *Client { return a.engine }
 
-// Home is the server's home, where its store and its state are kept.
+// Home returns the server's home folder, where it keeps its store and state.
 func (a *App) Home() string { return a.home }
 
-// UserHome is the server's isolated owner's home: where it looks for skills,
-// and where a chat with no folder runs and reads.
+// UserHome returns the home folder the server treats as the owner's: where
+// it looks for skills, and where a chat with no folder runs and reads. It is
+// inside Home, never the real one.
 func (a *App) UserHome() string { return filepath.Join(a.home, "user") }
 
-// Clock times the server's waits that the test decides.
+// Clock returns the clock that times the server's waits the test decides.
 func (a *App) Clock() *Clock { return a.clock }
 
-// Server exposes the full app for operations outside RPC, such as sleep and maintenance.
+// Server returns the full app, for operations outside the API such as sleep
+// and maintenance. It is nil for an App that NewRegistry or NewRoutes made
+// with a registry of their own.
 func (a *App) Server() *app.App { return a.server }
 
-// Restart stops the server as a signal stops it, so the calls still running
-// are canceled as the server stopping, and starts it again on the same home.
+// Restart stops the server as a signal stops it, so calls still running end
+// as they do when the server stops, and starts it again on the same home.
 // Owner and Engine connect again, and every other connection stays closed.
 func (a *App) Restart() {
 	a.t.Helper()
@@ -150,8 +155,8 @@ func (a *App) Restart() {
 	a.start()
 }
 
-// Move stops the server, moves its home to a new path, as an owner renames
-// the folder, and starts the server there. Owner and Engine connect again,
+// Move stops the server, moves its home to a new path as an owner renaming
+// the folder would, and starts the server there. Owner and Engine connect again,
 // and every other connection stays closed.
 func (a *App) Move() {
 	a.t.Helper()
@@ -164,6 +169,8 @@ func (a *App) Move() {
 	a.start()
 }
 
+// start starts the server on a.home, or serves a.registry when the test gave
+// one, and connects Owner and Engine.
 func (a *App) start() {
 	a.t.Helper()
 
@@ -221,10 +228,11 @@ func (a *App) start() {
 	a.engine.connect(nil)
 }
 
-// Device connects as a device on the tailnet the owner paired, by its node
+// Device connects as a device the owner paired on the tailnet, with its node
 // key and its name, on a socket of its own. Only the tailnet's word on which
-// device calls is faked: the device is the owner, as the tailnet gate admits
-// a paired one. Its socket closes with the server and doesn't open again.
+// device is calling is faked. The server admits the device as the owner, as
+// the tailnet gate admits a paired one. Its socket closes with the server and
+// doesn't open again.
 func (a *App) Device(key, name string) *Client {
 	a.t.Helper()
 
@@ -255,7 +263,8 @@ func (a *App) Device(key, name string) *Client {
 	return c
 }
 
-// Close stops the server and waits for the connections to close.
+// Close stops the server and waits for the connections to close. It runs by
+// itself when the test ends. Closing a stopped server does nothing.
 func (a *App) Close() {
 	a.mu.Lock()
 	stop, stopped, dialed, devices := a.stop, a.stopped, a.dialed, a.devices
@@ -276,6 +285,8 @@ func (a *App) Close() {
 	}
 }
 
+// dial connects to socket, trying again until the server listens there. It
+// fails the test after Patience.
 func (a *App) dial(socket string, answer client.Answer, services ...string) *client.Client {
 	a.t.Helper()
 
@@ -299,11 +310,12 @@ func (a *App) dial(socket string, answer client.Answer, services ...string) *cli
 	}
 }
 
-// NewID makes an ID of the kind given, such as chat or entry, the way a client
-// makes the IDs it sends.
+// NewID returns a new ID of kind, such as chat or entry, made the way a
+// client makes the IDs it sends.
 func NewID(kind string) string {
 	return kind + "_" + uuid.NewV7().String()
 }
 
-// T is the test the server runs for, for the packages that fake its parties.
+// T returns the test the server runs for. The packages that fake the
+// server's parties use it.
 func (a *App) T() testing.TB { return a.t }

@@ -1,4 +1,4 @@
 package desks
 
-// Watchers counts the desks.watch calls following what the poller reads.
+// Watchers reports how many desks.watch calls are open.
 func (d *Desks) Watchers() int { return d.watching.Watchers() }

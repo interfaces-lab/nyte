@@ -23,11 +23,16 @@ const (
 	nestedText    = 2 << 10
 )
 
-// ToolCall is a call of a tool the server runs for a run, from the moment it
-// starts until Finish saves its result.
+// ToolCall is a call of a tool the server runs for a run. [Chats.StartCall],
+// [Chats.StartTool] and [Chats.StartNested] start one, and it holds the run
+// open until Finish, Settle or Release lets it go. Its methods are safe for
+// concurrent use.
 type ToolCall struct {
 	Part
-	Folder  string
+	// Folder is the folder the tool runs in, the run's chat's.
+	Folder string
+	// Context ends when the call is let go, when its run ends, or when the
+	// call it runs inside ends.
 	Context context.Context
 
 	chats   *Chats
@@ -44,7 +49,7 @@ type ToolCall struct {
 	parent *ToolCall
 	record int
 
-	// Guarded by chats.mu: the calls nested in it write to them.
+	// Guarded by chats.mu, since the calls nested in it write to them.
 	// moreEdits counts the files written past the editRecords kept.
 	edits     []Edit
 	moreEdits int
@@ -82,8 +87,11 @@ type unsavedCalls struct {
 	more  int
 }
 
-// StartCall starts the call named call, which the run's latest message made
-// and which has no result yet. The caller must hold the run's claim.
+// StartCall starts the server's run of call, a tool call run made that has no
+// result yet. engine must hold run's claim. Save the result with Finish, and
+// call Release when done in every case: it does nothing after Finish. It
+// returns a not-found error when run made no such call, and a conflict error
+// when the call already has a result or the server already started it.
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
@@ -102,9 +110,11 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	return c.bindTool(ctx, work, &ToolCall{Part: part, Folder: work.folder, chats: c, run: saved, work: work})
 }
 
-// StartTool starts a call of the tool name that the engine runs itself before
-// saving the call, which marks the run external. The caller must hold the
-// run's claim.
+// StartTool starts a call of the tool name for an engine that saves the call
+// and its result itself, as an external harness does, and marks run external.
+// call is the engine's ID for the call. engine must hold run's claim. The
+// result is the engine's to save: call Release when the tool is done, then
+// read what it wrote with Writes.
 func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, call, name string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
@@ -284,14 +294,18 @@ func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
 // Run is the run that made the call.
 func (t *ToolCall) Run() id.Run { return t.run.ID }
 
-// Release lets go of the call without a result.
+// Release lets go of the call: it cancels the calls running inside it, waits
+// for them to end, and ends Context. A call released before Finish saves no
+// result. Calling it again does nothing.
 func (t *ToolCall) Release() { t.release() }
 
 // Writes are the files a call tools.run started wrote, itself and inside
 // it. Read them once the call is released.
 func (t *ToolCall) Writes() []Write { return t.writes }
 
-// Progress shows output as the call's live output.
+// Progress adds output to the call's live output, which turns.watch shows
+// until the result lands. A nested call, a call without an ID, or a call
+// whose run has ended shows nothing.
 func (t *ToolCall) Progress(output string) {
 	if t.ID == "" || t.parent != nil {
 		return
@@ -309,7 +323,9 @@ func (t *ToolCall) Progress(output string) {
 }
 
 // Wrote records a file the call wrote. A nested call's writes are its
-// parent's.
+// parent's. A call StartTool started keeps the write for Writes. Any other
+// call tells [Chats.Review] of it and keeps the edit for its result, up to
+// 256 files, counting the rest.
 func (t *ToolCall) Wrote(write Write) {
 	if t.parent != nil {
 		t.parent.Wrote(write)
@@ -362,7 +378,10 @@ func settledCalls(running []NestedCall) []NestedCall {
 	return kept
 }
 
-// Finish saves the call's result, text with outcome, and releases it.
+// Finish saves the call's result after the run's latest entry and lets the
+// call go. The result holds text and outcome, the files the call wrote, the
+// calls made inside it and the images it took. It returns an error when the
+// run has ended.
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	defer t.release()
 	t.closeNest()

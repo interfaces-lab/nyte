@@ -25,6 +25,10 @@ const (
 	record     = "NYTE_TEST_RECORD"
 )
 
+// TestMain also plays the processes the tests start, picked by environment
+// variable: a daemon that leaves a session of its own, a process that holds
+// a pipe open or records its PID, and a server that runs a command through
+// supervisor.Run.
 func TestMain(m *testing.M) {
 	switch {
 	case os.Getenv(daemon) != "":
@@ -49,6 +53,7 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m)
 }
 
+// mkfifo makes a named pipe called name in dir and returns its path.
 func mkfifo(t *testing.T, dir, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)

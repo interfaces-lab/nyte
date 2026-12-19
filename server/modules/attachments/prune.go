@@ -10,15 +10,18 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 )
 
-// Pruned reports how many unreferenced uploads and bytes Prune removed.
+// Pruned reports what [Attachments.Prune] removed.
 type Pruned struct {
+	// Uploads counts the uploads removed.
 	Uploads int
-	Bytes   int64
+	// Bytes is the size of their files together.
+	Bytes int64
 }
 
-// Prune removes unreferenced uploads older than cutoff whose files are not in
-// sent. It matches sent paths by their place inside the attachments folder, so
-// paths saved under the home's old path still keep their uploads after it moves.
+// Prune removes the uploads older than cutoff that no path in sent names, and
+// the empty upload folders older than cutoff. It matches sent paths by their
+// place inside the attachments folder, so a path saved before the home moved
+// still keeps its upload.
 func (a *Attachments) Prune(sent []string, cutoff time.Time) (Pruned, error) {
 	var pruned Pruned
 	named := make(map[string]struct{}, len(sent))

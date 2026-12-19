@@ -316,6 +316,7 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
 	}
 }
 
+// readTools presents every tool as a read, so a test needs no real tools.
 type readTools struct{}
 
 func (readTools) Present(string) (chats.ToolView, bool) {

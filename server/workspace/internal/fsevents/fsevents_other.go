@@ -2,7 +2,7 @@
 
 package fsevents
 
-// Stream watches folders on macOS.
+// Stream watches folders. Outside macOS, [Watch] never makes one.
 type Stream struct{}
 
 // Watch fails with ErrUnsupported.

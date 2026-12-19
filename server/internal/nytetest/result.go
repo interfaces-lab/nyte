@@ -8,7 +8,8 @@ import (
 )
 
 // Result is how the server answered one call: with a result, or refusing it
-// with an error.
+// with an error. A call that never got an answer, such as one whose
+// connection broke, fails every assertion and read on it.
 type Result struct {
 	t         testing.TB
 	method    string
@@ -48,7 +49,8 @@ func (r *Result) AssertCode(code api.Code) *Result {
 	return r
 }
 
-// Err is the error the call was refused with, or nil when it was answered.
+// Err returns the error the call was refused with, or nil when it was
+// answered.
 func (r *Result) Err() *api.Error {
 	r.t.Helper()
 	if r.transport != nil {
@@ -57,8 +59,8 @@ func (r *Result) Err() *api.Error {
 	return r.refused
 }
 
-// JSON is the call's result, to assert on and read from. It fails the test
-// when the call was refused.
+// JSON returns the call's result, to assert on and read from. It fails the
+// test when the call was refused.
 func (r *Result) JSON() *JSON {
 	r.t.Helper()
 	r.AssertOK()
@@ -66,14 +68,14 @@ func (r *Result) JSON() *JSON {
 	return NewJSON(r.t, r.method+"'s answer", r.raw)
 }
 
-// String reads the string at path in the result.
+// String returns the string at path in the result.
 func (r *Result) String(path string) string {
 	r.t.Helper()
 
 	return r.JSON().String(path)
 }
 
-// Decode reads the value at path in the result into a T. The path "" reads
+// Decode returns the value at path in the result as a T. The path "" decodes
 // the whole result.
 func (r *Result) Decode[T any](path string) T {
 	r.t.Helper()

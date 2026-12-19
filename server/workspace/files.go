@@ -261,7 +261,7 @@ func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]
 	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
 }
 
-// mergeListing drops what held has at or under the changed paths and adds
+// mergeListing drops what prev has at or under the changed paths and adds
 // what is there now.
 func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]string, bool) {
 	merged := slices.DeleteFunc(slices.Clone(prev), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })

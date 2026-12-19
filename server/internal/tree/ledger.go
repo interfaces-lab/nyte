@@ -12,14 +12,16 @@ import (
 )
 
 // Ledger records the trees a server starts, one file per tag in a directory,
-// so the next server to start ends what a crash left running.
+// so the next server to start ends what a crash left running. A nil Ledger
+// records nothing. It is safe for concurrent use.
 type Ledger struct {
 	dir string
 }
 
 // OpenLedger ends every tree recorded in dir and forgets it, then returns the
-// ledger that records new trees there. A tree that won't end stays recorded,
-// and the error names it.
+// ledger that records new trees there. Each tree gets grace to exit after
+// SIGTERM, as in [Tree.End]. A tree that won't end stays recorded, and
+// OpenLedger returns the ledger with an error that names the tree.
 func OpenLedger(dir string, grace time.Duration) (*Ledger, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -50,8 +52,7 @@ func OpenLedger(dir string, grace time.Duration) (*Ledger, error) {
 	return &Ledger{dir: dir}, errors.Join(errs...)
 }
 
-// Add records tag before anything carrying it starts. A nil ledger records
-// nothing.
+// Add records tag. Call it before anything carrying the tag starts.
 func (l *Ledger) Add(tag string) error {
 	if l == nil {
 		return nil
@@ -59,7 +60,7 @@ func (l *Ledger) Add(tag string) error {
 	return os.WriteFile(l.path(tag), []byte(tag), 0o600)
 }
 
-// Remove forgets tag once its tree has ended.
+// Remove forgets tag. Call it once the tag's tree has ended.
 func (l *Ledger) Remove(tag string) {
 	if l == nil {
 		return
@@ -67,6 +68,8 @@ func (l *Ledger) Remove(tag string) {
 	_ = os.Remove(l.path(tag))
 }
 
+// path returns the file that records tag. Its name is a hash of the tag, so
+// any tag makes a safe file name.
 func (l *Ledger) path(tag string) string {
 	sum := sha256.Sum256([]byte(tag))
 	return filepath.Join(l.dir, hex.EncodeToString(sum[:16]))

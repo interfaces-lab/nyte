@@ -24,26 +24,34 @@ const (
 // Desk is a named set of chat tabs, each with its pane layout, and the bench
 // of each folder the desk has worked in.
 type Desk struct {
-	ID       string  `json:"id"`
-	Label    string  `json:"label"`
-	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
-	Tabs     []Tab   `json:"tabs"`
-	Benches  []Bench `json:"benches"`
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Revision int64  `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
+	// Tabs are the chat tabs, in the order they show.
+	Tabs []Tab `json:"tabs"`
+	// Benches holds one bench for each folder the desk's workbench has
+	// shown.
+	Benches []Bench `json:"benches"`
 }
 
 // Tab is a chat tab: a layout of chat and draft panes.
 type Tab struct {
-	ID      string `json:"id"`
+	ID string `json:"id"`
+	// Preview marks a preview tab, which the next tab opened as a preview
+	// replaces.
 	Preview bool   `json:"preview"`
 	Layout  Layout `json:"layout"`
 }
 
 // Bench is a folder's workbench in a desk: its tabs, and a layout of their
-// slots, absent when it has no tabs.
+// slots.
 type Bench struct {
+	// Folder is the folder's absolute path.
 	Folder string     `json:"folder"`
 	Tabs   []BenchTab `json:"tabs"`
-	Layout *Layout    `json:"layout,omitzero"`
+	// Layout lays out the slots of Tabs. It is nil when the bench has no
+	// tabs.
+	Layout *Layout `json:"layout,omitzero"`
 }
 
 // BenchKind says what a bench tab shows.
@@ -128,14 +136,18 @@ type Patch struct {
 	URL     string `json:"url,omitzero" jsonschema:"browser"`
 }
 
-// Target names a layout: a chat tab's, or a folder's bench's.
+// Target names a layout: a chat tab's, or a folder's bench's. Exactly one of
+// its fields is set.
 type Target struct {
+	// Tab is the ID of the chat tab.
 	Tab   string `json:"tab,omitzero"`
 	Bench string `json:"bench,omitzero" jsonschema:"the bench's folder"`
 }
 
 // NewPane is a pane pane.open adds.
 type NewPane struct {
+	// ID is the pane's ID, which the caller makes. It must not be in use
+	// in the desk.
 	ID      string  `json:"id"`
 	Content Content `json:"content"`
 }
@@ -194,12 +206,14 @@ type Op struct {
 	Patch     *Patch    `json:"patch,omitzero" jsonschema:"bench.set"`
 }
 
+// fail returns an *api.Error with code and a message formatted as
+// [fmt.Sprintf] does.
 func fail(code api.Code, format string, args ...any) error {
 	return &api.Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-// apply runs op on d. It may leave d half changed when it fails; the caller
-// throws d away then.
+// apply runs op on d. When it fails it may leave d half changed, so the
+// caller then throws d away.
 func apply(d *Desk, op Op) error {
 	switch op.Kind {
 	case TabOpen:
@@ -341,8 +355,8 @@ func (r rule) checkContent(c Content) error {
 	return fail(api.CodeInvalid, "a chat tab's pane shows a chat, with chat, or a draft, with draft; not %s", c)
 }
 
-// canPlace is the one place rule: a chat tab takes panes only beside others,
-// up to six groups; a bench takes them into stacks too, up to four groups.
+// canPlace is the one place rule. A chat tab takes panes only beside others,
+// up to six groups. A bench also takes them into stacks, up to four groups.
 func (r rule) canPlace(root Node, source string, place Place) bool {
 	if place.Kind == Into {
 		return r.into
@@ -355,6 +369,7 @@ func (r rule) canPlace(root Node, source string, place Place) bool {
 	return len(listGroups(root))+added <= r.groups
 }
 
+// layoutOf finds the layout t names in d, and the rule it follows.
 func layoutOf(d *Desk, t Target) (*Layout, rule, error) {
 	switch {
 	case t.Tab != "" && t.Bench == "":
@@ -376,6 +391,7 @@ func layoutOf(d *Desk, t Target) (*Layout, rule, error) {
 	return nil, rule{}, fail(api.CodeInvalid, "layout names a tab or a bench, one of them")
 }
 
+// changeLayout applies a pane op to the layout it names.
 func changeLayout(d *Desk, op Op) error {
 	l, r, err := layoutOf(d, op.Layout)
 	if err != nil {
@@ -673,6 +689,8 @@ func openTab(d *Desk, op Op) error {
 	return nil
 }
 
+// slotOf is the slot tab shows in: EditorSlot for the Editor and files, and
+// its own ID for any other tab.
 func slotOf(tab BenchTab) string {
 	if tab.Kind == BenchEditor || tab.Kind == BenchFile {
 		return EditorSlot
@@ -689,6 +707,7 @@ func slotKind(tabs []BenchTab, slot string) BenchKind {
 	return tabs[at].Kind
 }
 
+// checkBenchTab checks that tab sets the fields of its kind, and only those.
 func checkBenchTab(tab BenchTab) error {
 	if tab.ID == EditorSlot {
 		return fail(api.CodeInvalid, "%q is the Editor's slot, not a tab's ID", EditorSlot)
@@ -724,6 +743,8 @@ func checkBenchTab(tab BenchTab) error {
 	return nil
 }
 
+// openBench opens a whole bench given in op, in place of an empty bench for
+// the same folder.
 func openBench(d *Desk, op Op) error {
 	if op.Bench == nil {
 		return fail(api.CodeInvalid, "bench.open needs a bench")
@@ -774,9 +795,9 @@ func openBench(d *Desk, op Op) error {
 	return nil
 }
 
-// addBenchTab adds a tab to a folder's bench, and a pane for its slot when
-// the slot has none: at the place given; else into the first group holding
-// a slot of its kind; else into the first group that shows.
+// addBenchTab adds a tab to a folder's bench. When the tab's slot has no pane,
+// it adds one at the place given, or else into the first group that holds a
+// slot of the same kind, or else into the first group that shows.
 func addBenchTab(d *Desk, op Op) error {
 	if op.BenchTab == nil {
 		return fail(api.CodeInvalid, "bench.add needs bench_tab")
@@ -888,8 +909,8 @@ func setBenchTab(d *Desk, op Op) error {
 	return nil
 }
 
-// forget closes what is gone for good: the panes of the chats, and a tab
-// left with none; the bench tabs of the terminals. It answers whether
+// forget closes in d what gone names: the panes of its chats, any tab those
+// leave empty, and the bench tabs of its terminals. It reports whether
 // anything changed.
 func forget(d *Desk, gone store.Gone) bool {
 	changed := false

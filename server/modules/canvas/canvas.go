@@ -206,7 +206,7 @@ type Service struct {
 func New(records *store.Store) *Service {
 	service := api.NewService[api.Owner](
 		"canvas",
-		"Draw an agent's canvas in the owner's window: charts, tables and diagrams precompiled to ES modules. The engine's canvas.render compiles TSX on the server and has the latest client serving canvas draw it once, to report what fails and its height.",
+		"Draw an agent's canvases in the owner's window. A canvas is a chart, table or diagram precompiled to an ES module. When the engine calls canvas.render, the server compiles the TSX and has the latest client serving canvas draw it once, out of sight, to report what fails and its height.",
 	)
 	s := &Service{
 		records: records,
@@ -218,30 +218,30 @@ func New(records *store.Store) *Service {
 		preview: api.DefineCallback[ClientPreviewParams, ClientPreviewResult](
 			service,
 			"canvas.preview",
-			"Draw a precompiled canvas out of sight at the width of the chat and of a phone, and answer with a PNG of it at the chat's width, its height at both, what failed to load or render, its console and the layout findings of the canvas shell. Fail with why when this client can't capture a canvas.",
+			"Draw a precompiled canvas out of sight at the width of the chat and of a phone, and answer with a PNG of it at the chat's width, its height at both, what failed to load or render, its console and the layout findings of the canvas shell. Fail with the reason when this client can't capture a canvas.",
 		),
 	}
 	s.methods = []api.Method{
 		service.Method(),
 		api.Define(
 			"canvas.render",
-			"Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors. What fails to compile is answered without keeping anything. A client serving canvas draws it first, to report what fails to render and its height; with none connected the canvas is kept unchecked.",
+			"Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, or in place of the canvas that canvas names. Answer with its ID and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
 			s.render,
 		),
 		api.Define(
 			"canvas.preview",
-			"Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, its console and its layout findings. What fails to compile is answered in errors; when no client can draw it, unavailable says why.",
+			"Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner. Answer with a PNG of it, its heights, its errors, its console and its layout findings. Compile errors are answered in errors. When no client can draw it, unavailable says why.",
 			s.previewCanvas,
 		),
 		api.Stream(
 			"canvas.watch",
-			"Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision. The first event lists them all, and another comes whenever one is drawn or replaced; replace what you hold. Read a canvas's code with canvas.read when its revision changes. Cancel the request to stop.",
+			"Follow a chat's canvases. Each comes with its ID, the tool call that first drew it and where it is shown, its title, runtime, height and revision. The first event lists them all, and another comes whenever one is drawn or replaced. Each event replaces the list you hold. Read a canvas's code with canvas.read when its revision changes. Cancel the request to stop.",
 			s.watch,
 			api.Repeatable,
 		),
 		api.Define(
 			"canvas.read",
-			"Read a chat's canvas with its compiled code, to draw it.",
+			"Read a chat's canvas with its compiled code, to draw it. A canvas the chat doesn't have is not found.",
 			s.read,
 			api.Repeatable,
 		),

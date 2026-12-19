@@ -22,7 +22,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Secrets is the service that keeps the secrets in a folder.
+// Secrets is the service that keeps the secrets in a folder, one file each.
+// It is safe for concurrent use. Call [Secrets.Expire] once it starts, and
+// [Secrets.Close] when it stops.
 type Secrets struct {
 	dir    string
 	mu     sync.Mutex
@@ -39,7 +41,7 @@ type putParams struct {
 	api.Object
 	Name  Name   `json:"name" jsonschema:"such as GITHUB_TOKEN"`
 	Value string `json:"value"`
-	Days  days   `json:"days,omitzero" jsonschema:"days to keep this secret, omitted for no expiry"`
+	Days  days   `json:"days,omitzero" jsonschema:"how many days to keep the secret, up to 30. Left out, it is kept until it is removed"`
 }
 
 // Name is a secret's name: letters, digits and underscores, not starting
@@ -71,12 +73,12 @@ type nameParams struct {
 	Name string `json:"name"`
 }
 
-// Secret describes a stored secret file without its value.
+// Secret is a secret as secrets.list reports it, without its value.
 type Secret struct {
 	Name      string    `json:"name"`
-	Path      string    `json:"path"`
-	UpdatedAt time.Time `json:"updated_at"`
-	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Path      string    `json:"path" jsonschema:"the file holding the value, readable only by the owner"`
+	UpdatedAt time.Time `json:"updated_at" jsonschema:"when the value was last set"`
+	ExpiresAt time.Time `json:"expires_at,omitzero" jsonschema:"when the secret is removed, absent when it is kept until it is removed"`
 }
 
 type listResult struct {
@@ -87,8 +89,8 @@ type listResult struct {
 // Methods returns the API methods the service serves.
 func (s *Secrets) Methods() []api.Method {
 	return []api.Method{
-		api.Define("secrets.put", "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path. Hand a command the path, never the value: the model doesn't see what the file holds.", s.put),
-		api.Define("secrets.list", "Read the names of the secrets kept, with each one's file and when it was last set. Their values are never sent.", s.list, api.Repeatable),
+		api.Define("secrets.put", "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path. With days, the secret is removed that many days after it is set. Hand a command the path, never the value: the model doesn't see what the file holds.", s.put),
+		api.Define("secrets.list", "Read the names of the secrets kept, sorted by name, with each one's file, when it was last set and when it expires, if it does. Their values are never sent.", s.list, api.Repeatable),
 		api.Define("secrets.remove", "Delete a secret's file. Removing one that isn't there changes nothing.", s.remove),
 	}
 }
@@ -109,8 +111,8 @@ func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Publish the lifetime and value in the same rename. Plain names are the
-	// permanent files written by older servers.
+	// The file's name carries the lifetime, so one rename publishes the
+	// lifetime and the value together. A plain name never expires.
 	path := filepath.Join(s.dir, name)
 	if p.Days != 0 {
 		path += ".days-" + strconv.Itoa(int(p.Days))
@@ -143,6 +145,7 @@ func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None
 
 // Expire removes the secrets that have expired and sets a timer for the next
 // to expire. The server calls it when it starts and when the machine wakes.
+// After Close it does nothing.
 func (s *Secrets) Expire() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -153,7 +156,8 @@ func (s *Secrets) Expire() error {
 	return err
 }
 
-// Close stops the expiry timer.
+// Close stops the expiry timer. Secrets that expire later stay until a
+// service started again expires them.
 func (s *Secrets) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -163,7 +167,11 @@ func (s *Secrets) Close() {
 	}
 }
 
-// scan removes expired values and any older file replaced by keep.
+// scan lists the secrets in the folder, sorted by name, and tidies it on the
+// way. It removes the secrets that have expired, every file of the secret
+// named replace other than keep, and the older of two files a crash left for
+// one name. It then sets the timer for the next secret to expire. The caller
+// holds s.mu.
 func (s *Secrets) scan(replace, keep string) (listResult, error) {
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {

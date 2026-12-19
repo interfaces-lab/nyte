@@ -15,10 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// ToolKind is a kind of tool, which a chat may allow its runs or not.
+// ToolKind is a kind of tool. A chat can limit its runs to some kinds.
 type ToolKind string
 
-// The tool kinds.
+// The tool kinds. ToolOther is any tool that fits none of the rest.
 const (
 	ToolRead     ToolKind = "read"
 	ToolList     ToolKind = "list"
@@ -34,7 +34,7 @@ const (
 	ToolOther    ToolKind = "other"
 )
 
-// JSONSchema returns the schema of a ToolKind.
+// JSONSchema describes a ToolKind as a string that takes one of the kinds.
 func (ToolKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolScript, ToolOther}}
 }
@@ -92,7 +92,8 @@ func recast[To, From ~string](from []From) []To {
 }
 
 // ToolView is how a tool presents itself in a step: its kind and title, and
-// the extension that serves it.
+// the extension that serves it. Subject, which isn't sent, names the input
+// field a step's label shows after the tool's name.
 type ToolView struct {
 	Kind      ToolKind `json:"kind"`
 	Title     string   `json:"title,omitzero"`
@@ -102,10 +103,13 @@ type ToolView struct {
 
 // Presenter knows how each tool presents itself.
 type Presenter interface {
+	// Present returns how the tool name presents itself, and false for a
+	// tool it doesn't know.
 	Present(name string) (ToolView, bool)
 }
 
-// Present makes presenter the one c asks how tools present themselves.
+// Present sets the Presenter c asks how tools present themselves. Call it
+// before c serves a method.
 func (c *Chats) Present(presenter Presenter) { c.tools = presenter }
 
 func (c *Chats) present(name string, input []byte) (*ToolView, string) {
@@ -117,9 +121,9 @@ func (c *Chats) present(name string, input []byte) (*ToolView, string) {
 
 var delegateKeys = map[string]string{"prompt": "task", "description": "title", "run_in_background": "background"}
 
-// harnessTools are the tools agent harnesses named their own in calls saved
-// before the agent wrote such calls as Nyte's, with the Nyte tool each stands
-// for and the input keys that tool names differently.
+// harnessTools maps the names agent harnesses gave their own tools in calls
+// saved before the agent wrote such calls as Nyte's to the Nyte tool each
+// stands for, with the input keys that tool names differently.
 var harnessTools = map[string]struct {
 	name string
 	keys map[string]string
@@ -143,11 +147,11 @@ var harnessTools = map[string]struct {
 }
 
 // harnessCall reads a call that an agent harness saved under its own tool's
-// name, such as Claude Code's Bash or Codex's apply_patch, as the Nyte tool
-// the agent now saves it as, so an old chat reads as a new one does: an
-// apply_patch edits the path of its first change, and a TodoWrite's todos are
-// an update_plan's plan. Nyte's tools that a harness called as
-// mcp__nyte__<tool> lose the prefix. Any other call comes back as it is.
+// name, such as Claude Code's Bash or Codex's apply_patch, as the Nyte tool it
+// stands for, so an older chat reads as a newer one does. An apply_patch edits
+// the path of its first change, and a TodoWrite's todos become an
+// update_plan's plan. A Nyte tool a harness called as mcp__nyte__<tool> loses
+// the prefix. Any other call comes back as it is.
 func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
 	name = strings.TrimPrefix(name, "mcp__nyte__")
 	tool, ok := harnessTools[name]
@@ -189,13 +193,16 @@ func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
 	return tool.name, out
 }
 
-// Send sends text to chat as the owner, as chats.send does.
+// Send sends text to chat as the owner, as chats.send does. entry is the
+// message's ID, which makes a resend safe.
 func (c *Chats) Send(ctx context.Context, chat id.Chat, entry id.Entry, text string) error {
 	_, err := c.send(ctx, api.Owner{}, sendParams{Chat: chat, ID: entry, Text: text})
 	return err
 }
 
-// Compact compacts chat as the owner, as chats.compact does.
+// Compact has the engine summarize chat for the owner, as chats.compact does,
+// and returns the compaction once it lands. entry is the compaction's ID, and
+// instructions say what the summary should keep.
 func (c *Chats) Compact(ctx context.Context, chat id.Chat, entry id.Entry, instructions string) (Entry, error) {
 	compacted, err := c.compactChat(ctx, api.Owner{}, compactionParams{Chat: chat, ID: entry, Instructions: instructions})
 	return compacted.Entry, err

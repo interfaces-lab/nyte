@@ -57,6 +57,8 @@ var libproc = sync.OnceValue(func() error {
 	return nil
 })
 
+// scan lists the listening TCP sockets in the owner's processes, read
+// through libproc. The list is in no order and may repeat a socket.
 func scan() (Listening, error) {
 	if err := libproc(); err != nil {
 		return Listening{}, err
@@ -128,6 +130,9 @@ func scan() (Listening, error) {
 	return found, nil
 }
 
+// listFDs lists the open descriptors of pid, reusing buf. It returns the
+// descriptors, the buffer to pass next time, and whether the list is whole.
+// fds is nil when pid couldn't be read.
 func listFDs(pid int32, buf []fdInfo) (fds, next []fdInfo, complete bool) {
 	size := procPIDInfo(pid, procPIDListFDs, 0, nil, 0)
 	if size <= 0 {
@@ -150,8 +155,8 @@ func listFDs(pid int32, buf []fdInfo) (fds, next []fdInfo, complete bool) {
 		if got < count {
 			return buf[:got], buf, true
 		}
-		// Buffer filled completely; retry once with double capacity in case the
-		// process opened more descriptors between the two calls.
+		// The buffer filled up, so the process may have opened more
+		// descriptors between the two calls. Try once more with twice the room.
 		count *= 2
 	}
 

@@ -24,7 +24,8 @@ import (
 // one migrated.
 const ledger = `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT`
 
-// migrationNames are the migrations this build has, in the order they apply.
+// migrationNames returns the file names of the migrations this build has, in
+// the order they apply.
 func migrationNames() []string {
 	steps, _ := fs.Glob(migrations, "migrations/*.sql")
 	for i, step := range steps {
@@ -140,6 +141,8 @@ func migrate(ctx context.Context, conn *sql.Conn, names []string) error {
 	return nil
 }
 
+// inTx runs work in a transaction on conn, and rolls it back when work
+// fails.
 func inTx(ctx context.Context, conn *sql.Conn, work func() error) error {
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return err

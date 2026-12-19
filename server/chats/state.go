@@ -30,13 +30,13 @@ func (c *Chats) archive(ctx context.Context, _ api.Owner, p archiveParams) (api.
 	})
 }
 
-// deleteChat deletes the chat and the chats its agents started. A small
-// tree goes in one write. A big one is deleted for everyone in a first
-// write, which refuses it whole while a run of it goes on, and its entries
-// and runs are removed after in writes of their own, deepest chats first, so
-// it never holds the writer long. Nothing can write to the tree once the
-// first write committed, so the removal always finishes; one a stopped
-// server left is finished by Recover.
+// deleteChat deletes the chat and the chats its agents started. A small tree
+// goes in one write. A big one is first marked deleted for everyone in one
+// write, which refuses the whole tree while a run of it goes on. Its entries
+// and runs are then removed in writes of their own, deepest chats first, so
+// no write holds the store long. Nothing can write to the tree once the first
+// write commits, so the removal always finishes, and Recover finishes one a
+// stopped server left.
 func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
 	done := false
 	err := c.store.Write(ctx, func(tx *store.Tx) error {

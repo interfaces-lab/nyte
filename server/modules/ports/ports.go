@@ -35,17 +35,18 @@ type Listening struct {
 	api.Object
 
 	Ports    []Port `json:"ports"`
-	Complete bool   `json:"complete" jsonschema:"every one of the owner's processes was read; only then does a port missing from the list mean nothing listens on it"`
+	Complete bool   `json:"complete" jsonschema:"every one of the owner's processes was read. Only then does a port missing from the list mean nothing listens on it"`
 }
 
 type forwardParams struct {
 	api.Object
 
 	Port uint16 `json:"port" jsonschema:"the port to connect to, from 1 to 65535"`
-	Host string `json:"host,omitzero" jsonschema:"the host the server connects to; localhost, the server's own machine, when left out"`
+	Host string `json:"host,omitzero" jsonschema:"the host the server connects to, or localhost, the server's own machine, when left out"`
 }
 
-// Forward is the ticket returned by ports.forward to redeem on /api/data.
+// Forward is the answer to ports.forward: a ticket for one connection, to
+// redeem once on /api/data before it expires.
 type Forward struct {
 	api.Object
 
@@ -53,7 +54,8 @@ type Forward struct {
 	Expires time.Time `json:"expires" jsonschema:"when the ticket can no longer be redeemed"`
 }
 
-// Ports lists, watches, and forwards listening TCP ports owned by the server's user.
+// Ports is the service that lists the TCP ports the server's user listens on
+// and forwards connections to them. It is safe for concurrent use.
 type Ports struct {
 	data     *data.Server
 	watching *poll.Group[struct{}, Listening]
@@ -81,7 +83,7 @@ func (p *Ports) Methods() []api.Method {
 
 	return []api.Method{
 		api.Stream("ports.watch", "Follow the TCP ports the owner's processes on the server's machine listen on. The first event is the list as it is, and each later one replaces it whole, sent when it changes. The server looks every quarter second at first, and less often while nothing changes, up to every 4 seconds. "+listed+" Cancel the request to stop.", p.watch, api.Repeatable),
-		api.Define("ports.forward", "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame: 0x04 and up to 64 KiB of data; 0x03 and a little-endian 64-bit count of the data bytes read so far; or 0x05 alone for no more data, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port.", p.forward),
+		api.Define("ports.forward", "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame. 0x04 carries up to 64 KiB of data. 0x03 carries a little-endian 64-bit count of the data bytes read so far. 0x05 alone says no more data follows, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port.", p.forward),
 	}
 }
 
@@ -89,6 +91,8 @@ func (p *Ports) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Li
 	return api.None{}, p.watching.Watch(ctx, struct{}{}, emit)
 }
 
+// look scans the listening ports, sorts them by port, address and pid, and
+// drops the duplicates a socket shared by several descriptors leaves.
 func look() (Listening, error) {
 	found, err := scan()
 	if err != nil {

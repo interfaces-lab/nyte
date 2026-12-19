@@ -28,6 +28,7 @@ func newObjPatch() objPatch {
 	return objPatch{buf: b}
 }
 
+// key writes name as the next member's key.
 func (p *objPatch) key(name string) {
 	if p.count > 0 {
 		p.buf = append(p.buf, ',')
@@ -45,6 +46,7 @@ func (p *objPatch) replace(name string, raw []byte) {
 	p.buf = append(p.buf, ']')
 }
 
+// remove leaves the member name out of the object. finish lists it.
 func (p *objPatch) remove(name string) {
 	p.removed = append(p.removed, name)
 }
@@ -66,6 +68,7 @@ func (p *objPatch) diff(name string, was, now jsontext.Value) bool {
 	return false
 }
 
+// marshal returns v as JSON, and keeps the first error for finish to return.
 func (p *objPatch) marshal(v any) jsontext.Value {
 	raw, err := json.Marshal(v)
 	if err != nil && p.err == nil {
@@ -112,6 +115,7 @@ func appendNames(b []byte, names []string) []byte {
 	return append(b, ']')
 }
 
+// indexedPatch is the patch of the array element at idx.
 type indexedPatch struct {
 	idx   int
 	patch jsontext.Value
@@ -260,6 +264,7 @@ type liveWire struct {
 	raw   jsontext.Value
 }
 
+// liveItemWire is one live item as the watch sent it last.
 type liveItemWire struct {
 	id    string
 	kind  LiveKind
@@ -272,6 +277,8 @@ type liveItemWire struct {
 	utf16  int
 }
 
+// reset records live, which raw holds marshaled, as what the client holds
+// now. A nil live means the client holds none.
 func (w *liveWire) reset(live *Live, raw jsontext.Value) {
 	if live == nil {
 		*w = liveWire{}

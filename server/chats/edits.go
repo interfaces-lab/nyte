@@ -14,8 +14,9 @@ import (
 
 const diffWork = 1 << 24
 
-// Write is a file a tool wrote: its text before and after, nil when it didn't
-// exist.
+// Write is a file a tool wrote, with its text before and after. OldText is nil
+// when the file didn't exist before, and NewText is nil when the tool removed
+// it.
 type Write struct {
 	Path    string  `json:"path"`
 	OldText *string `json:"old_text,omitzero"`
@@ -32,13 +33,15 @@ const (
 	EditDeleted  EditStatus = "deleted"
 )
 
-// JSONSchema returns the schema of an EditStatus.
+// JSONSchema describes an EditStatus as a string that takes one of the
+// statuses.
 func (EditStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EditAdded, EditModified, EditDeleted}}
 }
 
-// Edit is a file a tool call changed: how, the lines it added and removed,
-// and the blobs the file held before and after.
+// Edit is a file a tool call changed: how, the lines it added and removed, and
+// the IDs of the git blobs that hold its text before and after. Old and New
+// are empty when the file was absent then or its blob couldn't be stored.
 type Edit struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -50,8 +53,10 @@ type Edit struct {
 
 type trees struct{ before, after string }
 
-// record keeps what writes wrote, the first editRecords of the files they
-// changed, and answers how many more they changed, which it doesn't keep.
+// record stores what writes changed as blobs of folder's snapshots and returns
+// an Edit for each of the first editRecords files they changed, and how many
+// more they changed past those. A write that left its file as it was counts
+// for nothing.
 func (c *Chats) record(ctx context.Context, folder string, writes []Write) (edits []Edit, more int) {
 	edits = make([]Edit, 0, min(len(writes), editRecords))
 	for _, w := range writes {

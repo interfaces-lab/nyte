@@ -21,7 +21,8 @@ import (
 
 const attachmentLimit = 20 << 20
 
-// Attachment is a file the owner sent with a message, by its path.
+// Attachment names a file to send with a message by its path on the server's
+// host, absolute or relative to the chat's folder.
 type Attachment struct {
 	Path string `json:"path"`
 }
@@ -75,7 +76,9 @@ func describeFiles(paths []string) ([]store.File, error) {
 	return files, nil
 }
 
-// Describe describes the file at path as a message's file part does.
+// Describe returns the file part a message carries for the file at path: its
+// path, name, media type and size. It returns an API error when path isn't a
+// regular file the server can read.
 func Describe(path string) (store.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -150,8 +153,9 @@ func (c *Chats) located(path string) string {
 	return path
 }
 
-// Attached is the file at path sent to the chat, with its path where the file
-// is found now.
+// Attached returns the file at path that a message sent to chat, waiting or
+// landed, with its path set to where the file is found now. It returns a
+// not-found API error when chat doesn't exist or no message sent that file.
 func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.File, error) {
 	var sent *store.File
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {

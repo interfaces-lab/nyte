@@ -63,6 +63,8 @@ type (
 	}
 )
 
+// answered turns call, an engine callback, into an owner method whose
+// failures are what [EngineError] makes of them.
 func answered[P, R any](call func(context.Context, P, func(api.None) error) (R, error)) func(context.Context, api.Owner, P) (R, error) {
 	return func(ctx context.Context, _ api.Owner, p P) (R, error) {
 		answer, err := call(ctx, p, nil)

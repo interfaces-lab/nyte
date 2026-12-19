@@ -41,10 +41,15 @@ const (
 	entryBatch   = 500
 )
 
+// stepDetail is how much of each step a view carries.
 type stepDetail uint8
 
 const (
+	// stepFull carries every step whole.
 	stepFull stepDetail = iota
+	// stepBrief carries steps as a transcript draws them: a tool call's step
+	// without its output, files or images, and with only the calls made inside
+	// it that delegate.
 	stepBrief
 )
 
@@ -68,7 +73,9 @@ type Turn struct {
 	Earlier   string         `json:"earlier_steps,omitzero" jsonschema:"with steps, the first step's key when older ones are left, to pass to work.list as before"`
 }
 
-// Branch is a message's place among the messages an edit made beside it.
+// Branch is a message's place among the messages an edit made beside it:
+// Index of Count. Prev and Next are the entries to pass to chats.move to take
+// up the branch before or after it where it was left.
 type Branch struct {
 	Prev  *id.Entry `json:"prev,omitzero"`
 	Next  *id.Entry `json:"next,omitzero"`
@@ -76,7 +83,10 @@ type Branch struct {
 	Count int       `json:"count"`
 }
 
-// Work counts what a turn took to answer.
+// Work counts what a turn took to answer: Steps counts the assistant's
+// messages, Calls the tool results and Failed the results that didn't end ok.
+// Last is the latest call as a line while the turn is the latest, and
+// Compacted says the turn holds a compaction.
 type Work struct {
 	Steps     int    `json:"steps,omitzero"`
 	Calls     int    `json:"calls,omitzero"`
@@ -95,7 +105,9 @@ type Reply struct {
 	Clipped   int            `json:"clipped,omitzero"`
 }
 
-// RunView is a run as the turns it wrote show it.
+// RunView is a run as turns.watch and turns.list show it beside the turns it
+// wrote. Before and After name the folder's snapshots when the run was
+// claimed and when it ended.
 type RunView struct {
 	ID        id.Run          `json:"id"`
 	Status    store.RunStatus `json:"status,omitzero"`
@@ -124,7 +136,7 @@ const (
 	WaitSubagent WaitKind = "subagent"
 )
 
-// JSONSchema returns the schema of a WaitKind.
+// JSONSchema describes a WaitKind as a string that takes one of the kinds.
 func (WaitKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{WaitOwner, WaitSubagent}}
 }
@@ -136,8 +148,9 @@ type Waiting struct {
 	Title string   `json:"title,omitzero" jsonschema:"with on subagent, the subagent's title"`
 }
 
-// Card is the change card of a run: the files it changed, with their lines
-// summed, and the trees before and after it.
+// Card is the change card of a run: the first files it changed, how many more
+// there are, the lines added and removed across every file, and the git trees
+// before and after it.
 type Card struct {
 	Files   []store.ChangedFile `json:"files"`
 	More    int                 `json:"more,omitzero"`
@@ -158,9 +171,10 @@ func runeJSONSize(r rune) int {
 	}
 }
 
-// clip cuts text to what takes limit bytes written as JSON, and answers
-// what it cut and, when it cut, how long text was. What it cuts is a copy,
-// so keeping it doesn't keep the whole text, often a tool's whole output.
+// clip cuts text to what takes at most limit bytes written as JSON. It returns
+// the cut text and, when it cut, the length of the whole text. The cut text is
+// a copy, so keeping it doesn't keep the whole text, often a tool's whole
+// output, in memory.
 func clip(text string, limit int) (cut string, whole int) {
 	written := 0
 	for i := 0; i < len(text); {
@@ -256,6 +270,10 @@ func label(name, subject string, input []byte) string {
 	return line
 }
 
+// fileJSONSize, turnJSONSize, stepJSONSize and rowJSONSize estimate how many
+// bytes a value takes written as JSON without marshaling it, to fit pages in
+// their byte budgets. Each constant counts a field's key and punctuation, and
+// the values whose size never changes.
 func fileJSONSize(f store.File) int {
 	return 52 + jsonSize(f.Path) + jsonSize(f.Name) + jsonSize(f.Mime)
 }
@@ -388,6 +406,8 @@ func rowJSONSize(r *Row) int {
 // Message marshals.
 type briefMessage Message
 
+// UnmarshalJSONFrom decodes a Message from dec, skipping a tool result's parts
+// and edits.
 func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if _, err := dec.ReadToken(); err != nil {
 		return err
@@ -442,6 +462,8 @@ func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
+// readEntries reads chat's entries named by ids. With stepBrief, it skips
+// decoding the parts and edits of tool results, which brief views leave out.
 func readEntries(ctx context.Context, from store.Reader, chat id.Chat, ids []id.Entry, detail stepDetail) ([]store.Node[Message], error) {
 	if detail == stepFull {
 		return store.EntriesByID[Message](ctx, from, chat, ids)
@@ -449,6 +471,8 @@ func readEntries(ctx context.Context, from store.Reader, chat id.Chat, ids []id.
 	return briefly(store.EntriesByID[briefMessage](ctx, from, chat, ids))
 }
 
+// readEntriesAfter reads chat's entries written after the sequence after, as
+// readEntries does.
 func readEntriesAfter(ctx context.Context, from store.Reader, chat id.Chat, after store.Sequence, detail stepDetail) ([]store.Node[Message], error) {
 	if detail == stepFull {
 		return store.EntriesAfter[Message](ctx, from, chat, after)
@@ -496,22 +520,36 @@ func opensTurn(path []store.Outlined, i int) bool {
 	return false
 }
 
+// pathRange is the part of a chat's path page reads turns from.
 type pathRange struct {
-	path      []store.Outlined
-	end       int
+	// path is the outline of the path, and page reads the turns before
+	// path[end].
+	path []store.Outlined
+	end  int
+	// truncated says path starts after the chat's first entry, so older
+	// turns are left even when page reads back to path[0].
 	truncated bool
-	keep      id.Entry
-	detail    stepDetail
+	// keep is the turn a watch began at, which the page reaches back to
+	// while it stays on the path; zero for none.
+	keep   id.Entry
+	detail stepDetail
 }
 
+// pageResult is a page of turns and what page read to make it.
 type pageResult struct {
-	turns           []Turn
-	named           []id.Run
-	earlier         *id.Entry
-	held            map[id.Entry]*store.Node[Message]
+	turns []Turn
+	// named lists the runs the turns' entries belong to.
+	named []id.Run
+	// earlier is the oldest turn's ID when older turns are left.
+	earlier *id.Entry
+	// held is the entries page read, for steps to reuse.
+	held map[id.Entry]*store.Node[Message]
+	// olderTurnsBytes is how many bytes every turn but the latest takes.
 	olderTurnsBytes int
 }
 
+// page reads the latest turns of r's path that fit in a page, oldest first.
+// With r.keep on the path, it reads back to that turn, within a bigger budget.
 func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pageResult, error) {
 	var all [][]store.Outlined
 	for i, entry := range r.path[:r.end] {
@@ -849,6 +887,10 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 	return shown, nil
 }
 
+// stepTurns fills in the latest page of steps of each of turns, reading the
+// entries held doesn't have yet. running is the going run, whose live work
+// the latest turn shows. It returns how many bytes the latest turn's steps
+// take.
 func (c *Chats) stepTurns(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, turns []Turn, held map[id.Entry]*store.Node[Message], running *working, detail stepDetail) (int, error) {
 	starts := make(map[id.Entry]int, len(path))
 	for i, entry := range path {

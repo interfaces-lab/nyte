@@ -18,7 +18,8 @@ const (
 	ActivityTool     ActivityKind = "tool"
 )
 
-// JSONSchema returns the schema of an ActivityKind.
+// JSONSchema describes an ActivityKind as a string that takes one of the
+// activities.
 func (ActivityKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActivityThinking, ActivityWriting, ActivityTool}}
 }

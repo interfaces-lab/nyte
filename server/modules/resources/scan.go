@@ -14,7 +14,12 @@ import (
 )
 
 const (
-	subSkillDepth  = 5
+	// subSkillDepth is how many folders below a skill the scan looks for
+	// sub-skills.
+	subSkillDepth = 5
+	// racyWindow is how recent a change must be for its time stamp to be
+	// untrustworthy: a file changed that recently may change again within
+	// the same stamp, so a scan that saw it isn't cached.
 	racyWindow     = 10 * time.Millisecond
 	maxCachedRoots = 64
 )
@@ -50,12 +55,18 @@ var (
 )
 
 type (
+	// loaded is a context file found in a scan. content is its text, read
+	// only for a run. real is the file's path with links resolved, which
+	// tells a file found twice. entry is its path with only its folder's
+	// links resolved, which a worktree's main checkout is matched against.
 	loaded struct {
 		file    ContextFile
 		content string
 		real    string
 		entry   string
 	}
+	// scanned is what a scan found for a folder. skills is set for a
+	// catalog, and preloaded, system and appended for a run.
 	scanned struct {
 		trusted          bool
 		contexts         []loaded
@@ -63,12 +74,18 @@ type (
 		preloaded        []Skill
 		system, appended string
 	}
+	// pathStamp is what a scan saw at a path, to tell later whether the
+	// path has changed.
 	pathStamp struct {
 		path  string
 		mtime int64
 		size  int64
 		kind  stampKind
 	}
+	// cachedSkills is the skills one scan found under a root, with a stamp
+	// of every path it read. It holds while every stamp does. cacheable is
+	// false when the scan saw something it can't trust a stamp for, and now
+	// is when the scan started.
 	cachedSkills struct {
 		stamps    []pathStamp
 		skills    []Skill
@@ -77,6 +94,7 @@ type (
 	}
 )
 
+// valid reports whether every path c stamped is as the stamp says.
 func (c *cachedSkills) valid() bool {
 	for _, s := range c.stamps {
 		var (
@@ -106,6 +124,9 @@ func (c *cachedSkills) valid() bool {
 	return true
 }
 
+// record stamps path as kind and reports whether path is there as that
+// kind. A stampLink is read without following the link. A path changed
+// later than racyWindow before the scan started keeps c out of the cache.
 func (c *cachedSkills) record(path string, kind stampKind) bool {
 	var (
 		info fs.FileInfo
@@ -143,6 +164,9 @@ func (c *cachedSkills) readSkill(path string) (map[string]string, bool) {
 	return frontmatter(content), true
 }
 
+// scan finds what folder brings, for a catalog or for a run as mode says,
+// with the skills extensions add in extended. An untrusted folder adds no
+// context files, and adds its skills to a catalog only.
 func (r *Resources) scan(folder string, trust trustMode, mode scanMode, extended []Skill) scanned {
 	trustedFolder := ""
 	if trust == trusted {
@@ -192,6 +216,8 @@ func (r *Resources) scan(folder string, trust trustMode, mode scanMode, extended
 	return found
 }
 
+// skillsFor returns the skills in the skills folders of root, from the cache
+// while nothing it read has changed.
 func (r *Resources) skillsFor(root string, scope Scope) []Skill {
 	key := string(scope) + "\x00" + root
 	r.cacheMu.Lock()
@@ -213,6 +239,9 @@ func (r *Resources) skillsFor(root string, scope Scope) []Skill {
 	return fresh.skills
 }
 
+// scanSkillsRoot finds the skills in each of the skillFolders of root, and
+// stamps every path it reads. A skill reached twice, through a link or
+// through two skills folders, counts once.
 func scanSkillsRoot(root string, scope Scope) *cachedSkills {
 	type linkEntry struct{ name, dir string }
 	var (
@@ -291,7 +320,11 @@ func scanSkillsRoot(root string, scope Scope) *cachedSkills {
 	return out
 }
 
-// SkillsAt loads an extension skill directory and any nested sub-skills beneath it.
+// SkillsAt reads the skill an extension keeps in dir, and the sub-skills in
+// the folders below it. The skill is named by its SKILL.md's front matter,
+// or else by dir's base name, and a sub-skill by its path from dir after
+// that name. Every skill has [ScopeExtension]. The result always holds the
+// skill at dir, even when its SKILL.md can't be read.
 func SkillsAt(dir string) []Skill {
 	unkept := &cachedSkills{now: time.Now()}
 	path := filepath.Join(dir, "SKILL.md")
@@ -304,6 +337,10 @@ func SkillsAt(dir string) []Skill {
 	return skills
 }
 
+// appendSubSkills appends to skills each folder among entries, the contents
+// of dir, that holds a SKILL.md, named by prefix and its path from dir. It
+// looks depth more folders down, and leaves out hidden folders and
+// node_modules.
 func appendSubSkills(skills []Skill, dir, prefix string, scope Scope, entries []fs.DirEntry, depth int, rec *cachedSkills) []Skill {
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || entry.Name() == "node_modules" {
@@ -338,6 +375,10 @@ func appendSubSkills(skills []Skill, dir, prefix string, scope Scope, entries []
 	return skills
 }
 
+// contextFiles finds the context files of home's .nyte folder, of each
+// folder above folder from the root down, and of folder, in that order. A
+// file found twice counts once, and an ancestor's file that is a worktree's
+// own file in its main checkout is left out.
 func contextFiles(folder, home string, mode scanMode) []loaded {
 	var candidates []loaded
 	if home != "" {
@@ -374,6 +415,9 @@ func contextFiles(folder, home string, mode scanMode) []loaded {
 	return files
 }
 
+// contextIn finds the first of contextNames in dir that is a regular file or
+// a link to one. For a run it reads the file too, and skips one that isn't
+// UTF-8.
 func contextIn(dir string, scope Scope, mode scanMode) (loaded, bool) {
 	for _, name := range contextNames {
 		path := filepath.Join(dir, name)
@@ -415,6 +459,10 @@ func contextIn(dir string, scope Scope, mode scanMode) (loaded, bool) {
 	return loaded{}, false
 }
 
+// shadowedContext returns, for folder in a linked worktree that sits inside
+// its main checkout, the path of the main checkout's copy of the worktree's
+// own context file. That copy is an ancestor of folder, but the worktree's
+// file takes its place. It returns "" otherwise.
 func shadowedContext(folder string) string {
 	worktree, common := gitPaths(folder)
 	if common == "" {
@@ -432,6 +480,9 @@ func shadowedContext(folder string) string {
 	return filepath.Join(main, own.file.Name)
 }
 
+// gitPaths finds the git working tree folder is in, and the common git
+// folder that tree shares with the repository's other worktrees. Both are
+// empty when folder is in no repository.
 func gitPaths(folder string) (worktree, common string) {
 	for at := folder; ; at = filepath.Dir(at) {
 		dotGit := filepath.Join(at, ".git")
@@ -461,6 +512,9 @@ func gitPaths(folder string) (worktree, common string) {
 	}
 }
 
+// frontmatter reads the YAML front matter at the top of content as flat
+// string fields. It reads plain, quoted and block scalars, and skips nested
+// values. It returns nil when content has no front matter.
 func frontmatter(content string) map[string]string {
 	block := frontmatterBlock.FindStringSubmatch(content)
 	if block == nil {
@@ -531,6 +585,8 @@ func fold(first string, lines []string) string {
 	return text.String()
 }
 
+// readText reads the file at path, and reports false when it can't be read
+// or isn't UTF-8.
 func readText(path string) (string, bool) {
 	content, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(content) {

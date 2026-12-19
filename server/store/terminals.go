@@ -32,7 +32,7 @@ type Resume struct {
 	Dir  string
 }
 
-// InsertTerminal adds term, running.
+// InsertTerminal adds term with its process running.
 func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	return tx.write.InsertTerminal(ctx, db.InsertTerminalParams{
 		ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command, Title: term.Title,
@@ -40,7 +40,8 @@ func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	})
 }
 
-// ExitTerminal records that term's process exited with code.
+// ExitTerminal records that term's process exited with code, and forgets how
+// to resume it. A terminal that isn't running stays as it is.
 func ExitTerminal(ctx context.Context, tx *Tx, term id.Terminal, code int) error {
 	return tx.write.ExitTerminal(ctx, db.ExitTerminalParams{ID: term, Code: sql.NullInt64{Int64: int64(code), Valid: true}})
 }
@@ -60,7 +61,8 @@ func SetTerminalResume(ctx context.Context, tx *Tx, term id.Terminal, resume *Re
 	return tx.write.SetTerminalResume(ctx, set)
 }
 
-// RelaunchTerminal records term's new process.
+// RelaunchTerminal records the process term runs after a relaunch: its pid
+// and when it started.
 func RelaunchTerminal(ctx context.Context, tx *Tx, term id.Terminal, pid int, startedAt int64) error {
 	return tx.write.RelaunchTerminal(ctx, db.RelaunchTerminalParams{ID: term, Pid: int64(pid), StartedAt: startedAt})
 }

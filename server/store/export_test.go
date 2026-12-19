@@ -10,6 +10,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+// WaitQueued returns once at least n writes wait in the store's queue.
 func (s *Store) WaitQueued(n int) {
 	for {
 		s.writeMu.Lock()

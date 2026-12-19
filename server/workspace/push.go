@@ -24,8 +24,9 @@ import (
 // Outcome says how a push ended.
 type Outcome string
 
-// The outcomes of a push. A push cut short, as by a restart, is unknown until
-// the server asks the remote.
+// The outcomes of a push. A push cut short, as by a restart, has no outcome
+// until the same call asks the remote. It is unknown when the remote can't be
+// asked, or holds neither the old commit nor the new one.
 const (
 	OutcomePushed   Outcome = "pushed"
 	OutcomeUpToDate Outcome = "up_to_date"

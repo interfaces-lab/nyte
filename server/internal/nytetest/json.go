@@ -32,7 +32,9 @@ type JSON struct {
 	path string
 }
 
-// NewJSON reads raw, which name says what it is in a failure, to assert on.
+// NewJSON returns raw to assert on. name says what raw is in a failure, such
+// as "chats.read's answer". raw is decoded on first use, and a failure to
+// decode fails the test.
 func NewJSON(tb testing.TB, name string, raw jsontext.Value) *JSON {
 	tb.Helper()
 
@@ -143,15 +145,15 @@ func (j *JSON) Each(path string, assert func(*JSON)) *JSON {
 	return j
 }
 
-// String reads the string at path, failing the test when it isn't one.
+// String returns the string at path, failing the test when it isn't one.
 func (j *JSON) String(path string) string {
 	j.t.Helper()
 
 	return j.Decode[string](path)
 }
 
-// Decode reads the value at path into a T, failing the test when it doesn't
-// fit one.
+// Decode returns the value at path as a T, failing the test when it doesn't
+// fit one. The path "" decodes the whole value.
 func (j *JSON) Decode[T any](path string) T {
 	j.t.Helper()
 
@@ -174,7 +176,7 @@ func (j *JSON) Decode[T any](path string) T {
 	return decoded
 }
 
-// Raw is the value at path written as JSON, with its keys sorted.
+// Raw returns the value at path written as JSON, with its keys sorted.
 func (j *JSON) Raw(path string) jsontext.Value {
 	j.t.Helper()
 
@@ -194,6 +196,7 @@ func (j *JSON) get(path string) any {
 	return got
 }
 
+// expect returns the value at path, failing the test when there is none.
 func (j *JSON) expect(path string) (any, bool) {
 	j.t.Helper()
 
@@ -205,6 +208,8 @@ func (j *JSON) expect(path string) (any, bool) {
 	return got, found
 }
 
+// items returns the keys of the list or object at path: indexes for a list,
+// sorted names for an object. It fails the test for any other value.
 func (j *JSON) items(path string) ([]string, bool) {
 	j.t.Helper()
 
@@ -230,6 +235,7 @@ func (j *JSON) items(path string) ([]string, bool) {
 	return nil, false
 }
 
+// where names path for a failure message, as a full path in j's name.
 func (j *JSON) where(path string) string {
 	if full := join(j.path, path); full != "" {
 		return fmt.Sprintf("%q in %s", full, j.name)
@@ -238,6 +244,7 @@ func (j *JSON) where(path string) string {
 	return j.name
 }
 
+// at returns the value at a dotted path in value, and whether there is one.
 func at(value any, path string) (any, bool) {
 	if path == "" {
 		return value, true
@@ -278,6 +285,8 @@ func join(path, key string) string {
 	return path + "." + key
 }
 
+// normalize returns value as decoded JSON, the form an answer takes, so the
+// two compare with reflect.DeepEqual.
 func normalize(tb testing.TB, value any) any {
 	tb.Helper()
 
@@ -289,6 +298,7 @@ func normalize(tb testing.TB, value any) any {
 	return NewJSON(tb, "expected value", encoded).tree()
 }
 
+// encode writes value as JSON with sorted keys, for a failure message.
 func encode(value any) string {
 	encoded, err := json.Marshal(value, json.Deterministic(true))
 	if err != nil {

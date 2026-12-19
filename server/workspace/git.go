@@ -38,10 +38,11 @@ var userGit = sync.OnceValues(func() (string, error) {
 	return found, nil
 })
 
-// Git is where git keeps the repository a folder is in.
+// Git is where git keeps the repository a folder is in, as [GitOf] answers.
+// Every path is absolute.
 type Git struct {
 	// Dir is the folder's git directory, and Common the one shared by the
-	// linked worktrees of its repository.
+	// linked work trees of its repository.
 	Dir, Common string
 	// Objects is the folder that holds the repository's objects.
 	Objects string
@@ -50,6 +51,7 @@ type Git struct {
 	Top string
 }
 
+// gitsLimit bounds the answers GitOf keeps. Past it they are all dropped.
 const gitsLimit = 1024
 
 var gits struct {
@@ -62,9 +64,10 @@ type knownGit struct {
 	marks []gitMark
 }
 
-// gitMark tells one state of a path git reads to find a repository from
-// another: absent, a folder by its inode, or a file by its inode and when it
-// last changed, as when a .git file is pointed at another repository.
+// gitMark records the state of a path git reads to find a repository, so
+// GitOf can tell when it changes. It is zero for an absent path, holds a
+// folder's inode, or holds a file's inode and the time it last changed, which
+// moves when a .git file is pointed at another repository.
 type gitMark struct {
 	ino     uint64
 	changed int64
@@ -81,12 +84,13 @@ func markOf(path string) gitMark {
 	return gitMark{ino: info.Ino, changed: info.Ctim.Nano()}
 }
 
-// GitOf asks the user's git where the repository that folder is in is kept.
-// It is the zero Git when folder is in no repository. Git finds a repository
-// by the .git in the folder or one above it, or by a folder that is a bare
-// repository and holds a HEAD, so an answer is kept, and given again without
-// running git, while the folder and each .git and HEAD from it up stay as
-// they were.
+// GitOf asks the user's git where the repository that folder is in is kept,
+// and returns the zero Git when folder is in no repository. Git finds a
+// repository through a .git, or the HEAD of a bare repository, in folder or a
+// folder above it. So GitOf keeps each answer, and gives it again without
+// running git while folder and each of those paths stay as they were. It
+// returns an error only when ctx ends. When git fails, folder counts as in
+// no repository. It is safe for concurrent use.
 func GitOf(ctx context.Context, folder string) (Git, error) {
 	marks := []gitMark{markOf(folder)}
 	marked := false

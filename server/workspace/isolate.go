@@ -11,7 +11,8 @@ import (
 )
 
 // Copy is a copy of a folder that a subagent works in: a git work tree that
-// started from the folder's files as they were. Folder is where it is.
+// started from the folder's files as they were. Folder is the folder inside
+// the copy that matches the one it was made from.
 type Copy struct {
 	Folder string
 	source string
@@ -28,8 +29,11 @@ type Applied struct {
 	Folder  string
 }
 
-// Isolate makes a copy of folder named name, starting from its files as they
-// are now, uncommitted changes included. The repository needs a commit.
+// Isolate makes a [Copy] of folder, named name, for a subagent to work in. It
+// starts from folder's files as they are now, uncommitted changes included.
+// A repository with no commit yet is a conflict. Bring the changes back with
+// [Workspace.Apply], and call [Workspace.Done] once the copy is no longer
+// used.
 func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, error) {
 	return withRepo(ctx, w, folder, func(source *repository) (_ *Copy, err error) {
 		st, _, err := source.current(ctx)

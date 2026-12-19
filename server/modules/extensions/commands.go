@@ -37,6 +37,7 @@ type ranResult struct {
 	Notice string       `json:"notice,omitzero" jsonschema:"a line to show the owner"`
 }
 
+// compact is the server's own command, which compacts the chat.
 var compact = Command{Name: "compact", TakesText: true, Description: "Summarize the chat so far, so a chat filling its model's context window can go on.", Hint: "[what the summary should keep]"}
 
 func (e *Extensions) commands(context.Context, api.Owner, api.None) (commandsResult, error) {

@@ -4,7 +4,7 @@
 // prints what server.memory says it holds after: a desktop following the
 // lists and browsing long chats, phones connecting and leaving, an engine
 // writing runs into chats being watched, and terminals printing. Run it
-// against a server of its own; see README.md.
+// against a server of its own, as README.md shows.
 package main
 
 import (

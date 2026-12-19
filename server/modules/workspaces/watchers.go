@@ -1,4 +1,4 @@
 package workspaces
 
-// Watchers counts the workspaces.watch calls following what the poller reads.
+// Watchers returns how many workspaces.watch calls are open now.
 func (w *Workspaces) Watchers() int { return w.watching.Watchers() }

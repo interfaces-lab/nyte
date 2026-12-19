@@ -10,7 +10,9 @@ import (
 
 // Group polls a value per key while someone watches the key. Watchers of the
 // same key share one poller, which runs from the first Watch until the last
-// one returns, and each is sent the value whenever it changes.
+// one returns, and each is sent the value whenever it changes. Values are
+// compared with reflect.DeepEqual. A Group is safe for concurrent use once
+// Wake, if used, has been called.
 type Group[K comparable, V any] struct {
 	look  func(ctx context.Context, key K) (V, error)
 	pause func(changed bool, last time.Duration) time.Duration
@@ -20,6 +22,7 @@ type Group[K comparable, V any] struct {
 	feeds map[K]*feed[V]
 }
 
+// feed is one key's poller and what it last read. Group.mu guards it.
 type feed[V any] struct {
 	watchers int
 	stop     context.CancelFunc
@@ -28,7 +31,9 @@ type feed[V any] struct {
 
 	// began and looks count the looks started and finished. A watcher
 	// waits for a look that began after it joined, so it never gets a value
-	// read before a write that finished before it called Watch.
+	// read before a write that finished before it called Watch. needLook is
+	// the latest look a watcher waits for. Looks up to it wake the watchers
+	// even when the value hasn't changed.
 	began    uint64
 	looks    uint64
 	needLook uint64
@@ -39,16 +44,18 @@ type feed[V any] struct {
 	woken   chan struct{}
 }
 
-// New makes a Group that reads a key's value with look. After each look it
+// New returns a Group that reads a key's value with look. After each look it
 // waits pause(changed, last) before the next one, where changed says whether
-// the value changed and last is the previous pause.
+// the value changed and last is the previous pause, zero before the first.
+// The ctx look gets ends when the last watcher of the key leaves.
 func New[K comparable, V any](look func(ctx context.Context, key K) (V, error), pause func(changed bool, last time.Duration) time.Duration) *Group[K, V] {
 	return &Group[K, V]{look: look, pause: pause, feeds: map[K]*feed[V]{}}
 }
 
 // Wake has each poller also look as soon as a channel from watch fires,
 // without waiting out its pause. A poller calls watch when it starts, and the
-// function watch returns when it stops. Wake returns g.
+// function watch returns when it stops. Call Wake before the first Watch.
+// Wake returns g.
 func (g *Group[K, V]) Wake(watch func() (<-chan struct{}, func())) *Group[K, V] {
 	g.wake = watch
 
@@ -57,6 +64,7 @@ func (g *Group[K, V]) Wake(watch func() (<-chan struct{}, func())) *Group[K, V] 
 
 // Watch sends key's value to emit from a look made after Watch was called,
 // and again each time it changes, until ctx ends, emit fails or a look fails.
+// It returns ctx's error, emit's error or the look's error.
 func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) error {
 	f, want := g.join(key)
 	defer g.leave(key, f)
@@ -87,7 +95,7 @@ func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) erro
 	}
 }
 
-// Kick has every poller look again now.
+// Kick has every poller look again now, without waiting out its pause.
 func (g *Group[K, V]) Kick() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -97,6 +105,8 @@ func (g *Group[K, V]) Kick() {
 	}
 }
 
+// join adds a watcher to key's feed, starting its poller when it is the
+// first. It returns the feed and the look the watcher must wait for.
 func (g *Group[K, V]) join(key K) (*feed[V], uint64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -119,6 +129,8 @@ func (g *Group[K, V]) join(key K) (*feed[V], uint64) {
 	return f, want
 }
 
+// leave removes a watcher from f. The last one to leave stops the poller and
+// waits for it to return.
 func (g *Group[K, V]) leave(key K, f *feed[V]) {
 	g.mu.Lock()
 	f.watchers--
@@ -136,6 +148,7 @@ func (g *Group[K, V]) leave(key K, f *feed[V]) {
 	}
 }
 
+// nudge has f's poller look again without waiting out its pause.
 func (f *feed[V]) nudge() {
 	select {
 	case f.kick <- struct{}{}:
@@ -143,6 +156,8 @@ func (f *feed[V]) nudge() {
 	}
 }
 
+// run is key's poller. It looks, records a changed value and wakes the
+// watchers, then waits out the pause, a nudge or a wake, until ctx ends.
 func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 	defer close(f.done)
 
@@ -195,7 +210,7 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 	}
 }
 
-// Watchers counts the watches of every key.
+// Watchers returns how many Watch calls are running, over every key.
 func (g *Group[K, V]) Watchers() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()

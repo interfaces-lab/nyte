@@ -1,9 +1,10 @@
 package workspace
 
-// Subscribers counts what the workspace follows for its watches, by kind: a
-// user of a folder's files, of a repository, or of a document. A watch that
-// ended takes its use away at once, though the workspace goes on following
-// what it watched for a while in case another comes.
+// Subscribers counts the open uses of what the workspace follows, by kind:
+// "folders" for watched folders, "repositories" for followed repositories,
+// and "documents" for open documents. A use ends as soon as its watch ends,
+// even though the workspace goes on following what it watched for a while in
+// case another watch comes.
 func (w *Workspace) Subscribers() map[string]int {
 	w.mu.Lock()
 	defer w.mu.Unlock()

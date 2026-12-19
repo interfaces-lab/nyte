@@ -1,8 +1,9 @@
 // Package data serves /api/data, the lane that carries raw bytes beside the
 // JSON of the control socket. A method on the control socket issues a
 // single-use ticket, and the client redeems it by opening a WebSocket on
-// /api/data. Ports forwards TCP connections over a Stream, and terminals send
-// their output as Messages.
+// /api/data. Ports forwards TCP connections over a [Stream], and terminals
+// send their output as [Messages]. On the server, a [Server] issues tickets
+// and serves [Path]. A client opens a stream with [Dial] or [DialMessages].
 //
 // A client starts with HELLO: the byte 0x01 and the 16 bytes of the ticket,
 // followed by more for a message subprotocol. The server answers WELCOME,
@@ -49,13 +50,17 @@ const (
 	frameWelcome byte = 0x81
 	frameReject  byte = 0x82
 
+	// helloLength is a HELLO's type byte and ticket. helloLimit also allows
+	// what a message subprotocol adds after the ticket. maxReason is the most
+	// bytes a WebSocket close frame holds for its reason.
 	helloLength = 17
 	helloLimit  = helloLength + 512
 	ackLength   = 9
 	maxReason   = 123
 )
 
-// RejectError is the reason the server sends with REJECT.
+// RejectError is the reason the server sends with REJECT. [Dial] and
+// [DialMessages] return it when the server refuses a stream.
 type RejectError byte
 
 const (
@@ -83,7 +88,8 @@ func (r RejectError) Error() string {
 	}
 }
 
-// Ticket is a single-use token that opens one stream.
+// Ticket is a single-use token that opens one stream. [Server.Issue] and
+// [Server.IssueMessages] make them.
 type Ticket [16]byte
 
 // String returns the ticket as a client sends it: unpadded URL-safe base64.

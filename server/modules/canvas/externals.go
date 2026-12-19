@@ -6,11 +6,16 @@ import (
 	"sync"
 )
 
+// externalModule is the code that stands in for a package a canvas imports.
+// runtime2 says the canvas shell needs runtime 2 to load it.
 type externalModule struct {
 	code     string
 	runtime2 bool
 }
 
+// externalSpec says how an external module reaches its package in the window.
+// init is the expression that yields the package, and exports lists its
+// exports, separated by spaces.
 type externalSpec struct {
 	init     string
 	exports  string

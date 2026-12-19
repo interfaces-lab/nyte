@@ -21,7 +21,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// Engine is one engine connection.
+// Engine is a connection on the engine's socket that claims runs and writes
+// them. Its embedded Client makes any other call.
 type Engine struct {
 	*nytetest.Client
 
@@ -29,7 +30,7 @@ type Engine struct {
 	owner *nytetest.Client
 }
 
-// New connects an engine to app.
+// New connects a new engine to app, on a connection of its own.
 func New(app *nytetest.App) *Engine {
 	app.T().Helper()
 
@@ -44,14 +45,17 @@ func (e *Engine) Claim() *Run {
 	return e.hold(e.Watch("runs.claim", nytetest.Params{"wait": true}))
 }
 
-// Continue starts a run on the idle chat whose head is still after, as an
-// engine does to record work it went on with by itself, and holds it.
+// Continue starts a run on chat and holds it, as an engine does to record
+// work it went on with by itself. The chat must be idle, and still end at the
+// entry after.
 func (e *Engine) Continue(chat, after string) *Run {
 	e.t.Helper()
 
 	return e.hold(e.Watch("runs.continue", nytetest.Params{"chat": chat, "after": after}))
 }
 
+// hold reads the first event of claim, which hands over the run, and returns
+// the Run that holds it.
 func (e *Engine) hold(claim *nytetest.Stream) *Run {
 	e.t.Helper()
 
@@ -69,6 +73,7 @@ func (e *Engine) hold(claim *nytetest.Stream) *Run {
 type Run struct {
 	*nytetest.JSON
 
+	// ID is the run's ID, and Chat the ID of its chat.
 	ID   string
 	Chat string
 
@@ -76,7 +81,8 @@ type Run struct {
 	claim  *nytetest.Stream
 }
 
-// Call makes a call about the run: params name it.
+// Call calls method about the run. It sets "run" in params to the run's ID,
+// changing the map it was given.
 func (r *Run) Call(method string, params nytetest.Params) *nytetest.Result {
 	r.engine.t.Helper()
 
@@ -85,8 +91,8 @@ func (r *Run) Call(method string, params nytetest.Params) *nytetest.Result {
 	return r.engine.Call(method, params)
 }
 
-// Watch makes a call about the run and follows it while the test goes on, as
-// tools.call while the server runs a tool.
+// Watch makes a call about the run, as Call does, and follows it while the
+// test goes on, such as tools.call while the server runs a tool.
 func (r *Run) Watch(method string, params nytetest.Params) *nytetest.Stream {
 	r.engine.t.Helper()
 
@@ -95,14 +101,14 @@ func (r *Run) Watch(method string, params nytetest.Params) *nytetest.Stream {
 	return r.engine.Watch(method, params)
 }
 
-// Append writes a message of the model's, made of parts, as a new entry.
+// Append writes a message from the model, made of parts, as a new entry.
 func (r *Run) Append(parts ...nytetest.Params) *nytetest.Result {
 	r.engine.t.Helper()
 
 	return r.Call("runs.append", nytetest.Params{"id": nytetest.NewID("entry"), "parts": parts})
 }
 
-// Reply writes the model's text as a new entry and answers with its ID.
+// Reply writes text from the model as a new entry and returns the entry's ID.
 func (r *Run) Reply(text string) string {
 	r.engine.t.Helper()
 
@@ -112,7 +118,8 @@ func (r *Run) Reply(text string) string {
 	return entry
 }
 
-// Respond records the result of a call the engine ran itself.
+// Respond records text as the result of the tool call call, which the engine
+// ran itself.
 func (r *Run) Respond(call, text string) {
 	r.engine.t.Helper()
 
@@ -127,14 +134,16 @@ func (r *Run) Progress(item, kind, text string) {
 	r.Call("runs.progress", nytetest.Params{"item": item, "kind": kind, "text": text}).AssertOK()
 }
 
-// Finish completes the run, and answers with the run as it was saved.
+// Finish completes the run, waits for the claim to end, and returns the run
+// as it was saved.
 func (r *Run) Finish() *nytetest.JSON {
 	r.engine.t.Helper()
 
 	return r.finish(nytetest.Params{})
 }
 
-// Fail ends the run with the error why, as a model that gave up does.
+// Fail ends the run with the error why, as a model that gave up does, and
+// returns the run as it was saved.
 func (r *Run) Fail(why string) *nytetest.JSON {
 	r.engine.t.Helper()
 
@@ -172,6 +181,8 @@ type identified struct {
 	ID string `json:"id"`
 }
 
+// ended is the part of a run in a turns.watch event that says whether it has
+// ended.
 type ended struct {
 	ID      string `json:"id"`
 	EndedAt string `json:"ended_at"`
@@ -185,13 +196,13 @@ func (r *Run) End() *nytetest.Result {
 	return r.claim.End()
 }
 
-// Text is a text part of a message.
+// Text returns a text part of a message.
 func Text(text string) nytetest.Params {
 	return nytetest.Params{"type": "text", "text": text}
 }
 
-// ToolCall is a part of a model's message that calls tool with input, under
-// the ID id.
+// ToolCall returns a part of a model's message that calls tool with input.
+// id names the call, for Respond and the tool's result.
 func ToolCall(id, tool string, input any) nytetest.Params {
 	return nytetest.Params{"type": "tool_call", "id": id, "name": tool, "input": input}
 }

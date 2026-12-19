@@ -1,6 +1,12 @@
-// Package store keeps the server's state in one SQLite database: chats, their
-// entries and runs, the inbox, terminals, desks and settings. One goroutine
-// commits every write, and readers read snapshots beside it.
+// Package store keeps the server's state in one SQLite database: chats with
+// their entries, runs and inboxes, terminals, desks, review files and
+// settings.
+//
+// One goroutine commits every write. [Store.Write] queues a write for it, and
+// the writes queued while one commits share the next transaction. Reads run
+// beside the writer on a pool of read-only connections, each in a snapshot
+// of its own, through [Store.Read]. Every write that changes a chat takes the
+// next [Sequence], which clients use to ask for what changed since.
 package store
 
 import (
@@ -54,7 +60,8 @@ const (
 	// readersKept is how many readers stay open between reads: half kept
 	// ready with their statements for Read, half idle in database/sql's pool
 	// for the reads that go to it. A heavy owner's desktop, phone and engine
-	// read on 8 at once at most; a burst past that opens readers it closes.
+	// read on 8 at once at most. A burst past that opens extra readers and
+	// closes them once it is over.
 	readersKept = 8
 
 	// The writer truncates the write-ahead log back to 64 MB after a
@@ -71,7 +78,8 @@ const (
 	lockWait = 250 * time.Millisecond
 )
 
-// Store is the server's database.
+// Store is the server's database. [Open] makes one, and [Store.Close] closes
+// it. It is safe for concurrent use.
 type Store struct {
 	lock          *os.File
 	lockPath      string
@@ -88,8 +96,12 @@ type Store struct {
 	id            string
 	seq           atomic.Int64
 	lastDeleteSeq atomic.Int64
-	chatSeqMu     sync.RWMutex
-	chatSeq       map[id.Chat]Sequence
+
+	// chatSeq holds each chat's latest committed sequence, its read mark
+	// included, so ChatSequence answers without a read.
+	chatSeqMu sync.RWMutex
+	chatSeq   map[id.Chat]Sequence
+
 	chatWatchers  waiters[id.Chat]
 	listWatchers  waiters[struct{}]
 	queueWatchers waiters[struct{}]
@@ -140,7 +152,10 @@ type writeReq struct {
 	callers [8]uintptr
 }
 
-// Tx is a write, in the transaction it commits in.
+// Tx is one write's part of the transaction it commits in. [Store.Write]
+// makes it and hands it to the write. Its writes run in order on the store's
+// writer, and its reads see what the write has written so far. It is not
+// safe for concurrent use.
 type Tx struct {
 	write        *db.Queries
 	now          string
@@ -159,27 +174,39 @@ type Tx struct {
 	afterCommit  []func(prevChat, prevGlobal Sequence)
 }
 
-// Snapshot is a read of one consistent state of the database.
+// Snapshot reads one consistent state of the database. [Store.Read] makes it,
+// and it is valid only until the read returns.
 type Snapshot struct {
 	read *db.Queries
 }
 
-// Sequence orders the store's changes: each write that changes a chat takes
-// the next one.
+// Sequence orders the store's changes. Each write that changes a chat, marks
+// one read or deletes one takes the next sequence, and every row it changes
+// carries it. Clients send one back as a cursor, in decimal, to ask for what
+// changed after it.
 type Sequence int64
 
+// waiters holds the channels waiting on each key, for the Watch methods.
 type waiters[K comparable] struct {
 	mu    sync.Mutex
 	byKey map[K]map[chan struct{}]struct{}
 }
 
-// Reader is what the store's reads read from: a Store, a Snapshot or a Tx.
+// Reader is what the store's read functions read from: a [*Store], a
+// [*Snapshot] or a [*Tx]. A Tx reads what its write has written so far.
 type Reader interface {
 	queries() *db.Queries
 }
 
-// Open opens the database at path, creating and migrating it as needed. It
-// refuses one another server holds.
+// Open opens the database at path, creating it when there is none and
+// applying the migrations it lacks. It holds the lock file path+".lock"
+// until [Store.Close], so a second server can't open the same database.
+//
+// Open fails when another server holds the lock, when another program made
+// the file, when a newer server migrated it, or when it is damaged. The
+// error for a damaged database names the files to move aside. It also fails
+// when SQLite started before the store could give it its memory budget, see
+// [SQLiteBudget].
 func Open(ctx context.Context, path string) (*Store, error) {
 	if errBudget != nil {
 		return nil, errBudget
@@ -294,17 +321,20 @@ func open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
-// ID names the server the database belongs to.
+// ID names the server the database belongs to. The database makes it once,
+// when it is created, and keeps it.
 func (s *Store) ID() string { return s.id }
 
-// Seq is the latest sequence a write committed.
+// Seq returns the latest sequence a write committed.
 func (s *Store) Seq() Sequence { return Sequence(s.seq.Load()) }
 
-// LastDeleteSeq is the sequence of the latest write that deleted a chat.
+// LastDeleteSeq returns the sequence of the latest write since Open that
+// deleted a chat, or 0 when none has.
 func (s *Store) LastDeleteSeq() Sequence { return Sequence(s.lastDeleteSeq.Load()) }
 
-// ChatSequence returns the chat's latest committed sequence in memory, or
-// false when the chat doesn't exist.
+// ChatSequence returns the sequence of chat's latest committed change, its
+// read mark included, from memory and without a read. It reports false when
+// there is no such chat or it was deleted.
 func (s *Store) ChatSequence(chat id.Chat) (Sequence, bool) {
 	s.chatSeqMu.RLock()
 	seq, ok := s.chatSeq[chat]
@@ -425,7 +455,10 @@ func (s *Store) keepLock() error {
 	return nil
 }
 
-// Close waits for the writes queued, then closes the database.
+// Close waits for the queued writes to commit, checkpoints the write-ahead
+// log into the database, closes every connection and lets go of the lock.
+// A write asked for after Close fails with [sql.ErrConnDone]. Calling Close
+// again does nothing and returns nil.
 func (s *Store) Close() error {
 	s.writeMu.Lock()
 	if s.writeClosed {
@@ -466,6 +499,10 @@ func (s *Store) Close() error {
 // that fails or panics undoes only its own changes, and every write in the
 // transaction returns only after their shared COMMIT. A panic in write panics
 // in the caller.
+//
+// Write returns write's error, ctx's error when ctx ends before the write
+// commits, or the error that kept the transaction from committing. write
+// runs on the store's writer goroutine, so it must not call Write itself.
 func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
 	req := &writeReq{ctx: ctx, fn: write}
 	if err := s.submit(req); err != nil {
@@ -682,6 +719,9 @@ func (s *Store) commit(first *writeReq) {
 	}
 }
 
+// execReq runs req's write on a fresh Tx in the open transaction, stamps the
+// chats it touched, and keeps a panic in req instead of letting it unwind
+// the writer.
 func (s *Store) execReq(req *writeReq, nowTime time.Time, now string) {
 	req.tx = Tx{write: s.writeQueries, now: now, nowTime: nowTime, forgetting: s.Forget}
 	defer func() {
@@ -720,7 +760,10 @@ func (s *Store) savepoint(req *writeReq, nowTime time.Time, now string) error {
 	return errors.Join(rolledBack, released)
 }
 
-// Read calls read with a snapshot of the database.
+// Read calls read with a snapshot of the database and returns read's error.
+// The snapshot sees one consistent state for as long as read runs, while
+// writes go on beside it. Reads run in parallel, each on a connection of its
+// own.
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	rc, err := s.getReadConn(ctx)
 	if err != nil {
@@ -741,6 +784,8 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	return read(&Snapshot{read: db.New(rc)})
 }
 
+// getReadConn takes a reader from the store's pool, or opens one when the
+// pool is empty.
 func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
 	s.readMu.Lock()
 	if n := len(s.readConns); n > 0 {
@@ -759,6 +804,8 @@ func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
 	return newStmtConn(conn), nil
 }
 
+// putReadConn gives rc back to the pool, or closes it when the pool is full
+// or the store is closed.
 func (s *Store) putReadConn(rc *stmtConn) {
 	s.readMu.Lock()
 	if s.readClosed || len(s.readConns) >= s.maxReadConns {
@@ -770,19 +817,22 @@ func (s *Store) putReadConn(rc *stmtConn) {
 	s.readMu.Unlock()
 }
 
-// WatchChat returns a channel that a change to chat wakes, and the func that
-// stops it.
+// WatchChat returns a channel that each committed change to chat wakes, and
+// the func that stops the watch. The channel holds one wake at most, so
+// changes made while nobody receives fold into one. The caller reads what
+// changed itself, and calls the stop func when done.
 func (s *Store) WatchChat(chat id.Chat) (<-chan struct{}, func()) {
 	return s.chatWatchers.add(chat)
 }
 
 // WatchList returns a channel that a change to the list of chats wakes, and
-// the func that stops it.
+// the func that stops the watch. It folds wakes as [Store.WatchChat] does.
 func (s *Store) WatchList() (<-chan struct{}, func()) {
 	return s.listWatchers.add(struct{}{})
 }
 
-// Wake wakes chat's watchers for a change the store doesn't hold.
+// Wake wakes chat's watchers for a change the store doesn't hold, such as
+// the text a run is streaming.
 func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
@@ -793,19 +843,21 @@ func (s *Store) WakeList() {
 	s.listWatchers.wake(struct{}{})
 }
 
-// WakeQueue wakes the queue's watchers.
+// WakeQueue wakes the watchers of the run queue, as a write that queues a run
+// does.
 func (s *Store) WakeQueue() {
 	s.queueWatchers.wake(struct{}{})
 }
 
 // WatchQueue returns a channel that a queued run wakes, and the func that
-// stops it.
+// stops the watch. It folds wakes as [Store.WatchChat] does.
 func (s *Store) WatchQueue() (<-chan struct{}, func()) {
 	return s.queueWatchers.add(struct{}{})
 }
 
-// OnDelete calls fn with the chats each write deletes, once it commits, until
-// the func it returns is called.
+// OnDelete calls fn with the chats each write deletes, once the write
+// commits, until the func it returns is called. fn runs on the goroutine
+// that called [Store.Write], and gets a copy of the list it may keep.
 func (s *Store) OnDelete(fn func([]id.Chat)) func() {
 	s.deleteMu.Lock()
 	defer s.deleteMu.Unlock()
@@ -856,20 +908,27 @@ func ptrs[T any](values []T) []*T {
 	return out
 }
 
-// Sequence is the sequence t's changes take, 0 until it changes a chat.
+// Sequence returns the sequence t's changes take, or 0 until t changes a
+// chat.
 func (t *Tx) Sequence() Sequence { return t.sequence }
 
-// NowTime is the time t's changes take.
+// NowTime returns the time t's changes take, in UTC. Every write in one
+// transaction shares it.
 func (t *Tx) NowTime() time.Time { return t.nowTime }
 
-// AfterCommit runs fn on the writer goroutine once the transaction has
-// committed and before the store publishes the new sequences. Callbacks must
-// not call back into the store.
+// AfterCommit calls fn once t's transaction commits, on the writer
+// goroutine, before [Store.Seq] and [Store.ChatSequence] show t's sequence.
+// prevChat is the sequence of the first chat t changed, as it stood before
+// t, or 0 when t changed none. prevGlobal is the store's latest sequence
+// before t. Together they let fn tell whether t follows on directly from
+// what it saw last. fn isn't called when the write fails. Every other write
+// waits while it runs, so it must be quick, and it must not call the store.
 func (t *Tx) AfterCommit(fn func(prevChat, prevGlobal Sequence)) {
 	t.afterCommit = append(t.afterCommit, fn)
 }
 
-// Position is the latest sequence, t's own when it has one.
+// Position returns t's sequence once t has changed a chat, and otherwise the
+// latest sequence the database holds.
 func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	if t.sequence != 0 {
 		return t.sequence, nil
@@ -878,7 +937,7 @@ func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	return Sequence(latest), err
 }
 
-// Position is the latest sequence s holds.
+// Position returns the latest sequence in the snapshot.
 func (s *Snapshot) Position(ctx context.Context) (Sequence, error) {
 	latest, err := s.read.LatestSequence(ctx)
 	return Sequence(latest), err
@@ -889,7 +948,8 @@ func (s Sequence) MarshalText() ([]byte, error) {
 	return strconv.AppendInt(nil, int64(s), 10), nil
 }
 
-// UnmarshalText reads s in decimal.
+// UnmarshalText reads s in decimal. It fails on anything but the digits of
+// a sequence that fits in 63 bits.
 func (s *Sequence) UnmarshalText(text []byte) error {
 	value, err := strconv.ParseUint(string(text), 10, 63)
 	if err != nil {
@@ -928,9 +988,9 @@ func (t *Tx) stamp(ctx context.Context, chat id.Chat) (int64, error) {
 	return t.bump(ctx)
 }
 
-// stampUpdated marks chat as touched whose sequence and updated_at are being
-// written directly by the caller (e.g., MoveHead), so touchAll skips a second
-// UPDATE on the same chat row.
+// stampUpdated stamps chat for a caller that writes the chat's sequence and
+// updated_at itself, as MoveHead does, so touchAll doesn't update the row a
+// second time.
 func (t *Tx) stampUpdated(ctx context.Context, chat id.Chat) (int64, error) {
 	seq, err := t.stamp(ctx, chat)
 	if err != nil {
@@ -953,6 +1013,8 @@ func (t *Tx) bump(ctx context.Context) (int64, error) {
 	return next, err
 }
 
+// touchAll writes t's sequence and time on each chat t touched, except those
+// whose caller wrote them, see stampUpdated.
 func (t *Tx) touchAll(ctx context.Context) error {
 	if !t.firstUpdated {
 		if err := t.write.TouchChat(ctx, db.TouchChatParams{ID: t.firstTouched, Sequence: int64(t.sequence), UpdatedAt: t.now}); err != nil {
@@ -1128,9 +1190,10 @@ func (w writeDBTX) QueryRowContext(_ context.Context, query string, args ...any)
 	return w.stmtConn.QueryRowContext(context.Background(), query, args...)
 }
 
-// rebuild rebuilds a database made before the store gave pages back, so it
-// can. It needs no reader on the database, so it can fail on a busy one;
-// Checkpoint tries it again.
+// rebuild runs VACUUM on a database made before auto_vacuum was set, so
+// Checkpoint can give its free pages back. It does nothing on a database
+// that already can. VACUUM needs the database free of readers, so it can
+// fail on a busy one, and Checkpoint tries it again.
 func rebuild(ctx context.Context, conn *sql.Conn) error {
 	var mode int
 	if err := conn.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == autoVacuumIncremental {

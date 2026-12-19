@@ -19,14 +19,16 @@ import "C"
 import "fmt"
 
 // Awake keeps the Mac from going to sleep on its own while it holds. A closed
-// lid or a sleep the user asks for still sleeps it. One goroutine owns it.
+// lid or a sleep the user asks for still sleeps it. The zero value holds
+// nothing. It isn't safe for concurrent use, so one goroutine owns it.
 type Awake struct {
 	// id is the assertion held, or kIOPMNullAssertionID, which is 0.
 	id C.IOPMAssertionID
 }
 
-// Set holds the Mac awake or lets it go. Setting what it already is does
-// nothing.
+// Set holds the Mac awake when hold is true, and lets it sleep again when
+// hold is false. Setting what it already is does nothing. It returns an
+// error when macOS refuses, and a refused release still lets go.
 func (a *Awake) Set(hold bool) error {
 	if hold == (a.id != C.kIOPMNullAssertionID) {
 		return nil

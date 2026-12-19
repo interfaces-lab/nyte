@@ -50,8 +50,12 @@ func New(dir string, conversations *chats.Chats) *Attachments {
 	return &Attachments{dir: dir, chats: conversations}
 }
 
-// Put serves PUT /api/attachments. It keeps the request's body, up to 100 MB,
-// as the upload that the chat, id and name query parameters name.
+// Put serves PUT /api/attachments. It saves the request body, up to 100 MB,
+// as the file that the name query parameter names, in the upload that the
+// chat and id query parameters name. id is a lowercase UUID the client makes
+// for each file. An image is scaled down to what a model takes. Put answers
+// with the saved [store.File] as JSON. Sending an upload again answers with
+// the file it saved the first time.
 func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {
@@ -157,8 +161,8 @@ func (a *Attachments) land(tmp, folder, name string) (store.File, error) {
 	return chats.Describe(path)
 }
 
-// Get serves GET /api/attachments: the file at the path query parameter,
-// when the chat query parameter names a chat that holds it.
+// Get serves GET /api/attachments. It sends the file at the path query
+// parameter when the chat query parameter names a chat that holds it.
 func (a *Attachments) Get(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {

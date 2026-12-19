@@ -1,4 +1,5 @@
 package resources
 
-// Watchers counts the catalog.watch calls following what the poller reads.
+// Watchers returns how many catalog.watch calls are open now, across every
+// folder.
 func (r *Resources) Watchers() int { return r.catalogs.Watchers() }

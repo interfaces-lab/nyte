@@ -13,11 +13,12 @@ func SnapshotRoots(ctx context.Context, from Reader, since time.Time) ([]string,
 	return from.queries().SnapshotRoots(ctx, timestamp(since))
 }
 
-// WithSentFiles calls prune with every file a message, a waiting message or
-// one taken back names, read on the writer so no write is half done, and
-// runs prune once the writer is free again: walking the uploads takes long.
-// A message sent meanwhile names an upload it just made, which prune keeps
-// for being new.
+// WithSentFiles calls prune with the path of every file that a message, a
+// waiting message or a withdrawn message names. It reads them on the writer,
+// between writes, so no write is half done. It calls prune once the writer
+// is free again, because walking the uploads takes long. An upload sent
+// after the read isn't in the list, so prune must keep uploads that are
+// new.
 func (s *Store) WithSentFiles(ctx context.Context, prune func([]string) error) error {
 	var sent []string
 	if err := s.execRaw(ctx, func(ctx context.Context) (err error) {
@@ -30,19 +31,23 @@ func (s *Store) WithSentFiles(ctx context.Context, prune func([]string) error) e
 }
 
 // reclaimChunk is how many free pages Checkpoint gives back at a time, with
-// the writer free between chunks: on a 2 GB database 2,048 hold it about
-// 200 ms. reclaimPass is the most it gives back in one call, 256 MiB.
+// the writer free between chunks. On a 2 GB database, 2,048 pages hold the
+// writer about 200 ms. reclaimPass is the most pages it gives back in one
+// call, 256 MiB.
 const (
 	reclaimChunk = 2048
 	reclaimPass  = 32 * reclaimChunk
 )
 
-// Checkpoint gives back free pages, up to reclaimPass, and truncates the
-// write-ahead log, a chunk of pages at a time with the writer free between
-// chunks. A reader still on the log keeps it from being truncated; giving
-// back more would only grow it, so Checkpoint stops there and the next one
-// goes on. It first rebuilds a database a failed rebuild left without
-// pages to give back.
+// Checkpoint gives the database's free pages back to the file system and
+// truncates the write-ahead log. It works reclaimChunk pages at a time,
+// freeing the writer between chunks, and gives back reclaimPass pages at
+// most per call. It stops early when a reader still on the log keeps it
+// from being truncated, since giving back more would only grow the log. The
+// next call goes on.
+//
+// When the rebuild at [Open] failed, Checkpoint tries it again first, and
+// returns its error while it keeps failing.
 func (s *Store) Checkpoint(ctx context.Context) error {
 	if err := s.execRaw(ctx, func(ctx context.Context) error {
 		if s.rebuilt != nil {

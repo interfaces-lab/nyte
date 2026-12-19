@@ -16,6 +16,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/data"
 )
 
+// benchServe starts a data server on a Unix socket of its own and returns a
+// client stream that handle serves.
 func benchServe(b *testing.B, handle data.Handler) *data.Stream {
 	b.Helper()
 
@@ -54,6 +56,8 @@ func benchServe(b *testing.B, handle data.Handler) *data.Stream {
 	return stream
 }
 
+// readerOnly hides every method of its reader but Read, so io.Copy to a
+// stream goes through the stream's ReadFrom instead of the reader's WriteTo.
 type readerOnly struct{ io.Reader }
 
 func BenchmarkStreamTransfer(b *testing.B) {

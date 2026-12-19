@@ -16,17 +16,20 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 )
 
-// Var is the environment variable carrying a process tree's tag.
+// Var is the environment variable that carries a process tree's tag.
 const Var = "NYTE_TREE"
 
 const (
+	// lookEvery is how often End and Kill look for processes still running.
 	lookEvery = 20 * time.Millisecond
-	passing   = time.Second
+	// passing is how long after it starts a process may show an empty
+	// environment while it execs.
+	passing = time.Second
 )
 
 // Tree names a tree of processes: those in the session Session, when it isn't
 // zero, and those whose environment gives Var as Tag or a tag under it, such
-// as Tag/child.
+// as Tag/child. Only the owner's processes count, never the caller's own.
 type Tree struct {
 	Session int
 	Tag     string
@@ -38,18 +41,22 @@ func (t Tree) Env() string {
 	return Var + "=" + t.Tag
 }
 
-// End signals every process in t with SIGTERM, escalates to SIGKILL after grace,
-// and waits until all matching processes have exited.
+// End sends SIGTERM to every process in t, and SIGKILL to those still
+// running after grace. It returns nil once none is left, or an error naming
+// the processes still running grace after the SIGKILL.
 func (t Tree) End(grace time.Duration) error {
 	return t.end(syscall.SIGTERM, grace)
 }
 
-// Kill signals every process in t with SIGKILL and waits up to grace for all
-// of them to exit.
+// Kill sends SIGKILL to every process in t and waits up to grace for them to
+// exit. It returns an error naming any still running.
 func (t Tree) Kill(grace time.Duration) error {
 	return t.end(syscall.SIGKILL, grace)
 }
 
+// end sends signal to each process in t once, and to processes that join t
+// while it waits, then looks again every lookEvery. After grace it moves on
+// from SIGTERM to SIGKILL, and from SIGKILL to giving up.
 func (t Tree) end(signal syscall.Signal, grace time.Duration) error {
 	deadline := time.Now().Add(grace)
 	signalled := map[int]bool{}
@@ -85,6 +92,9 @@ func (t Tree) end(signal syscall.Signal, grace time.Duration) error {
 	}
 }
 
+// scan lists the owner's processes in t. unsure lists those that might be in
+// t but can't be told yet: session leaders younger than passing whose
+// environment reads empty. end waits for them but doesn't signal them.
 func (t Tree) scan() (members, unsure []int, err error) {
 	own, err := procinfo.Own()
 	if err != nil {
@@ -114,9 +124,11 @@ func (t Tree) scan() (members, unsure []int, err error) {
 			continue
 		}
 		if len(env) == 0 && sid == pid {
-			// Newly detached session leaders can briefly expose an empty environ during exec.
-			// A program of the system's own volume that shows none has none, like the XPC
-			// services launchd starts all the time: one of ours would have kept the tag.
+			// A process that has just started a session of its own can show
+			// an empty environment for a moment while it execs. A program on
+			// the system volume that shows none has none, like the XPC
+			// services launchd starts all the time. One of ours would have
+			// kept the tag.
 			if argv, _ := procinfo.Argv(pid); len(argv) > 0 && strings.HasPrefix(argv[0], "/System/") {
 				continue
 			}
@@ -128,6 +140,8 @@ func (t Tree) scan() (members, unsure []int, err error) {
 	return members, unsure, nil
 }
 
+// tags reports whether entry, from a process's environment, gives t's tag or
+// a tag under it.
 func (t Tree) tags(entry string) bool {
 	value, ok := strings.CutPrefix(entry, Var+"=")
 	return ok && (value == t.Tag || strings.HasPrefix(value, t.Tag+"/"))

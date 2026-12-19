@@ -39,17 +39,24 @@ func (StepType) JSONSchema() *jsonschema.Schema {
 // Step is one step of a sign-in, as accounts.login sends it.
 type Step struct {
 	api.Object
-	Type        StepType `json:"type"`
-	Message     string   `json:"message,omitzero"`
-	URL         string   `json:"url,omitzero"`
-	Code        string   `json:"code,omitzero"`
-	Placeholder string   `json:"placeholder,omitzero"`
-	Secret      bool     `json:"secret,omitzero"`
-	Options     []Option `json:"options,omitzero"`
+	Type StepType `json:"type"`
+	// Message is a line for the owner, and for StepFailed the reason.
+	Message string `json:"message,omitzero"`
+	// URL is the page StepOpen asks the owner to open.
+	URL string `json:"url,omitzero"`
+	// Code is what StepOpen asks the owner to enter on that page.
+	Code string `json:"code,omitzero"`
+	// Placeholder is a hint for the field StepPaste asks the owner to fill.
+	Placeholder string `json:"placeholder,omitzero"`
+	// Secret asks a client to hide what the owner types for StepPaste.
+	Secret bool `json:"secret,omitzero"`
+	// Options are the choices StepChoose offers.
+	Options []Option `json:"options,omitzero"`
 }
 
 // Option is one of the choices a step of type choose offers.
 type Option struct {
+	// ID is what accounts.answer sends to pick the option.
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
@@ -61,6 +68,8 @@ type publishParams struct {
 	Pending   []Kind     `json:"pending,omitzero"`
 }
 
+// engine holds the models service's callbacks, which the server calls on the
+// engine.
 type engine struct {
 	service *api.Service
 	refresh api.Callback[api.None, api.None, api.None]
@@ -71,9 +80,10 @@ type engine struct {
 	answer  api.Callback[answerParams, api.None, api.None]
 }
 
-// EngineError is the error the owner gets for a call the engine failed:
-// a conflict that says no engine is connected, that it went away, or what
-// it refused the call with.
+// EngineError returns the error the owner gets for a call the engine failed:
+// a conflict *api.Error that says no engine is connected, that it went away,
+// or what it refused the call with. Other errors pass through, and nil stays
+// nil.
 func EngineError(err error) error {
 	switch refused, ok := errors.AsType[*api.Error](err); {
 	case err == nil:
@@ -89,6 +99,9 @@ func EngineError(err error) error {
 	}
 }
 
+// publish takes the engine's catalog, keeps listing the providers of the
+// kinds still pending as they were last published in full, and saves a
+// publication with nothing pending for [Models.Restore].
 func (m *Models) publish(ctx context.Context, _ api.Engine, p publishParams) (api.None, error) {
 	seen := make(map[string]bool, len(p.Providers))
 	for _, provider := range p.Providers {

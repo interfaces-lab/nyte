@@ -10,9 +10,12 @@ import (
 	"strings"
 )
 
-// Edit writes the file at path with what change makes of its text, which is
-// nil when the file isn't there, and returns the text before and after. It
-// doesn't run at the same time as another edit or a write through the API.
+// Edit rewrites the file at path with what change makes of its content, and
+// returns the content before and after. change gets nil when the file isn't
+// there, and Edit then makes the file and the folders above it. When change
+// returns an error, Edit writes nothing and returns it. Content over
+// [ContentLimit], before or after, is refused. No other Edit and no write
+// through the API runs at the same time.
 func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) ([]byte, []byte, error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -55,27 +58,31 @@ func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) (
 	return before, after, nil
 }
 
-// ContentLimit is the most bytes of a file files.read reads.
+// ContentLimit is the most bytes files.read reads from a file, and the most
+// text a document holds.
 const ContentLimit = contentLimit
 
 // Reviewer keeps what agents changed until the owner reviews it. The
-// workspace tells it what the API changes for the owner, so the owner's own
-// changes are never taken for an agent's. Paths are absolute.
+// workspace tells it what the owner changes through the API, so the owner's
+// own changes are never taken for an agent's. Paths are absolute.
 type Reviewer interface {
 	// Reviewing reports whether path has changes waiting for review.
 	Reviewing(path string) bool
-	// Saved is told that the owner wrote path, which held prev before and
-	// holds next now; prev is nil when the file wasn't there. It is called
-	// while no edit or other write runs.
+	// Saved is called after the owner wrote path, for a path Reviewing
+	// reported true for. prev is what the file held before, nil when it
+	// wasn't there, and next is what it holds now. Saved runs while no Edit
+	// or other write can run, so it must not call Edit or Exclusive.
 	Saved(ctx context.Context, path string, prev, next []byte)
-	// Moved is told that the owner moved a file or a folder from one path to
-	// another.
+	// Moved is called after the owner moved a file or a folder from one path
+	// to another. Like Saved, it must not call Edit or Exclusive.
 	Moved(ctx context.Context, from, to string)
-	// Removed is told that the owner removed a file or a folder.
+	// Removed is called after the owner moved a file or a folder to the
+	// Trash.
 	Removed(ctx context.Context, path string)
 }
 
-// Exclusive runs fn while no edit or write through the API runs.
+// Exclusive runs fn while no Edit and no write through the API runs. fn must
+// not call Edit or Exclusive.
 func (w *Workspace) Exclusive(fn func()) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -100,8 +107,8 @@ func Fold(ctx context.Context, base, prev, next []byte) ([]byte, error) {
 	return ask(ctx, dir, nil, nil, "merge-file", "-p", "--ours", "base", "prev", "next")
 }
 
-// readWithin reads path, nil when it isn't there, and reports false when it
-// is no regular file, is over the limit or can't be read.
+// readWithin reads path, returning nil when it isn't there. It reports false
+// when path is not a regular file, is over the limit or can't be read.
 func readWithin(root *os.Root, path string) ([]byte, bool) {
 	switch info, err := root.Stat(path); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -113,8 +120,11 @@ func readWithin(root *os.Root, path string) ([]byte, bool) {
 	return data, err == nil
 }
 
-// Keep stores content as a blob in the snapshots of folder's repository and
-// returns its ID, or "" when it can't.
+// Keep stores content as a git blob with the snapshots of folder's
+// repository, and returns the blob's ID. path is the absolute path of the
+// file the content belongs to, so git applies that file's attributes, such
+// as line-ending filters. Keep returns "" when path is outside the
+// repository or git fails.
 func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byte) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		inside, ok := r.relative(path)
@@ -129,8 +139,11 @@ func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byt
 	})
 }
 
-// Tree stores a git tree that holds files, each path mapped to the ID of a
-// blob Keep stored, and returns its ID, or "" when it can't.
+// Tree stores a git tree with the snapshots of folder's repository, and
+// returns its ID. files maps the absolute path of each file to the ID of a
+// blob that [Workspace.Keep] stored. A file that is executable on disk now is
+// stored as executable, and a path outside the repository is left out. Tree
+// returns "" when git fails.
 func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]string) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		temporary, err := os.MkdirTemp(filepath.Dir(r.index), "tree-")

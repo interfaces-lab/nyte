@@ -5,8 +5,9 @@ import (
 	"time"
 )
 
-// Dozing makes the machine seem to have slept for an hour every time the
-// connection reads the clocks, and tells slept of each read.
+// Dozing returns limits with a clock on which the machine seems to have
+// slept another hour every time the connection reads it. Each read also
+// sends on slept, when a receiver is waiting.
 func Dozing(limits Limits, slept chan<- struct{}) Limits {
 	var hours atomic.Int64
 	limits.asleep = func() time.Duration {

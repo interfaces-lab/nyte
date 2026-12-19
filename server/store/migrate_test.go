@@ -22,6 +22,7 @@ import (
 // order, so they keep their names; the ledger tells them apart.
 const sharedPrefix = 17
 
+// migrationFiles lists the names of the migration files, sorted.
 func migrationFiles(t *testing.T) []string {
 	t.Helper()
 

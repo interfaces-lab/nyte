@@ -12,9 +12,12 @@ import (
 	"github.com/coder/websocket"
 )
 
+// writeLimit is how long one frame may take to send before the stream's
+// WebSocket is cut off.
 const writeLimit = 10 * time.Second
 
-// ResetError reports that a stream was reset, and why.
+// ResetError reports that a stream was reset, and why. A stream is reset when
+// either side calls Reset, breaks the protocol, or loses the connection.
 type ResetError struct {
 	Reason string
 }
@@ -34,9 +37,10 @@ var (
 // one byte more, so that a frame too long fills it.
 type frameBuffer [2 + MaxChunk]byte
 
-// Stream is a Bytes stream: bytes both ways, with flow control. It is an
+// Stream is a [Bytes] stream: bytes both ways, with flow control. It is an
 // io.ReadWriter, with WriteTo and ReadFrom that copy without a buffer of
-// their own. One goroutine may read while another writes.
+// their own, so io.Copy uses them. One goroutine may read while another
+// writes. The owner of a Stream calls Close or Reset when done with it.
 type Stream struct {
 	ws       *websocket.Conn
 	ctx      context.Context
@@ -80,8 +84,9 @@ func (s *Stream) Context() context.Context {
 	return s.ctx
 }
 
-// Read reads what the other side wrote, and io.EOF once it has ended its
-// writing and all of it has been read.
+// Read reads what the other side wrote. It returns io.EOF once the other side
+// has sent END and everything before it has been read, and a [ResetError]
+// once the stream was reset.
 func (s *Stream) Read(p []byte) (int, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
@@ -96,7 +101,8 @@ func (s *Stream) Read(p []byte) (int, error) {
 }
 
 // WriteTo writes what the other side writes to w, straight from the receive
-// ring, until the other side ends its writing.
+// buffer, until the other side sends END. It returns the bytes written and
+// nil at END, or the first error from w or the stream.
 func (s *Stream) WriteTo(w io.Writer) (int64, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
@@ -122,10 +128,10 @@ func (s *Stream) WriteTo(w io.Writer) (int64, error) {
 	}
 }
 
-// next waits for bytes to read and answers with those that run on in the
-// ring, or with io.EOF once the other side has ended its writing and all of
-// it has been read. The receiver writes only past them, so they can be read
-// after s.mu is let go.
+// next waits for bytes to read and returns those that lie in one piece in
+// the ring, or io.EOF once the other side has sent END and all of it has been
+// read. The receiver writes only past them, so they can be read after s.mu is
+// unlocked.
 func (s *Stream) next() ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -176,8 +182,9 @@ func (s *Stream) consume(n int) {
 	}
 }
 
-// Write sends p, waiting while the other side has a window's worth of bytes
-// it hasn't read.
+// Write sends p, waiting while the other side has a [Window] of bytes it
+// hasn't read. It fails after CloseWrite, and returns a [ResetError] once the
+// stream was reset.
 func (s *Stream) Write(p []byte) (int, error) {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -187,8 +194,8 @@ func (s *Stream) Write(p []byte) (int, error) {
 	return s.write(buf, p)
 }
 
-// ReadFrom sends what it reads from r until r reports io.EOF, reading
-// straight into the frames it sends.
+// ReadFrom sends what it reads from r until r returns io.EOF, reading
+// straight into the frames it sends. It doesn't send END.
 func (s *Stream) ReadFrom(r io.Reader) (int64, error) {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -247,8 +254,9 @@ func (s *Stream) write(buf *frameBuffer, p []byte) (int, error) {
 	return written, nil
 }
 
-// CloseWrite sends END, which tells the other side it has read everything.
-// Reading goes on.
+// CloseWrite sends END, which tells the other side no more bytes will come:
+// its reads return io.EOF once it has read the rest. This side can go on
+// reading. Calling it again does nothing.
 func (s *Stream) CloseWrite() error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -264,8 +272,9 @@ func (s *Stream) CloseWrite() error {
 	return s.send(endFrame[:])
 }
 
-// Reset ends the stream at once, closing the WebSocket with CloseReset and
-// reason. Calls blocked on the stream return a ResetError.
+// Reset ends the stream at once, closing the WebSocket with [CloseReset] and
+// reason. Calls blocked on the stream return a [ResetError]. Resetting a
+// stream that has already ended does nothing.
 func (s *Stream) Reset(reason string) {
 	s.mu.Lock()
 	if s.err != nil || s.closed {
@@ -280,9 +289,10 @@ func (s *Stream) Reset(reason string) {
 	closeReset(s.ws, reason)
 }
 
-// Close closes the stream. It is a normal close when both sides have sent END
-// and everything was read, and a reset otherwise. It returns the ResetError
-// of a stream that was reset.
+// Close closes the stream and waits for its receiver to stop. It is a normal
+// close when both sides have sent END and everything was read, and a reset
+// otherwise. It returns the [ResetError] of a stream that was reset, and nil
+// after a normal close.
 func (s *Stream) Close() error {
 	s.mu.Lock()
 	finished := s.endedSent && s.ended && s.buffered == 0 && s.err == nil
@@ -307,6 +317,7 @@ func (s *Stream) Close() error {
 	return err
 }
 
+// send sends frame, and resets the stream when it can't.
 func (s *Stream) send(frame []byte) error {
 	s.sendMu.Lock()
 	err := s.sendLocked(frame)
@@ -320,6 +331,8 @@ func (s *Stream) send(frame []byte) error {
 	return nil
 }
 
+// sendLocked sends frame, cutting off the WebSocket when the write takes
+// longer than writeLimit. s.sendMu is held.
 func (s *Stream) sendLocked(frame []byte) error {
 	if s.writeTimer == nil {
 		s.writeTimer = time.AfterFunc(writeLimit, func() { _ = s.ws.CloseNow() })
@@ -331,6 +344,9 @@ func (s *Stream) sendLocked(frame []byte) error {
 	return err
 }
 
+// receive reads frames from the other side until the WebSocket closes or a
+// frame breaks the protocol. It runs on a goroutine of its own for the life
+// of the stream.
 func (s *Stream) receive() {
 	defer close(s.received)
 
@@ -403,6 +419,8 @@ func (s *Stream) take(kind byte, body []byte) string {
 	return ""
 }
 
+// lost records that the WebSocket failed with err. A normal close after both
+// sides sent END closes the stream, and anything else resets it.
 func (s *Stream) lost(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

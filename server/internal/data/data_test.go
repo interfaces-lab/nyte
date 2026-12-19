@@ -28,6 +28,10 @@ const (
 	within  = 10 * time.Second
 )
 
+// serve starts a data server on a Unix socket of its own, with tickets that
+// expire after ttl. It returns the server, a client for its socket, and a
+// function that stops the HTTP server listening, as a server shutting down
+// does.
 func serve(tb testing.TB, ttl time.Duration) (*data.Server, *http.Client, context.CancelFunc) {
 	tb.Helper()
 
@@ -66,6 +70,8 @@ func serve(tb testing.TB, ttl time.Duration) (*data.Server, *http.Client, contex
 	return server, connections.Client(path), stopListening
 }
 
+// waitForReset issues a ticket whose handler waits for its stream to end,
+// then writes to it and sends what the write returned on the channel.
 func waitForReset(t *testing.T, server *data.Server) (data.Ticket, <-chan error) {
 	t.Helper()
 	ended := make(chan error, 1)
@@ -193,6 +199,8 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 	}
 }
 
+// phone is a connection that goes silent while asleep, as a phone's does: it
+// drops what is written and what it reads.
 type phone struct {
 	net.Conn
 	asleep atomic.Bool
@@ -214,6 +222,8 @@ func (p *phone) Write(b []byte) (int, error) {
 	return p.Conn.Write(b)
 }
 
+// expectReset fails the test unless a ResetError arrives on ended before the
+// time in within has passed. label names the case in the failure.
 func expectReset(t *testing.T, ended <-chan error, label string) {
 	t.Helper()
 	select {
@@ -479,6 +489,10 @@ func FuzzStreamReceive(f *testing.F) {
 	})
 }
 
+// receiveFrames sends the server the messages input encodes, each a
+// little-endian length whose top bit marks a text message, then its payload.
+// It checks that the server reads what a valid sequence carries and resets on
+// one that breaks the protocol.
 func receiveFrames(t *testing.T, server *data.Server, client *http.Client, input []byte) {
 	t.Helper()
 	const dataFrame, ackFrame, endFrame = 0x04, 0x03, 0x05

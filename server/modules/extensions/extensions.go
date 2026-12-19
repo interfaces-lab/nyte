@@ -81,9 +81,11 @@ type CommandOption struct {
 
 // Prompt is a section an extension adds to every run's system prompt.
 type Prompt struct {
+	// ID names the section. It is unique in the extension.
 	ID    string `json:"id"`
 	Order int    `json:"order" jsonschema:"where it goes among the sections, lower first: the folder's context files are 10 and the skills 90"`
-	Text  string `json:"text"`
+	// Text is the section as the model reads it.
+	Text string `json:"text"`
 }
 
 // Manifest describes an extension as extensions.register takes it: its name,
@@ -118,14 +120,19 @@ type Registered struct {
 	Settings map[string]api.JSON `json:"settings" jsonschema:"every setting the extension declared, by ID, with its value now, secrets included; a secret nobody has set is left out"`
 }
 
-// Call is a call of an extension's tool, as Run takes it.
+// Call is a call of an extension's tool, as [Extensions.Run] takes it.
 type Call struct {
-	Tool   string         `json:"tool"`
-	Input  api.JSONObject `json:"input"`
-	Chat   id.Chat        `json:"chat"`
-	Run    id.Run         `json:"run"`
-	Call   string         `json:"call"`
-	Folder string         `json:"folder,omitzero"`
+	// Tool is the name of the tool.
+	Tool string `json:"tool"`
+	// Input is what the model gave the tool.
+	Input api.JSONObject `json:"input"`
+	// Chat and Run are the chat and run that call the tool.
+	Chat id.Chat `json:"chat"`
+	Run  id.Run  `json:"run"`
+	// Call is the ID of the tool call in the run.
+	Call string `json:"call"`
+	// Folder is the folder the chat works in, when it has one.
+	Folder string `json:"folder,omitzero"`
 }
 
 type toolParams struct {
@@ -160,10 +167,15 @@ type Image struct {
 
 // Result is what an extension's tool answered for a call.
 type Result struct {
-	Output  string
+	// Output is the text the model is given.
+	Output string
+	// Outcome says how the call ended. It is never empty.
 	Outcome chats.Outcome
-	Edits   []chats.Write
-	Images  []Image
+	// Edits are the files the call wrote, each with its text before and
+	// after.
+	Edits []chats.Write
+	// Images are images for the model to see with Output.
+	Images []Image
 }
 
 type commandParams struct {
@@ -228,10 +240,10 @@ type Extensions struct {
 // for through chats.
 func New(s *store.Store, settings *settings.Settings, chats *chats.Chats) *Extensions {
 	service := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
-	mcp := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.")
+	mcp := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp. When none does, those calls fail.")
 	return &Extensions{
 		store: s, settings: settings, chats: chats, service: service,
-		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](service, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
+		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](service, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs, and the owner sees it live. Answer with the result: its text, its outcome, the files it wrote and the images it returned for the model to see. The outcome is ok unless given: error for a failure the model should see, or stopped when the call was cut short. The server cancels the call when the run is stopped, so answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
 		cmdCall:   api.DefineCallback[commandParams, commandResult](service, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
@@ -241,7 +253,7 @@ func New(s *store.Store, settings *settings.Settings, chats *chats.Chats) *Exten
 		changed:   make(chan struct{}),
 		mcpEngine: mcpEngine{
 			service:   mcp,
-			login:     api.StreamCallback[mcpLoginParams, models.Step, api.None](mcp, "mcp.login", "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event: open, the sign-in page's URL; paste, when the owner may send back the address the browser ended on with mcp.answer; waiting, nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer; or fail with why not. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
+			login:     api.StreamCallback[mcpLoginParams, models.Step, api.None](mcp, "mcp.login", "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event. open carries the sign-in page's URL. paste says the owner may send back the address the browser ended on, with mcp.answer. waiting means there is nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer. Fail with the reason when the sign-in can't finish. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
 			answer:    api.DefineCallback[mcpAnswerParams, api.None](mcp, "mcp.answer", "Take the owner's answer to the paste step of the MCP sign-in with this ID. Refuse it when that sign-in isn't waiting for one."),
 			reconnect: api.DefineCallback[mcpNameParams, api.None](mcp, "mcp.reconnect", "Stop the MCP server with this name and start it again."),
 		},
@@ -261,15 +273,15 @@ func (e *Extensions) Reserve(names ...string) {
 func (e *Extensions) Methods() []api.Method {
 	return []api.Method{
 		e.service.Method(),
-		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.", e.register),
+		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. Registering a name that another registration holds takes the extension over, and the other call ends with a conflict. This lets a restarted extension replace the one whose connection hasn't gone yet. A tool name that the server or another extension uses is refused, and so is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away. A tool call it was running is recorded with the outcome unknown.", e.register),
 		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
 		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
-		api.Stream("mcp.watch", "Follow the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp__ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model. The first event lists them all, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
+		api.Stream("mcp.watch", "Follow the MCP servers the owner added. Each comes with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, needs_sign_in, failed with the reason, or off. The engine starts each one that isn't disabled and registers its tools as the extension named mcp__ and the server's name, so they appear in tools.list as that extension's. With the exposure codemode, the default, they are code tools that only scripts call. With direct, they are offered to the model. The first event lists them all. The call sends the whole list again whenever one is added, changed or removed, or how one is doing changes, and each event replaces what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
 		api.Define("mcp.add", "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected.", e.mcpAdd),
 		api.Define("mcp.remove", "Remove an MCP server. The engine stops it and its tools leave tools.list. Removing one that isn't there changes nothing.", e.mcpRemove),
-		api.Define("mcp.report", "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off. A server's tools come from its registration as an extension, not from here.", e.mcpReport),
+		api.Define("mcp.report", "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with the reason, or off. A server's tools come from its registration as an extension, not from here.", e.mcpReport),
 		e.mcpEngine.service.Method(),
-		api.Stream("mcp.login", "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in. The caller makes the ID. The call sends each step of the sign-in as accounts.login does: open, the URL of the server's sign-in page to open in a browser; paste, where the browser's address can be sent back with mcp.answer when the page it ends on can't reach the server's machine; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise. The sign-in belongs to the ID, not to this call: calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled; mcp.cancel ends one at once. Once signed in, the server reconnects. What the sign-in yields is kept where only the engine reads it and is never given back by any method.", e.mcpLogin, api.Repeatable),
+		api.Stream("mcp.login", "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in. The caller makes the ID. The call sends each step of the sign-in as accounts.login does. open carries the URL of the server's sign-in page to open in a browser. paste says the browser's address can be sent back with mcp.answer, for when the page it ends on can't reach the server's machine. The last step is done or failed, and then the call answers. browser says where the browser is: host when it is on the server's machine, or elsewhere. The sign-in belongs to the ID, not to this call. Calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept for ten minutes, then cancelled. mcp.cancel ends one at once. Once signed in, the server reconnects. What the sign-in yields is kept where only the engine reads it and is never given back by any method.", e.mcpLogin, api.Repeatable),
 		api.Define("mcp.answer", "Answer the paste step of an MCP sign-in with the address the browser ended on.", e.mcpAnswer),
 		api.Define("mcp.cancel", "End an MCP sign-in that hasn't finished. Its mcp.login calls get the step failed.", e.mcpCancel),
 		api.Define("mcp.reconnect", "Stop an MCP server the owner added and start it again, as when it has stopped answering. One that is disabled is refused.", e.mcpReconnect),
@@ -402,11 +414,15 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	}
 }
 
+// wake tells the open mcp.watch calls that something changed. The caller
+// holds e.mu.
 func (e *Extensions) wake() {
 	close(e.changed)
 	e.changed = make(chan struct{})
 }
 
+// detachLocked takes r's tools and commands out of the lookup tables and
+// ends r, which withdraws the calls it is running. The caller holds e.mu.
 func (e *Extensions) detachLocked(r *registration) {
 	for name := range r.accepts {
 		delete(e.byTool, name)
@@ -417,6 +433,8 @@ func (e *Extensions) detachLocked(r *registration) {
 	r.cancel()
 }
 
+// refreshLocked rebuilds the tools, commands, prompt sections and skills that
+// the registrations offer, in order of extension name. The caller holds e.mu.
 func (e *Extensions) refreshLocked() {
 	var tools []Tool
 	cmds := []Listed{{Command: compact, Source: "server"}}
@@ -433,6 +451,9 @@ func (e *Extensions) refreshLocked() {
 	e.snap = snapshot{tools: tools, commands: cmds, added: added}
 }
 
+// open finds the registration that table holds under name, or returns nil.
+// It also returns a context for the call that ends when ctx does, or with
+// errWithdrawn when the registration ends, and a function that releases it.
 func (e *Extensions) open(ctx context.Context, table map[string]*registration, name string) (*registration, context.Context, func()) {
 	e.mu.Lock()
 	r := table[name]
