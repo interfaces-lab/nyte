@@ -22,7 +22,8 @@ import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.
 import { composerDrafts, useComposerDraft, useDraftStart } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { nextDraft } from "@nyte-ai/sdk/view";
-import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
+import type { ComposerDraftEvent, ComposerView } from "@nyte-ai/sdk/view";
+import { typedSince } from "../composer/typed-while-sending.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { HarnessBar } from "../composer/harness-bar.tsx";
@@ -79,12 +80,13 @@ const styles = create({
 interface Failure {
   readonly cause: string;
   readonly payload: ComposerSubmitPayload;
+  readonly sent: ComposerView;
 }
 
 export interface NewChatScreenProps {
   /**
-   * The New Chat tab: its draft is kept under this id across switching away and relaunching, with
-   * the model and the answerer picked for it, which no other tab or chat takes.
+   * The New Chat's ID. Its draft is kept under it when the person switches away and when the app
+   * relaunches, with the model, the answerer and the worktree picked for it alone.
    */
   readonly draftId: string;
   readonly connection: Connection;
@@ -98,6 +100,11 @@ export interface NewChatScreenProps {
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
 
+/**
+ * A New Chat: a composer with the folder, branch or worktree, and the agent that answers. Sending
+ * creates the chat and sends the first message, then calls `onCreatedChat`. What the person typed
+ * while it sent moves to the new chat's draft. A failed send stays here with Try Again.
+ */
 export function NewChatScreen({
   draftId,
   connection,
@@ -155,7 +162,13 @@ export function NewChatScreen({
     composerDrafts.choose(owner, { answers: undefined, ...firstModel(next.provider) });
   };
 
-  const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
+  const worktree = repository === undefined ? undefined : start.worktree;
+
+  const handleSubmit = async (
+    payload: ComposerSubmitPayload,
+    sentBefore?: ComposerView,
+  ): Promise<void> => {
+    const sent = sentBefore ?? composerDrafts.get(owner).composer;
     const chatId = claimChat();
     const chat = {
       id: chatId,
@@ -163,6 +176,7 @@ export function NewChatScreen({
       ...(sentModel !== undefined ? { model: sentModel } : {}),
       ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
       ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
+      ...(worktree === undefined ? {} : { worktree }),
     };
     const entry = {
       chat: chatId,
@@ -173,12 +187,18 @@ export function NewChatScreen({
     try {
       await connection.call("chats.create", chat);
       await connection.call("chats.send", entry);
+      const typed = typedSince(sent, composerDrafts.get(owner).composer);
+      if (typed !== undefined) {
+        composerDrafts.update(`chat:${chatId}`, (current) =>
+          nextDraft(current, { kind: "unsent", view: typed }),
+        );
+      }
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
       setFailure(undefined);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
-      setFailure({ cause: errorMessage(cause), payload });
+      setFailure({ cause: errorMessage(cause), payload, sent });
     }
   };
 
@@ -212,12 +232,16 @@ export function NewChatScreen({
             if (document.text !== draft.document.text) setFailure(undefined);
             patchDraft({ kind: "typed", document });
           }}
-          onSubmit={(payload) => void handleSubmit(payload)}
+          onSubmit={(payload) => {
+            setFailure(undefined);
+
+            return handleSubmit(payload);
+          }}
           disabled={disabled}
           modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
           model={sentModel}
           thinking={sentThinking}
-          sendWaits={sendWaits}
+          sendWaits={sendWaits ?? (retrying ? "Wait for the chat to start" : undefined)}
           onSelectModel={pickModel}
           onStarModel={(model, starred) =>
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
@@ -255,6 +279,10 @@ export function NewChatScreen({
               folder={folder}
               workspaces={workspaces}
               repository={repository}
+              worktree={{
+                worktree: start.worktree,
+                onChange: (next) => composerDrafts.choose(owner, { worktree: next }),
+              }}
               onSelectFolder={onSelectFolder}
               onPickFolder={onPickFolder}
             />
@@ -272,7 +300,7 @@ export function NewChatScreen({
               disabled={disabled}
               onClick={() => {
                 setRetrying(true);
-                void handleSubmit(failure.payload).finally(() => setRetrying(false));
+                void handleSubmit(failure.payload, failure.sent).finally(() => setRetrying(false));
               }}
             >
               Try Again

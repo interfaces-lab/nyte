@@ -21,7 +21,7 @@ import type {
   ComposerMentionFiles,
   ComposerSuggestionCatalog,
 } from "../composer/use-suggestions.tsx";
-import { messageParts, referenceLabel } from "../composer/message-references.ts";
+import { shownText } from "../composer/message-references.ts";
 import { MorphText } from "../shared/morph-text.tsx";
 import { useTranscriptControls, useTranscriptScope } from "./transcript-context.ts";
 import { BlobImage, UserMessageText, messageImages } from "./user-message-text.tsx";
@@ -299,13 +299,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
                 ref={editButtonRef}
                 aria-keyshortcuts="F2"
                 aria-description={
-                  original === ""
-                    ? undefined
-                    : messageParts(original.replaceAll(/\n{3,}/gu, "\n\n"), { complete: true })
-                        .map((part) =>
-                          part.kind === "text" ? part.text : referenceLabel(part.reference),
-                        )
-                        .join("")
+                  original === "" ? undefined : shownText(original.replaceAll(/\n{3,}/gu, "\n\n"))
                 }
                 xstyle={srOnly}
                 onClick={() => void begin()}

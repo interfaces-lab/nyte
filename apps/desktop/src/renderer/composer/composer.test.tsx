@@ -2,7 +2,7 @@
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView, StoreItem } from "@nyte-ai/sdk/server";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,6 +11,7 @@ import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
 import { mentionFile } from "../feeds/use-folder-files.ts";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
+import type { DraftWorktree } from "./drafts.ts";
 import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
@@ -619,6 +620,87 @@ describe("Branch and host menus", () => {
       method: "git.checkout",
       params: { folder: "/Users/dev/nyte", branch: "main" },
     });
+  });
+
+  it("in worktree mode, picks the branch the worktree starts from without switching the folder", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    const { calls, connection } = serverConnection("Studio");
+    const chosen: (DraftWorktree | undefined)[] = [];
+    function Bar(): ReactElement {
+      const [worktree, setWorktree] = useState<DraftWorktree | undefined>();
+
+      return (
+        <WorkspaceContextBar
+          connection={connection}
+          folder="/Users/dev/nyte"
+          repository={{ root: "/Users/dev/nyte", branch: "big-refactor-2" }}
+          worktree={{
+            worktree,
+            onChange: (next) => {
+              chosen.push(next);
+              setWorktree(next);
+            },
+          }}
+        />
+      );
+    }
+    render(<Bar />);
+    const branchChip = (): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>("button")].find((button) =>
+        /Branch:|New worktree:/u.test(button.textContent),
+      );
+
+    await click(branchChip());
+    await click(document.querySelector('[role="menuitemcheckbox"]'));
+
+    expect(chosen).toEqual([{}]);
+    expect(branchChip()?.textContent).toContain("Worktree from big-refactor-2");
+    expect(menuItem("New Branch")).toBeUndefined();
+
+    const radios = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    await click(radios.find((radio) => radio.textContent.trim() === "main"));
+
+    expect(chosen).toEqual([{}, { from: "main" }]);
+    expect(calls.map((call) => call.method)).not.toContain("git.checkout");
+  });
+});
+
+describe("Pasting", () => {
+  function paste(text: string): void {
+    const editor = document.querySelector<HTMLElement>('[contenteditable="true"]');
+
+    if (editor === null) throw new Error("no composer editor");
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    act(() => {
+      editor.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  }
+
+  it("shows a long paste as a chip, and the same paste again as its text", () => {
+    const body = Array.from({ length: 12 }, (_, at) => `line ${String(at + 1)}`).join("\n");
+    const documents: string[] = [];
+    render(
+      <Composer
+        variant="new-chat"
+        document={EMPTY}
+        onDocumentChange={(next) => documents.push(next.text)}
+        onSubmit={() => undefined}
+      />,
+    );
+    const chips = () => document.querySelectorAll('[data-composer-chip="clipboard"]').length;
+
+    paste(`${body}\n`);
+    expect(chips()).toBe(1);
+
+    paste(body);
+    expect(chips()).toBe(0);
+    expect(documents.at(-1)).toBe(`${body} `);
+
+    paste("short");
+    expect(documents.at(-1)).toBe(`${body} short`);
   });
 });
 

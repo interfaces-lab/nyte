@@ -16,6 +16,7 @@ import {
   MenuSub,
   MenuSubContent,
   MenuSubTrigger,
+  MenuSwitchItem,
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -27,6 +28,7 @@ import type { ReactElement } from "react";
 import { useRead } from "../workbench/git.ts";
 import { contextBarStyles } from "./context-bar.stylex.ts";
 import { ContextMeter } from "./context-meter.tsx";
+import type { DraftWorktree } from "./drafts.ts";
 import { useHostName } from "./host-name.ts";
 import type { ChatContext } from "./context-meter.tsx";
 import { NewBranchDialog } from "./new-branch-dialog.tsx";
@@ -87,14 +89,27 @@ function copyText(value: string, what: string): void {
     .catch(() => toast.add({ type: "error", title: `Couldn’t copy the ${what}.` }));
 }
 
+/**
+ * A New Chat's worktree choice: whether its chat starts in a new worktree, and which branch that
+ * worktree's branch starts from.
+ */
+export interface WorktreeChoice {
+  /** The worktree the chat starts in, or undefined to start in the folder itself. */
+  readonly worktree: DraftWorktree | undefined;
+  /** Called when the person turns the worktree on or off, or picks the branch it starts from. */
+  readonly onChange: (next: DraftWorktree | undefined) => void;
+}
+
 function BranchMenu({
   connection,
   repository,
   size,
+  choice,
 }: {
   readonly connection: Connection | undefined;
   readonly repository: WorkspaceRepository | undefined;
   readonly size: ContextBarSize;
+  readonly choice?: WorktreeChoice;
 }): ReactElement | null {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -110,22 +125,45 @@ function BranchMenu({
 
   if (repository === undefined) return null;
   const { branch, head } = repository;
-  const label = branch ?? (head === undefined ? undefined : `Detached ${head.slice(0, 7)}`);
+  const current = branch ?? (head === undefined ? undefined : `Detached ${head.slice(0, 7)}`);
 
-  if (label === undefined) return null;
+  if (current === undefined) return null;
+  const worktree = choice?.worktree;
+  const from = worktree?.from ?? current;
 
   return (
     <>
       <Menu open={open} onOpenChange={(next) => setOpen(next)}>
         <MenuTrigger
-          render={<ContextChipButton size={size} icon="git-branch" label="Branch" value={label} />}
+          render={
+            worktree === undefined ? (
+              <ContextChipButton size={size} icon="git-branch" label="Branch" value={current} />
+            ) : (
+              <ContextChipButton
+                size={size}
+                icon="fork"
+                label="New worktree"
+                value={`Worktree from ${from}`}
+              />
+            )
+          }
         />
         <MenuContent
           side={size === "sm" ? "bottom" : "top"}
           xstyle={contextBarStyles.menu}
           footer={
             <>
-              {connection !== undefined && (
+              {choice !== undefined && (
+                <MenuSwitchItem
+                  icon="fork"
+                  checked={worktree !== undefined}
+                  closeOnClick={false}
+                  onCheckedChange={(on) => choice.onChange(on ? {} : undefined)}
+                >
+                  New Worktree
+                </MenuSwitchItem>
+              )}
+              {connection !== undefined && worktree === undefined && (
                 <MenuItem icon="plus" onClick={() => setNaming(true)}>
                   New Branch…
                 </MenuItem>
@@ -145,9 +183,14 @@ function BranchMenu({
           }
         >
           <MenuRadioGroup
-            value={branch ?? ""}
+            value={worktree === undefined ? (branch ?? "") : from}
             onValueChange={(value) => {
               if (typeof value !== "string") return;
+              if (worktree !== undefined) {
+                choice?.onChange({ from: value });
+
+                return;
+              }
               void connection
                 ?.call("git.checkout", { folder: repository.root, branch: value })
                 .catch((cause: unknown) => {
@@ -207,6 +250,11 @@ export interface WorkspaceContextBarProps {
   readonly folder?: string;
   readonly workspaces?: readonly WorkspaceOption[];
   readonly repository?: WorkspaceRepository;
+  /**
+   * A New Chat's worktree choice. With it, the branch menu offers New Worktree. While that is on,
+   * picking a branch sets where the worktree starts rather than checking the branch out.
+   */
+  readonly worktree?: WorktreeChoice;
   readonly onSelectFolder?: (folder: string | undefined) => void;
   readonly onPickFolder?: () => void;
 }
@@ -216,6 +264,7 @@ export function WorkspaceContextBar({
   folder,
   workspaces = [],
   repository,
+  worktree,
   onSelectFolder,
   onPickFolder,
 }: WorkspaceContextBarProps): ReactElement {
@@ -288,7 +337,12 @@ export function WorkspaceContextBar({
         </MenuContent>
       </Menu>
       {folder !== undefined && (
-        <BranchMenu connection={connection} repository={repository} size="sm" />
+        <BranchMenu
+          connection={connection}
+          repository={repository}
+          size="sm"
+          {...(worktree === undefined ? {} : { choice: worktree })}
+        />
       )}
     </div>
   );

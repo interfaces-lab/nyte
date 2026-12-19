@@ -13,6 +13,7 @@ import {
   composerCompletion,
   composerReferences,
   composerSubmission,
+  expandComposerClipboard,
   insertComposerReference,
   pasteComposerText,
   readComposerDocument,
@@ -200,7 +201,10 @@ export function ComposerEditor({
           view.dispatch(
             (clipboard === undefined
               ? pasteComposerText(view.state.tr, text)
-              : closeHistory(insertComposerReference(view.state.tr, clipboard))
+              : closeHistory(
+                  expandComposerClipboard(view.state.tr, clipboard.body) ??
+                    insertComposerReference(view.state.tr, clipboard),
+                )
             ).scrollIntoView(),
           );
 

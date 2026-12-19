@@ -218,6 +218,18 @@ describe("ModelPicker", () => {
     expect(open()).toBe(true);
   });
 
+  it("keeps a row's settings open while the pointer crosses other rows", async () => {
+    picker();
+    await click(document.querySelector("button"));
+    await click(item("GPT").querySelector("[data-row-edit]"));
+    await act(async () => {
+      item("Claude Sonnet").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    });
+    await settle();
+
+    expect(item("GPT").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("opens a row's settings with ArrowRight", async () => {
     picker();
     await click(document.querySelector("button"));

@@ -129,7 +129,25 @@ test("a New Chat's typed draft lists by its first line and stays once no pane sh
   expect(new ComposerDrafts(area).read("tab:tab_2")).toBeUndefined();
 });
 
-test("a New Chat tab keeps the model picked for it, apart from every other tab, across a relaunch", () => {
+test("a draft lists as the composer shows it: a skill, file or pasted chip by its label", () => {
+  vi.useFakeTimers();
+  const drafts = new ComposerDrafts(memoryArea());
+  const pasted = `@clipboard/17:${JSON.stringify("one\ntwo\nthree")}`;
+
+  drafts.update("tab:tab_1", (draft) =>
+    nextDraft(
+      draft,
+      typed(`[$review](/home/me/.agents/skills/review/SKILL.md) the diff in @file:///work/a.ts`),
+    ),
+  );
+  drafts.update("tab:tab_2", (draft) => nextDraft(draft, typed(`${pasted} explain`)));
+  vi.advanceTimersByTime(200);
+
+  expect(drafts.listedDrafts().get("tab_1")?.title).toBe("/review the diff in a.ts");
+  expect(drafts.listedDrafts().get("tab_2")?.title).toBe("Clipboard (3 lines) explain");
+});
+
+test("a New Chat tab keeps the model and worktree picked for it, apart from every other tab, across a relaunch", () => {
   vi.useFakeTimers();
   const area = memoryArea();
   const drafts = new ComposerDrafts(area);
@@ -138,15 +156,16 @@ test("a New Chat tab keeps the model picked for it, apart from every other tab, 
   drafts.update("tab:tab_a", (draft) => nextDraft(draft, typed("first")));
   drafts.update("tab:tab_b", (draft) => nextDraft(draft, typed("second")));
   drafts.choose("tab:tab_a", { model, thinking: "high" });
-  drafts.choose("tab:tab_a", { answers: "chat" });
+  drafts.choose("tab:tab_a", { answers: "chat", worktree: { from: "release" } });
+  const chosen = { model, thinking: "high", answers: "chat", worktree: { from: "release" } };
 
-  expect(drafts.start("tab:tab_a")).toEqual({ model, thinking: "high", answers: "chat" });
+  expect(drafts.start("tab:tab_a")).toEqual(chosen);
   expect(drafts.start("tab:tab_b")).toEqual({});
 
   drafts.persist();
   const relaunched = new ComposerDrafts(area);
 
-  expect(relaunched.start("tab:tab_a")).toEqual({ model, thinking: "high", answers: "chat" });
+  expect(relaunched.start("tab:tab_a")).toEqual(chosen);
   expect(relaunched.start("tab:tab_b")).toEqual({});
 
   relaunched.forget("tab:tab_a");

@@ -1,4 +1,4 @@
-import { skillReferenceText } from "@nyte-ai/sdk/view";
+import { collapsesPaste, pastedText, skillReferenceText } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
@@ -106,12 +106,11 @@ function nextLengthToken(
   return undefined;
 }
 
+/** A clipboard chip for pasted text long enough to collapse, or undefined to paste it as text. */
 export function clipboardReferenceFromPaste(text: string): ClipboardReference | undefined {
-  const normalized = text.replaceAll("\r\n", "\n").replace(/\n+$/u, "");
+  const body = pastedText(text);
 
-  if (normalized.length <= 10_000) return undefined;
-
-  return { kind: "clipboard", body: normalized };
+  return collapsesPaste(body) ? { kind: "clipboard", body } : undefined;
 }
 
 export function referenceText(reference: MessageReference): string {
@@ -225,6 +224,13 @@ export function referenceLabel(reference: MessageReference): string {
       return exhaustive;
     }
   }
+}
+
+/** `text` as the composer and the transcript show it: each reference token as its chip's label. */
+export function shownText(text: string): string {
+  return messageParts(text, { complete: true })
+    .map((part) => (part.kind === "text" ? part.text : referenceLabel(part.reference)))
+    .join("");
 }
 
 export function referenceTitle(reference: MessageReference): string | undefined {

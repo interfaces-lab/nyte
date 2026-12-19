@@ -50,6 +50,9 @@ import {
   runIsActive,
   shownView,
   stepRecall,
+  stopParams,
+  takenBack,
+  textView,
   wholeQueued,
 } from "@nyte-ai/sdk/view";
 import {
@@ -75,6 +78,7 @@ import type {
 } from "@nyte-ai/sdk/view";
 import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
+import { savedEdit } from "../composer/typed-while-sending.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
@@ -138,6 +142,11 @@ export interface ChatScreenProps {
   readonly sideOf?: IdChat;
 }
 
+/**
+ * A chat on screen: its transcript, the trays of its agents, jobs and queued messages, and its
+ * composer. It publishes its folder and runs to the workbench beside it, and opens files, links
+ * and changes through the {@linkcode ChatWindowContext} it sits in.
+ */
 export function ChatScreen({
   connection,
   chatId,
@@ -398,6 +407,7 @@ export function ChatScreen({
 
   const saveQueuedEdit = async (payload: ComposerSubmitPayload): Promise<void> => {
     if (queuedEdit === undefined || queuedEdit.saving) return;
+    const sentEdit = composerDrafts.get(owner).edit;
     patchDraft({ kind: "save" });
     notify(undefined);
 
@@ -432,7 +442,15 @@ export function ChatScreen({
       );
 
     if (saved) {
-      patchDraft({ kind: "saved" });
+      composerDrafts.update(owner, (current) =>
+        savedEdit(current, sentEdit, {
+          text: payload.text,
+          files: [
+            ...queuedEdit.kept,
+            ...payload.attachments.map((attachment) => attachment.upload),
+          ],
+        }),
+      );
       transcript.current?.follow();
     }
     inputRef?.current?.focus({ preventScroll: true });
@@ -480,6 +498,9 @@ export function ChatScreen({
     fire(
       sent
         .catch((cause: unknown) => {
+          const walk = recall.current.recall;
+          if (walk !== null) patchDraft({ kind: "typed", document: walk.saved.document });
+          stepPrompts({ kind: "ended" });
           patchDraft({ kind: "unsent", view: sentView });
           notify(errorMessage(cause));
         })
@@ -498,10 +519,22 @@ export function ChatScreen({
   const handleStop = (): void => {
     if (activeRun === undefined) return;
     fire(
-      connection.call("runs.stop", {
-        chat: chatId,
-        run: activeRun.id,
-        force: activeRun.status === "unresponsive",
+      connection.call("runs.stop", stopParams(chatId, activeRun)).then((stopped) => {
+        const back = takenBack(stopped);
+
+        if (back === undefined) return;
+        patchDraft({
+          kind: "unsent",
+          view: {
+            ...textView(back.text),
+            attachments: back.files.map((upload) => ({
+              kind: "file",
+              id: crypto.randomUUID(),
+              name: upload.name,
+              upload,
+            })),
+          },
+        });
       }),
     );
   };

@@ -1,10 +1,9 @@
 import type { ActivityRecord, Params } from "@nyte-ai/sdk/server";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import { Input, InputGroup } from "@nyte-ai/ui/input";
+import { PasswordField } from "@nyte-ai/ui/password-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@nyte-ai/ui/select";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -67,7 +66,6 @@ export function SecretCard({
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [missing, setMissing] = useState(false);
-  const [revealed, setRevealed] = useState(false);
   const [days, setDays] = useState<SecretDays>(1);
   const [submission, setSubmission] = useState<SecretSubmission>({ kind: "idle" });
 
@@ -166,44 +164,35 @@ export function SecretCard({
             </TrayStatus>
           )}
         </div>
-        <InputGroup variant="lifted" state={missing ? "invalid" : undefined}>
-          <Input
-            ref={inputRef}
-            aria-labelledby={`${id}-title`}
-            aria-describedby={`${missing ? `${id}-missing ` : ""}${reason !== "" ? `${id}-reason ` : ""}${id}-note`}
-            aria-invalid={missing}
-            type={revealed ? "text" : "password"}
-            placeholder="Paste it here"
-            value={value}
-            spellCheck={false}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            data-1p-ignore
-            data-lpignore="true"
-            data-bwignore
-            data-testid="activity-text-input"
-            disabled={blocked}
-            onValueChange={(next) => {
-              setValue(next);
-              setMissing(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void handleSave();
-            }}
-          />
-          <Toggle
-            iconOnly
-            size="sm"
-            icon="eye"
-            aria-label={`Show ${label}`}
-            pressed={revealed}
-            disabled={blocked}
-            onPressedChange={setRevealed}
-          />
-        </InputGroup>
+        <PasswordField
+          ref={inputRef}
+          variant="lifted"
+          state={missing ? "invalid" : undefined}
+          toggleLabel={`Show ${label}`}
+          aria-labelledby={`${id}-title`}
+          aria-describedby={`${missing ? `${id}-missing ` : ""}${reason !== "" ? `${id}-reason ` : ""}${id}-note`}
+          aria-invalid={missing}
+          placeholder="Paste it here"
+          value={value}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          data-testid="activity-text-input"
+          disabled={blocked}
+          onValueChange={(next) => {
+            setValue(next);
+            setMissing(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            void handleSave();
+          }}
+        />
         <div {...props(secretCardStyles.group)}>
           {missing && (
             <TrayStatus id={`${id}-missing`} role="alert">

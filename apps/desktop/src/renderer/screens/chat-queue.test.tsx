@@ -501,3 +501,28 @@ test("the tray counts every waiting message, not only the ten the watch sends", 
   expect(host.querySelectorAll("[data-queue-row]")).toHaveLength(10);
   expect(queuedTray(host)).toContain("+2 more");
 });
+
+test("Stop on a run that answered nothing puts its message and files back ahead of what was typed since", async () => {
+  const note = { path: "/srv/note.txt", name: "note.txt", mime: "text/plain", size: 4 };
+  const fake = fakeConnection({
+    snapshot: working([]),
+    answer: (method) =>
+      method === "runs.stop"
+        ? { withdrawn: [{ id: "entry_a", text: "Fix the reconnect loop.", files: [note] }] }
+        : undefined,
+  });
+  const host = await render(fake);
+
+  await typeInComposer(host, "and the retry");
+  await act(async () => {
+    composer(host).querySelector<HTMLButtonElement>('[data-testid="stop-button"]')?.click();
+  });
+  await settle();
+
+  expect(fake.calls.find((call) => call.method === "runs.stop")?.params).toEqual({
+    chat: CHAT,
+    run: "run_a",
+  });
+  expect(composerField(host).textContent).toBe("Fix the reconnect loop.and the retry");
+  expect(composer(host).textContent).toContain("note.txt");
+});

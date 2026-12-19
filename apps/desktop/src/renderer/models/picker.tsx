@@ -417,6 +417,12 @@ function ModelRow({
     <MenuSub
       open={editing}
       onOpenChange={(next, details) => {
+        if (!next && details.reason === "sibling-open") {
+          details.cancel();
+
+          return;
+        }
+
         const target = details.event.target;
         const pressed = next && details.reason === "trigger-press" && target instanceof Element;
 

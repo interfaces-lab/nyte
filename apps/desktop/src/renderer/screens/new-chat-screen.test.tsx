@@ -18,6 +18,8 @@ declare global {
 
 const TAB = "tab_new";
 
+const FOLDER = "/Users/dev/nyte";
+
 function provider(id: string, name: string, kind: ModelsKind): ModelsProvider {
   return {
     id,
@@ -66,8 +68,14 @@ function fakeConnection(calls: Call[], failures: Map<string, string> = new Map()
     outbox: {},
     wake: () => undefined,
     close: () => undefined,
-    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
-      method === "files.watch" ? [{ cursor: "0", root: "/" }] : never(call?.signal),
+    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) => {
+      if (method === "files.watch") return [{ cursor: "0", root: "/" }];
+      if (method === "git.watch") {
+        return [{ repository: { root: FOLDER, branch: "main" }, files: [], cursor: "0" }];
+      }
+
+      return never(call?.signal);
+    },
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
       const failure = failures.get(method);
@@ -90,17 +98,19 @@ function Host({
   connection,
   view,
   manage,
+  folder,
 }: {
   readonly connection: Connection;
   readonly view: ModelsView;
-  readonly manage?: () => void;
+  readonly manage?: (() => void) | undefined;
+  readonly folder?: string | undefined;
 }): ReactElement {
   return (
     <ManageProviders value={manage}>
       <NewChatScreen
         draftId={TAB}
         connection={connection}
-        folder={undefined}
+        folder={folder}
         workspaces={[]}
         modelsView={view}
         onSelectFolder={() => undefined}
@@ -138,12 +148,20 @@ async function render(
   failures?: Map<string, string>,
   view: ModelsView = VIEW,
   manage?: () => void,
+  folder?: string,
 ): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   act(() =>
-    root.render(<Host connection={fakeConnection(calls, failures)} view={view} manage={manage} />),
+    root.render(
+      <Host
+        connection={fakeConnection(calls, failures)}
+        view={view}
+        manage={manage}
+        folder={folder}
+      />,
+    ),
   );
   mounted.push(() => {
     act(() => root.unmount());
@@ -448,4 +466,14 @@ test("a chat starts on the server's default as its own model, so a later default
     thinking: "high",
   });
   expect(calls.some((call) => call.method === "models.set_default")).toBe(false);
+});
+
+test("a chat picked to start in a new worktree asks the server for one from the branch picked", async () => {
+  const calls: Call[] = [];
+  composerDrafts.choose(`tab:${TAB}`, { worktree: { from: "release" } });
+  const host = await render(calls, undefined, VIEW, undefined, FOLDER);
+
+  await send(host, "fix it on a branch of its own");
+
+  expect(created(calls)).toMatchObject({ folder: FOLDER, worktree: { from: "release" } });
 });

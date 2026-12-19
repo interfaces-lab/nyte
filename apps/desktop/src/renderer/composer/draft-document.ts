@@ -39,6 +39,12 @@ function leafText(node: ProseMirrorNode): string {
   return reference === undefined ? "" : referenceText(reference);
 }
 
+function copiedText(node: ProseMirrorNode): string {
+  const reference = composerReference(node);
+
+  return reference?.kind === "clipboard" ? reference.body : leafText(node);
+}
+
 export const ComposerDocument = Node.create({ name: "doc", topNode: true, content: "paragraph" });
 
 export const ComposerParagraph = Node.create<{ readonly HTMLAttributes: Record<string, string> }>({
@@ -72,8 +78,8 @@ export const ComposerReference = Node.create({
   atom: true,
   selectable: false,
   addAttributes: () => ({ reference: { default: null, rendered: false } }),
-  renderHTML: ({ node }) => ["span", leafText(node)],
-  renderText: ({ node }) => leafText(node),
+  renderHTML: ({ node }) => ["span", copiedText(node)],
+  renderText: ({ node }) => copiedText(node),
 });
 
 export function deleteComposerReference(tr: Transaction, direction: -1 | 1): boolean {
@@ -308,6 +314,31 @@ export function insertComposerReference(
     { type: REFERENCE, attrs: { reference } },
     { type: "text", text: " " },
   ]);
+}
+
+/**
+ * Replaces the clipboard chip just before the cursor with its text when the chip holds `body`, so
+ * pasting the same text twice shows it in full. One space may sit between the chip and the cursor.
+ * Answers undefined when there is no such chip.
+ */
+export function expandComposerClipboard(tr: Transaction, body: string): Transaction | undefined {
+  const cursor = tr.selection instanceof TextSelection ? tr.selection.$cursor : null;
+
+  if (cursor === null) return undefined;
+  const spaced = cursor.nodeBefore?.text === " ";
+  const end = spaced ? cursor.pos - 1 : cursor.pos;
+  const chip = spaced ? tr.doc.resolve(end).nodeBefore : cursor.nodeBefore;
+
+  if (chip === null) return undefined;
+  const reference = composerReference(chip);
+
+  if (reference?.kind !== "clipboard" || reference.body !== body) return undefined;
+  const from = end - chip.nodeSize;
+  tr.replaceWith(from, end, Fragment.fromJSON(tr.doc.type.schema, draftContent(body)));
+
+  return tr
+    .setSelection(TextSelection.create(tr.doc, tr.mapping.map(cursor.pos)))
+    .setMeta("paste", true);
 }
 
 function referenceTokens(

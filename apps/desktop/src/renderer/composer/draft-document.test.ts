@@ -17,6 +17,7 @@ import {
   composerReferencesPlugin,
   composerSubmission,
   deleteComposerReference,
+  expandComposerClipboard,
   insertComposerReference,
   pasteComposerText,
   readComposerDocument,
@@ -293,5 +294,71 @@ describe("composer document", () => {
       { kind: "reference", path: file.path },
       { kind: "text", text: " \n\nthanks" },
     ]);
+  });
+
+  describe("pasting a clipboard chip's text again", () => {
+    const body = "one\ntwo\nthree";
+    const clipboard = { kind: "clipboard", body } as const;
+
+    function pasted() {
+      const editor = composer();
+      editor.restore("see ");
+      editor.update((tr) => closeHistory(insertComposerReference(tr, clipboard)));
+
+      return editor;
+    }
+
+    function pasteAgain(editor: ReturnType<typeof composer>, text = body): boolean {
+      const tr = expandComposerClipboard(editor.state.tr, text);
+
+      if (tr !== undefined) editor.dispatch(closeHistory(tr));
+
+      return tr !== undefined;
+    }
+
+    it("shows the text in the chip's place, after the space that follows it, and undo brings the chip back", () => {
+      const editor = pasted();
+      expect(editor.labels()).toEqual(["Clipboard (3 lines)"]);
+
+      expect(pasteAgain(editor)).toBe(true);
+      expect(editor.labels()).toEqual([]);
+      expect(readComposerDocument(editor.state)).toEqual({
+        text: `see ${body} `,
+        selectionStart: `see ${body} `.length,
+        selectionEnd: `see ${body} `.length,
+      });
+
+      undo(editor.state, editor.dispatch);
+      expect(editor.labels()).toEqual(["Clipboard (3 lines)"]);
+    });
+
+    it("shows the text with the cursor right after the chip", () => {
+      const editor = pasted();
+      editor.update((tr) => tr.delete(tr.selection.from - 1, tr.selection.from));
+
+      expect(pasteAgain(editor)).toBe(true);
+      expect(editor.text()).toBe(`see ${body}`);
+    });
+
+    it("keeps the chip when the paste is other text, or the cursor has moved on", () => {
+      const editor = pasted();
+      expect(pasteAgain(editor, `${body}\nfour`)).toBe(false);
+
+      editor.update((tr) => tr.insertText("and "));
+      expect(pasteAgain(editor)).toBe(false);
+      expect(editor.labels()).toEqual(["Clipboard (3 lines)"]);
+    });
+
+    it("copies the chip as its text, plain and as HTML", () => {
+      const editor = pasted();
+      editor.update((tr) => selectComposerRange(tr, 0, editor.text().length));
+
+      expect(selectedText(editor.state)).toBe(`see ${body} `);
+      expect(
+        schema.nodes["composerReference"]?.spec.toDOM?.(
+          schema.nodes["composerReference"].create({ reference: clipboard }),
+        ),
+      ).toEqual(["span", body]);
+    });
   });
 });

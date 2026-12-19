@@ -5,6 +5,7 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { useSyncExternalStore } from "react";
 import type { ComposerAttachment } from "./composer.tsx";
+import { shownText } from "./message-references.ts";
 import { EMPTY_DRAFT, persistedDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraft, ComposerView } from "@nyte-ai/sdk/view";
 
@@ -20,14 +21,22 @@ const STORED_IMAGE_LIMIT = 256 * 1024;
  */
 export type DraftOwner = `chat:${string}` | `tab:${string}`;
 
+/** A New Chat that starts in a new worktree, on a new branch. */
+export interface DraftWorktree {
+  /** The branch the new branch starts from. Absent, it starts from the folder's current branch. */
+  readonly from?: string;
+}
+
 /**
- * What the person chose for the chat a New Chat starts: its model with a thinking level, and
- * whether Chat or Code answers. What they left alone is absent, and follows the server's default.
+ * What the person chose for the chat a New Chat starts: its model with a thinking level, whether
+ * Chat or Code answers, and whether it starts in a new worktree. What they left alone is absent,
+ * and follows the server's default.
  */
 export interface DraftStart {
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
   readonly answers?: "chat" | "code" | undefined;
+  readonly worktree?: DraftWorktree | undefined;
 }
 
 const NO_START: DraftStart = {};
@@ -85,6 +94,9 @@ const storedDraftSchema = Type.Object(
             Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
           ),
           answers: Type.Optional(Type.Enum(["chat", "code"])),
+          worktree: Type.Optional(
+            Type.Object({ from: Type.Optional(Type.String({ minLength: 1 })) }, strict),
+          ),
         },
         strict,
       ),
@@ -111,8 +123,8 @@ export function draftHasContent(draft: ComposerDraft): boolean {
 
 function draftTitle(draft: ComposerDraft): string {
   return (
-    persistedDraft(draft)
-      .document.text.split("\n")
+    shownText(persistedDraft(draft).document.text)
+      .split("\n")
       .find((line) => line.trim() !== "")
       ?.trim() ?? ""
   );
@@ -168,10 +180,11 @@ function images(draft: ComposerDraft): readonly ImageAttachment[] {
 }
 
 /**
- * Adapted from the old `drafts/drafts.ts`: what the person typed and attached, kept per chat and
- * per New Chat across switching away and relaunching. Writes wait briefly and go out when the
- * page hides. Attachments are already on the server, so a kept draft holds their paths; an image
- * keeps its preview when it is small enough to store, and comes back as a file chip when not.
+ * What the person typed and attached, kept per chat and per New Chat when they switch away and
+ * when the app relaunches. Writes wait briefly and go out when the page hides. Attachments are
+ * already on the server, so a kept draft holds their paths. An image keeps its preview when it is
+ * small enough to store, and comes back as a file chip when not. An image's object URL is revoked
+ * once no draft and no send in flight holds it.
  */
 export class ComposerDrafts {
   private readonly kept = new Map<DraftOwner, KeptDraft>();
@@ -190,7 +203,7 @@ export class ComposerDrafts {
   constructor(
     storage?: StorageArea,
     options: {
-      /** Reads an image's object URL as a data URL to store; the page's `fetch` and `FileReader` by default. */
+      /** Reads an image's object URL as a data URL to store. The page's `fetch` and `FileReader` by default. */
       readonly readPreview?: (url: string) => Promise<string>;
     } = {},
   ) {
