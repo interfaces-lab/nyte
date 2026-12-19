@@ -189,7 +189,7 @@ struct StartAgentIntent: AppIntent {
 
 struct OpenChatIntent: AppIntent {
   static let title: LocalizedStringResource = "Open Chat"
-  static let description = IntentDescription("Opens a recent Nyte chat on the Mac it belongs to.")
+  static let description = IntentDescription("Opens a recent Nyte chat.")
 
   @Parameter(title: "Chat")
   var chat: ChatEntity
