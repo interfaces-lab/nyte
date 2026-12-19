@@ -16,6 +16,7 @@ export function openProject(workspace?: IdWorkspace) {
     workspace === undefined
       ? "/(projects)/projects"
       : { pathname: "/(projects)/project/[id]", params: { id: workspace } },
+    { withAnchor: true },
   );
 }
 

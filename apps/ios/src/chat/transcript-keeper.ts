@@ -14,10 +14,11 @@ const KEEP_WAIT_MS = 1500;
 const KEEP_MAX_WAIT_MS = 5000;
 
 /**
- * The transcript kept for `chat` on its last visit, and keeps what the server shows for the next
- * one: once its settled part has been quiet a moment, at most every few seconds while turns settle,
- * and whenever the screen goes away or the app leaves the foreground. The live stream alone never
- * schedules a write, since it isn't kept. Nothing is kept until the server's snapshot arrives.
+ * Returns the snapshot kept for `chat` on its last visit, read once as the chat opens. It also
+ * keeps what `feed` shows for the next visit: once the settled part has been quiet a moment, at
+ * most every few seconds while turns settle, and whenever the screen goes away or the app leaves
+ * the foreground. A change to the live stream alone schedules no write, since it isn't kept.
+ * Nothing is kept until the server's snapshot arrives.
  */
 export function useKeptTranscript(
   chat: IdChat,
@@ -54,7 +55,10 @@ export function useKeptTranscript(
   return kept;
 }
 
-/** Keeps the newest of `rows` ready to open while the host answers. */
+/**
+ * Reads the newest of `rows` in the background and keeps their transcripts, so they open at once.
+ * It runs while the server answers, and starts over when one of the newest rows changes.
+ */
 export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
   const { connection, store } = useHost();
   const live = useHostLive();

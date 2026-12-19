@@ -17,6 +17,12 @@ import type { SkillLinks } from "./skill-links.ts";
 import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
 import { Text } from "@nyte-ai/ui/text";
 
+/**
+ * Markdown drawn natively, in the person's transcript font and `ink`. While `streaming`, it closes
+ * the tail's open emphasis and code marks so half-written text renders cleanly. Skill links show as
+ * pills, and a file link dims while its file downloads. With `copyMessage`, the text's context menu
+ * offers Copy Message, plus View Activity and Fork From Here when their handlers are given.
+ */
 export function Markdown(props: {
   text: string;
   streaming?: boolean;

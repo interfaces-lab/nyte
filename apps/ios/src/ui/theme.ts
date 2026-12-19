@@ -331,6 +331,8 @@ export const radii = {
   bubble: radius.surface,
   group: radius.surface,
   capsule: radius.pill,
+  /** The open composer and its suggestions: concentric with the 44pt controls held 6pt in from the edge. */
+  composer: sizes.target / 2 + space.glyphLabel,
 } as const;
 
 /** Geometry the transcript's cards share: question options, tool and canvas cards. */

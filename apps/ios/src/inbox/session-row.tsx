@@ -7,15 +7,19 @@ import type { TaskState } from "@nyte-ai/sdk/view";
 import { ACCESSIBILITY_FONT_SCALE, Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { ProviderTile } from "../ui/provider-tile.tsx";
+import { SkeletonLine } from "../ui/skeleton.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
-import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
+import { litTile, swipeTints, textStyles, textTones, typeScale } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { activityAt, sessionSummary } from "./sessions.ts";
+import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 const SUBTITLE_GAP = 2;
 
 const STATUS_WEIGHT = 500;
+
+const STAMP_WIDTH = 22;
 
 /**
  * A chat in the list, marked by `mark`. Hold for Pin, Rename, Mark as Read, Archive and Delete. On
@@ -112,6 +116,41 @@ export function SessionRow({
   );
 }
 
+/**
+ * A chat row's placeholder: the row's own frame, its tile, and bars on its title, status and time
+ * lines. `title` and `detail` set how wide the first two bars are, so a list of them looks uneven
+ * like real chats.
+ */
+export function SessionRowPlaceholder({
+  title,
+  detail,
+  last,
+}: {
+  title: `${number}%`;
+  detail: `${number}%`;
+  last: boolean;
+}) {
+  return (
+    <Row
+      size="chat"
+      inset="composer"
+      separator={!last}
+      leading={<Skeleton variant="block" style={styles.tile} />}
+      label={<SkeletonLine line={typeScale.listTitle} width={title} />}
+      description={
+        <html.div style={styles.subtitle}>
+          <SkeletonLine line={typeScale.listDetail} width={detail} />
+        </html.div>
+      }
+      meta={
+        <html.div style={styles.meta}>
+          <SkeletonLine line={typeScale.stamp} width={STAMP_WIDTH} />
+        </html.div>
+      }
+    />
+  );
+}
+
 // WARNING: a function, not a component: `Link` keeps only a child whose type is exactly `Link.Menu`.
 function sessionMenu(row: ChatsRow, actions: SessionActions) {
   const pinned = row.pinned === true;
@@ -148,4 +187,5 @@ const styles = css.create({
   subtitle: { paddingTop: SUBTITLE_GAP, textAlign: "start" },
   status: { fontWeight: STATUS_WEIGHT },
   meta: { flexShrink: 0, textAlign: "end" },
+  tile: { width: litTile.size, height: litTile.size, borderRadius: litTile.radius },
 });

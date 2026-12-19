@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import { KeyboardController } from "react-native-keyboard-controller";
-import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { ExtensionsListed, IdChat, StoreDelivery } from "@nyte-ai/sdk/server";
@@ -12,6 +11,7 @@ import { discardAttachment } from "../media/files-picker.ts";
 import type { StagedFile } from "../media/staged-files.ts";
 import { stagedMessage } from "../media/staged-message.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
+import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
 import { haptic } from "../ui/haptics.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import type { ChatTarget, ComposerTarget, NewTarget } from "./composer-target.ts";
@@ -30,6 +30,9 @@ interface Submitted {
  * opens at once. A slash command runs on the server instead, and a message open for editing saves:
  * a sent one through the outbox as a new branch, a queued one with `inbox.edit`. Those two need the
  * server now, so they say why not while it is away.
+ *
+ * The returned function sends. Its optional delivery, `steer` or `queue`, overrides the person's
+ * saved choice for a message sent into a chat while a run goes.
  */
 export function useSubmit({
   target,
@@ -119,7 +122,7 @@ export function useSubmit({
     );
     setDraft("");
     clearStartChoice(store.records);
-    void openStartedChat(chat, start.opens);
+    void openStartedChat(chat);
   };
 
   const runCommand = async (
@@ -288,15 +291,12 @@ function optionalDelivery(delivery: StoreDelivery | undefined): { delivery?: Sto
 
 const DISMISS_RACE_MS = 280;
 
-async function openStartedChat(chat: IdChat, opens: NewTarget["opens"]): Promise<void> {
+async function openStartedChat(chat: IdChat): Promise<void> {
   if (KeyboardController.isVisible()) {
     await Promise.race([
       KeyboardController.dismiss({ animated: false }).catch(() => undefined),
       new Promise<void>((resolve) => setTimeout(resolve, DISMISS_RACE_MS)),
     ]);
   }
-  const href = { pathname: "/chat/[id]", params: { id: chat, from: "new" } } as const;
-
-  if (opens === "replace") router.replace(href);
-  else router.push(href);
+  openInInbox({ pathname: "/chat/[id]", params: { id: chat, from: "new" } });
 }

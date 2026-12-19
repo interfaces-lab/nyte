@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { useHost, useHostPresentation } from "../computers/host-context.tsx";
-import { statusShown } from "../computers/host-status.ts";
+import { awaitingHost } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Screen } from "../ui/layout.tsx";
@@ -13,7 +13,6 @@ import { INITIAL_DOCK_HEIGHT } from "./composer-geometry.ts";
 import { Composer } from "./composer.tsx";
 import { useProjects } from "./projects.ts";
 import type { Projects } from "./projects.ts";
-import type { NewTarget } from "./composer-target.ts";
 import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
@@ -32,7 +31,7 @@ export function NewAgentScreen() {
       top="inset"
       centered
       readingColumn
-      dock={<NewAgentComposer projects={projects} opens="replace" shortcutsEnabled={focused} />}
+      dock={<NewAgentComposer projects={projects} shortcutsEnabled={focused} />}
       dockKeyboard
       dockKeyboardEnabled={focused}
       dockColumn
@@ -56,7 +55,7 @@ export function ComposerTab({ children }: { children: ReactNode }) {
     <Screen
       top="under-header"
       background="transparent"
-      dock={<NewAgentComposer projects={projects} opens="push" shortcutsEnabled={focused} />}
+      dock={<NewAgentComposer projects={projects} shortcutsEnabled={focused} />}
       dockKeyboard
       dockKeyboardEnabled={focused}
       dockColumn
@@ -69,11 +68,9 @@ export function ComposerTab({ children }: { children: ReactNode }) {
 
 function NewAgentComposer({
   projects,
-  opens,
   shortcutsEnabled = true,
 }: {
   projects: Projects;
-  opens: NewTarget["opens"];
   shortcutsEnabled?: boolean;
 }) {
   const start = useStartOptions();
@@ -82,7 +79,6 @@ function NewAgentComposer({
     <Composer
       target={{
         kind: "new",
-        opens,
         projects,
         model: start.model,
         thinking: start.thinking,
@@ -101,7 +97,7 @@ function NewAgentComposer({
 export function NewAgentState({ projects, idle }: { projects: Projects; idle: ReactNode }) {
   const theme = useTheme();
   const host = useHost().host.name;
-  const lost = useHostPresentation((shown) => statusShown(shown.status));
+  const lost = useHostPresentation((shown) => !awaitingHost(shown.status));
   if (lost && (projects.kind !== "ready" || projects.all.length === 0)) {
     return <OfflineEmptyState resource="folders" />;
   }

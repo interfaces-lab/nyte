@@ -93,7 +93,7 @@ export function SuggestionMenu({
   });
 
   return (
-    <Inset start="composer" end="composer">
+    <Inset>
       <Animated.View entering={rise} style={[frame.panel, viewport]}>
         <GlassSurface variant="menu">
           <Animated.View entering={rowsFadeIn} style={frame.clip}>
@@ -192,7 +192,7 @@ const frame = StyleSheet.create({
   panel: { transformOrigin: "bottom" },
   clip: {
     ...StyleSheet.absoluteFill,
-    borderRadius: radii.group,
+    borderRadius: radii.composer,
     borderCurve: "continuous",
     overflow: "hidden",
   },

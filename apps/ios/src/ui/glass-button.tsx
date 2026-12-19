@@ -34,17 +34,18 @@ type GlassButtonTarget =
  * Native wrapper carries the accessibility and the SwiftUI button inside is hidden from it, so
  * VoiceOver meets the button once. A button with a menu is SwiftUI's own `Menu`, which VoiceOver
  * reads and opens itself. A button without a `systemImage` shows its label alone. The regular
- * glass is drawn 36pt tall inside a 44pt target; `size="target"` draws the glass the whole 44pt,
- * as iOS draws a toolbar's.
+ * glass is drawn 36pt tall inside a 44pt target. `size="target"` draws the glass the whole 44pt,
+ * as iOS draws a toolbar's. `size="large"` fills the width at 50pt, as a floating screen's main
+ * action, up to `sizes.actionColumn`.
  */
 export function GlassButton(
   props: {
     label: string;
     systemImage?: SFSymbol;
     iconOnly?: boolean;
-    size?: "regular" | "target";
+    size?: "regular" | "target" | "large";
     prominent?: boolean;
-    /** The prominent glass's colour; the selected accent by default. */
+    /** The prominent glass's colour, as a hex string. Defaults to the link colour. */
     tint?: string;
     disabled?: boolean;
     /** What VoiceOver says for a menu button, where `label` is short for the eye. */
@@ -61,13 +62,18 @@ export function GlassButton(
     if (!inactive) props.onPress?.();
   }
 
-  const diameter = props.size === "target" ? sizes.target : sizes.target - space.control;
+  const large = props.size === "large";
+  const diameter = diameterFor(props.size);
   const style = [
     buttonStyle("plain"),
     menuIndicator("hidden"),
     tint(prominent ? (props.tint ?? theme.link) : theme.label),
-    padding({ horizontal: iconOnly ? 0 : sizes.chipPadding }),
-    frame({ minWidth: iconOnly ? diameter : undefined, minHeight: diameter }),
+    padding({ horizontal: iconOnly ? 0 : large ? space.gutter : sizes.chipPadding }),
+    frame({
+      minWidth: iconOnly ? diameter : undefined,
+      maxWidth: large ? sizes.actionColumn : undefined,
+      minHeight: diameter,
+    }),
     glassEffect({
       shape: iconOnly ? "circle" : "capsule",
       glass: {
@@ -83,7 +89,12 @@ export function GlassButton(
 
   if (props.menu !== undefined) {
     return (
-      <Host matchContents colorScheme={forcedScheme} ignoreSafeArea="all">
+      <Host
+        matchContents={large ? fillWidth : true}
+        style={large ? stretch : undefined}
+        colorScheme={forcedScheme}
+        ignoreSafeArea="all"
+      >
         <Menu
           label={
             <HStack spacing={space.glyphLabel}>
@@ -115,8 +126,13 @@ export function GlassButton(
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityState={{ disabled: inactive }}
       onAccessibilityTap={activate}
+      style={large ? stretch : undefined}
     >
-      <Host matchContents colorScheme={forcedScheme} ignoreSafeArea="all">
+      <Host
+        matchContents={large ? fillWidth : true}
+        colorScheme={forcedScheme}
+        ignoreSafeArea="all"
+      >
         <Button onPress={activate} modifiers={[accessibilityHidden(), ...style]}>
           <Label
             title={props.label}
@@ -137,3 +153,13 @@ export function GlassButton(
     </View>
   );
 }
+
+function diameterFor(size: "regular" | "target" | "large" | undefined): number {
+  if (size === "large") return sizes.screenButton;
+
+  return size === "target" ? sizes.target : sizes.target - space.control;
+}
+
+const fillWidth = { vertical: true } as const;
+
+const stretch = { alignSelf: "stretch" } as const;

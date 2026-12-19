@@ -11,7 +11,7 @@ import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { useConnection, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
-import { statusShown } from "../computers/host-status.ts";
+import { awaitingHost } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { BottomFade } from "../ui/bottom-fade.tsx";
 import { DrawerSwipeArea } from "../ui/drawer.tsx";
@@ -52,6 +52,11 @@ function useProjectPage(workspace?: IdWorkspace) {
   return { inbox, actions, palette, shown };
 }
 
+/**
+ * The Usage tab: what the server's agents cost or used over the last 7, 30 or 90 days, read with
+ * `usage.list` every minute while the tab shows and the server answers. Below the chart it lists
+ * the folders by amount, each opening its chats, or the chats by amount.
+ */
 export function UsageScreen() {
   const page = useProjectPage();
   const scroll = useScrollLayout({
@@ -157,18 +162,18 @@ export function UsageScreen() {
             ListHeaderComponent={
               <UsageHeader
                 range={range}
-                changeRange={(n) => {
+                onRangeChange={(n) => {
                   setRange(n);
                   setSelected(undefined);
                 }}
                 days={days}
                 report={report}
                 measure={measure}
-                toggle={() => setMeasure(measure === "cost" ? "tokens" : "cost")}
+                onMeasureToggle={() => setMeasure(measure === "cost" ? "tokens" : "cost")}
                 selected={day}
-                select={setSelected}
+                onSelect={setSelected}
                 split={split}
-                changeSplit={setSplit}
+                onSplitChange={setSplit}
                 notice={
                   !live
                     ? report
@@ -178,7 +183,7 @@ export function UsageScreen() {
                       ? "Couldn’t update usage."
                       : undefined
                 }
-                retry={() => void query.refetch()}
+                onRetry={() => void query.refetch()}
               />
             }
             ListEmptyComponent={
@@ -259,7 +264,7 @@ function ProjectRow({
 
 function ProjectListState({ projects }: { projects: Projects }) {
   const theme = useTheme();
-  const lost = useHostPresentation((shown) => statusShown(shown.status));
+  const lost = useHostPresentation((shown) => !awaitingHost(shown.status));
   if (lost && (projects.kind !== "ready" || projects.all.length === 0)) {
     return <OfflineEmptyState resource="folders" />;
   }

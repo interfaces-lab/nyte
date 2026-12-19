@@ -19,7 +19,9 @@ final class FrameInflater {
 
   private let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
   private let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+  /// Whether `compression_stream_init` succeeded, so `deinit` knows to destroy the stream.
   private let initialized: Bool
+  /// Whether the stream can inflate more messages. It turns false for good after any failure.
   private var usable: Bool
 
   init() {

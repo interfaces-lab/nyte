@@ -19,8 +19,9 @@ import type { ChatStructure } from "./active-chat.tsx";
 import { useFork } from "./chat-actions.ts";
 
 /**
- * The chat's native header: the back button, its title in a glass capsule in the middle, and the
- * ··· menu. The transcript scrolls under it with a soft edge.
+ * The chat's native header: the back button, its title in the middle, and the ··· menu, which
+ * opens with how much of the model's context the chat uses once that is known. The transcript
+ * scrolls under it with a soft edge.
  */
 export function ChatHeader() {
   const active = useChatStructure();

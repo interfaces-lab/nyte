@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { css, html } from "react-strict-dom";
 import { BottomFade } from "../ui/bottom-fade.tsx";
 import { Button } from "../ui/button.tsx";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { rowHeights } from "../ui/row.tsx";
-import { space, textStyles } from "../ui/theme.ts";
+import { space } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import { inboxItems } from "./inbox-data.ts";
 import type { Inbox } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
 import { useCommandPull } from "./command-pull-view.tsx";
+import { SectionCount, SectionHeader, SectionName } from "./section-header.tsx";
 import { useSessionActions } from "./session-actions.ts";
 import { SessionRow } from "./session-row.tsx";
 
@@ -43,12 +43,11 @@ export function InboxList({
         estimatedItemSize={rowHeights.chat}
         renderItem={({ item, index }) =>
           item.kind === "section" ? (
-            <Inset start="composer" end="composer">
-              <html.div style={[styles.header, index !== 0 && styles.nextSection]}>
-                <html.h2 style={[textStyles.rowTitle, styles.headerName]}>{item.title}</html.h2>
-                <html.span style={textStyles.sectionLabel}>{String(item.count)}</html.span>
-              </html.div>
-            </Inset>
+            <SectionHeader
+              first={index === 0}
+              name={<SectionName>{item.title}</SectionName>}
+              count={<SectionCount>{item.count}</SectionCount>}
+            />
           ) : (
             <SessionRow
               row={item.row}
@@ -104,15 +103,3 @@ export function InboxList({
 }
 
 const layout = { fill: { flex: 1 } } as const;
-
-const styles = css.create({
-  header: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: space.control,
-    paddingBlock: space.control,
-  },
-  nextSection: { paddingTop: space.turn },
-  headerName: { margin: 0, flexShrink: 1, minWidth: 0, textAlign: "start" },
-});

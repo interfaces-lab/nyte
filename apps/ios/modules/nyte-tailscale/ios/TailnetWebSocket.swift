@@ -46,8 +46,8 @@ final class TailnetWebSocket: @unchecked Sendable {
   private var task: URLSessionWebSocketTask?
   private var opened = false
   private var closing: (code: Int, reason: String)?
-  /// The peer's close frame, kept until `receive` drains any trailing buffered messages and the
-  /// task completes.
+  /// The peer's close frame. `handleComplete` reports it after the messages that came before it
+  /// have drained through `receive`.
   private var peerClose: (code: Int, reason: String)?
   /// The first receive or send failure, reported if nothing better explains the end.
   private var failure: Error?
@@ -86,8 +86,9 @@ final class TailnetWebSocket: @unchecked Sendable {
     task.cancel(with: closeCode, reason: reasonBytes)
   }
 
-  /// Preserves valid RFC 6455 close codes including application-defined codes (3000-4999) such as
-  /// 4012 without collapsing them to `.normalClosure`.
+  /// The close code to send for `code`. A code RFC 6455 lets an endpoint send passes through,
+  /// including application codes from 3000 to 4999 such as 4012. Any other code becomes
+  /// `.normalClosure` (1000).
   private static func wireCloseCode(_ code: Int) -> URLSessionWebSocketTask.CloseCode {
     let valid: Int
     switch code {
@@ -228,8 +229,9 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// Records the peer's close frame (or the echo of this side's) without canceling the task, so
-  /// any trailing messages already buffered before the close frame drain through `receive` first.
+  /// Keeps the peer's close frame, or the echo of this side's, without cancelling the task.
+  /// Messages that arrived before the close frame still drain through `receive`, and
+  /// `handleComplete` ends the socket with this code and reason.
   func handleClose(code: Int, reason: String) {
     queue.async {
       guard !self.ended else {

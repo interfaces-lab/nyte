@@ -4,7 +4,7 @@ import { setStringAsync } from "expo-clipboard";
 import type { SFSymbol } from "expo-symbols";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
-import { stopParams } from "@nyte-ai/sdk/view";
+import { stopParams, takenBack } from "@nyte-ai/sdk/view";
 import { openTextEdit, returnToDraft } from "../composer/drafts.ts";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
@@ -22,9 +22,13 @@ const STALE_INBOX = "This chat is still updating.";
 
 /** One thing the person can do to a message, from its long press or VoiceOver's actions. */
 export interface MessageChoice {
+  /** A stable key for the choice, such as `copy` or `send-now`. */
   readonly name: string;
+  /** The menu item's title. */
   readonly label: string;
+  /** The SF Symbol drawn beside the label. */
   readonly systemImage: SFSymbol;
+  /** Set when the choice deletes something, so the menu draws it in red. */
   readonly destructive?: true;
   readonly run: () => void;
 }
@@ -32,10 +36,11 @@ export interface MessageChoice {
 /**
  * What the person can do to one of their messages, by where it stands. A sent one opens in the
  * composer to edit, which goes on from there as a new branch. One waiting in the server's inbox
- * can go now, open in the composer to edit, move ahead in the queue or be removed. One still in
- * this iPhone's outbox can be removed, or, once refused, taken back into the draft. The inbox's
- * choices need the server and its current inbox, not the one kept from the last visit; the rest
- * work while it is away.
+ * can go now, open in the composer to edit, move ahead in the queue or be removed. When it waits
+ * to join the running turn, Send Now stops that run, and whatever the stop takes back returns to
+ * the draft. One still in this iPhone's outbox can be removed, or, once refused, taken back into
+ * the draft. The inbox's choices need the server and its current inbox, not the one kept from the
+ * last visit. The rest work while the server is away.
  */
 export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
@@ -138,8 +143,9 @@ function inboxChoices(
           )
         : row.delivery.kind === "joining" && run !== undefined
           ? onServer("Couldn't send", async () => {
-              await connection.call("runs.stop", stopParams(chat, run));
-              await connection.call("inbox.deliver", { chat });
+              const back = takenBack(await connection.call("runs.stop", stopParams(chat, run)));
+
+              if (back !== undefined) returnToDraft(records, chat, back.text);
             })
           : undefined;
   const before = row.queuedBefore;

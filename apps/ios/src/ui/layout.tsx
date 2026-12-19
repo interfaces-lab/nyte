@@ -397,11 +397,9 @@ export function Inset({
 export function Bar({
   justify = "start",
   align = "center",
-  inset = "screen",
   style,
   children,
 }: {
-  inset?: "screen" | "composer";
   justify?: "start" | "between" | "end";
   align?: "center" | "end";
   style?: StyleProp<ViewStyle>;
@@ -411,7 +409,6 @@ export function Bar({
   const { left, right } = useScreenInsets();
   const safeStart = Math.max(column, left);
   const safeEnd = Math.max(column, right);
-  const horizontal = inset === "composer" ? space.turn : space.gutter;
 
   return (
     <View
@@ -419,8 +416,8 @@ export function Bar({
       style={[
         barFrame.base,
         {
-          paddingLeft: horizontal + safeStart,
-          paddingRight: horizontal + safeEnd,
+          paddingLeft: space.gutter + safeStart,
+          paddingRight: space.gutter + safeEnd,
           justifyContent:
             justify === "between" ? "space-between" : justify === "end" ? "flex-end" : "flex-start",
           alignItems: align === "end" ? "flex-end" : "center",

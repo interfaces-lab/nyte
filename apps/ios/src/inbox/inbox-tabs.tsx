@@ -31,8 +31,8 @@ const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const sati
 
 /**
  * The app's primary sections: Chats, Home, and Usage, picked with the tray at the bottom of
- * every screen. Tab scenes extend behind the tray so scrolling lists shine softly to the bottom
- * edge while reading `useScreenInsets()` for resting clearance and keyboard lift.
+ * every screen. Each tab's screen runs under the tray to the bottom edge, so lists scroll behind
+ * it. Screens read `useScreenInsets()` for the room to leave above the tray and the keyboard.
  */
 export function InboxTabs() {
   const shown = useIsFocused();

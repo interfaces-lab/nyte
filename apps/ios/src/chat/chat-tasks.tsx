@@ -9,11 +9,18 @@ import {
   describeJobs,
   stopControl,
   stopParams,
+  takenBack,
   taskEnded,
 } from "@nyte-ai/sdk/view";
 import type { ChildTask, JobTask, StopAsked, StopControl } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
-import { useConnection, useHostLive, useHostUnavailable } from "../computers/host-context.tsx";
+import {
+  useConnection,
+  useHost,
+  useHostLive,
+  useHostUnavailable,
+} from "../computers/host-context.tsx";
+import { returnToDraft } from "../composer/drafts.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
@@ -103,11 +110,12 @@ export interface RunStop {
 
 /**
  * Stops a chat's run with `runs.stop`, or says why it can't while the server is out of reach. A
- * run still stopping after 10 seconds reads unresponsive and the server answers conflict; the next
- * Stop forces it.
+ * message the stop takes back returns to the chat's draft. A run still stopping after 10 seconds
+ * reads unresponsive and the server answers conflict, and the next Stop forces it.
  */
 export function useStopRun(): RunStop {
   const connection = useConnection();
+  const records = useHost().store.data;
   const away = useHostUnavailable();
   const [asked, setAsked] = useState<{ readonly run: IdRun; readonly kind: StopAsked }>();
   const control = (run: Pick<ChatsRunView, "id" | "status">) =>
@@ -129,16 +137,23 @@ export function useStopRun(): RunStop {
 
       haptic(kind === "force" ? "rigid" : "medium");
       setAsked({ run: run.id, kind });
-      connection.call("runs.stop", stopParams(chat, run)).catch((cause: unknown) => {
-        setAsked(undefined);
+      connection.call("runs.stop", stopParams(chat, run)).then(
+        (stopped) => {
+          const back = takenBack(stopped);
 
-        if (kind === "stop" && cause instanceof ServerError && cause.code === "conflict") return;
+          if (back !== undefined) returnToDraft(records, chat, back.text);
+        },
+        (cause: unknown) => {
+          setAsked(undefined);
 
-        toast.error(
-          kind === "force" ? "Couldn't force stop" : "Couldn't stop",
-          describeError(cause),
-        );
-      });
+          if (kind === "stop" && cause instanceof ServerError && cause.code === "conflict") return;
+
+          toast.error(
+            kind === "force" ? "Couldn't force stop" : "Couldn't stop",
+            describeError(cause),
+          );
+        },
+      );
     },
   };
 }

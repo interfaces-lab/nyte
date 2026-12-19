@@ -16,7 +16,10 @@ import { Text } from "@nyte-ai/ui/text";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
-/** The person's message: a compact bubble on the right, its files, and how its delivery stands. */
+/**
+ * The person's message: a compact bubble on the right, its files, and how its delivery stands.
+ * Holding the bubble or a file opens the message's choices in a context menu.
+ */
 export function UserMessage({ row }: { row: UserRow }) {
   const presentation = useChatPresentation();
   const label = deliveryLabel(row.delivery);

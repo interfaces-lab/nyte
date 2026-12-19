@@ -23,7 +23,11 @@ type SettledKey =
 
 type SettledSnapshot = ChatsChange & Record<Exclude<keyof ChatsChange, SettledKey | "live">, never>;
 
-/** Whether two server snapshots carry identical settled (non-live) data. */
+/**
+ * Whether two snapshots hold the same objects in every field but `live`, the part still streaming.
+ * The kept copy leaves `live` out, so a change there alone needs no write. The parameter type
+ * stops compiling when `ChatsChange` gains a field this doesn't compare.
+ */
 export function sameSettledSnapshot(a: SettledSnapshot, b: SettledSnapshot): boolean {
   return (
     a === b ||
@@ -49,13 +53,16 @@ const transcripts = keptGroup<ChatsChange>({
 
 const EARLIER_KEY_BYTES = ',"earlier":'.length;
 
+/** The snapshot kept for `chat`, or undefined when none is kept in the current format. */
 export function readKeptTranscript(storage: KeptStorage, chat: IdChat): ChatsChange | undefined {
   return transcripts.read(storage, chat);
 }
 
 /**
- * Keeps `snapshot` without its live stream, dropping its oldest turns until it fits `maxBytes`.
- * Each turn is serialized once: the text that measures it is the text written.
+ * Keeps `snapshot` for `chat` without its live stream, dropping its oldest turns until it fits
+ * `maxBytes`. With older turns left out, the kept snapshot offers no earlier page, since its cursor
+ * no longer meets the turns kept. Each turn is turned into JSON once, and that same text is both
+ * measured and written. Returns false when the snapshot is too big to keep even without turns.
  */
 export function writeKeptTranscript(
   storage: KeptStorage,

@@ -24,8 +24,8 @@ const spacer = { flexGrow: 1 } as const;
 /**
  * What floats at the bottom of a chat and rides the keyboard: the agents and terminals pills and
  * jump to latest, and the composer, or a subagent's bar. The measured part is the transcript's
- * bottom inset. The pills' row counts while it shows; jump to latest alone floats over the
- * transcript, so it never moves the end.
+ * bottom inset. The pills' row counts toward it while it shows. Jump to latest on its own floats
+ * above the measured part, so it never moves the end of the transcript.
  */
 export function ChatDock() {
   const focused = useIsFocused();
@@ -36,7 +36,7 @@ export function ChatDock() {
   const parent = active.parent;
 
   const controls = pills ? (
-    <Bar inset="composer">
+    <Bar>
       <AgentsPill />
       <TerminalsPill />
       <View style={spacer} />

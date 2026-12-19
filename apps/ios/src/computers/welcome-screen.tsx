@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { ScrollView, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
-import { Button } from "../ui/button.tsx";
+import { GlassButton } from "../ui/glass-button.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { PAIR_COPY } from "./connect-copy.ts";
@@ -48,10 +48,15 @@ export function WelcomeScreen() {
                 {notice}
               </html.p>
             )}
-            <Button label="Scan Pairing Code" onPress={() => router.push("/scan")} />
-            <Button
+            <GlassButton
+              label="Scan Pairing Code"
+              size="large"
+              prominent
+              onPress={() => router.push("/scan")}
+            />
+            <GlassButton
               label="Paste Pairing Link"
-              variant="secondary"
+              size="large"
               onPress={() => router.push("/connect")}
             />
           </html.div>

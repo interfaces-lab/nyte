@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
-import { router, usePathname } from "expo-router";
+import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatAlert, chatAsks, chatDisplayTitle } from "@nyte-ai/sdk/view";
@@ -9,6 +9,7 @@ import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
 import { useWatchedChats } from "./inbox-data.ts";
+import { openInInbox } from "./inbox-tab-navigation.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 
 const SHOWN_MS = 5000;
@@ -86,7 +87,7 @@ function WaitingBanner({ session, onDone }: { session: ChatsRow; onDone: () => v
         title={requestTitle(session)}
         shownFor={SHOWN_MS}
         accessibilityHint="Opens the chat"
-        onPress={() => router.navigate(`/chat/${session.id}`)}
+        onPress={() => openInInbox(`/chat/${session.id}`)}
         onDismissed={onDone}
       />
     </View>

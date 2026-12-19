@@ -3,6 +3,7 @@ import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { ChatAsksProvider } from "../answers/chat-asks.tsx";
+import { awaitingHost } from "../computers/host-status.ts";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
 import { useReduceTransparency } from "../ui/glass.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
@@ -48,7 +49,7 @@ function useArrivedInPlace() {
 }
 
 function ChatBody() {
-  const { feedError, hasSnapshot, away, started } = useChatStructure();
+  const { feedError, hasSnapshot, host, started } = useChatStructure();
 
   if (hasSnapshot || started) return <ChatContent />;
 
@@ -64,7 +65,7 @@ function ChatBody() {
     );
   }
 
-  if (away !== undefined) {
+  if (!awaitingHost(host.status)) {
     return (
       <Screen centered readingColumn>
         <OfflineEmptyState resource="chat" />
@@ -72,14 +73,10 @@ function ChatBody() {
     );
   }
 
-  return (
-    <Screen readingColumn>
-      <TranscriptSkeleton />
-    </Screen>
-  );
+  return <ChatContent loading />;
 }
 
-function ChatContent() {
+function ChatContent({ loading = false }: { loading?: boolean }) {
   const scroller = useMessageScroller();
   const { top } = useScreenInsets();
   const { paper } = useTheme();
@@ -89,9 +86,7 @@ function ChatContent() {
   return (
     <html.div style={styles.screen}>
       <MessageScrollerContext value={scroller}>
-        <ReadingColumn>
-          <Transcript />
-        </ReadingColumn>
+        <ReadingColumn>{loading ? <TranscriptSkeleton /> : <Transcript />}</ReadingColumn>
         {opaque ? (
           <View
             pointerEvents="none"

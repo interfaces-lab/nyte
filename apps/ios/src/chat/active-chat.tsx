@@ -79,7 +79,10 @@ export function useChatPresentation(): ChatPresentation {
 
 const Structure = createContext<ChatStructure | undefined>(undefined);
 
-/** The open chat's steady structure, isolated from streaming text updates. */
+/**
+ * The open chat without its turns: who it is, its runs and its server's state. It keeps the same
+ * object while a reply streams in, so a part that reads only this doesn't re-render per token.
+ */
 export function useChatStructure(): ChatStructure {
   const value = use(Structure);
   if (value === undefined) throw new Error("A chat part needs a ChatProvider.");
@@ -88,6 +91,10 @@ export function useChatStructure(): ChatStructure {
 
 const ActiveChatContext = createContext<ActiveChat | undefined>(undefined);
 
+/**
+ * The open chat in full, turns included. It changes with every streamed token, so a part that
+ * doesn't draw turns should read {@link useChatStructure} or {@link useChatPresentation}.
+ */
 export function useActiveChat(): ActiveChat {
   const chat = use(ActiveChatContext);
 

@@ -1,6 +1,6 @@
 module github.com/interfaces-lab/nyte/apps/ios/modules/nyte-tailscale/go
 
-go 1.27.4
+go 1.27.5
 
 require tailscale.com v1.106.4
 

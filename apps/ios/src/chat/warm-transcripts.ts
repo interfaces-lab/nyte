@@ -9,9 +9,9 @@ export const WARM_CHATS = 8;
 export type ReadSnapshot = (chat: IdChat, signal: AbortSignal) => Promise<ChatsChange | undefined>;
 
 /**
- * Keeps the newest chats' transcripts so they open at once, like the ones visited before. It reads
- * one chat at a time, skips any it already read at the row's `updated_at`, and starts over with
- * the newest list each time the list changes.
+ * Keeps the newest chats' transcripts so they open at once, like the ones visited before. `warm`
+ * reads one chat at a time and skips archived chats, side chats and any it already read at the
+ * row's `updated_at`. Each call to `warm` stops the run before it, and `stop` ends the current run.
  */
 export function createTranscriptWarmer({
   storage,

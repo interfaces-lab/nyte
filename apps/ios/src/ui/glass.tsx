@@ -180,8 +180,8 @@ const surface = StyleSheet.create({
     justifyContent: "center",
   },
   pill: { borderRadius: radii.capsule, borderCurve: "circular" },
-  expanded: { borderRadius: radii.group, borderCurve: "continuous" },
-  menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
+  expanded: { borderRadius: radii.composer, borderCurve: "continuous" },
+  menu: { flex: 1, borderRadius: radii.composer, borderCurve: "continuous" },
   morph: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
   lens: { position: "absolute", borderRadius: radii.capsule, borderCurve: "continuous" },
 });

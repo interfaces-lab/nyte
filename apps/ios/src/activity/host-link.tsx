@@ -1,8 +1,8 @@
-import { router, useLocalSearchParams } from "expo-router";
-import type { Href } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { SavedHost } from "../computers/connection.ts";
 import { switchHost, useHost } from "../computers/host-context.tsx";
+import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
 import { PROJECT_KEY } from "../composer/projects.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { Loader } from "../ui/loader.tsx";
@@ -55,7 +55,7 @@ export function HostLinkScreen() {
     if (saved === undefined) return;
 
     if (saved.id === active.id) {
-      openLinkTarget(store, target, (href) => router.replace(href));
+      openLinkTarget(store, target);
 
       return;
     }
@@ -64,7 +64,7 @@ export function HostLinkScreen() {
     void switchHost(saved).catch(() => {
       dropPendingLink();
       toast.error(`Couldn\u2019t switch to ${saved.name}`);
-      router.replace("/");
+      openInInbox("/");
     });
   });
 
@@ -90,7 +90,7 @@ export function openPendingLink(host: SavedHost, store: HostStore): void {
 
   if (link?.host.id !== host.id) return;
   dropPendingLink();
-  openLinkTarget(store, link.target, (href) => router.navigate(href));
+  openLinkTarget(store, link.target);
 }
 
 function holdLink(host: SavedHost, target: LinkTarget): void {
@@ -110,12 +110,12 @@ function dropPendingLink(): void {
   pending = undefined;
 }
 
-function openLinkTarget(store: HostStore, target: LinkTarget, open: (href: Href) => void): void {
+function openLinkTarget(store: HostStore, target: LinkTarget): void {
   if (target.path === "/new" && target.project !== undefined) {
     store.data.set(PROJECT_KEY, target.project);
   }
 
-  open({ pathname: target.path, params: target.params });
+  openInInbox({ pathname: target.path, params: target.params });
 }
 
 const styles = css.create({

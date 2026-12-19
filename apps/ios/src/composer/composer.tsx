@@ -52,7 +52,7 @@ export function Composer({
         <View onLayout={(event) => geometry.notes.set(event.nativeEvent.layout.height)}>
           <ComposerNotes />
         </View>
-        <Bar align="end" inset="composer">
+        <Bar align="end">
           <ComposerDropZone>
             <ComposerCapsule
               placeholder={placeholder}

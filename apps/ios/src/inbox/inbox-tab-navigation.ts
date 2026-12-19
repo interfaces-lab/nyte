@@ -1,7 +1,17 @@
 import { Keyboard } from "react-native";
 import { router } from "expo-router";
+import type { Href } from "expo-router";
 import { useTabTrigger } from "expo-router/ui";
 import { INBOX_TABS } from "./inbox-navigation.ts";
+
+/**
+ * Opens `href` over the inbox tabs. It closes every screen pushed over the tabs first, and keeps
+ * the tab's first page under `href`, so Back always lands on a list.
+ */
+export function openInInbox(href: Href): void {
+  if (router.canDismiss()) router.dismissAll();
+  router.navigate(href, { withAnchor: true });
+}
 
 /** Reselecting a tab pops its detail. Switching to another tab opens its primary page. */
 export function useInboxTabNavigation() {

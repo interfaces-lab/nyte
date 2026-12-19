@@ -5,8 +5,6 @@ import type { Projects } from "./projects.ts";
 /** New Agent: a chat that starts in the chosen folder, with the chosen model and thinking. */
 export interface NewTarget {
   readonly kind: "new";
-  /** How the started chat opens: in New Agent's place when it is a page, over the tabs from the dock. */
-  readonly opens: "replace" | "push";
   readonly projects: Projects;
   readonly model: StoreModel | undefined;
   readonly thinking: StoreThinking | undefined;

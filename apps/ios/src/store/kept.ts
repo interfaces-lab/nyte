@@ -16,7 +16,10 @@ export interface KeptGroup<T> {
   read(storage: KeptStorage, id: string): T | undefined;
   /** Keeps `value` as the most recent entry, dropping the oldest past the limit. False when it is too big to keep. */
   write(storage: KeptStorage, id: string, value: T): boolean;
-  /** Keeps already-serialized JSON `text` (with optional precomputed UTF-8 `bytes`) without re-stringifying. */
+  /**
+   * Keeps `text`, a `T` the caller has already turned into JSON, the same way `write` does. Pass
+   * `bytes` when the caller already knows the text's UTF-8 size. False when it is too big to keep.
+   */
   writeSerialized(storage: KeptStorage, id: string, text: string, bytes?: number): boolean;
 }
 
@@ -29,7 +32,10 @@ export interface KeptGroupOptions {
   readonly maxBytes: number;
 }
 
-/** The UTF-8 size of `text`, as MMKV stores it. */
+/**
+ * The UTF-8 size of `text`, as MMKV stores it, counted without encoding it. A lone surrogate counts
+ * as the 3 bytes of the replacement character that takes its place.
+ */
 export function utf8Bytes(text: string): number {
   let bytes = 0;
   const length = text.length;

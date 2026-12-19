@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
-import { router } from "expo-router";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runIsActive } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
+import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 
@@ -61,7 +61,7 @@ export function useMergeAction({
     }
 
     haptic("success");
-    router.dismissTo({ pathname: "/chat/[id]", params: { id: chat } });
+    openInInbox({ pathname: "/chat/[id]", params: { id: chat } });
   };
 
   return {

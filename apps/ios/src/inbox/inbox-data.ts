@@ -11,6 +11,7 @@ import {
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
+import { awaitingHost } from "../computers/host-status.ts";
 import { projectName, useProjects } from "../composer/projects.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
@@ -137,12 +138,13 @@ export function useInbox(filter: InboxFilter) {
   }, [seek, source?.length]);
 
   let content: InboxContent;
-  if (copy.shown && !source?.length) content = { kind: "unreachable" };
+  const lost = !awaitingHost(status);
+  if (lost && !source?.length) content = { kind: "unreachable" };
   else if (pages.isError && !visible.length) {
     content = { kind: "failed", retry: () => void refetch() };
   } else if (source === undefined) content = { kind: "loading" };
   else if (visible.length) content = { kind: "rows", rows: visible };
-  else if (!copy.shown && (paging === "loading" || seek)) content = { kind: "loading" };
+  else if (!lost && (paging === "loading" || seek)) content = { kind: "loading" };
   else if (search) content = { kind: "noMatches" };
   else if (project !== undefined) {
     content = { kind: "emptyProject", name: nameProject(project), active: show === "active" };

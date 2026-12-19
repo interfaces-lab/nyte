@@ -595,7 +595,9 @@ function sliceContainsId(items: readonly TranscriptItem[], id: string): boolean 
 
 /**
  * One transcript's items across renders. An item whose row draws the same as before stays the
- * same object, so the list doesn't render it again or lose its measured height.
+ * same object, so the list doesn't render it again or lose its measured height. A turn whose view
+ * is the same object as last time, in the same place, reuses its items without building its rows
+ * again, so a token streaming into the last turn rebuilds only that turn.
  */
 export function createTranscriptItems(): (source: TranscriptSource) => readonly TranscriptItem[] {
   const previous = new Map<string, TranscriptItem>();

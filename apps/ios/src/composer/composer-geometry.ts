@@ -54,7 +54,7 @@ export interface CardGeometry {
 }
 
 function capsuleFrame(windowWidth: number): { left: number; width: number } {
-  return { left: space.turn, width: windowWidth - space.turn * 2 };
+  return { left: space.gutter, width: windowWidth - space.gutter * 2 };
 }
 
 /** The top of the capsule's own content, the strip and the input body, down the window. */

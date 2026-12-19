@@ -8,7 +8,12 @@ import {
   UNREACHABLE_MS,
 } from "../src/computers/host-presentation.ts";
 import type { HostPresentation } from "../src/computers/host-presentation.ts";
-import { machineSymbol, statusCopy, statusShown } from "../src/computers/host-status.ts";
+import {
+  awaitingHost,
+  machineSymbol,
+  statusCopy,
+  statusShown,
+} from "../src/computers/host-status.ts";
 import type { Reachability } from "../src/computers/network.ts";
 import type { TailnetGate } from "../src/computers/tailnet-gate.ts";
 
@@ -276,5 +281,18 @@ describe("what the presentation's readers see", () => {
 
     expect(publishes()).toBe(0);
     expect(screen).toBe(5);
+  });
+});
+
+describe("awaitingHost", () => {
+  it("keeps a screen's placeholder while a dial may still answer, and gives up once the host is gone", () => {
+    expect(awaitingHost({ kind: "live" })).toBe(true);
+    expect(awaitingHost({ kind: "syncing" })).toBe(true);
+    expect(awaitingHost({ kind: "connecting", shown: true })).toBe(true);
+    expect(awaitingHost({ kind: "away", phase: "reconnecting" })).toBe(true);
+    expect(awaitingHost({ kind: "away", phase: "unreachable" })).toBe(false);
+    expect(awaitingHost({ kind: "away", phase: "unstable" })).toBe(false);
+    expect(awaitingHost({ kind: "offline" })).toBe(false);
+    expect(awaitingHost({ kind: "blocked", reason: "tailscale-sign-in" })).toBe(false);
   });
 });

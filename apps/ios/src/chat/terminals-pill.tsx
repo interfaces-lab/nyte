@@ -18,9 +18,10 @@ const MINUTE = 60_000;
 
 /**
  * The dock's pill while jobs the chat's agent started run in its terminals, as "2 terminals". Its
- * menu lists each by its command and how long it has run, in whole minutes; choosing one stops
- * it, Stop All ends every one, and Show Terminals opens the chat's terminals. Hidden while none
- * runs.
+ * menu lists each by its command and how long it has run, in whole minutes, and choosing one stops
+ * it. A job without a live terminal shows dimmed with its note, and can't be stopped from here.
+ * Stop All, shown once two or more can stop, ends them all. Show Terminals opens the chat's
+ * terminals. Hidden while none runs.
  */
 export function TerminalsPill() {
   const connection = useConnection();

@@ -6,7 +6,7 @@ export const MAX_ATTACHMENTS = 10;
 
 /**
  * The most bytes one attachment may hold: the server's limit on a `PUT /api/attachments`,
- * `uploadLimit` in `server/attachments`.
+ * `uploadLimit` in `server/modules/attachments`.
  */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 

@@ -85,6 +85,30 @@ export function statusShown(status: HostStatus): boolean {
     : status.kind !== "live" && status.kind !== "syncing";
 }
 
+/**
+ * Whether the host may answer any moment: live, syncing, a first dial or a redial still in its
+ * grace. A screen with nothing saved keeps its placeholder then; its empty state is for a host
+ * that is gone or needs the person.
+ */
+export function awaitingHost(status: HostStatus): boolean {
+  switch (status.kind) {
+    case "live":
+    case "syncing":
+    case "connecting":
+      return true;
+    case "away":
+      return status.phase === "reconnecting";
+    case "offline":
+    case "blocked":
+      return false;
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+}
+
 /** The connection sheet’s symbol and the banner’s tone. */
 export type StatusIcon = "progress" | "offline" | "warning" | "blocked";
 
@@ -282,10 +306,6 @@ export function missingContentCopy(
       };
     }
     return { title: copy.headline, detail: copy.detail };
-  }
-
-  if (status.kind === "live" || status.kind === "syncing" || copy.glyph === "progress") {
-    return { title: `Loading ${resource}`, detail: `Waiting for a reply from ${host}.` };
   }
 
   const title =

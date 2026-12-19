@@ -29,10 +29,14 @@ let lastLive: WorkProps | undefined;
 let queue: Promise<void> = Promise.resolve();
 
 /**
- * Keeps the active server's Lock Screen and Dynamic Island activity in line with its chats while
- * the app runs. When the server stops answering or the app stays backgrounded past the stale
- * window, the activity keeps its last chats and goes stale, which stops its clocks. It ends when
- * nothing runs or waits, when switching to another server, or when no server is saved.
+ * Keeps the Lock Screen and Dynamic Island activity of `server`, the active server, in line with
+ * `work` while the app runs. `work` is undefined until the server's feeds load, and the activity
+ * waits for it.
+ *
+ * The activity goes stale, keeping its last chats and stopping its clocks, when `reachable` turns
+ * false or when the app sits in the background for 15 minutes without an update. It ends when
+ * nothing runs or waits, and when the hook unmounts because the app switched to another server or
+ * no server is saved.
  */
 export function useWorkActivity(
   server: string,

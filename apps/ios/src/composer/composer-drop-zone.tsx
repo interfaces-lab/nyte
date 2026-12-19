@@ -54,7 +54,7 @@ const frame = StyleSheet.create({
   ring: {
     ...StyleSheet.absoluteFill,
     borderWidth: RING,
-    borderRadius: radii.group,
+    borderRadius: radii.composer,
     borderCurve: "continuous",
   },
 });

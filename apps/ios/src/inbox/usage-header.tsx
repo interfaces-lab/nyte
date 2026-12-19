@@ -12,32 +12,38 @@ import { Text as NdsText } from "@nyte-ai/ui/text";
 
 type Report = ReturnType<typeof usageReport>;
 
+/**
+ * The top of the Usage tab: the period picker, the total in `measure` with the other measure
+ * under it, a bar chart of `report` whose bars select a day or week, the share of each model, and
+ * the picker that splits the list below by folder or by chat. Tapping the total switches between
+ * cost and tokens. `notice`, when set, says why the numbers may be old and offers Retry.
+ */
 export function UsageHeader({
   range,
-  changeRange,
+  onRangeChange,
   days,
   report,
   measure,
-  toggle,
+  onMeasureToggle,
   selected,
-  select,
+  onSelect,
   split,
-  changeSplit,
+  onSplitChange,
   notice,
-  retry,
+  onRetry,
 }: {
   range: number;
-  changeRange: (days: number) => void;
+  onRangeChange: (days: number) => void;
   days: readonly string[];
   report: Report | undefined;
   measure: Measure;
-  toggle: () => void;
+  onMeasureToggle: () => void;
   selected: string | undefined;
-  select: (day: string | undefined) => void;
+  onSelect: (day: string | undefined) => void;
   split: string;
-  changeSplit: (split: string) => void;
+  onSplitChange: (split: string) => void;
   notice: string | undefined;
-  retry: () => void;
+  onRetry: () => void;
 }) {
   const theme = useTheme();
   const colors = [
@@ -62,7 +68,7 @@ export function UsageHeader({
         <Host matchContents={{ vertical: true }}>
           <Picker
             selection={range}
-            onSelectionChange={changeRange}
+            onSelectionChange={onRangeChange}
             modifiers={[pickerStyle("segmented"), accessibilityLabel("Usage period")]}
           >
             {[7, 30, 90].map((n) => (
@@ -73,7 +79,7 @@ export function UsageHeader({
           </Picker>
         </Host>
         {notice === undefined ? null : (
-          <html.button onClick={retry} style={styles.notice}>
+          <html.button onClick={onRetry} style={styles.notice}>
             <NdsText size="base" tone="secondary" tabular>
               {notice}
             </NdsText>
@@ -94,7 +100,7 @@ export function UsageHeader({
           <>
             <html.button
               style={styles.metric}
-              onClick={toggle}
+              onClick={onMeasureToggle}
               aria-label={`${usageValue(total, measure) + suffix}. Show ${other}`}
             >
               <html.span style={[textStyles.greeting, styles.number]}>
@@ -123,7 +129,7 @@ export function UsageHeader({
                     bar.total,
                     measure,
                   )}${measure === "tokens" ? " tokens" : ""}`}
-                  onPress={() => select(selected === bar.day ? undefined : bar.day)}
+                  onPress={() => onSelect(selected === bar.day ? undefined : bar.day)}
                   style={[
                     frame.column,
                     selected !== undefined && bar.day !== selected && frame.dim,
@@ -190,7 +196,7 @@ export function UsageHeader({
         <Host matchContents={{ vertical: true }}>
           <Picker
             selection={split}
-            onSelectionChange={changeSplit}
+            onSelectionChange={onSplitChange}
             modifiers={[pickerStyle("segmented"), accessibilityLabel("Break down usage by")]}
           >
             {["Folders", "Chats"].map((name) => (

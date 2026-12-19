@@ -18,7 +18,7 @@ import {
 
 /**
  * How big a button draws. `xl` fills the width at 50pt, as a screen's main action. `lg` hugs its
- * label at 44pt. `md` hugs a 15pt label at 44pt, for the actions inside a card; its outline form
+ * label at 44pt. `md` hugs a 15pt label at 44pt, for the actions inside a card. Its outline form
  * draws a ring so it reads against the card's fill.
  */
 type Size = Extract<ButtonSize, "md" | "lg" | "xl">;
@@ -42,9 +42,16 @@ export function Button({
   readonly children: string;
   /** A symbol before the label. A loading button shows a loader in its place. */
   readonly icon?: SFSymbol;
+  /**
+   * `solid` for a main action, `outline` for a secondary one on a filled background, and `ghost`
+   * for a quiet one with no fill. Defaults to `ghost`.
+   */
   readonly variant?: Extract<ButtonVariant, "solid" | "outline" | "ghost">;
+  /** `xl` fills the width at 50pt. `lg` and `md` hug the label at 44pt. Defaults to `md`. */
   readonly size?: Size;
+  /** `danger` draws the label and icon in red, for a destructive action. Defaults to `neutral`. */
   readonly tone?: Extract<ButtonTone, "neutral" | "danger">;
+  /** Runs on a tap. A disabled or loading button ignores taps. */
   readonly onClick: () => void;
 }) {
   const theme = useTheme();

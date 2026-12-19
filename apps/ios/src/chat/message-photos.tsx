@@ -23,8 +23,9 @@ const THUMB = 180;
 
 /**
  * The files a message carries, each as a square thumbnail, read from the server's
- * `/api/attachments`. Tapping an image opens the message's images full screen from that one;
- * tapping another file opens it in Quick Look; holding one opens the message's choices.
+ * `/api/attachments`. Tapping an image opens the message's images full screen from that one, and
+ * tapping another file opens it in Quick Look. Holding any of them opens the message's context
+ * menu with `choices`, which VoiceOver offers as actions too.
  */
 export function MessagePhotos({
   chat,
