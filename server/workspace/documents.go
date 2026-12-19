@@ -48,7 +48,7 @@ type Position struct {
 	Character int `json:"character"`
 }
 
-// Span is the text from Start to End.
+// Span is the text from Start up to End, not including End.
 type Span struct {
 	Start Position `json:"start"`
 	End   Position `json:"end"`
@@ -68,14 +68,15 @@ type Revision struct {
 	docState
 }
 
-// Opened is an event of documents.open: the whole text, or the edits that
-// made version from the version the event before held.
+// Opened is an event of documents.open. It holds either the whole text, or,
+// when From is set, the edits that turn the text at version From into the
+// text at Version.
 type Opened struct {
 	api.Object
 	Version int    `json:"version"`
 	Text    string `json:"text,omitzero" jsonschema:"the whole text, when from is absent"`
-	From    int    `json:"from,omitzero" jsonschema:"the version edits apply to, the event before's; absent when text is the whole text"`
-	Edits   []Edit `json:"edits,omitzero" jsonschema:"what changed from version from to version, applied in order as documents.change applies changes"`
+	From    int    `json:"from,omitzero" jsonschema:"the version of the event before, which edits start from; absent when text is the whole text"`
+	Edits   []Edit `json:"edits,omitzero" jsonschema:"the edits that turn the text at version from into the text at version, applied in order as documents.change applies changes"`
 	docState
 }
 
@@ -368,24 +369,9 @@ func onDisk(root *os.Root, path string) (string, string, fs.FileInfo, error) {
 }
 
 func (d *document) apply(edits []Edit, origin string) error {
-	text := d.text
-	applied := make([]Edit, len(edits))
-	for i, edit := range edits {
-		start, end := 0, len(text)
-		if edit.Range != nil {
-			var from, to Position
-			start, from = offset(text, edit.Range.Start)
-			end, to = offset(text, edit.Range.End)
-			if start < 0 || end < start {
-				return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has no span from line %d to line %d at version %d", d.path, edit.Range.Start.Line, edit.Range.End.Line, d.version)}
-			}
-			edit.Range = &Span{Start: from, End: to}
-		}
-		if len(text)-(end-start)+len(edit.Text) > contentLimit {
-			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)}
-		}
-		text = text[:start] + edit.Text + text[end:]
-		applied[i] = edit
+	text, applied, err := splice(fmt.Sprintf("%s at version %d", d.path, d.version), d.text, edits)
+	if err != nil {
+		return err
 	}
 	d.text, d.dirty = text, text != d.base
 	d.version++
@@ -402,6 +388,31 @@ func (d *document) apply(edits []Edit, origin string) error {
 	}
 	d.wake()
 	return nil
+}
+
+// splice applies edits to text in order, as documents.change applies changes,
+// and returns the text they make and the edits with their positions as they
+// fall in the text. name names the text in an error.
+func splice(name, text string, edits []Edit) (string, []Edit, error) {
+	applied := make([]Edit, len(edits))
+	for i, edit := range edits {
+		start, end := 0, len(text)
+		if edit.Range != nil {
+			var from, to Position
+			start, from = offset(text, edit.Range.Start)
+			end, to = offset(text, edit.Range.End)
+			if start < 0 || end < start {
+				return "", nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has no span from line %d to line %d", name, edit.Range.Start.Line, edit.Range.End.Line)}
+			}
+			edit.Range = &Span{Start: from, End: to}
+		}
+		if len(text)-(end-start)+len(edit.Text) > contentLimit {
+			return "", nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", name, contentLimit)}
+		}
+		text = text[:start] + edit.Text + text[end:]
+		applied[i] = edit
+	}
+	return text, applied, nil
 }
 
 // since returns the events that bring a follower that was sent last up to
@@ -504,23 +515,26 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-// Shared is a file's text as its editors share it, as Text answers.
+// Shared is a file's text as its editors share it, as [Workspace.Text]
+// answers it.
 type Shared struct {
 	Text string
-	// Version names the text: a version of the file's document, or the
-	// file's version on disk.
+	// Version names the text. It is a version of the file's open document,
+	// or the file's version on disk, which is [Absent] for a missing file.
 	Version string
-	// Edits make Text from the text of the version Text was asked about,
-	// applied in order as documents.change applies changes, when that is an
-	// earlier version of the same document whose edits are kept. Otherwise
-	// Edits is nil.
+	// Edits turn the text at the version Text was asked about into Text,
+	// applied in order as documents.change applies changes. It is set only
+	// when that version is an earlier one of the same open document whose
+	// edits are still kept, and is nil otherwise.
 	Edits []Edit
 	// Changed is closed when the text may have changed.
 	Changed <-chan struct{}
 }
 
-// Text returns the text of path in folder as its editors share it, and the
-// edits that made it from the version since, a Version Text answered before.
+// Text returns the text of path in folder as its editors share it, unsaved
+// changes included. since is a Version that Text answered before, or "".
+// When the text has moved on from since within the same open document,
+// [Shared.Edits] holds the edits made since then.
 func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	t, root, done, err := w.opened(folder)
 	if err != nil {
@@ -531,7 +545,7 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	if doc := w.loaded(t.root, path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		shared := Shared{Text: doc.text, Version: fmt.Sprintf("document %d.%d", doc.id, doc.version), Changed: doc.woken}
+		shared := Shared{Text: doc.text, Version: doc.versionName(), Changed: doc.woken}
 		if was, ok := strings.CutPrefix(since, fmt.Sprintf("document %d.", doc.id)); ok {
 			if version, err := strconv.Atoi(was); err == nil {
 				steps, _ := doc.stepsAfter(version)
@@ -546,8 +560,9 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	return Shared{Text: text, Version: ver, Changed: changed}, err
 }
 
-// ReadText returns the text of path in folder as editors share it, unsaved
-// changes included.
+// ReadText returns the text of path in folder as it is on disk, without the
+// unsaved changes of an open document. A binary file, or one over
+// [ContentLimit], is a bad_request error.
 func (w *Workspace) ReadText(folder, path string) (string, error) {
 	root, err := rooted(folder)
 	if err != nil {

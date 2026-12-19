@@ -25,6 +25,8 @@ const (
 	eventRootChanged     = 0x20
 	eventMount           = 0x40
 	eventUnmount         = 0x80
+	itemCreated          = 0x100
+	itemRenamed          = 0x800
 	sinceNow             = ^uint64(0)
 	utf8Encoding         = 0x08000100
 	maxQueued            = 1 << 16
@@ -105,8 +107,9 @@ type Stream struct {
 }
 
 // Watch starts watching opts.Paths and calls handle with each batch of
-// changes, from one goroutine. Paths are reported as Watch was given them,
-// even where a link resolves them elsewhere.
+// changes, from one goroutine, until the Stream is closed. Paths are
+// reported under the folders Watch was given, even where a link resolves
+// them elsewhere.
 func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	if err := load(); err != nil {
 		return nil, fmt.Errorf("fsevents: %w", err)
@@ -285,7 +288,7 @@ func receive(_, info, count uintptr, paths **byte, flags *uint32, _ uintptr) {
 				break
 			}
 		}
-		events = append(events, Event{Path: path, Rescan: rescan})
+		events = append(events, Event{Path: path, Rescan: rescan, Made: flag&(itemCreated|itemRenamed) != 0})
 	}
 
 	if !dropped && len(events) == 0 && reached == 0 {

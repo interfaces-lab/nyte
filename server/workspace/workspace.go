@@ -31,10 +31,12 @@ type Options struct {
 	Dir string
 }
 
-// Workspace is the service that serves the folders.
+// Workspace serves the owner's folders, through the API methods that Methods
+// returns and through its exported methods. Make one with [New] and stop it
+// with Close. It is safe for concurrent use.
 type Workspace struct {
-	// Review is told what the API writes, moves and removes for the owner;
-	// nothing is when nil. Set it before the first call.
+	// Review, when not nil, is told about each file the API writes, moves or
+	// removes for the owner. Set it before the first call.
 	Review Reviewer
 
 	dir  string
@@ -60,8 +62,9 @@ type lease struct {
 	release func()
 }
 
-// Cursor marks a version of what a watch follows, so a call can say which
-// change it made.
+// Cursor marks a point in what a watch follows. A call that changes a folder
+// or a repository answers the cursor after its change, and a watch event at
+// that cursor or a later one has seen the change.
 type Cursor = api.Cursor
 
 type written struct {
@@ -69,12 +72,15 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
-// New returns the service.
+// New returns a Workspace that keeps the server's own git data in opts.Dir.
+// It follows a folder only while a call or a watch uses it, and for a few
+// minutes after.
 func New(opts Options) *Workspace {
 	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
 }
 
-// Close stops watching every folder.
+// Close stops watching every folder and repository, drops every open
+// document with its unsaved text, and closes the record of pushes.
 func (w *Workspace) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -91,7 +97,8 @@ func (w *Workspace) Close() error {
 	return nil
 }
 
-// Methods returns the API methods the service serves.
+// Methods returns the files, documents, git and github API methods the
+// workspace serves.
 func (w *Workspace) Methods() []api.Method {
 	const (
 		folder  = " folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports."
@@ -121,7 +128,7 @@ func (w *Workspace) Methods() []api.Method {
 		api.Define("github.status", "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to. gh is ready, with that account's login; missing when gh isn't installed; signed_out when it has no github.com account; or failed, with problem saying why. repository is the GitHub repository a remote points at, upstream, github and origin before any other, and is absent when no remote points at github.com. pull_request is the branch's pull request as gh pr view finds it, open or the latest closed or merged one, with its checks, each pending, passed, failed or skipped; the branch is HEAD's, as owner:branch when it tracks a fork. It is absent when gh isn't ready, there is no repository, HEAD is on no branch, or the branch has none; problem says why when gh couldn't read it. Nothing is cached: each call asks GitHub again."+folder, w.gitHubStatus, api.Repeatable),
 		api.Define("github.create_pull_request", "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them. Push the branch first. Without a title or a body, gh fills what is missing from the branch's commits; draft opens it as a draft. GitHub holds one open pull request per branch, so sending the call again is safe: when one is open, outcome is exists and it is that one, with nothing opened. Otherwise outcome is created. gh missing or signed out, no GitHub remote, HEAD on no branch, and what gh refuses come back as a conflict that says why."+folder, w.openPullRequest, api.Repeatable),
 		api.Define("files.stat", "Say whether something is at an absolute path on the server's machine, and whether it is a folder, without reading it, listing it or watching it. A path that isn't there, or that the server may not look at, answers exists false.", w.stat, api.Repeatable),
-		api.Stream("files.watch", "Follow the files in a folder. The first event lists them all, with what was written before the call: files, ignored and truncated. Each event after it has from, the cursor of the event before, and what changed since: files has the paths listed now that weren't and ignored the paths ignored now that weren't, each leaving the other list if it was there, and removed has the paths that are in neither any more. Paths are relative to root, which is the folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.", w.watchFiles, api.Repeatable),
+		api.Stream("files.watch", "Follow the files in a folder. The first event lists the whole folder in files, ignored and truncated, with every write answered before the call. Each event after it has from, the cursor of the event before, and lists only what changed since then: files has the paths that became listed, ignored the paths that became ignored, and removed the paths that are in neither list any more. A path that moves from one list to the other is named only in the list it joined. Paths are relative to root, which is the folder, use slashes, and end in a slash for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.", w.watchFiles, api.Repeatable),
 		api.Define("files.read", "Read a file. A file that is UTF-8 text has text, and any other says binary; with base64 the bytes come as base64 whatever they are. version names the content: pass it to files.write as expect. A file over the limit has no content and no version, and limit says how many bytes that is. An empty file has no text and is not binary."+within, w.read, api.Repeatable),
 		api.Stream("files.follow", "Follow one file's content: files.read that stays open. The first event is what files.read answers, and another comes whenever the file holds something else. Since version names the content, a file touched or rewritten with the same bytes sends nothing. A file caught while it is being written is sent as it is, and again when the write is done. A file that is gone, or not there yet, is an event that says absent, with absent as its version, and the call stays open for its return. Pass the version you hold and the first event waits until the file differs from it. Open one per file a user has open; cancel it when they close the file."+within, w.follow, api.Repeatable),
 		api.Define("files.write", "Write a file, making it and the folders above it when they aren't there. Give text, or base64 for other bytes; neither makes an empty file. With expect, the write happens only if the file is still as you read it: expect is the version files.read answered, or absent for a file that must not be there yet, and anything else on disk is a conflict that changes nothing. Without expect the file is replaced whatever it holds. The answer has the new content's version."+changed+within, w.write),
@@ -129,9 +136,9 @@ func (w *Workspace) Methods() []api.Method {
 		api.Define("files.move", "Move or rename a file or a folder, making the folders above where it goes. A path that is already taken is a conflict."+changed+within, w.move),
 		api.Define("files.copy", "Copy a file, or a folder with everything in it, making the folders above where the copy goes. A path that is already taken is a conflict, and so is a folder copied into itself. A symbolic link is copied as a link."+changed+within, w.copy),
 		api.Define("files.remove", "Remove files and folders by moving them to the user's Trash, where they can be put back from."+changed+within, w.remove),
-		api.Stream("documents.open", "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version the event before had, and the edits that made its version from that one, applied in order as documents.change applies changes; when those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from is its version changed no text, only disk, dirty or conflict. Each edit increments the version. origin identifies who made the event's edits. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty."+within, w.openDocument, api.Repeatable),
+		api.Stream("documents.open", "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only disk, dirty or conflict. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty."+within, w.openDocument, api.Repeatable),
 		api.Define("documents.read", "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send."+within, w.readDocument, api.Repeatable),
-		api.Define("documents.change", "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end, before the line break, and documents.open sends the change with that character. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version."+within, w.changeDocument),
+		api.Define("documents.change", "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end of the line, before the line break, and documents.open sends the edit with the character where it landed. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version."+within, w.changeDocument),
 		api.Define("documents.save", "Write a document's text to its file. If the file changed on disk since the document read it, the save is a conflict that writes nothing and marks the document; overwrite writes anyway. The answer is what files.write answers."+within, w.saveDocument),
 		api.Define("documents.reload", "Replace a document's text with its file's, which drops the unsaved changes. With merge, the unsaved changes are kept and merged with the file's as git merge-file merges them: where both changed the same lines, both stay in the text between conflict markers. Either way the conflict is settled, and the text arrives as a change with the origin disk or merge."+within, w.reloadDocument),
 		api.Stream("files.search", "Search the text of a folder's files, in everything git doesn't ignore, hidden files included. query is taken as written unless regex says it is a pattern; case is ignored unless case_sensitive. include and exclude are globs, and one without a slash matches a name in any folder. Each event is one file with its matches: line and column count from 1, column and length are in UTF-16 units, and text is the line, cut when very long. The search stops at limit matches, 2000 unless given, and the result says truncated. It is run by ripgrep when the machine has it and by git grep when not; git grep reads extended regular expressions and gives a length only for a query taken as written."+within, w.search),

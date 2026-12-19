@@ -13,11 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
@@ -128,10 +126,15 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 
 // TestMain runs the test binary as a language server when a test starts it
 // as one: a server that is asked for diagnostics, as tsgo is, and never
-// publishes them on its own, and that takes changes as edits.
+// publishes them on its own, and that takes changes as edits; or a scripted
+// server, which asks the client what a test tells it to.
 func TestMain(m *testing.M) {
-	if os.Getenv("NYTE_TEST_LANGUAGE_SERVER") == "pull" {
+	switch os.Getenv("NYTE_TEST_LANGUAGE_SERVER") {
+	case "pull":
 		servePulledDiagnostics(os.Stdin, os.Stdout)
+		return
+	case "scripted":
+		serveScripted(os.Stdin, os.Stdout)
 		return
 	}
 	os.Exit(m.Run())
@@ -157,28 +160,10 @@ func servePulledDiagnostics(in io.Reader, out io.Writer) {
 	}
 	texts := map[string]string{}
 	wholes := 0
-	offset := func(text string, at position) int {
-		lines := strings.SplitAfter(text, "\n")
-		start := len(strings.Join(lines[:min(at.Line, len(lines))], ""))
-		return start + len(string(utf16.Decode(utf16.Encode([]rune(text[start:]))[:at.Character])))
-	}
 	reader := bufio.NewReader(in)
 	for {
-		var length int
-		for {
-			header, err := reader.ReadString('\n')
-			if err != nil {
-				return
-			}
-			if header == "\r\n" {
-				break
-			}
-			if value, ok := strings.CutPrefix(header, "Content-Length: "); ok {
-				length, _ = strconv.Atoi(strings.TrimSpace(value))
-			}
-		}
-		body := make([]byte, length)
-		if _, err := io.ReadFull(reader, body); err != nil {
+		body, err := readFrame(reader)
+		if err != nil {
 			return
 		}
 		var got message
@@ -201,7 +186,7 @@ func servePulledDiagnostics(in io.Reader, out io.Writer) {
 					texts[got.Params.TextDocument.URI] = change.Text
 					continue
 				}
-				texts[got.Params.TextDocument.URI] = text[:offset(text, change.Range.Start)] + change.Text + text[offset(text, change.Range.End):]
+				texts[got.Params.TextDocument.URI] = text[:utf16Offset(text, change.Range.Start)] + change.Text + text[utf16Offset(text, change.Range.End):]
 			}
 		case "textDocument/diagnostic":
 			items := []any{}

@@ -33,21 +33,69 @@ const (
 	incrementalSync = 2
 )
 
+// capabilities are what the client side of each server says it handles. What
+// goes to the editor, such as completions and code actions, passes through
+// untouched. What the server asks the client for is handled in answer.
 var capabilities = jsontext.Value(`{
-	"workspace": {"configuration": true, "workspaceFolders": true},
+	"window": {"workDoneProgress": true},
+	"workspace": {
+		"configuration": true,
+		"workspaceFolders": true,
+		"applyEdit": true,
+		"workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename", "delete"], "failureHandling": "abort"},
+		"didChangeWatchedFiles": {"dynamicRegistration": true, "relativePatternSupport": true},
+		"executeCommand": {},
+		"symbol": {},
+		"fileOperations": {"willRename": true, "didRename": true},
+		"diagnostics": {"refreshSupport": true}
+	},
 	"textDocument": {
 		"synchronization": {},
-		"publishDiagnostics": {"relatedInformation": true},
+		"publishDiagnostics": {"relatedInformation": true, "tagSupport": {"valueSet": [1, 2]}, "codeDescriptionSupport": true},
 		"diagnostic": {},
 		"hover": {"contentFormat": ["markdown", "plaintext"]},
-		"completion": {"completionItem": {"snippetSupport": false, "documentationFormat": ["markdown", "plaintext"]}},
+		"completion": {
+			"contextSupport": true,
+			"completionItem": {
+				"snippetSupport": true,
+				"documentationFormat": ["markdown", "plaintext"],
+				"deprecatedSupport": true,
+				"tagSupport": {"valueSet": [1]},
+				"labelDetailsSupport": true,
+				"resolveSupport": {"properties": ["documentation", "detail", "additionalTextEdits"]}
+			}
+		},
+		"signatureHelp": {
+			"contextSupport": true,
+			"signatureInformation": {
+				"documentationFormat": ["markdown", "plaintext"],
+				"parameterInformation": {"labelOffsetSupport": true},
+				"activeParameterSupport": true
+			}
+		},
+		"declaration": {},
 		"definition": {},
 		"typeDefinition": {},
+		"implementation": {},
 		"references": {},
+		"documentHighlight": {},
 		"documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
+		"callHierarchy": {},
 		"rename": {"prepareSupport": true},
-		"codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"]}}},
+		"codeAction": {
+			"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.move", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"]}},
+			"isPreferredSupport": true,
+			"disabledSupport": true,
+			"dataSupport": true,
+			"resolveSupport": {"properties": ["edit"]}
+		},
 		"formatting": {},
+		"rangeFormatting": {},
+		"onTypeFormatting": {},
+		"inlayHint": {},
+		"foldingRange": {},
+		"selectionRange": {},
+		"linkedEditingRange": {},
 		"semanticTokens": {
 			"requests": {"full": true},
 			"tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label"],
@@ -57,18 +105,24 @@ var capabilities = jsontext.Value(`{
 	}
 }`)
 
+// instance is one running language server for one project root.
 type instance struct {
 	server *server
-	root   string
-	cmd    *exec.Cmd
-	tree   tree.Tree
-	trees  *tree.Ledger
+	// root is the project's root, and folder the folder it was found in,
+	// which holds it: the folder the owner opened.
+	root, folder string
+	files        *workspace.Workspace
+	cmd          *exec.Cmd
+	tree         tree.Tree
+	trees        *tree.Ledger
 
 	ready, done chan struct{}
-	// pulling, incremental and legend are written once by initialize before
-	// ready closes. incremental says the server takes a change as edits.
+	// pulling, incremental, legend and renames are written once by
+	// initialize before ready closes. incremental says the server takes a
+	// change as edits, and renames which file moves it is told of.
 	pulling, incremental bool
 	legend               legend
+	renames              renames
 
 	writing sync.Mutex
 	stdin   io.WriteCloser
@@ -89,6 +143,18 @@ type instance struct {
 	// shuts the instance down once there are none.
 	holds map[string]int
 	idle  *time.Timer
+	// refreshed is closed when the server asks for its diagnostics again.
+	refreshed chan struct{}
+	// working is the work the server reports on, latest last, and worked
+	// the work it ended last.
+	working []work
+	worked  *Progress
+	// watchers are the files the server asked to be told of, by the ID it
+	// registered them with. unwatch stops watching folder. unwatched says
+	// the server has exited, and nothing more is watched for it.
+	watchers  map[string][]watcher
+	unwatch   func()
+	unwatched bool
 }
 
 type (
@@ -135,21 +201,26 @@ type (
 	}
 )
 
-// launch starts argv as the server s for root, in a session of its own whose
-// processes carry a tag recorded in trees until they have all ended.
-func launch(ctx context.Context, s *server, argv []string, root string, trees *tree.Ledger) *instance {
+// launch starts argv as the server s for root, found in folder, in a session
+// of its own whose processes carry a tag recorded in trees until they have
+// all ended.
+func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger) *instance {
 	in := &instance{
-		server:  s,
-		root:    root,
-		tree:    tree.Tree{Tag: uuid.NewV7().String()},
-		trees:   trees,
-		ready:   make(chan struct{}),
-		done:    make(chan struct{}),
-		shown:   map[string]shown{},
-		state:   StateStarting,
-		waiting: map[int64]chan message{},
-		pushed:  map[string]*pushed{},
-		holds:   map[string]int{},
+		server:    s,
+		root:      root,
+		folder:    folder,
+		files:     files,
+		tree:      tree.Tree{Tag: uuid.NewV7().String()},
+		trees:     trees,
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
+		shown:     map[string]shown{},
+		state:     StateStarting,
+		waiting:   map[int64]chan message{},
+		pushed:    map[string]*pushed{},
+		holds:     map[string]int{},
+		refreshed: make(chan struct{}),
+		watchers:  map[string][]watcher{},
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
 	in.cmd.Dir = root
@@ -181,12 +252,14 @@ func launch(ctx context.Context, s *server, argv []string, root string, trees *t
 	}
 	in.tree.Session = in.cmd.Process.Pid
 
-	go in.read(stdout)
+	go in.read(ctx, stdout)
 	go in.wait()
 	go in.initialize(ctx)
 	return in
 }
 
+// initialize runs the LSP handshake and keeps what the server says it can
+// do. It closes in.ready when done, with in ready or failed.
 func (in *instance) initialize(ctx context.Context) {
 	defer close(in.ready)
 
@@ -208,7 +281,7 @@ func (in *instance) initialize(ctx context.Context) {
 		RootURI:               uri,
 		WorkspaceFolders:      []folder{{URI: uri, Name: filepath.Base(in.root)}},
 		Capabilities:          capabilities,
-		InitializationOptions: in.server.settings,
+		InitializationOptions: in.server.options,
 	})
 	var answer struct {
 		Capabilities struct {
@@ -217,6 +290,16 @@ func (in *instance) initialize(ctx context.Context) {
 			SemanticTokensProvider struct {
 				Legend legend `json:"legend"`
 			} `json:"semanticTokensProvider"`
+			Workspace struct {
+				FileOperations struct {
+					WillRename struct {
+						Filters []fileFilter `json:"filters"`
+					} `json:"willRename"`
+					DidRename struct {
+						Filters []fileFilter `json:"filters"`
+					} `json:"didRename"`
+				} `json:"fileOperations"`
+			} `json:"workspace"`
 		} `json:"capabilities"`
 	}
 	if err == nil {
@@ -227,6 +310,11 @@ func (in *instance) initialize(ctx context.Context) {
 	if err == nil {
 		err = in.notify("initialized", struct{}{})
 	}
+	if err == nil && in.server.announce {
+		err = in.notify("workspace/didChangeConfiguration", struct {
+			Settings jsontext.Value `json:"settings"`
+		}{Settings: in.server.settings})
+	}
 	if err != nil {
 		in.fail(err.Error())
 		_ = in.cmd.Process.Kill()
@@ -235,6 +323,8 @@ func (in *instance) initialize(ctx context.Context) {
 
 	in.pulling = len(answer.Capabilities.DiagnosticProvider) > 0 && !bytes.Equal(answer.Capabilities.DiagnosticProvider, []byte("null"))
 	in.legend = answer.Capabilities.SemanticTokensProvider.Legend
+	moves := answer.Capabilities.Workspace.FileOperations
+	in.renames = renames{will: compileFilters(moves.WillRename.Filters), did: compileFilters(moves.DidRename.Filters)}
 	// textDocumentSync is a TextDocumentSyncKind, or options whose change is one.
 	var sync struct {
 		Change int `json:"change"`
@@ -251,6 +341,8 @@ func (in *instance) initialize(ctx context.Context) {
 	in.mu.Unlock()
 }
 
+// shutdown asks the server to exit, and kills it when it hasn't by the time
+// ctx ends.
 func (in *instance) shutdown(ctx context.Context) {
 	if _, err := in.call(ctx, "shutdown", nil); err == nil {
 		_ = in.notify("exit", nil)
@@ -275,8 +367,8 @@ func (in *instance) closeStdin() {
 
 // read takes the server's messages until its stdout ends. A server whose
 // stdout breaks framing is killed.
-func (in *instance) read(stdout io.Reader) {
-	err := in.receive(bufio.NewReader(stdout))
+func (in *instance) read(ctx context.Context, stdout io.Reader) {
+	err := in.receive(ctx, bufio.NewReader(stdout))
 	in.closeStdin()
 	if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
 		in.mu.Lock()
@@ -306,13 +398,23 @@ func (in *instance) wait() {
 		reason += "; it said: " + stderr
 	}
 	in.fail(reason)
+	in.mu.Lock()
+	in.unwatched = true
+	unwatch := in.unwatch
+	in.mu.Unlock()
+	if unwatch != nil {
+		unwatch()
+	}
 	if in.tree.End(stopWithin) == nil {
 		in.trees.Remove(in.tree.Tag)
 	}
 	close(in.done)
 }
 
-func (in *instance) receive(r *bufio.Reader) error {
+// receive reads messages from r and routes each one: an answer to its
+// waiting call, a request to answer, or a notification of diagnostics or
+// progress. It returns when reading fails.
+func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 	for {
 		body, err := frame(r)
 		if err != nil {
@@ -329,13 +431,16 @@ func (in *instance) receive(r *bufio.Reader) error {
 		case m.Method == "":
 			in.answered(m)
 		case m.ID != nil:
-			go in.answer(m)
+			go in.answer(ctx, m)
 		case m.Method == "textDocument/publishDiagnostics":
 			in.publish(m.Params)
+		case m.Method == "$/progress":
+			in.progressed(m.Params)
 		}
 	}
 }
 
+// frame reads one message's headers from r and returns its body.
 func frame(r *bufio.Reader) ([]byte, error) {
 	var length string
 	for {
@@ -364,6 +469,7 @@ func frame(r *bufio.Reader) ([]byte, error) {
 	return body, err
 }
 
+// answered hands the answer m to the call that waits for it, if any.
 func (in *instance) answered(m message) {
 	id, err := strconv.ParseInt(string(m.ID), 10, 64)
 	if err != nil {
@@ -378,24 +484,52 @@ func (in *instance) answered(m message) {
 	}
 }
 
-func (in *instance) answer(request message) {
+// answer answers a request the server sent. It runs on a goroutine of its
+// own, so a request the server sends while it works on one of the client's,
+// such as workspace/applyEdit during workspace/executeCommand, is answered
+// while the client's still waits.
+func (in *instance) answer(ctx context.Context, request message) {
 	reply := outMessage{ID: request.ID, Result: jsontext.Value("null")}
 	switch request.Method {
 	case "workspace/configuration":
 		var p struct {
-			Items []jsontext.Value `json:"items"`
+			Items []struct {
+				Section string `json:"section"`
+			} `json:"items"`
 		}
 		_ = json.Unmarshal(request.Params, &p)
-		reply.Result = make([]any, len(p.Items))
+		sections := make([]jsontext.Value, len(p.Items))
+		for i, item := range p.Items {
+			sections[i] = in.server.section(item.Section)
+		}
+		reply.Result = sections
 	case "workspace/workspaceFolders":
 		reply.Result = []folder{{URI: fileURI(in.root), Name: filepath.Base(in.root)}}
-	case "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create":
+	case "workspace/applyEdit":
+		reply.Result = in.applyEdit(ctx, request.Params)
+	case "client/registerCapability":
+		in.register(request.Params)
+	case "client/unregisterCapability":
+		in.unregister(request.Params)
+	case "workspace/diagnostic/refresh":
+		in.mu.Lock()
+		close(in.refreshed)
+		in.refreshed = make(chan struct{})
+		in.mu.Unlock()
+	case "window/workDoneProgress/create", "window/showMessageRequest",
+		"workspace/inlayHint/refresh", "workspace/semanticTokens/refresh", "workspace/codeLens/refresh",
+		// typescript-language-server asks to start renaming what a refactor
+		// named, such as an extracted constant, once it has applied it.
+		// Only the editor could, and it isn't asked; the refactor stands.
+		"_typescript.rename":
 	default:
 		reply.Result, reply.Error = nil, &rpcError{Code: methodNotFound, Message: request.Method + " is not supported"}
 	}
 	_ = in.send(reply)
 }
 
+// publish keeps the diagnostics a textDocument/publishDiagnostics carries
+// and wakes whoever waits on them.
 func (in *instance) publish(params jsontext.Value) {
 	var p struct {
 		URI         string           `json:"uri"`
@@ -417,6 +551,8 @@ func (in *instance) publish(params jsontext.Value) {
 	}
 }
 
+// published returns the diagnostics the server last pushed for uri, and a
+// channel that closes when it pushes again.
 func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -427,6 +563,8 @@ func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	return p.diagnostics, p.woken
 }
 
+// pushedFor returns the entry for uri, making it when there is none. The
+// caller holds in.mu.
 func (in *instance) pushedFor(uri string) *pushed {
 	p, ok := in.pushed[uri]
 	if !ok {
@@ -439,22 +577,22 @@ func (in *instance) pushedFor(uri string) *pushed {
 // sync shows the server the file t names and every document open under its
 // root as their editors share them, and closes the files it was shown before
 // that are no longer open in an editor or held by a user of the instance.
-func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{}, error) {
+func (in *instance) sync(t target) (<-chan struct{}, error) {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
 	rel, _ := filepath.Rel(in.root, t.file())
-	changed, err := in.show(files, rel)
+	changed, err := in.show(rel)
 	if err != nil {
 		return nil, err
 	}
 
-	open := files.Open(in.root)
+	open := in.files.Open(in.root)
 	for _, path := range open {
 		if path == rel || in.server.language(path) == "" {
 			continue
 		}
-		if _, err := in.show(files, path); err != nil {
+		if _, err := in.show(path); err != nil {
 			return nil, err
 		}
 	}
@@ -468,26 +606,34 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 	}
 	in.mu.Unlock()
 	for _, path := range closing {
-		uri := fileURI(filepath.Join(in.root, path))
-		var params textDocParams
-		params.TextDocument.URI = uri
-		if err := in.notify("textDocument/didClose", params); err != nil {
+		if err := in.hide(path); err != nil {
 			return nil, err
 		}
-		delete(in.shown, path)
-		in.mu.Lock()
-		delete(in.pushed, uri)
-		in.mu.Unlock()
 	}
 	return changed, nil
+}
+
+// hide closes path, which the server was shown. The caller holds in.syncing.
+func (in *instance) hide(path string) error {
+	uri := fileURI(filepath.Join(in.root, path))
+	var params textDocParams
+	params.TextDocument.URI = uri
+	if err := in.notify("textDocument/didClose", params); err != nil {
+		return err
+	}
+	delete(in.shown, path)
+	in.mu.Lock()
+	delete(in.pushed, uri)
+	in.mu.Unlock()
+	return nil
 }
 
 // show shows the server path's text as its editors share it: whole when the
 // server hasn't seen it, and as the edits since the version it saw when the
 // server takes edits and they are kept.
-func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct{}, error) {
+func (in *instance) show(path string) (<-chan struct{}, error) {
 	was, opened := in.shown[path]
-	shared, err := files.Text(in.root, path, was.version)
+	shared, err := in.files.Text(in.root, path, was.version)
 	if err != nil {
 		return nil, err
 	}
@@ -527,6 +673,9 @@ func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct
 	return shared.Changed, err
 }
 
+// call sends a request and waits for its result. An error the server answers
+// with is a bad_request *api.Error. When ctx ends first, the server is told
+// to cancel the request.
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	in.mu.Lock()
 	in.next++
@@ -566,6 +715,7 @@ func (in *instance) notify(method string, params any) error {
 	return in.send(outMessage{Method: method, Params: params})
 }
 
+// send writes m to the server's stdin, framed with its length.
 func (in *instance) send(m outMessage) error {
 	m.JSONRPC = "2.0"
 	body, err := json.Marshal(m)
@@ -578,6 +728,7 @@ func (in *instance) send(m outMessage) error {
 	return err
 }
 
+// fail marks in failed for reason, unless it failed already.
 func (in *instance) fail(reason string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -592,6 +743,8 @@ func (in *instance) status() (State, string) {
 	return in.state, in.message
 }
 
+// tail is an [io.Writer] that keeps the last 4 KiB written to it. It is safe
+// for concurrent use.
 type tail struct {
 	mu   sync.Mutex
 	kept []byte

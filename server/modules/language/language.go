@@ -42,7 +42,12 @@ type server struct {
 	commands  [][]string
 	languages map[string]string
 	markers   []string
-	settings  jsontext.Value
+	// options are the initializationOptions. settings are what
+	// workspace/configuration answers, by section; announce says they are
+	// also pushed with workspace/didChangeConfiguration once the server is
+	// initialized, for a server that reads some only from there.
+	options, settings jsontext.Value
+	announce          bool
 }
 
 var servers = []server{
@@ -51,7 +56,8 @@ var servers = []server{
 		commands:  [][]string{{"gopls"}},
 		languages: map[string]string{".go": "go", "go.mod": "go.mod", "go.work": "go.work"},
 		markers:   []string{"go.work", "go.mod"},
-		settings:  jsontext.Value(`{"semanticTokens": true, "semanticTokenTypes": {"keyword": false, "comment": false, "string": false, "number": false, "operator": false}}`),
+		options:   jsontext.Value(goplsSettings),
+		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 	},
 	{
 		name:     "typescript",
@@ -60,7 +66,10 @@ var servers = []server{
 			".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript", ".jsx": "javascriptreact",
 			".mts": "typescript", ".cts": "typescript", ".mjs": "javascript", ".cjs": "javascript",
 		},
-		markers: []string{"tsconfig.json", "jsconfig.json", "package.json"},
+		markers:  []string{"tsconfig.json", "jsconfig.json", "package.json"},
+		options:  jsontext.Value(typescriptOptions),
+		settings: jsontext.Value(typescriptSettings),
+		announce: true,
 	},
 	{
 		name:      "rust-analyzer",
@@ -168,19 +177,32 @@ func (State) JSONSchema() *jsonschema.Schema {
 // Status reports how the server for a project is doing, as language.status
 // answers.
 type Status struct {
-	Name    string `json:"name"`
-	Root    string `json:"root"`
-	State   State  `json:"state"`
+	// Name is the server's name, such as gopls.
+	Name string `json:"name"`
+	// Root is the root folder of the project the server runs for.
+	Root  string `json:"root"`
+	State State  `json:"state"`
+	// Message says what went wrong for StateFailed, and which commands
+	// were looked for for StateMissing.
 	Message string `json:"message,omitzero"`
+	// Progress is the work the server last reported on, such as loading a
+	// project; absent when it has reported none.
+	Progress *Progress `json:"progress,omitzero"`
 }
 
+// value is a JSON value the server answered, sent on as it is. Its schema
+// takes any value.
 type value jsontext.Value
 
 func (v value) MarshalJSONTo(enc *jsontext.Encoder) error { return enc.WriteValue(jsontext.Value(v)) }
 func (value) JSONSchema() *jsonschema.Schema              { return &jsonschema.Schema{} }
 
+// target is a file: path, relative to the absolute folder.
 type target struct{ folder, path string }
 
+// launchPolicy says what [Language.hold] does with a server that failed:
+// keepFailed holds it as it is, to report on, and restartFailed starts a new
+// one.
 type launchPolicy uint8
 
 const (
@@ -220,12 +242,14 @@ func (l *Language) Close() error {
 
 // Methods returns the API methods the service serves.
 func (l *Language) Methods() []api.Method {
-	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install."
+	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in. The project's root is the nearest folder holding a file that marks one, such as go.mod or package.json, or folder when there is none. A file no server serves, or whose server isn't installed, is not_found with what to install."
 	return []api.Method{
-		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request."+within, l.request),
-		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open, and sends an event whenever the list is another: diagnostics has every one the server has for the file, as LSP diagnostics. The first event comes once the server is ready. The server is shown the file's text as its editors share it, again whenever it changes, so unsaved changes are diagnosed too. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
-		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can color names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colors no names."+within, l.tokens, api.Repeatable),
-		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what it said, or missing with message naming the commands looked for. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
+		api.Define("language.request", "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it. method is the LSP method, such as textDocument/definition, and params are its LSP params, passed on untouched: name the file in them as a file:// URI of its absolute path, and expect file:// URIs in the answer. Before the request goes, the server is shown the file's text as its editors share it, unsaved changes included. A server that is starting is waited for. An error the server answers with is a bad_request carrying its message. Cancel the call to cancel the request. The server was told the client handles what VS Code's does: snippets in completions, signature help with parameter label offsets, code actions resolved for their edit, inlay hints, folding and selection ranges, linked editing, call hierarchy, workspace symbols, and formatting of a file, a range or as you type. A workspace edit the server answers with, as for textDocument/rename or a code action's edit, is applied with language.apply. A workspace edit that the server sends while it works on a request, such as workspace/applyEdit after workspace/executeCommand runs a code action's command, is applied as language.apply applies one, before the call answers. The server is told whether it was applied, and why not."+within, l.request),
+		api.Define("language.apply", "Apply a workspace edit, as LSP writes one, that the server for a file answered with, such as for textDocument/rename, a code action's edit or workspace/willRenameFiles. Its changes are applied in order. An edit to a file that a document holds changes the text its editors share and leaves it unsaved, and documents.open sends the change with the origin language. An edit to any other file, and making, moving and deleting files, change the disk, and a deleted file goes to the Trash. An edit made for a version of a file's text, as the server numbered the versions it was shown, applies only while the text is that version. An edit for an older version is a conflict, found before anything is changed, so nothing changes. A change that fails is a conflict that says why, and how many changes before it were applied. The server is then shown the files it was shown, as they are now."+within, l.edit),
+		api.Stream("language.diagnostics", "Follow the diagnostics for a file. The call stays open and sends an event whenever the list changes. diagnostics holds every LSP diagnostic the server has for the file. The first event comes once the server is ready. The server is shown the file's text as its editors share it, and again whenever it changes, so unsaved changes are diagnosed too. A server that pulls diagnostics is asked again when it says a change to another file changed them. Cancel the call to stop."+within, l.diagnostics, api.Repeatable),
+		api.Define("language.tokens", "Say what each name in a file is, as the server for it sees it, so an editor can colour names by meaning: a package apart from a type, a parameter apart from a field. types and modifiers are the server's legend, and data its semantic tokens for the whole file in the LSP encoding, five numbers to a token: the line after the last token's, the UTF-16 column after the last token's start on the same line or from the line's start, the length, the index of its type in types, and a bit for each of its modifiers. The tokens are for the file's text as its editors share it when the call is answered. All three are empty when the server colours no names."+within, l.tokens, api.Repeatable),
+		api.Define("language.status", "Say how the servers that serve a file are doing, starting them when they aren't running. Each has its name, the root of the project it runs for, and state: starting, ready, failed with message saying what went wrong, or missing with message naming the commands looked for. progress is the work the server last reported on, such as loading a project. It has a title, a message and a percentage when the server gave them, and done once the work has ended and no other work goes on. It is absent until the server reports work. A server that failed is started again by the next language.request or language.diagnostics."+within, l.status, api.Repeatable),
+		api.Define("language.move", "Move or rename a file or a folder as files.move does, and update what refers to it, such as the imports of other files. Before the move, the servers running for the projects it is in, and the server for the file, which is started when it isn't running, are asked with workspace/willRenameFiles when they say they handle such a move. After the move, the edits they answered are applied as language.apply applies them, with an edit to a moved file applied at its new path, and the servers are told with workspace/didRenameFiles. When a server can't answer, nothing moves and the call fails. When a file to be moved has a document with unsaved changes, nothing moves and the call is a conflict: save or drop the changes first. When some edits couldn't be applied, the move stays done and the call is a conflict that says which. from and to are paths relative to folder, which is an absolute path. A path that leads out of the folder is refused.", l.move),
 	}
 }
 
@@ -238,7 +262,7 @@ func (l *Language) open(ctx context.Context, folder, path string) (t target, in 
 	if in, release, err = l.serving(ctx, t); err != nil {
 		return target{}, nil, nil, err
 	}
-	if _, err := in.sync(l.files, t); err != nil {
+	if _, err := in.sync(t); err != nil {
 		release()
 		return target{}, nil, nil, err
 	}
@@ -253,8 +277,8 @@ func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (a
 	return answered{Result: value(result)}, nil
 }
 
-// Request sends one LSP request to the server for path in folder and answers
-// with its result, as language.request does, for the tools the server runs.
+// Request sends one LSP request to the server for path in folder and returns
+// its result, as language.request does. The server's own tools call it.
 func (l *Language) Request(ctx context.Context, folder, path, method string, params any) (jsontext.Value, error) {
 	_, in, release, err := l.open(ctx, folder, path)
 	if err != nil {
@@ -321,11 +345,14 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 		if release = done; err != nil {
 			return api.None{}, err
 		}
-		changed, err := in.sync(l.files, t)
+		changed, err := in.sync(t)
 		if err != nil {
 			return api.None{}, err
 		}
 		diagnostics, published := in.published(uri)
+		in.mu.Lock()
+		refreshed := in.refreshed
+		in.mu.Unlock()
 		if in.pulling {
 			result, err := in.call(ctx, "textDocument/diagnostic", params)
 			if err != nil {
@@ -350,6 +377,7 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 		select {
 		case <-changed:
 		case <-published:
+		case <-refreshed:
 		case <-in.done:
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
@@ -379,10 +407,15 @@ func (l *Language) hold(s *server, argv []string, root string, t target, policy 
 		}
 	}
 	if in == nil {
-		in = launch(l.ctx, s, argv, root, l.Trees)
+		in = launch(l.ctx, s, argv, root, t.folder, l.files, l.Trees)
 		l.running[k] = in
 	}
+	return in, l.keep(k, in, path), nil
+}
 
+// keep holds in, running as k, for path, relative to its root, until
+// release is called. The caller holds l.mu.
+func (l *Language) keep(k key, in *instance, path string) (release func()) {
 	in.mu.Lock()
 	in.holds[path]++
 	if in.idle != nil {
@@ -390,7 +423,7 @@ func (l *Language) hold(s *server, argv []string, root string, t target, policy 
 		in.idle = nil
 	}
 	in.mu.Unlock()
-	return in, sync.OnceFunc(func() { l.release(k, in, path) }), nil
+	return sync.OnceFunc(func() { l.release(k, in, path) })
 }
 
 // release lets go of path on in. Once nothing holds in for idleFor, it is
@@ -446,7 +479,7 @@ func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuse
 		}
 		release()
 		state, message := in.status()
-		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: state, Message: message})
+		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: state, Message: message, Progress: in.progress()})
 	}
 	return answer, nil
 }
@@ -500,6 +533,7 @@ func (t target) file() string    { return filepath.Join(t.folder, t.path) }
 func (t target) uri() string     { return fileURI(t.file()) }
 func fileURI(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
 
+// folders yields the folders from the file's own up to t.folder.
 func (t target) folders() iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for rel := filepath.Dir(t.path); ; rel = filepath.Dir(rel) {
@@ -510,6 +544,7 @@ func (t target) folders() iter.Seq[string] {
 	}
 }
 
+// servers yields the servers that serve the file, in order of preference.
 func (t target) servers() iter.Seq[*server] {
 	return func(yield func(*server) bool) {
 		for i := range servers {
@@ -520,6 +555,8 @@ func (t target) servers() iter.Seq[*server] {
 	}
 }
 
+// root is the root of the project s runs for: the nearest folder that holds
+// one of s's markers, or t.folder.
 func (t target) root(s *server) string {
 	for dir := range t.folders() {
 		for _, marker := range s.markers {
@@ -531,6 +568,8 @@ func (t target) root(s *server) string {
 	return t.folder
 }
 
+// language is the LSP language ID s gives the file at path, or "" when s
+// doesn't serve it.
 func (s *server) language(path string) string {
 	if id, ok := s.languages[filepath.Base(path)]; ok {
 		return id
@@ -538,6 +577,9 @@ func (s *server) language(path string) string {
 	return s.languages[filepath.Ext(path)]
 }
 
+// find returns the command line of the first of s's commands that is
+// installed. It looks in each node_modules/.bin from the file's folder up to
+// t.folder, then on the PATH.
 func (s *server) find(t target) ([]string, bool) {
 	for _, cmd := range s.commands {
 		for dir := range t.folders() {
@@ -552,6 +594,7 @@ func (s *server) find(t target) ([]string, bool) {
 	return nil, false
 }
 
+// wanted names the programs s runs, for a message that says what to install.
 func (s *server) wanted() string {
 	names := make([]string, len(s.commands))
 	for i, cmd := range s.commands {

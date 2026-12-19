@@ -44,7 +44,7 @@ func TestNullIDNotificationGetsNoReply(t *testing.T) {
 		}
 		body := `{"jsonrpc":"2.0","id":null,"method":"window/logMessage","params":{"type":3,"message":"hi"}}`
 		frame := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
-		if err := in.receive(bufio.NewReader(strings.NewReader(frame))); !errors.Is(err, io.EOF) {
+		if err := in.receive(t.Context(), bufio.NewReader(strings.NewReader(frame))); !errors.Is(err, io.EOF) {
 			t.Fatalf("receive returned %v, want io.EOF", err)
 		}
 		synctest.Wait()
