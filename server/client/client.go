@@ -45,13 +45,14 @@ type call struct {
 	arrived chan struct{}
 }
 
-// Dial connects to the Nyte server listening at socket.
+// Dial connects to the Nyte server listening at socket. The caller closes
+// the Client with [Client.Close].
 func Dial(ctx context.Context, socket string) (*Client, error) {
 	return DialServing(ctx, socket, nil)
 }
 
-// DialServing connects to socket and serves services, whose calls answer
-// handles.
+// DialServing connects to socket as [Dial] does and serves the named
+// services. answer handles each call the server makes to them.
 func DialServing(ctx context.Context, socket string, answer Answer, services ...string) (*Client, error) {
 	conn, err := connections.Dial(ctx, socket, services...)
 	if err != nil {
@@ -88,9 +89,9 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 // errRead ends a call once First has its event.
 var errRead = errors.New("read the first event")
 
-// First calls method, which streams, decodes its first event into event and
-// cancels the call: a watch read once, as a list. A call that answers before
-// it sends an event is an error.
+// First calls method, a stream, decodes its first event into event, and
+// cancels the call. It reads a watch once, as a list. It returns an error
+// when the call answers before it sends an event.
 func (c *Client) First(ctx context.Context, method string, params, event any) error {
 	err := c.Stream(ctx, method, params, func(first jsontext.Value) error {
 		if err := json.Unmarshal(first, event); err != nil {
@@ -108,7 +109,12 @@ func (c *Client) First(ctx context.Context, method string, params, event any) er
 }
 
 // Stream calls method with params, passes each event it sends to onEvent, and
-// decodes its result into result. Canceling ctx cancels the call.
+// decodes its result into result. A nil onEvent skips the events, and a nil
+// result skips the result. When onEvent returns an error, Stream cancels the
+// call and returns that error. Canceling ctx cancels the call and returns
+// ctx's error. A refused call returns an
+// [*api.Error], and a connection that closes first returns an error that
+// wraps [ErrClosed].
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
@@ -137,7 +143,7 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 		return c.lost(ctx, method, err)
 	}
 
-	// last is the call's latest event, which a TagPatch patches.
+	// last is the call's latest event, which a TagPatch frame patches.
 	var last jsontext.Value
 	for {
 		waiting.mu.Lock()
@@ -236,20 +242,23 @@ func (c *Client) read() {
 		}
 
 		if kind == websocket.MessageText {
-			var frame connections.Request
+			var frame api.WireFrame
 			if err = json.Unmarshal(data, &frame); err != nil {
 				err = fmt.Errorf("malformed text frame: %w", err)
 				return
 			}
 			c.mu.Lock()
-			if frame.Type == connections.FrameCancel {
+			switch frame.Type {
+			case api.FrameCancel:
 				if cancel := c.answering[frame.ID]; cancel != nil {
 					cancel()
 				}
-			} else if c.answer != nil {
-				ctx, cancel := context.WithCancel(context.Background())
-				c.answering[frame.ID] = cancel
-				go c.answerCall(ctx, cancel, frame)
+			case api.FrameRequest:
+				if c.answer != nil {
+					ctx, cancel := context.WithCancel(context.Background())
+					c.answering[frame.ID] = cancel
+					go c.answerCall(ctx, cancel, frame)
+				}
 			}
 			c.mu.Unlock()
 			continue
@@ -276,7 +285,7 @@ func (c *Client) read() {
 	}
 }
 
-func (c *Client) answerCall(ctx context.Context, cancel context.CancelFunc, frame connections.Request) {
+func (c *Client) answerCall(ctx context.Context, cancel context.CancelFunc, frame api.WireFrame) {
 	defer func() {
 		cancel()
 		c.mu.Lock()
@@ -284,7 +293,7 @@ func (c *Client) answerCall(ctx context.Context, cancel context.CancelFunc, fram
 		c.mu.Unlock()
 	}()
 
-	send := func(reply connections.Frame) error {
+	send := func(reply any) error {
 		encoded, err := json.Marshal(reply)
 		if err != nil {
 			return err
@@ -297,17 +306,19 @@ func (c *Client) answerCall(ctx context.Context, cancel context.CancelFunc, fram
 		if err != nil {
 			return err
 		}
-		return send(connections.Frame{Type: connections.FrameEvent, ID: frame.ID, Event: encoded})
+		return send(api.EventFrame{ID: frame.ID, Event: api.JSONObject(encoded)})
 	})
 
-	reply := connections.Frame{Type: connections.FrameResponse, ID: frame.ID}
+	reply := api.ResponseFrame{ID: frame.ID}
 	switch refused, ok := errors.AsType[*api.Error](err); {
 	case ok:
 		reply.Error = refused
 	case err != nil:
 		reply.Error = &api.Error{Code: api.CodeInternal, Message: err.Error()}
 	default:
-		if reply.Result, err = json.Marshal(result); err != nil {
+		encoded, err := json.Marshal(result)
+		reply.Result = api.JSONObject(encoded)
+		if err != nil {
 			reply.Error = &api.Error{Code: api.CodeInternal, Message: err.Error()}
 		}
 	}

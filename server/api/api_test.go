@@ -234,8 +234,15 @@ func TestManifestDefinesANamedTypeOnce(t *testing.T) {
 			t.Errorf("%s is\n%s\nwant\n%s", c.name, c.got, c.want)
 		}
 	}
-	if len(manifest.Defs) != 2 {
-		t.Errorf("the manifest defines %d types, want Label and Note alone", len(manifest.Defs))
+	every := api.NewRegistry().Manifest().Defs
+	var own []string
+	for name := range manifest.Defs {
+		if every[name] == nil {
+			own = append(own, name)
+		}
+	}
+	if len(own) != 2 {
+		t.Errorf("besides the types every manifest has, the manifest defines %q, want Label and Note alone", own)
 	}
 }
 

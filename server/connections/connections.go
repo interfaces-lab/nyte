@@ -28,17 +28,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/webui"
 )
 
-// The Frame types are the type of a text frame: a client's request or cancel,
-// the ack that resumes a snapshot stream, and the server's event or response.
-// The server sends request frames to a client too, for the calls it makes on
-// the services the client serves.
+// frameAck and frameAcks are what a binary TagAck and TagAcks frame read as.
+// Neither is a text frame: one sent as text is malformed.
 const (
-	FrameRequest  = "request"
-	FrameCancel   = "cancel"
-	FrameAck      = "ack"
-	FrameAcks     = "acks"
-	FrameEvent    = "event"
-	FrameResponse = "response"
+	frameAck  api.FrameType = "ack"
+	frameAcks api.FrameType = "acks"
 )
 
 const maxInFlight = 1024
@@ -53,16 +47,19 @@ var (
 	errMalformedText = errors.New(`a frame is {"type":"request","id":"…","method":"…","params":{…}} or {"type":"cancel","id":"…"}, or an event or response frame answering a call the server made`)
 )
 
-// Socket is a Unix socket Serve listens on: who Admit lets in, and the HTTP
-// routes it serves beside the API.
+// Socket is a Unix socket for [Serve] to listen on.
 type Socket struct {
-	Path   string
-	Admit  Admit
+	// Path is where the socket is made.
+	Path string
+	// Admit decides who may call on it.
+	Admit Admit
+	// Routes are the HTTP handlers it serves to the owner beside the API,
+	// keyed by pattern.
 	Routes map[string]http.Handler
 }
 
-// Admit names who is calling on a request that opens a connection, which the
-// server numbers, or refuses it.
+// Admit returns who is calling on r, a request that opens the connection the
+// server numbered connection. It returns an error to refuse the request.
 type Admit func(r *http.Request, connection uint64) (api.Caller, error)
 
 // Owner admits the owner, when the system vouches that the peer runs as the
@@ -74,8 +71,8 @@ func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	return api.Owner{}, nil
 }
 
-// Engine admits an engine as the connection it is, when the system vouches
-// that the peer runs as the owner's user.
+// Engine admits an engine, known by its connection number, when the system
+// vouches that the peer runs as the owner's user.
 func Engine(r *http.Request, connection uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -94,34 +91,6 @@ func ownSocket(r *http.Request) error {
 		return errors.New("the owner is let in only on their own socket, where the system vouches for them")
 	}
 	return nil
-}
-
-// Request is a text frame a client sends: a request, or a cancel of one.
-type Request struct {
-	Type   string         `json:"type"`
-	ID     string         `json:"id"`
-	Method string         `json:"method,omitzero"`
-	Params jsontext.Value `json:"params,omitzero"`
-}
-
-// Frame is a text frame the server sends: an event or the response that ends
-// a call.
-type Frame struct {
-	Type   string         `json:"type"`
-	ID     string         `json:"id"`
-	Event  jsontext.Value `json:"event,omitzero"`
-	Result jsontext.Value `json:"result,omitzero"`
-	Error  *api.Error     `json:"error,omitzero"`
-}
-
-type inbound struct {
-	Type   string         `json:"type"`
-	ID     string         `json:"id"`
-	Method string         `json:"method,omitzero"`
-	Params jsontext.Value `json:"params,omitzero"`
-	Event  jsontext.Value `json:"event,omitzero"`
-	Result jsontext.Value `json:"result,omitzero"`
-	Error  *api.Error     `json:"error,omitzero"`
 }
 
 type ownerOnly struct {
@@ -147,8 +116,9 @@ type session struct {
 	// stream.
 	deflate *stream
 
-	// flowControl turns on once the client sends its first TagAck so binary
-	// snapshot streams pause between events until acknowledged.
+	// flowControl turns on with the client's first TagAck. From then on, a
+	// binary snapshot stream waits for the client to acknowledge each event
+	// before it sends the next.
 	flowControl atomic.Bool
 	ackMu       sync.Mutex
 	acks        map[uint64]chan struct{}
@@ -159,7 +129,7 @@ type session struct {
 }
 
 type outgoing struct {
-	frames  []inbound
+	frames  []api.WireFrame
 	arrived chan struct{}
 }
 
@@ -242,9 +212,10 @@ type Handler struct {
 	open      sync.WaitGroup
 }
 
-// NewHandler returns a Handler serving registry, and routes to the owner,
-// with the web UI at GET / unless routes has one. Its connections end when
-// ctx is done.
+// NewHandler returns a Handler that serves registry at GET /api/control and
+// its manifest at GET /api/help. It serves routes to the owner alone, and the
+// web UI at GET / unless routes has its own. Its connections end when ctx is
+// done.
 func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, admit Admit, routes map[string]http.Handler) *Handler {
 	h := &Handler{mux: http.NewServeMux(), admit: admit}
 
@@ -438,7 +409,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 
 		var (
 			key  callID
-			call inbound
+			call api.WireFrame
 		)
 		if msgType == websocket.MessageBinary {
 			key, call, err = decodeBinaryClientFrame(message, slots)
@@ -451,7 +422,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 					err = json.Unmarshal(mended, &call)
 				}
 			}
-			if err == nil && (call.Type == FrameEvent || call.Type == FrameResponse) {
+			if err == nil && (call.Type == api.FrameEvent || call.Type == api.FrameResponse) {
 				s.mu.Lock()
 				if pending := s.calls[call.ID]; pending != nil {
 					pending.frames = append(pending.frames, call)
@@ -464,7 +435,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 				continue
 			}
 			key = callID{text: call.ID}
-			if err != nil || (call.Type != FrameRequest && call.Type != FrameCancel) {
+			if err != nil || (call.Type != api.FrameRequest && call.Type != api.FrameCancel) {
 				err = errMalformedText
 			}
 		}
@@ -481,13 +452,13 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			go s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
 			continue
 		}
-		if call.Type == FrameAcks {
+		if call.Type == frameAcks {
 			if err := s.writeBinary([]byte{TagAcks, 0}); err != nil {
 				return err
 			}
 			continue
 		}
-		if call.Type == FrameAck {
+		if call.Type == frameAck {
 			s.flowControl.Store(true)
 			s.ackMu.Lock()
 			ack := s.acks[key.number]
@@ -500,7 +471,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			}
 			continue
 		}
-		if call.Type == FrameCancel {
+		if call.Type == api.FrameCancel {
 			s.mu.Lock()
 			cancel := cancels[key]
 			s.mu.Unlock()
@@ -637,15 +608,17 @@ func (s *session) writeEvent(ctx context.Context, id callID, last *jsontext.Valu
 	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagEvent, id.number, event, nil))
 }
 
-// writePatch sends a pre-computed TagPatch directly and clears last so a later
-// full snapshot doesn't diff against stale pre-patch bytes.
+// writePatch sends patch, which the method made itself, as a TagPatch frame.
+// It clears last, so the next event goes out whole instead of as a diff on an
+// event the client no longer holds.
 func (s *session) writePatch(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, patch jsontext.Value) error {
 	*last = nil
 	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
 }
 
-// writeAcked writes a binary snapshot frame and, when TagAck flow control is
-// active on the session, waits for the client to acknowledge it or cancel.
+// writeAcked writes frame, a binary snapshot stream's. Once the client has
+// sent a TagAck, it then waits until the client acknowledges the frame or ctx
+// ends.
 func (s *session) writeAcked(ctx context.Context, ackCh <-chan struct{}, frame []byte) error {
 	select {
 	case <-ackCh:
@@ -669,11 +642,10 @@ func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refuse
 	if id.binary {
 		return s.writeBinary(appendBinaryReply(nil, tag, id.number, payload, refused))
 	}
-	frame := Frame{Type: FrameResponse, ID: id.text, Result: payload, Error: refused}
 	if tag == TagEvent {
-		frame = Frame{Type: FrameEvent, ID: id.text, Event: payload}
+		return s.writeText(api.EventFrame{ID: id.text, Event: api.JSONObject(payload)})
 	}
-	return s.writeText(frame)
+	return s.writeText(api.ResponseFrame{ID: id.text, Result: api.JSONObject(payload), Error: refused})
 }
 
 // writeBinary sends frame, through the connection's DEFLATE stream when the
@@ -731,7 +703,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 		s.mu.Unlock()
 	}()
 
-	if err := s.writeText(Request{Type: FrameRequest, ID: id, Method: method, Params: params}); err != nil {
+	if err := s.writeText(api.RequestFrame{ID: id, Method: method, Params: api.JSONObject(params)}); err != nil {
 		return nil, fmt.Errorf("%s: %w", method, api.ErrAnswererGone)
 	}
 
@@ -743,7 +715,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 	waitDone := ctx.Done()
 
 	for {
-		var frame inbound
+		var frame api.WireFrame
 		s.mu.Lock()
 		if len(call.frames) > 0 {
 			frame, call.frames = call.frames[0], call.frames[1:]
@@ -767,7 +739,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 			case <-grace:
 				return nil, fmt.Errorf("%s: %w", method, api.ErrUnanswered)
 			}
-		case FrameEvent:
+		case api.FrameEvent:
 			if why != nil || emit == nil {
 				continue
 			}
@@ -779,7 +751,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 		switch {
 		case err != nil:
 			why, waitDone = err, nil
-			_ = s.writeText(Request{Type: FrameCancel, ID: id})
+			_ = s.writeText(api.CancelFrame{ID: id})
 			timer = time.NewTimer(answerWithin)
 			grace = timer.C
 		case frame.Error != nil && why != nil:

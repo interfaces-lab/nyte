@@ -1,5 +1,14 @@
 import { errorCodes } from "./api.gen.ts";
-import type { Methods, Services } from "./api.gen.ts";
+import { readFrame } from "./frames.ts";
+import type {
+  Frame,
+  FrameCancel,
+  FrameEvent,
+  FrameRequest,
+  FrameResponse,
+  Methods,
+  Services,
+} from "./api.gen.ts";
 import { applyPatch } from "./patch.ts";
 
 export type * from "./api.gen.ts";
@@ -52,8 +61,9 @@ export interface Server {
 }
 
 /**
- * Reads a watch once: the stream's first event, after which the call is canceled. A stream that
- * ends before its first event throws, as does a signal that aborts the read.
+ * Reads a watch once. It resolves to the stream's first event and then cancels the watch. It
+ * throws an `unknown` {@linkcode ServerError} when the stream ends before its first event, and the
+ * signal's reason when `options.signal` aborts first.
  */
 export async function first<M extends Stream>(
   server: Pick<Server, "watch">,
@@ -113,6 +123,10 @@ const TAG = {
   acks: 13,
 } as const;
 
+/**
+ * Whether `cause` is the error a watch ends with when the server sent an event patch this client
+ * can't apply. Watching again from a full event recovers from it.
+ */
 export function patchFailed(cause: unknown): boolean {
   return (
     cause instanceof ServerError &&
@@ -142,10 +156,18 @@ function asBytes(data: unknown): Uint8Array | undefined {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
-function jsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
+/**
+ * Speaks the server's protocol over `socket`. Calls made while the socket is still connecting are
+ * sent once it opens. With `serving`, the connection also answers the server's calls to those
+ * services.
+ *
+ * A socket with `binaryType` speaks binary frames. A stream's later events may then come as
+ * patches of the one before, and the client acknowledges each event as the reader takes it, so
+ * the server doesn't send faster than the reader keeps up. Any other socket speaks JSON text.
+ *
+ * When the socket closes, every pending call fails with an `unavailable` {@linkcode ServerError}.
+ * The returned server doesn't reconnect. `open` in `@nyte-ai/sdk/connect` does.
+ */
 export function connect(socket: ServerSocket, serving?: Serving): Server {
   const pending = new Map<number, Pending>();
   const answering = new Map<string, AbortController>();
@@ -193,7 +215,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       server.close();
     }
   };
-  const sendJSON = (frame: object): void => send(JSON.stringify(frame));
+  const sendFrame = (frame: Frame): void => send(JSON.stringify(frame));
 
   const parseJSON = (
     slice: Uint8Array,
@@ -252,14 +274,13 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     call.failed(new ServerError("internal", "The server sent a frame this client can't read."));
   };
 
-  const called = async (frame: Record<string, unknown>): Promise<void> => {
-    const id = frame["id"];
-    if (typeof id !== "string") return;
-    if (frame["type"] === "cancel") {
+  const called = async (frame: FrameRequest | FrameCancel): Promise<void> => {
+    const { id } = frame;
+    if (frame.type === "cancel") {
       answering.get(id)?.abort(new ServerError("canceled", "The server canceled the call."));
       return;
     }
-    const method = String(frame["method"]);
+    const { method } = frame;
     const group = Object.values(serving ?? {}).find(
       (e) => e !== undefined && Object.hasOwn(e, method),
     );
@@ -271,43 +292,47 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     answering.set(id, stop);
     try {
       if (typeof handler !== "function") throw new Error(`This connection answers no ${method}.`);
-      const result: unknown = await handler(frame["params"] ?? {}, {
+      const result: unknown = await handler(frame.params ?? {}, {
         signal: stop.signal,
         server,
-        emit: (event: unknown) => sendJSON({ id, type: "event", event }),
+        emit: (event: FrameEvent["event"]) => sendFrame({ id, type: "event", event }),
       });
-      sendJSON({ id, type: "response", result: result ?? {} });
+      trustServerType<FrameResponse["result"]>(undefined, result);
+      sendFrame({ id, type: "response", result: result ?? {} });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      sendJSON({ id, type: "response", error: { code: "internal", message } });
+      sendFrame({ id, type: "response", error: { code: "internal", message } });
     } finally {
       answering.delete(id);
     }
   };
 
   const handleText = (raw: string): void => {
-    let frame: unknown;
+    let frame: Frame | undefined;
     try {
-      frame = JSON.parse(raw);
+      frame = readFrame(JSON.parse(raw));
     } catch {
       return;
     }
-    if (!jsonObject(frame)) return;
-    const kind = frame["type"];
-    if (kind === "request" || kind === "cancel") return void called(frame);
-    const id = Number(frame["id"]);
-    const call = Number.isInteger(id) ? pending.get(id) : undefined;
-    if (!call) return;
-    if (kind === "event") return call.event?.(frame["event"], false);
-    if (kind !== "response") return;
-    pending.delete(id);
-    const err = frame["error"];
-    if (jsonObject(err)) {
-      const code = errorCodes.find((c) => c === err["code"]) ?? "internal";
-      const message = err["message"];
-      return call.failed(new ServerError(code, typeof message === "string" ? message : ""));
+    if (frame === undefined) return;
+    switch (frame.type) {
+      case "request":
+      case "cancel":
+        return void called(frame);
+      case "event":
+        return pending.get(Number(frame.id))?.event?.(frame.event, false);
+      case "response": {
+        const id = Number(frame.id);
+        const call = pending.get(id);
+        if (call === undefined) return;
+        pending.delete(id);
+        const { error } = frame;
+        if (error === undefined) return call.done(frame.result);
+        return call.failed(new ServerError(error.code, error.message));
+      }
+      default:
+        return frame satisfies never;
     }
-    call.done(frame["result"]);
   };
 
   socket.addEventListener("message", ({ data }) => {
@@ -317,7 +342,10 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   });
 
   const sendRequest = (id: number, method: string, params: object): void => {
-    if (!useBinary) return sendJSON({ type: "request", id: String(id), method, params });
+    if (!useBinary) {
+      trustServerType<FrameRequest["params"]>(undefined, params);
+      return sendFrame({ type: "request", id: String(id), method, params });
+    }
     const json = JSON.stringify(params);
     const hasParams = json !== "{}";
     const maxBytes = 21 + method.length * 3 + (hasParams ? json.length * 3 : 0);
@@ -346,7 +374,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
 
   const cancel = (id: number): void => {
     if (!pending.delete(id) || socket.readyState === CONNECTING) return;
-    if (!useBinary) return sendJSON({ type: "cancel", id: String(id) });
+    if (!useBinary) return sendFrame({ type: "cancel", id: String(id) });
     scratch[0] = TAG.cancel;
     send(scratch.slice(0, writeVarint(scratch, 1, id)));
   };

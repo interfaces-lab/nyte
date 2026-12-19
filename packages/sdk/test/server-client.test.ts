@@ -106,6 +106,29 @@ it("returns the final streaming result from a JSON response frame", async () => 
   });
 });
 
+it("reads an error that isn't an object as no error, and a message that isn't a string as empty, as clients before typed frames did", async () => {
+  const { socket, deliver } = mockSocket();
+  const server = connect(socket);
+  const answers = [1, 2, 3, 4].map(async (id) => {
+    const asked = server.call("server.version", {});
+    await Promise.resolve();
+    const error = [null, false, "oops", { code: "not_found", message: 123 }][id - 1];
+    deliver(JSON.stringify({ type: "response", id: String(id), result: { ok: true }, error }));
+    return asked.then(
+      (result) => ({ result }),
+      (failed: unknown) =>
+        failed instanceof ServerError ? { code: failed.code, message: failed.message } : failed,
+    );
+  });
+
+  await expect(Promise.all(answers)).resolves.toEqual([
+    { result: { ok: true } },
+    { result: { ok: true } },
+    { result: { ok: true } },
+    { code: "not_found", message: "" },
+  ]);
+});
+
 it("returns the final streaming result from binary response and empty-response frames", async () => {
   const { socket, deliver } = mockSocket(true);
   const server = connect(socket);

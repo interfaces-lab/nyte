@@ -1,0 +1,145 @@
+[
+  {
+    "name": "a call answers with its result",
+    "frames": [
+      {
+        "client": {
+          "type": "request",
+          "id": "1",
+          "method": "test.echo",
+          "params": { "text": "hi" }
+        }
+      },
+      { "server": { "type": "response", "id": "1", "result": { "text": "hi" } } }
+    ]
+  },
+  {
+    "name": "params left out are the same as {}",
+    "only": "server",
+    "frames": [
+      { "client": { "type": "request", "id": "1", "method": "test.none" } },
+      { "server": { "type": "response", "id": "1", "result": {} } }
+    ]
+  },
+  {
+    "name": "a stream sends its events, and a cancel ends it as canceled",
+    "frames": [
+      {
+        "client": {
+          "type": "request",
+          "id": "1",
+          "method": "test.wait",
+          "params": { "text": "hi" }
+        }
+      },
+      { "server": { "type": "event", "id": "1", "event": { "text": "hi" } } },
+      { "client": { "type": "cancel", "id": "1" } },
+      {
+        "server": {
+          "type": "response",
+          "id": "1",
+          "error": { "code": "canceled", "message": "test.wait was canceled before it finished" }
+        }
+      }
+    ]
+  },
+  {
+    "name": "an unknown method is refused",
+    "frames": [
+      { "client": { "type": "request", "id": "1", "method": "test.nope", "params": {} } },
+      {
+        "server": {
+          "type": "response",
+          "id": "1",
+          "error": { "code": "not_found", "message": "unknown method \"test.nope\"" }
+        }
+      }
+    ]
+  },
+  {
+    "name": "the server calls a callback on the connection serving its service",
+    "serve": ["echo"],
+    "frames": [
+      {
+        "client": { "type": "request", "id": "1", "method": "test.ask", "params": { "text": "hi" } }
+      },
+      {
+        "server": { "type": "request", "id": "1", "method": "echo.say", "params": { "text": "hi" } }
+      },
+      { "client": { "id": "1", "type": "event", "event": { "text": "hi" } } },
+      { "client": { "id": "1", "type": "response", "result": { "text": "said hi" } } },
+      { "server": { "type": "response", "id": "1", "result": { "text": "said hi" } } }
+    ]
+  },
+  {
+    "name": "canceling a call cancels the callback it waits on",
+    "serve": ["echo"],
+    "frames": [
+      {
+        "client": {
+          "type": "request",
+          "id": "1",
+          "method": "test.ask",
+          "params": { "text": "wait" }
+        }
+      },
+      {
+        "server": {
+          "type": "request",
+          "id": "1",
+          "method": "echo.say",
+          "params": { "text": "wait" }
+        }
+      },
+      { "client": { "type": "cancel", "id": "1" } },
+      { "server": { "type": "cancel", "id": "1" } },
+      {
+        "client": {
+          "id": "1",
+          "type": "response",
+          "error": { "code": "internal", "message": "The server canceled the call." }
+        }
+      },
+      {
+        "server": {
+          "type": "response",
+          "id": "1",
+          "error": { "code": "canceled", "message": "test.ask was canceled before it finished" }
+        }
+      }
+    ]
+  },
+  {
+    "name": "the server refuses a frame whose type it doesn't know",
+    "only": "server",
+    "frames": [
+      { "client": { "type": "hello", "id": "1" } },
+      {
+        "server": {
+          "type": "response",
+          "id": "1",
+          "error": {
+            "code": "bad_request",
+            "message": "a frame is {\"type\":\"request\",\"id\":\"…\",\"method\":\"…\",\"params\":{…}} or {\"type\":\"cancel\",\"id\":\"…\"}, or an event or response frame answering a call the server made"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a client skips a frame whose type it doesn't know",
+    "only": "client",
+    "frames": [
+      {
+        "client": {
+          "type": "request",
+          "id": "1",
+          "method": "test.echo",
+          "params": { "text": "hi" }
+        }
+      },
+      { "server": { "type": "hello", "id": "1" } },
+      { "server": { "type": "response", "id": "1", "result": { "text": "hi" } } }
+    ]
+  }
+]

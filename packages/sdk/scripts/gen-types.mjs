@@ -26,6 +26,10 @@ function emitType(schema, indent = "") {
     return toTypeName(refName);
   }
 
+  if (Array.isArray(schema.oneOf) && schema.type === undefined) {
+    return schema.oneOf.map((member) => emitType(member, indent)).join(" | ");
+  }
+
   if (Array.isArray(schema.enum)) {
     return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
   }
@@ -120,6 +124,8 @@ out.push(
   `export interface Methods ${emitType(root, "")}`,
   "",
   `export interface Services ${emitType(root.services, "")}`,
+  "",
+  `export type Frame = ${emitType(root.frames, "")};`,
   "",
   "export interface MethodFacts {",
   "  readonly repeatable?: true;",

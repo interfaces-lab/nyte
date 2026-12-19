@@ -25,16 +25,22 @@ const (
 	probeTries = 8
 )
 
-// DiffJSON returns a patch that turns base into next, in the TagPatch format:
+// DiffJSON returns a patch that turns base into next. A patch is a JSON array
+// whose first element says what it does:
 //
-//	[0, V]           V.
-//	[1, M, R?, O?]   object diff: M maps changed/added keys, R lists removed
-//	                 keys, O lists the full key order when order changed.
-//	[2, F, K, M?, T?] array diff: base[F:F+K] with element patches M and tail T.
-//	[3, F, K, S]     string diff: base[F:F+K] + S in UTF-16 code units.
+//	[0, V]             Replace the value with V.
+//	[1, M, R?, O?]     Patch an object. M maps each changed or added key to
+//	                   its patch, R lists the keys removed, and O lists every
+//	                   key in order when the order changed.
+//	[2, F, K, M?, T?]  Patch an array. Keep base[F:F+K], patch the kept
+//	                   elements by index with M, and append the elements T.
+//	[3, F, K, S]       Patch a string. Keep base[F:F+K] and append S,
+//	                   counting in UTF-16 code units.
 //
-// Both inputs are JSON the server marshaled. It descends only into members,
-// elements, and strings whose bytes differ.
+// Both inputs must be JSON the server marshaled. DiffJSON descends only into
+// members, elements and strings whose bytes differ, and replaces a value
+// whole when that is shorter. [ApplyPatch] turns base and the patch back into
+// next.
 func DiffJSON(base, next jsontext.Value) jsontext.Value {
 	return AppendDiff(make([]byte, 0, 256), base, next)
 }
@@ -288,9 +294,9 @@ func (d *differ) text(base, next []byte) bool {
 	return true
 }
 
-// ApplyPatch turns base into the value patch, which DiffJSON made from base,
-// says: what a client that takes patches rebuilds a stream's event with. It
-// refuses a patch that doesn't fit base.
+// ApplyPatch applies patch, made by [DiffJSON], to base and returns the
+// result. A client that takes patches rebuilds a stream's events this way. It
+// returns an error when the patch doesn't fit base.
 func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
 	out, ok := appendPatched(nil, base, patch)
 	if !ok {
@@ -461,8 +467,9 @@ func appendText(dst, base []byte, p [][]byte) ([]byte, bool) {
 	return dst, err == nil
 }
 
-// utf16Offset is where in text, valid UTF-8, the first units UTF-16 code
-// units end, and whether that falls between characters inside text.
+// utf16Offset returns the byte offset in text, which is valid UTF-8, where the
+// first units UTF-16 code units end. It reports false when that offset falls
+// inside a character or past the end of text.
 func utf16Offset(text []byte, units int) (int, bool) {
 	at := 0
 	for units > 0 && at < len(text) {
@@ -668,8 +675,8 @@ func commonPrefix(a, b []byte) int {
 	return i
 }
 
-// UTF16Len counts text, which is valid UTF-8, in UTF-16 code units, as a
-// JavaScript string's length does.
+// UTF16Len returns the length of text, which is valid UTF-8, in UTF-16 code
+// units. It matches the length of the same text as a JavaScript string.
 func UTF16Len(text []byte) int {
 	i := 0
 	for i+8 <= len(text) {

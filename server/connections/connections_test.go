@@ -119,14 +119,14 @@ func next(t *testing.T, conn *websocket.Conn) string {
 func describe(t *testing.T, kind websocket.MessageType, raw []byte) string {
 	t.Helper()
 	if kind == websocket.MessageText {
-		var frame connections.Frame
+		var frame api.WireFrame
 		if err := json.Unmarshal(raw, &frame); err != nil {
 			t.Fatalf("the server sent %s: %v", raw, err)
 		}
 		switch {
 		case frame.Error != nil:
 			return "error " + frame.ID + " " + string(frame.Error.Code)
-		case frame.Type == connections.FrameEvent:
+		case frame.Type == api.FrameEvent:
 			return "event " + frame.ID + " " + string(frame.Event)
 		default:
 			return "response " + frame.ID + " " + string(frame.Result)
@@ -287,11 +287,11 @@ func TestStoppingAnswersTheRequestsInProgress(t *testing.T) {
 			got = append(got, "closed: "+closeReason(err))
 			break
 		}
-		var decoded connections.Frame
+		var decoded api.WireFrame
 		if err := json.Unmarshal(frame, &decoded); err != nil {
 			t.Fatalf("the server sent %s: %v", frame, err)
 		}
-		if decoded.Type == connections.FrameEvent {
+		if decoded.Type == api.FrameEvent {
 			got = append(got, "event")
 			go func() { stop(); close(stopped) }()
 			continue
@@ -469,14 +469,14 @@ func TestACallSentWhileTheServerStopsIsRefusedUnrun(t *testing.T) {
 		if err != nil {
 			return "closed: " + closeReason(err)
 		}
-		var frame connections.Frame
+		var frame api.WireFrame
 		if err := json.Unmarshal(raw, &frame); err != nil {
 			t.Fatalf("the server sent %s: %v", raw, err)
 		}
 		if frame.Error != nil {
-			return frame.Type + " " + frame.ID + " " + string(frame.Error.Code) + ": " + frame.Error.Message
+			return string(frame.Type) + " " + frame.ID + " " + string(frame.Error.Code) + ": " + frame.Error.Message
 		}
-		return frame.Type + " " + frame.ID
+		return string(frame.Type) + " " + frame.ID
 	}
 
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.linger"}`)
@@ -629,7 +629,7 @@ func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 
 	pings := make(chan struct{}, 1)
 	conn, _ := dialPhone(t, socket, pings)
-	frames := make(chan connections.Frame, 4)
+	frames := make(chan api.WireFrame, 4)
 	go func() {
 		defer close(frames)
 		for {
@@ -637,7 +637,7 @@ func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 			if err != nil {
 				return
 			}
-			var frame connections.Frame
+			var frame api.WireFrame
 			if err := json.Unmarshal(raw, &frame); err != nil {
 				t.Errorf("the server sent %s: %v", raw, err)
 			}
@@ -645,7 +645,7 @@ func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 		}
 	}()
 
-	nextFrame := func() connections.Frame {
+	nextFrame := func() api.WireFrame {
 		t.Helper()
 		select {
 		case frame, ok := <-frames:
@@ -655,12 +655,12 @@ func TestAQuietClientThatAnswersPingsStaysConnected(t *testing.T) {
 			return frame
 		case <-time.After(within):
 			t.Fatalf("no frame within %v", within)
-			return connections.Frame{}
+			return api.WireFrame{}
 		}
 	}
 
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.wait","params":{"text":"hi"}}`)
-	if frame := nextFrame(); frame.Type != connections.FrameEvent {
+	if frame := nextFrame(); frame.Type != api.FrameEvent {
 		t.Fatalf("the first frame was %+v, want the event", frame)
 	}
 
@@ -783,7 +783,7 @@ func TestACallEndedByItsListenerSaysSo(t *testing.T) {
 	stopListening()
 
 	const why = "the server stopped listening where this connection came in"
-	var answer connections.Frame
+	var answer api.WireFrame
 	if _, raw, err := conn.Read(t.Context()); err != nil {
 		t.Fatalf("the call wasn't answered: %v", err)
 	} else if err := json.Unmarshal(raw, &answer); err != nil {

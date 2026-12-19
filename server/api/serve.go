@@ -139,8 +139,9 @@ func defineCallback(service *Service, name, description string, paramsType, even
 	return cb
 }
 
-// Call calls c on the connection that serves its service, sending its events
-// to emit.
+// Call calls c on the latest connection that serves its service and sends
+// its events to emit. It fails with [ErrNotServed] when no connection serves
+// the service.
 func (c Callback[P, E, R]) Call(ctx context.Context, params P, emit func(E) error) (R, error) {
 	answerer := c.core.service.answerer()
 	if answerer == nil {
@@ -150,7 +151,8 @@ func (c Callback[P, E, R]) Call(ctx context.Context, params P, emit func(E) erro
 	return c.CallOn(ctx, answerer, params, emit)
 }
 
-// CallOn calls c on answerer, sending its events to emit.
+// CallOn calls c on answerer and sends its events to emit. It fails when the
+// answer's events or result don't match the callback's schema.
 func (c Callback[P, E, R]) CallOn(ctx context.Context, answerer Answerer, params P, emit func(E) error) (R, error) {
 	var answer R
 	encoded, err := json.Marshal(params)
@@ -179,8 +181,9 @@ type Offer struct {
 	services []*Service
 }
 
-// Offer checks that caller may serve the services names, and answers with
-// them.
+// Offer checks that caller may serve each service in names and returns them
+// as an Offer. It refuses with not_found for a service r doesn't have, and
+// with denied for one the caller may not serve.
 func (r *Registry) Offer(caller Caller, names []string) (Offer, error) {
 	var offer Offer
 	for _, name := range names {
@@ -196,7 +199,8 @@ func (r *Registry) Offer(caller Caller, names []string) (Offer, error) {
 	return offer, nil
 }
 
-// Serve makes answerer the latest to serve o's services, until leave.
+// Serve makes answerer the latest connection to serve o's services. Calling
+// leave stops it serving them.
 func (o Offer) Serve(answerer Answerer) (leave func()) {
 	leaves := make([]func(), len(o.services))
 	for i, service := range o.services {
@@ -216,14 +220,14 @@ type serving struct {
 	answerer Answerer
 }
 
-// Bind returns ctx carrying that answerer serves o, so a service's Peer finds
-// it.
+// Bind returns ctx carrying answerer as the server of o's services, so
+// [Service.Peer] finds it for calls made on that connection.
 func (o Offer) Bind(ctx context.Context, answerer Answerer) context.Context {
 	return context.WithValue(ctx, servingKey{}, serving{services: o.services, answerer: answerer})
 }
 
-// Peer returns the connection that serves s on the call ctx belongs to, when
-// that connection serves s.
+// Peer returns the connection that ctx's call came in on, when that
+// connection serves s. It reports false otherwise.
 func (s *Service) Peer(ctx context.Context) (Answerer, bool) {
 	bound, ok := ctx.Value(servingKey{}).(serving)
 	if !ok || !slices.Contains(bound.services, s) {

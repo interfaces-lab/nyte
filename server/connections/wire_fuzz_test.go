@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"testing"
+
+	"github.com/interfaces-lab/nyte/server/api"
 )
 
 func FuzzBinaryClientFrame(f *testing.F) {
@@ -26,7 +28,7 @@ func FuzzBinaryClientFrame(f *testing.F) {
 		if !key.binary {
 			t.Fatal("decoded binary frame without binary key")
 		}
-		if call.Type != FrameRequest && call.Type != FrameCancel && call.Type != FrameAck {
+		if call.Type != api.FrameRequest && call.Type != api.FrameCancel && call.Type != frameAck && call.Type != frameAcks {
 			t.Fatalf("unexpected frame type %q", call.Type)
 		}
 	})
@@ -64,7 +66,7 @@ func FuzzTextFrameUnmarshal(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		var a, b inbound
+		var a, b api.WireFrame
 		errA := json.Unmarshal(raw, &a)
 		errB := json.Unmarshal(raw, &b)
 		if (errA == nil) != (errB == nil) {

@@ -13,7 +13,8 @@ const (
 	// deflateFrom is the shortest binary frame that goes through the
 	// connection's DEFLATE stream.
 	deflateFrom = 64
-	// maxStreamBuf is the largest deflated output buffer kept across frames.
+	// maxStreamBuf is the largest output buffer the stream keeps between
+	// frames. A larger one is let go once its frame is written.
 	maxStreamBuf = 256 << 10
 )
 
@@ -26,9 +27,10 @@ type stream struct {
 
 func newStream() *stream {
 	s := &stream{}
-	// Level 7 keeps the connection-long 32 KiB sliding window intact across
-	// small sync-flushed writes; klauspost fast levels 1-6 reset history below
-	// 128 bytes. NewWriter fails only for a level out of range.
+	// Level 7 keeps the last 32 KiB of output as history across the small
+	// flushed writes of a connection. The faster levels, 1 to 6, drop that
+	// history for writes under 128 bytes. NewWriter fails only for a level
+	// out of range.
 	s.w, _ = flate.NewWriter(&s.out, 7)
 	return s
 }

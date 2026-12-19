@@ -42,9 +42,15 @@ export interface ActivityRecord {
   url?: string;
 }
 export type ActivityState = "idle" | "working" | "done" | "blocked" | "error";
+export type ApiCode = "bad_request" | "denied" | "not_found" | "conflict" | "ended" | "canceled" | "invalid" | "id_in_use" | "last_pane" | "place_refused" | "invalid_sizes" | "already_open" | "internal";
 export type ApiCursor = string;
+export interface ApiError {
+  code: ApiCode;
+  message: string;
+}
 export type ApiJSON = unknown;
 export type ApiJSONObject = { [k: string]: unknown };
+export type AppFate = "resumes" | "waits" | "fails" | "stops";
 export interface AppMemory {
   footprint?: number;
   budget: number;
@@ -58,6 +64,28 @@ export interface AppMemory {
   calls: { [k: string]: number };
   subscribers: { [k: string]: number };
   terminals: number;
+}
+export interface AppWork {
+  runs: AppWorkRun[];
+  terminals: AppWorkTerminal[];
+}
+export interface AppWorkRun {
+  id: IdRun;
+  chat: IdChat;
+  title: string;
+  archived?: boolean;
+  status: StoreRunStatus;
+  model?: StoreModel;
+  external?: boolean;
+  calling?: boolean;
+  waiting?: boolean;
+  fate: AppFate;
+}
+export interface AppWorkTerminal {
+  id: IdTerminal;
+  name: string;
+  chat?: IdChat;
+  resumes?: boolean;
 }
 export interface CanvasCanvases {
   canvases: CanvasView[];
@@ -456,6 +484,11 @@ export interface ChatsWaiting {
   chat?: IdChat;
   title?: string;
 }
+export interface ChatsWithdrawn {
+  id: IdEntry;
+  text: string;
+  files?: StoreFile[];
+}
 export interface ChatsWork {
   steps?: number;
   calls?: number;
@@ -678,18 +711,46 @@ export interface ExtensionsTool {
   extension?: string;
   exposure?: ExtensionsExposure;
 }
+export interface FrameCancel {
+  type: "cancel";
+  id: string;
+}
+export interface FrameEvent {
+  type: "event";
+  id: string;
+  event: ApiJSONObject;
+}
+export interface FrameRequest {
+  type: "request";
+  id: string;
+  method: string;
+  params?: ApiJSONObject;
+}
+export interface FrameResponse {
+  type: "response";
+  id: string;
+  result?: ApiJSONObject;
+  error?: ApiError;
+}
 export type IdChat = string;
 export type IdEntry = string;
 export type IdPush = string;
 export type IdRun = string;
 export type IdTerminal = string;
 export type IdWorkspace = string;
+export interface LanguageProgress {
+  title: string;
+  message?: string;
+  percentage?: number;
+  done?: boolean;
+}
 export type LanguageState = "starting" | "ready" | "failed" | "missing";
 export interface LanguageStatus {
   name: string;
   root: string;
   state: LanguageState;
   message?: string;
+  progress?: LanguageProgress;
 }
 export interface ModelsAccount {
   id: string;
@@ -850,6 +911,7 @@ export interface SettingsDeclaration {
   id: string;
   title: string;
   description?: string;
+  page?: SettingsPage;
   section?: string;
   type: SettingsType;
   default?: ApiJSON;
@@ -858,6 +920,7 @@ export interface SettingsDeclaration {
   max?: number;
 }
 export type SettingsIcon = "agent" | "apps" | "archive" | "at" | "atom" | "bell" | "bolt" | "book" | "box-3d" | "brackets" | "browser" | "bubble" | "bug" | "camera" | "canvas-grid" | "chart" | "circles" | "clock" | "cloud" | "code-brackets" | "command" | "computer" | "console" | "cube" | "cursor-click" | "devices" | "diff" | "eye" | "file" | "filters" | "folder" | "git" | "git-branch" | "globe" | "hourglass" | "imac" | "key" | "keyboard" | "laptop" | "layers" | "lightbulb" | "list" | "lock" | "mcp" | "moon" | "paperclip" | "pencil" | "phone" | "plan" | "ruler" | "script" | "search" | "server" | "settings" | "shield" | "skills" | "sparkle" | "square-checklist" | "star" | "test-tube" | "trending" | "user" | "user-key" | "website" | "window-app" | "writing";
+export type SettingsPage = "general" | "appearance" | "models" | "notifications" | "server";
 export interface SettingsSection {
   title: string;
   icon: SettingsIcon;
@@ -866,6 +929,7 @@ export interface SettingsSetting {
   id: string;
   title: string;
   description?: string;
+  page?: SettingsPage;
   section?: string;
   type: SettingsType;
   default?: ApiJSON;
@@ -876,7 +940,7 @@ export interface SettingsSetting {
   value?: ApiJSON;
   set?: boolean;
 }
-export type SettingsType = "switch" | "text" | "number" | "integer" | "choice" | "secret";
+export type SettingsType = "switch" | "text" | "number" | "integer" | "choice" | "multiple" | "secret";
 export interface StoreAnswers {
   question: string;
 }
@@ -1412,6 +1476,10 @@ export interface Methods {
       thinking?: StoreThinking;
       side_of?: IdChat;
       tools?: ChatsToolKind[];
+      worktree?: {
+        branch?: string;
+        from?: string;
+      };
     };
     result: {};
   };
@@ -1935,6 +2003,14 @@ export interface Methods {
     };
     result: {};
   };
+  "language.apply": {
+    params: {
+      folder: AbsPath;
+      path: string;
+      edit: ApiJSONObject;
+    };
+    result: {};
+  };
   "language.diagnostics": {
     params: {
       folder: AbsPath;
@@ -1942,6 +2018,14 @@ export interface Methods {
     };
     events: {
       diagnostics: ApiJSONObject[];
+    };
+    result: {};
+  };
+  "language.move": {
+    params: {
+      folder: AbsPath;
+      from: string;
+      to: string;
     };
     result: {};
   };
@@ -2244,7 +2328,9 @@ export interface Methods {
       run: IdRun;
       force?: boolean;
     };
-    result: {};
+    result: {
+      withdrawn?: ChatsWithdrawn[];
+    };
   };
   "runs.take": {
     params: {
@@ -2340,6 +2426,7 @@ export interface Methods {
       name: string;
       address?: string;
       home?: string;
+      started_at?: string;
     };
   };
   "server.stop": {
@@ -2351,9 +2438,7 @@ export interface Methods {
     result: TailscaleStatus;
   };
   "server.tailscale.enable": {
-    params: {
-      hostname?: string;
-    };
+    params: {};
     result: TailscaleStatus;
   };
   "server.tailscale.logout": {
@@ -2375,6 +2460,7 @@ export interface Methods {
       name: string;
       address?: string;
       home?: string;
+      started_at?: string;
     };
   };
   "server.watch": {
@@ -2387,8 +2473,13 @@ export interface Methods {
       name: string;
       address?: string;
       home?: string;
+      started_at?: string;
     };
     result: {};
+  };
+  "server.work": {
+    params: {};
+    result: AppWork;
   };
   "settings.set": {
     params: {
@@ -2785,6 +2876,8 @@ export interface Services {
   };
 }
 
+export type Frame = FrameRequest | FrameCancel | FrameEvent | FrameResponse;
+
 export interface MethodFacts {
   readonly repeatable?: true;
   readonly ordered?: true;
@@ -2989,10 +3082,12 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "inbox.remove": {
     "repeatable": true
   },
+  "language.apply": {},
   "language.diagnostics": {
     "repeatable": true,
     "stream": true
   },
+  "language.move": {},
   "language.request": {},
   "language.status": {
     "repeatable": true
@@ -3113,6 +3208,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "server.work": {
+    "repeatable": true
+  },
   "settings.set": {},
   "settings.watch": {
     "repeatable": true,
@@ -3174,4 +3272,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "31db5c07b362";
+export const schemaHash = "5fce10ee974f";
