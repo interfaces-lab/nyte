@@ -219,18 +219,20 @@ Look at the result, then check in this order and fix the biggest problem first:
 - [Input](components/input.md), `@nyte-ai/ui/input`: Text fields.
 - [Kbd](components/kbd.md), `@nyte-ai/ui/kbd`: Shows a keyboard shortcut as its keys. React Native too.
 - [Link](components/link.md), `@nyte-ai/ui/link`: A link inside a sentence, such as a page to visit in a sign-in step or the docs from an error page.
+- [Listbox](components/listbox.md), `@nyte-ai/ui/listbox`: A list of options that stays on screen, where people choose one item or several, such as the files to include or a member to assign.
 - [Loader](components/loader.md), `@nyte-ai/ui/loader`: A turning ring for waiting on the app or the network, such as opening a file, running a shell job or reconnecting.
 - [Markdown](components/markdown.md), `@nyte-ai/ui/markdown`: Draws Markdown as a message, such as an assistant's reply, and the blocks it's made of: highlighted code with a copy button, tables with resizable columns and Mermaid diagrams.
 - [Menu](components/menu.md), `@nyte-ai/ui/menu`: A list of actions that opens from a button.
 - [Meter](components/meter.md), `@nyte-ai/ui/meter`: Shows how much of a known range is used, such as a context window or a usage limit.
 - [Morph](components/morph.md), `@nyte-ai/ui/morph`: A modal dialog that grows out of its trigger and shrinks back into it when it closes.
 - [Number field](components/number-field.md), `@nyte-ai/ui/number-field`: Edits a number with minus and plus buttons on either side of the value.
+- [Password field](components/password-field.md), `@nyte-ai/ui/password-field`: A field for a password, API key or other secret, masked until people press the eye button at its end.
 - [Popover](components/popover.md), `@nyte-ai/ui/popover`: A small floating panel that opens from a trigger and stays next to it.
 - [Preview card](components/preview-card.md), `@nyte-ai/ui/preview-card`: A small card that shows more about a link or chip while the pointer rests on it or it has keyboard focus.
 - [Resizable](components/resizable.md), `@nyte-ai/ui/resizable`: A handle between two panes, such as a sidebar and the content beside it, that people drag or move with the arrow keys to resize them.
 - [Row](components/row.md), `@nyte-ai/ui/row`: One line of a list, such as a chat in the sidebar or a model in settings.
 - [Scroll area](components/scroll-area.md), `@nyte-ai/ui/scroll-area`: A box that scrolls its content when it doesn't fit, such as a sidebar's list or a document pane.
-- [Select](components/select.md), `@nyte-ai/ui/select`: Picks one value from a short list.
+- [Select](components/select.md), `@nyte-ai/ui/select`: Picks one value from a list.
 - [Skeleton](components/skeleton.md), `@nyte-ai/ui/skeleton`: Pulsing shapes that hold the place of content while it loads, laid out like the content they stand for, so nothing jumps when it arrives. React Native too.
 - [Slider](components/slider.md), `@nyte-ai/ui/slider`: Picks a value from a range by dragging a thumb along a track.
 - [Spinner](components/spinner.md), `@nyte-ai/ui/spinner`: A small moon that cycles through its phases while an AI agent works. React Native too.

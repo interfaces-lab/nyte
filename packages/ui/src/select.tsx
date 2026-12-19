@@ -1,12 +1,14 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { create, props, when } from "@stylexjs/stylex";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
 
+import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
-import { glyph, media, menu, row, space } from "./styles/schema.stylex.ts";
-import { selectItem, selectTrigger } from "./styles/select.stylex.ts";
+import { control, glyph, media, menu, row, space } from "./styles/schema.stylex.ts";
+import { selectGroup, selectItem, selectTrigger } from "./styles/select.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
+import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
 import { text, truncate } from "./styles/text.stylex.ts";
@@ -86,7 +88,70 @@ const styles = create({
     outline: "none",
     color: role.contentPrimary,
   },
+  searchWidth: { width: "min(max(var(--anchor-width), 280px), var(--available-width))" },
   anchorWidth: { width: "var(--anchor-width)", minWidth: 0, maxWidth: "var(--anchor-width)" },
+  search: {
+    display: "flex",
+    alignItems: "center",
+    columnGap: menu.itemGap,
+    flexShrink: 0,
+    height: control.heightXl,
+    paddingInlineStart: `calc(${menu.padding} + ${menu.itemPaddingInline})`,
+    paddingInlineEnd: menu.padding,
+  },
+  searchIcon: {
+    display: "inline-flex",
+    flexShrink: 0,
+    width: glyph.sm,
+    justifyContent: "center",
+    color: role.contentTertiary,
+  },
+  searchInput: {
+    boxSizing: "border-box",
+    flex: 1,
+    minWidth: 0,
+    height: "100%",
+    margin: 0,
+    padding: 0,
+    borderStyle: "none",
+    borderRadius: 0,
+    outline: "none",
+    backgroundColor: "transparent",
+    color: role.contentPrimary,
+    fontFamily: type.fontSans,
+    fontSize: {
+      default: type.fontBase,
+      "@media (pointer: coarse)": `max(16px, ${type.fontBase})`,
+    },
+    lineHeight: type.leadingBase,
+    "::placeholder": { color: role.contentTertiary },
+  },
+  searchClear: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: row.heightMd,
+    height: row.heightMd,
+    margin: 0,
+    padding: 0,
+    borderStyle: "none",
+    borderRadius: menu.itemRadius,
+    backgroundColor: "transparent",
+    color: {
+      default: role.contentTertiary,
+      ":hover": { [media.hover]: role.contentSecondary },
+    },
+    cursor: "default",
+  },
+  message: {
+    flexShrink: 0,
+    padding: {
+      default: 0,
+      ":not(:empty)": `${space.s2_5} calc(${menu.padding} + ${menu.itemPaddingInline})`,
+    },
+    color: role.contentSecondary,
+  },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -116,6 +181,13 @@ const styles = create({
     userSelect: "none",
   },
   separator: {
+    display: {
+      default: null,
+      ":first-child": {
+        default: null,
+        [when.ancestor(":not(:not([hidden]) ~ *)", selectGroup)]: "none",
+      },
+    },
     flexShrink: 0,
     height: strokeWidth.hairline,
     marginBlock: space.s1,
@@ -186,8 +258,19 @@ export type SelectTriggerSize = "sm" | "md" | "lg" | "xl";
  */
 export const Select = SelectPrimitive.Root;
 
-/** Groups related options under a `SelectGroupLabel`. */
-export const SelectGroup = SelectPrimitive.Group;
+/**
+ * Groups related options under a `SelectGroupLabel`. A `SelectSeparator` that starts the group
+ * hides while the group is the first one shown, such as when a search filters out the groups above.
+ */
+export function SelectGroup({
+  className,
+  style,
+  ...rest
+}: SelectPrimitive.Group.Props): ReactElement {
+  return (
+    <SelectPrimitive.Group {...rest} {...mergeStyleProps(props(selectGroup), className, style)} />
+  );
+}
 
 /**
  * An outlined button that shows the chosen value and opens the list. Put a `SelectValue` inside it.
@@ -233,7 +316,27 @@ export function SelectTrigger({
 /** Shows the chosen option's label, or a placeholder, inside a `SelectTrigger`. */
 export const SelectValue = SelectPrimitive.Value;
 
-/** The popup that holds a select's options, with scroll arrows when they don't fit. */
+/**
+ * Makes the `Select` inside it searchable. Put a `SelectSearch` in the `search` slot of its
+ * `SelectContent`. Base UI marks filtering as a preview, so its behaviour may change.
+ */
+export function SelectFilterProvider({
+  autoHighlight = true,
+  ...rest
+}: SelectPrimitive.FilterProvider.Props): ReactElement {
+  return <SelectPrimitive.FilterProvider autoHighlight={autoHighlight} {...rest} />;
+}
+
+/**
+ * Matches text against a query the way a `SelectFilterProvider` does, ignoring case, accents and
+ * punctuation in the user's locale. Use it to filter the items yourself with `filter={null}`.
+ */
+export const useSelectFilter = SelectPrimitive.useFilter;
+
+/**
+ * The popup that holds a select's options, with scroll arrows when they don't fit. With a
+ * `search`, the options scroll with a scrollbar under the search field instead.
+ */
 export function SelectContent({
   side = "bottom",
   align = "start",
@@ -242,6 +345,7 @@ export function SelectContent({
   alignItemWithTrigger,
   collisionAvoidance = MENU_COLLISION,
   matchAnchorWidth = false,
+  search,
   xstyle,
   className,
   style,
@@ -253,6 +357,11 @@ export function SelectContent({
     "side" | "align" | "sideOffset" | "alignOffset" | "alignItemWithTrigger" | "collisionAvoidance"
   > & {
     readonly matchAnchorWidth?: boolean;
+    /**
+     * What sits above the options and stays put while they scroll: a `SelectSearch`, then any
+     * `SelectStatus` or `SelectEmpty`. Needs a `SelectFilterProvider` around the `Select`.
+     */
+    readonly search?: ReactNode;
   }): ReactElement {
   return (
     <SelectPrimitive.Portal>
@@ -273,6 +382,7 @@ export function SelectContent({
             props(
               floatingSurfaceStyles.popup,
               styles.popup,
+              search !== undefined && styles.searchWidth,
               matchAnchorWidth && styles.anchorWidth,
               floatingMotion.side,
               xstyle,
@@ -282,24 +392,96 @@ export function SelectContent({
           )}
           {...rest}
         >
-          <SelectPrimitive.ScrollUpArrow
-            data-slot="select-scroll-up-arrow"
-            {...props(styles.scrollArrow, styles.scrollUpIcon)}
-          >
-            <Icon name="chevron-down" size="xs" />
-          </SelectPrimitive.ScrollUpArrow>
+          {search}
+          {search === undefined && (
+            <SelectPrimitive.ScrollUpArrow
+              data-slot="select-scroll-up-arrow"
+              {...props(styles.scrollArrow, styles.scrollUpIcon)}
+            >
+              <Icon name="chevron-down" size="xs" />
+            </SelectPrimitive.ScrollUpArrow>
+          )}
           <SelectPrimitive.List data-slot="select-list" {...props(styles.list)}>
             {children}
           </SelectPrimitive.List>
-          <SelectPrimitive.ScrollDownArrow
-            data-slot="select-scroll-down-arrow"
-            {...props(styles.scrollArrow)}
-          >
-            <Icon name="chevron-down" size="xs" />
-          </SelectPrimitive.ScrollDownArrow>
+          {search === undefined && (
+            <SelectPrimitive.ScrollDownArrow
+              data-slot="select-scroll-down-arrow"
+              {...props(styles.scrollArrow)}
+            >
+              <Icon name="chevron-down" size="xs" />
+            </SelectPrimitive.ScrollDownArrow>
+          )}
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>
     </SelectPrimitive.Portal>
+  );
+}
+
+/**
+ * The search field at the top of a filterable select, with a button that clears it once it has
+ * text. Pass it to the `search` slot of `SelectContent`.
+ */
+export function SelectSearch({
+  xstyle,
+  className,
+  style,
+  ...rest
+}: Omit<SelectPrimitive.Input.Props, "className" | "style" | "render"> & {
+  readonly "aria-label": string;
+  readonly className?: string;
+  readonly style?: CSSProperties;
+  readonly xstyle?: Restyle<"SelectSearch">;
+}): ReactElement {
+  return (
+    <div
+      data-slot="select-search"
+      {...mergeStyleProps(props(styles.search, hairline.blockEnd, xstyle), className, style)}
+    >
+      <span aria-hidden="true" {...props(styles.searchIcon)}>
+        <Icon name="search" size="sm" />
+      </span>
+      <SelectPrimitive.Input
+        data-slot="select-search-input"
+        {...props(styles.searchInput)}
+        {...rest}
+      />
+      <SelectPrimitive.Clear data-slot="select-search-clear" {...props(styles.searchClear)}>
+        <Icon name="close" size="xs" />
+      </SelectPrimitive.Clear>
+    </div>
+  );
+}
+
+/**
+ * The message a filterable select shows in place of its options when nothing matches the search.
+ */
+export const SelectEmpty = styled(
+  "SelectEmpty",
+  SelectPrimitive.Empty,
+  [text.sm, styles.message],
+  "select-empty",
+);
+
+/**
+ * A message about the options themselves, such as a loading notice, announced to screen readers
+ * when it changes. It takes no space while it's empty.
+ */
+export function SelectStatus({
+  xstyle,
+  className,
+  style,
+  ...rest
+}: StyledProps<ComponentProps<"div">, Restyle<"SelectStatus">>): ReactElement {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-slot="select-status"
+      {...rest}
+      {...mergeStyleProps(props(text.sm, styles.message, xstyle), className, style)}
+    />
   );
 }
 

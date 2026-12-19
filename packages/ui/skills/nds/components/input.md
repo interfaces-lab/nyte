@@ -11,6 +11,7 @@ Text fields. `Input` takes one line, `Textarea` takes several and grows as peopl
 - Put a button, toggle or shortcut hint that belongs to the field inside an `InputGroup` with the `Input`, so they share one frame.
 - Set `state="invalid"` and point `aria-describedby` at the error message, so the field and the reason are read together.
 - Use `variant="code"` for API keys, commands and paths.
+- Use `PasswordField` for a password, API key or other secret. It masks the value and adds the button that shows it.
 - Don't use the placeholder as the label. It disappears once someone types.
 - Don't set `variant`, `size`, `icon` or `focusRing` on an `Input` inside an `InputGroup`. The input ignores them and takes the group's.
 - Don't use `ghost`, `bare` or `focusRing={false}` unless something else shows where focus is.
@@ -23,7 +24,7 @@ Text fields. `Input` takes one line, `Textarea` takes several and grows as peopl
 - `state="invalid"` sets `aria-invalid`. Link the error text with `aria-describedby` yourself.
 - Keyboard focus draws a focus ring. A click draws a darker border instead.
 - On touch screens the text renders at 16px or more, so mobile Safari doesn't zoom the page when the field gets focus.
-- `ghost`, `bare` and `focusRing={false}` draw no focus ring, so the caller owes another sign of focus.
+- `ghost`, `bare` and `focusRing={false}` draw no focus ring, so show focus some other way.
 
 ## `Input`
 
@@ -51,7 +52,7 @@ A one-line text field. Inside an `InputGroup` it drops its own frame and fills t
 
 ## `InputGroup`
 
-One field frame that holds an `Input` with other content, such as an icon, a `Toggle` that reveals a password or a `Kbd` hint. A click on the frame's padding focuses the input.
+One field frame that holds an `Input` with other content, such as an icon, a search option `Toggle` or a `Kbd` hint. A click on the frame's padding focuses the input.
 
 - `variant` (`"raised" | "lifted" | "quiet" | "code" | "ghost"`, default `"raised"`): How the frame is drawn.
   - `"raised"`: An elevated fill, a hairline border and a small shadow. For fields in forms and dialogs.
@@ -69,6 +70,7 @@ One field frame that holds an `Input` with other content, such as an icon, a `To
   - `"invalid"`: Red text, fill and border, and sets `aria-invalid`.
   - `"disabled"`: Dimmed, and disables the field.
 - `focusRing` (`boolean`, default `true`): Shows a focus ring when the field gets keyboard focus. Turn it off only where focus is plain without it, such as a rename field that opens focused.
+- `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius. For a search field that sits beside pill buttons.
 - `xstyle` (`Restyle<"InputGroup">`, web only): StyleX styles for the frame's margin, flex placement, width, inset and display.
 
 ## `Textarea`

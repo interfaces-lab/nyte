@@ -254,6 +254,11 @@
       "types": "./dist/kbd.d.ts",
       "default": "./dist/kbd.js"
     },
+    "./listbox": {
+      "nyte-source": "./src/listbox.tsx",
+      "types": "./dist/listbox.d.ts",
+      "default": "./dist/listbox.js"
+    },
     "./menu": {
       "nyte-source": "./src/menu.tsx",
       "types": "./dist/menu.d.ts",
@@ -278,6 +283,11 @@
       "nyte-source": "./src/number-field.tsx",
       "types": "./dist/number-field.d.ts",
       "default": "./dist/number-field.js"
+    },
+    "./password-field": {
+      "nyte-source": "./src/password-field.tsx",
+      "types": "./dist/password-field.d.ts",
+      "default": "./dist/password-field.js"
     },
     "./popover": {
       "nyte-source": "./src/popover.tsx",

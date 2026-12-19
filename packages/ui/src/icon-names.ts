@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 
+/** Every icon name. Each one has a glyph in both icon sets. */
 export const ICON_NAMES = [
   "agent",
   "agent-amp",
@@ -36,6 +37,7 @@ export const ICON_NAMES = [
   "chart",
   "checkmark",
   "chevron-down",
+  "chevron-left",
   "chevron-right",
   "chevron-up-down",
   "circle-ban",
@@ -64,6 +66,7 @@ export const ICON_NAMES = [
   "eraser",
   "expand",
   "eye",
+  "eye-slash",
   "eyedropper",
   "file",
   "file-add",
@@ -169,6 +172,7 @@ export const ICON_NAMES = [
   "x",
 ] as const;
 
+/** The name of a glyph in Nyte's icon set, such as `"chevron-down"`. */
 export type IconName = (typeof ICON_NAMES)[number];
 
 export const FILLED_ICON_NAMES = [

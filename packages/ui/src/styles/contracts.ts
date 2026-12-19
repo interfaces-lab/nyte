@@ -153,6 +153,8 @@ const row = "packages/ui/src/row.tsx";
 
 const autocomplete = "packages/ui/src/autocomplete.tsx";
 
+const listbox = "packages/ui/src/listbox.tsx";
+
 const command = "packages/ui/src/command.tsx";
 
 const collapsible = "packages/ui/src/collapsible.tsx";
@@ -267,9 +269,15 @@ export const restyleContracts = {
   },
   InputGroup: {
     file: "packages/ui/src/input.tsx",
-    options: ["variant", "size", "state", "focusRing"],
+    options: ["variant", "size", "state", "focusRing", "pill"],
     allow: ["layout", "width", "inset", "contents"],
   },
+  PasswordField: sized("packages/ui/src/password-field.tsx", [
+    "variant",
+    "size",
+    "state",
+    "focusRing",
+  ]),
   NumberFieldGroup: sized("packages/ui/src/number-field.tsx"),
   NumberFieldDecrement: placed("packages/ui/src/number-field.tsx"),
   NumberFieldInput: placed("packages/ui/src/number-field.tsx"),
@@ -321,6 +329,14 @@ export const restyleContracts = {
   ContextMenuGroupLabel: placed(contextMenu),
   SelectContent: popup("packages/ui/src/select.tsx"),
   SelectItem: placed("packages/ui/src/select.tsx", ["variant"]),
+  SelectSearch: sized("packages/ui/src/select.tsx"),
+  SelectEmpty: placed("packages/ui/src/select.tsx"),
+  SelectStatus: placed("packages/ui/src/select.tsx"),
+  ListboxLabel: placed(listbox),
+  ListboxList: { file: listbox, options: [], allow: ["layout", "width", "height"] },
+  ListboxGroup: placed(listbox),
+  ListboxGroupLabel: placed(listbox),
+  ListboxItem: placed(listbox, ["description"]),
   AutocompleteContent: popup(autocomplete),
   AutocompleteClear: placed(autocomplete),
   AutocompleteInput: sized(autocomplete, ["variant"]),

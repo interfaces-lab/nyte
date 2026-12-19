@@ -7,7 +7,16 @@ import { controlState, controlStateAttributes } from "./control-state.ts";
 import type { ControlState } from "./control-state.ts";
 import { Icon } from "./icon.tsx";
 import type { GlyphSize, IconName } from "./icon.tsx";
-import { button, control, glyph, input, media, space, target } from "./styles/schema.stylex.ts";
+import {
+  button,
+  control,
+  glyph,
+  input,
+  media,
+  radius,
+  space,
+  target,
+} from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import type { StyledProps } from "./style.ts";
 import type { Restyle } from "./styles/contracts.ts";
@@ -206,6 +215,7 @@ const frame = create({
   },
   group: { display: "flex", gap: space.s1_5, color: "var(--_field-icon)" },
   withIcon: { paddingInlineStart: "var(--_input-icon-padding)" },
+  pill: { "--_input-radius": radius.pill },
   icon: {
     position: "absolute",
     insetBlock: 0,
@@ -456,6 +466,7 @@ export function InputGroup({
   size = "md",
   state,
   focusRing = true,
+  pill = false,
   xstyle,
   className,
   style,
@@ -469,6 +480,8 @@ export function InputGroup({
   readonly size?: InputSize;
   readonly state?: ControlState;
   readonly focusRing?: boolean;
+  /** Fully rounded ends instead of the size's corner radius. */
+  readonly pill?: boolean;
 }): ReactElement {
   return (
     <div
@@ -496,6 +509,7 @@ export function InputGroup({
           frame.group,
           variant !== "ghost" && [surface.base, variants[variant]],
           sizes[size],
+          pill && frame.pill,
           !focusRing && surface.noFocusRing,
           xstyle,
         ),

@@ -24,6 +24,7 @@ import {
   ChartColumn,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -43,6 +44,7 @@ import {
   EllipsisVertical,
   Eraser,
   Eye,
+  EyeOff,
   File,
   FileDiff,
   FilePenLine,
@@ -198,6 +200,10 @@ const genericAgent = lucide(Bot);
 
 const genericModel = lucide(BrainCircuit);
 
+/**
+ * Each icon name's outlined glyph from Lucide, with brand marks from Simple Icons. The published
+ * package uses these, since Central Icons can't ship in it.
+ */
 export const GLYPHS = {
   agent: lucide(Bot),
   "agent-amp": brand(siAmp),
@@ -234,6 +240,7 @@ export const GLYPHS = {
   chart: lucide(ChartColumn),
   checkmark: lucide(Check),
   "chevron-down": lucide(ChevronDown),
+  "chevron-left": lucide(ChevronLeft),
   "chevron-right": lucide(ChevronRight),
   "chevron-up-down": lucide(ChevronsUpDown),
   "circle-ban": lucide(Ban),
@@ -262,6 +269,7 @@ export const GLYPHS = {
   eraser: lucide(Eraser),
   expand: lucide(Maximize2),
   eye: lucide(Eye),
+  "eye-slash": lucide(EyeOff),
   eyedropper: lucide(Pipette),
   file: lucide(File),
   "file-add": lucide(FilePlus),
@@ -367,6 +375,7 @@ export const GLYPHS = {
   x: lucide(X),
 } satisfies Readonly<Record<IconName, Glyph>>;
 
+/** The filled glyph from Lucide for each name that has one. */
 export const FILLED_GLYPHS = {
   "bubble-question": lucide(MessageCircleQuestionMark, true),
   "circle-info": lucide(Info),

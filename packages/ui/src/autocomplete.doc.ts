@@ -14,7 +14,7 @@ export const doc: ComponentDoc<typeof import("./autocomplete.tsx")> = {
     "Picks one value from a long list by typing to narrow it down. The trigger shows the current value and opens a popup with a search field above the list.",
   guidance: {
     do: [
-      "Use it when the list is long enough that people search it, such as fonts or models. For a short list, use `Select`.",
+      "Use it for a searchable list inside another popup, such as a branch switcher in a `Popover`, or when the search field is the control. To pick a setting's value from a long list, such as a font, use a `Select` with `SelectFilterProvider`, which keeps the select's trigger and checkmark column.",
       "Pass `items` to `Autocomplete` and render the list from a function child of `AutocompleteList`, so only matching items show.",
       "For grouped items, pass the groups as `items`, give each `AutocompleteGroup` its own `items`, and render them with `AutocompleteCollection`.",
       "Set `autoHighlight` so Enter picks the first match, and pass `limit` when the list runs into the hundreds.",
@@ -161,12 +161,12 @@ export const doc: ComponentDoc<typeof import("./autocomplete.tsx")> = {
     },
     AutocompleteEmpty: {
       summary:
-        'The message shown when nothing matches the search, such as "No fonts match". It takes no space while the list has items.',
+        'The message shown when nothing matches the search, such as "No branches match". It takes no space while the list has items.',
       props: { xstyle: placedXstyle },
     },
     AutocompleteStatus: {
       summary:
-        'A message about the list itself, such as "Loading fonts…". It takes no space while it\'s empty.',
+        'A message about the list itself, such as "Loading branches…". It takes no space while it\'s empty.',
       props: { xstyle: placedXstyle },
     },
     AutocompleteClear: {

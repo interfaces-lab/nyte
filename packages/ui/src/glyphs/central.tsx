@@ -39,6 +39,7 @@ import {
   IconChevronDownMedium,
   IconChevronGrabberVertical,
   IconChevronGrabberVerticalToward,
+  IconChevronLeftMedium,
   IconChevronRightMedium,
   IconCircleBanSign,
   IconCircleCheck,
@@ -73,6 +74,7 @@ import {
   IconExpand45,
   IconExclamationTriangle,
   IconEyeOpen,
+  IconEyeSlash,
   IconEyedropper,
   IconFactory,
   IconFileText,
@@ -233,6 +235,10 @@ const IconLangchain: Glyph = (iconProps) => (
   </CentralIconBase>
 );
 
+/**
+ * Each icon name's outlined glyph from Central Icons. Central Icons need a licence, so the
+ * published package builds with `NYTE_ICONS=lucide` and uses `glyphs/lucide.ts` instead.
+ */
 export const GLYPHS = {
   agent: IconCursorAi,
   "agent-amp": IconAmp,
@@ -269,6 +275,7 @@ export const GLYPHS = {
   chart: IconAnalytics,
   checkmark: IconCheckmark1Medium,
   "chevron-down": IconChevronDownMedium,
+  "chevron-left": IconChevronLeftMedium,
   "chevron-right": IconChevronRightMedium,
   "chevron-up-down": IconChevronGrabberVertical,
   "circle-ban": IconCircleBanSign,
@@ -297,6 +304,7 @@ export const GLYPHS = {
   eraser: IconEraserSimple,
   expand: IconExpand45,
   eye: IconEyeOpen,
+  "eye-slash": IconEyeSlash,
   eyedropper: IconEyedropper,
   file: IconChanges,
   "file-add": IconPageAdd,
@@ -402,6 +410,7 @@ export const GLYPHS = {
   x: IconCrossSmall,
 } satisfies Readonly<Record<IconName, Glyph>>;
 
+/** The filled glyph from Central Icons for each name that has one. */
 export const FILLED_GLYPHS = {
   "bubble-question": IconBubbleQuestionDefault,
   "circle-info": IconCircleInfoFilled,

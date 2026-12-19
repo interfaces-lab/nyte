@@ -56,6 +56,7 @@ const BASE_UI_PARTS = [
   "merge-props",
   "meter",
   "number-field",
+  "password-field",
   "popover",
   "preview-card",
   "select",
@@ -70,6 +71,11 @@ const BASE_UI_PARTS = [
   "use-render",
 ];
 
+/**
+ * The web app's Vite config. `vite dev` wraps the MDX and StyleX plugins in the disk caches from
+ * `vite-dev-plugins.ts` and leaves out Nitro. Builds use the plugins as they come and add Nitro
+ * for the server output.
+ */
 export default defineConfig(({ command, isPreview }) => {
   const isServe = command === "serve" && !isPreview;
   const stylexPlugin = stylex.vite({
@@ -102,7 +108,7 @@ export default defineConfig(({ command, isPreview }) => {
       ...(isServe ? [] : [nitro()]),
     ],
     optimizeDeps: {
-      // WARNING: StyleX's unplugin loads each import of a StyleX file; holding deps until the crawl ends deadlocks a cold start.
+      // WARNING: StyleX's unplugin loads each import of a StyleX file. Holding deps until the crawl ends deadlocks a cold start.
       holdUntilCrawlEnd: false,
       exclude: [
         "@nyte-ai/ui",

@@ -50,6 +50,7 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
       "Put a button, toggle or shortcut hint that belongs to the field inside an `InputGroup` with the `Input`, so they share one frame.",
       'Set `state="invalid"` and point `aria-describedby` at the error message, so the field and the reason are read together.',
       'Use `variant="code"` for API keys, commands and paths.',
+      "Use `PasswordField` for a password, API key or other secret. It masks the value and adds the button that shows it.",
     ],
     dont: [
       "Don't use the placeholder as the label. It disappears once someone types.",
@@ -64,7 +65,7 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
     '`state="invalid"` sets `aria-invalid`. Link the error text with `aria-describedby` yourself.',
     "Keyboard focus draws a focus ring. A click draws a darker border instead.",
     "On touch screens the text renders at 16px or more, so mobile Safari doesn't zoom the page when the field gets focus.",
-    "`ghost`, `bare` and `focusRing={false}` draw no focus ring, so the caller owes another sign of focus.",
+    "`ghost`, `bare` and `focusRing={false}` draw no focus ring, so show focus some other way.",
   ],
   components: {
     Input: {
@@ -99,7 +100,7 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
     },
     InputGroup: {
       summary:
-        "One field frame that holds an `Input` with other content, such as an icon, a `Toggle` that reveals a password or a `Kbd` hint. A click on the frame's padding focuses the input.",
+        "One field frame that holds an `Input` with other content, such as an icon, a search option `Toggle` or a `Kbd` hint. A click on the frame's padding focuses the input.",
       props: {
         variant: {
           description: "How the frame is drawn.",
@@ -113,6 +114,11 @@ export const doc: ComponentDoc<typeof import("./input.tsx")> = {
             "The state of the `Input` inside. `invalid` sets its `aria-invalid` and `disabled` disables it.",
         },
         focusRing,
+        pill: {
+          description:
+            "Fully rounded ends instead of the size's corner radius. For a search field that sits beside pill buttons.",
+          default: false,
+        },
         xstyle: {
           description:
             "StyleX styles for the frame's margin, flex placement, width, inset and display.",
