@@ -28,12 +28,14 @@ import {
   stay,
   toggleExpanded,
 } from "./steps.ts";
+import { expandPastes } from "./pastes.ts";
 import type { List, Step } from "./steps.ts";
 
 function prompt(state: State, purpose: PromptPurpose, value = ""): Step {
   return stay({ ...state, dialog: { kind: "prompt", purpose, value, back: state.dialog } });
 }
 
+/** Opens the dialog `name` and starts any read it needs, such as the changes of the last run. */
 export function open(state: State, name: DialogName): Step {
   const show = (dialog: Dialog, ...effects: Effect[]): Step =>
     stay({ ...state, dialog, completion: null }, ...effects);
@@ -89,6 +91,11 @@ export function open(state: State, name: DialogName): Step {
   }
 }
 
+/**
+ * Moves the selection of whatever is in front by `by` rows: the open dialog, the completion menu,
+ * or the options of the open question. A move of one row wraps around the ends, and a longer one
+ * stops at them.
+ */
 export function move(state: State, by: number): Step {
   const wrap = (index: number, count: number): number =>
     count === 0
@@ -669,7 +676,7 @@ function runCommand(state: State, id: string): Step {
     }
 
     case "editor":
-      return stay(state, { kind: "editor", text: state.draft });
+      return stay(state, { kind: "editor", text: expandPastes(state.draft, state.pastes) });
     case "quit":
       return stay(state, { kind: "exit", code: 0 });
     case "refresh-models":
@@ -693,6 +700,10 @@ function runCommand(state: State, id: string): Step {
   }
 }
 
+/**
+ * Handles a key a list dialog binds for its selected row, such as `^s` to star a model.
+ * A model's variant is starred or hidden through its base model.
+ */
 export function listKey(state: State, dialog: List, key: string): Step {
   const { purpose } = dialog;
   const selected = dialogItems(state, dialog)[dialog.selected]?.id;

@@ -35,7 +35,7 @@ export const INTERACTIONS: readonly Interaction[] = [
     },
   },
   {
-    name: "Esc stops the run that is going",
+    name: "Esc stops the run that is going, and one that answered nothing gives its message back",
     async play(qa) {
       await qa.type("sleep 30");
       await qa.press("enter");
@@ -43,11 +43,10 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.sees("esc stop");
       await qa.press("escape");
       await qa.expect(
-        "the run is stopped",
-        async () =>
-          (await qa.stack.server.call("chats.read", { chat: qa.chat })).runs?.at(-1)?.status ===
-          "stopped",
+        "the run is taken back",
+        async () => (await qa.stack.server.call("chats.read", { chat: qa.chat })).runs.length === 0,
       );
+      await qa.sees("❯ sleep 30");
     },
   },
   {

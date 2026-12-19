@@ -20,7 +20,7 @@ import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
 import { nextJson, paint, printable } from "./cli/report.ts";
 import type { Flags } from "./flags.ts";
-import { createProgramReports } from "./lib/program-reports.ts";
+import { blockedKind, encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
 import { openReachableServer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
@@ -286,7 +286,7 @@ async function ask(
   { readonly action: string } | { readonly text: string } | { readonly answers: string[][] }
 > {
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
-  const typed = (question.questions ?? []).length > 0;
+  const structured = (question.questions ?? []).length > 0;
   const actions = question.actions ?? [];
 
   try {
@@ -301,13 +301,17 @@ async function ask(
 
       for (;;) {
         const label =
-          field.options.length === 0 ? "  Answer: " : typed ? "  Number or answer: " : "  Number: ";
+          field.options.length === 0
+            ? "  Answer: "
+            : structured
+              ? "  Number or answer: "
+              : "  Number: ";
         const reply = (await prompt.question(label)).trim();
 
         if (reply === "") continue;
         const picked = field.options[Number(reply) - 1];
 
-        if (typed) {
+        if (structured) {
           answers.push([picked === undefined ? reply : picked.label]);
           break;
         }
@@ -363,26 +367,28 @@ function out(document: object | string): void {
   process.stdout.write(typeof document === "string" ? document : `${JSON.stringify(document)}\n`);
 }
 
+/**
+ * Runs print mode: sends the prompt, follows the run to its end and prints the answer, or the
+ * steps and result as JSON lines with `--json`. In an interactive terminal it asks the person
+ * any question the run asks. It reports progress to the terminal on stderr with OSC 7501.
+ *
+ * @returns 0 when the run completes.
+ * @throws {@link CliError} when the run fails, is stopped, takes the message back, waits on a
+ *   question it can't ask here, or the server goes away.
+ */
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
-  const reports = mode.tty.stderr
-    ? createProgramReports({
-        write: (bytes) => {
-          process.stderr.write(bytes);
-        },
-        token: null,
-        pid: process.pid,
-        windows: process.platform === "win32",
-        now: () => Date.now(),
-      })
-    : null;
-  const report = (status: ProgramState): void => reports?.status({ ...status, title: null });
   const prompt = await readPrompt(flags, mode);
   const { server, version } = await openReachableServer(
     options.endpoint,
     process.env,
     options.signal,
   );
+  const report = (status: ProgramState): void => {
+    if (mode.tty.stderr) {
+      process.stderr.write(encode({ ...status, title: null, server: version.id }));
+    }
+  };
   const watching = new AbortController();
   let stop: (() => void) | null = null;
 
@@ -396,6 +402,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     let mine: ChatsTurn | null = null;
     let ended: ChatsRunView | null = null;
+    let takenBack = false;
     let followed: IdRun | null = null;
     let progress = "";
 
@@ -432,12 +439,14 @@ export async function printRun(options: PrintOptions): Promise<number> {
       const secret = question.kind === "secret";
       const unmasked = secret && mode.interactive && typeof process.stdin.setRawMode !== "function";
 
+      const waiting: ProgramState = {
+        state: "blocked",
+        kind: blockedKind(question.kind),
+        msg: question.msg ?? "Needs an answer",
+      };
+
       if (!mode.interactive || unmasked) {
-        report({
-          state: "blocked",
-          kind: secret ? "auth" : "question",
-          msg: question.msg ?? "Needs an answer",
-        });
+        report(waiting);
 
         if (flags.json) {
           out({ type: "result", outcome: "asked", chat, run: followed, next: nextJson([open]) });
@@ -459,11 +468,17 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
       answering = answering
         .then(async () => {
+          report(waiting);
           const answer = secret ? await askSecret(question) : await ask(question);
 
           if (answer !== null) await server.call("activity.act", { id: question.id, ...answer });
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          if (ended === null) {
+            report({ state: "working", msg: progress === "" ? "Working" : progress });
+          }
+        });
     };
 
     void (async () => {
@@ -487,6 +502,10 @@ export async function printRun(options: PrintOptions): Promise<number> {
     report({ state: "working", msg: "Working" });
 
     for await (const event of server.watch("turns.watch", { chat }, { signal: watching.signal })) {
+      if (mine !== null && event.turns !== undefined && !event.turns.some((t) => t.id === sent)) {
+        takenBack = true;
+        break;
+      }
       mine = event.turns?.find((turn) => turn.id === sent) ?? mine;
 
       if (mine === null) continue;
@@ -497,8 +516,10 @@ export async function printRun(options: PrintOptions): Promise<number> {
       if (arrived) consider();
       const last = mine.work.last ?? "";
 
-      if (!flags.json && last !== "" && last !== progress) {
-        process.stderr.write(`  ${printable(last)}\n`);
+      if (last !== "" && last !== progress) {
+        report({ state: "working", msg: last });
+
+        if (!flags.json) process.stderr.write(`  ${printable(last)}\n`);
         progress = last;
       }
       const run = event.runs?.find((candidate) => candidate.id === turnRun);
@@ -513,7 +534,19 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     if (asked !== undefined) throw asked;
 
+    if (takenBack) {
+      report({ state: "idle", msg: "Stopped" });
+
+      throw new CliError(
+        options.signal.aborted ? "canceled" : "run_stopped",
+        "The run was stopped before it answered, so the message was taken back.",
+        { next: [open] },
+      );
+    }
+
     if (ended === null || ended.status === undefined || mine === null) {
+      report({ state: "error", msg: "Lost the connection to the Nyte server" });
+
       throw new CliError(
         "network_error",
         "The Nyte server closed the connection before the run ended.",

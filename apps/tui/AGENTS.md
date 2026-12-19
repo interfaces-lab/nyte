@@ -18,6 +18,7 @@ One loop: `dispatch(msg) → reduce(state, msg) → { state, effects }`. `reduce
 
 - Every entry point takes the resume token with `takeResumeToken` before it spawns anything: `runTui` for the chat, `src/index.ts` for print mode. No child may inherit `OSC7577_TOKEN`.
 - Terminals run a saved resume command later, so every option `resumeCommand` has ever written must keep parsing.
+- A status report names the Nyte server whose chat it reports (`server=`). A terminal of that server leaves the report out, since it already lists the chat's asks; other terminals ignore the key.
 
 ## CLI
 

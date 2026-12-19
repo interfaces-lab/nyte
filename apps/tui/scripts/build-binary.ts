@@ -33,7 +33,7 @@ try {
     },
     format: "esm",
     minify: true,
-    compile: { outfile: executable, autoloadBunfig: false, autoloadDotenv: false },
+    compile: { outfile: executable, autoloadBunfig: false, autoloadDotenv: false, trim: true },
   });
 
   if (!result.success) {

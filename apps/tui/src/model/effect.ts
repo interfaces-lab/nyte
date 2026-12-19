@@ -9,17 +9,27 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { EntryPurpose } from "./msg.ts";
 
+/**
+ * A change to the composer's textarea. `set` replaces its text and moves the cursor, `splice`
+ * replaces the range `from` to `to` with `text` and puts the cursor after it, and `focus` focuses it.
+ */
 export type ComposerOp =
   | { readonly kind: "set"; readonly text: string; readonly cursor: number }
+  | { readonly kind: "splice"; readonly from: number; readonly to: number; readonly text: string }
   | { readonly kind: "focus" };
 
 interface CallWith<M extends Method, Meta = null> {
   readonly kind: "call";
   readonly method: M;
   readonly params: Params<M>;
+  /** What the model needs back with the result to place it, such as the generation it asked in. */
   readonly reply: Meta;
 }
 
+/**
+ * A server call whose result comes back to the model as a `replied` fact. A stream method's
+ * result is its first event. `work.list` comes back as a `work-event` fact instead.
+ */
 export type RepliedCall =
   | CallWith<"turns.list", { readonly generation: number }>
   | CallWith<"work.list", { readonly generation: number }>
@@ -28,8 +38,13 @@ export type RepliedCall =
   | CallWith<"catalog.watch">
   | CallWith<"files.watch">
   | CallWith<"git.changes", { readonly run: IdRun }>
-  | CallWith<"git.refs">;
+  | CallWith<"git.refs">
+  | CallWith<"runs.stop">;
 
+/**
+ * A server call. Without `reply`, the runner only makes the call and shows `done` as a notice
+ * when it succeeds. With `reply`, it is a {@link RepliedCall}.
+ */
 export type CallEffect =
   | {
       readonly kind: "call";
@@ -40,6 +55,7 @@ export type CallEffect =
     }
   | ({ readonly done?: undefined } & RepliedCall);
 
+/** Work the reducer asks for. The runner carries it out through the ports and dispatches what comes back. */
 export type Effect =
   | { readonly kind: "follow"; readonly chat: IdChat }
   | { readonly kind: "watch-chats"; readonly limit: number }

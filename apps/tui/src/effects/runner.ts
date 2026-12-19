@@ -62,6 +62,8 @@ async function callReply(connection: Connection, effect: RepliedCall): Promise<F
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     case "git.refs":
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "runs.stop":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     default: {
       const _exhaustive: never = effect;
 

@@ -17,6 +17,7 @@ interface Line {
 
 const CLOCK_INTERVAL_MS = 1000;
 
+/** The line under a turn that says what the run is doing, or how it ended, at the time `now`. */
 export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Line {
   switch (status.kind) {
     case "working":

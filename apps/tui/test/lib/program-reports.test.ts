@@ -13,7 +13,7 @@ function reported(how: "user" | "other"): readonly string[] {
     now: () => 1_700_000_000_000,
   });
 
-  reports.status({ state: "working", msg: "Working", title: "A chat" });
+  reports.status({ state: "working", msg: "Working", title: "A chat", server: null });
   reports.resume({ kind: "command", argv: ["nyte", "--chat", "chat_1"], cwd: "/work" });
   written.length = 0;
   reports.end(how);

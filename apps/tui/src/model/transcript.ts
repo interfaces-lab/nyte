@@ -40,6 +40,11 @@ export type Block =
   | { readonly kind: "tool"; readonly key: string; readonly card: ToolCardModel }
   | { readonly kind: "note"; readonly key: string; readonly text: string };
 
+/**
+ * The line under the last turn of a run. `working`, `retrying` and `thinking` show while the run
+ * goes, `waiting` while it waits on the owner, and `settled` once it ended. A run that completed
+ * in under a minute shows no line.
+ */
 export type TurnStatus =
   | { readonly kind: "working"; readonly activity: string | null; readonly startedAt: number }
   | { readonly kind: "retrying"; readonly retry: ChatsRetry; readonly startedAt: number }
@@ -93,6 +98,10 @@ const stepBlocks = new WeakMap<
 let lastTranscript: { readonly input: TranscriptInput; readonly model: TranscriptModel } | null =
   null;
 
+/**
+ * Builds the transcript's turns and blocks from the chat view. It returns the same model while
+ * the input is the same as the last call's, and reuses the blocks of steps that didn't change.
+ */
 export function deriveTranscript(input: TranscriptInput): TranscriptModel {
   if (
     lastTranscript !== null &&

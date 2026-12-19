@@ -1,6 +1,3 @@
-import { TextBuffer } from "@opentui/core";
-import type { NativeResourceOwner, WidthMethod } from "@opentui/core";
-
 const segmenter = new Intl.Segmenter();
 
 export function displayWidth(text: string): number {
@@ -28,25 +25,4 @@ export function truncateDisplay(text: string, width: number, ellipsis = ""): str
   }
 
   return `${kept}${displayWidth(ellipsis) <= width ? ellipsis : ""}`;
-}
-export function cellOffset(
-  text: string,
-  index: number,
-  widthMethod: WidthMethod,
-  tabWidth: number,
-  owner: NativeResourceOwner,
-): number {
-  const prefix = text.slice(0, index);
-
-  if (/^[\u0020-\u007E\n]*$/.test(prefix)) return prefix.length;
-  const buffer = TextBuffer.create(widthMethod, owner);
-
-  try {
-    buffer.setTabWidth(tabWidth);
-    buffer.setText(prefix);
-
-    return buffer.length + buffer.getLineCount() - 1;
-  } finally {
-    buffer.destroy();
-  }
 }

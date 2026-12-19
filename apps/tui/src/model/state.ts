@@ -22,6 +22,8 @@ import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import { openAsks, questionFields } from "@nyte-ai/sdk/view";
 import type { QuestionInfo } from "@nyte-ai/sdk/view";
 import type { ChatView } from "./chat.ts";
+import { NO_PASTES } from "./pastes.ts";
+import type { Pastes } from "./pastes.ts";
 
 export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
 
@@ -163,6 +165,8 @@ export interface State {
   readonly chat: OpenChat;
   readonly draft: string;
   readonly cursor: number;
+  /** The text behind each collapsed paste in the draft. It stays until the draft is emptied, so undo can bring a label back. */
+  readonly pastes: Pastes;
   readonly editing: IdEntry | null;
   readonly unsent: readonly Unsent[];
   readonly dialog: Dialog | null;
@@ -185,6 +189,10 @@ export interface State {
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
   readonly option: number;
+  /**
+   * The answers given so far to a question with several steps, sent together after the last one.
+   * `record` is the activity record they answer, and `values` holds one list of choices per step.
+   */
   readonly answers: {
     readonly record: string;
     readonly values: readonly (readonly string[])[];
@@ -219,6 +227,7 @@ export function initialState(options: {
     chat: { id: options.chat, created: options.created, view: null },
     draft: "",
     cursor: 0,
+    pastes: NO_PASTES,
     editing: null,
     unsent: [],
     dialog: null,
@@ -252,6 +261,7 @@ export function chatFolder(state: State): string {
   return state.chat.view?.info.folder ?? state.cwd;
 }
 
+/** The ask the open chat waits on, if any: a secret first, then an approval, then the first question. */
 export function waitingOn(state: State): ActivityRecord | null {
   const asks = openAsks(state.activity, state.chat.id);
 
@@ -266,14 +276,20 @@ export function openQuestion(state: State): ActivityRecord | null {
     : null;
 }
 
+/** The question the composer answers, at the step the person has reached. */
 export interface ActiveQuestion {
   readonly record: ActivityRecord;
+  /** Every question the record asks, in order. */
   readonly fields: readonly QuestionInfo[];
+  /** The index in `fields` of the question being answered. */
   readonly step: number;
+  /** The question being answered, `fields[step]`. */
   readonly field: QuestionInfo;
-  readonly typed: boolean;
+  /** Whether the record asks structured questions, which also take an answer typed in the composer. */
+  readonly structured: boolean;
 }
 
+/** The open question and its current step, or null when the chat waits on no question or on a secret. */
 export function activeQuestion(state: State): ActiveQuestion | null {
   const record = openQuestion(state);
 
@@ -290,6 +306,6 @@ export function activeQuestion(state: State): ActiveQuestion | null {
     fields,
     step,
     field,
-    typed: (record.questions ?? []).length > 0,
+    structured: (record.questions ?? []).length > 0,
   };
 }

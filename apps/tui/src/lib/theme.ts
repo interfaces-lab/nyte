@@ -208,6 +208,14 @@ function byColorFgBg(raw: string | undefined): ThemeMode | undefined {
   return background <= 15 ? "light" : undefined;
 }
 
+/**
+ * Picks the theme to paint with.
+ *
+ * With `"auto"`, the mode comes from what the terminal reported, then `NYTE_THEME`,
+ * `LC_NYTE_THEME` and `COLORFGBG`, and falls back to dark. The theme leaves the terminal's own
+ * background showing through when the mode matches the one the terminal reported.
+ * `color: false` gives the same theme in shades of grey.
+ */
 export function themeFor(
   choice: ThemeChoice,
   reported: ThemeMode | null,

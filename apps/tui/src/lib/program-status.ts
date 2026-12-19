@@ -1,3 +1,5 @@
+import type { ActivityKind } from "@nyte-ai/sdk/server";
+
 /**
  * The program side of the Program Status Protocol, OSC 7501, revision 0.4:
  * https://www.superlogical.com/rex/docs/build/program-status
@@ -9,14 +11,25 @@ export type ProgramState =
   | { readonly state: "idle" | "working" | "done" | "error"; readonly msg: string }
   | {
       readonly state: "blocked";
-      readonly kind: "permission" | "question" | "auth";
+      readonly kind: BlockedKind;
       readonly msg: string;
     };
 
-export type ProgramStatus = ProgramState & { readonly title: string | null };
+type BlockedKind = "permission" | "question" | "auth";
+
+export type ProgramStatus = ProgramState & {
+  readonly title: string | null;
+  /**
+   * The Nyte server whose chat this reports, sent as `server=`. Other terminals ignore the key.
+   * A terminal of that server leaves the report out, since it already lists the chat's asks.
+   */
+  readonly server: string | null;
+};
 
 interface RunFacts {
   readonly running: boolean;
+  /** The step the run is on, which `msg` says while it works. */
+  readonly doing: string | null;
   readonly last: {
     readonly end: "completed" | "failed" | "stopped";
     readonly failure: string | null;
@@ -38,9 +51,17 @@ const CONTROL_CHARACTERS = /\p{Cc}/gu;
 
 export const CLEARED = `${OSC}state=clear${ST}`;
 
-/** A stopped run reads as idle: the spec reports `idle` when the user interrupts. */
+/**
+ * Reads a run's state as the protocol reports it. A running run says the step it is on, or
+ * "Working". A stopped run reads as idle, since the spec reports `idle` when the user interrupts.
+ */
 export function readProgramStatus(run: RunFacts): ProgramState {
-  if (run.running) return { state: "working", msg: "Working" };
+  if (run.running) {
+    return {
+      state: "working",
+      msg: run.doing === null || run.doing === "" ? "Working" : run.doing,
+    };
+  }
 
   if (run.last?.end === "failed") {
     return { state: "error", msg: run.last.failure ?? "Failed" };
@@ -49,6 +70,11 @@ export function readProgramStatus(run: RunFacts): ProgramState {
   if (run.last?.end === "completed" && !run.last.seen) return { state: "done", msg: "Finished" };
 
   return { state: "idle", msg: "Ready" };
+}
+
+/** Names what a blocked activity waits for in the protocol's words. A secret it asks for is `auth`. */
+export function blockedKind(kind: ActivityKind | undefined): BlockedKind {
+  return kind === "secret" ? "auth" : (kind ?? "question");
 }
 
 /**
@@ -65,6 +91,7 @@ export function encode(status: ProgramStatus): string {
     `app=${APP}`,
     ...(title === undefined ? [] : [`title=${title}`]),
     ...(msg === undefined ? [] : [`msg=${msg}`]),
+    ...(status.server === null ? [] : [`server=${status.server}`]),
   ];
 
   return `${OSC}${pairs.join(":")}${ST}`;

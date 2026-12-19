@@ -87,6 +87,7 @@ function syncDiffGutters(diffs: readonly DiffRenderable[]): void {
   }
 }
 
+/** Draws an edit's diff one hunk at a time, with the line-number gutters of all hunks kept the same width. */
 export function DiffView(props: { readonly diff: OutputDiff }): JSX.Element {
   const { theme, syntax } = useApp();
   const mounted = new Set<DiffRenderable>();

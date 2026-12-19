@@ -1,12 +1,29 @@
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
-import type { ChatsRow, ChatsTree, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
-import { chatModelChoice, completionTrigger, entryText, openAsks } from "@nyte-ai/sdk/view";
+import type {
+  ChatsRow,
+  ChatsRunView,
+  ChatsTree,
+  ModelsStep,
+  WorkspaceFile,
+} from "@nyte-ai/sdk/server";
+import {
+  chatModelChoice,
+  completionTrigger,
+  draftWithReturned,
+  entryText,
+  openAsks,
+  readAlertSettings,
+  runState,
+  takenBack,
+} from "@nyte-ai/sdk/view";
 import { applyChatEvent, applyTurnsPage, applyWorkEvent, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import { dialogItems } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg, ReplyFact } from "./msg.ts";
+import { expandPastes, NO_PASTES, pasteInto } from "./pastes.ts";
+import type { Paste } from "./pastes.ts";
 import {
   accept,
   answerPairing,
@@ -41,6 +58,10 @@ import type { List, Step } from "./steps.ts";
 export type { Step } from "./steps.ts";
 export { completionItems } from "./steps.ts";
 
+/**
+ * Applies one message to the state. It is the only writer of {@link State} and does no I/O. It
+ * returns the next state and the effects for the runner to carry out.
+ */
 export function reduce(state: State, msg: Msg): Step {
   return promptSecret(reduceMsg(state, msg));
 }
@@ -51,6 +72,7 @@ function reduceMsg(state: State, msg: Msg): Step {
     case "seen":
       return intent(state, msg);
     case "draft":
+    case "paste":
     case "submit":
     case "cancel":
     case "open":
@@ -143,7 +165,9 @@ function fact(state: State, msg: Fact): Step {
         {
           ...state,
           notice: { tone: "error", text: msg.reason },
-          ...(restore === null ? {} : { draft: restore, cursor: restore.length }),
+          ...(restore === null
+            ? {}
+            : { draft: restore, cursor: restore.length, pastes: NO_PASTES }),
         },
         ...(restore === null
           ? []
@@ -184,7 +208,9 @@ function fact(state: State, msg: Fact): Step {
       };
       const title = state.chat.view?.info.title ?? "";
 
-      return state.focused || asked === undefined
+      const alerts = readAlertSettings(state.settings);
+
+      return state.focused || asked === undefined || !alerts.notifications || !alerts.waiting
         ? stay(next)
         : stay(next, {
             kind: "notify",
@@ -269,7 +295,7 @@ function fact(state: State, msg: Fact): Step {
       );
     case "edited":
       return stay(
-        { ...state, draft: msg.text, cursor: msg.text.length },
+        { ...state, draft: msg.text, cursor: msg.text.length, pastes: NO_PASTES },
         {
           kind: "composer",
           op: { kind: "set", text: msg.text, cursor: msg.text.length },
@@ -309,6 +335,20 @@ function replied(state: State, msg: ReplyFact): Step {
             : dialog,
         ),
       );
+    case "runs.stop": {
+      const back = takenBack(msg.result);
+
+      if (msg.params.chat !== state.chat.id || back === undefined) return stay(state);
+      const draft = draftWithReturned(
+        state.draft,
+        shownMentions(back.text, chatFolder(state)).text,
+      );
+
+      return stay(
+        { ...state, draft, cursor: draft.length },
+        { kind: "composer", op: { kind: "set", text: draft, cursor: draft.length } },
+      );
+    }
     case "git.refs":
       return stay(
         withList(state, (dialog) =>
@@ -407,7 +447,7 @@ function outboxChanged(state: State, unsent: readonly Unsent[]): Step {
         ...state,
         unsent: kept,
         ...(last === undefined ? {} : { notice: { tone: "error", text: last.error.message } }),
-        ...(restore === null ? {} : { draft: restore, cursor: restore.length }),
+        ...(restore === null ? {} : { draft: restore, cursor: restore.length, pastes: NO_PASTES }),
       },
       ...(refused.length === 0
         ? []
@@ -496,6 +536,21 @@ function chatsArrived(state: State, rows: readonly ChatsRow[], more: boolean): S
   );
 }
 
+function endAlert(run: ChatsRunView | undefined, state: State): string | null {
+  const alerts = readAlertSettings(state.settings);
+
+  if (!alerts.notifications) return null;
+
+  switch (runState(run)) {
+    case "completed":
+      return alerts.done ? "Finished" : null;
+    case "failed":
+      return alerts.failed ? (run?.error ?? "Failed") : null;
+    default:
+      return null;
+  }
+}
+
 function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-event" }>): Step {
   const before = state.chat.view;
   const view = applyChatEvent(before, msg.event);
@@ -508,11 +563,13 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     effects.push({ kind: "watch-git", folder });
   }
 
-  if (!state.focused && ended) {
+  const told = ended && !state.focused ? endAlert(view.runs.get(was.id), state) : null;
+
+  if (told !== null) {
     effects.push({
       kind: "notify",
       title: view.info.title === "" ? "Nyte" : view.info.title,
-      body: "Finished",
+      body: told,
     });
   }
 
@@ -637,6 +694,8 @@ function intent(state: State, msg: Intent): Step {
   switch (msg.kind) {
     case "draft":
       return drafted(state, msg.text, msg.cursor);
+    case "paste":
+      return pasted(state, msg);
     case "submit":
       return submit(state, msg.delivery);
     case "interrupt": {
@@ -695,7 +754,7 @@ function intent(state: State, msg: Intent): Step {
     }
 
     case "editor":
-      return stay(state, { kind: "editor", text: state.draft });
+      return stay(state, { kind: "editor", text: expandPastes(state.draft, state.pastes) });
     case "scroll":
       return stay(state, { kind: "scroll", to: msg.to });
     case "seen":
@@ -743,12 +802,24 @@ function drafted(state: State, text: string, cursor: number): Step {
   );
 }
 
+function pasted(state: State, paste: Paste): Step {
+  const edit = pasteInto(state.pastes, paste);
+  const next = drafted({ ...state, pastes: edit.pastes }, edit.draft, edit.cursor);
+
+  return stay(next.state, ...next.effects, {
+    kind: "composer",
+    op: { kind: "splice", from: edit.from, to: edit.to, text: edit.insert },
+  });
+}
+
 function submit(state: State, delivery: "steer" | "queue"): Step {
-  const text = state.draft.trim();
+  const written = state.draft.trim();
+  const whole = expandPastes(written, state.pastes);
+  const text = whole.trim() === "" ? "" : whole;
   const question = activeQuestion(state);
 
   if (question !== null && delivery === "steer") {
-    const { record, fields, field, typed: structured } = question;
+    const { record, fields, field, structured } = question;
 
     if (structured) {
       const picked = text !== "" ? text : field.options[state.option]?.label;
@@ -797,7 +868,7 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
     });
   }
 
-  const sent = expandMentions(text, mentionable(state));
+  const sent = expandPastes(expandMentions(written, mentionable(state)), state.pastes);
   const next: State = { ...emptied(state), editing: null, notice: null };
 
   if (state.editing !== null) {

@@ -1,14 +1,17 @@
-import { SyntaxStyle } from "@opentui/core";
-import type { TextareaRenderable } from "@opentui/core";
+import { decodePasteBytes, stripAnsiSequences, SyntaxStyle } from "@opentui/core";
+import type { PasteEvent, TextareaRenderable } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import type { JSX } from "@opentui/solid";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { useApp } from "../../app/context.tsx";
 import { GLYPHS } from "../../lib/constants.ts";
 import type { Span } from "../../lib/mentions.ts";
-import { cellOffset } from "../../lib/width.ts";
 import { Footer } from "../chrome/footer.tsx";
 
+/**
+ * The draft box. It marks skill, file and paste mentions, and hands every paste to the model,
+ * which may collapse a long one to a label.
+ */
 export function Composer(): JSX.Element {
   const app = useApp();
   const { theme, screen } = app;
@@ -23,24 +26,24 @@ export function Composer(): JSX.Element {
     const target = area;
 
     if (target === undefined || target.isDestroyed || marking === null) return;
-    const { mentions } = screen();
+    const { mentions, draft } = screen();
+    const text = target.plainText;
+
+    if (text !== draft) return;
     const type = target.extmarks.registerType("mention");
     const marked = target.extmarks.getAllForTypeId(type);
 
     if (mentions.length === 0 && marked.length === 0) return;
 
     for (const old of marked) target.extmarks.delete(old.id);
-    const text = target.plainText;
-    const tab = target.editBuffer.getTabWidth();
-    const cell = (index: number): number =>
-      cellOffset(text, index, target.ctx.widthMethod, tab, renderer.nativeScene);
 
     for (const span of mentions) {
       target.extmarks.create({
-        start: cell(span.from),
-        end: cell(span.to),
+        start: target.editBuffer.stringIndexToCellOffset(span.from),
+        end: target.editBuffer.stringIndexToCellOffset(span.to),
         styleId: marking.ids[span.kind],
         typeId: type,
+        virtual: span.kind === "paste",
       });
     }
   };
@@ -55,6 +58,10 @@ export function Composer(): JSX.Element {
         ids: {
           skill: style.registerStyle("skill", { fg: current.warning, bg: current.pasteBackground }),
           file: style.registerStyle("file", { fg: current.accent, bg: current.pasteBackground }),
+          paste: style.registerStyle("paste", {
+            fg: current.pasteForeground,
+            bg: current.pasteBackground,
+          }),
         },
       };
 
@@ -73,7 +80,7 @@ export function Composer(): JSX.Element {
     queueMicrotask(() => {
       if (area === undefined || area.isDestroyed) return;
       const text = area.plainText;
-      const at = area.editBuffer.getTextRange(0, area.cursorOffset).length;
+      const at = area.editBuffer.cellOffsetToStringIndex(area.cursorOffset);
 
       if (text === reported && at === cursor) return;
       reported = text;
@@ -92,6 +99,19 @@ export function Composer(): JSX.Element {
         return;
       }
 
+      if (op.kind === "splice") {
+        const text = area.plainText;
+        const next = text.slice(0, op.from) + op.text + text.slice(op.to);
+
+        reported = next;
+        cursor = op.from + op.text.length;
+        area.replaceText(next);
+        area.cursorOffset = area.editBuffer.stringIndexToCellOffset(cursor);
+        mark();
+
+        return;
+      }
+
       if (area.plainText !== op.text) area.setText(op.text);
       area.cursorOffset = op.cursor;
       report();
@@ -100,6 +120,28 @@ export function Composer(): JSX.Element {
     area?.focus();
     onCleanup(detach);
   });
+
+  const paste = (event: PasteEvent): void => {
+    const target = area;
+
+    if (target === undefined || target.isDestroyed) return;
+    event.preventDefault();
+    const text = stripAnsiSequences(decodePasteBytes(event.bytes)).replaceAll(
+      /(?![\t\n\r])\p{Cc}/gu,
+      "",
+    );
+    const index = (cells: number): number => target.editBuffer.cellOffsetToStringIndex(cells);
+    const selection = target.getSelection();
+    const at = index(target.cursorOffset);
+
+    app.dispatch({
+      kind: "paste",
+      text,
+      draft: target.plainText,
+      from: selection === null ? at : index(selection.start),
+      to: selection === null ? at : index(selection.end),
+    });
+  };
 
   createEffect(
     on(
@@ -153,6 +195,7 @@ export function Composer(): JSX.Element {
           selectionFg={theme().selectionForeground}
           onContentChange={report}
           onCursorChange={report}
+          onPaste={paste}
         />
       </box>
       <Footer focused={!screen().editing} />

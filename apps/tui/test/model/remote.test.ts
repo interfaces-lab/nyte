@@ -332,3 +332,29 @@ test("a new chat is created on the server's default as its own model, unless one
     { folder: ready.cwd, model: picked, thinking: null },
   ]);
 });
+
+function stopped(chat: string, withdrawn: readonly { id: string; text: string }[]): Msg {
+  return {
+    kind: "replied",
+    method: "runs.stop",
+    params: { chat, run: "run_a" },
+    reply: null,
+    result: { withdrawn: [...withdrawn] },
+  };
+}
+
+test("a Stop that took the message back puts it ahead of what was typed since, and in this chat only", () => {
+  const fix = [{ id: "entry_a", text: "fix the loop" }];
+  const typed = play(start("studio"), { kind: "draft", text: "and the retry", cursor: 13 }).state;
+  const back = play(typed, stopped(CHAT, fix));
+
+  expect(back.state.draft).toBe("fix the loop\n\nand the retry");
+  expect(back.effects).toContainEqual({
+    kind: "composer",
+    op: { kind: "set", text: "fix the loop\n\nand the retry", cursor: 27 },
+  });
+  expect(play(typed, stopped("chat_00000000-0000-7000-8000-000000000002", fix)).state.draft).toBe(
+    "and the retry",
+  );
+  expect(play(typed, stopped(CHAT, [])).effects).toEqual([]);
+});

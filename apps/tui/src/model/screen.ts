@@ -11,8 +11,8 @@ import {
   settingValue,
 } from "@nyte-ai/sdk/view";
 import { drawQR } from "../lib/qr.ts";
-import { readProgramStatus } from "../lib/program-status.ts";
-import type { ProgramStatus } from "../lib/program-status.ts";
+import { blockedKind, readProgramStatus } from "../lib/program-status.ts";
+import type { ProgramState, ProgramStatus } from "../lib/program-status.ts";
 import type { PowerlineState } from "../lib/format.ts";
 import { THEME_CHOICES } from "../lib/theme.ts";
 import type { ThemeChoice } from "../lib/theme.ts";
@@ -22,6 +22,7 @@ import type { DialogFrame, Item } from "./dialogs.ts";
 import { draftMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { completionItems } from "./reduce.ts";
+import { pasteSpans } from "./pastes.ts";
 import { mentionable } from "./steps.ts";
 import type { CompletionItem } from "./steps.ts";
 import { activeQuestion, chatFolder, waitingOn } from "./state.ts";
@@ -63,13 +64,17 @@ export type DialogModel =
     })
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
+/** The question panel: one step of the question the chat waits on. */
 export interface QuestionModel {
   readonly title: string;
   readonly prompt: string;
   readonly options: readonly ActivityOption[];
+  /** The index in `options` of the highlighted option. */
   readonly selected: number;
+  /** Which question this is, from 0, out of `total`. */
   readonly step: number;
   readonly total: number;
+  /** Whether words typed in the composer answer the question. When false, they steer the run. */
   readonly ownWords: boolean;
 }
 
@@ -80,6 +85,9 @@ export interface ScreenModel {
   readonly moreWaiting: number;
   readonly question: QuestionModel | null;
   readonly completion: CompletionModel | null;
+  /** The draft the composer shows. `mentions` are ranges of this text. */
+  readonly draft: string;
+  /** The skill, file and paste mentions in `draft`, which the composer marks. */
   readonly mentions: readonly Span[];
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
@@ -99,6 +107,7 @@ export interface ScreenModel {
   readonly theme: ThemeChoice;
 }
 
+/** Derives what the screen draws from the state. Components render this instead of reading the state. */
 export function deriveScreen(state: State): ScreenModel {
   const view = state.chat.view;
   const run = liveRun(view);
@@ -125,7 +134,11 @@ export function deriveScreen(state: State): ScreenModel {
     moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
     question: question === null ? null : questionModel(question, state.option),
     completion: completion(state),
-    mentions: draftMentions(state.draft, mentionable(state)),
+    draft: state.draft,
+    mentions: [
+      ...draftMentions(state.draft, mentionable(state)),
+      ...pasteSpans(state.draft, state.pastes),
+    ],
     dialog: dialogModel(state),
     placeholder: placeholder(state, question, run !== null),
     editing: state.editing !== null,
@@ -151,9 +164,9 @@ export function deriveScreen(state: State): ScreenModel {
 }
 
 function questionModel(question: ActiveQuestion, selected: number): QuestionModel {
-  const { record, fields, step, field, typed } = question;
+  const { record, fields, step, field, structured } = question;
   const title =
-    !typed && (record.kind === "permission" || record.kind === "auth")
+    !structured && (record.kind === "permission" || record.kind === "auth")
       ? approvalTitle(record)
       : field.header;
 
@@ -164,7 +177,7 @@ function questionModel(question: ActiveQuestion, selected: number): QuestionMode
     selected,
     step,
     total: fields.length,
-    ownWords: typed || field.options.length === 0,
+    ownWords: structured || field.options.length === 0,
   };
 }
 
@@ -259,7 +272,7 @@ function placeholder(state: State, question: ActiveQuestion | null, working: boo
   if (question !== null) {
     if (question.field.options.length === 0) return "Type an answer";
 
-    return question.typed
+    return question.structured
       ? "Enter answers with the option picked, or type your own answer"
       : "Enter answers with the option picked; typing steers the run";
   }
@@ -364,14 +377,21 @@ function hints(state: State, question: ActiveQuestion | null): readonly Hint[] {
     ];
   }
 
-  if (question !== null && (question.field.options.length === 0 || question.typed)) {
+  if (question !== null && (question.field.options.length === 0 || question.structured)) {
     return [{ keycap: "enter", label: "answer" }];
   }
 
   return state.expanded ? [{ keycap: "ctrl+o", label: "collapse" }] : [];
 }
 
+/** The status the terminal shows for this chat, with the server it runs on once connected. */
 export function programStatus(state: State): ProgramStatus {
+  const server = state.connection.kind === "open" ? state.connection.server.id : null;
+
+  return { ...programState(state), server };
+}
+
+function programState(state: State): ProgramState & { readonly title: string | null } {
   const view = state.chat.view;
   const title = view === null || view.info.title === "" ? null : view.info.title;
   const question = waitingOn(state);
@@ -391,7 +411,7 @@ export function programStatus(state: State): ProgramStatus {
   if (question !== null) {
     return {
       state: "blocked",
-      kind: question.kind === "secret" ? "auth" : (question.kind ?? "question"),
+      kind: blockedKind(question.kind),
       title,
       msg: question.msg ?? "Needs an answer",
     };
@@ -399,11 +419,16 @@ export function programStatus(state: State): ProgramStatus {
 
   const last = headRun(view);
   const lastState = last === null ? null : runState(last);
+  const live = liveRun(view);
 
   return {
     title,
     ...readProgramStatus({
-      running: liveRun(view) !== null,
+      running: live !== null,
+      doing:
+        live === null
+          ? null
+          : (view?.turns.findLast((turn) => turn.run === live.id)?.work.last ?? null),
       last:
         last === null ||
         last.status === undefined ||

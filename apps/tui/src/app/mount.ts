@@ -25,6 +25,7 @@ export interface AppStart {
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
+  /** Whether the app paints in colour. When false, it paints in shades of grey, as `NO_COLOR` asks. */
   readonly color: boolean;
   /** The server's name when it runs on another Mac; null when it runs on this one. */
   readonly host?: string | null;
@@ -70,6 +71,7 @@ function sameProgramStatus(a: ProgramStatus, b: ProgramStatus): boolean {
     a.state === b.state &&
     a.msg === b.msg &&
     a.title === b.title &&
+    a.server === b.server &&
     (a.state !== "blocked" || (b.state === "blocked" && a.kind === b.kind))
   );
 }

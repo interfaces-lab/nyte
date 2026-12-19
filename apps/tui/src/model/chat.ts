@@ -13,9 +13,11 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { runIsActive } from "@nyte-ai/sdk/view";
 
+/** The steps one turn's run took, as `work.list` or `work.watch` last sent them. */
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
   readonly earlier: string | null;
+  /** What the run is streaming now, before it becomes a step. Null when nothing streams. */
   readonly live: ChatsLive | null;
 }
 
@@ -30,11 +32,19 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
+  /** What the chat's run is streaming now. Null when nothing streams. */
   readonly live: ChatsLive | null;
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
   readonly generation: number;
 }
 
+/**
+ * Applies a chat snapshot from `turns.watch`. Earlier turns read with `turns.list` are kept while
+ * the snapshot starts at the same turn. When it starts elsewhere, the view starts over with a new
+ * generation, so replies to reads made for the old view are dropped.
+ *
+ * @throws When the snapshot doesn't carry the chat's header.
+ */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
   const info = event.chat;
 
@@ -99,6 +109,7 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
+/** Reads a `work.list` reply or `work.watch` event as a turn's work. Each event holds the whole work. */
 export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   return {
     steps: event.steps ?? [],
@@ -107,6 +118,7 @@ export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   };
 }
 
+/** The newest run in the view that is still going: queued, running, stopping or unresponsive. */
 export function liveRun(view: ChatView | null): ChatsRunView | null {
   if (view === null) return null;
   let found: ChatsRunView | null = null;

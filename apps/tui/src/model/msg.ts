@@ -18,6 +18,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { RepliedCall } from "./effect.ts";
+import type { Paste } from "./pastes.ts";
 import type { SearchMatch, Tone } from "./state.ts";
 
 export type EntryPurpose = "edit" | "copy" | "fork";
@@ -52,8 +53,10 @@ type ReplyFactOf<C extends RepliedCall> = C extends {
     }
   : never;
 
+/** The result of a {@link RepliedCall}, with the method, params and `reply` it was made with. */
 export type ReplyFact = ReplyFactOf<Exclude<RepliedCall, { readonly method: "work.list" }>>;
 
+/** Something that happened outside the person's hands: a server event, a call's result, the connection or the terminal. */
 export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
@@ -112,8 +115,10 @@ export type Fact =
   | { readonly kind: "search-done"; readonly query: string }
   | { readonly kind: "edited"; readonly text: string };
 
+/** Something the person did: a key, a paste, an edit to the draft or a choice in a dialog. */
 export type Intent =
   | { readonly kind: "draft"; readonly text: string; readonly cursor: number }
+  | ({ readonly kind: "paste" } & Paste)
   | { readonly kind: "submit"; readonly delivery: "steer" | "queue" }
   | { readonly kind: "interrupt" }
   | { readonly kind: "cancel" }
