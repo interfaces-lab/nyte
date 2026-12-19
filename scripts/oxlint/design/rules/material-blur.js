@@ -17,7 +17,7 @@ export default {
           message:
             `"${property}: ${written}" draws a second glass effect beside the materials. ` +
             `Translucency comes only from role.windowWash, sidebarMaterial, surfaceMaterial ` +
-            `and popupMaterial; for a backdrop filter use appearance.popupMaterialFilter from ` +
+            `and popupMaterial. For a backdrop filter, use appearance.popupMaterialFilter from ` +
             `${VARS_MODULE}, as floatingSurfaceStyles does.`,
         });
       },

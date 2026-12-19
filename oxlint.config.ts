@@ -2,7 +2,6 @@ import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
 import { moduleMockProperties, nyteRules } from "./scripts/oxlint/nyte-rules.ts";
-import { tuiOverrides } from "./scripts/oxlint/tui-overrides.ts";
 
 const compilerMemoImport = {
   name: "react",
@@ -84,6 +83,68 @@ const reflectGlobal = {
     "Use typed property access or direct invocation. Suppress this rule only for genuine reflection.",
 };
 
+type Rule = ["error", ...unknown[]];
+
+// WARNING: an override's options replace the repository-wide ones. Build every no-restricted-* option with these helpers so the repository-wide entries still apply.
+const restrictedImports = (
+  extra: { readonly paths?: readonly object[]; readonly patterns?: readonly object[] } = {},
+): Rule => [
+  "error",
+  {
+    paths: [...runtimeLoadImports, ...(extra.paths ?? [])],
+    patterns: [...uiLibraryImports, ...(extra.patterns ?? [])],
+  },
+];
+
+const restrictedGlobals = (...extra: readonly object[]): Rule => [
+  "error",
+  reflectGlobal,
+  { name: "require", message: runtimeLoadMessage },
+  ...extra,
+];
+
+const restrictedProperties = (...extra: readonly object[]): Rule => [
+  "error",
+  ...moduleMockProperties,
+  ...extra,
+];
+
+const restrictedNames = (names: readonly string[], message: string) =>
+  names.map((name) => ({ name, message }));
+
+const tuiKeys =
+  "Bind keys in a layer in apps/tui/src/app/keys.ts. A key sends one Msg, and reduce decides what it does.";
+
+const tuiImports = {
+  paths: [
+    { name: "@opentui/solid", importNames: ["useKeyboard", "useKeyHandler"], message: tuiKeys },
+  ],
+  patterns: [
+    { group: ["@opentui/keymap", "@opentui/keymap/*"], message: tuiKeys },
+    {
+      regex: String.raw`(^|/)program-resume\.ts$`,
+      importNames: ["encodeResume"],
+      message:
+        "Report a resume through createProgramReports in apps/tui/src/lib/program-reports.ts, the one place that holds the resume token.",
+    },
+  ],
+};
+
+const tuiMode = ["isTTY", "CI", "NO_COLOR", "FORCE_COLOR"].map((property) => ({
+  property,
+  message:
+    "resolveMode in apps/tui/src/cli/mode.ts decides interactivity and colour. Use the Mode it returns.",
+}));
+
+const tuiUi =
+  "The UI draws the screen and dispatches a Msg. Return an Effect from reduce and let the runner do the work through Ports.";
+
+const tuiModel =
+  "reduce and deriveScreen are pure. Put the time or an ID in the Msg (the runner makes IDs with Ports.ids), and leave timers and I/O to an Effect.";
+
+const tuiRow =
+  "A row waits for what a person would see: qa.sees, qa.seesLine, qa.lacks or qa.expect. Never wait for time.";
+
 const uiSource = [
   "apps/desktop/src/renderer/**",
   "packages/ui/src/**",
@@ -125,15 +186,8 @@ export default defineConfig({
   },
   rules: {
     ...nyteRules,
-    "eslint/no-restricted-globals": [
-      "error",
-      reflectGlobal,
-      { name: "require", message: runtimeLoadMessage },
-    ],
-    "eslint/no-restricted-imports": [
-      "error",
-      { paths: runtimeLoadImports, patterns: uiLibraryImports },
-    ],
+    "eslint/no-restricted-globals": restrictedGlobals(),
+    "eslint/no-restricted-imports": restrictedImports(),
     "react/todo": "error",
   },
   options: {
@@ -210,15 +264,7 @@ export default defineConfig({
     {
       files: ["apps/desktop/e2e/**"],
       rules: {
-        "eslint/no-restricted-properties": ["error", ...moduleMockProperties, fixedPageWait],
-      },
-    },
-    {
-      files: ["apps/desktop/e2e/**"],
-      rules: {
-        "eslint/no-restricted-properties": [
-          "error",
-          ...moduleMockProperties,
+        "eslint/no-restricted-properties": restrictedProperties(
           fixedPageWait,
           {
             object: "page",
@@ -231,7 +277,7 @@ export default defineConfig({
             property,
             message: "A page capture leaves the window's vibrancy black. Capture the window.",
           })),
-        ],
+        ),
       },
     },
     {
@@ -250,11 +296,63 @@ export default defineConfig({
         "import/no-unassigned-import": "error",
       },
     },
-    ...tuiOverrides({
-      globals: [reflectGlobal, { name: "require", message: runtimeLoadMessage }],
-      paths: runtimeLoadImports,
-      patterns: uiLibraryImports,
-    }),
+    {
+      files: ["apps/tui/src/**", "apps/tui/dev/**"],
+      excludeFiles: ["apps/tui/src/cli/mode.ts"],
+      rules: { "eslint/no-restricted-properties": restrictedProperties(...tuiMode) },
+    },
+    {
+      files: ["apps/tui/src/**"],
+      excludeFiles: ["apps/tui/src/app/keys.ts", "apps/tui/src/lib/program-reports.ts"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports(tuiImports),
+        "nyte-code/no-snake-case-fields": "error",
+      },
+    },
+    {
+      files: ["apps/tui/src/ui/**"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: tuiImports.paths,
+          patterns: [...tuiImports.patterns, { group: ["node:*", "bun", "open"], message: tuiUi }],
+        }),
+        "eslint/no-restricted-globals": restrictedGlobals(
+          ...restrictedNames(["process", "Bun", "fetch"], tuiUi),
+        ),
+      },
+    },
+    {
+      files: ["apps/tui/src/model/**"],
+      rules: {
+        "eslint/no-restricted-globals": restrictedGlobals(
+          ...restrictedNames(
+            ["crypto", "process", "Bun", "fetch", "performance", "setTimeout", "setInterval"],
+            tuiModel,
+          ),
+        ),
+        "eslint/no-restricted-properties": restrictedProperties(
+          ...tuiMode,
+          { object: "Date", property: "now", message: tuiModel },
+          { object: "Math", property: "random", message: tuiModel },
+        ),
+      },
+    },
+    {
+      files: ["apps/tui/e2e/interactions.ts"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: restrictedNames(["node:timers/promises", "timers/promises"], tuiRow),
+        }),
+        "eslint/no-restricted-globals": restrictedGlobals(
+          ...restrictedNames(["setTimeout", "setInterval"], tuiRow),
+        ),
+        "eslint/no-restricted-properties": restrictedProperties({
+          object: "Bun",
+          property: "sleep",
+          message: tuiRow,
+        }),
+      },
+    },
     {
       files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
       rules: {
@@ -262,26 +360,19 @@ export default defineConfig({
           "error",
           { forbid: [{ element: "button", message: buttonLibraryMessage }] },
         ],
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: [compilerMemoImport, ...runtimeLoadImports],
-            patterns: [
-              ...uiLibraryImports,
-              ...conceptFolderImports,
-              ...desktopProcessImports("main", "host", "workers", "preload"),
-            ],
-          },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [compilerMemoImport],
+          patterns: [
+            ...conceptFolderImports,
+            ...desktopProcessImports("main", "host", "workers", "preload"),
+          ],
+        }),
       },
     },
     {
       files: ["apps/ios/src/**/*.{ts,tsx}"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          { paths: [compilerMemoImport, ...runtimeLoadImports], patterns: uiLibraryImports },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({ paths: [compilerMemoImport] }),
       },
     },
     {
@@ -382,45 +473,37 @@ export default defineConfig({
         "apps/ios/src/media/photo-export.ts",
       ],
       rules: {
-        "eslint/no-restricted-globals": [
-          "error",
-          reflectGlobal,
-          { name: "require", message: runtimeLoadMessage },
-          ...["fetch", "WebSocket"].map((name) => ({
-            name,
-            message:
-              "React Native's network calls skip Nyte's own Tailscale node, so they fail on the built-in route. Reach a server through hostDownload, hostUpload or hostHead (computers/host-http.ts), or a socket from hostSocket or controlSocket (computers/tailnet.ts).",
-          })),
-        ],
+        "eslint/no-restricted-globals": restrictedGlobals(
+          ...restrictedNames(
+            ["fetch", "WebSocket"],
+            "React Native's network calls skip Nyte's own Tailscale node, so they fail on the built-in route. Reach a server through hostDownload, hostUpload or hostHead (computers/host-http.ts), or a socket from hostSocket or controlSocket (computers/tailnet.ts).",
+          ),
+        ),
       },
     },
     {
       files: ["apps/ios/src/app/**/*.{ts,tsx}"],
       excludeFiles: ["apps/ios/src/app/_layout.tsx"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: [compilerMemoImport, ...runtimeLoadImports],
-            patterns: [
-              ...uiLibraryImports,
-              {
-                group: [
-                  "react-native",
-                  "react-native-*",
-                  "react-strict-dom",
-                  "@expo/ui",
-                  "@expo/ui/*",
-                  "expo-glass-effect",
-                  "expo-image",
-                  "@legendapp/list",
-                ],
-                message:
-                  "A route file holds no view code. Draw it in the owning feature's screen and render that screen here.",
-              },
-            ],
-          },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [compilerMemoImport],
+          patterns: [
+            {
+              group: [
+                "react-native",
+                "react-native-*",
+                "react-strict-dom",
+                "@expo/ui",
+                "@expo/ui/*",
+                "expo-glass-effect",
+                "expo-image",
+                "@legendapp/list",
+              ],
+              message:
+                "A route file holds no view code. Draw it in the owning feature's screen and render that screen here.",
+            },
+          ],
+        }),
       },
     },
     {
@@ -441,95 +524,76 @@ export default defineConfig({
     {
       files: ["packages/sdk/src/view/**", "packages/sdk/src/react/**"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: runtimeLoadImports,
-            patterns: [
-              {
-                group: [
-                  "react-dom",
-                  "react-dom/*",
-                  "react-native",
-                  "@stylexjs/*",
-                  "@nyte-ai/ui",
-                  "@nyte-ai/ui/*",
-                ],
-                message:
-                  "The SDK's view and react layers run on the desktop and the phone: no DOM, no React Native, no styles. Keep platform code in the app.",
-              },
-            ],
-          },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          patterns: [
+            {
+              group: [
+                "react-dom",
+                "react-dom/*",
+                "react-native",
+                "@stylexjs/*",
+                "@nyte-ai/ui",
+                "@nyte-ai/ui/*",
+              ],
+              message:
+                "The SDK's view and react layers run on the desktop and the phone: no DOM, no React Native, no styles. Keep platform code in the app.",
+            },
+          ],
+        }),
       },
     },
     {
       files: ["packages/sdk/src/view/**"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: [
-              ...runtimeLoadImports,
-              {
-                name: "react",
-                message:
-                  "@nyte-ai/sdk/view is plain data to view models. Put a hook in @nyte-ai/sdk/react.",
-              },
-            ],
-            patterns: [
-              {
-                group: [
-                  "react-dom",
-                  "react-dom/*",
-                  "react-native",
-                  "@stylexjs/*",
-                  "@nyte-ai/ui",
-                  "@nyte-ai/ui/*",
-                  "../react/*",
-                ],
-                message:
-                  "@nyte-ai/sdk/view is plain data to view models: no React, DOM, React Native or styles.",
-              },
-            ],
-          },
-        ],
-        "eslint/no-restricted-globals": [
-          "error",
-          reflectGlobal,
-          { name: "require", message: runtimeLoadMessage },
-          ...["window", "document", "localStorage", "navigator", "location"].map((name) => ({
-            name,
-            message: "@nyte-ai/sdk/view runs on the phone too; take what it needs as a parameter.",
-          })),
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [
+            {
+              name: "react",
+              message:
+                "@nyte-ai/sdk/view is plain data to view models. Put a hook in @nyte-ai/sdk/react.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "react-dom",
+                "react-dom/*",
+                "react-native",
+                "@stylexjs/*",
+                "@nyte-ai/ui",
+                "@nyte-ai/ui/*",
+                "../react/*",
+              ],
+              message:
+                "@nyte-ai/sdk/view is plain data to view models: no React, DOM, React Native or styles.",
+            },
+          ],
+        }),
+        "eslint/no-restricted-globals": restrictedGlobals(
+          ...restrictedNames(
+            ["window", "document", "localStorage", "navigator", "location"],
+            "@nyte-ai/sdk/view runs on the phone too; take what it needs as a parameter.",
+          ),
+        ),
       },
     },
     {
       files: ["packages/lab/src/**/*.{ts,tsx}"],
       excludeFiles: ["packages/lab/src/shell/**"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          { paths: [...runtimeLoadImports, ...labShellImports], patterns: uiLibraryImports },
-        ],
-        "eslint/no-restricted-properties": ["error", ...moduleMockProperties, labDocumentRoot],
+        "eslint/no-restricted-imports": restrictedImports({ paths: labShellImports }),
+        "eslint/no-restricted-properties": restrictedProperties(labDocumentRoot),
       },
     },
     {
       files: ["packages/lab/src/studio/**/*.{ts,tsx}"],
       rules: {
-        "eslint/no-restricted-properties": [
-          "error",
-          ...moduleMockProperties,
-          labDocumentRoot,
-          {
-            object: "Math",
-            property: "random",
-            message:
-              "A film renders the same frames every time. Draw from rng(seed) in studio/sound/render.ts, seeded from the film's own values.",
-          },
-        ],
+        "eslint/no-restricted-properties": restrictedProperties(labDocumentRoot, {
+          object: "Math",
+          property: "random",
+          message:
+            "A film renders the same frames every time. Draw from rng(seed) in studio/sound/render.ts, seeded from the film's own values.",
+        }),
       },
     },
     {
@@ -539,13 +603,9 @@ export default defineConfig({
     ...desktopProcessFolders.map(({ folder, forbidden }): OxlintOverride => ({
       files: [`apps/desktop/src/${folder}/**`],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: runtimeLoadImports,
-            patterns: [...uiLibraryImports, ...desktopProcessImports(...forbidden)],
-          },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          patterns: desktopProcessImports(...forbidden),
+        }),
       },
     })),
     {
@@ -565,38 +625,26 @@ export default defineConfig({
     {
       files: ["apps/desktop/src/main/**", "apps/desktop/src/renderer/**"],
       rules: {
-        "eslint/no-restricted-properties": [
-          "error",
-          {
-            property: "sendInputEvent",
-            message:
-              "Send agent input through CDP (cdpClick, cdpKey in main/browser/browser-runtime.ts) inside keepingKeyboard, so the page gets trusted events and keyboard focus comes back.",
-          },
-        ],
+        "eslint/no-restricted-properties": restrictedProperties({
+          property: "sendInputEvent",
+          message:
+            "Send agent input through CDP (cdpClick, cdpKey in main/browser/browser-runtime.ts) inside keepingKeyboard, so the page gets trusted events and keyboard focus comes back.",
+        }),
       },
     },
     {
       files: ["apps/desktop/src/main/browser/browser-policy.ts"],
       rules: {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            paths: [
-              ...runtimeLoadImports,
-              {
-                name: "electron",
-                message:
-                  "browser-policy.ts holds the browser's pure rules and is tested without Electron. Call Electron from browser.ts or browser-surface-events.ts and pass plain values here.",
-              },
-            ],
-            patterns: [
-              ...uiLibraryImports,
-              ...desktopProcessImports(
-                ...(desktopProcessFolders.find(({ folder }) => folder === "main")?.forbidden ?? []),
-              ),
-            ],
-          },
-        ],
+        "eslint/no-restricted-imports": restrictedImports({
+          paths: [
+            {
+              name: "electron",
+              message:
+                "browser-policy.ts holds the browser's pure rules and is tested without Electron. Call Electron from browser.ts or browser-surface-events.ts and pass plain values here.",
+            },
+          ],
+          patterns: desktopProcessImports("workers", "preload", "renderer"),
+        }),
       },
     },
   ],

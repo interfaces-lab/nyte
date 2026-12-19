@@ -1,10 +1,12 @@
 import { styleText } from "../../shared/stylex-styles.js";
 import { eachCreatedStyle } from "../scale.js";
 
+const SMALL_CAPS = /\b(?:all-)?(?:small|petite)-caps\b|\btitling-caps\b/i;
+
 const CAPS = new Map([
   ["textTransform", /\buppercase\b/i],
-  ["fontVariant", /\b(?:all-)?(?:small|petite)-caps\b|\btitling-caps\b/i],
-  ["fontVariantCaps", /\b(?:all-)?(?:small|petite)-caps\b|\btitling-caps\b/i],
+  ["fontVariant", SMALL_CAPS],
+  ["fontVariantCaps", SMALL_CAPS],
 ]);
 
 export default {
@@ -13,15 +15,13 @@ export default {
     return eachCreatedStyle(
       (key) => CAPS.has(key),
       (property, value, member) => {
-        const caps = CAPS.get(property);
-
-        if (caps === undefined || !styleText(value).some((text) => caps.test(text))) return;
+        if (!styleText(value).some((text) => CAPS.get(property).test(text))) return;
         context.report({
           node: member,
           message:
-            `"${property}" forces capitals, the eyebrow label generated UI reaches for. Write ` +
-            `the words in sentence or Title Case, and lead with position, a larger text.* ` +
-            `preset or type.weightMedium instead.`,
+            `"${property}" forces capitals. Write the words in sentence case or Title Case. ` +
+            `To make a label stand out, give it its own place, a larger text.* preset or ` +
+            `type.weightMedium instead.`,
         });
       },
     );

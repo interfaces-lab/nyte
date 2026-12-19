@@ -1,9 +1,6 @@
-import { existsSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, sep } from "node:path";
 
 import { defineRule } from "@oxlint/plugins";
-
-const ROUTES = "app";
 
 const GENERIC_FOLDERS = new Set([
   "common",
@@ -17,24 +14,6 @@ const GENERIC_FOLDERS = new Set([
   "utils",
 ]);
 
-const packageRoots = new Map<string, string | null>();
-
-function findPackageRoot(path: string): string | null {
-  const known = packageRoots.get(path);
-
-  if (known !== undefined) return known;
-
-  const parent = dirname(path);
-  const root = existsSync(join(path, "package.json"))
-    ? path
-    : parent === path
-      ? null
-      : findPackageRoot(parent);
-
-  packageRoots.set(path, root);
-  return root;
-}
-
 export const flatSourceRule = defineRule({
   meta: {
     type: "suggestion",
@@ -44,31 +23,26 @@ export const flatSourceRule = defineRule({
     },
     messages: {
       depth:
-        "{{path}} is not one level under src/. Feature code lives in its owning flat folder: move it to src/<feature>/{{file}}.",
+        "src/{{path}} is not in a feature folder directly under src/. Move it to src/<feature>/{{file}}, the flat folder of the feature that owns it.",
       generic:
         "src/{{folder}}/ is named for a kind of code, not a feature. Move {{file}} into the feature folder that owns it.",
       barrel:
-        "{{path}} is a barrel file. Delete it and import each name from the file that defines it.",
+        "src/{{path}} is a barrel file. Delete it and import each name from the file that defines it.",
     },
   },
   createOnce(context) {
     return {
       Program(program) {
-        const root = findPackageRoot(dirname(context.filename));
+        const path = context.filename.split(`${sep}src${sep}`).at(-1) ?? "";
+        const parts = path.split(sep);
+        const [folder] = parts;
+        const file = basename(path);
 
-        if (root === null) return;
+        if (folder === "app") return;
 
-        const parts = relative(root, context.filename).split(sep);
-
-        if (parts[0] !== "src" || parts[1] === ROUTES) return;
-
-        const path = parts.join("/");
-        const file = basename(context.filename);
-        const folder = parts[1] ?? "";
-
-        if (parts.length !== 3) {
+        if (parts.length !== 2) {
           context.report({ node: program, messageId: "depth", data: { path, file } });
-        } else if (GENERIC_FOLDERS.has(folder)) {
+        } else if (GENERIC_FOLDERS.has(folder ?? "")) {
           context.report({ node: program, messageId: "generic", data: { folder, file } });
         }
 

@@ -4,11 +4,8 @@ import type { ESTree } from "@oxlint/plugins";
 
 const COLOR = /^(?:#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})|(?:rgba?|hsla?)\(.*\))$/i;
 
-const FONT_SIZE = "fontSize";
-
-function numeric(node: ESTree.Node | null | undefined): boolean {
-  if (node?.type === "Literal") return typeof node.value === "number";
-  return node?.type === "UnaryExpression" && numeric(node.argument);
+function numeric(node: ESTree.Node): boolean {
+  return node.type === "Literal" && typeof node.value === "number";
 }
 
 function keyName(key: ESTree.Node): string | null {
@@ -38,14 +35,14 @@ export const themeValuesRule = defineRule({
         }
       },
       Property(node) {
-        if (keyName(node.key) === FONT_SIZE && numeric(node.value)) {
+        if (keyName(node.key) === "fontSize" && numeric(node.value)) {
           context.report({ node, messageId: "fontSize" });
         }
       },
       JSXAttribute(node) {
         if (
           node.name.type === "JSXIdentifier" &&
-          node.name.name === FONT_SIZE &&
+          node.name.name === "fontSize" &&
           node.value?.type === "JSXExpressionContainer" &&
           numeric(node.value.expression)
         ) {

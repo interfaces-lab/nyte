@@ -14,11 +14,6 @@ function createsCss(node: ESTree.CallExpression): boolean {
   );
 }
 
-function numeric(node: ESTree.Node): boolean {
-  if (node.type === "Literal") return typeof node.value === "number";
-  return node.type === "UnaryExpression" && numeric(node.argument);
-}
-
 function readsTypeScale(node: ESTree.Node): boolean {
   if (node.type === "Identifier") return node.name === "typeScale";
   return node.type === "MemberExpression" && readsTypeScale(node.object);
@@ -50,7 +45,8 @@ export const cssLineHeightRule = defineRule({
 
         if (
           keyName(property.key) === "lineHeight" &&
-          (numeric(property.value) || readsTypeScale(property.value))
+          ((property.value.type === "Literal" && typeof property.value.value === "number") ||
+            readsTypeScale(property.value))
         ) {
           context.report({ node: property, messageId: "ratio" });
         }

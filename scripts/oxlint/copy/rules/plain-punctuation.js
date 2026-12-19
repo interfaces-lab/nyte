@@ -19,31 +19,22 @@ const COPY_ATTRIBUTES = new Set([
 
 const SHOUT = /[\p{L}\p{N})]!(?=$|[\s"'’”)\]])/u;
 
-const problem = (text) => {
-  const trimmed = text.trim();
+const EM_DASH =
+  'uses an em dash. Split it into two sentences, or use a comma, colon or parentheses. A lone "—" for an empty value is fine.';
 
-  if (trimmed.includes("—") && trimmed !== "—") {
-    return 'uses an em dash. Split it into two sentences, or use a comma, colon or parentheses. A lone "—" for an empty value is fine.';
-  }
-
-  if (SHOUT.test(trimmed)) {
-    return "uses an exclamation mark. Say it plainly: interface copy states, it doesn't cheer.";
-  }
-
-  return null;
-};
-
-const quote = (text) => {
-  const trimmed = text.trim().replaceAll(/\s+/g, " ");
-
-  return trimmed.length > 48 ? `${trimmed.slice(0, 47)}…` : trimmed;
-};
+const EXCLAMATION =
+  "uses an exclamation mark. End it with a full stop and say it plainly. Interface copy informs, it doesn't cheer.";
 
 export default rule("Keep em dashes and exclamation marks out of interface copy.", (context) => {
   const check = (node, text) => {
-    const found = problem(text);
+    const shown = text.trim().replaceAll(/\s+/g, " ");
+    const found =
+      shown.includes("—") && shown !== "—" ? EM_DASH : SHOUT.test(shown) ? EXCLAMATION : null;
 
-    if (found !== null) context.report({ node, message: `"${quote(text)}" ${found}` });
+    if (found === null) return;
+    const quoted = shown.length > 48 ? `${shown.slice(0, 47)}…` : shown;
+
+    context.report({ node, message: `"${quoted}" ${found}` });
   };
 
   return {

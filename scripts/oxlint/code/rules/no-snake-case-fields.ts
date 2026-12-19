@@ -19,7 +19,7 @@ export const noSnakeCaseFieldsRule = defineRule({
     },
     messages: {
       wireField:
-        '"{{name}}" is spelled like a server field. Import the type from @nyte-ai/sdk/server instead of declaring its shape here; give a field of the app\'s own a camelCase name.',
+        '"{{name}}" is spelled like a server field. Import the type from @nyte-ai/sdk/server instead of declaring its shape here. If the field is the app\'s own, give it a camelCase name.',
     },
   },
   createOnce(context) {
