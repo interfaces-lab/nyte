@@ -1893,7 +1893,9 @@
               server knows a call was open. It marks that call's outcome unknown and never runs it
               again. And Stop has one path: the run's writes halt at once, the broker ends its
               tools' processes, a held harness gets one interrupt, and the run reads stopped, or
-              unresponsive when a harness hasn't confirmed in 10 seconds.
+              unresponsive when a harness hasn't confirmed in 10 seconds. From the moment Stop
+              starts, the run's tool calls can't start a subagent or give one more work, so no agent
+              outlives the Stop that should have ended it.
             </p>
             <p class="note">
               The word engine means two things. As a caller it is the whole agent worker, on
@@ -3438,7 +3440,7 @@
           s: "the server's embedded web UI",
           owns: ["Same UI as the Mac app, minus native capabilities"],
           reach: "Loads GET / from the server it talks to; identity checked like the API.",
-          files: "server/webui",
+          files: "server/internal/webui",
         },
         {
           id: "ios",
@@ -3489,7 +3491,7 @@
           s: "WhoIs → paired device or stranger",
           owns: ["Paired devices list (devices.json)", "The server's tailnet identity"],
           reach: "No cloud relay, no Funnel. Pairing via server.pairing.*.",
-          files: "server/tailscale",
+          files: "server/modules/tailscale",
         },
         {
           id: "control",
@@ -3510,7 +3512,7 @@
           owns: ["Single-use tickets"],
           reach:
             "Forwarded ports and terminal bytes, each stream on its own ticket. Files and attachments over plain HTTP.",
-          files: "server/api, server/ports",
+          files: "server/api, server/modules/ports",
         },
         {
           id: "esock",
@@ -3520,7 +3522,7 @@
           s: "caller = engine",
           owns: ["Only the supervised worker connects"],
           reach: "Engine-only methods (runs.*, tools.call, blobs.*) exist only here.",
-          files: "server/supervisor",
+          files: "server/internal/supervisor",
         },
         // server
         {
@@ -3566,7 +3568,7 @@
           ],
           more: ["#layout", "How the layout engine works"],
           reach: "desks.watch / change (atomic op batches), create, rename, move, remove",
-          files: "server/desks",
+          files: "server/modules/desks",
         },
         {
           id: "workspace",
@@ -3594,7 +3596,7 @@
             "Resume commands",
           ],
           reach: "terminals.* (start, attach, input, resize, stop…)",
-          files: "server/terminals",
+          files: "server/modules/terminals",
         },
         {
           id: "activity",
@@ -3604,7 +3606,7 @@
           s: "status records and acts",
           owns: ["Status records: idle/working/done/blocked/error"],
           reach: "activity.watch/act (owner), activity.notify (engine)",
-          files: "server/activity",
+          files: "server/modules/activity",
         },
         {
           id: "store",
@@ -3630,7 +3632,7 @@
             "Secret files (values never sent)",
           ],
           reach: "settings.*, workspaces.*, secrets.*, mcp.*, server.stop",
-          files: "server/supervisor, server/settings",
+          files: "server/internal/supervisor, server/modules/settings",
         },
         // agent + world
         {
@@ -3825,7 +3827,7 @@
             ],
             [
               ["chats", "broker", "super"],
-              "The broker kills its own tools' process groups and everything carrying the run's NYTE_TREE tag; delegated child runs stop too.",
+              "The broker kills its own tools' process groups and everything carrying the run's NYTE_TREE tag; delegated child runs stop too, and a delegate or send made after Stop began is refused.",
             ],
             [
               ["agent", "esock"],
@@ -4202,7 +4204,7 @@
         },
         {
           t: "One tree, two implementations",
-          p: "The pane tree's rules live in TypeScript for the client and in Go for the server. Both run the 83 cases in server/desks/testdata/ops.json, so a client and the server reach the same tree from the same ops.",
+          p: "The pane tree's rules live in TypeScript for the client and in Go for the server. Both run the 83 cases in server/modules/desks/testdata/ops.json, so a client and the server reach the same tree from the same ops.",
           isNew: true,
         },
         {
@@ -4215,7 +4217,17 @@
         },
         {
           t: "Stop has one path",
-          p: "Writes halt, process trees die by tag, harnesses confirm by releasing their hold, and the run reports stopped or unresponsive.",
+          p: "Writes halt, process trees die by tag, harnesses confirm by releasing their hold, and the run reports stopped or unresponsive. A stopping run starts no subagents and sends them nothing: delegate and send refuse in the same write once the run isn't running or its claim is ending. An owner's Stop that lands while the run is already finishing still counts as the owner's: the run reads stopped, steers start the next run, and a run that answered nothing is taken back.",
+        },
+        {
+          t: "Discarded means not sent",
+          p: "The SDK's outbox aborts the call of a message you discard, even one waiting for the connection, and checks the message is still queued between chats.create and chats.send.",
+          isNew: true,
+        },
+        {
+          t: "A run gets only its own answers",
+          p: "A warm harness session is reused only when nothing it was asked is still pending. A Claude Code prompt that fails with a steer queued ends its session; ACP keeps one update tracker per run, so tool and plan IDs never repeat across its prompts.",
+          isNew: true,
         },
         {
           t: "The contract is generated",
@@ -4478,10 +4490,10 @@
           "shell/tab-ops.ts",
           "The planner that turns a window action into desk ops and local presentation.",
         ],
-        ["server/desks/layout.go", "The same tree in Go, without focus."],
-        ["server/desks/ops.go", "The ops, their rules and their refusals."],
+        ["server/modules/desks/layout.go", "The same tree in Go, without focus."],
+        ["server/modules/desks/ops.go", "The ops, their rules and their refusals."],
         [
-          "server/desks/testdata/ops.json",
+          "server/modules/desks/testdata/ops.json",
           "83 cases that the Go tests and the kit's tests both run.",
         ],
       ];
@@ -5457,7 +5469,7 @@ block-size: <span class="n">${css.blockSize}</span>;
         ["server/broker", "The tools the server runs, delegation and the Stop path."],
         ["packages/agent/src/{api,harness,acp}", "The three engines inside the worker."],
         [
-          "server/desks, apps/desktop/src/renderer/layout",
+          "server/modules/desks, apps/desktop/src/renderer/layout",
           "The pane tree twice, in Go and in TypeScript, with the fixtures both run.",
         ],
         [

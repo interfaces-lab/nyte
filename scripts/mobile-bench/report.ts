@@ -1,46 +1,74 @@
+/** Opening a chat cold on the phone, the median of three tries. */
 export interface OpenMetric {
+  /** How many turns the chat has. */
   readonly turns: number;
+  /** From dialling until the transcript first showed. */
   readonly ms: number;
+  /** Message bytes received, before inflating. */
   readonly compressedBytes: number;
+  /** Bytes read from the socket, WebSocket framing included. */
   readonly rawSocketBytes: number;
+  /** How many transcript rows the phone built. */
   readonly items: number;
 }
 
+/** The cost of one streamed change to a live chat, averaged over `count` changes. */
 export interface DeltaMetric {
   readonly turns: number;
+  /** A `runs.progress` text delta, or a `runs.append` of a finished entry. */
   readonly kind: "progress" | "append";
   readonly count: number;
+  /** Server CPU time per change, in microseconds. */
   readonly serverCpuUs: number;
+  /** Bytes the server allocated per change. */
   readonly serverAllocBytes: number;
+  /** Message bytes per change, before inflating. */
   readonly wireBytesPerDelta: number;
+  /** Socket bytes per change, WebSocket framing included. */
   readonly wireSocketBytesPerDelta: number;
+  /** How many WebSocket frames arrived over all the changes. */
   readonly wireFrames: number;
   readonly clientInflateMs: number;
+  /** How long the SDK took to handle a message. */
   readonly clientPatchMs: number;
+  /** How long building the transcript rows took. */
   readonly clientDeriveMs: number;
+  /** The phone's whole cost per change: inflating, handling and building rows. */
   readonly clientTotalMs: number;
   readonly clientTotalP99Ms: number;
 }
 
+/** How far behind a stream of 50 deltas a second the phone fell. */
 export interface StallMetric {
+  /** Whether the phone read freely or only 10 frames a second. */
   readonly mode: "normal" | "slow-10hz";
   readonly durationSec: number;
+  /** How many deltas the server sent. */
   readonly totalDeltas: number;
+  /** How many of them the phone showed. */
   readonly appliedDeltas: number;
+  /** Median time from a delta being sent to the phone showing it. */
   readonly p50Ms: number;
   readonly p99Ms: number;
   readonly maxMs: number;
   readonly framesRead: number;
+  /** How many times the socket closed during the stream. */
   readonly disconnects: number;
 }
 
+/** How the phone recovered from losing its connection. */
 export interface ReconnectMetric {
+  /** From a dropped socket to the phone showing a delta sent after the drop. */
   readonly hardDropMs: number;
+  /** From waking a half-open socket, as a backgrounded app does, to the phone showing a new delta. */
   readonly backgroundWakeMs: number;
+  /** Event bytes a reconnect to an idle chat received. Missing from older reports. */
   readonly idleReconnectBytes?: number;
 }
 
+/** A whole mobile bench run, as `--json` writes it and a baseline is read back. */
 export interface BenchReport {
+  /** Whether the run used the short `--quick` stream. */
   readonly quick: boolean;
   readonly open: OpenMetric[];
   readonly delta: DeltaMetric[];
@@ -63,6 +91,10 @@ function ratioStr(before: number, after: number): string {
   return `${(before / after).toFixed(1)}x`;
 }
 
+/**
+ * Prints a report to the console as markdown tables. With a `baseline`, each row also shows how
+ * many times faster or smaller it is than the baseline's.
+ */
 export function printReport(report: BenchReport, baseline?: BenchReport): void {
   console.log("\n=== Mobile Message Loading Benchmark ===");
   console.log(`Stream mode: ${report.quick ? "quick (10s)" : "full (60s)"}\n`);

@@ -8,28 +8,38 @@ import type { IdChat, IdEntry, IdRun, Server } from "../../packages/sdk/src/serv
 import { dial } from "../../packages/sdk/src/server/node.ts";
 import { newEntryId, sleep } from "./phone.ts";
 
+/** A chat the bench server was seeded with. */
 export interface SeededChat {
   readonly id: IdChat;
+  /** How many turns it has. */
   readonly turns: number;
 }
 
+/** The bench server's totals since it started. */
 export interface ServerStats {
+  /** CPU time used, in microseconds. */
   readonly cpuUs: number;
+  /** Bytes allocated. */
   readonly totalAlloc: number;
 }
 
+/** The mobile bench's server, built from server/bench/mobile. */
 export interface BenchServer {
+  /** The owner's socket, which the phone dials. */
   readonly nyteSocket: string;
+  /** The engine's socket, which the bench claims runs on. */
   readonly engineSocket: string;
   readonly chats: readonly SeededChat[];
   /** The server's CPU time and allocations so far. */
   stats(): Promise<ServerStats>;
+  /** Stops the server and waits for it to exit. */
   stop(): Promise<void>;
 }
 
 /**
- * Builds server/bench/mobile into `dir` and runs it on a home there, which it seeds with chats of
- * 20, 200 and 2,000 turns before it serves.
+ * Builds server/bench/mobile into `dir` and runs it on a home there, which it seeds before it
+ * serves with chats of 20, 200 and 2,000 turns, and 30 background chats of two turns each so
+ * `chats.watch` has a list to send. Only the three bench chats come back in `chats`.
  */
 export async function startServer(dir: string): Promise<BenchServer> {
   const bin = join(dir, "mobile-bench");
@@ -79,7 +89,11 @@ export async function startServer(dir: string): Promise<BenchServer> {
   };
 }
 
-/** Sends a turn to `chat` and claims its run on the engine socket, as the engine would. */
+/**
+ * Sends a turn to `chat` and claims its run on the engine socket, as the engine would. The
+ * returned `engine` writes the run's output. Call `release` to finish the run and close the
+ * connection.
+ */
 export async function claimLiveRun(
   server: BenchServer,
   chat: IdChat,
