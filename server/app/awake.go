@@ -5,8 +5,8 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 
-	"github.com/interfaces-lab/nyte/server/power"
-	"github.com/interfaces-lab/nyte/server/settings"
+	"github.com/interfaces-lab/nyte/server/internal/power"
+	"github.com/interfaces-lab/nyte/server/modules/settings"
 )
 
 // KeepAwake keeps the machine from sleeping on its own while agents.keep_awake

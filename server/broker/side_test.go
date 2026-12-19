@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 // reading are the tool kinds a side chat may use: those that only read.

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 type sideRow struct {

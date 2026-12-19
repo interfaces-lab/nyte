@@ -13,8 +13,8 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 

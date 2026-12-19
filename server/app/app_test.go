@@ -11,9 +11,9 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
-	"github.com/interfaces-lab/nyte/server/canvas"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/modules/canvas"
 )
 
 func TestServerVersionNamesTheServerByItsStore(t *testing.T) {

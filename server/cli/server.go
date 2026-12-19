@@ -27,12 +27,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/machine"
-	"github.com/interfaces-lab/nyte/server/power"
+	"github.com/interfaces-lab/nyte/server/internal/machine"
+	"github.com/interfaces-lab/nyte/server/internal/power"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
+	"github.com/interfaces-lab/nyte/server/modules/tailscale"
 	"github.com/interfaces-lab/nyte/server/store"
-	"github.com/interfaces-lab/nyte/server/supervisor"
-	"github.com/interfaces-lab/nyte/server/tailscale"
-	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 // pollEvery is how often start and stop look for the server they wait on.

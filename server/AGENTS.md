@@ -1,5 +1,6 @@
 # Server guidelines
 
+- Three layers. The root holds the core: `cmd/nyte`, `cli`, `app`, `api`, `connections`, `client`, `broker`, `chats`, `store` and `workspace`. `modules/` holds the features that `app` registers methods for, one package each. `internal/` holds the plumbing they share and the test helpers (`nytetest`, `gittest`); nothing there imports a module. A new feature gets a package in `modules/`. A new package goes in `internal/` only when it serves several packages and knows no feature.
 - Go links libghostty-vt, so run it through `sh scripts/vt.sh` from `server/`: `sh scripts/vt.sh go test -race -tags ts_omit_peerapiserver ./<package>/` and `sh scripts/vt.sh golangci-lint run`. `.golangci.yml` holds the import layering and the CLI's output rules.
 - Never touch `~/.nyte`. A server you start gets a home of its own and a binary you built, never the `nyte` on PATH. Stop every server you start.
 - Never kill by name pattern. Find the PID first.

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/nytetest"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 type waitingRun struct {

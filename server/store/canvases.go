@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 

@@ -3,7 +3,7 @@ package connections
 import (
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/keepalive"
+	"github.com/interfaces-lab/nyte/server/internal/keepalive"
 )
 
 func init() {

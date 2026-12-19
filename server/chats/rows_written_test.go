@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/gittest"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 // entryCeiling is the most a tool result's entry may hold: its text, cut at

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 // atVersion8 builds a store the way a server at migration 0008 left it, before

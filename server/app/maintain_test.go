@@ -15,8 +15,8 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/gittest"
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 func attachment(t *testing.T, h *nytetest.App, method, chat string, query url.Values, body []byte) (int, []byte) {

@@ -16,7 +16,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 

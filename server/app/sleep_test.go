@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 type heldRun struct {

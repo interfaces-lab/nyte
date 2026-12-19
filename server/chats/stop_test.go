@@ -18,11 +18,11 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/nytetest"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
-	"github.com/interfaces-lab/nyte/server/procinfo"
-	"github.com/interfaces-lab/nyte/server/supervisor"
-	"github.com/interfaces-lab/nyte/server/tree"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
 
 const (

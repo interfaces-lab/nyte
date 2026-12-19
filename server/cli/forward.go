@@ -20,8 +20,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/data"
-	"github.com/interfaces-lab/nyte/server/ports"
+	"github.com/interfaces-lab/nyte/server/internal/data"
+	"github.com/interfaces-lab/nyte/server/modules/ports"
 )
 
 func forwardCommand(e *env) *cobra.Command {

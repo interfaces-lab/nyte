@@ -16,9 +16,9 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 // Outcome says how a push ended.

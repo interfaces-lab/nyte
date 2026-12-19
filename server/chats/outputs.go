@@ -10,7 +10,7 @@ import (
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 const resultLimit = 64 << 10

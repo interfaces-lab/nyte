@@ -1,0 +1,77 @@
+package procinfo_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
+)
+
+func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
+	t.Parallel()
+
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "sleep", "30")
+	cmd.Dir = folder
+	before := time.Now().Add(-time.Second)
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	argv, err := procinfo.Argv(cmd.Process.Pid)
+	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(argv, []string{"sleep", "30"}) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		argv, err = procinfo.Argv(cmd.Process.Pid)
+	}
+	if err != nil || !slices.Equal(argv, []string{"sleep", "30"}) {
+		t.Errorf("Argv = %q, %v; want [sleep 30]", argv, err)
+	}
+
+	if dir, err := procinfo.Dir(cmd.Process.Pid); err != nil || dir != folder {
+		t.Errorf("Dir = %q, %v; want %q", dir, err, folder)
+	}
+	if started, err := procinfo.Started(cmd.Process.Pid); err != nil || started.Before(before) || started.After(time.Now()) {
+		t.Errorf("Started = %v, %v; want after %v", started, err, before)
+	}
+	if own, err := procinfo.Own(); err != nil || !slices.Contains(own, cmd.Process.Pid) {
+		t.Errorf("Own missing child pid %d: err=%v", cmd.Process.Pid, err)
+	}
+	if env, err := procinfo.Environ(os.Getpid()); err != nil || !slices.Contains(env, "PATH="+os.Getenv("PATH")) {
+		t.Errorf("Environ missing PATH: %q, %v", env, err)
+	}
+	if _, err := procinfo.Argv(1 << 30); err == nil {
+		t.Error("Argv on nonexistent PID succeeded, want error")
+	}
+}
+
+func TestTheServersOwnFootprintIsWhatItHolds(t *testing.T) {
+	t.Parallel()
+
+	before, err := procinfo.Footprint(os.Getpid())
+	if err != nil || before <= 0 {
+		t.Fatalf("Footprint = %d, %v; want the bytes this process holds", before, err)
+	}
+
+	held := make([]byte, 64<<20)
+	for i := range held {
+		held[i] = byte(i)
+	}
+	after, err := procinfo.Footprint(os.Getpid())
+	if err != nil || after-before < 48<<20 {
+		t.Errorf("after writing 64 MiB Footprint went from %d to %d, %v; want it at least 48 MiB higher", before, after, err)
+	}
+	runtime.KeepAlive(held)
+}

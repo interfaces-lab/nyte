@@ -1,0 +1,62 @@
+// Package capabilities lets the engine reach what a client offers, such as
+// the owner's browser, through the client that serves it.
+package capabilities
+
+import (
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+)
+
+// Action is what browser.act does on a page.
+type Action string
+
+// The actions browser.act does on a page.
+const (
+	ActionOpen     Action = "open"
+	ActionSnapshot Action = "snapshot"
+	ActionClick    Action = "click"
+	ActionType     Action = "type"
+	ActionPress    Action = "press"
+	ActionScroll   Action = "scroll"
+	ActionWait     Action = "wait"
+	ActionConsole  Action = "console"
+	ActionCapture  Action = "capture"
+	ActionEvaluate Action = "evaluate"
+)
+
+// JSONSchema returns the JSON Schema the API checks an Action against: one of
+// the actions above.
+func (Action) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate}}
+}
+
+type actParams struct {
+	api.Object
+
+	Chat   id.Chat        `json:"chat" jsonschema:"the chat whose pages it acts on; each chat has pages of its own"`
+	Run    id.Run         `json:"run"`
+	Action Action         `json:"action"`
+	Args   api.JSONObject `json:"args" jsonschema:"the action's arguments as the browser tools take them, such as url for open, and ref and text for type; page names a page, the one opened last when left out"`
+}
+
+type actResult struct {
+	api.Object
+
+	Text  string `json:"text" jsonschema:"what the model is told: the page's snapshot, the value evaluated, the console's lines or what the action did"`
+	Page  string `json:"page,omitzero" jsonschema:"the page acted on"`
+	Image string `json:"image,omitzero" jsonschema:"for capture, the absolute path of the PNG the client saved"`
+}
+
+// Methods returns the browser service and the method that forwards an
+// engine's action to it.
+func Methods() []api.Method {
+	browser := api.NewService[api.Owner]("browser", "Drive the pages of the owner's browser for an agent, a set of pages for each chat. The engine's browser.act brings each action to the latest client serving browser.")
+	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with why the action couldn't be done, such as a ref that is gone, so the model can try again.")
+
+	return []api.Method{
+		browser.Method(),
+		api.Forward[api.Engine](act, "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told. Refused as a conflict when no client serving browser is connected; when the client fails the action, the call fails with its error."),
+	}
+}

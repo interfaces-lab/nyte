@@ -7,7 +7,7 @@ package db
 import (
 	"database/sql"
 
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 type Blob struct {

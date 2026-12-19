@@ -9,8 +9,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/desktop/out/renderer/**",
-        "!webui/dist/**",
-        "webui/dist/.gitkeep",
+        "!internal/webui/dist/**",
+        "internal/webui/dist/.gitkeep",
         "!nyte"
       ],
       "outputs": ["nyte"]

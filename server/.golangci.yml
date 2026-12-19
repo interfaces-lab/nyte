@@ -97,7 +97,7 @@ linters:
                 desc: "the registry knows no module",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "the registry knows no module",
               }
             - {
@@ -122,7 +122,7 @@ linters:
           files: ["!$test", "**/chats/*.go"]
           deny:
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "chats starts no processes; the broker does",
               }
             - {
@@ -168,7 +168,7 @@ linters:
                 desc: "connections reaches modules only through the registry",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "connections reaches modules only through the registry",
               }
             - {
@@ -201,11 +201,11 @@ linters:
                 desc: "the broker calls the workspace, never the reverse",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/language,
+                pkg: github.com/interfaces-lab/nyte/server/modules/language,
                 desc: "language servers sit on the workspace, never the reverse",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/terminals,
+                pkg: github.com/interfaces-lab/nyte/server/modules/terminals,
                 desc: "terminals sit beside the workspace",
               }
             - {
@@ -222,7 +222,7 @@ linters:
           files: ["!$test", "**/terminals/*.go"]
           deny:
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "a terminal's process lives on its PTY, not under a watcher",
               }
             - {
@@ -263,7 +263,7 @@ linters:
                 desc: "language is below chats and the broker",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/terminals,
+                pkg: github.com/interfaces-lab/nyte/server/modules/terminals,
                 desc: "language sits on the workspace alone",
               }
             - {
@@ -292,7 +292,7 @@ linters:
                 desc: "resources read a folder's files on their own, outside the workspace",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "resources start no processes",
               }
             - {
@@ -343,7 +343,7 @@ linters:
               }
             - { pkg: github.com/interfaces-lab/nyte/server/store, desc: "data knows no module" }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "data knows no module",
               }
             - { pkg: github.com/interfaces-lab/nyte/server/chats, desc: "data knows no module" }
@@ -367,7 +367,7 @@ linters:
                 desc: "ports keep nothing in the store",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "ports start no processes; they read the ones that run",
               }
             - {
@@ -408,7 +408,7 @@ linters:
                 desc: "a client reaches the broker only over a socket",
               }
             - {
-                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                pkg: github.com/interfaces-lab/nyte/server/internal/supervisor,
                 desc: "a client starts no processes; the server's tools run over a socket",
               }
             - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
@@ -427,6 +427,14 @@ linters:
             - {
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
+              }
+        internal:
+          list-mode: lax
+          files: ["!$test", "**/server/internal/**/*.go"]
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules,
+                desc: "internal sits below the modules; move the code a module shares into internal, or this package into modules",
               }
     forbidigo:
       # Scoped to the CLI's own files by the exclusion rules below.

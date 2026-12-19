@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/resources"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
+	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/store"
-	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 const (

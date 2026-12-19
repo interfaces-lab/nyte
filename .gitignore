@@ -58,7 +58,7 @@ __pycache__/
 /design/
 
 # Embedded web UI bundle copied at build time
-!/server/webui/dist/
-/server/webui/dist/*
-!/server/webui/dist/.gitkeep
+!/server/internal/webui/dist/
+/server/internal/webui/dist/*
+!/server/internal/webui/dist/.gitkeep
 .zig-cache/

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/procinfo"
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 

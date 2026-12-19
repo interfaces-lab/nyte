@@ -24,8 +24,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/keepalive"
-	"github.com/interfaces-lab/nyte/server/webui"
+	"github.com/interfaces-lab/nyte/server/internal/keepalive"
+	"github.com/interfaces-lab/nyte/server/internal/webui"
 )
 
 // The Frame types are the type of a text frame: a client's request or cancel,

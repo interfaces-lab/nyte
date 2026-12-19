@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/supervisor"
-	"github.com/interfaces-lab/nyte/server/terminals"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/modules/activity"
+	"github.com/interfaces-lab/nyte/server/modules/terminals"
 )
 
 const (

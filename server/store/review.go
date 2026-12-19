@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 

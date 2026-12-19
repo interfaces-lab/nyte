@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 func TestALongToolResultIsCutAndKeptWholeInAFile(t *testing.T) {

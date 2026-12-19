@@ -15,10 +15,10 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/gittest"
-	"github.com/interfaces-lab/nyte/server/nytetest"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
-	"github.com/interfaces-lab/nyte/server/tree"
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
 
 const holdChildEnv = "NYTE_TEST_HOLD_CHILD"

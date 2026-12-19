@@ -7,8 +7,8 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
 )
 
 type statParams struct {

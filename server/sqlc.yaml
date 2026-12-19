@@ -11,10 +11,10 @@ sql:
           canvase: Canvas
         overrides:
           - column: chats.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: chats.head
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Entry
               pointer: true
             nullable: true
@@ -30,21 +30,21 @@ sql:
             go_type: bool
           - column: chats.parent
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Chat
               pointer: true
             nullable: true
           - column: chats.parent_run
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Run
               pointer: true
             nullable: true
           - column: chat_rows.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: chat_rows.parent
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Chat
               pointer: true
             nullable: true
@@ -57,67 +57,67 @@ sql:
           - column: chat_rows.side
             go_type: bool
           - column: deleted_chats.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: inbox.source
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Chat
               pointer: true
             nullable: true
           - column: entries.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: entries.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: entries.parent
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Entry
               pointer: true
             nullable: true
           - column: entries.run
-            go_type: github.com/interfaces-lab/nyte/server/id.Run
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Run
           - column: entry_outlines.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: entry_outlines.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: entry_outlines.parent
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Entry
               pointer: true
             nullable: true
           - column: entry_outlines.run
-            go_type: github.com/interfaces-lab/nyte/server/id.Run
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Run
           - column: entry_outlines.role
             go_type: string
           - column: runs.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Run
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Run
           - column: runs.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: runs.input
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: runs.external
             go_type: bool
           - column: runs.copied
             go_type: bool
           - column: inbox.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: inbox.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: withdrawn.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Entry
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: withdrawn.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: terminals.id
-            go_type: github.com/interfaces-lab/nyte/server/id.Terminal
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Terminal
           - column: terminals.chat
             go_type:
-              import: github.com/interfaces-lab/nyte/server/id
+              import: github.com/interfaces-lab/nyte/server/internal/id
               type: Chat
               pointer: true
             nullable: true
           - column: canvases.chat
-            go_type: github.com/interfaces-lab/nyte/server/id.Chat
+            go_type: github.com/interfaces-lab/nyte/server/internal/id.Chat
           - column: review_files.base
             go_type:
               type: string

@@ -6,9 +6,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 )
 
 type (

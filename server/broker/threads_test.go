@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 var startedChat = regexp.MustCompile(`^Started chat (chat_[0-9a-f-]{36})\.$`)

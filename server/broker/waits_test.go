@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/gittest"
-	"github.com/interfaces-lab/nyte/server/nytetest"
-	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 func (s *session) steers(chat, text string) {

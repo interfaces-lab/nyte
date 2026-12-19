@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 func TestARowSaysWhatItsChatRunsWithWhenItsRunStartedAndWhyItFailed(t *testing.T) {

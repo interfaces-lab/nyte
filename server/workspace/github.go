@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
 )
 
 // GitHub answers come from the GitHub CLI (gh) on the server's machine,

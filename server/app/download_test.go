@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 func TestUserFilesDownloadOutsideTheAppOrigin(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/resources"
+	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 

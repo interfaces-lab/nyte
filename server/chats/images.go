@@ -19,7 +19,7 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // Decodes WebP images a tool returns.
 
-	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 const (

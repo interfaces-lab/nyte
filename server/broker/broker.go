@@ -20,13 +20,13 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/extensions"
-	"github.com/interfaces-lab/nyte/server/id"
-	"github.com/interfaces-lab/nyte/server/language"
-	"github.com/interfaces-lab/nyte/server/terminals"
+	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/modules/activity"
+	"github.com/interfaces-lab/nyte/server/modules/extensions"
+	"github.com/interfaces-lab/nyte/server/modules/language"
+	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
 type record struct {
