@@ -42,6 +42,7 @@ import type { SemanticSource } from "./semantic-paint.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { useEditorHighlighterOptions } from "./syntax-themes.ts";
 import { IntellisensePopups } from "./popups.tsx";
+import { applyRemoteEdits } from "./remote-edits.ts";
 import { ReviewFeedContext } from "./review-feed.ts";
 import type { DocumentReview, ReviewSession } from "./review-session.ts";
 import {
@@ -79,21 +80,28 @@ export interface DocumentState {
   readonly diagnostics: DocumentDiagnostics;
 }
 
+/** An open file tab. Its language feature methods act on the symbol under the caret. */
 export interface DocumentHandle {
+  /** Sends the user's edits to the server, in order, after the ones still on their way. */
   edited(changes: readonly EditorChange[]): void;
   flush(): Promise<void>;
+  /** Saves the file to disk after the pending edits. `overwrite` writes over a copy on disk that changed since. */
   save(overwrite: boolean): Promise<void>;
   editor(): Editor<"file"> | undefined;
   lineCount(): number;
   format(): Promise<void>;
   rename(): void;
   goToDefinition(): void;
+  goToTypeDefinition(): void;
+  goToImplementation(): void;
   findReferences(): void;
+  callHierarchy(): void;
+  parameterHints(): void;
   codeActions(): void;
   triggerCompletion(): void;
   focus(): void;
+  /** Puts the caret on a 1-based `line` and `column`, scrolls it to the middle and focuses the editor. */
   scrollToLine(line: number, column?: number): void;
-  /** The review of agents' edits waiting in this file, once its editor shows it. */
   review(): DocumentReview | undefined;
 }
 
@@ -268,7 +276,11 @@ function createDocument(input: {
     format: () => input.actions().formatDocument(),
     rename: () => input.actions().startRename(),
     goToDefinition: () => input.actions().goToDefinition(),
+    goToTypeDefinition: () => input.actions().goToTypeDefinition(),
+    goToImplementation: () => input.actions().goToImplementation(),
     findReferences: () => input.actions().findReferences(),
+    callHierarchy: () => input.actions().showCallHierarchy(),
+    parameterHints: () => input.actions().triggerParameterHints(),
     codeActions: () => input.actions().openCodeActions(),
     triggerCompletion: () => input.actions().triggerCompletion(),
     focus() {
@@ -363,10 +375,7 @@ function createDocument(input: {
     } else {
       version = event.version;
       applying = true;
-      for (const edit of event.edits ?? []) {
-        if (edit.range === undefined) replaceContents(current, edit.text);
-        else current.applyEdits([{ range: edit.range, newText: edit.text }]);
-      }
+      applyRemoteEdits(current, event.edits ?? []);
       applying = false;
     }
 
@@ -437,6 +446,7 @@ function useDocument(
   return session.opened;
 }
 
+/** A file tab's editor. It hands its {@linkcode DocumentHandle} to `onOpened` once the text loads. */
 export function DocumentView({
   connection,
   folder,
@@ -839,6 +849,7 @@ function DocumentCodeView({
       if (phase === "unmount") return;
       applyDiffScopes(node);
       semantic.attach(node);
+      latestView.get().intellisense.attach(node);
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
       adoptSheet(node, markerPopoverSuppressionSheet());

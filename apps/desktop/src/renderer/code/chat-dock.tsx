@@ -32,6 +32,7 @@ import { MotionConfig } from "motion/react";
 import { Activity, Fragment, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { addToChat, NO_CHAT, receiveChatExcerpts } from "../composer/add-to-chat.ts";
+import { useListedDrafts } from "../composer/drafts.ts";
 import type { ComposerFocus } from "../composer/composer.tsx";
 import { referenceOpener } from "../editor/reference-opener.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
@@ -63,6 +64,8 @@ import {
   folderChats,
   openingDock,
   rememberDock,
+  showInDock,
+  switcherChats,
 } from "./chat-dock-state.ts";
 import type { DockMemory, DockShows, KeptDocks } from "./chat-dock-state.ts";
 import { baseName } from "./format.ts";
@@ -99,7 +102,7 @@ export function useChatDock({
   };
 
   const show = (shows?: DockShows): void => {
-    keep({ ...dock, open: true, ...(shows === undefined ? {} : { shows }) });
+    keep(shows === undefined ? { ...dock, open: true } : showInDock(dock, shows));
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
@@ -121,20 +124,33 @@ export function useChatDock({
   };
 }
 
+/** The props of {@linkcode ChatDock}, most of them from {@linkcode useChatDock}. */
 export interface ChatDockProps {
+  /** The connection to the Nyte server the chat runs on. */
   readonly connection: Connection;
   /** The editor's folder, whose chats the dock offers. */
   readonly folder: string;
+  /** Whether the dock is showing. A closed dock stays mounted and hidden, so the chat keeps its state. */
   readonly open: boolean;
+  /** What the dock shows: a chat, a draft, or the folder's chats. */
   readonly shows: DockShows;
+  /** The chats the dock showed, latest first, which its menu lists before the folder's others. */
+  readonly recent: readonly IdChat[];
+  /** The New Chats the dock left, which its menu offers while they have text. */
+  readonly drafts: readonly string[];
+  /** The dock's width in pixels. */
   readonly width: number;
   /** Opens a file the chat names, by its path in `folder`, in this window's editor. */
   readonly onOpenFile: (path: string, options: { readonly line?: number }) => void;
   /** Shows one of the sidebar's views: Changes for the Files Changed card's Review. */
   readonly onShowSection: (section: "files" | "changes") => void;
+  /** The composer, which the dock focuses when it opens. */
   readonly inputRef: RefObject<ComposerFocus | null>;
+  /** Opens the dock on `shows`, or on what it showed last when `shows` is left out. */
   readonly onShow: (shows?: DockShows) => void;
+  /** Called as the user drags or steps the dock's edge, with a width already clamped to the window. */
   readonly onWidthChange: (width: number) => void;
+  /** Closes the dock. */
   readonly onClose: () => void;
   /** Brings the Nyte app forward, on `chat` when there is one. */
   readonly openNyte?: (chat?: IdChat) => void;
@@ -158,6 +174,8 @@ function DockCard({
   connection,
   folder,
   shows,
+  recent,
+  drafts,
   width,
   onOpenFile,
   onShowSection,
@@ -168,6 +186,7 @@ function DockCard({
   openNyte,
 }: ChatDockProps): ReactElement {
   const self = useRef<HTMLElement>(null);
+  const listedDrafts = useListedDrafts();
   const [room, setRoom] = useState(() => window.innerWidth);
   const measure = (): number => {
     const dock = self.current?.getBoundingClientRect();
@@ -323,10 +342,16 @@ function DockCard({
           />
           <PaneActions>
             <ChatSwitcher
-              chats={offered}
+              chats={switcherChats(offered, recent)}
+              drafts={drafts.flatMap((draft) => {
+                const listed = listedDrafts.get(draft);
+
+                return listed === undefined ? [] : [{ id: draft, title: listed.title }];
+              })}
               current={chat}
               more={more || offered.length > SWITCHER_CHATS}
               onPick={(picked) => onShow({ kind: "chat", chat: picked })}
+              onPickDraft={(draft) => onShow({ kind: "draft", draft })}
               onNewChat={startNewChat}
               onShowAll={() => onShow({ kind: "list" })}
             />
@@ -398,16 +423,20 @@ function DockCard({
 
 function ChatSwitcher({
   chats,
+  drafts,
   current,
   more,
   onPick,
+  onPickDraft,
   onNewChat,
   onShowAll,
 }: {
   readonly chats: readonly ChatsRow[];
+  readonly drafts: readonly { readonly id: string; readonly title: string }[];
   readonly current: IdChat | undefined;
   readonly more: boolean;
   readonly onPick: (chat: IdChat) => void;
+  readonly onPickDraft: (draft: string) => void;
   readonly onNewChat: () => void;
   readonly onShowAll: () => void;
 }): ReactElement {
@@ -418,6 +447,16 @@ function ChatSwitcher({
         <MenuItem icon="new-chat" onClick={onNewChat}>
           New Chat
         </MenuItem>
+        {drafts.length > 0 && (
+          <MenuGroup>
+            <MenuGroupLabel>Drafts</MenuGroupLabel>
+            {drafts.map((draft) => (
+              <MenuItem key={draft.id} icon="new-chat" onClick={() => onPickDraft(draft.id)}>
+                {draft.title}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+        )}
         {chats.length > 0 && (
           <MenuGroup>
             <MenuGroupLabel>Recent Chats</MenuGroupLabel>

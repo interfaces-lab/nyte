@@ -55,9 +55,8 @@ test("the window's footer names the server's machine, then the GitHub account on
   act(() => root.render(<App connection={stub as unknown as Connection} />));
 
   const footer = (): string | undefined =>
-    document
-      .querySelector('[aria-label="Settings"]')
-      ?.parentElement?.querySelector('[aria-haspopup="menu"]')?.textContent;
+    [...document.querySelectorAll('[data-slot="row-primary"][aria-haspopup="menu"]')].at(-1)
+      ?.textContent;
 
   expect(footer()).toBe("Studio");
 

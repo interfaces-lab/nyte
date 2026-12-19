@@ -8,8 +8,10 @@ import {
   folderChats,
   openingDock,
   rememberDock,
+  showInDock,
+  switcherChats,
 } from "./chat-dock-state.ts";
-import type { KeptDocks } from "./chat-dock-state.ts";
+import type { DockMemory, KeptDocks } from "./chat-dock-state.ts";
 
 const FOLDER = "/work/repo";
 
@@ -35,12 +37,18 @@ test("the dock's width stays between its minimum and what leaves the editor its 
 test("openingDock restores a folder's dock, defaults new folders, clamps narrow widths, and opens requested chats", () => {
   const empty = openingDock({}, FOLDER);
 
-  expect(empty).toEqual({ open: false, width: DOCK_DEFAULT, shows: { kind: "list" } });
+  expect(empty).toEqual({
+    open: false,
+    width: DOCK_DEFAULT,
+    shows: { kind: "list" },
+    recent: [],
+    drafts: [],
+  });
 
   const withChat = rememberDock(
     {},
     FOLDER,
-    { open: true, width: 512, shows: { kind: "chat", chat: "chat_a" } },
+    { open: true, width: 512, shows: { kind: "chat", chat: "chat_a" }, recent: [], drafts: [] },
     1,
   );
 
@@ -48,12 +56,20 @@ test("openingDock restores a folder's dock, defaults new folders, clamps narrow 
     open: true,
     width: 512,
     shows: { kind: "chat", chat: "chat_a" },
+    recent: ["chat_a"],
+    drafts: [],
   });
 
   const withDraft = rememberDock(
     withChat,
     FOLDER,
-    { open: false, width: 400, shows: { kind: "draft", draft: "d1" } },
+    {
+      open: false,
+      width: 400,
+      shows: { kind: "draft", draft: "d1" },
+      recent: ["chat_a"],
+      drafts: ["d0"],
+    },
     2,
   );
 
@@ -61,6 +77,8 @@ test("openingDock restores a folder's dock, defaults new folders, clamps narrow 
     open: false,
     width: 400,
     shows: { kind: "draft", draft: "d1" },
+    recent: ["chat_a"],
+    drafts: ["d0"],
   });
   expect(withDraft[FOLDER]).not.toHaveProperty("chat");
 
@@ -69,7 +87,44 @@ test("openingDock restores a folder's dock, defaults new folders, clamps narrow 
     open: true,
     width: 400,
     shows: { kind: "chat", chat: "chat_b" },
+    recent: ["chat_b", "chat_a"],
+    drafts: ["d0"],
   });
+});
+
+test("a chat a switch brings replaces the dock's chat, and the replaced one is next in its menu", () => {
+  const dock: DockMemory = {
+    open: true,
+    width: 448,
+    shows: { kind: "chat", chat: "chat_a" },
+    recent: ["chat_a", "chat_c"],
+    drafts: [],
+  };
+  const shown = showInDock(dock, { kind: "chat", chat: "chat_b" });
+  const rows = [row("chat_d"), row("chat_c"), row("chat_b"), row("chat_a")];
+
+  expect(shown.shows).toEqual({ kind: "chat", chat: "chat_b" });
+  expect(switcherChats(rows, shown.recent).map((chat) => chat.id)).toEqual([
+    "chat_b",
+    "chat_a",
+    "chat_c",
+    "chat_d",
+  ]);
+});
+
+test("a New Chat the dock leaves stays among its drafts until the dock shows it again", () => {
+  const closed: DockMemory = {
+    open: false,
+    width: 448,
+    shows: { kind: "draft", draft: "d1" },
+    recent: [],
+    drafts: ["d0"],
+  };
+  const left = showInDock(closed, { kind: "chat", chat: "chat_a" });
+
+  expect(left).toMatchObject({ open: true, drafts: ["d1", "d0"] });
+  expect(showInDock(left, { kind: "draft", draft: "d1" }).drafts).toEqual(["d0"]);
+  expect(showInDock(left, { kind: "list" }).drafts).toEqual(["d1", "d0"]);
 });
 
 test("only the folders changed last are kept", () => {

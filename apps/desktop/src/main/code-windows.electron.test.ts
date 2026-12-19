@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ipcMain, resetElectron } from "../../test/fake-electron.ts";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import { startCodeWindows } from "./code-windows.ts";
+import type { CodeWindowStart } from "./code-windows.ts";
 
 afterEach(() => {
   resetElectron();
@@ -10,11 +11,13 @@ afterEach(() => {
 
 function codeWindows() {
   const made: BrowserWindow[] = [];
+  const starts: CodeWindowStart[] = [];
   const ports = {
-    create: () => {
+    create: (start: CodeWindowStart) => {
       const window = new BrowserWindow({ show: false });
 
       made.push(window);
+      starts.push(start);
 
       return window;
     },
@@ -22,7 +25,7 @@ function codeWindows() {
     home: "",
   };
 
-  return { windows: startCodeWindows(ports), made };
+  return { windows: startCodeWindows(ports), made, starts };
 }
 
 test("a Code window asked for again before its page has shown it stays hidden, and one already up comes forward", () => {
@@ -55,12 +58,55 @@ test("a chat asked for after a Code window's renderer crashed waits for the page
   windows.lost(window);
   const sent = vi.spyOn(window.webContents, "send");
 
-  windows.open("/work/repo", undefined, "chat_1");
+  windows.open("/work/repo", undefined, { chat: "chat_1" });
   expect(sent).not.toHaveBeenCalled();
 
   windows.ready(window);
   expect(sent.mock.calls).toEqual([[CODE_CHANNELS.showChat, "chat_1"]]);
   window.close();
+});
+
+test("a switch to a Code window already up docks its chat and shows its file at the line", () => {
+  const { windows, made } = codeWindows();
+
+  windows.open("/work/repo");
+  const [window] = made;
+
+  if (window === undefined) throw new Error("no window");
+  windows.ready(window);
+  const sent = vi.spyOn(window.webContents, "send");
+
+  windows.open("/work/repo", undefined, {
+    chat: "chat_1",
+    file: { path: "/work/repo/src/app.ts", line: 42 },
+  });
+  windows.open("/work/repo", undefined, { file: { path: "/elsewhere/notes.md", line: 3 } });
+
+  expect(sent.mock.calls).toEqual([
+    [CODE_CHANNELS.showChat, "chat_1"],
+    [CODE_CHANNELS.openFile, "src/app.ts", 42],
+  ]);
+  window.close();
+});
+
+test("a switch opens a new Code window over the window it came from, on the landing's chat and file", () => {
+  const { windows, made, starts } = codeWindows();
+  const from = new BrowserWindow({ x: 120, y: 80, width: 1280, height: 820 });
+
+  windows.open("/work/repo", from, { chat: "chat_1", file: { path: "/work/repo/a.ts", line: 7 } });
+
+  expect(starts).toEqual([
+    {
+      title: "Nyte Code — repo",
+      query: {
+        folder: "/work/repo",
+        tab: JSON.stringify({ kind: "file", path: "a.ts", line: 7 }),
+        chat: "chat_1",
+      },
+      bounds: { x: 120, y: 80, width: 1280, height: 820 },
+    },
+  ]);
+  for (const window of [...made, from]) window.close();
 });
 
 function askClosing(sender: { readonly id: number }): unknown {

@@ -40,12 +40,14 @@ afterEach(() => {
 });
 
 describe("saveDrop", () => {
-  test("saves each move without trailing slashes", async () => {
+  test("saves each move without trailing slashes, saying which are folders", async () => {
     const model = tree(["src/a.ts", "lib/", "docs/b.md"]);
 
     model.move("src/a.ts", "lib/");
     model.move("docs/", "lib/");
-    const save = vi.fn(async () => undefined);
+    const save = vi.fn<(move: object, entryKind: string) => Promise<undefined>>(
+      async () => undefined,
+    );
 
     const moves = await saveDrop(model, dropped(["src/a.ts", "docs/"], "lib/"), save);
 
@@ -53,7 +55,10 @@ describe("saveDrop", () => {
       { from: "src/a.ts", to: "lib/a.ts" },
       { from: "docs", to: "lib/docs" },
     ]);
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls).toEqual([
+      [{ from: "src/a.ts", to: "lib/a.ts" }, "file"],
+      [{ from: "docs", to: "lib/docs" }, "folder"],
+    ]);
   });
 
   test("a drop at the root moves entries to the top", async () => {

@@ -55,6 +55,30 @@ describe("file runtime store", () => {
     assert.notEqual(store.getView(key).tabs[0]?.id, store.getView(other).tabs[0]?.id);
   });
 
+  test("a switch brings the file the open workbench shows, at its caret line, and nothing else", () => {
+    const workbench = createWorkbenchStore();
+    const store = createFileTabStore(workbench);
+
+    store.actions.open(key, { ...first, target: { kind: "position", line: 12 } });
+    assert.deepEqual(store.actions.shownPlace(key), { path: first.path, line: 12 });
+
+    const id = workbench.getView(key).active ?? "";
+    store.actions.track(id, () => ({ kind: "lines", lines: { start: 30, end: 31 } }));
+    assert.deepEqual(store.actions.shownPlace(key), { path: first.path, line: 30 });
+
+    workbench.dispatch(key, { kind: "toggle" });
+    assert.equal(store.actions.shownPlace(key), undefined);
+
+    workbench.dispatch(key, { kind: "toggle" });
+    workbench.dispatch(key, {
+      kind: "open-changes",
+      id: "changes",
+      scope: { kind: "uncommitted" },
+      path: null,
+    });
+    assert.equal(store.actions.shownPlace(key), undefined);
+  });
+
   test("dirty close retains the workbench tab until explicit discard", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);

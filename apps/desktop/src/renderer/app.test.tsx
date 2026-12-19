@@ -348,7 +348,7 @@ test("the one layout has no tab row: its pane's header carries the title and the
   expect(header?.querySelector('[aria-label="Close Pane"]')).toBeNull();
 });
 
-test("the switch to Nyte Code sits at the sidebar's head before the bell, not in a pane's header", async () => {
+test("the sidebar's head holds the Nyte | Code switch and the bell, and Settings is a row", async () => {
   Object.assign(window, { nyteCode: { open: () => undefined } });
   mounted.push(() => {
     delete window.nyteCode;
@@ -356,15 +356,24 @@ test("the switch to Nyte Code sits at the sidebar's head before the bell, not in
   const fake = fakeConnection(OPEN);
   render(fake.connection);
   await settle();
-  const toggle = document.querySelector('[aria-label="Open in Nyte Code"]');
-  const head = toggle?.parentElement?.parentElement;
+  const head = document.querySelector('[aria-label="Window"]')?.parentElement?.parentElement;
 
   expect(
-    [...(head?.querySelectorAll("button") ?? [])].map((button) =>
-      button.getAttribute("aria-label"),
-    ),
-  ).toEqual(["Open in Nyte Code", "Needs You"]);
-  expect(paneHosts()[0]?.querySelector('[aria-label="Open in Nyte Code"]')).toBeNull();
+    [...(head?.querySelectorAll("button") ?? [])].map((button) => [
+      button.getAttribute("aria-label") ?? button.textContent,
+      button.getAttribute("aria-pressed"),
+    ]),
+  ).toEqual([
+    ["Nyte", "true"],
+    ["Nyte Code", "false"],
+    ["Needs You", null],
+  ]);
+  const rows = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-label"]')].map(
+    (label) => label.textContent,
+  );
+
+  expect(rows).not.toContain("Nyte Code");
+  expect(rows).toContain("Settings");
 });
 
 const sidebarButton = (label: string): HTMLElement | undefined =>

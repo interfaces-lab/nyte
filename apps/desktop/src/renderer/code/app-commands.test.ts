@@ -42,3 +42,12 @@ test("the command menu names the chat's toggle by what it will do", () => {
   expect(specs(false)).toBe("Show Chat");
   expect(specs(true)).toBe("Hide Chat");
 });
+
+test("⌘T opens the project's symbol search", () => {
+  expect(shortcutCommand(key({ key: "t", code: "KeyT", metaKey: true }), true, true)).toBe(
+    "go-to-workspace-symbol",
+  );
+  expect(
+    shortcutCommand(key({ key: "T", code: "KeyT", metaKey: true, shiftKey: true }), true, true),
+  ).toBeNull();
+});

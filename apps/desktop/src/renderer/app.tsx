@@ -38,7 +38,8 @@ import { NeedsYou } from "./shell/needs-you.tsx";
 import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
 import { workbench } from "./workbench/store.ts";
-import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
+import { openCode } from "./shell/open-code.tsx";
+import { WindowSwitch } from "./shell/window-switch.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./shell/desk-store.ts";
 import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
@@ -144,10 +145,10 @@ export interface AppProps {
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
   /**
-   * The main window: it shows the desk every Mac's main window shares, and brings in the layout its
-   * tab strip kept before desks.
+   * The window may claim the shared desk, the layout every Mac's main window shows. Without it, or
+   * when another window holds that desk, the window gets a desk of its own.
    */
-  readonly savedTabs?: boolean;
+  readonly sharedDesk?: boolean;
 }
 
 function keepPaneDrafts(shown: WindowLayout): void {
@@ -209,9 +210,9 @@ export function App({
   connection,
   initialSidebarOpen = true,
   initialSearchOpen = false,
-  savedTabs = false,
+  sharedDesk = false,
 }: AppProps): ReactElement {
-  const [layoutStore] = useState(() => openWindowLayout(connection, savedTabs));
+  const [layoutStore] = useState(() => openWindowLayout(connection, sharedDesk));
   const layoutSnapshot = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
   const shown = layoutSnapshot.status === "ready" ? layoutSnapshot.shown : undefined;
   const listedDrafts = useListedDrafts();
@@ -516,7 +517,11 @@ export function App({
         attention={attention.waiting.length > 0}
         codeSwitch={
           window.nyteCode === undefined ? undefined : (
-            <OpenCodeButton folder={workbenchFolder ?? draftFolder} chat={codeChat} />
+            <WindowSwitch
+              here="nyte"
+              mac={mac}
+              onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder, codeChat))}
+            />
           )
         }
         bell={

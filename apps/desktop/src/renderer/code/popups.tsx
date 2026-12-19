@@ -1,5 +1,10 @@
 import { Button } from "@nyte-ai/ui/button";
-import { CaretMessage } from "@nyte-ai/ui/editor/popup";
+import {
+  CaretMessage,
+  EditorPopup,
+  EditorPopupSection,
+  EditorPopupSignature,
+} from "@nyte-ai/ui/editor/popup";
 import type { EditorPopupAnchor } from "@nyte-ai/ui/editor/popup";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -29,6 +34,8 @@ import {
   HoverPopupCard,
   preventFocusSteal,
 } from "./hover-doc.tsx";
+import type { CallHierarchyCall, CallHierarchyNode } from "./lsp-features.ts";
+import type { SignatureHelpState } from "./signature-help.ts";
 import type {
   CodeActionItem,
   CompletionCandidate,
@@ -83,6 +90,13 @@ export type IntellisensePopupState =
       readonly busy: boolean;
     }
   | {
+      readonly kind: "calls";
+      readonly anchor: DOMRect;
+      readonly item: CallHierarchyNode;
+      readonly direction: "incoming" | "outgoing";
+      readonly calls: readonly CallHierarchyCall[];
+    }
+  | {
       readonly kind: "message";
       readonly anchor: DOMRect;
       readonly message: string;
@@ -92,6 +106,7 @@ export type IntellisensePopupState =
 
 export interface IntellisensePopupsProps {
   readonly completion: CompletionPopupState | undefined;
+  readonly signature?: SignatureHelpState | undefined;
   readonly popup: IntellisensePopupState | undefined;
   readonly language?: string;
   readonly folder?: string;
@@ -106,6 +121,9 @@ export interface IntellisensePopupsProps {
   readonly onHoverEnter: () => void;
   readonly onHoverLeave: () => void;
   readonly onClosePopup: () => void;
+  readonly onCycleSignature?: (step: 1 | -1) => void;
+  readonly onCloseSignature?: () => void;
+  readonly onSwitchCalls?: (direction: "incoming" | "outgoing") => void;
 }
 
 const ACTION_GROUPS: readonly (readonly [label: string, prefix: string, exact?: boolean])[] = [
@@ -129,7 +147,7 @@ function scrollSelectedIntoView(element: HTMLDivElement | null): void {
 }
 
 export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | null {
-  const { completion, popup, language = "", folder } = p;
+  const { completion, signature, popup, language = "", folder } = p;
   let active: ReactElement | null = null;
 
   if (popup !== undefined) {
@@ -191,6 +209,19 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
           />
         );
         break;
+      case "calls":
+        active = (
+          <CallHierarchyMenu
+            anchor={anchor}
+            item={popup.item}
+            direction={popup.direction}
+            calls={popup.calls}
+            onPick={p.onPickLocation}
+            onSwitch={(direction) => p.onSwitchCalls?.(direction)}
+            onClose={p.onClosePopup}
+          />
+        );
+        break;
       case "message":
         active = (
           <CaretMessage
@@ -212,6 +243,16 @@ export function IntellisensePopups(p: IntellisensePopupsProps): ReactElement | n
 
   return (
     <>
+      {signature !== undefined && (
+        <SignatureHelpCard
+          state={signature}
+          language={language}
+          folder={folder}
+          onCycle={(step) => p.onCycleSignature?.(step)}
+          onOpenFileLink={p.onPickLocation}
+          onClose={() => p.onCloseSignature?.()}
+        />
+      )}
       {completion !== undefined && (
         <CompletionPopupCard
           completion={completion}
@@ -508,6 +549,170 @@ function actionMetaSlot(
   return action.preferred && runningId === null ? <Icon name="return" size="sm" /> : undefined;
 }
 
+function SignatureHelpCard({
+  state,
+  language,
+  folder,
+  onCycle,
+  onOpenFileLink,
+  onClose,
+}: {
+  readonly state: SignatureHelpState;
+  readonly language: string;
+  readonly folder: string | undefined;
+  readonly onCycle: (step: 1 | -1) => void;
+  readonly onOpenFileLink: (target: DefinitionTarget, inSplit: boolean) => void;
+  readonly onClose: () => void;
+}): ReactElement | null {
+  const signature = state.help.signatures[state.selected];
+  if (signature === undefined) return null;
+  const count = state.help.signatures.length;
+  const parameter =
+    signature.activeParameter === undefined
+      ? undefined
+      : signature.parameters[signature.activeParameter];
+  const span = parameter?.span;
+  const docs = [parameter?.documentation ?? "", signature.documentation].filter(
+    (part) => part !== "",
+  );
+
+  return (
+    <EditorPopup
+      anchor={{ getBoundingClientRect: () => state.anchor }}
+      label="Parameter hints"
+      side="top"
+      onClose={onClose}
+    >
+      <EditorPopupSignature>
+        <div {...props(styles.signatureRow)}>
+          {count > 1 && (
+            <span {...props(styles.overloads)}>
+              <Button
+                iconOnly
+                size="2xs"
+                variant="ghost"
+                icon="arrow-up"
+                aria-label="Previous Signature"
+                onMouseDown={preventFocusSteal}
+                onClick={() => onCycle(-1)}
+              />
+              <span {...props(text.xs, styles.overloadCount)}>
+                {`${String(state.selected + 1)}/${String(count)}`}
+              </span>
+              <Button
+                iconOnly
+                size="2xs"
+                variant="ghost"
+                icon="arrow-down"
+                aria-label="Next Signature"
+                onMouseDown={preventFocusSteal}
+                onClick={() => onCycle(1)}
+              />
+            </span>
+          )}
+          <code data-nyte-code="" {...props(styles.signatureLabel)}>
+            {span === undefined ? (
+              signature.label
+            ) : (
+              <>
+                {signature.label.slice(0, span[0])}
+                <span {...props(styles.activeParameter)}>
+                  {signature.label.slice(span[0], span[1])}
+                </span>
+                {signature.label.slice(span[1])}
+              </>
+            )}
+          </code>
+        </div>
+      </EditorPopupSignature>
+      {docs.length > 0 && (
+        <EditorPopupSection>
+          <DocumentationMarkdown
+            markdown={docs.join("\n\n")}
+            fallbackLang={language}
+            folder={folder}
+            onOpenFileLink={onOpenFileLink}
+          />
+        </EditorPopupSection>
+      )}
+    </EditorPopup>
+  );
+}
+
+function CallHierarchyMenu({
+  anchor,
+  item,
+  direction,
+  calls,
+  onPick,
+  onSwitch,
+  onClose,
+}: {
+  readonly anchor: EditorPopupAnchor;
+  readonly item: CallHierarchyNode;
+  readonly direction: "incoming" | "outgoing";
+  readonly calls: readonly CallHierarchyCall[];
+  readonly onPick: (target: DefinitionTarget, inSplit: boolean) => void;
+  readonly onSwitch: (direction: "incoming" | "outgoing") => void;
+  readonly onClose: () => void;
+}): ReactElement {
+  const incoming = direction === "incoming";
+
+  return (
+    <Menu open onOpenChange={(open) => !open && onClose()}>
+      <MenuContent anchor={anchor} align="start" sideOffset={4} xstyle={styles.locationsMenu}>
+        <MenuGroup>
+          <MenuGroupLabel>
+            <span {...props(styles.locationsHeader)}>
+              <span>{`${incoming ? "Calls to" : "Calls from"} ${item.name}`}</span>
+              <span {...props(styles.locationsCount)}>{calls.length}</span>
+            </span>
+          </MenuGroupLabel>
+          {calls.length === 0 && (
+            <MenuItem layout="plain" disabled>
+              {incoming ? "No callers found" : "No calls found"}
+            </MenuItem>
+          )}
+          {calls.map((call) => {
+            const at = incoming
+              ? (call.ranges[0] ?? call.item.selectionRange)
+              : call.item.selectionRange;
+            const target: DefinitionTarget = {
+              path: call.item.path,
+              line: at.start.line + 1,
+              column: at.start.character + 1,
+              range: at,
+            };
+
+            return (
+              <MenuItem
+                key={`${call.item.path}:${String(at.start.line)}:${String(at.start.character)}:${call.item.name}`}
+                layout="plain"
+                meta={`${call.item.path}:${String(target.line)}`}
+                onClick={(event) => onPick(target, event.altKey)}
+              >
+                <span {...props(styles.callRow)}>
+                  <SymbolKindGlyph kind={call.item.kind} />
+                  <span {...props(text.code, truncate)}>{call.item.name}</span>
+                </span>
+              </MenuItem>
+            );
+          })}
+        </MenuGroup>
+        <MenuGroup>
+          <MenuItem
+            layout="plain"
+            closeOnClick={false}
+            onClick={() => onSwitch(incoming ? "outgoing" : "incoming")}
+          >
+            {incoming ? "Show Outgoing Calls" : "Show Incoming Calls"}
+          </MenuItem>
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
 function RenamePopoverCard({
   anchor,
   name,
@@ -630,6 +835,29 @@ const styles = create({
   locationSnippet: { display: "block", maxWidth: 360, whiteSpace: "pre" },
   actionsMenu: { maxWidth: "min(480px, var(--available-width))" },
   applying: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
+  signatureRow: { display: "flex", alignItems: "flex-start", gap: space.s1_5, minWidth: 0 },
+  overloads: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s0_5,
+    flexShrink: 0,
+    fontFamily: type.fontSans,
+  },
+  overloadCount: { color: role.contentSecondary, fontVariantNumeric: "tabular-nums" },
+  signatureLabel: {
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    userSelect: "text",
+  },
+  activeParameter: {
+    color: role.contentAccent,
+    fontWeight: type.weightSemibold,
+    textDecorationLine: "underline",
+    textDecorationThickness: "from-font",
+    textUnderlinePosition: "from-font",
+  },
+  callRow: { display: "inline-flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
   renamePopup: { display: "flex", flexDirection: "column", gap: space.s1_5, padding: space.s1_5 },
   renameInput: { width: menu.width, maxWidth: "var(--available-width)" },
   renameActions: {

@@ -12,6 +12,9 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { paletteTabStyles } from "../editor/palette-tabs.stylex.ts";
 import { fuzzyScore } from "@nyte-ai/sdk/view";
+import type { WorkspaceSymbolItem } from "./lsp-features.ts";
+import { WORKSPACE_SYMBOL_PREFIX } from "./workspace-symbols.ts";
+import type { WorkspaceSymbolResults } from "./workspace-symbols.ts";
 
 const FILE_MATCH_LIMIT = 50;
 
@@ -36,18 +39,21 @@ interface CommandMenuProps {
   readonly files: readonly string[];
   readonly commands: readonly MenuCommand[];
   readonly symbols?: readonly CommandSymbol[];
+  readonly workspaceSymbols?: WorkspaceSymbolResults;
   readonly activeFileLineCount?: number;
   readonly activePath?: string;
   readonly onQueryChange: (query: string) => void;
   readonly onClose: () => void;
   readonly onOpenFile: (path: string, inSplit: boolean) => void;
   readonly onGoToLine?: (line: number, column?: number) => void;
+  readonly onOpenSymbol?: (symbol: WorkspaceSymbolItem, inSplit: boolean) => void;
 }
 
 type MenuMode =
   | { readonly kind: "commands"; readonly needle: string }
   | { readonly kind: "files"; readonly needle: string }
   | { readonly kind: "symbols"; readonly needle: string }
+  | { readonly kind: "workspace"; readonly needle: string }
   | {
       readonly kind: "line";
       readonly line: number | undefined;
@@ -73,6 +79,13 @@ type MenuRow =
       readonly kind: "symbol";
       readonly key: string;
       readonly symbol: CommandSymbol;
+      readonly label: string;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: "workspace-symbol";
+      readonly key: string;
+      readonly symbol: WorkspaceSymbolItem;
       readonly label: string;
       readonly detail: string;
     }
@@ -111,6 +124,14 @@ const TABS = [
     shortcut: ["⌘", "⇧", "O"],
   },
   {
+    value: "workspace",
+    prefix: WORKSPACE_SYMBOL_PREFIX,
+    label: "Workspace Symbols",
+    title: "Go to Symbol in Workspace",
+    placeholder: "Search symbols in the project…",
+    shortcut: ["⌘", "T"],
+  },
+  {
     value: "line",
     prefix: ":",
     label: "Go to Line",
@@ -134,6 +155,10 @@ function parseMode(query: string): MenuMode {
 
   if (query.startsWith("@")) {
     return { kind: "symbols", needle: query.slice(1).trim().toLocaleLowerCase() };
+  }
+
+  if (query.startsWith(WORKSPACE_SYMBOL_PREFIX)) {
+    return { kind: "workspace", needle: query.slice(WORKSPACE_SYMBOL_PREFIX.length).trim() };
   }
 
   if (query.startsWith(":")) {
@@ -201,6 +226,7 @@ function buildRows(input: {
   readonly mode: Exclude<MenuMode, { readonly kind: "files" }>;
   readonly commands: readonly MenuCommand[];
   readonly symbols: readonly CommandSymbol[];
+  readonly workspaceSymbols: WorkspaceSymbolResults | undefined;
   readonly activeFileLineCount: number | undefined;
   readonly activePath: string | undefined;
 }): readonly MenuRow[] {
@@ -254,6 +280,18 @@ function buildRows(input: {
               : `${symbol.kind} \u00B7 line ${String(symbol.line)}`,
         }));
 
+    case "workspace":
+      return (input.workspaceSymbols?.items ?? []).map((symbol) => ({
+        kind: "workspace-symbol",
+        key: `workspace:${symbol.path}:${String(symbol.line)}:${String(symbol.column)}:${symbol.name}`,
+        symbol,
+        label: symbol.name,
+        detail:
+          symbol.container === ""
+            ? `${symbol.path}:${String(symbol.line)}`
+            : `${symbol.container} \u00B7 ${symbol.path}:${String(symbol.line)}`,
+      }));
+
     case "line": {
       if (mode.line === undefined) return [];
       const clampedLine =
@@ -289,6 +327,7 @@ function emptyMessage(
   mode: MenuMode,
   symbolCount: number,
   activeFileLineCount: number | undefined,
+  workspaceSymbols: WorkspaceSymbolResults | undefined,
 ): string {
   switch (mode.kind) {
     case "commands":
@@ -299,6 +338,13 @@ function emptyMessage(
       if (symbolCount === 0) return "No symbols in this file";
 
       return `No symbols match “${mode.needle}”`;
+    case "workspace":
+      if (mode.needle === "") return "Type the name of a symbol";
+      if (workspaceSymbols?.error !== undefined) return workspaceSymbols.error;
+
+      return workspaceSymbols?.loading === true || workspaceSymbols?.needle !== mode.needle
+        ? "Searching…"
+        : `No symbols in the project match “${mode.needle}”`;
     case "line":
       return activeFileLineCount !== undefined && activeFileLineCount > 0
         ? `Type a line number from 1 to ${String(activeFileLineCount)}`
@@ -316,12 +362,14 @@ export function CommandMenu({
   files,
   commands,
   symbols = [],
+  workspaceSymbols,
   activeFileLineCount,
   activePath,
   onQueryChange,
   onClose,
   onOpenFile,
   onGoToLine,
+  onOpenSymbol,
 }: CommandMenuProps): ReactElement {
   const [shown, setShown] = useState(query ?? "");
 
@@ -336,6 +384,7 @@ export function CommandMenu({
           mode,
           commands,
           symbols,
+          workspaceSymbols,
           activeFileLineCount,
           activePath,
         });
@@ -388,7 +437,7 @@ export function CommandMenu({
             if (
               event.key.length === 1 &&
               input.selectionEnd === 0 &&
-              /^[:@>]$/u.test(input.value)
+              /^[:@>#]$/u.test(input.value)
             ) {
               input.setSelectionRange(1, 1);
             }
@@ -418,7 +467,9 @@ export function CommandMenu({
           </Tabs.List>
         </Tabs.Root>
         <Command.List aria-label={activeTab.label} xstyle={paletteTabStyles.list}>
-          <Command.Empty>{emptyMessage(mode, symbols.length, activeFileLineCount)}</Command.Empty>
+          <Command.Empty>
+            {emptyMessage(mode, symbols.length, activeFileLineCount, workspaceSymbols)}
+          </Command.Empty>
           {groups
             .filter((group) => group.rows.length > 0)
             .map((group) => (
@@ -457,6 +508,18 @@ export function CommandMenu({
                           leading={<SymbolKindGlyph kind={row.symbol.kind} />}
                           meta={row.detail}
                           onClick={() => run(() => onGoToLine?.(row.symbol.line))}
+                        >
+                          {row.label}
+                        </Command.Item>
+                      );
+                    case "workspace-symbol":
+                      return (
+                        <Command.Item
+                          key={row.key}
+                          value={row.key}
+                          leading={<SymbolKindGlyph kind={row.symbol.kind} />}
+                          meta={row.detail}
+                          onClick={(event) => run(() => onOpenSymbol?.(row.symbol, event.altKey))}
                         >
                           {row.label}
                         </Command.Item>

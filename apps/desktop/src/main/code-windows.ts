@@ -8,10 +8,11 @@ import type {
   CodeCommitDropResult,
   CodeDragHover,
   CodeDragMove,
+  CodeLanding,
   CodeMenuCommand,
   CodeTab,
 } from "../shared/code-contract.ts";
-import { besideBounds, cascadeBounds, insideRect, tearOffBounds } from "./code-window-layout.ts";
+import { cascadeBounds, insideRect, tearOffBounds } from "./code-window-layout.ts";
 import type { Point, Rect } from "./code-window-layout.ts";
 import { pathInside } from "./open-with.ts";
 import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
@@ -26,27 +27,39 @@ export interface CodeWindowStart {
 export interface CodeWindowsPorts {
   /** Makes a window on the renderer's Code page. */
   readonly create: (start: CodeWindowStart) => BrowserWindow;
-  /** Shows the chat window, making one when none is open; with `chat`, on that chat. */
+  /**
+   * Shows the chat window, making one when none is open. With `chat`, the window opens that chat.
+   */
   readonly openNyte: (chat?: string) => void;
-  /** The folder of the Code window in front, whenever a window opens, comes forward or moves. */
+  /**
+   * Receives the folder of the Code window in front each time a Code window opens, comes to the
+   * front, or switches to another folder.
+   */
   readonly onFolder?: (folder: string) => void;
 }
 
 export interface CodeWindows {
   /**
-   * Shows `folder` in Nyte Code: the window already on it, or a new one beside `from`. With
-   * `chat`, that window docks the chat.
+   * Shows `folder` in Nyte Code, in the window already on it or a new one over `from`. That window
+   * docks the landing's chat and shows its file at its line, when the file lies inside `folder`.
    */
-  open(folder: string, from?: BrowserWindow, chat?: string): void;
+  open(folder: string, from?: BrowserWindow, landing?: CodeLanding): void;
   /**
-   * Opens `file`, an absolute path, in the editor of the window last in front whose folder holds
-   * it, or in a new window on the file's folder.
+   * Opens `file`, an absolute path, in the most recently focused window whose folder contains it.
+   * When no window contains it, a new window opens on the file's folder.
    */
   openFile(file: string): void;
-  /** The window's page has drawn: hands it the files asked for while it loaded. */
+  /**
+   * Tells Code windows that the window's page has drawn. It then receives the files and the chat
+   * asked for while it loaded.
+   */
   ready(window: BrowserWindow): void;
-  /** The window's renderer is gone: files and chats asked for wait for its next page to be `ready`. */
+  /**
+   * Tells Code windows that the window's renderer is gone. Files and chats asked for until its next
+   * page calls {@link CodeWindows.ready} wait for that page.
+   */
   lost(window: BrowserWindow): void;
+  /** Reports whether `window` is a Nyte Code window. */
   has(window: BrowserWindow): boolean;
   /** Sends a menu command to the Nyte Code window in front. */
   command(command: CodeMenuCommand): void;
@@ -54,11 +67,16 @@ export interface CodeWindows {
   newWindow(): void;
 }
 
+interface ShownFile {
+  readonly path: string;
+  readonly line?: number;
+}
+
 interface Entry {
   readonly window: BrowserWindow;
   folder: string;
   ready: boolean;
-  readonly waiting: string[];
+  readonly waiting: ShownFile[];
   chat: string | undefined;
   closing: boolean;
 }
@@ -80,8 +98,11 @@ function codeWindowTitle(folder: string): string {
   return `Nyte Code — ${basename(folder)}`;
 }
 
-const BESIDE_MIN_WIDTH = 720;
-
+/**
+ * Starts managing Nyte Code windows. It listens for the Code pages' IPC messages, such as opening
+ * a folder or dragging a tab between windows, and accepts them only from an app window's main
+ * frame.
+ */
 export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   const entries = new Map<number, Entry>();
   let activeDrag: ActiveDrag | null = null;
@@ -96,7 +117,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     window.focus();
   };
 
-  // WARNING: a window its page hasn't shown yet would show empty; the page shows it once it has drawn.
+  // WARNING: showing a window before its page has drawn shows it empty. The page shows it once drawn.
   const bringForward = (window: BrowserWindow): void => {
     if (window.isVisible() || window.isMinimized()) reveal(window);
   };
@@ -132,7 +153,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       entries.set(id, entry);
       ports.onFolder?.(entry.folder);
     });
-    // WARNING: Electron emits `close` before the page's `beforeunload`, which asks for `closing`; a reload emits none.
+    // WARNING: Electron emits `close` before the page's `beforeunload` asks for `closing`. A reload emits no `close`.
     window.on("close", () => {
       entry.closing = true;
     });
@@ -178,32 +199,30 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     else entry.chat = chat;
   };
 
-  const open = (folder: string, from?: BrowserWindow, chat?: string): void => {
+  const open = (folder: string, from?: BrowserWindow, landing: CodeLanding = {}): void => {
+    const { chat } = landing;
+    const path = landing.file === undefined ? undefined : pathInside(folder, landing.file.path);
+    const file = path === undefined ? undefined : { path, line: landing.file?.line };
     const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
 
     if (shown !== undefined) {
       bringForward(shown.window);
       if (chat !== undefined) showChat(shown, chat);
+      if (file !== undefined) showFile(shown, file);
 
       return;
     }
-
-    if (from === undefined || from.isFullScreen()) {
-      create(folder, chat === undefined ? {} : { chat });
-
-      return;
-    }
-    const bounds = from.getBounds();
 
     create(folder, {
-      bounds: besideBounds(bounds, screen.getDisplayMatching(bounds).workArea, BESIDE_MIN_WIDTH),
-      ...(chat === undefined ? {} : { chat }),
+      chat,
+      tab: file === undefined ? undefined : { kind: "file", ...file },
+      bounds: from === undefined || from.isFullScreen() ? undefined : from.getBounds(),
     });
   };
 
-  const showFile = (entry: Entry, path: string): void => {
-    if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.openFile, path);
-    else entry.waiting.push(path);
+  const showFile = (entry: Entry, file: ShownFile): void => {
+    if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.openFile, file.path, file.line);
+    else entry.waiting.push(file);
   };
 
   const openFile = (file: string): void => {
@@ -214,7 +233,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
     if (shown !== undefined && path !== undefined) {
       bringForward(shown.window);
-      showFile(shown, path);
+      showFile(shown, { path });
 
       return;
     }
@@ -227,7 +246,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
     if (entry === undefined || entry.ready) return;
     entry.ready = true;
-    for (const path of entry.waiting.splice(0)) showFile(entry, path);
+    for (const file of entry.waiting.splice(0)) showFile(entry, file);
     if (entry.chat !== undefined) showChat(entry, entry.chat);
     entry.chat = undefined;
   };
@@ -243,8 +262,8 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   ipcMain.on(
     CODE_CHANNELS.open,
-    ignoreUntrusted((event, folder: string, chat?: string) =>
-      open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, chat),
+    ignoreUntrusted((event, folder: string, landing?: CodeLanding) =>
+      open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, landing),
     ),
   );
   ipcMain.on(
@@ -260,7 +279,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     ignoreUntrusted((event) => entries.get(event.sender.id)?.window.close()),
   );
   ipcMain.on(CODE_CHANNELS.closing, (event: IpcMainEvent) => {
-    // WARNING: the page waits on this answer, so every sender gets one; a page main doesn't know stops its terminals as before.
+    // WARNING: the page blocks on this answer, so every sender gets one. An unknown page gets `true` and stops its terminals.
     event.returnValue = entries.get(event.sender.id)?.closing ?? true;
   });
   ipcMain.on(

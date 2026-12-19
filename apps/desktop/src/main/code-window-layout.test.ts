@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-  besideBounds,
   CASCADE_OFFSET,
   cascadeBounds,
   fitBounds,
@@ -76,37 +75,6 @@ describe("window-layout", () => {
       y: 260,
       width: 1280,
       height: 820,
-    });
-  });
-});
-
-const display = { x: 0, y: 0, width: 2000, height: 1000 };
-
-describe("where Nyte Code opens beside the window that asked for it", () => {
-  test("to the right when there is room, as tall as the window and no wider", () => {
-    expect(besideBounds({ x: 0, y: 50, width: 900, height: 800 }, display, 720)).toEqual({
-      x: 900,
-      y: 50,
-      width: 900,
-      height: 800,
-    });
-  });
-
-  test("to the left when only that side has room", () => {
-    expect(besideBounds({ x: 1000, y: 0, width: 1000, height: 1000 }, display, 720)).toEqual({
-      x: 0,
-      y: 0,
-      width: 1000,
-      height: 1000,
-    });
-  });
-
-  test("cascaded over the window when neither side has room", () => {
-    expect(besideBounds({ x: 100, y: 100, width: 1800, height: 800 }, display, 720)).toEqual({
-      x: 128,
-      y: 128,
-      width: 1800,
-      height: 800,
     });
   });
 });

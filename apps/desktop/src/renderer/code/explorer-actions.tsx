@@ -16,6 +16,8 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
+import { moveEntry } from "./move-entry.ts";
+import type { MovedEntry } from "./move-entry.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
 export type ExplorerPrompt =
@@ -118,6 +120,16 @@ function promptMetadata(prompt: ExplorerPrompt): {
   }
 }
 
+/** Says, in a toast, that an entry moved but the language servers didn't update all that refers to it. */
+export function warnMoved(from: string, moved: MovedEntry): void {
+  if (moved.warning === undefined) return;
+  toast.add({
+    type: "warning",
+    title: `Moved ${baseName(from)}, but some references weren’t updated`,
+    description: moved.warning,
+  });
+}
+
 export function ExplorerActionBar({
   prompt,
   connection,
@@ -197,7 +209,13 @@ export function ExplorerActionBar({
         case "rename": {
           const from = stripTrailingSlash(prompt.sourcePath);
 
-          await connection.call("files.move", { folder, from, to: targetPath });
+          const moved = await moveEntry(connection, folder, {
+            from,
+            to: targetPath,
+            entryKind: prompt.entryKind,
+          });
+
+          warnMoved(from, moved);
           onComplete({ kind: "renamed", from, to: targetPath });
 
           return;

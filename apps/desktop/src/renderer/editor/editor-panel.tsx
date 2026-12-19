@@ -37,6 +37,7 @@ import { findSymbols } from "./outline.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { openCode } from "../shell/open-code.tsx";
 
 const styles = create({
   panel: {
@@ -65,8 +66,8 @@ const styles = create({
 });
 
 /**
- * The workbench's Editor tab, the old `EditorPanel` where the editor is a side panel: the open
- * files' tabs, the shown file's editor, and the folder's explorer beside them.
+ * The workbench's Editor tab: the open files' tabs, the shown file's editor, and the folder's
+ * explorer beside them. Warms up the syntax highlighter on mount so the first file paints sooner.
  */
 export function EditorPanel({
   connection,
@@ -222,6 +223,7 @@ export function EditorPanel({
         editors={editors}
         menuRef={menuRef}
         onCopyPath={copyPath}
+        {...(window.nyteCode === undefined ? {} : { onOpenInCode: () => void openCode(viewKey) })}
         onDiscard={setDiscardPath}
       />
       <SidebarToggles explorerShown={explorerShown} sidebar={sidebar} onToggle={toggleSidebar} />

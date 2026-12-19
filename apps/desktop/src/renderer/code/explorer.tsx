@@ -23,8 +23,8 @@ import type {
 } from "react";
 import { createDragHold, saveDrop } from "../editor/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
-import { useRevealHold } from "../lib/window-reveal.tsx";
 import type { TreeFeed } from "./tree-feed.ts";
+import { useRevealHold } from "../lib/window-reveal.tsx";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
@@ -34,6 +34,7 @@ import {
   joinAbsolutePath,
   parentDirectory,
   stripTrailingSlash,
+  warnMoved,
 } from "./explorer-actions.tsx";
 import type {
   ExplorerDeleteTarget,
@@ -41,6 +42,7 @@ import type {
   ExplorerPromptOutcome,
 } from "./explorer-actions.tsx";
 import { createExpansionMemory } from "./explorer-expansion.ts";
+import { moveEntry } from "./move-entry.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
 const ROW_HEIGHT = 24;
@@ -218,9 +220,9 @@ export function Explorer({
         return true;
       },
       onDropComplete: (event) => {
-        void saveDrop(model, event, (move) =>
-          connection.call("files.move", { folder, from: move.from, to: move.to }),
-        ).then((moves) => {
+        void saveDrop(model, event, async (move, entryKind) => {
+          warnMoved(move.from, await moveEntry(connection, folder, { ...move, entryKind }));
+        }).then((moves) => {
           for (const move of moves) onRenamed(move.from, move.to);
         });
       },

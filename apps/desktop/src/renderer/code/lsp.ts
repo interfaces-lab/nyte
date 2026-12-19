@@ -2,6 +2,8 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Editor, Marker, MarkerSeverity } from "@nyte-ai/ui/diffs/edit";
 import type { DiagnosticSeverity } from "@nyte-ai/ui/editor/diagnostic";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
+import { parseSnippet, SnippetSession } from "./snippet.ts";
+import type { SnippetStop } from "./snippet.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 
 export type { DiagnosticSeverity };
@@ -44,6 +46,16 @@ export interface DefinitionTarget {
   readonly range?: LspRange;
 }
 
+/** A command a language server asks the client to run, such as `editor.action.triggerParameterHints`. */
+export interface LspCommand {
+  /** The command's name for people, which may be empty. */
+  readonly title: string;
+  /** The command's ID, which the client runs itself or sends back with `workspace/executeCommand`. */
+  readonly command: string;
+  /** The arguments to run it with, passed back untouched. */
+  readonly arguments?: readonly unknown[];
+}
+
 export interface CompletionCandidate {
   readonly label: string;
   readonly detail: string;
@@ -56,6 +68,8 @@ export interface CompletionCandidate {
   readonly additionalTextEdits: readonly LspTextEdit[];
   readonly deprecated: boolean;
   readonly snippet: boolean;
+  /** Runs once the completion is inserted, such as reopening parameter hints after a function name. */
+  readonly command: LspCommand | null;
   readonly raw: Record<string, unknown>;
 }
 
@@ -74,14 +88,8 @@ interface HoverInfo {
   readonly range?: LspRange;
 }
 
-interface WorkspaceEditFile {
-  readonly path: string;
-  readonly edits: readonly LspTextEdit[];
-}
-
-export interface WorkspaceEditPlan {
-  readonly files: readonly WorkspaceEditFile[];
-}
+/** A WorkspaceEdit as the language server sent it, for `language.apply` to carry out. */
+export type WorkspaceEdit = Readonly<Record<string, unknown>>;
 
 export interface CodeActionItem {
   readonly id: string;
@@ -89,7 +97,10 @@ export interface CodeActionItem {
   readonly kind: string;
   readonly preferred: boolean;
   readonly disabledReason: string | null;
-  readonly edit: WorkspaceEditPlan | null;
+  /** The edit the action makes, or null when it has only a command or needs resolving first. */
+  readonly edit: WorkspaceEdit | null;
+  /** Runs after the edit, or in its place. A command that changes code edits through `workspace/applyEdit`. */
+  readonly command: LspCommand | null;
   readonly raw: Record<string, unknown>;
 }
 
@@ -98,13 +109,7 @@ interface PrepareRenameResult {
   readonly placeholder: string;
 }
 
-interface ExpandedSnippet {
-  readonly text: string;
-  readonly caretStart: number;
-  readonly caretLength: number;
-}
-
-interface LspFileRequest {
+export interface LspFileRequest {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
@@ -113,7 +118,7 @@ interface LspFileRequest {
   readonly flushed?: () => Promise<void>;
 }
 
-interface LspPositionRequest extends LspFileRequest {
+export interface LspPositionRequest extends LspFileRequest {
   readonly line: number;
   readonly character: number;
 }
@@ -164,7 +169,8 @@ const COMPLETION_KINDS: readonly SymbolKindName[] = [
   "typeParameter",
 ];
 
-const SYMBOL_KINDS: readonly SymbolKindName[] = [
+/** LSP's `SymbolKind` names in order, so kind `n` is `SYMBOL_KINDS[n - 1]`. */
+export const SYMBOL_KINDS: readonly SymbolKindName[] = [
   "file",
   "module",
   "namespace",
@@ -193,7 +199,8 @@ const SYMBOL_KINDS: readonly SymbolKindName[] = [
   "typeParameter",
 ];
 
-function objectRecord(value: unknown): value is Record<string, unknown> {
+/** Whether `value` is a plain JSON object, not null and not an array. */
+export function objectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -206,12 +213,26 @@ function parsePosition(value: unknown): LspPosition | undefined {
     : undefined;
 }
 
-function parseRange(value: unknown): LspRange | undefined {
+/** Reads an LSP `Range`, or undefined when `value` isn't one. */
+export function parseRange(value: unknown): LspRange | undefined {
   if (!objectRecord(value)) return undefined;
   const start = parsePosition(value["start"]);
   const end = parsePosition(value["end"]);
 
   return start !== undefined && end !== undefined ? { start, end } : undefined;
+}
+
+function parseCommand(value: unknown): LspCommand | null {
+  if (!objectRecord(value) || typeof value["command"] !== "string" || value["command"] === "") {
+    return null;
+  }
+  const args = value["arguments"];
+
+  return {
+    title: typeof value["title"] === "string" ? value["title"] : "",
+    command: value["command"],
+    ...(Array.isArray(args) ? { arguments: args } : {}),
+  };
 }
 
 export function parseTextEdits(raw: unknown): readonly LspTextEdit[] {
@@ -339,7 +360,11 @@ export function parseLocationTargets(raw: unknown, folder: string): readonly Def
   return unique;
 }
 
-function parseMarkupText(value: unknown): string {
+/**
+ * Reads LSP documentation as Markdown: a plain string, `MarkupContent`, or a `MarkedString` with a language, which
+ * becomes a fenced code block. Anything else reads as an empty string.
+ */
+export function parseMarkupText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!objectRecord(value) || typeof value["value"] !== "string") return "";
   const language = value["language"];
@@ -382,6 +407,7 @@ function parseCompletionItem(value: unknown): CompletionCandidate | undefined {
     deprecated:
       value["deprecated"] === true || (Array.isArray(rawTags) && rawTags.some((tag) => tag === 1)),
     snippet: value["insertTextFormat"] === 2,
+    command: parseCommand(value["command"]),
     raw: value,
   };
 }
@@ -401,51 +427,6 @@ export function parseCompletionResult(raw: unknown): CompletionResult {
   }
 
   return { items, incomplete: objectRecord(raw) && raw["isIncomplete"] === true };
-}
-
-export function expandSnippetText(source: string): ExpandedSnippet {
-  let output = "";
-  let firstStop: { readonly start: number; readonly length: number } | undefined;
-  let finalStop: number | undefined;
-  let index = 0;
-  while (index < source.length) {
-    const ch = source.charAt(index);
-    if (ch === "\\" && index + 1 < source.length) {
-      output += source.charAt(index + 1);
-      index += 2;
-      continue;
-    }
-    if (ch === "$") {
-      const simple = /^\$(\d+)/u.exec(source.slice(index));
-      if (simple?.[1] !== undefined) {
-        if (Number(simple[1]) === 0) finalStop = output.length;
-        else if (firstStop === undefined) firstStop = { start: output.length, length: 0 };
-        index += simple[0].length;
-        continue;
-      }
-      if (source.charAt(index + 1) === "{") {
-        const close = source.indexOf("}", index + 2);
-        const match =
-          close === -1
-            ? null
-            : /^(\d+)(?::([\s\S]*)|\|([^|]*)\|)?$/u.exec(source.slice(index + 2, close));
-        if (match?.[1] !== undefined) {
-          const placeholder = match[2] ?? match[3]?.split(",")[0] ?? "";
-          const start = output.length;
-          output += placeholder;
-          if (Number(match[1]) === 0) finalStop = start;
-          else if (firstStop === undefined) firstStop = { start, length: placeholder.length };
-          index = close + 1;
-          continue;
-        }
-      }
-    }
-    output += ch;
-    index += 1;
-  }
-  return firstStop !== undefined
-    ? { text: output, caretStart: firstStop.start, caretLength: firstStop.length }
-    : { text: output, caretStart: finalStop ?? output.length, caretLength: 0 };
 }
 
 function scoreMatch(
@@ -525,21 +506,42 @@ export function rankCompletionCandidates(
     .map(({ item, matches }) => ({ item, matches }));
 }
 
+/** Selects document offset ranges in the editor, the last one primary. */
+export function selectOffsetRanges(
+  editor: Editor<"file">,
+  ranges: readonly { readonly start: number; readonly end: number }[],
+): void {
+  const document = editor.getEditState()?.document;
+  if (document === undefined || ranges.length === 0) return;
+  editor.setSelections(
+    ranges.map((range) => ({
+      start: document.positionAt(range.start),
+      end: document.positionAt(range.end),
+      direction: range.end > range.start ? "forward" : "none",
+    })),
+  );
+}
+
+/**
+ * Inserts a completion with its additional edits and puts the caret where it belongs. A snippet's text is indented
+ * to the line and its first tab stop selected. Returns a session that walks the other tab stops, or undefined when
+ * there are none.
+ */
 export function applyCompletionToEditor(
   editor: Editor<"file">,
   resolved: CompletionCandidate,
   at: { readonly position: LspPosition; readonly line: string },
   session: { readonly requested: LspPosition; readonly start: number },
-): void {
+): SnippetSession | undefined {
   const document = editor.getEditState()?.document;
-  if (document === undefined) return;
-  const expanded = resolved.snippet
-    ? expandSnippetText(resolved.insertText)
-    : { text: resolved.insertText, caretStart: resolved.insertText.length, caretLength: 0 };
+  if (document === undefined) return undefined;
+  const parsed = resolved.snippet
+    ? parseSnippet(resolved.insertText)
+    : { text: resolved.insertText, stops: [] };
   const indent = /^[\t ]*/u.exec(at.line)?.[0] ?? "";
-  const indented = expanded.text.replaceAll("\n", `\n${indent}`);
+  const indented = parsed.text.replaceAll("\n", `\n${indent}`);
   const shift = (offset: number): number =>
-    offset + indent.length * (expanded.text.slice(0, offset).split("\n").length - 1);
+    offset + indent.length * (parsed.text.slice(0, offset).split("\n").length - 1);
   const replace = resolved.insertRange;
   const typed = at.position.character - session.requested.character;
   const end: LspPosition =
@@ -567,19 +569,21 @@ export function applyCompletionToEditor(
       ? acc + edit.newText.length - (editEnd - document.offsetAt(edit.range.start))
       : acc;
   }, 0);
-  const cStart = shift(expanded.caretStart);
-  const cEnd = shift(expanded.caretStart + expanded.caretLength);
-  const from = startOffset + beforeShift + document.normalizeEol(indented.slice(0, cStart)).length;
-  const to = from + document.normalizeEol(indented.slice(cStart, cEnd)).length;
+  const absolute = (offset: number): number =>
+    startOffset + beforeShift + document.normalizeEol(indented.slice(0, shift(offset))).length;
+  const stops: SnippetStop[] = parsed.stops.map((stop) => ({
+    index: stop.index,
+    start: absolute(stop.start),
+    end: absolute(stop.end),
+  }));
+  const snippet = new SnippetSession(stops, absolute(parsed.text.length));
   editor.applyEdits([...extraEdits, mainEdit]);
-  const afterDoc = editor.getEditState()?.document ?? document;
-  editor.setSelections([
-    {
-      start: afterDoc.positionAt(from),
-      end: afterDoc.positionAt(to),
-      direction: to > from ? "forward" : "none",
-    },
-  ]);
+  const first = snippet.current();
+  selectOffsetRanges(
+    editor,
+    first.kind === "select" ? first.ranges : [{ start: first.caret, end: first.caret }],
+  );
+  return snippet.navigable ? snippet : undefined;
 }
 
 export function parseHoverResult(raw: unknown): HoverInfo | undefined {
@@ -598,6 +602,11 @@ export function parseHoverResult(raw: unknown): HoverInfo | undefined {
   return range === undefined ? { contents } : { contents, range };
 }
 
+/**
+ * Reads a `textDocument/documentSymbol` answer as a flat list, each parent before its children, with its depth.
+ * It takes both the nested `DocumentSymbol` form and the flat `SymbolInformation` form. A symbol without detail
+ * shows its container's name instead.
+ */
 export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
   const rows: DocumentSymbol[] = [];
 
@@ -646,33 +655,27 @@ export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
   return rows;
 }
 
-export function parseWorkspaceEdit(raw: unknown, folder: string): WorkspaceEditPlan {
-  if (!objectRecord(raw)) return { files: [] };
-  const byPath = new Map<string, LspTextEdit[]>();
-  const pushEdits = (uri: string, edits: readonly LspTextEdit[]): void => {
-    const path = fileUriToRelative(uri, folder);
-    if (path === undefined || edits.length === 0) return;
-    const existing = byPath.get(path);
-    if (existing !== undefined) existing.push(...edits);
-    else byPath.set(path, [...edits]);
-  };
-  if (Array.isArray(raw["documentChanges"])) {
-    for (const change of raw["documentChanges"]) {
-      if (!objectRecord(change)) continue;
-      const textDocument = change["textDocument"];
-      if (objectRecord(textDocument) && typeof textDocument["uri"] === "string") {
-        pushEdits(textDocument["uri"], parseTextEdits(change["edits"]));
-      }
-    }
-  } else if (objectRecord(raw["changes"])) {
-    for (const [uri, edits] of Object.entries(raw["changes"])) {
-      pushEdits(uri, parseTextEdits(edits));
-    }
+/** Whether a WorkspaceEdit changes anything: a text edit, or a file made, moved or deleted. */
+export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
+  if (edit === null) return false;
+  const documentChanges = edit["documentChanges"];
+  if (Array.isArray(documentChanges)) {
+    return documentChanges.some(
+      (change) =>
+        objectRecord(change) &&
+        (typeof change["kind"] === "string" ||
+          (Array.isArray(change["edits"]) && change["edits"].length > 0)),
+    );
   }
-  return { files: [...byPath.entries()].map(([path, edits]) => ({ path, edits })) };
+  const changes = edit["changes"];
+  return (
+    objectRecord(changes) &&
+    Object.values(changes).some((edits) => Array.isArray(edits) && edits.length > 0)
+  );
 }
 
-export function parseCodeActions(raw: unknown, folder: string): readonly CodeActionItem[] {
+/** Reads a `textDocument/codeAction` answer. A bare `Command` in the list reads as an action with only a command. */
+export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
   if (!Array.isArray(raw)) return [];
   const actions: CodeActionItem[] = [];
   for (let index = 0; index < raw.length; index += 1) {
@@ -691,7 +694,9 @@ export function parseCodeActions(raw: unknown, folder: string): readonly CodeAct
         objectRecord(disabled) && typeof disabled["reason"] === "string"
           ? disabled["reason"]
           : null,
-      edit: item["edit"] !== undefined ? parseWorkspaceEdit(item["edit"], folder) : null,
+      edit: objectRecord(item["edit"]) ? item["edit"] : null,
+      command:
+        typeof item["command"] === "string" ? parseCommand(item) : parseCommand(item["command"]),
       raw: item,
     });
   }
@@ -709,36 +714,12 @@ export function parsePrepareRename(raw: unknown): PrepareRenameResult | undefine
   return directRange === undefined ? undefined : { range: directRange, placeholder: "" };
 }
 
-export function applyTextEditsToString(text: string, edits: readonly LspTextEdit[]): string {
-  if (edits.length === 0) return text;
-  const lineStarts: number[] = [0];
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
-  }
-  const offsetAt = (position: LspPosition): number => {
-    const start = lineStarts[position.line];
-    if (start === undefined) return text.length;
-    const nextStart = lineStarts[position.line + 1];
-    return Math.min(
-      Math.max(start, start + position.character),
-      nextStart === undefined ? text.length : nextStart - 1,
-    );
-  };
-  let result = text;
-  for (const edit of edits
-    .map((e, order) => ({
-      order,
-      start: offsetAt(e.range.start),
-      end: offsetAt(e.range.end),
-      newText: e.newText,
-    }))
-    .toSorted((a, b) => b.start - a.start || b.order - a.order)) {
-    result = result.slice(0, edit.start) + edit.newText + result.slice(edit.end);
-  }
-  return result;
-}
-
-async function languageCall(
+/**
+ * Sends one LSP request to the language server for `input.path` through `language.request`, after the pending
+ * edits, and returns its result untouched. Rejects with the server's error when the language server answers with
+ * one, or when `input.signal` aborts.
+ */
+export async function languageCall(
   input: LspFileRequest,
   method: string,
   params: Record<string, unknown>,
@@ -753,7 +734,8 @@ async function languageCall(
   return response.result;
 }
 
-function positionParams(
+/** The `TextDocumentPositionParams` for the request's file and position, with `extra` added. */
+export function positionParams(
   input: LspPositionRequest,
   extra?: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -844,17 +826,13 @@ export async function requestCodeActions(
       range: input.range,
       context,
     }),
-    input.folder,
   );
 }
 
 export async function resolveCodeAction(
   input: LspFileRequest & { readonly action: CodeActionItem },
 ): Promise<CodeActionItem | undefined> {
-  return parseCodeActions(
-    [await languageCall(input, "codeAction/resolve", input.action.raw)],
-    input.folder,
-  )[0];
+  return parseCodeActions([await languageCall(input, "codeAction/resolve", input.action.raw)])[0];
 }
 
 export async function requestPrepareRename(
@@ -865,17 +843,17 @@ export async function requestPrepareRename(
   );
 }
 
+/** Asks for the edit that renames the symbol at the position to `newName`, or null when the server has none. */
 export async function requestRename(
   input: LspPositionRequest & { readonly newName: string },
-): Promise<WorkspaceEditPlan> {
-  return parseWorkspaceEdit(
-    await languageCall(
-      input,
-      "textDocument/rename",
-      positionParams(input, { newName: input.newName }),
-    ),
-    input.folder,
+): Promise<WorkspaceEdit | null> {
+  const edit = await languageCall(
+    input,
+    "textDocument/rename",
+    positionParams(input, { newName: input.newName }),
   );
+
+  return objectRecord(edit) ? edit : null;
 }
 
 export async function requestFormat(
@@ -889,40 +867,31 @@ export async function requestFormat(
   );
 }
 
-export async function applyWorkspaceEdit(input: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly plan: WorkspaceEditPlan;
-  readonly activePath?: string;
-  readonly activeEditor?: () => Editor<"file"> | undefined;
-}): Promise<{ readonly modifiedFiles: readonly string[] }> {
-  const modifiedFiles: string[] = [];
-  for (const file of input.plan.files) {
-    if (file.edits.length === 0) continue;
-    const editor = file.path === input.activePath ? input.activeEditor?.() : undefined;
-    if (editor !== undefined) {
-      const document = editor.getEditState()?.document;
-      editor.applyEdits(
-        file.edits.map((edit) => ({
-          range: edit.range,
-          newText: document === undefined ? edit.newText : document.normalizeEol(edit.newText),
-        })),
-      );
-      modifiedFiles.push(file.path);
-      continue;
-    }
-    const current = await input.connection.call("files.read", {
-      folder: input.folder,
-      path: file.path,
-    });
-    if (current.binary === true) throw new Error(`${file.path} is binary and cannot be edited.`);
-    await input.connection.call("files.write", {
-      folder: input.folder,
-      path: file.path,
-      text: applyTextEditsToString(current.text ?? "", file.edits),
-      ...(current.version === undefined ? {} : { expect: current.version }),
-    });
-    modifiedFiles.push(file.path);
-  }
-  return { modifiedFiles };
+/** Applies text edits to the editor's document as one undoable step, unsaved, as typing would. */
+export function applyEditorEdits(editor: Editor<"file">, edits: readonly LspTextEdit[]): void {
+  const document = editor.getEditState()?.document;
+  if (edits.length === 0) return;
+  editor.applyEdits(
+    edits.map((edit) => ({
+      range: edit.range,
+      newText: document === undefined ? edit.newText : document.normalizeEol(edit.newText),
+    })),
+  );
+}
+
+/**
+ * Has the Nyte server carry out a WorkspaceEdit the file's language server answered with. Edits to a file an editor
+ * has open land in its shared text, unsaved, and reach this editor as an edit it can undo. Other files change on
+ * disk, and files are made, moved and deleted. An edit made for a version of a file that has changed since fails
+ * as a whole.
+ */
+export async function applyWorkspaceEdit(
+  input: LspFileRequest & { readonly edit: WorkspaceEdit },
+): Promise<void> {
+  await input.flushed?.();
+  await input.connection.call(
+    "language.apply",
+    { folder: input.folder, path: input.path, edit: { ...input.edit } },
+    input.signal === undefined ? undefined : { signal: input.signal },
+  );
 }

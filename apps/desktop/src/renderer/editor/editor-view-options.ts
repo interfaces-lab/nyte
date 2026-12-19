@@ -238,9 +238,14 @@ export function editorViewOptions(input: {
 }
 
 /**
- * Gives an editor its theme's line-number colours and current-line fill, which Pierre's editor leaves to its own
- * mix: `editorLineNumber.foreground`, `editorLineNumber.activeForeground` and `editor.lineHighlightBackground`.
- * Set on the host, so they beat the shadow root's own `:host` rules; a colour the theme lacks is removed.
+ * Paints an editor with colours from its syntax theme that Pierre's editor mixes on its own
+ * otherwise. These are the line numbers (`editorLineNumber.foreground` and
+ * `editorLineNumber.activeForeground`), the current line's fill (`editor.lineHighlightBackground`,
+ * when it isn't fully transparent) and the marks over the text (`editor.wordHighlightBackground`,
+ * `editor.wordHighlightStrongBackground` and `editor.snippetTabstopHighlightBackground`).
+ *
+ * The colours are set on the host element, so they beat the shadow root's `:host` rules. A colour
+ * the theme lacks is removed. Does nothing until the file's theme has loaded.
  */
 export function paintEditorTheme(host: HTMLElement, file: ThemedFile): void {
   const { theme, themeType } = file.options;
@@ -256,6 +261,17 @@ export function paintEditorTheme(host: HTMLElement, file: ThemedFile): void {
 
   paint(host, "--nyte-editor-line-highlight", opaque(highlight) ? highlight : undefined);
   paint(host, "--nyte-editor-line-number-active", colors["editorLineNumber.activeForeground"]);
+  paint(host, "--nyte-editor-word-highlight", colors["editor.wordHighlightBackground"]);
+  paint(
+    host,
+    "--nyte-editor-word-highlight-strong",
+    colors["editor.wordHighlightStrongBackground"],
+  );
+  paint(
+    host,
+    "--nyte-editor-snippet-placeholder",
+    colors["editor.snippetTabstopHighlightBackground"],
+  );
   paint(
     host,
     "--diffs-fg-number",

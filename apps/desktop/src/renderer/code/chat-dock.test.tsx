@@ -1,6 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsChange, ChatsRow } from "@nyte-ai/sdk/server";
+import { nextDraft } from "@nyte-ai/sdk/view";
 import { MotionGlobalConfig } from "motion/react";
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -102,6 +103,8 @@ async function mount(
     folder: FOLDER,
     open: true,
     shows: { kind: "chat", chat: CHAT },
+    recent: [],
+    drafts: [],
     width: 448,
     onOpenFile: () => undefined,
     onShowSection: () => undefined,
@@ -231,4 +234,41 @@ test("with no chat docked, it offers the folder's chats and New Chat", async () 
 
   await press(button(host, "New Chat"));
   expect(onShow).toHaveBeenLastCalledWith({ kind: "draft", draft: expect.any(String) });
+});
+
+test("the dock's menu lists the New Chats it left that have text, then its chats, latest shown first", async () => {
+  const fake = fakeConnection({ snapshot: changed(), streams: { "chats.watch": { chats: ROWS } } });
+  const onShow = vi.fn();
+
+  composerDrafts.update("tab:draft_kept", (draft) =>
+    nextDraft(draft, {
+      kind: "typed",
+      document: { text: "Add a test for the draft row", selectionStart: 0, selectionEnd: 0 },
+    }),
+  );
+  unmounts.push(() => composerDrafts.forget("tab:draft_kept"));
+  await vi.waitFor(() => expect(composerDrafts.listedDrafts().has("draft_kept")).toBe(true));
+  const { host } = await mount(fake, {
+    recent: ["chat_other", CHAT],
+    drafts: ["draft_kept", "draft_empty"],
+    onShow,
+  });
+
+  await press(button(host, "Switch Chat"));
+  const items = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
+  ];
+
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New Chat",
+    "Add a test for the draft row",
+    "Older chat",
+    "Clear viewed marks on rename",
+  ]);
+
+  const draft = items.find((item) => item.textContent === "Add a test for the draft row");
+
+  if (draft === undefined) throw new Error("no draft item");
+  await press(draft);
+  expect(onShow).toHaveBeenLastCalledWith({ kind: "draft", draft: "draft_kept" });
 });

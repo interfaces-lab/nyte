@@ -1,3 +1,4 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { describe, expect, test } from "vitest";
 import {
   codeActionContextFor,
@@ -8,8 +9,7 @@ import {
   transformDocLink,
 } from "./hover-doc.tsx";
 import {
-  applyTextEditsToString,
-  expandSnippetText,
+  applyWorkspaceEdit,
   fileUriToRelative,
   parseCodeActions,
   parseCompletionResult,
@@ -18,10 +18,10 @@ import {
   parseLocationTargets,
   parseLspDiagnostics,
   parsePrepareRename,
-  parseTextEdits,
-  parseWorkspaceEdit,
   rankCompletionCandidates,
+  requestRename,
   toFileUri,
+  workspaceEditChanges,
 } from "./lsp.ts";
 import { enclosingSymbolIndex } from "./symbols.ts";
 
@@ -229,26 +229,6 @@ describe("parseCompletionResult and snippets", () => {
     });
   });
 
-  test("expands LSP snippet placeholders and tabstops", () => {
-    expect(expandSnippetText("greet(${1:name}, ${2:age})$0")).toEqual({
-      text: "greet(name, age)",
-      caretStart: 6,
-      caretLength: 4,
-    });
-
-    expect(expandSnippetText("println($0)")).toEqual({
-      text: "println()",
-      caretStart: 8,
-      caretLength: 0,
-    });
-
-    expect(expandSnippetText("${1|alpha,beta|} \\$1")).toEqual({
-      text: "alpha $1",
-      caretStart: 0,
-      caretLength: 5,
-    });
-  });
-
   test("ranks completions by prefix and camelCase boundary match", () => {
     const { items } = parseCompletionResult([
       { label: "getUserProfile", kind: 3, sortText: "2" },
@@ -363,102 +343,70 @@ describe("parseDocumentSymbols", () => {
   });
 });
 
-describe("parseCodeActions, parsePrepareRename, parseWorkspaceEdit, and applyTextEditsToString", () => {
-  test("parses workspace edits from changes and documentChanges", () => {
-    const folder = "/repo";
+describe("parseCodeActions, parsePrepareRename and workspaceEditChanges", () => {
+  test("tells a WorkspaceEdit that changes something from an empty one", () => {
+    const edit = {
+      range: { start: { line: 0, character: 6 }, end: { line: 0, character: 9 } },
+      newText: "bar",
+    };
 
-    const fromChanges = parseWorkspaceEdit(
-      {
-        changes: {
-          "file:///repo/a.ts": [
-            {
-              range: { start: { line: 0, character: 6 }, end: { line: 0, character: 9 } },
-              newText: "bar",
-            },
-          ],
-          "file:///outside/b.ts": [
-            {
-              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
-              newText: "x",
-            },
-          ],
-        },
-      },
-      folder,
-    );
-
-    expect(fromChanges.files).toEqual([
-      {
-        path: "a.ts",
-        edits: [
-          {
-            range: { start: { line: 0, character: 6 }, end: { line: 0, character: 9 } },
-            newText: "bar",
-          },
-        ],
-      },
-    ]);
-
-    const fromDocumentChanges = parseWorkspaceEdit(
-      {
+    expect(workspaceEditChanges({ changes: { "file:///repo/a.ts": [edit] } })).toBe(true);
+    expect(workspaceEditChanges({ changes: { "file:///repo/a.ts": [] } })).toBe(false);
+    expect(workspaceEditChanges({ changes: {} })).toBe(false);
+    expect(
+      workspaceEditChanges({
         documentChanges: [
-          {
-            textDocument: { uri: "file:///repo/a.ts", version: 1 },
-            edits: [
-              {
-                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
-                newText: "let",
-              },
-            ],
-          },
-          {
-            textDocument: { uri: "file:///repo/a.ts", version: 1 },
-            edits: [
-              {
-                range: { start: { line: 1, character: 0 }, end: { line: 1, character: 3 } },
-                newText: "bar",
-              },
-            ],
-          },
+          { textDocument: { uri: "file:///repo/a.ts", version: 1 }, edits: [edit] },
         ],
-      },
-      folder,
-    );
-
-    expect(fromDocumentChanges.files).toHaveLength(1);
-    expect(fromDocumentChanges.files[0]?.edits).toHaveLength(2);
+      }),
+    ).toBe(true);
+    expect(
+      workspaceEditChanges({
+        documentChanges: [
+          { kind: "rename", oldUri: "file:///repo/a.ts", newUri: "file:///repo/b.ts" },
+        ],
+      }),
+    ).toBe(true);
+    expect(workspaceEditChanges({ documentChanges: [] })).toBe(false);
+    expect(workspaceEditChanges(null)).toBe(false);
   });
 
   test("parses code actions and prepareRename responses", () => {
-    const actions = parseCodeActions(
-      [
-        {
-          title: "Add missing import",
-          kind: "quickfix",
-          isPreferred: true,
-          edit: {
-            changes: {
-              "file:///repo/index.ts": [
-                {
-                  range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-                  newText: 'import { x } from "./x";\n',
-                },
-              ],
-            },
+    const actions = parseCodeActions([
+      {
+        title: "Add missing import",
+        kind: "quickfix",
+        isPreferred: true,
+        edit: {
+          changes: {
+            "file:///repo/index.ts": [
+              {
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+                newText: 'import { x } from "./x";\n',
+              },
+            ],
           },
         },
-        {
-          title: "Extract constant",
-          kind: "refactor.extract",
-          disabled: { reason: "Selection is empty" },
-        },
-      ],
-      "/repo",
-    );
+      },
+      {
+        title: "Extract constant",
+        kind: "refactor.extract",
+        disabled: { reason: "Selection is empty" },
+      },
+    ]);
 
     expect(actions).toHaveLength(2);
     expect(actions[0]?.preferred).toBe(true);
-    expect(actions[0]?.edit?.files).toHaveLength(1);
+    expect(actions[0]?.edit).toEqual({
+      changes: {
+        "file:///repo/index.ts": [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+            newText: 'import { x } from "./x";\n',
+          },
+        ],
+      },
+    });
     expect(actions[1]?.disabledReason).toBe("Selection is empty");
     expect(actions[1]?.edit).toBeNull();
 
@@ -484,28 +432,65 @@ describe("parseCodeActions, parsePrepareRename, parseWorkspaceEdit, and applyTex
 
     expect(parsePrepareRename({ defaultBehavior: true })).toBeUndefined();
   });
+});
 
-  test("applies multiple unsorted LSP text edits accurately", () => {
-    const edits = parseTextEdits([
+describe("rename and language.apply", () => {
+  const RENAME = {
+    documentChanges: [
       {
-        range: { start: { line: 0, character: 6 }, end: { line: 0, character: 9 } },
-        newText: "total",
+        textDocument: { uri: "file:///repo/a.ts", version: 4 },
+        edits: [
+          {
+            range: { start: { line: 0, character: 4 }, end: { line: 0, character: 9 } },
+            newText: "total",
+          },
+        ],
       },
-      {
-        range: { start: { line: 1, character: 7 }, end: { line: 1, character: 10 } },
-        newText: "total",
+      { kind: "rename", oldUri: "file:///repo/b.ts", newUri: "file:///repo/c.ts" },
+    ],
+  };
+
+  function recording(result: unknown) {
+    const calls: { readonly method: string; readonly params: unknown }[] = [];
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the calls rename and apply make
+    const connection = {
+      call: (method: string, params: unknown) => {
+        calls.push({ method, params });
+        return Promise.resolve(method === "language.request" ? { result } : {});
       },
-      {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-        newText: "export ",
+    } as unknown as Connection;
+
+    return { connection, calls };
+  }
+
+  test("keeps the WorkspaceEdit a rename answers with whole, resource operations and versions included", async () => {
+    const { connection } = recording(RENAME);
+    const request = { connection, folder: "/repo", path: "a.ts", line: 0, character: 4 };
+
+    expect(await requestRename({ ...request, newName: "total" })).toEqual(RENAME);
+    const empty = { ...request, connection: recording(null).connection, newName: "total" };
+
+    expect(await requestRename(empty)).toBeNull();
+  });
+
+  test("hands the edit to language.apply once the editor's changes have reached the server", async () => {
+    const { connection, calls } = recording(null);
+    const order: string[] = [];
+
+    await applyWorkspaceEdit({
+      connection,
+      folder: "/repo",
+      path: "a.ts",
+      edit: RENAME,
+      flushed: () => {
+        order.push(`flushed after ${String(calls.length)} calls`);
+        return Promise.resolve();
       },
+    });
+    expect(order).toEqual(["flushed after 0 calls"]);
+    expect(calls).toEqual([
+      { method: "language.apply", params: { folder: "/repo", path: "a.ts", edit: RENAME } },
     ]);
-
-    const source = "const foo = 1;\nreturn foo + 1;\n";
-
-    expect(applyTextEditsToString(source, edits)).toBe(
-      "export const total = 1;\nreturn total + 1;\n",
-    );
   });
 });
 
@@ -608,15 +593,12 @@ describe("hover markdown and diagnostics", () => {
     expect(ctx.diagnostics).toHaveLength(1);
     expect(ctx.diagnostics[0]?.message).toBe("Other line error");
 
-    const actions = parseCodeActions(
-      [
-        { title: "Extract function", kind: "refactor.extract" },
-        { title: "Remove unused variable", kind: "quickfix" },
-        { title: "Add missing import", kind: "quickfix.import", isPreferred: true },
-        { title: "Disabled fix", kind: "quickfix", disabled: { reason: "Unavailable" } },
-      ],
-      "/repo",
-    );
+    const actions = parseCodeActions([
+      { title: "Extract function", kind: "refactor.extract" },
+      { title: "Remove unused variable", kind: "quickfix" },
+      { title: "Add missing import", kind: "quickfix.import", isPreferred: true },
+      { title: "Disabled fix", kind: "quickfix", disabled: { reason: "Unavailable" } },
+    ]);
 
     expect(selectQuickFixes(actions).map((action) => action.title)).toEqual([
       "Add missing import",

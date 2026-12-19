@@ -118,6 +118,7 @@ function PrimaryActions({
   onNewChat,
   onOpenSearch,
   onOpenCustomize,
+  onOpenSettings,
 }: {
   readonly mac: boolean;
   readonly newChatActive: boolean;
@@ -125,6 +126,7 @@ function PrimaryActions({
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenCustomize?: () => void;
+  readonly onOpenSettings?: () => void;
 }): ReactElement {
   return (
     <div {...props(styles.primaryActions)}>
@@ -166,6 +168,21 @@ function PrimaryActions({
             <Icon name="customize" size="sm" />
           </Row.Leading>
           <Row.Label>Customize</Row.Label>
+        </Row.Primary>
+      </Row>
+
+      <Row interactive xstyle={styles.navRow}>
+        <Row.Primary
+          aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
+          onClick={() => onOpenSettings?.()}
+        >
+          <Row.Leading xstyle={styles.navLeading}>
+            <Icon name="settings" size="sm" />
+          </Row.Leading>
+          <Row.Label>Settings</Row.Label>
+          <span {...props(styles.shortcutSlot)}>
+            <Kbd keys={mac ? ["⌘", ","] : ["Ctrl", ","]} />
+          </span>
         </Row.Primary>
       </Row>
     </div>
@@ -611,6 +628,7 @@ export function Sidebar({
           onNewChat={onNewChat}
           onOpenSearch={onOpenSearch}
           onOpenCustomize={onOpenCustomize}
+          {...(onOpenSettings === undefined ? {} : { onOpenSettings })}
         />
 
         <ScrollArea gutter="none" xstyle={styles.scroll}>
@@ -622,7 +640,6 @@ export function Sidebar({
           account={account}
           machineName={machineName}
           mac={mac}
-          onOpenSettings={onOpenSettings}
           onCheckForUpdates={onCheckForUpdates}
           onOpenExternal={onOpenExternal}
         />

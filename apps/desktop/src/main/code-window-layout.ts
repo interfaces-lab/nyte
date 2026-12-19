@@ -75,26 +75,3 @@ export function cascadeBounds(source: Rect, workArea: Rect): Rect {
     workArea,
   );
 }
-
-/**
- * Where a Nyte Code window goes when another window opens it: in the room to that window's right, else to its
- * left, at most as wide as it and as tall, so the two tile the display; with no room on either side, cascaded.
- */
-export function besideBounds(current: Rect, workArea: Rect, minWidth: number): Rect {
-  const y = Math.max(current.y, workArea.y);
-  const height = Math.min(current.height, workArea.y + workArea.height - y);
-  const right = workArea.x + workArea.width - (current.x + current.width);
-  const left = current.x - workArea.x;
-
-  if (right >= minWidth) {
-    return { x: current.x + current.width, y, width: Math.min(current.width, right), height };
-  }
-
-  if (left >= minWidth) {
-    const width = Math.min(current.width, left);
-
-    return { x: current.x - width, y, width, height };
-  }
-
-  return cascadeBounds(current, workArea);
-}

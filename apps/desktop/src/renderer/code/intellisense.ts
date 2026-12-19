@@ -10,23 +10,32 @@ import { indentUnit, TAB_COLUMNS } from "../editor/indentation.ts";
 import { lineText } from "../editor/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { requestAutoInsert } from "./auto-close-tag.ts";
+import { EditingAssists } from "./editing-assists.ts";
 import {
   caretFromSelection,
   codeActionContextFor,
   diagnosticsAtPosition,
   identifierAtPosition,
-  loadLocationSnippets,
   mergeDiagnosticRanges,
   primaryModifier,
-  rangeCoversPosition,
   selectQuickFixes,
   tokenPosition,
 } from "./hover-doc.tsx";
+import { editorKeyCommand } from "./intellisense-keys.ts";
+import type { EditorKeyCommand } from "./intellisense-keys.ts";
+import { createNavigation } from "./intellisense-navigation.ts";
+import type { LookupMode } from "./intellisense-navigation.ts";
+import {
+  executeCommand,
+  requestDocumentHighlights,
+  requestLinkedEditingRanges,
+  requestSignatureHelp,
+} from "./lsp-features.ts";
 import {
   applyCompletionToEditor,
+  applyEditorEdits,
   applyWorkspaceEdit,
-  lookupDefinitions,
-  lookupReferences,
   rankCompletionCandidates,
   requestCodeActions,
   requestCompletions,
@@ -37,6 +46,7 @@ import {
   requestRename,
   resolveCodeAction,
   resolveCompletionItem,
+  workspaceEditChanges,
 } from "./lsp.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import type {
@@ -45,15 +55,18 @@ import type {
   CompletionResult,
   DefinitionTarget,
   DiagnosticItem,
+  LspCommand,
   LspPosition,
   LspRange,
-  WorkspaceEditPlan,
+  WorkspaceEdit,
 } from "./lsp.ts";
 import type {
   CompletionPopupState,
   IntellisensePopupState,
   IntellisensePopupsProps,
 } from "./popups.tsx";
+import { SignatureHelp } from "./signature-help.ts";
+import type { SignatureHelpState } from "./signature-help.ts";
 
 const TRIGGER_CHARS = new Set([".", ":", "/", "<", '"', "'", "@", "#"]);
 const AUTO_PAIRS = new Set(["()", "[]", "{}", '""', "''", "``"]);
@@ -69,10 +82,16 @@ export interface IntellisenseController {
   readonly onEditChange: (changes: readonly EditorChange[]) => void;
   readonly onSelectionChange: () => void;
   readonly onScroll: () => void;
+  /** Paints marks such as the symbol's other uses into the editor's shadow root, once it has one. */
+  readonly attach: (host: HTMLElement) => void;
   readonly actions: {
     readonly triggerCompletion: () => void;
+    readonly triggerParameterHints: () => void;
     readonly goToDefinition: (inSplit?: boolean) => void;
+    readonly goToTypeDefinition: () => void;
+    readonly goToImplementation: () => void;
     readonly findReferences: () => void;
+    readonly showCallHierarchy: () => void;
     readonly startRename: () => void;
     readonly openCodeActions: () => void;
     readonly formatDocument: () => Promise<void>;
@@ -100,6 +119,11 @@ interface CompletionQueryState {
   readonly explicit: boolean;
 }
 
+interface EditOutcome {
+  readonly edit: WorkspaceEdit | null;
+  readonly command: LspCommand | null;
+}
+
 interface RuntimeRefs {
   session?: CompletionQueryState & { readonly result: CompletionResult };
   asked?: CompletionQueryState;
@@ -123,6 +147,7 @@ interface RuntimeRefs {
 export function useIntellisense(options: UseIntellisenseOptions): IntellisenseController {
   const [completion, setCompletion] = useState<CompletionPopupState>();
   const [popup, setPopup] = useState<IntellisensePopupState>();
+  const [signature, setSignature] = useState<SignatureHelpState>();
   const mac = getShellBridge().platform === "darwin";
   const refs = useRef<RuntimeRefs>({
     compTicket: 0,
@@ -186,6 +211,27 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     refs.current.linked = element;
     element?.setAttribute("data-declaration-link", "");
   };
+  const [signatureHelp] = useState(
+    () =>
+      new SignatureHelp({
+        request: ({ position, signal, ...rest }) =>
+          requestSignatureHelp({ ...posReq(position, signal), ...rest }),
+        caret: () => caretInfo()?.position,
+        anchor: pointRect,
+        show: setSignature,
+      }),
+  );
+  const [assists] = useState(
+    () =>
+      new EditingAssists({
+        path: options.path,
+        editor: options.editor,
+        highlights: (position, signal) => requestDocumentHighlights(posReq(position, signal)),
+        linkedRanges: (position, signal) => requestLinkedEditingRanges(posReq(position, signal)),
+        autoInsert: (position, rest, signal) =>
+          requestAutoInsert({ ...posReq(position, signal), ...rest }),
+      }),
+  );
   const closeCompletion = (): void => {
     const r = refs.current;
     r.applyingEdit = false;
@@ -222,6 +268,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     task: (signal: AbortSignal, mine: number) => Promise<void>,
   ): void => {
     closeCompletion();
+    signatureHelp.close();
     refs.current.popupAbort?.abort();
     const controller = new AbortController();
     refs.current.popupAbort = controller;
@@ -241,32 +288,28 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         }
       });
   };
-  const applyPlanSafely = (plan: WorkspaceEditPlan): Promise<unknown> => {
+  const applyEdit = (edit: WorkspaceEdit): Promise<void> => {
     refs.current.applyingEdit = true;
-    return applyWorkspaceEdit({
-      connection: options.connection,
-      folder: options.folder,
-      plan,
-      activePath: options.path,
-      activeEditor: options.editor,
-    }).finally(() => {
+    return applyWorkspaceEdit({ ...fileReq(), edit }).finally(() => {
       refs.current.applyingEdit = false;
     });
   };
   const runEditAction = (
     anchor: DOMRect,
     errorTitle: string,
-    producePlan: () => Promise<WorkspaceEditPlan | null>,
+    produce: () => Promise<EditOutcome>,
   ): void => {
     refs.current.popupTicket += 1;
     const mine = refs.current.popupTicket;
-    void producePlan()
-      .then(async (plan) => {
+    void produce()
+      .then(async ({ edit, command }) => {
         if (refs.current.popupTicket !== mine) return;
-        if (plan === null || plan.files.length === 0) {
+        const changes = workspaceEditChanges(edit) ? edit : null;
+        if (changes === null && command === null) {
           return showMessage(anchor, errorTitle, "No document edits returned.");
         }
-        await applyPlanSafely(plan);
+        if (changes !== null) await applyEdit(changes);
+        if (command !== null) await executeCommand({ ...fileReq(), command });
         if (refs.current.popupTicket === mine) dismissToEditor();
       })
       .catch((cause: unknown) => {
@@ -391,105 +434,36 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       return;
     }
     refs.current.applyingEdit = true;
-    applyCompletionToEditor(editor, resolved, at, current);
+    const snippet = applyCompletionToEditor(editor, resolved, at, current);
     refs.current.applyingEdit = false;
+    if (snippet !== undefined) assists.startSnippet(snippet);
+    signatureHelp.caretMoved();
+    if (resolved.command !== null) runCompletionCommand(resolved.command);
   };
-  const navigateOrPick = (
-    place: DOMRect,
-    targets: readonly DefinitionTarget[],
-    title: string,
-    emptyMessage: string,
-    inSplit: boolean,
-    mine: number,
-    skipDirect?: LspPosition,
-  ): void => {
-    const first = targets[0];
-    if (first === undefined) return showMessage(place, emptyMessage);
-    if (
-      targets.length === 1 &&
-      (skipDirect === undefined || !rangeCoversPosition(first, options.path, skipDirect))
-    ) {
-      closePopup();
-      options.onNavigate?.(first, inSplit);
-      return;
-    }
-    setPopup({
-      kind: "locations",
-      anchor: place,
-      title,
-      items: targets.map((target) => ({ target, snippet: "" })),
-      loadingSnippets: true,
-    });
-    void loadLocationSnippets({
-      connection: options.connection,
-      folder: options.folder,
-      activePath: options.path,
-      activeText: () => options.editor()?.getText(),
-      targets,
-    }).then((items) => {
-      if (refs.current.popupTicket !== mine) return;
-      setPopup((cur) =>
-        cur?.kind === "locations" ? { ...cur, loadingSnippets: false, items } : cur,
+  const runCompletionCommand = (command: LspCommand): void => {
+    if (command.command === "editor.action.triggerParameterHints") return signatureHelp.trigger(1);
+    if (command.command === "editor.action.triggerSuggest") return void beginCompletion(1, false);
+    void executeCommand({ ...fileReq(), command }).catch((cause: unknown) => {
+      const caret = currentCaret();
+      showMessage(
+        (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect(),
+        `Cannot run ${command.title === "" ? command.command : command.title}`,
+        errorMessage(cause),
       );
     });
   };
-  const lookupLocations = (
-    mode: "definition" | "references",
-    position: LspPosition,
-    inSplit: boolean,
-    anchor?: DOMRect,
-  ): void => {
-    const { word, place } = anchorForPosition(position, anchor);
-    const label = mode === "references" ? "References" : "Usages";
-    const prep = mode === "references" ? "to" : "of";
-    runPopupTask(
-      place,
-      mode === "definition" ? "Resolving definition…" : "Finding references…",
-      mode === "definition" ? "Cannot find definition" : "Cannot find references",
-      async (signal, mine) => {
-        let targets: readonly DefinitionTarget[];
-        let isRefList = mode === "references";
-        if (mode === "references") {
-          targets = await lookupReferences({
-            ...posReq(position, signal),
-            includeDeclaration: true,
-          });
-        } else {
-          targets = await lookupDefinitions(posReq(position, signal));
-          if (
-            refs.current.popupTicket === mine &&
-            targets.some((target) => rangeCoversPosition(target, options.path, position))
-          ) {
-            isRefList = true;
-            targets = await lookupReferences({
-              ...posReq(position, signal),
-              includeDeclaration: false,
-            });
-          }
-        }
-        if (refs.current.popupTicket !== mine) return;
-        const title = isRefList
-          ? word === undefined
-            ? label
-            : `${label} ${prep} ${word.name}`
-          : "Choose Definition";
-        const empty = isRefList
-          ? word === undefined
-            ? `No ${label.toLowerCase()} found`
-            : `No ${label.toLowerCase()} ${prep} ${word.name}`
-          : "No definition found";
-        navigateOrPick(
-          place,
-          targets,
-          title,
-          empty,
-          mode === "references" ? false : inSplit,
-          mine,
-          mode === "references" ? position : undefined,
-        );
-      },
-    );
-  };
+  const navigation = () =>
+    createNavigation({
+      ...options,
+      posReq,
+      fileReq,
+      anchorForPosition,
+      runPopupTask,
+      showMessage,
+      setPopup,
+      closePopup,
+      popupTicket: () => refs.current.popupTicket,
+    });
   const showHoverAt = (input: {
     readonly position: LspPosition;
     readonly tokenRange?: LspRange;
@@ -626,13 +600,19 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     const place = (caret === undefined ? undefined : pointRect(caret)) ?? fallbackRect();
     const unit = indentUnit(options.path, editor.getText()) ?? "  ";
     const usesTabs = unit === "\t";
+    const version = editor.getEditState()?.document.version;
     try {
       const edits = await requestFormat({
         ...fileReq(),
         tabSize: usesTabs ? TAB_COLUMNS : unit.length,
         insertSpaces: !usesTabs,
       });
-      if (edits.length > 0) await applyPlanSafely({ files: [{ path: options.path, edits }] });
+      if (editor !== options.editor() || editor.getEditState()?.document.version !== version) {
+        return;
+      }
+      refs.current.applyingEdit = true;
+      applyEditorEdits(editor, edits);
+      refs.current.applyingEdit = false;
     } catch (cause: unknown) {
       showMessage(place, "Format unavailable", errorMessage(cause));
     }
@@ -649,9 +629,9 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       stillValid: () => refs.current.popupTicket === mine,
     });
   };
-  const lookupAtCaret = (mode: "definition" | "references", inSplit = false): void => {
+  const lookupAtCaret = (mode: LookupMode, inSplit = false): void => {
     const caret = currentCaret();
-    if (caret !== undefined) lookupLocations(mode, caret, inSplit);
+    if (caret !== undefined) navigation().lookupLocations(mode, caret, inSplit);
   };
   const onModifierEvent = useEffectEvent((event: globalThis.KeyboardEvent | FocusEvent): void => {
     const held = "metaKey" in event && primaryModifier(event, mac) && !event.altKey;
@@ -673,6 +653,8 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       refs.current.popupAbort?.abort();
       refs.current.hoverAbort?.abort();
       setLinkedToken(undefined);
+      signatureHelp.close();
+      assists.dispose();
     };
   });
 
@@ -703,19 +685,34 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     setCompletion({ ...shown, selected: nextIndex, resolvedDetail: cached ?? nextItem });
     resolveSelected(nextItem);
   };
+  const actions = {
+    triggerCompletion: () => void beginCompletion(1, true),
+    triggerParameterHints: () => signatureHelp.trigger(1),
+    goToDefinition: (inSplit = false) => lookupAtCaret("definition", inSplit),
+    goToTypeDefinition: () => lookupAtCaret("typeDefinition"),
+    goToImplementation: () => lookupAtCaret("implementation"),
+    findReferences: () => lookupAtCaret("references"),
+    showCallHierarchy: () => {
+      const caret = currentCaret();
+      if (caret !== undefined) navigation().showCallHierarchyAt(caret);
+    },
+    startRename: () => startRenameAt(),
+    openCodeActions: () => openCodeActionsAt(),
+    formatDocument,
+    loadSymbols: async () => {
+      const symbols = await requestDocumentSymbols(fileReq()).catch(() => []);
+      options.onSymbols?.(symbols);
+      return symbols;
+    },
+  };
+  const keyActions: Readonly<Record<EditorKeyCommand, () => unknown>> = {
+    ...actions,
+    showHover: showHoverAtCaret,
+  };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (event.nativeEvent.isComposing) return;
     const noMods = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-    const noCtrlMetaAlt = !event.altKey && !event.ctrlKey && !event.metaKey;
-    if (
-      event.code === "Space" &&
-      event.ctrlKey &&
-      !event.altKey &&
-      !event.metaKey &&
-      !event.shiftKey
-    ) {
-      return consumeKey(event, () => void beginCompletion(1, true));
-    }
+    const keyCommand = editorKeyCommand(event, mac);
     if (completion !== undefined && noMods) {
       const count = completion.ranked.length;
       if (event.key === "Escape") return consumeKey(event, closeCompletion);
@@ -733,41 +730,36 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         return consumeKey(event, () => void acceptCompletion(completion.selected));
       }
     }
-    if (event.key === "Escape" && popup !== undefined) return consumeKey(event, dismissToEditor);
-    if (event.key === "F12" && noCtrlMetaAlt) {
-      return consumeKey(event, () =>
-        lookupAtCaret(event.shiftKey ? "references" : "definition", false),
-      );
+    if (event.key === "Escape") {
+      if (popup !== undefined) return consumeKey(event, dismissToEditor);
+      if (signature !== undefined) return consumeKey(event, () => signatureHelp.close());
+      if (assists.snippetActive) return consumeKey(event, () => assists.endSnippet());
     }
     if (
-      noCtrlMetaAlt &&
-      ((!event.shiftKey && event.key === "F2") || (event.shiftKey && event.key === "F6"))
+      completion === undefined &&
+      noMods &&
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      (signature?.help.signatures.length ?? 0) > 1
     ) {
-      return consumeKey(event, () => startRenameAt());
+      return consumeKey(event, () => signatureHelp.cycle(event.key === "ArrowUp" ? -1 : 1));
     }
     if (
-      (primaryModifier(event, mac) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.code === "Period") ||
-      (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "Enter")
-    ) {
-      return consumeKey(event, () => openCodeActionsAt());
-    }
-    if (
-      event.shiftKey &&
-      event.altKey &&
+      completion === undefined &&
+      event.key === "Tab" &&
+      !event.altKey &&
       !event.ctrlKey &&
       !event.metaKey &&
-      event.code === "KeyF"
+      assists.snippetActive
     ) {
-      return consumeKey(event, () => void formatDocument());
+      return consumeKey(event, () => assists.moveSnippet(event.shiftKey ? -1 : 1));
     }
-    if (event.key === "F1" && noMods) return consumeKey(event, showHoverAtCaret);
+    if (keyCommand !== undefined) return consumeKey(event, () => void keyActions[keyCommand]());
     if (!["Shift", "Control", "Alt", "Meta", "Escape"].includes(event.key)) dismissTransientHover();
   };
   const onEditChange = (changes: readonly EditorChange[]): void => {
-    if (refs.current.applyingEdit) return;
+    const assisting = assists.applying;
+    assists.edited(changes, refs.current.applyingEdit);
+    if (refs.current.applyingEdit || assisting) return;
     dismissTransientHover();
     const change = changes.length === 1 ? changes[0] : undefined;
     const typed =
@@ -778,6 +770,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
           : AUTO_PAIRS.has(change.text)
             ? change.text.charAt(0)
             : undefined;
+    signatureHelp.typed(typed);
     if (change !== undefined && change.text === "" && refs.current.session !== undefined) {
       return refilterCompletion();
     }
@@ -809,16 +802,17 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   const applyCodeAction = (anchor: DOMRect, action: CodeActionItem): void => {
     runEditAction(anchor, `Cannot apply ${action.title}`, async () => {
       const resolved =
-        action.edit !== null
+        action.edit !== null || typeof action.raw["command"] === "string"
           ? action
           : ((await resolveCodeAction({ ...fileReq(), action }).catch(() => undefined)) ?? action);
-      return resolved.edit;
+      return { edit: resolved.edit, command: resolved.command };
     });
   };
 
   return {
     popupProps: {
       completion,
+      signature,
       popup,
       language: getFiletypeFromFileName(options.path),
       folder: options.folder,
@@ -866,14 +860,24 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         if (trimmed === "" || trimmed === popup.name) return dismissToEditor();
         const target = popup;
         setPopup({ ...target, busy: true });
-        runEditAction(target.anchor, `Cannot rename ${target.name}`, () =>
-          requestRename({ ...posReq(target.position), newName: trimmed }),
-        );
+        runEditAction(target.anchor, `Cannot rename ${target.name}`, async () => ({
+          edit: await requestRename({ ...posReq(target.position), newName: trimmed }),
+          command: null,
+        }));
       },
       onCancelRename: dismissToEditor,
       onHoverEnter: keepHoverOpen,
       onHoverLeave: scheduleHoverLeave,
       onClosePopup: closePopup,
+      onCycleSignature: (step) => signatureHelp.cycle(step),
+      onCloseSignature: () => signatureHelp.close(),
+      onSwitchCalls: (direction) => {
+        if (popup?.kind !== "calls") return;
+        const { anchor, item } = popup;
+        runPopupTask(anchor, "Finding calls…", "Cannot find calls", (signal, mine) =>
+          navigation().loadCalls(anchor, item, direction, signal, mine),
+        );
+      },
     },
     tokenHandlers: {
       onTokenEnter: (token, event) => {
@@ -923,7 +927,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         if (event.button !== 0 || !primaryModifier(event, mac)) return;
         event.preventDefault();
         setLinkedToken(undefined);
-        lookupLocations(
+        navigation().lookupLocations(
           "definition",
           tokenPosition(token),
           event.altKey,
@@ -934,7 +938,9 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     onKeyDown,
     onEditChange,
     onSelectionChange: () => {
-      if (refs.current.applyingEdit) return;
+      assists.caretMoved();
+      if (refs.current.applyingEdit || assists.applying) return;
+      signatureHelp.caretMoved();
       if (refs.current.session !== undefined) return refilterCompletion();
       const pending = refs.current.asked;
       const at = caretInfo();
@@ -947,26 +953,16 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         closeCompletion();
       }
     },
+    attach: (host) => assists.attach(host),
     onScroll: () => {
       closeUnpinnedHover();
+      signatureHelp.reposition();
       const current = refs.current.session;
       if (current === undefined) return;
       const anchor = pointRect({ line: current.line, character: current.start });
       if (anchor === undefined) closeCompletion();
       else setCompletion((shown) => (shown === undefined ? shown : { ...shown, anchor }));
     },
-    actions: {
-      triggerCompletion: () => void beginCompletion(1, true),
-      goToDefinition: (inSplit = false) => lookupAtCaret("definition", inSplit),
-      findReferences: () => lookupAtCaret("references"),
-      startRename: () => startRenameAt(),
-      openCodeActions: () => openCodeActionsAt(),
-      formatDocument,
-      loadSymbols: async () => {
-        const symbols = await requestDocumentSymbols(fileReq()).catch(() => []);
-        options.onSymbols?.(symbols);
-        return symbols;
-      },
-    },
+    actions,
   };
 }

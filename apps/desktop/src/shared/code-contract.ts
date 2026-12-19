@@ -27,8 +27,12 @@ export type CodeMenuCommand =
   | "find-replace"
   | "go-to-symbol"
   | "go-to-line"
+  | "go-to-workspace-symbol"
   | "go-to-definition"
+  | "go-to-type-definition"
+  | "go-to-implementation"
   | "find-references"
+  | "call-hierarchy"
   | "format-document"
   | "toggle-sidebar"
   | "view-files"
@@ -93,13 +97,19 @@ export interface CodeCommitDropResult {
   readonly shouldCloseSource?: boolean;
 }
 
+/** What a switch to Nyte Code brings: the chat to dock, and the file to show by its absolute path. */
+export interface CodeLanding {
+  readonly chat?: string;
+  readonly file?: { readonly path: string; readonly line?: number };
+}
+
 /** `window.nyteCode`: how a window opens Nyte Code, and what a Nyte Code window asks of the app. */
 export interface CodeBridge {
   /**
-   * Shows the folder in Nyte Code: the window already on it, or a new one beside this window.
-   * With `chat`, that window docks the chat beside its editor.
+   * Shows the folder in Nyte Code: the window already on it, or a new one over this window. That
+   * window docks the landing's chat and shows its file, when the file lies inside the folder.
    */
-  readonly open: (folder: string, chat?: string) => void;
+  readonly open: (folder: string, landing?: CodeLanding) => void;
   /** Shows the chat window, opening one when none is left; with `chat`, on that chat. */
   readonly openNyte: (chat?: string) => void;
   /** Opens the Settings window both apps share, on `page` or the page it last showed. */
@@ -107,8 +117,8 @@ export interface CodeBridge {
   /** Asks for a folder and moves this Nyte Code window to it. Null when the person cancels. */
   readonly openFolder: () => Promise<string | null>;
   readonly onCommand: (listener: (command: CodeMenuCommand) => void) => () => void;
-  /** A file opened from Finder or the Dock, by its path inside this window's folder. */
-  readonly onOpenFile: (listener: (path: string) => void) => () => void;
+  /** A file opened from Finder, the Dock or a switch, by its path inside this window's folder. */
+  readonly onOpenFile: (listener: (path: string, line?: number) => void) => () => void;
   /** A chat the Nyte app asked this window to dock, as it opened Nyte Code on this folder. */
   readonly onShowChat: (listener: (chat: string) => void) => () => void;
   /**

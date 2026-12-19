@@ -47,13 +47,18 @@ interface FileState {
   readonly dirty: boolean;
 }
 
+/** One file tab in an Editor view: where the file is, where to put the caret, and its save state. */
 export interface FileTab extends FileNavigation, FileState {
   /** The tab was asked to take the keyboard, and its editor hasn't yet. */
   readonly wantsFocus: boolean;
+  /** The path relative to the workspace folder, or the full path for a file outside it. */
   readonly displayPath: string;
+  /** Whether the file lies outside the workspace folder. */
   readonly external: boolean;
   readonly id: WorkbenchTabId;
+  /** The file's absolute path. */
   readonly path: string;
+  /** Whether this is the preview tab, which the next file opened as a preview replaces unless it has unsaved edits. */
   readonly preview: boolean;
 }
 
@@ -162,6 +167,12 @@ function rekey<Value>(
   });
 }
 
+/**
+ * Builds the file tabs of every Editor view on top of a workbench store. The workbench store keeps
+ * which tabs are open, and this store adds what lives only while the app runs: each tab's caret
+ * target, its open document, its unsaved and saving state, and the back and forward history. The
+ * app uses one instance, exposed as {@link fileActions} and {@link useFileTabs}.
+ */
 export function createFileTabStore(store: WorkbenchStore = workbench) {
   const navigations = new Map<WorkbenchTabId, FileNavigation>();
   const pendingFocus = new Set<WorkbenchTabId>();
@@ -425,6 +436,19 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
           ? current
           : { ...current, back: pushPlace(current.back, here), forward: [] },
       );
+    },
+    shownPlace(
+      key: WorkbenchViewKey,
+    ): { readonly path: string; readonly line: number } | undefined {
+      const view = store.getView(key);
+      const active = view.tabs.find((tab) => tab.id === view.active);
+
+      if (!view.expanded || active?.kind !== "file") return undefined;
+
+      return {
+        path: active.path,
+        line: targetLine(places.get(active.id)?.() ?? navigation(active.id).target),
+      };
     },
     track(id: WorkbenchTabId, read: () => FileTarget | undefined): () => void {
       places.set(id, read);

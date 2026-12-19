@@ -9,13 +9,14 @@ interface DroppedMove {
 }
 
 /**
- * Saves the moves Pierre already made in the tree for a drop, one at a time. When `save` throws,
- * it stops, puts the rows it didn't save back, and says which ones in a toast.
+ * Saves the moves Pierre already made in the tree for a drop. It calls `save` for one move at a
+ * time, with whether the entry is a file or a folder. When `save` throws, it stops, moves the rows
+ * it didn't save back, and names them in an error toast. Returns the moves that were saved.
  */
 export async function saveDrop(
   model: FileTree,
   event: FileTreeDropResult,
-  save: (move: DroppedMove) => Promise<unknown>,
+  save: (move: DroppedMove, entryKind: "file" | "folder") => Promise<unknown>,
 ): Promise<readonly DroppedMove[]> {
   const folder = event.target.kind === "directory" ? (event.target.directoryPath ?? "") : "";
 
@@ -29,7 +30,7 @@ export async function saveDrop(
     const entry = { from: bare(move.path), to: bare(move.to) };
 
     try {
-      await save(entry);
+      await save(entry, move.path.endsWith("/") ? "folder" : "file");
       saved.push(entry);
     } catch (cause: unknown) {
       const left = moves.slice(index);
@@ -52,6 +53,7 @@ export async function saveDrop(
  * drag, so a file an agent writes mid-drag would drop the user's drag without a word.
  */
 export interface DragHold {
+  /** Whether a drag is under way and updates wait for it to end. */
   readonly held: boolean;
   /**
    * Starts a hold that ends on its own once the drag does: a tick after the window sees `drop` or
@@ -60,12 +62,13 @@ export interface DragHold {
    * scrolled out and unmounted before its `dragend`.
    */
   hold(): void;
-  /** Runs `flush` once, when the hold ends, in place of one given before; at once when nothing is held. */
+  /** Runs `flush` once when the hold ends, in place of any given before. Runs it at once when nothing is held. */
   afterDrag(flush: () => void): void;
   /** Stops listening and forgets what was waiting, without running it. */
   dispose(): void;
 }
 
+/** Makes a {@link DragHold}. It listens on the window only while a hold is on. */
 export function createDragHold(): DragHold {
   let held = false;
   let waiting: (() => void) | undefined;

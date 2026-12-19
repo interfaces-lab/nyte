@@ -1,4 +1,3 @@
-import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
   Menu,
@@ -57,8 +56,6 @@ export interface ProfileFooterProps {
   /** The server's machine, which names the footer when no account is signed in. */
   readonly machineName?: string;
   readonly mac: boolean;
-  /** Opens the Settings window. */
-  readonly onOpenSettings?: () => void;
   readonly onCheckForUpdates: () => void;
   readonly onOpenExternal: (url: string) => void;
 }
@@ -67,7 +64,6 @@ export function ProfileFooter({
   account,
   machineName,
   mac,
-  onOpenSettings,
   onCheckForUpdates,
   onOpenExternal,
 }: ProfileFooterProps): ReactElement {
@@ -123,13 +119,6 @@ export function ProfileFooter({
             </MenuItem>
           </MenuContent>
         </Menu>
-        <Button
-          iconOnly
-          icon="settings"
-          aria-label="Settings"
-          aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
-          onClick={() => onOpenSettings?.()}
-        />
       </div>
     </div>
   );

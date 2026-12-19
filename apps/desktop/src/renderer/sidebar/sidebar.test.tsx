@@ -72,7 +72,7 @@ describe("Sidebar", () => {
     expect(winHtml).toContain("Ctrl");
   });
 
-  test("the footer's gear is the one way into Settings, and the footer names who it was given", () => {
+  test("the Settings row is the one way into Settings, and the footer names who it was given", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <Sidebar
@@ -85,8 +85,9 @@ describe("Sidebar", () => {
       </TooltipProvider>,
     );
 
-    expect(html).toContain('aria-label="Settings"');
-    expect(html).not.toContain(">Settings<");
+    expect(html).toContain(">Settings<");
+    expect(html).not.toContain('aria-label="Settings"');
+    expect(html.match(/aria-keyshortcuts="Meta\+,"/gu)).toHaveLength(1);
     expect(html).toContain("octocat");
     expect(html).not.toContain("Studio");
   });
@@ -274,15 +275,6 @@ describe("ProfileFooter", () => {
     expect(footer({})).toContain("This Mac");
     expect(footer({ mac: false })).toContain("This Computer");
     expect(footer({})).not.toContain("Profile");
-  });
-
-  test("the gear opens the Settings window and carries the platform's shortcut", () => {
-    const html = footer({ mac: false });
-
-    expect(html).toContain('aria-label="Settings"');
-    expect(html).toContain('aria-keyshortcuts="Control+,"');
-    expect(html).not.toContain("aria-pressed");
-    expect(footer({})).toContain('aria-keyshortcuts="Meta+,"');
   });
 });
 

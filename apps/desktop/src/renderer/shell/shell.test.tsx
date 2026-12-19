@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ShellLayout } from "./layout.tsx";
 
 describe("ShellLayout", () => {
-  it("puts the switch and the bell at the sidebar's head, and only the toggle over the window", () => {
+  it("puts the bell at the sidebar's head, and only the toggle over the window", () => {
     const html = renderToStaticMarkup(
       <ShellLayout
         sidebarOpen
@@ -12,7 +12,6 @@ describe("ShellLayout", () => {
         onSidebarWidthChange={() => undefined}
         onCloseAbout={() => undefined}
         mac
-        codeSwitch={<span>Open in Nyte Code</span>}
         bell={<span>Needs You, 1 item</span>}
         sidebar={<div>Sidebar Content</div>}
       >
@@ -22,13 +21,9 @@ describe("ShellLayout", () => {
 
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("<header");
-    const order = [
-      "Open in Nyte Code",
-      "Needs You, 1 item",
-      "Sidebar Content",
-      "Main Content",
-      "Hide sidebar",
-    ].map((part) => html.indexOf(part));
+    const order = ["Needs You, 1 item", "Sidebar Content", "Main Content", "Hide sidebar"].map(
+      (part) => html.indexOf(part),
+    );
 
     expect(order[0]).toBeGreaterThan(-1);
     expect(order).toEqual(order.toSorted((left, right) => left - right));

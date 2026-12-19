@@ -32,7 +32,7 @@ if (new URLSearchParams(location.search).has(CANVAS_PREVIEW_QUERY)) {
     <StrictMode>
       <WindowReveal gate={reveal}>
         <MotionConfig reducedMotion="user">
-          <App connection={connection} savedTabs />
+          <App connection={connection} sharedDesk />
         </MotionConfig>
       </WindowReveal>
     </StrictMode>,

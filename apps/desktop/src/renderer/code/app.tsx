@@ -18,20 +18,22 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
-import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { editorSettings, useEditorSetting } from "../editor/editor-settings.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
 import { titlebarStyles } from "../shell/titlebar.stylex.ts";
-import { SidebarHead, WindowHead } from "../shell/titlebar.tsx";
+import { WindowHead } from "../shell/titlebar.tsx";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
+import { Sidebar } from "./sidebar.tsx";
 import {
   buildCommandSpecs,
+  runDocumentCommand,
   closeDeletedTabs,
   connectionStateText,
   shortcutCommand,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
+import { WindowSwitch } from "../shell/window-switch.tsx";
 import { ChatDock, useChatDock } from "./chat-dock.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
@@ -76,6 +78,7 @@ import type {
   WindowDragBridge,
 } from "./tab-drag.ts";
 import { createWorkspaceFeed } from "./workspace-feed.ts";
+import { WorkspaceSymbolSearch } from "./workspace-symbols.ts";
 import { createReviewFeed } from "./review-feed.ts";
 import type { ReviewJump } from "./review-feed.ts";
 import { stepReview } from "./review-hunks.ts";
@@ -100,22 +103,13 @@ const SIDEBAR_VIEWS: readonly {
 export interface HostBridge {
   readonly openFolder: () => Promise<void>;
   readonly onCommand: (listener: (command: string) => void) => () => void;
-  /** A file opened from Finder or the Dock, by its path inside the folder. */
-  readonly onOpenFile?: (listener: (path: string) => void) => () => void;
+  /** A file opened from Finder, the Dock or a switch, by its path inside the folder. */
+  readonly onOpenFile?: (listener: (path: string, line?: number) => void) => () => void;
   /** Shows the chat window, on `chat` when given. */
   readonly openNyte?: (chat?: IdChat) => void;
   /** A chat the Nyte app asked this window to dock. */
   readonly onShowChat?: (listener: (chat: IdChat) => void) => () => void;
   readonly windows?: WindowDragBridge;
-}
-
-const SIDEBAR_MIN = 180;
-const SIDEBAR_MAX = 420;
-const SIDEBAR_DEFAULT = 248;
-const SIDEBAR_STEP = 16;
-
-function clampSidebar(width: number): number {
-  return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
 }
 
 function nextNodeId(): string {
@@ -157,9 +151,6 @@ export function App({
       nextNodeId,
     );
   });
-  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT);
-  const [sidebarDrag, setSidebarDrag] = useState<number | undefined>();
-  const shownSidebarWidth = sidebarDrag ?? sidebarWidth;
   const mac = getShellBridge().platform === "darwin";
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen ?? true);
   const chatDock = useChatDock({
@@ -216,6 +207,11 @@ export function App({
 
   const [reviews] = useState(() => createReviewFeed(connection, folder));
   const reviewing = useSyncExternalStore(reviews.subscribe, reviews.get);
+  const [symbolSearch] = useState(() => new WorkspaceSymbolSearch(connection, folder));
+  const workspaceSymbols = useSyncExternalStore(symbolSearch.subscribe, symbolSearch.get);
+  const symbolSearchPath =
+    activeFilePath ??
+    workspace.files.find((path) => /\.(?:[cm]?[jt]sx?|go|rs|py|swift|c|cc|cpp|h|hpp)$/u.test(path));
 
   useMountEffect(() => reviews.start());
 
@@ -224,11 +220,16 @@ export function App({
       ? openedDocs.current.get(documentSlotKey(activePane.id, currentTab.path))
       : undefined;
 
+  const changePalette = (next: string | undefined): void => {
+    setPaletteQuery(next);
+    symbolSearch.update(next, symbolSearchPath);
+  };
+
   const openPalette = (
     next: string | ((current: string | undefined) => string | undefined),
   ): void => {
     setPaletteLineCount(activeDocument()?.lineCount());
-    setPaletteQuery(next);
+    changePalette(typeof next === "function" ? next(paletteQuery) : next);
   };
 
   const togglePalette = (prefix: string): void => {
@@ -271,29 +272,28 @@ export function App({
     setLayout((current) => splitPane(current, paneId, direction, nextNodeId, seed));
   };
 
+  const switchToNyte = (): void => {
+    const { open, shows } = chatDock.dock;
+
+    host?.openNyte?.(open && shows.kind === "chat" ? shows.chat : undefined);
+  };
+
   const menuActions: Record<string, () => void> = {
     settings: () => openSettings(),
     "open-folder": () => {
       if (host !== undefined) void host.openFolder();
     },
     "new-window": () => host?.windows?.newWindow(),
-    "open-nyte": () => host?.openNyte?.(),
+    "open-nyte": () => switchToNyte(),
     "new-file": () => triggerExplorerCreate("file"),
     "new-folder": () => triggerExplorerCreate("folder"),
     "quick-open": () => togglePalette(""),
     "command-menu": () => togglePalette(">"),
     "go-to-symbol": () => togglePalette("@"),
     "go-to-line": () => togglePalette(":"),
+    "go-to-workspace-symbol": () => togglePalette("#"),
     find: () => openFind(false),
     "find-replace": () => openFind(true),
-    "go-to-definition": () => activeDocument()?.goToDefinition(),
-    "find-references": () => activeDocument()?.findReferences(),
-    "format-document": () => {
-      void activeDocument()?.format();
-    },
-    "rename-symbol": () => activeDocument()?.rename(),
-    "quick-fix": () => activeDocument()?.codeActions(),
-    "trigger-completion": () => activeDocument()?.triggerCompletion(),
     "view-diff": () => {
       if (activeFilePath === null) return;
       setLayout((current) => {
@@ -359,6 +359,7 @@ export function App({
 
   const runMenuCommand = (command: string): void => {
     if (Object.hasOwn(menuActions, command)) menuActions[command]?.();
+    else runDocumentCommand(activeDocument(), command);
   };
 
   const handleMenuCommand = useEffectEvent(runMenuCommand);
@@ -482,7 +483,7 @@ export function App({
     });
   };
 
-  const handleOpenFile = useEffectEvent((path: string) => openFile(path));
+  const handleOpenFile = useEffectEvent((path: string, line?: number) => openFile(path, { line }));
 
   const openReviewAt = (path: string, at: ReviewJump): void => {
     openFile(path);
@@ -569,172 +570,138 @@ export function App({
       <div {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
         <FileTypeIconSprite />
         <div {...props(styles.body)}>
-          {sidebarOpen && (
-            <aside
-              aria-label="Explorer"
-              {...props(styles.sidebar, styles.sidebarSized(shownSidebarWidth))}
-            >
-              <SidebarHead open width={shownSidebarWidth}>
-                {host?.openNyte !== undefined && (
-                  <Button
+          <Sidebar
+            open={sidebarOpen}
+            head={[
+              host?.openNyte !== undefined && (
+                <WindowSwitch key="switch" here="code" mac={mac} onSwitch={switchToNyte} />
+              ),
+              <ToggleGroup
+                key="views"
+                aria-label="Sidebar views"
+                value={[section]}
+                onValueChange={(value) => {
+                  const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
+
+                  if (next !== undefined) showSection(next.value);
+                }}
+              >
+                {SIDEBAR_VIEWS.map((view) => (
+                  <Toggle
+                    key={view.value}
+                    value={view.value}
+                    size="xs"
                     iconOnly
-                    icon="moon"
-                    aria-label="Nyte"
-                    onClick={() => host.openNyte?.()}
+                    icon={view.icon}
+                    aria-label={view.value === "changes" ? changesLabel : view.label}
                   />
-                )}
-                <ToggleGroup
-                  aria-label="Sidebar views"
-                  value={[section]}
-                  onValueChange={(value) => {
-                    const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
-
-                    if (next !== undefined) showSection(next.value);
-                  }}
-                >
-                  {SIDEBAR_VIEWS.map((view) => (
-                    <Toggle
-                      key={view.value}
-                      value={view.value}
-                      size="xs"
+                ))}
+              </ToggleGroup>,
+            ]}
+          >
+            <div {...props(styles.fill)}>
+              <div {...props(styles.workspaceRow)}>
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button size="sm" variant="ghost" xstyle={styles.workspaceMenu}>
+                        <span {...props(styles.folderName, truncate)}>{folderName}</span>
+                        <Icon name="chevron-down" size="xs" />
+                      </Button>
+                    }
+                  />
+                  <MenuContent align="start">
+                    {host !== undefined && (
+                      <MenuItem
+                        icon="folder-open"
+                        meta="⌘O"
+                        onClick={() => {
+                          void host.openFolder();
+                        }}
+                      >
+                        Open Folder…
+                      </MenuItem>
+                    )}
+                    <MenuItem icon="command" meta="⌘K" onClick={() => openPalette(">")}>
+                      Command Menu
+                    </MenuItem>
+                    <MenuItem icon="settings" meta="⌘," onClick={() => openSettings()}>
+                      Settings…
+                    </MenuItem>
+                  </MenuContent>
+                </Menu>
+                {section === "files" && (
+                  <div {...props(styles.workspaceActions)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
                       iconOnly
-                      icon={view.icon}
-                      aria-label={view.value === "changes" ? changesLabel : view.label}
+                      icon="file-add"
+                      aria-label="New File"
+                      onClick={() => triggerExplorerCreate("file")}
                     />
-                  ))}
-                </ToggleGroup>
-              </SidebarHead>
-
-              <div {...props(styles.fill)}>
-                <div {...props(styles.workspaceRow)}>
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button size="sm" variant="ghost" xstyle={styles.workspaceMenu}>
-                          <span {...props(styles.folderName, truncate)}>{folderName}</span>
-                          <Icon name="chevron-down" size="xs" />
-                        </Button>
-                      }
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      iconOnly
+                      icon="folder-add"
+                      aria-label="New Folder"
+                      onClick={() => triggerExplorerCreate("folder")}
                     />
-                    <MenuContent align="start">
-                      {host !== undefined && (
-                        <MenuItem
-                          icon="folder-open"
-                          meta="⌘O"
-                          onClick={() => {
-                            void host.openFolder();
-                          }}
-                        >
-                          Open Folder…
-                        </MenuItem>
-                      )}
-                      <MenuItem icon="command" meta="⌘K" onClick={() => openPalette(">")}>
-                        Command Menu
-                      </MenuItem>
-                      <MenuItem icon="settings" meta="⌘," onClick={() => openSettings()}>
-                        Settings…
-                      </MenuItem>
-                    </MenuContent>
-                  </Menu>
-                  {section === "files" && (
-                    <div {...props(styles.workspaceActions)}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="file-add"
-                        aria-label="New File"
-                        onClick={() => triggerExplorerCreate("file")}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="folder-add"
-                        aria-label="New Folder"
-                        onClick={() => triggerExplorerCreate("folder")}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {(state.kind === "away" || state.kind === "refused") && (
-                  <div role="alert" {...props(styles.connectionBanner, hairline.ringAfter)}>
-                    <span {...props(styles.connectionMessage)}>{connectionStateText(state)}</span>
-                    <Button size="sm" variant="outline" onClick={() => connection.wake()}>
-                      Retry
-                    </Button>
                   </div>
-                )}
-
-                <div hidden={section !== "files"} {...props(styles.fill)}>
-                  <Explorer
-                    feed={feed}
-                    folder={folder}
-                    connection={connection}
-                    createSignal={explorerCreate}
-                    onOpen={(path, options) => openFile(path, options)}
-                    onRenamed={(from, to) =>
-                      setLayout((current) => updateRenamedTabs(current, from, to))
-                    }
-                    onDeleted={(deletedPath) =>
-                      setLayout((current) => closeDeletedTabs(current, deletedPath))
-                    }
-                  />
-                  <OutlineSection
-                    open={outlineOpen}
-                    onToggle={() => editorSettings.outline.set(!outlineOpen)}
-                    path={activeFilePath ?? undefined}
-                    symbols={activeSymbols}
-                    cursorSlot={activeSlot}
-                    onSelectLine={goToLine}
-                  />
-                </div>
-                {section === "search" && (
-                  <SearchPanel
-                    connection={connection}
-                    folder={folder}
-                    onOpen={(path, line, options) => openFile(path, { line, ...options })}
-                  />
-                )}
-                {section === "changes" && (
-                  <ChangesPanel
-                    connection={connection}
-                    feed={feed}
-                    folder={folder}
-                    activePath={activePath}
-                    onOpenDiff={(path, options) => openDiff(path, options)}
-                  />
                 )}
               </div>
 
-              <ResizeHandle
-                orientation="vertical"
-                label="Resize sidebar"
-                rule="none"
-                value={{ now: shownSidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }}
-                xstyle={styles.sidebarSash}
-                onDrag={(delta) => setSidebarDrag(clampSidebar(sidebarWidth + delta))}
-                onDragEnd={(commit, delta) => {
-                  setSidebarDrag(undefined);
+              {(state.kind === "away" || state.kind === "refused") && (
+                <div role="alert" {...props(styles.connectionBanner, hairline.ringAfter)}>
+                  <span {...props(styles.connectionMessage)}>{connectionStateText(state)}</span>
+                  <Button size="sm" variant="outline" onClick={() => connection.wake()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
 
-                  if (commit) setSidebarWidth(clampSidebar(sidebarWidth + delta));
-                }}
-                onStep={(step) =>
-                  setSidebarWidth(
-                    step.kind === "start"
-                      ? SIDEBAR_MIN
-                      : step.kind === "end"
-                        ? SIDEBAR_MAX
-                        : clampSidebar(
-                            sidebarWidth + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
-                          ),
-                  )
-                }
-                onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-              />
-            </aside>
-          )}
+              <div hidden={section !== "files"} {...props(styles.fill)}>
+                <Explorer
+                  feed={feed}
+                  folder={folder}
+                  connection={connection}
+                  createSignal={explorerCreate}
+                  onOpen={(path, options) => openFile(path, options)}
+                  onRenamed={(from, to) =>
+                    setLayout((current) => updateRenamedTabs(current, from, to))
+                  }
+                  onDeleted={(deletedPath) =>
+                    setLayout((current) => closeDeletedTabs(current, deletedPath))
+                  }
+                />
+                <OutlineSection
+                  open={outlineOpen}
+                  onToggle={() => editorSettings.outline.set(!outlineOpen)}
+                  path={activeFilePath ?? undefined}
+                  symbols={activeSymbols}
+                  cursorSlot={activeSlot}
+                  onSelectLine={goToLine}
+                />
+              </div>
+              {section === "search" && (
+                <SearchPanel
+                  connection={connection}
+                  folder={folder}
+                  onOpen={(path, line, options) => openFile(path, { line, ...options })}
+                />
+              )}
+              {section === "changes" && (
+                <ChangesPanel
+                  connection={connection}
+                  feed={feed}
+                  folder={folder}
+                  activePath={activePath}
+                  onOpenDiff={(path, options) => openDiff(path, options)}
+                />
+              )}
+            </div>
+          </Sidebar>
 
           <main {...props(styles.main, !sidebarOpen && styles.mainFull)}>
             <EditProvider createEditor={createEditor}>
@@ -782,7 +749,7 @@ export function App({
                       setLayout((current) => setTabDiffStyle(current, paneId, key, style)),
                     onSplit: (paneId, edge) => split(paneId, edge === "bottom" ? "down" : "right"),
                     onClosePane: (paneId) => setLayout((current) => closePane(current, paneId)),
-                    onQuickOpen: () => setPaletteQuery(""),
+                    onQuickOpen: () => changePalette(""),
                     onToggleTerminal: terminals.toggle,
                     onToggleChat: chatDock.toggle,
                     onCloseFind: () => setFindOpen(false),
@@ -824,6 +791,8 @@ export function App({
             folder={folder}
             open={chatDock.dock.open}
             shows={chatDock.dock.shows}
+            recent={chatDock.dock.recent}
+            drafts={chatDock.dock.drafts}
             width={chatDock.dock.width}
             onOpenFile={(path, options) => openFile(path, options)}
             onShowSection={(section) => showSection(section)}
@@ -857,18 +826,20 @@ export function App({
           files={workspace.files}
           commands={commands}
           symbols={activeSymbols}
+          workspaceSymbols={workspaceSymbols}
           activeFileLineCount={paletteLineCount}
           activePath={activeFilePath ?? undefined}
           onQueryChange={(next) => {
             setPaletteLineCount(activeDocument()?.lineCount());
-            setPaletteQuery(next);
+            changePalette(next);
           }}
           onClose={() => {
             setPaletteLineCount(undefined);
-            setPaletteQuery(undefined);
+            changePalette(undefined);
           }}
           onOpenFile={(path, inSplit) => openFile(path, { inSplit })}
           onGoToLine={goToLine}
+          onOpenSymbol={(symbol, inSplit) => openFile(symbol.path, { line: symbol.line, inSplit })}
         />
 
         {tabDrag.activeDrag !== null && !tabDrag.activeDrag.outsideViewport && (
@@ -907,14 +878,6 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
   },
-  sidebar: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    minHeight: 0,
-  },
-  sidebarSized: (width: number) => ({ width }),
   workspaceRow: {
     display: "flex",
     alignItems: "center",
@@ -970,11 +933,7 @@ const styles = create({
     flex: 1,
     minHeight: 0,
   },
-  sidebarSash: {
-    insetBlock: 0,
-    insetInlineEnd: `calc(${sidebar.handleWidth} / -2)`,
-    width: sidebar.handleWidth,
-  },
+
   main: {
     display: "flex",
     flexDirection: "column",
@@ -984,6 +943,9 @@ const styles = create({
     minHeight: 0,
     paddingBlockStart: shell.cardInset,
     paddingInlineEnd: shell.cardInset,
+    transitionProperty: "padding-inline-start",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
   },
   mainFull: {
     paddingInlineStart: shell.cardInset,

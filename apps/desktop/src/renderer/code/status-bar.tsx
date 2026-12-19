@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { LanguageStatus, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
+import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -15,6 +16,8 @@ import type { ReactElement } from "react";
 import { useCursor } from "./cursors.ts";
 import { baseName, LANGUAGE_STATE_LABELS, plural } from "./format.ts";
 import { GitBranchMenu } from "./git-branch-menu.tsx";
+import { activeWork, nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
+import type { StatusPolling } from "./language-status.ts";
 
 export interface CursorLocation {
   readonly line: number;
@@ -114,9 +117,6 @@ function languageLabelForPath(path: string): string {
   return LANGUAGE_BY_EXTENSION[base.slice(dot + 1)] ?? "Plain Text";
 }
 
-const POLL_BACKOFF_MS = [150, 300, 500, 1000, 1500, 2000] as const;
-const MAX_STARTING_POLLS = 18;
-
 function LanguageIndicator({
   connection,
   folder,
@@ -133,22 +133,18 @@ function LanguageIndicator({
   useMountEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
-    let polls = 0;
+    let polling: StatusPolling = { polls: 0, quiet: 0 };
 
     const query = (): void => {
       void connection.call("language.status", { folder, path }, { signal: controller.signal }).then(
         (answer) => {
           if (controller.signal.aborted) return;
           setServers(answer.servers);
+          const next = nextStatusPoll(answer.servers, polling);
 
-          if (
-            answer.servers.some((server) => server.state === "starting") &&
-            polls < MAX_STARTING_POLLS
-          ) {
-            const delay = POLL_BACKOFF_MS[Math.min(polls, POLL_BACKOFF_MS.length - 1)] ?? 2000;
-
-            polls += 1;
-            timer = window.setTimeout(query, delay);
+          if (next !== undefined) {
+            polling = next.polling;
+            timer = window.setTimeout(query, next.delay);
           }
         },
         () => undefined,
@@ -167,6 +163,7 @@ function LanguageIndicator({
   const failed = servers.find((server) => server.state === "failed");
   const starting = servers.find((server) => server.state === "starting");
   const missing = servers.find((server) => server.state === "missing");
+  const work = activeWork(servers);
 
   const tooltip =
     servers.length === 0
@@ -174,10 +171,14 @@ function LanguageIndicator({
       : `${servers
           .map((server) => {
             const base = `${server.name}: ${LANGUAGE_STATE_LABELS[server.state]}`;
+            const said =
+              server.message !== undefined && server.message.length > 0
+                ? `${base} — ${server.message}`
+                : base;
 
-            return server.message !== undefined && server.message.length > 0
-              ? `${base} — ${server.message}`
-              : base;
+            return server.progress === undefined || server.progress.done === true
+              ? said
+              : `${said}, ${workDetail(server.progress)}`;
           })
           .join("\n")}\nOpen Editor Settings`;
 
@@ -200,11 +201,20 @@ function LanguageIndicator({
           <bdi {...props(styles.serverText, truncate)}>Starting {starting.name}…</bdi>
         </span>
       )}
-      {failed === undefined && starting === undefined && missing !== undefined && (
-        <Button size="xs" variant="ghost" tone="warning" title={tooltip} onClick={onClick}>
-          <bdi {...props(styles.serverText, truncate)}>{missing.name} missing</bdi>
-        </Button>
+      {failed === undefined && starting === undefined && work !== undefined && (
+        <span title={tooltip} {...props(styles.starting, styles.working)}>
+          <Loader />
+          <bdi {...props(styles.serverText, truncate)}>{workLabel(work.progress)}</bdi>
+        </span>
       )}
+      {failed === undefined &&
+        starting === undefined &&
+        work === undefined &&
+        missing !== undefined && (
+          <Button size="xs" variant="ghost" tone="warning" title={tooltip} onClick={onClick}>
+            <bdi {...props(styles.serverText, truncate)}>{missing.name} missing</bdi>
+          </Button>
+        )}
       <Button size="xs" variant="ghost" title={tooltip} onClick={onClick}>
         <span>{language}</span>
       </Button>
@@ -347,6 +357,9 @@ const styles = create({
     alignItems: "center",
     paddingInline: space.s1_5,
     color: role.contentTertiary,
+  },
+  working: {
+    gap: space.s1,
   },
   problems: {
     display: "inline-flex",

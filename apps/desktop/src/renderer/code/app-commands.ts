@@ -6,6 +6,7 @@ import {
 } from "@nyte-ai/ui/diffs";
 import type { SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { IconName } from "@nyte-ai/ui/icon";
+import type { DocumentHandle } from "./document.tsx";
 import { codeHighlighterOptions, editorHighlighterOptions } from "./syntax-themes.ts";
 import { baseName } from "./format.ts";
 import { MAX_PANES, closeTab, listPanes, tabKey } from "./split-layout.ts";
@@ -217,6 +218,7 @@ export function shortcutCommand(
   if (key === "n" && event.shiftKey && !event.altKey && hasWindows) return "new-window";
   if (key === "n" && !event.shiftKey && !event.altKey) return "new-file";
   if (key === "o" && event.shiftKey && !event.altKey) return "go-to-symbol";
+  if (key === "t" && !event.shiftKey && !event.altKey) return "go-to-workspace-symbol";
   if (key === "o" && !event.shiftKey && !event.altKey && hasHost) return "open-folder";
   if (key === "m" && event.shiftKey && !event.altKey) return "toggle-problems";
   if ((key === "k" && !event.shiftKey) || (key === "p" && event.shiftKey)) return "command-menu";
@@ -272,6 +274,7 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     ["files", "Show Files", "Workspace", "folder", undefined, "view-files"],
     ["changes", "Show Changes", "Workspace", "git-branch", undefined, "view-changes"],
     ["outline", "Show Outline", "Workspace", "list", undefined, "view-outline"],
+    ["go-to-workspace-symbol", "Go to Symbol in Workspace…", "Navigation", "search", ["⌘", "T"]],
   );
 
   if (currentTab?.kind === "file") {
@@ -280,8 +283,12 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["find", "Find in File", "Editor", "search", ["⌘", "F"]],
       ["format-document", "Format Document", "Editor", "sparkle", ["⇧", "⌥", "F"]],
       ["rename-symbol", "Rename Symbol", "Editor", "pencil", ["F2"]],
+      ["parameter-hints", "Trigger Parameter Hints", "Editor", "brackets", ["⇧", "⌘", "Space"]],
       ["go-to-definition", "Go to Definition", "Navigation", "arrow-right", ["F12"]],
+      ["go-to-type-definition", "Go to Type Definition", "Navigation", "code-brackets"],
+      ["go-to-implementation", "Go to Implementations", "Navigation", "layers", ["⌘", "F12"]],
       ["find-references", "Find All References", "Navigation", "search", ["⇧", "F12"]],
+      ["call-hierarchy", "Show Call Hierarchy", "Navigation", "fork", ["⇧", "⌥", "H"]],
       ["quick-fix", "Quick Fix…", "Editor", "lightbulb", ["⌘", "."]],
     );
     if (input.changedPaths.has(currentTab.path)) {
@@ -348,6 +355,26 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
   );
 
   return rows.map(spec);
+}
+
+const DOCUMENT_COMMANDS: Readonly<Record<string, (document: DocumentHandle) => void>> = {
+  "go-to-definition": (document) => document.goToDefinition(),
+  "go-to-type-definition": (document) => document.goToTypeDefinition(),
+  "go-to-implementation": (document) => document.goToImplementation(),
+  "find-references": (document) => document.findReferences(),
+  "call-hierarchy": (document) => document.callHierarchy(),
+  "parameter-hints": (document) => document.parameterHints(),
+  "format-document": (document) => void document.format(),
+  "rename-symbol": (document) => document.rename(),
+  "quick-fix": (document) => document.codeActions(),
+  "trigger-completion": (document) => document.triggerCompletion(),
+};
+
+/** Runs a command that acts on the focused editor's document, by the name the menus send. */
+export function runDocumentCommand(document: DocumentHandle | undefined, command: string): void {
+  if (document !== undefined && Object.hasOwn(DOCUMENT_COMMANDS, command)) {
+    DOCUMENT_COMMANDS[command]?.(document);
+  }
 }
 
 export function closeDeletedTabs(layout: SplitLayout, deletedPath: string): SplitLayout {
