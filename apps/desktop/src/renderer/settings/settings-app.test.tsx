@@ -170,7 +170,7 @@ test("a server from before pages places its settings by section, and an unknown 
   expect(settingsPage.get()).toBe("extensions");
 
   await open(host, "Nyte Server");
-  expect(host.querySelector("h1")?.textContent).toBe("Server");
+  expect(host.querySelector("h1")?.textContent).toBe("Nyte Server");
   expect(host.textContent).toContain("Keep run snapshots for");
   expect(host.textContent).not.toContain("Keep run snapshots for (days)");
 });

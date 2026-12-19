@@ -9,11 +9,9 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from "@nyte-ai/ui/number-field";
-import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { usePersisted } from "../lib/persisted.ts";
@@ -25,35 +23,31 @@ export const ROW_MARK = { "data-settings-row": "" } as const;
 
 const styles = create({
   head: { flexWrap: "nowrap" },
-  headCopy: { flexDirection: "row", alignItems: "center", gap: space.s3 },
-  tile: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: space.s8,
-    height: space.s8,
-    borderRadius: radius.control,
-    backgroundColor: role.fillTertiary,
-    color: role.contentSecondary,
-  },
-  headText: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
   headTitle: { fontWeight: type.weightMedium },
   headDetail: { display: "flex", alignItems: "center", gap: space.s1, minWidth: 0 },
   headActions: { gap: space.s2, flexWrap: "wrap" },
+  headLead: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.s3,
+    minWidth: 0,
+  },
+  headText: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
 });
 
 /**
- * The row that leads a status card, such as the server's or the update's: an icon, what it is and
- * where it stands, and the actions that change that.
+ * The row that leads a status card, such as the server's or the update's. It shows what the card
+ * is about and where it stands in `title` and `detail`, after the `leading` image that stands for
+ * it, with the actions that change it as `children`.
  */
 export function SettingsCardHead({
-  icon,
+  leading,
   title,
   detail,
   children,
 }: {
-  readonly icon: IconName;
+  readonly leading?: ReactNode;
   readonly title: ReactNode;
   readonly detail?: ReactNode;
   readonly children?: ReactNode;
@@ -68,10 +62,8 @@ export function SettingsCardHead({
         styles.head,
       )}
     >
-      <span {...props(settingsPatterns.rowCopy, styles.headCopy)}>
-        <span aria-hidden="true" {...props(styles.tile)}>
-          <Icon name={icon} size="sm" />
-        </span>
+      <span {...props(settingsPatterns.rowCopy, styles.headLead)}>
+        {leading}
         <span {...props(styles.headText)}>
           <span {...props(settingsPatterns.rowTitle, styles.headTitle)}>{title}</span>
           {detail !== undefined && (
@@ -190,12 +182,15 @@ export function SettingsSwitchRow({
   );
 }
 
+/** A settings row tied to a value kept on this Mac. */
 interface Bound<T> {
+  /** The stored value the row shows and sets. */
   readonly setting: Persisted<T>;
   readonly title: string;
   readonly description?: string;
 }
 
+/** A row with a switch that shows and sets a stored boolean. */
 export function SwitchRow(input: Bound<boolean>): ReactElement {
   const value = usePersisted(input.setting);
 
@@ -256,6 +251,7 @@ export function OptionSelect<T extends string>({
   );
 }
 
+/** A row with a menu that shows and sets a stored choice from `options`. */
 export function SelectRow<T extends string>(
   input: Bound<T> & { readonly options: readonly [Option<NoInfer<T>>, ...Option<NoInfer<T>>[]] },
 ): ReactElement {
@@ -274,6 +270,7 @@ export function SelectRow<T extends string>(
   );
 }
 
+/** A row with a number field that sets a stored number between `min` and `max` once committed. */
 export function NumberRow(
   input: Bound<number> & { readonly min: number; readonly max: number },
 ): ReactElement {

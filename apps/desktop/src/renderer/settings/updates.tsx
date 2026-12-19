@@ -8,6 +8,7 @@ import { errorMessage } from "../../shared/error-message.ts";
 import type { UpdateChannel } from "../../shared/update-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
+import { NyteAppIcon } from "./app-icon.tsx";
 import { OptionSelect, SettingsCardHead, SettingsRow, SettingsSection } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "./shell-value.ts";
@@ -25,7 +26,10 @@ const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000],
 ];
 
-/** How long ago `iso` was, in its largest whole unit: "2 minutes ago", "yesterday", "just now". */
+/**
+ * How long before `now` the time `iso` was, in its largest whole unit: "2 minutes ago",
+ * "yesterday", "just now". Returns `undefined` when `iso` isn't a readable time.
+ */
 export function ago(iso: string, now: number): string | undefined {
   const at = Date.parse(iso);
 
@@ -42,7 +46,7 @@ function checked(updates: ShellUpdates, now: number): string | undefined {
   return when === undefined ? undefined : `Last checked ${when}`;
 }
 
-/** The update card's heading and the line under it, for where this copy's next update stands. */
+/** The update card's heading and the line under it, saying where this copy's next update stands. */
 export function updateSummary(
   updates: ShellUpdates,
   now: number,
@@ -106,6 +110,7 @@ function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactEle
   if (updates.staged !== undefined || state.kind === "ready") {
     return (
       <Button
+        pill
         variant="solid"
         tone="primary"
         loading={restart.isPending}
@@ -119,6 +124,7 @@ function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactEle
 
   return (
     <Button
+      pill
       variant="outline"
       disabled={find.isPending || state.kind === "checking" || state.kind === "downloading"}
       onClick={() => find.mutate()}
@@ -141,8 +147,9 @@ function useMinuteClock(): number {
 }
 
 /**
- * The Updates page: a card that says where this copy's next update stands, a build an install
- * staged or one the feed downloaded, with Restart to Update or Check Now, and the channel it follows.
+ * The Updates page. A card says where this copy's next update stands: a build an install staged,
+ * or one the update feed downloaded. It offers Restart to Update or Check Now, and the channel the
+ * copy follows.
  */
 export function UpdatesSettings(): ReactElement {
   const bridge = getShellBridge();
@@ -160,7 +167,11 @@ export function UpdatesSettings(): ReactElement {
 
   return (
     <SettingsSection>
-      <SettingsCardHead icon="moon" title={summary?.title ?? "Nyte"} detail={summary?.detail}>
+      <SettingsCardHead
+        leading={<NyteAppIcon />}
+        title={summary?.title ?? "Nyte"}
+        detail={summary?.detail}
+      >
         {updates !== undefined && <UpdateAction updates={updates} />}
       </SettingsCardHead>
       <SettingsRow

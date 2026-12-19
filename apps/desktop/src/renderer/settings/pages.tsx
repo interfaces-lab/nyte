@@ -19,38 +19,50 @@ import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
  */
 export type SettingsGroupName = "server" | "this-mac" | "shared" | "data" | "more";
 
-/** What a page draws from: the window's server, and the feeds it watches once for every page. */
+/**
+ * What a page draws from: the window's server, and the feeds the window watches once and shares
+ * with every page.
+ */
 export interface PageContext {
+  /** The connection to the window's server. */
   readonly connection: Connection;
+  /** The server's status as this window sees it. */
   readonly server: ServerState;
   /** Every setting the server declares, for the pages that draw some with controls of their own. */
   readonly settings: readonly SettingsSetting[];
+  /** The server's models and providers, or `undefined` until they load. */
   readonly modelsView: ModelsView | undefined;
+  /** The model catalogue, or `undefined` until it loads or when it fails. */
   readonly catalog: ModelCatalog | undefined;
+  /** Why the catalogue failed to load, when it did. */
   readonly catalogError: string | undefined;
+  /** The server's workspaces. */
   readonly workspaces: readonly WorkspacesWorkspace[];
 }
 
+/** How one Settings page shows in the sidebar and what it draws. */
 export interface SettingsPageInfo {
   readonly title: string;
   readonly icon: IconName;
+  /** The sidebar group the page sits in. */
   readonly group: SettingsGroupName;
   /** Words search finds the page by, besides its title: what's on it, and the pages it took over. */
   readonly keywords: readonly string[];
   /** The line under its title, when the title alone doesn't say what it covers. */
   readonly scope?: string;
+  /** Draws the page's content. */
   readonly View: (context: PageContext) => ReactNode;
-  /** Controls beside the page's title that change everything under it. */
+  /** Controls beside the page's title, in the bar over it, that change everything under it. */
   readonly Actions?: () => ReactNode;
 }
 
 /**
- * Every page the app draws, in the sidebar's order. Adding a page is adding its entry here; the
- * sidebar, search, the window's last page and `openSettings` all read this.
+ * Every page the app draws, in the sidebar's order. To add a page, add its entry here. The
+ * sidebar, search, the window's last page and `openSettings` all read this list.
  */
 export const SETTINGS_PAGES = {
   server: {
-    title: "Server",
+    title: "Nyte Server",
     icon: "server",
     group: "server",
     keywords: [

@@ -1,8 +1,7 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { intent } from "@nyte-ai/ui/surface-theme";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -10,7 +9,9 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
 import { sidebar } from "../theme/schema.stylex.ts";
+import { NyteAppIcon } from "./app-icon.tsx";
 import type { NavigationEntry, NavigationGroup, SettingsSection } from "./sections.ts";
+import { ServerStatusDot } from "./server-card.tsx";
 import { STATUS_LABEL } from "./server-state.ts";
 import type { ServerStatus } from "./server-state.ts";
 
@@ -46,26 +47,9 @@ const styles = create({
     overflowY: "auto",
   },
   group: { display: "flex", flexDirection: "column", gap: sidebar.listGap },
-  serverTile: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: space.s8,
-    height: space.s8,
-    borderRadius: radius.control,
-    backgroundColor: role.fillTertiary,
-    color: role.contentSecondary,
-  },
-  serverTitle: { fontWeight: type.weightMedium },
+  serverLeading: { width: space.s8 },
+  serverLabel: { fontWeight: type.weightMedium },
   status: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
-  dot: {
-    width: space.s1_5,
-    height: space.s1_5,
-    flexShrink: 0,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentTertiary,
-  },
-  dotLit: { backgroundColor: role.contentAccent },
   highlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
   empty: {
     margin: 0,
@@ -75,7 +59,8 @@ const styles = create({
 });
 
 /**
- * The Settings window's sidebar: a search field over the pages in their groups. While it searches,
+ * The Settings window's sidebar: a search field over the server's entry, with the app's icon and
+ * the server's status, then the pages in groups drawn apart with no headings. While it searches,
  * the pages that match stand in one list, and Return opens the highlighted one.
  */
 export function SettingsNavigation({
@@ -86,6 +71,7 @@ export function SettingsNavigation({
 }: {
   /** The page the window shows, when it shows one. */
   readonly section: SettingsSection | undefined;
+  /** The groups to list, from `settingsNavigation`. */
   readonly navigation: readonly NavigationGroup[];
   /** How the Nyte Server entry reads. */
   readonly serverStatus: ServerStatus;
@@ -146,27 +132,18 @@ export function SettingsNavigation({
   const pageRow = (entry: NavigationEntry, lit: boolean): ReactElement => {
     const current = section === entry.to;
 
-    if (entry.to === "server" && !lit) {
+    if (entry.to === "server" && results === undefined) {
       return (
         <Row key={entry.to} size="lg" interactive selected={current} xstyle={rail.navRow}>
           <Row.Primary aria-current={current ? "page" : undefined} onClick={() => open(entry.to)}>
-            <Row.Leading>
-              <span aria-hidden="true" {...props(styles.serverTile)}>
-                <Icon name={entry.icon} size="sm" />
-              </span>
+            <Row.Leading xstyle={styles.serverLeading}>
+              <NyteAppIcon />
             </Row.Leading>
             <Row.Body>
-              <Row.Label xstyle={styles.serverTitle}>Nyte Server</Row.Label>
+              <Row.Label xstyle={styles.serverLabel}>{entry.title}</Row.Label>
               <Row.Description>
                 <span {...props(styles.status)}>
-                  <span
-                    aria-hidden="true"
-                    {...props(
-                      serverStatus === "update" ? intent.primary : intent.success,
-                      styles.dot,
-                      serverStatus !== "stopped" && styles.dotLit,
-                    )}
-                  />
+                  <ServerStatusDot status={serverStatus} />
                   {STATUS_LABEL[serverStatus]}
                 </span>
               </Row.Description>
@@ -195,7 +172,7 @@ export function SettingsNavigation({
 
   return (
     <nav aria-label="Settings" {...props(styles.navigation)}>
-      <InputGroup variant="quiet" xstyle={styles.search}>
+      <InputGroup variant="quiet" size="lg" pill xstyle={styles.search}>
         <span {...props(styles.searchIcon)}>
           <Icon name="search" size="sm" />
         </span>

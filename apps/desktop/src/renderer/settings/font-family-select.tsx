@@ -1,23 +1,25 @@
 import {
-  Autocomplete,
-  AutocompleteCollection,
-  AutocompleteContent,
-  AutocompleteEmpty,
-  AutocompleteGroup,
-  AutocompleteGroupLabel,
-  AutocompleteInput,
-  AutocompleteItem,
-  AutocompleteList,
-  AutocompleteSeparator,
-  AutocompleteStatus,
-  AutocompleteTrigger,
-} from "@nyte-ai/ui/autocomplete";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectSearch,
+  SelectSeparator,
+  SelectStatus,
+  SelectTrigger,
+  SelectValue,
+  useSelectFilter,
+} from "@nyte-ai/ui/select";
 import { type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { settingsStyles } from "./settings.stylex.ts";
+
+const FONT_LIMIT = 30;
 
 const styles = create({
   preview: {
@@ -75,6 +77,38 @@ export function fontSelectGroups<T extends string>(
   ];
 }
 
+/**
+ * The font groups whose labels `matches` the search `query`, with empty groups left out. At most
+ * `limit` fonts show across all groups, so a long font list stays quick to draw. The `selected`
+ * font stays when it matches, even past the limit.
+ */
+export function matchingFontGroups<T extends string>(
+  groups: readonly FontSelectGroup<T>[],
+  query: string,
+  selected: T,
+  matches: (label: string, query: string) => boolean,
+  limit: number,
+): readonly FontSelectGroup<T>[] {
+  const trimmed = query.trim();
+  let shown = 0;
+
+  return groups.flatMap((group) => {
+    const items = group.items.filter((option) => {
+      if (shown >= limit && option.value !== selected) return false;
+      if (trimmed !== "" && !matches(option.label, trimmed)) return false;
+      if (shown < limit) shown += 1;
+
+      return true;
+    });
+
+    return items.length === 0 ? [] : [{ ...group, items }];
+  });
+}
+
+/**
+ * A menu of fonts with a search field, each font drawn in its own face. `loading` shows a status
+ * line while the installed fonts are read.
+ */
 export function FontFamilySelect<T extends string>({
   label,
   value,
@@ -89,60 +123,56 @@ export function FontFamilySelect<T extends string>({
   readonly onValueChange: (value: T) => void;
 }): ReactElement {
   const [search, setSearch] = useState("");
-  const selected = groups.flatMap((group) => group.items).find((option) => option.value === value);
+  const { contains } = useSelectFilter();
+  const options = groups.flatMap((group) => group.items);
+  const selected = options.find((option) => option.value === value);
+  const shown = matchingFontGroups(groups, search, value, contains, FONT_LIMIT);
 
   return (
-    <Autocomplete
-      items={groups}
-      limit={30}
-      value={selected ?? null}
-      inputValue={search}
-      autoHighlight
-      onValueChange={(option) => {
-        if (option !== null) onValueChange(option.value);
-      }}
-      onInputValueChange={setSearch}
-    >
-      <AutocompleteTrigger aria-label={label} xstyle={settingsStyles.valueField}>
-        <span
-          {...props(text.sm, truncate, styles.preview)}
-          style={{ fontFamily: selected?.fontFamily }}
-        >
-          {selected?.label ?? value}
-        </span>
-      </AutocompleteTrigger>
-      <AutocompleteContent
-        align="end"
-        collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
+    <SelectFilterProvider filter={null} value={search} onValueChange={setSearch}>
+      <Select
+        items={options}
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) onValueChange(next);
+        }}
       >
-        <AutocompleteInput aria-label="Search fonts" placeholder="Search fonts" />
-        <AutocompleteStatus>{loading ? "Loading fonts…" : null}</AutocompleteStatus>
-        <AutocompleteList data-nyte-scrollport>
-          {(group: FontSelectGroup<T>, index: number) => (
-            <AutocompleteGroup key={group.id} items={group.items}>
+        <SelectTrigger aria-label={label} xstyle={settingsStyles.valueField}>
+          <SelectValue>
+            <span {...props(styles.preview)} style={{ fontFamily: selected?.fontFamily }}>
+              {selected?.label ?? value}
+            </span>
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent
+          align="end"
+          search={
+            <>
+              <SelectSearch aria-label="Search fonts" placeholder="Search fonts" />
+              <SelectStatus>{loading ? "Loading fonts…" : null}</SelectStatus>
+              <SelectEmpty>No fonts match “{search.trim()}”</SelectEmpty>
+            </>
+          }
+        >
+          {shown.map((group, index) => (
+            <SelectGroup key={group.id}>
               {group.title !== undefined && (
                 <>
-                  {index > 0 && <AutocompleteSeparator />}
-                  <AutocompleteGroupLabel>{group.title}</AutocompleteGroupLabel>
+                  {index > 0 && <SelectSeparator />}
+                  <SelectGroupLabel>{group.title}</SelectGroupLabel>
                 </>
               )}
-              <AutocompleteCollection>
-                {(option: FontOption<T>) => (
-                  <AutocompleteItem key={option.value} value={option}>
-                    <span
-                      {...props(text.sm, truncate, styles.preview)}
-                      style={{ fontFamily: option.fontFamily }}
-                    >
-                      {option.label}
-                    </span>
-                  </AutocompleteItem>
-                )}
-              </AutocompleteCollection>
-            </AutocompleteGroup>
-          )}
-        </AutocompleteList>
-        <AutocompleteEmpty>No fonts match “{search}”</AutocompleteEmpty>
-      </AutocompleteContent>
-    </Autocomplete>
+              {group.items.map((option) => (
+                <SelectItem key={option.value} value={option.value} label={option.label}>
+                  <span {...props(styles.preview)} style={{ fontFamily: option.fontFamily }}>
+                    {option.label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
+        </SelectContent>
+      </Select>
+    </SelectFilterProvider>
   );
 }

@@ -356,7 +356,7 @@ const styles = create({
     color: role.contentPrimary,
     fontWeight: type.weightMedium,
   },
-  address: { fontFamily: type.fontMono, color: role.contentSecondary },
+  address: { fontFamily: type.fontMono, color: role.contentSecondary, userSelect: "text" },
   pending: { color: role.contentTertiary },
   requests: { display: "flex", flexDirection: "column", gap: space.s2 },
   request: {

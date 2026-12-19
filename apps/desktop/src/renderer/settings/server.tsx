@@ -135,8 +135,8 @@ function RemoteAddress({
     >
       {address !== undefined ? (
         <>
-          <CopyButton label="Address" value={address} />
-          <Button variant="solid" tone="primary" onClick={onPair}>
+          <CopyButton label="Address" value={address} pill />
+          <Button pill variant="solid" tone="primary" onClick={onPair}>
             Pair Device…
           </Button>
         </>
@@ -174,6 +174,7 @@ function TailscaleSection({
       <FactRow glyph={<TailscaleMark />} title={title} detail={detail}>
         {status.state === "needs_login" && authUrl !== undefined && (
           <Button
+            pill
             variant="solid"
             tone="primary"
             disabled={pending}
@@ -183,7 +184,12 @@ function TailscaleSection({
           </Button>
         )}
         {signedIn && (
-          <Button variant="outline" disabled={pending} onClick={() => setConfirmingSignOut(true)}>
+          <Button
+            pill
+            variant="outline"
+            disabled={pending}
+            onClick={() => setConfirmingSignOut(true)}
+          >
             Sign Out…
           </Button>
         )}
@@ -305,6 +311,7 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
           }
         >
           <Button
+            pill
             variant="outline"
             disabled={unpair.isPending}
             onClick={() => setUnpairing({ key: device.key, name: device.name })}
@@ -339,8 +346,9 @@ function find(settings: readonly SettingsSetting[], id: string): SettingsSetting
 }
 
 /**
- * What working agents do when the Mac would sleep, from `agents.sleep`; from a server before it,
- * from whether it kept the Mac awake. Nothing when the server has neither.
+ * What working agents do when the Mac would sleep, read from `agents.sleep`. A server without that
+ * setting answers from `agents.keep_awake` instead. Returns `undefined` when the server has
+ * neither.
  */
 export function sleepChoice(settings: readonly SettingsSetting[]): string | undefined {
   const sleep = find(settings, "agents.sleep");
@@ -357,7 +365,10 @@ export function sleepChoice(settings: readonly SettingsSetting[]): string | unde
   return settingValue(awake) === false ? "pause" : "keep_awake";
 }
 
-/** What to set for `choice`: `agents.sleep`, or on a server before it, the two switches. */
+/**
+ * The setting changes that store `choice`. That is `agents.sleep`, or on a server without it, the
+ * `agents.keep_awake` and `agents.pause_on_sleep` switches.
+ */
 export function sleepChanges(
   settings: readonly SettingsSetting[],
   choice: string,
@@ -433,8 +444,8 @@ function AgentRows({
 }
 
 /**
- * The Server page: the server's card with restart and stop, its name and the address its devices
- * reach it at, Tailscale, the devices paired with it, and what agents do while the Mac sleeps.
+ * The Server page: its card with Restart and Stop and its name, the address its devices reach it
+ * at, Tailscale, the devices paired with it, and what agents do while the Mac sleeps.
  */
 export function ServerSettings({
   connection,
@@ -499,18 +510,19 @@ export function ServerSettings({
 
   return (
     <>
-      <ServerCard connection={connection} server={server} info={info} providerName={providerName} />
-      {running && data !== undefined && (
-        <SettingsSection>
+      <ServerCard connection={connection} server={server} info={info} providerName={providerName}>
+        {running && data !== undefined && (
           <NameRow
             key={data.name}
             name={data.name}
             pending={rename.isPending}
             onRename={(name) => rename.mutate(name)}
           />
-          {status?.enabled === true && (
-            <RemoteAddress status={status} onPair={() => setPairing(true)} />
-          )}
+        )}
+      </ServerCard>
+      {running && status?.enabled === true && (
+        <SettingsSection title="Remote Access">
+          <RemoteAddress status={status} onPair={() => setPairing(true)} />
         </SettingsSection>
       )}
       {running && status !== null && (
@@ -542,7 +554,7 @@ export function ServerSettings({
 
 const styles = create({
   numbers: { fontVariantNumeric: "tabular-nums" },
-  address: { fontFamily: type.fontMono, overflowWrap: "anywhere" },
+  address: { fontFamily: type.fontMono, overflowWrap: "anywhere", userSelect: "text" },
   mark: { width: glyph.md, height: glyph.md },
   markLit: { fill: role.contentSecondary },
   markDim: { fill: role.contentQuaternary },

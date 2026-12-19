@@ -150,6 +150,7 @@ const styles = create({
     fontFamily: type.fontMono,
     fontSize: type.fontCode,
     lineHeight: type.leadingBase,
+    userSelect: "text",
   },
   value: {
     gridArea: "value",

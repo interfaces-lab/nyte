@@ -93,7 +93,11 @@ export const settingsPatterns = create({
       "@container (max-width: 500px)": "column",
     },
     flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: {
+      default: "center",
+      "@media (max-width: 500px)": "stretch",
+      "@container (max-width: 500px)": "stretch",
+    },
     alignSelf: "stretch",
     gap: {
       default: space.s5,

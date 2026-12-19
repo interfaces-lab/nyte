@@ -71,7 +71,11 @@ function DefaultModel({
   );
 }
 
-/** Where web search goes and whether its key is saved, from the provider and key settings. */
+/**
+ * Where web search goes and whether its key is saved, read from the provider and key settings.
+ * `chosen` is the provider's value and `name` its title. `key` is that provider's API key
+ * setting, when it has one. Returns `undefined` when the server has no web search provider setting.
+ */
 export function webSearch(settings: readonly SettingsSetting[]):
   | {
       readonly provider: SettingsSetting;
@@ -131,7 +135,7 @@ function WebSearchRow({
           onValueChange={(value) => apply.mutate({ id: provider.id, value })}
         />
         {key !== undefined && (
-          <Button variant="outline" onClick={() => setKeying(true)}>
+          <Button variant="outline" pill onClick={() => setKeying(true)}>
             {key.set === true ? "Change Key…" : "Add Key…"}
           </Button>
         )}
@@ -188,7 +192,7 @@ function SavedSecretsRow({ connection }: { readonly connection: Connection }): R
             : `${String(count)} ${count === 1 ? "secret" : "secrets"} for MCP servers and tools`
       }
     >
-      <Button variant="outline" onClick={() => setManaging(true)}>
+      <Button variant="outline" pill onClick={() => setManaging(true)}>
         Manage…
       </Button>
       {managing && (

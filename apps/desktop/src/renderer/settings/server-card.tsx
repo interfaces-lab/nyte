@@ -2,29 +2,33 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { Popover } from "@nyte-ai/ui/popover";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { developerMode } from "./general.tsx";
+import { NyteAppIcon } from "./app-icon.tsx";
 import { SettingsCardHead, SettingsSection } from "./rows.tsx";
-import type { ServerState } from "./server-state.ts";
+import type { ServerState, ServerStatus } from "./server-state.ts";
 import { drifted } from "./server-state.ts";
 import { losesWork, readServerWork, workSentence } from "./server-work.ts";
 
-/** What `server.watch` says of the running server; `started_at` only from a server that reports it. */
+/** What `server.watch` says of the running server. */
 export interface ServerInfo {
   readonly version: string;
   readonly build: string;
+  /** The home folder of the user the server runs as. */
   readonly home?: string;
+  /** When the server started, as an ISO 8601 time. Only a server that reports it sends it. */
   readonly started_at?: string;
 }
 
@@ -32,7 +36,10 @@ type ServerAction = "restart" | "stop" | "start";
 
 const MINUTE = 60_000;
 
-/** How long the server has run, in its two largest units: "15h 57m", "3d 4h", "12m". */
+/**
+ * How long the server has run at `now`, in its two largest units: "15h 57m", "3d 4h", "12m".
+ * Returns `undefined` when `startedAt` isn't a readable time.
+ */
 export function formatUptime(startedAt: string, now: number): string | undefined {
   const started = Date.parse(startedAt);
 
@@ -69,6 +76,16 @@ const styles = create({
     maxWidth: 360,
   },
   term: { color: role.contentSecondary },
+  status: { minWidth: 0, fontVariantNumeric: "tabular-nums" },
+  dot: {
+    width: space.s1_5,
+    height: space.s1_5,
+    flexShrink: 0,
+    marginInlineEnd: space.s0_5,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentTertiary,
+  },
+  dotLit: { backgroundColor: role.contentAccent },
   fact: {
     margin: 0,
     overflowWrap: "anywhere",
@@ -170,20 +187,37 @@ const PENDING: Readonly<Record<ServerAction, string>> = {
   start: "Starting…",
 };
 
+/** The server's status as a dot: lit while it runs, in the primary tone when an update waits. */
+export function ServerStatusDot({ status }: { readonly status: ServerStatus }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      {...props(
+        status === "update" ? intent.primary : intent.success,
+        styles.dot,
+        status !== "stopped" && styles.dotLit,
+      )}
+    />
+  );
+}
+
 /**
- * The card at the top of the Server page: how long the server has run and on which build, and
- * Restart, Stop or Start. Restart and Stop ask first only when the server says work would be lost.
+ * The card at the top of the Server page: the app's icon, how long the server has run and on which
+ * build, and Restart, Stop or Start, over the rows in `children`. Restart and Stop ask first only
+ * when the server says work would be lost. `providerName` names the providers in that question.
  */
 export function ServerCard({
   connection,
   server,
   info,
   providerName,
+  children,
 }: {
   readonly connection: Connection;
   readonly server: ServerState;
   readonly info: ServerInfo | undefined;
   readonly providerName: (provider: string) => string;
+  readonly children?: ReactNode;
 }): ReactElement {
   const bridge = getShellBridge();
   const now = useMinuteClock();
@@ -230,11 +264,12 @@ export function ServerCard({
   return (
     <SettingsSection>
       <SettingsCardHead
-        icon="server"
+        leading={<NyteAppIcon />}
         title="Nyte Server"
         detail={
           <>
-            <span>
+            <ServerStatusDot status={server.status} />
+            <span {...props(styles.status)}>
               {act.isPending && act.variables !== undefined
                 ? PENDING[act.variables]
                 : serverDetail(server, info, now)}
@@ -244,7 +279,13 @@ export function ServerCard({
         }
       >
         {!web && server.status === "stopped" && (
-          <Button variant="solid" tone="primary" loading={busy} onClick={() => act.mutate("start")}>
+          <Button
+            variant="solid"
+            tone="primary"
+            pill
+            loading={busy}
+            onClick={() => act.mutate("start")}
+          >
             Start
           </Button>
         )}
@@ -254,22 +295,30 @@ export function ServerCard({
               <Button
                 variant="solid"
                 tone="primary"
+                pill
                 disabled={busy}
                 onClick={() => weigh("restart")}
               >
                 Restart to Use {installed.version}
               </Button>
             ) : (
-              <Button variant="outline" disabled={busy} onClick={() => weigh("restart")}>
+              <Button variant="outline" pill disabled={busy} onClick={() => weigh("restart")}>
                 Restart…
               </Button>
             )}
-            <Button variant="outline" tone="danger" disabled={busy} onClick={() => weigh("stop")}>
+            <Button
+              variant="outline"
+              tone="danger"
+              pill
+              disabled={busy}
+              onClick={() => weigh("stop")}
+            >
               Stop…
             </Button>
           </>
         )}
       </SettingsCardHead>
+      {children}
       {asking !== undefined && (
         <ConfirmDialog
           open

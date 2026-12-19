@@ -1,9 +1,10 @@
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { FormEvent, ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Input } from "@nyte-ai/ui/input";
+import { PasswordField } from "@nyte-ai/ui/password-field";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { browserBridge } from "./browser-bridge.ts";
@@ -29,9 +30,14 @@ interface LoginDialogProps {
   readonly realm: string;
 }
 
+/**
+ * Asks for a username and password when a page in the Browser tab needs HTTP sign-in. Submitting
+ * sends the credentials to the page, and cancelling or closing the dialog declines.
+ */
 export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactElement {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const passwordId = useId();
 
   const answer = (
     credentials: { readonly username: string; readonly password: string } | undefined,
@@ -69,15 +75,17 @@ export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactEl
               onValueChange={setUsername}
             />
           </label>
-          <label {...props(styles.field)}>
-            <span {...props(styles.label)}>Password</span>
-            <Input
-              type="password"
+          <div {...props(styles.field)}>
+            <label htmlFor={passwordId} {...props(styles.label)}>
+              Password
+            </label>
+            <PasswordField
+              id={passwordId}
               autoComplete="current-password"
               value={password}
               onValueChange={setPassword}
             />
-          </label>
+          </div>
           <Dialog.Footer>
             <Button type="button" onClick={() => answer(undefined)}>
               Cancel

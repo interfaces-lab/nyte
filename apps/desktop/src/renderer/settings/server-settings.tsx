@@ -1,5 +1,6 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
+import { PasswordField } from "@nyte-ai/ui/password-field";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Switch } from "@nyte-ai/ui/switch";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -15,7 +16,7 @@ import { useMutation } from "../lib/use-mutation.ts";
 import type { SettingsGroup as PluginGroup } from "./placement.ts";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
-/** Sets a server setting, saying so when the server refuses. */
+/** Sets a server setting with `settings.set`, and shows an error toast when the server refuses. */
 export function useApplySetting(connection: Connection) {
   return useMutation({
     mutationFn: (input: { readonly id: string; readonly value: Json }) =>
@@ -30,9 +31,9 @@ export function useApplySetting(connection: Connection) {
 }
 
 /**
- * Server settings on a page, one card per group, each setting with the field its type calls for.
- * On Extensions each card has its section's title; on the app's pages, whose own controls lead,
- * the cards have none.
+ * Draws server settings on a page, one card per group, each setting with the field its type calls
+ * for. With `titled` each card shows its group's title, as on Extensions. The app's pages leave it
+ * off, since their own controls lead.
  */
 export function PluginGroups({
   connection,
@@ -69,6 +70,10 @@ export function PluginGroups({
   );
 }
 
+/**
+ * The control for one server setting, picked by its type: a switch, a text, number or secret
+ * field, a menu of choices, or toggles for a `multiple` setting. `onApply` gets the new value.
+ */
 export function PluginSetting({
   setting,
   disabled,
@@ -127,7 +132,7 @@ interface FieldProps {
   readonly onApply: (value: Json) => void;
 }
 
-/** The values a `multiple` setting holds; anything else in it is dropped. */
+/** The string values a `multiple` setting holds. Anything else in it is dropped. */
 export function chosenValues(setting: SettingInfo): readonly string[] {
   const value = settingValue(setting);
 
@@ -242,9 +247,9 @@ function SecretField({ setting, disabled, onApply }: FieldProps): ReactElement {
         setDraft("");
       }}
     >
-      <Input
+      <PasswordField
         variant="code"
-        type="password"
+        toggleLabel={`Show ${setting.title}`}
         aria-label={setting.title}
         autoComplete="off"
         spellCheck={false}

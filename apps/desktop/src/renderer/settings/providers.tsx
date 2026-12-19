@@ -19,6 +19,7 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { Input } from "@nyte-ai/ui/input";
+import { PasswordField } from "@nyte-ai/ui/password-field";
 import { Switch } from "@nyte-ai/ui/switch";
 import { providerIcon } from "../models/picker-state.ts";
 import type { ModelCatalog, ModelOption, ModelListing, ProviderStatus } from "@nyte-ai/sdk/view";
@@ -204,6 +205,16 @@ function InlineForm({
   const [draft, setDraft] = useState(current);
   const value = draft.trim();
   const ready = value !== "" && value !== current;
+  const fieldProps = {
+    "aria-label": label,
+    autoComplete: "off",
+    spellCheck: false,
+    placeholder,
+    value: draft,
+    disabled: pending,
+    xstyle: signInStyles.keyInput,
+    onValueChange: setDraft,
+  };
 
   useMountEffect(() => {
     field.current?.focus();
@@ -220,19 +231,11 @@ function InlineForm({
       }}
     >
       <div {...props(signInStyles.keyRow)}>
-        <Input
-          ref={field}
-          variant={secret ? "code" : undefined}
-          type={secret ? "password" : undefined}
-          aria-label={label}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={placeholder}
-          value={draft}
-          disabled={pending}
-          xstyle={signInStyles.keyInput}
-          onValueChange={setDraft}
-        />
+        {secret ? (
+          <PasswordField ref={field} variant="code" toggleLabel={`Show ${label}`} {...fieldProps} />
+        ) : (
+          <Input ref={field} {...fieldProps} />
+        )}
         <Button type="submit" variant="solid" tone="primary" loading={pending} disabled={!ready}>
           {submitLabel}
         </Button>
@@ -489,6 +492,7 @@ function ProviderRow({
         unknown ? undefined : attempt !== undefined && attempt.method === "browser" ? (
           <Button
             variant="outline"
+            pill
             loading={attempt.cancelling}
             onClick={() => cancelLogin(provider.id)}
           >
@@ -506,7 +510,7 @@ function ProviderRow({
               <Menu>
                 <MenuTrigger
                   render={
-                    <Button variant="outline" loading={login.isPending} disabled={busy}>
+                    <Button variant="outline" pill loading={login.isPending} disabled={busy}>
                       {connect}
                       <span {...props(srOnly)}>
                         {agent ? " to " : " "}
@@ -532,6 +536,7 @@ function ProviderRow({
             ) : (
               <Button
                 variant="outline"
+                pill
                 loading={login.isPending}
                 disabled={logout.isPending}
                 aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
@@ -565,6 +570,7 @@ function ProviderRow({
             {browsable && (
               <Button
                 variant="outline"
+                pill
                 aria-expanded={modelsOpen}
                 onClick={() => {
                   setRenameOpen(false);
@@ -689,6 +695,7 @@ export function ProvidersSettings({
           </div>
           <Button
             variant="outline"
+            pill
             icon="plus"
             disabled={addable.length === 0}
             onClick={() => setFinding(true)}

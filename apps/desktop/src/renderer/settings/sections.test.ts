@@ -12,7 +12,7 @@ const titles = (navigation: ReturnType<typeof settingsNavigation>): string[][] =
 
 test("the sidebar has the server, then General · Appearance · Editor | Models · Notifications | Usage · Updates", () => {
   expect(titles(settingsNavigation(placeSettings([])))).toEqual([
-    ["Server"],
+    ["Nyte Server"],
     ["General", "Appearance", "Editor"],
     ["Models", "Notifications"],
     ["Usage", "Updates"],
@@ -44,7 +44,7 @@ test("search finds every setting by its old page's name and by the titles the se
   );
   expect(keywords("Appearance")).toEqual(expect.arrayContaining(["themes", "chats", "terminal"]));
   expect(keywords("General")).toEqual(expect.arrayContaining(["developer"]));
-  expect(keywords("Server")).toEqual(expect.arrayContaining(["storage", "agents"]));
+  expect(keywords("Nyte Server")).toEqual(expect.arrayContaining(["storage", "agents"]));
   expect(keywords("Notifications")).toEqual(expect.arrayContaining(["push"]));
 });
 
@@ -66,7 +66,7 @@ test("the window shows the page kept, waits for Extensions while settings load, 
   const navigation = settingsNavigation(placeSettings([]));
 
   expect(shownPage(navigation, "providers", true)?.title).toBe("Models");
-  expect(shownPage(navigation, "page:Storage", true)?.title).toBe("Server");
+  expect(shownPage(navigation, "page:Storage", true)?.title).toBe("Nyte Server");
   expect(shownPage(navigation, "page:Later", false)).toBeUndefined();
   expect(shownPage(navigation, "page:Gone", true)?.title).toBe("General");
   expect(shownPage(navigation, "profile", false)?.title).toBe("General");

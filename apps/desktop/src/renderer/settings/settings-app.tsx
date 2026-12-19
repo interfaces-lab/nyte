@@ -1,31 +1,34 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { useModelsFeed, useSettingsFeed, useWorkspacesFeed } from "@nyte-ai/sdk/react";
 import { toModelCatalog } from "@nyte-ai/sdk/view";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { Button } from "@nyte-ai/ui/button";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import type { ReactElement } from "react";
+import { useEffectEvent, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { persisted, usePersisted } from "../lib/persisted.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
-import { cardSurface } from "../shell/pane-chrome.tsx";
 import { SidebarHead } from "../shell/titlebar.tsx";
 import { shell } from "../theme/schema.stylex.ts";
-import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
 import type { PageContext, SettingsPageInfo } from "./pages.tsx";
 import { placeSettings } from "./placement.ts";
 import type { SettingsGroup } from "./placement.ts";
+import { NO_HISTORY, step, visit } from "./page-history.ts";
 import { PluginGroups } from "./server-settings.tsx";
 import { useServerState } from "./server-state.ts";
 import { settingsStyles as page } from "./settings.stylex.ts";
 import { readOpenSection, sectionPage, settingsNavigation, shownPage } from "./sections.ts";
-import type { NavigationEntry } from "./sections.ts";
+import type { NavigationEntry, SettingsSection } from "./sections.ts";
 
 /** The page the Settings window shows, kept for the next time it opens. */
 export const settingsPage = persisted("nyte.desktop.settings.page.v1", Type.String(), "");
@@ -42,13 +45,7 @@ const styles = create({
     backgroundImage: `linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial})`,
     color: role.contentPrimary,
     fontFamily: type.fontSans,
-  },
-  dragBand: {
-    position: "absolute",
-    insetBlockStart: 0,
-    insetInline: 0,
-    height: shell.cardInset,
-    WebkitAppRegion: "drag",
+    userSelect: "none",
   },
   sidebar: {
     display: "flex",
@@ -58,34 +55,93 @@ const styles = create({
     minHeight: 0,
     paddingInline: shell.cardInset,
   },
-  card: {
+  content: {
     position: "relative",
     display: "flex",
     flexDirection: "column",
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-    marginBlock: shell.cardInset,
-    marginInlineEnd: shell.cardInset,
-    overflow: "clip",
+    backgroundColor: role.surfaceMaterial,
   },
-  cardDrag: {
-    position: "absolute",
-    insetBlockStart: 0,
-    insetInline: 0,
-    height: shell.headerHeight,
+  titlebar: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s3,
+    flexShrink: 0,
+    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
+    paddingInline: space.s3,
     WebkitAppRegion: "drag",
   },
-  titleRow: { alignItems: "flex-end" },
-  heading: { display: "flex", flexDirection: "column", gap: space.s1, minWidth: 0 },
+  steps: {
+    display: "inline-flex",
+    flexShrink: 0,
+    padding: space.s0_5,
+    borderRadius: radius.pill,
+    backgroundColor: role.fillTertiary,
+    WebkitAppRegion: "no-drag",
+  },
+  title: { flex: 1, minWidth: 0, margin: 0, fontWeight: type.weightSemibold },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s2,
+    flexShrink: 0,
+    WebkitAppRegion: "no-drag",
+  },
+  inner: { paddingBlockStart: space.s2 },
   scope: {
     margin: 0,
+    paddingInline: space.s1,
     color: role.contentSecondary,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
     textWrap: "pretty",
   },
 });
+
+function PageBar({
+  title,
+  actions,
+  canBack,
+  canForward,
+  mac,
+  onStep,
+}: {
+  readonly title: string | undefined;
+  readonly actions: ReactNode;
+  readonly canBack: boolean;
+  readonly canForward: boolean;
+  readonly mac: boolean;
+  readonly onStep: (direction: "back" | "forward") => void;
+}): ReactElement {
+  return (
+    <header {...props(styles.titlebar)}>
+      <span role="group" aria-label="History" {...props(styles.steps)}>
+        <Button
+          pill
+          iconOnly
+          icon="chevron-left"
+          aria-label="Back"
+          aria-keyshortcuts={mac ? "Meta+[" : "Alt+ArrowLeft"}
+          disabled={!canBack}
+          onClick={() => onStep("back")}
+        />
+        <Button
+          pill
+          iconOnly
+          icon="chevron-right"
+          aria-label="Forward"
+          aria-keyshortcuts={mac ? "Meta+]" : "Alt+ArrowRight"}
+          disabled={!canForward}
+          onClick={() => onStep("forward")}
+        />
+      </span>
+      <h1 {...props(text.lg, truncate, styles.title)}>{title}</h1>
+      {actions !== undefined && <div {...props(styles.actions)}>{actions}</div>}
+    </header>
+  );
+}
 
 function SettingsPage({
   entry,
@@ -100,14 +156,8 @@ function SettingsPage({
 
   return (
     <div data-nyte-scrollport="balanced" {...props(page.content)}>
-      <div {...props(page.contentInner)}>
-        <div {...props(page.titleRow, styles.titleRow)}>
-          <div {...props(styles.heading)}>
-            <h1 {...props(settingsPatterns.pageTitle)}>{entry.title}</h1>
-            {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
-          </div>
-          {app.Actions?.()}
-        </div>
+      <div {...props(page.contentInner, styles.inner)}>
+        {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
         {app.View(context)}
         <PluginGroups
           connection={context.connection}
@@ -120,8 +170,9 @@ function SettingsPage({
 }
 
 /**
- * The Settings window both apps share: its sidebar, the Nyte Server entry with its status over
- * the app's pages, and the page picked in a card beside it.
+ * The Settings window that Nyte and Nyte Code share. The sidebar lists the Nyte Server entry, with
+ * its status, above the app's pages. The picked page shows beside it on a surface ruled off from
+ * the sidebar, under a bar with Back, Forward and the page's title.
  */
 export function SettingsApp({ connection }: { readonly connection: Connection }): ReactElement {
   const kept = usePersisted(settingsPage);
@@ -129,15 +180,10 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
 
+  const mac = getShellBridge().platform === "darwin";
+  const [history, setHistory] = useState(NO_HISTORY);
+
   useRevealHold(settingsFeed.status === "loading");
-
-  useMountEffect(() =>
-    getShellBridge().onSettingsPage((page) => {
-      const asked = readOpenSection(page);
-
-      if (asked !== undefined) settingsPage.set(asked);
-    }),
-  );
 
   const server = useServerState(connection);
   const settings = settingsFeed.status === "ready" ? settingsFeed.data.settings : [];
@@ -146,6 +192,52 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const entry = shownPage(navigation, kept, settingsFeed.status !== "loading");
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const asked = readOpenSection(kept);
+  const shown = entry?.to ?? (asked === undefined ? undefined : sectionPage(asked));
+  const pageInfo: SettingsPageInfo | undefined =
+    entry === undefined ? undefined : SETTINGS_PAGES[entry.to];
+
+  const open = (to: SettingsSection): void => {
+    setHistory((last) => visit(last, shown, to));
+    settingsPage.set(to);
+  };
+
+  const walk = (direction: "back" | "forward"): void => {
+    const next = step(history, shown, direction);
+
+    if (next === undefined) return;
+    setHistory(next.history);
+    settingsPage.set(next.to);
+  };
+
+  const onAskedPage = useEffectEvent((page: string) => {
+    const opened = readOpenSection(page);
+
+    if (opened !== undefined) {
+      setHistory((last) => visit(last, shown, sectionPage(opened)));
+      settingsPage.set(opened);
+    }
+  });
+
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const back = mac ? "[" : "ArrowLeft";
+    const forward = mac ? "]" : "ArrowRight";
+
+    if (!(mac ? event.metaKey : event.altKey) || (event.key !== back && event.key !== forward)) {
+      return;
+    }
+    event.preventDefault();
+    walk(event.key === back ? "back" : "forward");
+  });
+
+  useMountEffect(() => getShellBridge().onSettingsPage((page) => onAskedPage(page)));
+
+  useMountEffect(() => {
+    const listener = (event: KeyboardEvent): void => onKeyDown(event);
+
+    window.addEventListener("keydown", listener);
+
+    return () => window.removeEventListener("keydown", listener);
+  });
 
   const context: PageContext = {
     connection,
@@ -161,18 +253,24 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     <TooltipProvider>
       <ToastProvider>
         <div {...props(styles.window)}>
-          <div aria-hidden {...props(styles.dragBand)} />
           <aside {...props(styles.sidebar)}>
             <SidebarHead open width={SIDEBAR_WIDTH} />
             <SettingsNavigation
-              section={entry?.to ?? (asked === undefined ? undefined : sectionPage(asked))}
+              section={shown}
               navigation={navigation}
               serverStatus={server.status}
-              onSection={(section) => settingsPage.set(section)}
+              onSection={open}
             />
           </aside>
-          <main {...props(cardSurface, styles.card)}>
-            <div aria-hidden {...props(styles.cardDrag)} />
+          <main {...props(styles.content, hairline.inlineStart)}>
+            <PageBar
+              title={entry?.title}
+              actions={pageInfo?.Actions?.()}
+              canBack={history.back.length > 0}
+              canForward={history.forward.length > 0}
+              mac={mac}
+              onStep={walk}
+            />
             {entry !== undefined && (
               <SettingsPage
                 key={entry.to}

@@ -6,6 +6,7 @@ import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { Link } from "@nyte-ai/ui/link";
+import { PasswordField } from "@nyte-ai/ui/password-field";
 import { toast } from "@nyte-ai/ui/toast";
 import { answerLogin } from "./login-attempts.ts";
 import type { LoginAttemptView } from "./login-attempts.ts";
@@ -105,6 +106,17 @@ function AnswerForm({
     );
   }
 
+  const fieldProps = {
+    "aria-label": label,
+    autoComplete: "off",
+    spellCheck: false,
+    placeholder,
+    value: code,
+    disabled: send.isPending,
+    xstyle: styles.keyInput,
+    onValueChange: setCode,
+  };
+
   return (
     <form
       {...props(styles.keyRow)}
@@ -114,18 +126,11 @@ function AnswerForm({
         if (!send.isPending && code.trim() !== "") send.mutate(code.trim());
       }}
     >
-      <Input
-        variant="code"
-        type={secret ? "password" : undefined}
-        aria-label={label}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        value={code}
-        disabled={send.isPending}
-        xstyle={styles.keyInput}
-        onValueChange={setCode}
-      />
+      {secret ? (
+        <PasswordField variant="code" toggleLabel="Show secret" {...fieldProps} />
+      ) : (
+        <Input variant="code" {...fieldProps} />
+      )}
       <Button
         type="submit"
         variant="outline"

@@ -17,7 +17,10 @@ import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.ts
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "./shell-value.ts";
 
-/** Developer Mode: the server's local API socket and other tools for working on Nyte itself. */
+/**
+ * Whether Developer Mode is on. It shows the server's local API socket and other tools for working
+ * on Nyte itself.
+ */
 export const developerMode = persisted(
   "nyte.desktop.code.developer-mode.v1",
   Type.Boolean(),
@@ -62,6 +65,7 @@ function DefaultAppRow(): ReactElement | null {
       {found?.kind !== "nyte" && (
         <Button
           variant="outline"
+          pill
           disabled={found === undefined || claim.isPending}
           onClick={() => claim.mutate()}
         >
@@ -119,8 +123,8 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
 
 /**
  * The General page: where folders and files opened from Finder go, the window a launch opens,
- * whether Finder opens code and text files in Nyte, and Developer Mode. Only the Nyte app keeps
- * the first three; in a browser the page holds Developer Mode and the server's general settings.
+ * whether Finder opens code and text files in Nyte, and Developer Mode. Only the Nyte app has the
+ * first three. In a browser the page holds Developer Mode and the server's general settings.
  */
 export function GeneralSettings(): ReactElement {
   const platform = getShellBridge().platform;
