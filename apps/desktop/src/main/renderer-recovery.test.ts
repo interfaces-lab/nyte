@@ -76,3 +76,23 @@ test("a renderer that ended cleanly, or a window that is gone, isn't loaded agai
   stop();
   expect(window.webContents.listenerCount("render-process-gone")).toBe(0);
 });
+
+test("stopping once the window has closed leaves its page alone, as Electron's closed window throws on it", () => {
+  const contents = new EventEmitter();
+  let closed = false;
+  const window = {
+    isDestroyed: () => closed,
+    get webContents() {
+      if (closed) throw new TypeError("Object has been destroyed");
+
+      return contents;
+    },
+  };
+
+  const stop = recoverRenderer(window, { gone: () => undefined, reload: () => undefined });
+
+  closed = true;
+
+  expect(stop).not.toThrow();
+  expect(contents.listenerCount("render-process-gone")).toBe(0);
+});

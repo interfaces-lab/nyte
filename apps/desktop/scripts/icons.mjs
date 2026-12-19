@@ -82,9 +82,9 @@ try {
   run("iconutil", ["--convert", "icns", iconset, "--output", join(build, "icon.icns")]);
 
   await copyFile(mac[1024], join(build, "icon.png"));
-  await copyFile(mac[256], join(resources, "icon.png"));
+  await copyFile(mac[512], join(resources, "icon.png"));
   await copyFile(
-    await render("day", 256, macPlate(256), ["--shadow"]),
+    await render("day", 512, macPlate(512), ["--shadow"]),
     join(resources, "icon-day.png"),
   );
 

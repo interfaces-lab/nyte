@@ -32,8 +32,10 @@ const POSITIONAL_LIMIT = 21;
 
 const RELEASE_VERSION = "NYTE_RELEASE_VERSION=";
 
+/** Matches the name of a staged build's folder, as {@link stagedFolder} writes it. */
 export const STAGED_FOLDER = /^nyte-.+-\d{8}T\d{6}Z$/u;
 
+/** The help text the install script prints for an unknown option. */
 export const USAGE = `Usage:
   pnpm install:desktop [--head]  build the app around the installed server, engine and TUI, and stage it
   pnpm install:server [--head]   build the app, server, engine and TUI, and stage them
@@ -45,8 +47,11 @@ server running, the build goes straight to /Applications.
 --head  build the last commit, in a worktree kept at ~/.nyte/build/head, instead of the working tree`;
 
 /**
+ * Reads the install script's options. A lone `--`, which pnpm passes through, is skipped.
+ *
  * @param {readonly string[]} argv
- * @returns {{ server: boolean, head: boolean } | undefined}
+ * @returns {{ server: boolean, head: boolean } | undefined} undefined for an unknown or repeated
+ *   option
  */
 export function parseOptions(argv) {
   const options = argv.filter((argument) => argument !== "--");
@@ -142,25 +147,31 @@ function sorted(record) {
  * Decides whether a build keeps the CLI version it builds on, and which pieces it brings.
  * install:desktop always keeps it; install:server keeps it when the sources recorded for that
  * version match. Server and engine share one version, since `engine.hello` turns away any other.
+ * A staged baseline's parts still differ from what's installed, so the new build brings them too.
  *
  * @param {{
  *   server: boolean,
- *   baseline: { version: string } | undefined,
+ *   baseline: { version: string, parts?: readonly string[] } | undefined,
  *   recorded: Record<string, Record<string, string>>,
  *   hashes: Record<string, string>,
  * }} build
  * @returns {{ keep: boolean, parts: string[] }}
  */
 export function versionPlan({ server, baseline, recorded, hashes }) {
-  if (!server) return { keep: true, parts: ["app"] };
   const before = baseline === undefined ? undefined : recorded[baseline.version];
-  const changed = CLI_PARTS.filter((part) => before?.[part] !== hashes[part]);
+  const changed = server ? CLI_PARTS.filter((part) => before?.[part] !== hashes[part]) : [];
+  const parts = PARTS.filter(
+    (part) => part === "app" || changed.includes(part) || baseline?.parts?.includes(part),
+  );
 
-  return { keep: baseline !== undefined && changed.length === 0, parts: ["app", ...changed] };
+  return { keep: !server || (baseline !== undefined && changed.length === 0), parts };
 }
 
 /**
- * @param {string} text sources.json, which maps each CLI version built here to its source hashes
+ * Reads sources.json, which maps each CLI version built here to its source hashes. Text that
+ * isn't a JSON object reads as no versions.
+ *
+ * @param {string} text
  * @returns {Record<string, Record<string, string>>}
  */
 export function parseSources(text) {
@@ -174,6 +185,9 @@ export function parseSources(text) {
 }
 
 /**
+ * Records the source hashes `version` was built from, replacing any older entry for it. It keeps
+ * the most recent `limit` versions and returns a new record.
+ *
  * @param {Record<string, Record<string, string>>} recorded
  * @param {string} version
  * @param {Record<string, string>} hashes
@@ -186,6 +200,9 @@ export function rememberSources(recorded, version, hashes, limit = 20) {
 }
 
 /**
+ * Builds the staged.json the app reads to find a staged build. `parts` keeps the order of
+ * {@link PARTS}.
+ *
  * @param {{
  *   version: string,
  *   app: string,
@@ -206,6 +223,9 @@ export function stagedManifest({ version, app, builtAt, commit, dirty, parts }) 
 }
 
 /**
+ * Reads staged.json, or returns undefined when it is missing a field, names an app by a relative
+ * path, or lists an unknown part.
+ *
  * @param {string} text
  * @returns {ReturnType<typeof stagedManifest> | undefined}
  */
@@ -228,7 +248,7 @@ export function parseStaged(text) {
   }
 }
 
-/** The folder under ~/.nyte/updates that holds a staged Nyte.app. */
+/** Names the folder under ~/.nyte/updates that holds a staged Nyte.app, by version and build time. */
 export function stagedFolder(version, builtAt) {
   const stamp = builtAt.toISOString().slice(0, 19).replaceAll(/[-:]/gu, "");
 

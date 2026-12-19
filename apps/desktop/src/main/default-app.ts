@@ -1,14 +1,23 @@
 import { execFile } from "node:child_process";
-import { basename } from "node:path";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { ShellDefaultApp } from "../shared/bridge-contract.ts";
 import { CODE_CONTENT_TYPES } from "../shared/document-types.ts";
 
-/** Runs `executable` with `args` and answers what it printed; rejects when it exits with an error. */
+/**
+ * Runs `executable` with `args` and resolves to what it printed. Rejects when it exits with an
+ * error.
+ */
 export type CommandRunner = (executable: string, args: readonly string[]) => Promise<string>;
 
 const OSASCRIPT = "/usr/bin/osascript";
+
+const LAUNCHCTL = "/bin/launchctl";
+
+const LAUNCH_SERVICES_LABEL = "com.apple.lsd";
 
 const ALL_ROLES = 0xff_ff_ff_ff;
 
@@ -17,16 +26,32 @@ const LAUNCH_SERVICES_SCRIPT = String.raw`
 ObjC.import("CoreServices");
 ObjC.import("AppKit");
 
-function run(argv) {
-  const [mode, bundle, ...types] = argv;
-  const failed = [];
+function write(file, bundle, types) {
+  const url = $.NSURL.fileURLWithPath($(file));
+  const root = $.NSFileManager.defaultManager.fileExistsAtPath($(file))
+    ? $.NSPropertyListSerialization.propertyListWithDataOptionsFormatError($.NSData.dataWithContentsOfURL(url), $.NSPropertyListMutableContainersAndLeaves, null, null)
+    : $.NSMutableDictionary.dictionary;
+  if (root.isNil()) throw new Error("Couldn't read " + file);
 
-  if (mode === "claim") {
-    for (const type of types) {
-      const status = $.LSSetDefaultRoleHandlerForContentType($(type), ${String(ALL_ROLES)}, $(bundle));
-      if (status !== 0) failed.push(type);
-    }
+  const wanted = new Set(types.map((type) => type.toLowerCase()));
+  const handlers = $.NSMutableArray.array;
+  const before = root.objectForKey($("LSHandlers"));
+  for (let index = 0; index < (before.isNil() ? 0 : before.count); index += 1) {
+    const entry = before.objectAtIndex(index);
+    const type = entry.objectForKey($("LSHandlerContentType"));
+    if (type.isNil() || !wanted.has(ObjC.unwrap(type).toLowerCase())) handlers.addObject(entry);
   }
+  for (const type of types) handlers.addObject($({ LSHandlerContentType: type, LSHandlerRoleAll: bundle }));
+  root.setObjectForKey(handlers, $("LSHandlers"));
+
+  const data = $.NSPropertyListSerialization.dataWithPropertyListFormatOptionsError(root, $.NSPropertyListBinaryFormat_v1_0, 0, null);
+  if (!data.writeToURLAtomically(url, true)) throw new Error("Couldn't write " + file);
+}
+
+function run(argv) {
+  const [mode, bundle, file, ...types] = argv;
+
+  if (mode === "write") write(file, bundle, types);
 
   const handlers = {};
   for (const type of types) {
@@ -41,7 +66,7 @@ function run(argv) {
     if (!url.isNil()) names[id] = ObjC.unwrap(url.path);
   }
 
-  return JSON.stringify({ handlers, names, failed });
+  return JSON.stringify({ handlers, names });
 }
 `;
 
@@ -49,7 +74,6 @@ const answer = Compile(
   Type.Object({
     handlers: Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()])),
     names: Type.Record(Type.String(), Type.String()),
-    failed: Type.Array(Type.String()),
   }),
 );
 
@@ -70,8 +94,9 @@ function runFile(executable: string, args: readonly string[]): Promise<string> {
 }
 
 /**
- * What opens code and text files now, from each type's handler: Nyte when it handles every one,
- * else the first other app found, in the order of `types`, which starts with source code.
+ * Decides which app opens code and text files, from the default handler of each content type in
+ * `types`. Returns Nyte when `bundleId` handles every type. Otherwise returns the first other app
+ * found, in the order of `types`, which lists source code first.
  */
 export function readAnswer(
   found: Answer,
@@ -89,54 +114,88 @@ export function readAnswer(
   return path === undefined ? { kind: "other" } : { kind: "other", name: basename(path, ".app") };
 }
 
+/** Options for {@link createDefaultApp}. Tests replace the optional ones. */
 export interface DefaultAppOptions {
+  /** The platform the app runs on. Only `darwin` can read or claim the default app. */
   readonly platform: NodeJS.Platform;
-  /** This copy's bundle ID; nothing for a development build, which declares no types to claim. */
+  /**
+   * This copy's bundle ID. Leave it `undefined` for a development build, which declares no file
+   * types to claim.
+   */
   readonly bundleId: string | undefined;
+  /** Runs the system commands. Defaults to running them with `execFile`. */
   readonly run?: CommandRunner;
+  /** The content types to read and claim. Defaults to {@link CODE_CONTENT_TYPES}. */
   readonly types?: readonly string[];
+  /** The user's Launch Services settings file, where each type's default app is kept. */
+  readonly settingsFile?: string;
 }
 
-/** What opens code and text files in Finder, and making it Nyte. Only on a packaged macOS copy. */
+/**
+ * Reads which app opens code and text files in Finder, and makes Nyte that app. Both work only in
+ * a packaged macOS copy, and answer `unavailable` anywhere else.
+ *
+ * `read` resolves to the current default. `claim` writes Nyte as the handler of every type into
+ * the Launch Services settings file, restarts the user's Launch Services daemon so it reads the
+ * file again, and resolves to the default that results. JetBrains IDEs associate file types the
+ * same way. From macOS 26.4 the public API asks the person to confirm each type in its own dialog.
+ */
 export function createDefaultApp({
   platform,
   bundleId,
   run = runFile,
   types = CODE_CONTENT_TYPES,
+  settingsFile = join(
+    homedir(),
+    "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist",
+  ),
 }: DefaultAppOptions) {
-  const ask = async (mode: "read" | "claim", bundle: string): Promise<Answer> =>
-    answer.Parse(
-      JSON.parse(
-        await run(OSASCRIPT, [
-          "-l",
-          "JavaScript",
-          "-e",
-          LAUNCH_SERVICES_SCRIPT,
-          "--",
-          mode,
-          bundle,
-          ...types,
-        ]),
+  const ask = async (mode: "read" | "write", bundle: string): Promise<ShellDefaultApp> =>
+    readAnswer(
+      answer.Parse(
+        JSON.parse(
+          await run(OSASCRIPT, [
+            "-l",
+            "JavaScript",
+            "-e",
+            LAUNCH_SERVICES_SCRIPT,
+            "--",
+            mode,
+            bundle,
+            settingsFile,
+            ...types,
+          ]),
+        ),
       ),
+      bundle,
+      types,
     );
+
+  const launchServicesPid = async (): Promise<string | undefined> =>
+    /"PID" = (\d+);/.exec(await run(LAUNCHCTL, ["list", LAUNCH_SERVICES_LABEL]))?.[1];
 
   return {
     async read(): Promise<ShellDefaultApp> {
       if (platform !== "darwin" || bundleId === undefined) return { kind: "unavailable" };
 
-      return readAnswer(await ask("read", bundleId), bundleId, types);
+      return ask("read", bundleId);
     },
     async claim(): Promise<ShellDefaultApp> {
       if (platform !== "darwin" || bundleId === undefined) return { kind: "unavailable" };
-      const found = await ask("claim", bundleId);
+      await ask("write", bundleId);
 
-      if (found.failed.length > 0) {
-        throw new Error(`macOS refused Nyte as the app for ${found.failed.join(", ")}.`);
+      const before = await launchServicesPid();
+      if (before !== undefined) {
+        await run("/bin/kill", [before]);
+        for (let tries = 0; tries < 40 && (await launchServicesPid()) === before; tries += 1) {
+          await delay(50);
+        }
       }
 
-      return readAnswer(found, bundleId, types);
+      return ask("read", bundleId);
     },
   };
 }
 
+/** Reads and claims the default app for code files, as {@link createDefaultApp} returns it. */
 export type DefaultApp = ReturnType<typeof createDefaultApp>;

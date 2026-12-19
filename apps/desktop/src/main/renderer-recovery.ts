@@ -21,18 +21,23 @@ export interface RecoverableWindow {
   };
 }
 
+/** What {@link recoverRenderer} calls when a window's renderer goes away. */
 export interface RendererRecovery {
-  /** The page is gone: whatever counted it ready, to send it things, stops. Called for every reason. */
+  /**
+   * Called each time the renderer goes away, whatever the reason. Anything that counted the page
+   * as ready to receive messages must stop doing so.
+   */
   readonly gone: () => void;
   /** Loads the window's page again. */
   readonly reload: () => void;
 }
 
 /**
- * Loads a window's page again when its renderer crashes, after `RELOAD_DELAY_MS`. A renderer that
- * keeps crashing loads at most `RELOADS_PER_SPAN` times in `SPAN_MS`: past that it waits for the
- * oldest reload to leave the span, so a crash loop slows down but the window never stays blank.
- * Adapted from T3 Code's `DesktopWindow.ts`. Answers a function that stops watching.
+ * Loads a window's page again half a second after its renderer crashes, runs out of memory or is
+ * killed. A renderer that keeps crashing reloads at most three times a minute. Past that, the next
+ * reload waits until the oldest one is a minute old, so a crash loop slows down but the window
+ * never stays blank. Adapted from T3 Code's `DesktopWindow.ts`. Returns a function that stops
+ * watching. Call it when the window closes.
  */
 export function recoverRenderer(window: RecoverableWindow, recovery: RendererRecovery): () => void {
   let reloads: number[] = [];
@@ -55,11 +60,14 @@ export function recoverRenderer(window: RecoverableWindow, recovery: RendererRec
     }, delay);
   };
 
-  window.webContents.on("render-process-gone", crashed);
+  // WARNING: a closed window throws on `webContents`, and the caller stops watching on "closed".
+  const contents = window.webContents;
+
+  contents.on("render-process-gone", crashed);
 
   return () => {
     clearTimeout(timer);
     timer = undefined;
-    window.webContents.off("render-process-gone", crashed);
+    contents.off("render-process-gone", crashed);
   };
 }

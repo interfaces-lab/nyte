@@ -174,6 +174,20 @@ describe("versionPlan", () => {
     ).toEqual({ keep: false, parts: ["app", "engine"] });
   });
 
+  it("brings the parts a staged baseline brings, since they aren't installed yet", () => {
+    const staged = { ...baseline, parts: ["app", "server", "engine", "tui"] };
+    const recorded = { [baseline.version]: hashes };
+
+    expect(versionPlan({ server: false, baseline: staged, recorded: {}, hashes })).toEqual({
+      keep: true,
+      parts: ["app", "server", "engine", "tui"],
+    });
+    expect(versionPlan({ server: true, baseline: staged, recorded, hashes })).toEqual({
+      keep: true,
+      parts: ["app", "server", "engine", "tui"],
+    });
+  });
+
   it("rebuilds everything when the installed version wasn't built here, or nothing is installed", () => {
     expect(versionPlan({ server: true, baseline, recorded: {}, hashes })).toEqual({
       keep: false,

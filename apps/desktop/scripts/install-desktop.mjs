@@ -189,7 +189,9 @@ function readBaseline() {
     return undefined;
   }
 
-  return { app, resources, version, staged: app !== application };
+  const pending = app !== application;
+
+  return { app, resources, version, staged: pending, parts: pending ? staged.parts : [] };
 }
 
 function serverStatus() {

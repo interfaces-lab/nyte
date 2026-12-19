@@ -28,6 +28,8 @@ import type { BrowserHost } from "./browser/browser-host.ts";
 import { createDefaultApp } from "./default-app.ts";
 import { installStagedCli } from "./dialogs.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
+import { frontOrder } from "./front-order.ts";
+import { followDockIcon } from "./dock-icon.ts";
 import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
@@ -79,7 +81,7 @@ const socketPath = join(nyteHome, "server", "nyte.sock");
 
 const stagedJson = join(nyteHome, "updates", "staged.json");
 
-// WARNING: a development build runs from node_modules; its staged build replaces the installed app.
+// WARNING: a development build runs from node_modules, so its staged build replaces the installed app.
 const appBundle = app.isPackaged
   ? dirname(dirname(dirname(process.execPath)))
   : "/Applications/Nyte.app";
@@ -96,6 +98,7 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
 
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
+const windowsInFront = frontOrder();
 
 let unregisterOsVerbs: (() => void) | undefined;
 let unregisterCanvasPreview: (() => void) | undefined;
@@ -216,6 +219,7 @@ function createWindow(
   });
 
   trustAppWindow(window);
+  windowsInFront.follow(window);
   if (code === undefined) browserHost?.hostWindow(window);
 
   let shown = false;
@@ -315,9 +319,10 @@ function dispatchMenuCommand(command: ShellMenuCommand): void {
 }
 
 function openNyte(): void {
-  const window = appWindows().at(-1) ?? createWindow();
+  const window = windowsInFront.front(appWindows());
 
-  if (readyWindows.has(window)) revealWindow(window);
+  if (window === undefined) createWindow();
+  else if (window.isVisible() || window.isMinimized()) revealWindow(window);
 }
 
 const settingsBoundsPath = join(app.getPath("userData"), "settings-window.json");
@@ -476,7 +481,7 @@ function keepServer(): Promise<ServerStart> | undefined {
     if (started.kind === "failed") {
       console.error(`Couldn't start the Nyte server: ${started.message}`);
     }
-    // WARNING: a window's page comes from the server, so one loaded before this build's server ran is another build's renderer.
+    // WARNING: a window's page comes from the server, so a page loaded before this build's server started is another build's.
     if (started.kind === "started") reloadWindows();
     if (started.kind === "running" && drifted(started.status)) {
       console.info(
@@ -554,11 +559,11 @@ function frontmostReadyWindow(): BrowserWindow | undefined {
 
   if (focused !== null && readyWindows.has(focused)) return focused;
 
-  return appWindows().findLast((window) => !window.isDestroyed() && readyWindows.has(window));
+  return windowsInFront.front(appWindows().filter((window) => readyWindows.has(window)));
 }
 
 function comeForward(): void {
-  const front = BrowserWindow.getFocusedWindow() ?? shownWindows().at(-1);
+  const front = BrowserWindow.getFocusedWindow() ?? windowsInFront.front(shownWindows());
 
   if (front === undefined) {
     if (launched) openStartWindow();
@@ -625,12 +630,17 @@ const theme = themeSource(join(app.getPath("userData"), "theme"));
 void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
   nativeTheme.themeSource = theme.kept;
+  const refreshDockIcon = followDockIcon();
 
   unregisterOsVerbs = registerOsVerbs({
     createWindow,
     checkForUpdates,
     getAppInfo,
-    keepTheme: (chosen) => theme.keep(chosen),
+    keepTheme: (chosen) => {
+      refreshDockIcon();
+
+      return theme.keep(chosen);
+    },
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
       codeWindows?.ready(window);
@@ -799,7 +809,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       updateState: () => updates?.state() ?? { kind: "idle" },
       openApp: () => {
         app.focus({ steal: true });
-        const window = appWindows().at(-1);
+        const window = windowsInFront.front(appWindows());
 
         if (window === undefined) createWindow();
         else revealWindow(window);

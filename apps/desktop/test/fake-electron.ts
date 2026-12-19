@@ -13,9 +13,14 @@ function lenient<T extends object>(target: T): T {
 const contentsById = new Map<number, FakeWebContents>();
 let nextContents = 1;
 
+/**
+ * Stands in for Electron's `WebContents`. It records what main sends and emits `destroyed` when
+ * closed. A method it doesn't define returns undefined instead of throwing.
+ */
 export class FakeWebContents extends EventEmitter {
   readonly id = nextContents++;
   readonly type: string;
+  /** Every message sent to the page with `send`, in order. */
   readonly sent: { readonly channel: string; readonly args: readonly unknown[] }[] = [];
   session = fakeSession("default");
   readonly debugger = lenient(new EventEmitter());
@@ -109,8 +114,14 @@ interface Bounds {
   height: number;
 }
 
+/**
+ * Stands in for Electron's `BrowserWindow`. It keeps its bounds, visibility and focus, and emits
+ * `close` and `closed` when closed. A method it doesn't define returns undefined instead of
+ * throwing.
+ */
 export class FakeBrowserWindow extends EventEmitter {
   readonly webContents: FakeWebContents;
+  /** The options the window was made with. */
   readonly options: Record<string, unknown>;
   private bounds: Bounds;
   private destroyed = false;
@@ -134,8 +145,9 @@ export class FakeBrowserWindow extends EventEmitter {
     return lenientSelf;
   }
 
+  /** Newest first, as Electron lists them on macOS. */
   static getAllWindows(): FakeBrowserWindow[] {
-    return [...windows];
+    return [...windows].toReversed();
   }
 
   static getFocusedWindow(): FakeBrowserWindow | null {
@@ -283,6 +295,11 @@ class FakeIpcMain extends EventEmitter {
   }
 }
 
+/**
+ * Stands in for Electron's `ipcMain`. A test reads the registered `handlers`, calls one with
+ * `invoke` or `invokeFrom`, and sends to listeners with `sendFrom`. The `From` forms take the
+ * frame the message comes from, so a test can send from a subframe.
+ */
 export const ipcMain = new FakeIpcMain();
 
 class FakeApp extends EventEmitter {
@@ -380,7 +397,9 @@ export const session = {
   },
 };
 
+/** Stands in for Electron's `Notification`. Showing one emits `show` and calls `heard`. */
 export class Notification extends EventEmitter {
+  /** Called with each notification as it is shown, for a test to see what main showed. */
   static heard: ((notification: Notification) => void) | undefined;
 
   static isSupported(): boolean {
@@ -422,11 +441,14 @@ export const systemPreferences = lenient({ getAccentColor: () => "0a84ffff" });
 export const powerMonitor = lenient(new EventEmitter());
 
 /**
- * An Electron for main-process tests, which `vitest.config.ts` puts in place of the package for
- * `src/main/**\/*.leaks.test.ts` and `src/main/**\/*.electron.test.ts`. Windows, web contents, `ipcMain`, `app`, `screen`, `nativeTheme`,
- * sessions and notifications are real event emitters, so a test can count the listeners a module
- * leaves on them; the rest answer with harmless defaults. This forgets the windows, contents,
- * sessions and handlers a test made, and every listener on the singletons.
+ * Forgets the windows, web contents, sessions and handlers a test made, and removes every
+ * listener on the shared objects. Call it between tests.
+ *
+ * This module is the Electron that `vitest.config.ts` puts in place of the real package for
+ * `src/main/**\/*.leaks.test.ts` and `src/main/**\/*.electron.test.ts`. Windows, web contents,
+ * `ipcMain`, `app`, `screen`, `nativeTheme`, sessions and notifications are real event emitters,
+ * so a test can count the listeners a module leaves on them. Everything else answers with
+ * harmless defaults.
  */
 export function resetElectron(): void {
   for (const window of windows) window.destroy();
