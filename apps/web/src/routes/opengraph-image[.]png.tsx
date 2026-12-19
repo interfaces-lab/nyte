@@ -3,6 +3,7 @@ import { MOON } from "~/components/landing/hero-5/ascii-moon";
 import { fixed } from "~/lib/cache";
 import { appName } from "~/lib/shared";
 
+/** The site's default Open Graph image. */
 export const Route = createFileRoute("/opengraph-image.png")({
   server: {
     handlers: {

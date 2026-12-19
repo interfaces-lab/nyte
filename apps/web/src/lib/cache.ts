@@ -2,7 +2,7 @@ import type { AnyRouteMatch } from "@tanstack/react-router";
 
 /**
  * Headers for a response that only a deploy changes. Browsers check back
- * each time; the CDN, whose cache each deploy starts afresh, keeps it.
+ * each time. The CDN keeps it until the next deploy empties its cache.
  */
 export const fixed = { "Cache-Control": "public, max-age=0, s-maxage=31536000" };
 

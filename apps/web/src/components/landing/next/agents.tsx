@@ -1,9 +1,13 @@
+/** A coding agent that the landing page mock-ups show. */
 export interface Agent {
   name: string;
+  /** The path of the agent's logo, served from `public/`. */
   logo: string;
+  /** Whether the logo sits smaller on a white tile, for logos drawn for a light background. */
   tiled: boolean;
 }
 
+/** The agents the landing page mock-ups show, by ID. */
 export const AGENTS = {
   nyte: { name: "Nyte", logo: "/icon.svg", tiled: false },
   claude: { name: "Claude Code", logo: "/agent-logos/claude.svg", tiled: true },
@@ -11,8 +15,10 @@ export const AGENTS = {
   opencode: { name: "OpenCode", logo: "/agent-logos/opencode.svg", tiled: true },
 } as const satisfies Record<string, Agent>;
 
+/** The ID of an agent in {@link AGENTS}. */
 export type AgentId = keyof typeof AGENTS;
 
+/** An agent's logo at icon size. It is hidden from screen readers, so put the agent's name beside it. */
 export function AgentMark({ agent, size = "sm" }: { agent: AgentId; size?: "sm" | "md" }) {
   const { logo, tiled } = AGENTS[agent];
   return (

@@ -67,8 +67,9 @@ function saveCache(entries: Record<string, CachedExample>): void {
 
 /**
  * Serves `file.tsx?example` as `{ code, html }`: the file's text and its lines as highlighted
- * HTML. Highlighting runs lazily on demand with a content-hashed disk cache, so pages ship no
- * highlighter and dev startup stays instant.
+ * HTML. A file is highlighted the first time it is asked for, and the result is kept in a disk
+ * cache keyed by the file's hash. Pages ship no highlighter, and the dev server starts without
+ * loading one.
  */
 export function exampleSource(): Plugin {
   const cache = loadCache();

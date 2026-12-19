@@ -4,7 +4,9 @@ import type { DocPage } from "./docs";
 /** A design page's place in its section, as the page's card shows it. */
 export interface CatalogEntry {
   readonly page: DocPage;
+  /** The page's position in its section, from 1, padded to two digits, such as `"03"`. */
   readonly number: string;
+  /** How many pages the section holds, not counting its overview. */
   readonly total: number;
 }
 
@@ -21,6 +23,7 @@ const entries = new Map(
   }),
 );
 
+/** The catalog entry of the design page at `url`. Overview pages and unknown URLs have none. */
 export function findEntry(url: string): CatalogEntry | undefined {
   return entries.get(url);
 }

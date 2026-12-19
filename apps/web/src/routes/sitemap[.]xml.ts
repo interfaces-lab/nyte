@@ -4,6 +4,7 @@ import { allDesignPages, allDocs, allLegalPages } from "~/lib/docs";
 import { designPublicUrl } from "~/lib/hosts";
 import { siteUrl } from "~/lib/shared";
 
+/** The sitemap: the landing page, every docs and legal page, and every design page at its public design.nyte.sh URL. */
 export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {

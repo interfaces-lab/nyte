@@ -23,8 +23,9 @@ const sources = import.meta.glob<ExampleSource>("./examples/*/*.tsx", {
 const loadedDemos = new Map<string, Promise<ComponentType>>();
 
 /**
- * Loads the demo of `examples/<name>.tsx` once. The promise records its value
- * when it settles, so `use()` reads a loaded demo without suspending.
+ * Loads the demo of `examples/<name>.tsx`, once per name. The promise carries
+ * its value once it resolves, so `use()` reads a loaded demo without
+ * suspending. It throws when there is no such file.
  */
 export function loadDemo(name: string): Promise<ComponentType> {
   let demo = loadedDemos.get(name);
@@ -55,12 +56,17 @@ function Demo({ name }: { name: string }) {
   return createElement(use(loadDemo(name)));
 }
 
-/** A demo from `examples/<name>.tsx`. Its source loads when its code buttons are hovered or focused. */
+/**
+ * A demo from `examples/<name>.tsx`, with a bar to show or copy its source.
+ * The source loads when a code button is hovered or focused.
+ */
 export function Example({
   name,
   align = "center",
 }: {
+  /** The demo's path under `examples/` without the extension, such as `"badge/default"`. */
   name: string;
+  /** Where the demo sits in its frame. It defaults to `"center"`. */
   align?: "center" | "start" | "stretch";
 }) {
   const [source, setSource] = useState<ExampleSource>();

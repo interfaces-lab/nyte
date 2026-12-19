@@ -5,6 +5,7 @@ import { useMacRelease } from "~/lib/site-data";
 import { CopyCommand } from "../plate/copy-command";
 import { pillClass } from "./hero";
 
+/** The last section of the next landing page: the download and docs buttons and the install command. */
 export function Closing() {
   const release = useMacRelease();
 

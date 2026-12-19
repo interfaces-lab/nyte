@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Specimen } from "./specimens";
 
+/** A tile on the design home that shows the specimen named `slug` and links to `href`. */
 export function SpecimenTile({ href, title, slug }: { href: string; title: string; slug: string }) {
   return (
     <article className="design-tile">

@@ -7,6 +7,7 @@ import { useMacRelease } from "~/lib/site-data";
 import { CopyCommand } from "./copy-command";
 import { ScanMoon } from "./scan-moon";
 
+/** The landing page's download card for the latest Mac release, with its release notes and install command. */
 export function InstallCard() {
   const release = useMacRelease();
 

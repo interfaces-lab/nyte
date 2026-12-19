@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { fixed } from "~/lib/cache";
 import { findPage, pageText } from "~/lib/docs";
 
+/** One page as Markdown at `/llms.mdx/<path>/content.md`, for agents. An unknown path gets a 404 that explains the URL shape. */
 export const Route = createFileRoute("/llms.mdx/$")({
   server: {
     handlers: {

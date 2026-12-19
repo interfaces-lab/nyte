@@ -6,6 +6,7 @@ import { pageContent } from "~/lib/content";
 import { loadPage, useNav } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 
+/** A docs page under `/docs`. The loader fetches the page and its compiled content before it renders. */
 export const Route = createFileRoute("/_site/docs/$")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "docs", splat: params._splat } });

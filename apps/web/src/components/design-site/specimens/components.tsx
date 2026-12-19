@@ -375,6 +375,7 @@ function ToastSpecimen() {
   );
 }
 
+/** The specimen of each component page, by the page's slug, for its tile on the design home. */
 export const componentSpecimens = {
   autocomplete: AutocompleteDemo,
   avatar: AvatarSpecimen,

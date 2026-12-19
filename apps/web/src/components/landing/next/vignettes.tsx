@@ -33,6 +33,7 @@ const PICKER: readonly { agent: AgentId; note: string }[] = [
   { agent: "opencode", note: "Over ACP" },
 ];
 
+/** A mock agent picker that lists each agent and how it connects. */
 export function AgentPicker() {
   return (
     <Panel className="w-full max-w-64 translate-y-3 p-1.5">
@@ -58,6 +59,7 @@ const MODELS = [
   ["Qwen3 Coder", "Local"],
 ] as const;
 
+/** A mock model list with one model chosen. */
 export function ModelList() {
   return (
     <Panel className="w-full max-w-64 translate-y-3 p-1.5">
@@ -76,6 +78,7 @@ export function ModelList() {
   );
 }
 
+/** Scattered chips for the context an agent reads: AGENTS.md, CLAUDE.md, skills and MCP servers. */
 export function ContextFiles() {
   const files = [
     ["AGENTS.md", "-rotate-6 -translate-x-16 -translate-y-6"],
@@ -103,6 +106,7 @@ const SUBAGENTS = [
   { task: "Measure the handshake", where: "worktree-c", state: "Working" },
 ] as const;
 
+/** A mock tray of subagents, each working in its own worktree. */
 export function AgentsTray() {
   return (
     <Panel className="w-full max-w-md translate-y-4 p-1.5">
@@ -123,6 +127,7 @@ export function AgentsTray() {
   );
 }
 
+/** A mock composer with follow-up messages queued for the running agent. */
 export function SteerComposer() {
   return (
     <div className="flex w-full max-w-md translate-y-4 flex-col gap-1.5">
@@ -143,6 +148,7 @@ export function SteerComposer() {
   );
 }
 
+/** A mock diff of an agent's change, with a button to merge it. */
 export function ChangesPanel() {
   const lines = [
     [" ", "export function displayChats(pages: Page[]) {"],
@@ -175,6 +181,7 @@ export function ChangesPanel() {
   );
 }
 
+/** A mock browser page with the pointer on one highlighted element. */
 export function BrowserPanel() {
   return (
     <Panel className="w-full max-w-72 translate-y-4 overflow-clip">
@@ -196,6 +203,7 @@ export function BrowserPanel() {
   );
 }
 
+/** A mock terminal running a dev server that the agent started. */
 export function TerminalPanel() {
   return (
     <Panel className="w-full max-w-72 translate-y-4 overflow-clip bg-term text-term-foreground ring-white/10">
@@ -217,6 +225,7 @@ export function TerminalPanel() {
   );
 }
 
+/** A mock chart that an agent drew on a canvas. */
 export function CanvasPanel() {
   const bars = ["h-2/5", "h-1/2", "h-9/20", "h-7/10", "h-3/5", "h-9/10"];
   return (
@@ -235,6 +244,7 @@ export function CanvasPanel() {
   );
 }
 
+/** A mock phone screen with one agent waiting on a question and another still working. */
 export function PhoneActivity() {
   return (
     <div className="relative h-56 w-full max-w-[15rem] translate-y-10 rounded-t-4xl bg-phone p-2.5 pb-0 ring-1 ring-black/20">
@@ -262,6 +272,7 @@ export function PhoneActivity() {
   );
 }
 
+/** A mock terminal that runs `nyte -p` with a question and with piped input. */
 export function ScriptPanel() {
   return (
     <Panel className="w-full max-w-md translate-y-4 overflow-clip bg-term text-term-foreground ring-white/10">
@@ -280,6 +291,7 @@ export function ScriptPanel() {
   );
 }
 
+/** A mock editor that underlines a type error and shows its message. */
 export function EditorPeek() {
   return (
     <div className="w-full max-w-72 translate-y-4 overflow-clip rounded-xl bg-background font-mono text-micro/5 shadow-panel ring-1 ring-border-subtle">

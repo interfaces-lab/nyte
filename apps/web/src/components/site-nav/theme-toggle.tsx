@@ -8,6 +8,7 @@ const THEMES = [
   { value: "system", label: "System", icon: "imac" },
 ] as const;
 
+/** A menu that picks a light, dark or system theme. Its icon shows the theme in use. */
 export function ThemeToggle() {
   const { theme: value, resolvedTheme } = useTheme();
 

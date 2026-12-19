@@ -5,9 +5,11 @@ import { useMacRelease } from "~/lib/site-data";
 import { NavSentinel } from "../plate/nav-sentinel";
 import { AppWindow } from "./app-window";
 
+/** The shared class of the landing page's pill buttons. Add a background, text colour and focus ring offset colour. */
 export const pillClass =
   "inline-flex h-10 items-center gap-2 rounded-full px-5 text-body font-medium outline-none transition duration-150 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-offset-2";
 
+/** The hero of the next landing page: the headline, the download and docs buttons, and the app window mock-up. */
 export function NextHero() {
   const release = useMacRelease();
 

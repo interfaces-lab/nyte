@@ -20,6 +20,7 @@ import {
 } from "~/components/landing/next/vignettes";
 import { pageHead } from "~/lib/seo";
 
+/** A draft of the next landing page at `/next`. Search engines are told not to index it. */
 export const Route = createFileRoute("/_site/next")({
   head: () => {
     const head = pageHead({ title: "Nyte" });

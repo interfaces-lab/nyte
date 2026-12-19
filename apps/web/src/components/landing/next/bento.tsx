@@ -7,6 +7,10 @@ interface SectionProps {
   children: ReactNode;
 }
 
+/**
+ * A landing page section: a title and a one-line summary over a grid of
+ * {@link BentoCard}s. `id` is the section's anchor and names its heading.
+ */
 export function BentoSection({ id, title, line, children }: SectionProps) {
   return (
     <section
@@ -32,6 +36,11 @@ interface CardProps {
   children: ReactNode;
 }
 
+/**
+ * A card in a {@link BentoSection}: a decorative vignette over a title and
+ * body. On large screens `"third"` takes a third of the row and `"half"`
+ * takes half. On medium screens both take half.
+ */
 export function BentoCard({ title, body, span, children }: CardProps) {
   return (
     <li

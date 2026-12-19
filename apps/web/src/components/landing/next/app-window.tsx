@@ -174,6 +174,11 @@ function StatusMark({ status, age }: { status: Status; age: string }) {
   return <span className="text-micro text-tertiary-foreground tabular-nums">{age}</span>;
 }
 
+/**
+ * A mock-up of the Nyte app window for the hero: a sidebar of chats and the
+ * open chat. Choosing a chat in the sidebar shows it. The sidebar hides on
+ * narrow screens.
+ */
 export function AppWindow({ className = "" }: { className?: string }) {
   const [active, setActive] = useState(0);
   const chat = CHATS[active] ?? CHATS[0];

@@ -8,6 +8,7 @@ const LoadedSearchDialog = lazy(() =>
   import("./search-dialog").then((module) => ({ default: module.SearchDialog })),
 );
 
+/** Toggles search with Command-K or Control-K while the calling component is mounted. */
 export function useSearchShortcut(setOpen: Dispatch<SetStateAction<boolean>>) {
   useMountEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -21,7 +22,7 @@ export function useSearchShortcut(setOpen: Dispatch<SetStateAction<boolean>>) {
   });
 }
 
-/** The search palette. Its code loads the first time it opens. */
+/** The search palette from `search-dialog.tsx`. Its code loads the first time it opens. */
 export function SearchDialog(props: ComponentProps<typeof LoadedSearchDialog>) {
   const [opened, setOpened] = useState(false);
 
@@ -34,6 +35,10 @@ export function SearchDialog(props: ComponentProps<typeof LoadedSearchDialog>) {
   ) : null;
 }
 
+/**
+ * The search button in the site bar and the palette it opens. Before the user
+ * types, the palette lists the docs pages.
+ */
 export function SiteSearch() {
   const [open, setOpen] = useState(false);
 

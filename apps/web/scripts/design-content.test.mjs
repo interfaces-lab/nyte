@@ -21,12 +21,6 @@ const mdxPages = (folder) =>
 const designFolders = () =>
   readdirSync(design).filter((name) => statSync(join(design, name)).isDirectory());
 
-const splitPage = (text) => {
-  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
-
-  return { frontmatter: match?.[1] ?? "", body: match?.[2] ?? text };
-};
-
 const registeredNames = () => {
   const registries = [
     join(web, "src/components/mdx.tsx"),
@@ -38,10 +32,10 @@ const registeredNames = () => {
     for (const [, entries] of readText(registry).matchAll(
       /export const \w*[mM]dxComponents = \{([^}]*)\}/g,
     )) {
-      for (const entry of (entries ?? "").split(",")) {
+      for (const entry of entries.split(",")) {
         const name = /^\s*(?:\.\.\.)?(\w+)/.exec(entry)?.[1];
 
-        if (name !== undefined) names.add(name);
+        if (name) names.add(name);
       }
     }
   }
@@ -53,14 +47,7 @@ await test("every design page is registered in its folder's meta.json, and every
   const problems = [];
 
   for (const folder of designFolders()) {
-    const manifest = join(design, folder, "meta.json");
-
-    if (!existsSync(manifest)) {
-      problems.push(`content/design/${folder}/ has no meta.json; add one listing its pages.`);
-      continue;
-    }
-
-    const listed = JSON.parse(readText(manifest)).pages ?? [];
+    const listed = JSON.parse(readText(join(design, folder, "meta.json"))).pages;
     const pages = mdxPages(folder);
 
     for (const page of pages) {
@@ -127,7 +114,9 @@ await test("component pages hold frontmatter and examples only", () => {
 
   for (const page of mdxPages("components")) {
     const where = `content/design/components/${page}.mdx`;
-    const { frontmatter, body } = splitPage(readText(join(design, "components", `${page}.mdx`)));
+    const [, frontmatter, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(
+      readText(join(design, "components", `${page}.mdx`)),
+    );
 
     for (const field of ["title", "description"]) {
       if (!new RegExp(`^${field}: \\S`, "m").test(frontmatter)) {
@@ -146,7 +135,7 @@ await test("component pages hold frontmatter and examples only", () => {
     }
 
     for (const [, name] of body.matchAll(/<Example name="([^"]+)"/g)) {
-      if (!name?.startsWith(`${page}/`)) {
+      if (!name.startsWith(`${page}/`)) {
         problems.push(`${where} shows "${name}"; its examples live under examples/${page}/.`);
       } else if (!existsSync(join(examples, `${name}.tsx`))) {
         problems.push(
@@ -168,18 +157,17 @@ await test("design pages use only registered or imported MDX components", () => 
       const text = readText(join(design, folder, `${page}.mdx`));
       const imported = new Set(
         [...text.matchAll(/^import\s+(?:type\s+)?\{([^}]*)\}/gm)].flatMap(([, names]) =>
-          (names ?? "").split(",").map(
-            (name) =>
-              name
-                .trim()
-                .split(/\s+as\s+/)
-                .at(-1) ?? "",
+          names.split(",").map((name) =>
+            name
+              .trim()
+              .split(/\s+as\s+/)
+              .at(-1),
           ),
         ),
       );
 
       for (const [, tag] of text.matchAll(/<([A-Z]\w*)/g)) {
-        if (tag !== undefined && !registered.has(tag) && !imported.has(tag)) {
+        if (!registered.has(tag) && !imported.has(tag)) {
           problems.push(
             `content/design/${folder}/${page}.mdx uses <${tag}>, which no MDX registry in src/components holds. Register it in src/components/mdx.tsx or import it in the page.`,
           );

@@ -6,6 +6,11 @@ import { ComponentDocs } from "./component-docs";
 import { designMdxComponents } from "./mdx";
 import { DesignMain } from "./shell";
 
+/**
+ * A design page: its title, its MDX content, the usage and props of the
+ * components it documents, and links to the pages before and after it. Its
+ * content loads on demand, so render it inside `Suspense`.
+ */
 export function DesignPageView({ page }: { page: DocPage }) {
   const content = pageContent(page);
 

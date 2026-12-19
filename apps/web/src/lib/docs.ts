@@ -53,18 +53,26 @@ export interface NavSection {
  * plain data, so server functions can send it to the browser.
  */
 export interface DocPage {
+  /** The site whose collection holds the page. */
   site: Site;
   /** The page's file in its collection, which `pageContent` loads. */
   path: string;
+  /** The page's URL segments after its site's base path. */
   slugs: string[];
   url: string;
   title: string;
   description: string | undefined;
+  /** The label of the sidebar section the page sits in, if the section has one. */
   section: string | undefined;
+  /** Whether the page is a folder's `index.mdx`, the overview of its section. */
   overview: boolean;
+  /** The page before this one in sidebar order. */
   previous: NavItem | undefined;
+  /** The page after this one in sidebar order. */
   next: NavItem | undefined;
+  /** The path of the page's Open Graph image. */
   imageUrl: string;
+  /** The path of the page as Markdown, for agents. */
   markdownUrl: string;
   /** The docs of the `@nyte-ai/ui` entries a design page shows, from their doc files. */
   docs: readonly ComponentDoc[];
@@ -171,20 +179,26 @@ const sites = {
   legal: build("legal", sources.legal),
 };
 
+/** The docs sidebar, in the order of the collection's `meta.json` files. */
 export const docsNav: readonly NavSection[] = sites.docs.sections;
 
+/** The design site sidebar, in the order of the collection's `meta.json` files. */
 export const designNav: readonly NavSection[] = sites.design.sections;
 
+/** The legal pages' sidebar. */
 export const legalNav: readonly NavSection[] = sites.legal.sections;
 
+/** Every docs page, in sidebar order. */
 export function allDocs(): readonly DocPage[] {
   return sites.docs.pages;
 }
 
+/** Every design site page, in sidebar order. */
 export function allDesignPages(): readonly DocPage[] {
   return sites.design.pages;
 }
 
+/** Every legal page, in sidebar order. */
 export function allLegalPages(): readonly DocPage[] {
   return sites.legal.pages;
 }
@@ -194,10 +208,19 @@ export function everyPage(): readonly DocPage[] {
   return [...sites.docs.pages, ...sites.design.pages];
 }
 
+/**
+ * The page of `site` at `splat`, the path after the site's base, with or
+ * without its outer slashes. An empty or missing `splat` is the site's
+ * index page.
+ */
 export function getPage(site: Site, splat: string | undefined): DocPage | undefined {
   return sites[site].byPath.get((splat ?? "").replaceAll(/^\/+|\/+$/g, ""));
 }
 
+/**
+ * The docs or design page at a full path such as `/docs/sdk`. Legal pages
+ * and other paths give `undefined`.
+ */
 export function findPage(path: string): DocPage | undefined {
   const [, site, ...rest] = path.split("/");
 
@@ -212,7 +235,10 @@ function sourcePage(page: DocPage) {
   return found;
 }
 
-/** The page as Markdown under its title, for agents. */
+/**
+ * The page as Markdown for agents: a heading with its title and URL, its
+ * content, then the usage and props of each component it documents.
+ */
 export async function pageText(page: DocPage): Promise<string> {
   return [
     `# ${page.title} (${page.url})`,
@@ -244,14 +270,18 @@ function loadSearch(): Promise<SearchAPI> {
 }
 
 /**
- * Full-text search over every page, tagged with its site. It loads the
- * search engine and builds its index on first use.
+ * Full-text search over the docs and design pages. Each page is tagged with
+ * its site, so a query can ask for `tag: "docs"`. The search engine loads
+ * and builds its index on first use.
  */
 export const search = {
+  /** Answers a search request from the browser's search client. */
   GET: async (request: Request) => (await loadSearch()).GET(request),
+  /** Runs a query on the server and resolves to its hits. */
   search: async (...args: Parameters<SearchAPI["search"]>) => (await loadSearch()).search(...args),
 };
 
+/** The `/llms.txt` index: each docs and design page, linked to its Markdown. */
 export function llmsIndex(): string {
   return [
     "# Nyte",

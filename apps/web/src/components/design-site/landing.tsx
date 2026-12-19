@@ -5,6 +5,10 @@ import { DesignMain } from "./shell";
 import { hasSpecimen, wideSpecimens } from "./specimens";
 import { SpecimenTile } from "./tile";
 
+/**
+ * The design site home: the site's title, then a tile for each component page
+ * in the sidebar that has a specimen.
+ */
 export function DesignLanding({ title }: { title: string }) {
   const tiles = useNav().design.flatMap((section) =>
     section.label

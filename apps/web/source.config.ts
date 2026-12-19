@@ -38,9 +38,12 @@ const remarkExamples = () => (tree: MarkdownNode, file: { data: Record<string, u
 };
 
 /**
- * Setting `mdxOptions` on a collection would drop the default plugin set;
- * setting it here merges with the `fumadocs` preset instead, so `remarkGfm`,
- * `rehypeCode`, and the rest stay in place.
+ * The MDX options for every collection. Options set on a collection would
+ * replace the default plugin set. Set here, they merge with the `fumadocs`
+ * preset, so `remarkGfm`, `rehypeCode` and the rest stay in place.
+ *
+ * Each page exports `examples`, the names of the `<Example>` demos it shows,
+ * so a design page can load its demos before it renders.
  */
 export default defineConfig({
   mdxOptions: {

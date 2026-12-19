@@ -23,6 +23,7 @@ export const loadNav = createServerFn({ method: "GET" }).handler(() => ({
 
 const root = getRouteApi("__root__");
 
+/** The sidebar sections that the root route loaded with `loadNav`. */
 export function useNav() {
   return root.useLoaderData();
 }

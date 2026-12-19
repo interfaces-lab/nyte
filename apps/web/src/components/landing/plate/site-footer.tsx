@@ -13,6 +13,7 @@ function footerLinks(nav: readonly NavSection[]) {
   );
 }
 
+/** The site footer: links to the downloads and GitHub, each docs and design section, and the legal pages. */
 export function SiteFooter() {
   const nav = useNav();
   const columns = [
