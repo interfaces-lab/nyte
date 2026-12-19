@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.4.1 — 2026-12-16
+
+Nyte 0.4.1 replaces chat tabs with one layout of panes, and makes Nyte Code's terminals editor tabs.
+
+### Chats
+
+- A window shows one layout of chat panes instead of tabs. Cmd+D splits right, Cmd+W closes the pane, and the menu on a pane's title pins, renames, forks or copies its chat.
+- The first window shows the layout every device shares. A second window gets a layout of its own.
+- The switch to Nyte Code and Needs You sit at the top of the sidebar. The sidebar toggle stays beside the window controls.
+- Archiving a chat offers Undo. Chats archived while the toast shows come back together.
+
+### Nyte Code
+
+- Terminals are tabs. They open along the bottom, drag to any pane or edge like a file, and keep running while put away.
+- More VS Code and GoLand keys: Cmd+D adds the next occurrence, Shift+Cmd+K deletes the line, Shift+Opt+I puts a caret at the end of each selected line, Cmd+F2 selects every occurrence, Opt+Cmd+Up and Down add a caret, Ctrl+J joins lines and Shift+Cmd+U toggles case.
+- Dragging files in the explorer is no longer cut short when an agent writes a file. A move that fails puts its rows back and a toast names them.
+- Diffs and the file tree use @pierre/diffs 1.7.3 and @pierre/trees 1.3.0.
+
 ## v0.4.0 — 2026-12-15
 
 Nyte 0.4.0 is a new app on a new server. It installs over 0.3.x, retires the old background host, and starts its server at login.

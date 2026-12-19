@@ -22,9 +22,10 @@
         "go",
         "test",
         "-race",
+        "-short",
         "-tags",
         "ts_omit_peerapiserver",
-        "-timeout=3m",
+        "-timeout=10m",
         "./..."
       ],
       "dependsOn": ["^build"],

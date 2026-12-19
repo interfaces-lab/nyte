@@ -115,7 +115,7 @@
     },
     "test": {
       "dependsOn": ["transit", "^build"],
-      "passThroughEnv": ["DISPLAY", "XAUTHORITY"]
+      "passThroughEnv": ["DISPLAY", "XAUTHORITY", "NYTE_BIN"]
     },
     "transit": {
       "dependsOn": ["^transit"]
@@ -136,7 +136,13 @@
       "dependsOn": ["transit", "@nyte-ai/ui#build", "@nyte-ai/canvas#build"]
     },
     "//#format:ts": {},
-    "//#lint:ts": {}
+    "@nyte-ai/ios#icons:sync": {
+      "inputs": ["$TURBO_ROOT$/scripts/icons.mjs", "scripts/sync-completion-icons.mjs"],
+      "outputs": ["build/completion-icons.json", "scripts/icon-set/selected.generated.mjs"]
+    },
+    "//#lint:ts": {
+      "dependsOn": ["@nyte-ai/ui#build", "@nyte-ai/canvas#build", "@nyte-ai/ios#icons:sync"]
+    }
   },
   "agentGuidance": false
 }

@@ -226,6 +226,7 @@ patchedDependencies:
   '@pierre/diffs@1.7.3': 4ee2a67207fdf41137806120079c56498649b794f5a80f5660b3a24e0e814c7d
   '@pierre/trees@1.3.0': 9ff1001e161a98f88c71c0f0bb1993d76b974ddfa5b374c8ee4df0b01cc9a0f3
   app-builder-lib@26.18.0: 58647f4cf6f79dbc6654112d48911f1a0099059ab0eee3012a3f934acf204859
+  happy-dom@21.0.4: e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f
   prosemirror-view@^1.42.9: dc30e2659d623e2c72afea2da07678b0c0535b95067f5021d4f201ac4c26f740
   react-native-enriched-markdown@1.2.0: 224658e7e9fbb0b8335d26881a877e594e8c81d31fe0c3dcde3356f5c584dd04
   react-native-view-shot@6.1.1: fc4910ae3c520ebd39858b80de1313225f911504d98d466bae5fc27bf12d2374
@@ -357,7 +358,7 @@ importers:
         version: 0.28.2
       happy-dom:
         specifier: ^21.0.4
-        version: 21.0.4
+        version: 21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f)
       react-grab:
         specifier: ^0.2.0
         version: 0.2.0(@types/react@19.3.3)(react@19.3.1)
@@ -372,7 +373,7 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   apps/ios:
     dependencies:
@@ -547,7 +548,7 @@ importers:
         version: 0.88.1(supports-color@8.1.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
     optionalDependencies:
       central-icons:
         specifier: npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88
@@ -722,7 +723,7 @@ importers:
         version: 3.6.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   packages/ai:
     dependencies:
@@ -735,7 +736,7 @@ importers:
         version: 26.6.11
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   packages/canvas:
     dependencies:
@@ -898,7 +899,7 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   packages/sdk:
     dependencies:
@@ -920,7 +921,7 @@ importers:
         version: 8.18.2
       happy-dom:
         specifier: ^21.0.4
-        version: 21.0.4
+        version: 21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -929,7 +930,7 @@ importers:
         version: 19.3.1(@types/react@19.3.3)(react@19.3.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   packages/ui:
     dependencies:
@@ -17437,7 +17438,7 @@ snapshots:
     optionalDependencies:
       crossws: 0.4.17(srvx@0.11.22)
 
-  happy-dom@21.0.4:
+  happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f):
     dependencies:
       '@types/node': 26.6.11
       '@types/whatwg-mimetype': 3.0.2
@@ -20900,7 +20901,7 @@ snapshots:
     optionalDependencies:
       vite: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)
 
-  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
@@ -20919,7 +20920,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.11
-      happy-dom: 21.0.4
+      happy-dom: 21.0.4(patch_hash=e53635d69cbcd37a7e159bcb94334e4417dabd05d28f439f3df7cd4a08fa014f)
     transitivePeerDependencies:
       - '@types/msw'
       - '@types/picomatch'
