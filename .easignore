@@ -50,6 +50,7 @@ __pycache__/
 /apps/ios/ios/
 /apps/ios/android/
 /apps/ios/build/
+/apps/ios/modules/nyte-terminal/ios/Frameworks/
 
 # With this file present EAS copies files instead of running `git archive`,
 # which would sweep in .git.

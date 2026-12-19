@@ -1,2 +1,2 @@
-# Built by scripts/link-vt.sh from server/scripts/vt.sh; never committed.
+# Older checkouts built Ghostty here. The pod now links ios/Vendor/.
 /ios/Frameworks/

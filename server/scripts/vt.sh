@@ -129,48 +129,6 @@ use_slice() {
   LOCK_DIR="${PREFIX}.lock"
 }
 
-# The iPhone app links libghostty-vt statically. --xcframework builds it for
-# the iPhone and for the Simulator on Apple silicon, wraps both in one
-# xcframework whose headers carry the GhosttyVt module map, the layout
-# upstream's -Demit-xcframework makes, and prints the xcframework's path.
-build_xcframework() {
-  if [ "$(uname -s)" != 'Darwin' ]; then
-    die 'the iOS xcframework needs a Mac with Xcode'
-  fi
-
-  use_slice ios-arm64 aarch64-ios
-  ensure_built
-  device="${PREFIX}"
-
-  use_slice ios-arm64-simulator aarch64-ios-simulator
-  ensure_built
-  simulator="${PREFIX}"
-
-  out="${CACHE_DIR}/${VERSION}/GhosttyVt.xcframework"
-  stamp="${SOURCE_SHA} ${DEPS_SHA} xcframework ${RECIPE}"
-  if [ -d "${out}" ] && [ "$(cat "${out}.stamp" 2>/dev/null || true)" = "${stamp}" ]; then
-    printf '%s\n' "${out}"
-    return
-  fi
-
-  headers="${CACHE_DIR}/${VERSION}/xcframework-headers-$$"
-  part="${out%.xcframework}-$$.xcframework"
-  rm -rf "${headers}" "${part}"
-  mkdir -p "${headers}"
-  cp -R "${device}/include/ghostty" "${headers}/ghostty"
-  printf '%s\n' 'module GhosttyVt {' '    umbrella header "ghostty/vt.h"' '    export *' '}' \
-    >"${headers}/module.modulemap"
-
-  xcodebuild -create-xcframework \
-    -library "${device}/lib/libghostty-vt.a" -headers "${headers}" \
-    -library "${simulator}/lib/libghostty-vt.a" -headers "${headers}" \
-    -output "${part}" >&2
-  rm -rf "${headers}" "${out}"
-  mv "${part}" "${out}"
-  printf '%s\n' "${stamp}" >"${out}.stamp"
-  printf '%s\n' "${out}"
-}
-
 needs_zig_cc() {
   if [ -n "${CC:-}" ]; then
     return 1
@@ -206,11 +164,6 @@ main() {
   default_cache="${XDG_CACHE_HOME:-${HOME}/.cache}/nyte/libghostty-vt"
   CACHE_DIR="${NYTE_VT_CACHE:-${default_cache}}"
   readonly ZIG_BIN CACHE_DIR
-
-  if [ "${1:-}" = '--xcframework' ]; then
-    build_xcframework
-    exit 0
-  fi
 
   GOOS_TARGET=$(go env GOOS)
   GOARCH_TARGET=$(go env GOARCH)
