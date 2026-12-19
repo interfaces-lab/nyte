@@ -404,7 +404,7 @@ describe("rebase", () => {
   });
 });
 
-const fixtures = new URL("../../../../../server/desks/testdata/ops.json", import.meta.url);
+const fixtures = new URL("../../../../../server/modules/desks/testdata/ops.json", import.meta.url);
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -420,7 +420,7 @@ function canonical(value: unknown): unknown {
 }
 
 describe("conformance with the server", () => {
-  test.skipIf(!existsSync(fixtures))("every case in server/desks/testdata/ops.json", () => {
+  test.skipIf(!existsSync(fixtures))("every case in server/modules/desks/testdata/ops.json", () => {
     const cases: readonly {
       readonly name: string;
       readonly desk: DesksDesk;

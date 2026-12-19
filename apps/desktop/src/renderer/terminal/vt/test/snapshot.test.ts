@@ -8,7 +8,7 @@ import type { Terminal } from "../index.ts";
 
 const fixtures: unknown = JSON.parse(
   await readFile(
-    new URL("../../../../../../../server/terminals/testdata/parity.json", import.meta.url),
+    new URL("../../../../../../../server/modules/terminals/testdata/parity.json", import.meta.url),
     "utf8",
   ),
 );
