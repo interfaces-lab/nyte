@@ -14,14 +14,17 @@ const NO_CHATS: ReadonlySet<IdChat> = new Set();
 
 /**
  * The blocked records `chat` shows: its own, those no chat holds, then those of `below`, the
- * subagents it started, whose asks hold up its run too.
+ * subagents it started, whose asks hold up its run too. Records from the `terminal` app are left
+ * out, since a program waiting in a terminal is answered in that terminal, not in the chat.
  */
 export function openAsks(
   records: readonly ActivityRecord[],
   chat: IdChat,
   below: ReadonlySet<IdChat> = NO_CHATS,
 ): OpenAsks {
-  const blocked = records.filter((record) => record.state === "blocked");
+  const blocked = records.filter(
+    (record) => record.state === "blocked" && record.app !== "terminal",
+  );
   const own = blocked.filter((record) => record.chat === undefined || record.chat === chat);
   const theirs = blocked.filter((record) => record.chat !== undefined && below.has(record.chat));
   const shown = [...own, ...theirs];

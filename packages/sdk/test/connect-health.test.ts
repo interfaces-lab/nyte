@@ -364,6 +364,55 @@ test("across drops each queued message is answered once and a stream opens once 
   connection.close();
 });
 
+test("a message discarded while the connection is away isn't sent when it comes back, and the next one is", async () => {
+  const host = fakeHost();
+  host.reachable = false;
+  const connection = open(host.dial);
+  const chat = `chat_${crypto.randomUUID()}`;
+
+  await tick();
+  const discarded = connection.outbox.send({ chat, text: "taken back while away" });
+  const kept = connection.outbox.send({ chat, text: "still wanted" });
+  await tick();
+  connection.outbox.discard(discarded);
+  host.reachable = true;
+  await tick(6000);
+
+  expect(connection.state.get().kind).toBe("open");
+  const sent = host.sockets.flatMap((socket) =>
+    socket.requests.filter((request) => request.method === "chats.send"),
+  );
+  expect(sent).toMatchObject([{ params: { id: kept } }]);
+  expect(connection.outbox.get().map((item) => [item.id, item.state])).toEqual([[kept, "sent"]]);
+  connection.close();
+});
+
+test("a message discarded while its chat is being created isn't sent once the chat is", async () => {
+  const host = fakeHost();
+  const creates: (() => void)[] = [];
+  host.reply = (socket, request) => {
+    if (request.method === "chats.create") {
+      creates.push(() => socket.answer(request.id, {}));
+      return;
+    }
+    socket.answer(request.id, request.method === "server.version" ? INFO : {});
+  };
+  const connection = open(host.dial);
+  const chat = `chat_${crypto.randomUUID()}`;
+
+  await tick();
+  const id = connection.outbox.send({ chat, text: "never mind", create: { title: "draft" } });
+  await tick();
+  expect(asked(host.sockets[0], "chats.create")).toBe(1);
+  connection.outbox.discard(id);
+  for (const answer of creates) answer();
+  await tick(1000);
+
+  expect(asked(host.sockets[0], "chats.send")).toBe(0);
+  expect(connection.outbox.get()).toEqual([]);
+  connection.close();
+});
+
 test("a dial waits on ready with no socket, deadline, backoff or new state, and goes at once when it resolves", async () => {
   const host = fakeHost();
   const ready = Promise.withResolvers<void>();

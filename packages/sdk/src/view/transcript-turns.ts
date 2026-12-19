@@ -74,11 +74,14 @@ export interface TurnView {
   readonly working: boolean;
   /** Whether its steps were read, or failed to read; until then `parts` is empty. */
   readonly loaded: boolean;
+  /** Its steps and live items as parts, in order; see {@linkcode turnParts}. */
   readonly parts: readonly TurnPart[];
+  /** Its parts gathered into the rows the transcript shows; see {@linkcode turnGroups}. */
   readonly groups: readonly TurnGroup[];
   /**
    * The turn's answer as the response group that follows `groups`, under the key its text
-   * streamed with, so the row that showed the reply being written is the row that holds the answer.
+   * streamed with, so the row that showed the reply being written is the row that holds the
+   * answer.
    */
   readonly reply: ResponseGroup | undefined;
   /**
@@ -377,15 +380,16 @@ function buildTurnView(
 }
 
 /**
- * Each turn's parts, groups, replies and live row. Only the latest turn takes the live
- * items, and only while its run goes.
+ * Each turn's parts, groups, replies and live row. Only the latest turn takes the live items, and
+ * only while its run goes.
  *
- * It keeps the views it derived last, by the first turn, and derives them again only from the
- * first turn whose inputs changed. Past that turn it keeps the view of every turn whose inputs
- * are the same, so while a run streams it derives the latest turn alone, and a page of earlier
- * turns loaded in front derives only that page. A turn's inputs are its turn, run and steps, the
- * canvases and whole texts, whether it is the latest, whether the turns beside it share its run,
- * and, for the latest turn while it works, the live items.
+ * The views are cached by the chat's first turn. A later call keeps the view of every turn whose
+ * inputs are unchanged, so while a run streams only the latest turn is built again, and a page of
+ * earlier turns loaded in front builds only that page. When nothing changed, it returns the same
+ * array as before. A turn's inputs are the turn, its run and steps, the canvases and whole texts,
+ * whether it is the latest, whether the turns beside it share its run, and, for the latest turn
+ * while it works, the live items. Inputs are compared by identity, so pass new arrays and maps
+ * instead of changing old ones in place.
  */
 export function transcriptTurns({
   turns,

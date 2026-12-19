@@ -96,7 +96,7 @@ function serverSocket(socket: WebSocketLike): ServerSocket {
 
 /**
  * A {@linkcode Dial} to the server's control socket over WebSockets. Each dial makes a new socket
- * to `url`; when the connection serves services, their names go in the query as `serve=`.
+ * to `url`. When the connection serves services, their names go in the query as `serve=`.
  *
  * @param url The control socket's address, such as `wss://host.tailnet.ts.net/api/control`.
  * @example

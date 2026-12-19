@@ -125,7 +125,10 @@ export interface Outbox extends Live<readonly Unsent[]> {
       readonly files?: readonly NewFile[];
     },
   ): IdEntry;
-  /** Forgets a message: a sent or refused one leaves the list, a queued one is not sent. */
+  /**
+   * Forgets a message. A sent or refused one leaves the list, and a queued one is not sent. For a
+   * message being sent, the request in flight is cancelled, though the server may already have it.
+   */
   discard(id: IdEntry): void;
 }
 
@@ -195,6 +198,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
   const list = cell<readonly Unsent[]>([]);
   const sync = (): void => list.set([...queue.values()].map((e) => e.unsent));
   let sending = false;
+  let pumping: { readonly id: IdEntry; readonly stop: AbortController } | undefined;
 
   const uploadOne = async (chat: IdChat, local: LocalFile): Promise<StoreFile> => {
     if (upload === undefined) {
@@ -239,21 +243,29 @@ export function createOutbox(options: OutboxOptions): Outbox {
         const next = [...queue.values()].find((e) => e.unsent.state === "sending");
         if (!next) return;
         const base = { id: next.saved.id, chat: next.saved.chat, text: next.saved.text };
+        const stop = new AbortController();
+        const opts = { signal: stop.signal };
+        pumping = { id: base.id, stop };
         try {
           await uploadFiles(next);
           const { saved } = next;
           if (!queue.has(saved.id)) continue;
           if (saved.kind === "edit") {
-            await call("chats.edit", { ...base, entry: saved.entry, ...attachments(saved) });
+            await call("chats.edit", { ...base, entry: saved.entry, ...attachments(saved) }, opts);
           } else {
             if (saved.create) {
-              await call("chats.create", { id: base.chat, ...saved.create });
+              await call("chats.create", { id: base.chat, ...saved.create }, opts);
             }
-            await call("chats.send", { ...base, ...attachments(saved), delivery: saved.delivery });
+            await call(
+              "chats.send",
+              { ...base, ...attachments(saved), delivery: saved.delivery },
+              opts,
+            );
           }
           store.remove(base.id);
           next.unsent = { ...unsent(saved), state: "sent" };
         } catch (cause) {
+          if (!queue.has(base.id)) continue;
           if (cause instanceof ServerError && cause.code === "unavailable") return;
           const error =
             cause instanceof ServerError ? cause : new ServerError("internal", String(cause));
@@ -302,6 +314,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
     discard(id) {
       store.remove(id);
       queue.delete(id);
+      if (pumping?.id === id) pumping.stop.abort();
       sync();
     },
   };

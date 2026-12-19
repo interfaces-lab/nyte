@@ -31,8 +31,8 @@ const TOOL_STATUS = {
 } as const satisfies Record<ToolPhase, ToolStatus>;
 
 /**
- * How a call's line reads in its phase. A call that ended without finishing, or that its run cut
- * off, has no true verb, so it reads by its word: "Failed", "Stopped" or "Interrupted".
+ * How a call's line reads in its phase. A call that failed, was stopped or was interrupted has no
+ * fitting verb, so its line shows a word instead: "Failed", "Stopped" or "Interrupted".
  *
  * @category presentation
  */
@@ -79,8 +79,9 @@ const DELEGATE_NOUNS = {
   stop: "stop",
 } as const satisfies Readonly<Record<DelegateRole, string>>;
 
-/** The words a tool has of its own; see {@linkcode namedTool}. */
-export interface ToolWords {
+/** The words a built-in tool has of its own; see {@linkcode namedTool}. */
+export interface NamedTool {
+  /** Its verbs, such as "Searching web" and "Searched web". */
   readonly verbs: ToolVerbs;
   /** What its line reads after the verb when a call names nothing. */
   readonly detail?: string;
@@ -90,7 +91,7 @@ export interface ToolWords {
 
 const SCRIPT_VERBS: ToolVerbs = { running: "Running script", past: "Ran script" };
 
-const NAMED_TOOLS = new Map<string, ToolWords>([
+const NAMED_TOOLS = new Map<string, NamedTool>([
   ["tool_search", { verbs: { running: "Exploring", past: "Explored" }, detail: "available tools" }],
   ["websearch", { verbs: { running: "Searching web", past: "Searched web" } }],
   ["web_search", { verbs: { running: "Searching web", past: "Searched web" } }],
@@ -122,7 +123,7 @@ const NAMED_TOOLS = new Map<string, ToolWords>([
 ]);
 
 /** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
-export function namedTool(name: string): ToolWords | undefined {
+export function namedTool(name: string): NamedTool | undefined {
   return NAMED_TOOLS.get(name);
 }
 
@@ -153,8 +154,8 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
 }
 
 /**
- * What a verbless line adds after its subject so the tool stays named: a path
- * alone does not say read from edit. A command or a custom tool needs nothing.
+ * What a verbless line adds after its subject so the tool stays named, since a path alone doesn't
+ * tell a read from an edit. A command, a script, an MCP tool or a custom tool needs nothing.
  *
  * @category presentation
  */
@@ -234,9 +235,9 @@ function shellScript(command: string): string {
 
 /**
  * A command on one line, without a leading `cd` into the working directory or a shell wrapper
- * around all of it: `/bin/zsh -lc 'pnpm test'` reads as `pnpm test`. The wrapper is `sh`, `bash`,
- * `zsh` or `dash`, by name or path, with `-c`, `-lc` or `-lic` and one quoted script, whose `'\''`
- * or escapes are unquoted; any other command stays as it is.
+ * around all of it, so `/bin/zsh -lc 'pnpm test'` reads as `pnpm test`. A wrapper is `sh`, `bash`,
+ * `zsh` or `dash`, by name or path, with `-c`, `-lc` or `-lic` and one quoted script. The
+ * script's quoting is undone. Any other command stays as it is.
  *
  * @category presentation
  */

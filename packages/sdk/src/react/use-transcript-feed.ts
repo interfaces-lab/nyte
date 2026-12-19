@@ -22,7 +22,10 @@ interface EarlierPages {
 export interface TranscriptTurns {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
-  /** Reads the page of turns before the oldest shown; undefined when none are older. */
+  /**
+   * Reads the page of turns before the oldest shown and resolves to how many turns it held.
+   * Undefined when none are older.
+   */
   readonly loadEarlier: (() => Promise<number>) | undefined;
 }
 
@@ -42,7 +45,8 @@ function joinRuns(
 
 /**
  * The watched window of turns with the pages read before it through `turns.list`. The pages stay
- * only while the window still starts at the turn they were joined to.
+ * only while the window still starts at the turn they were joined to. With `brief`, the pages are
+ * read in the brief form, as the window should be.
  */
 export function useTranscriptTurns(
   connection: Connection,
@@ -213,11 +217,24 @@ interface ScopedOlder {
 
 /** Each turn's steps, and the way to read more of a turn; see {@linkcode useTurnSteps}. */
 export interface TurnSteps {
+  /**
+   * Each turn's steps by turn id, joined with the older pages read so far. Every turn is ready at
+   * once. `earlier` on a turn says older steps are still left.
+   */
   readonly work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>;
   /** Reads the next pages of steps before the ones held for a turn that has `earlier`. */
   readonly loadEarlier: (turn: IdEntry) => Promise<void>;
 }
 
+/**
+ * Each turn's steps, taken from the turns themselves as `turns.watch` and `turns.list` send them.
+ * When a turn holds only its latest steps, the steps before them are read through `work.list` as
+ * soon as it shows, up to eight pages. `earlier` on a ready turn says older steps are still left,
+ * and `loadEarlier` reads them. The latest turn keeps the steps its watch has moved past. A page
+ * that failed to load is read again once the connection reopens.
+ *
+ * Pass the same `brief` the turns were read with, so every page of a turn comes in one form.
+ */
 export function useTurnSteps(
   connection: Connection,
   chatId: IdChat,

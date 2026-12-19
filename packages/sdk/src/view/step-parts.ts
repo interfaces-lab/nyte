@@ -15,11 +15,9 @@ import { namedTool } from "./tool-words.ts";
 import type { ToolVerbs } from "./tool-words.ts";
 
 /**
- * NEW GLUE, not a port. Reads one `work.watch`/`work.list` snapshot of a turn, with the live run's
- * items, as the parts the transcript lays out: each step once, with what the run's state decides
- * about it, such as whether an open call still runs or was cut off.
+ * What a delegate call does with a subagent: start one and wait for its report (`task`), start one
+ * in the background (`create`), send it a message, wait on it, read its chat, or stop it.
  */
-
 export type DelegateRole = "task" | "create" | "send" | "await" | "read" | "stop";
 
 /** What kind of tool a call is, with what its line names. */
@@ -31,19 +29,33 @@ export type ToolClass =
       readonly kind: "search";
       /** The pattern searched for, or the glob files were found by. */
       readonly query: string;
+      /** The folder it searched in, when the call named one. */
       readonly path?: string;
       /** It found files by name, not text in them. */
       readonly files: boolean;
     }
-  | { readonly kind: "shell"; readonly command: string; readonly description?: string }
+  | {
+      readonly kind: "shell";
+      readonly command: string;
+      /** What the agent said the command does, when it said. */
+      readonly description?: string;
+    }
   | {
       readonly kind: "delegate";
       readonly role: DelegateRole;
+      /** The subagent's title as its chat's row shows it, or null when the call gave none. */
       readonly title: string | null;
+      /** The subagent's chat, or null until the server names it. */
       readonly child: IdChat | null;
     }
   | { readonly kind: "script" }
-  | { readonly kind: "mcp"; readonly server: string; readonly title: string }
+  | {
+      readonly kind: "mcp";
+      /** The MCP server the tool belongs to. */
+      readonly server: string;
+      /** The tool's title, or its name when the server gave no title. */
+      readonly title: string;
+    }
   | {
       readonly kind: "custom";
       /** What the line calls the tool: its title, or its name. */
@@ -103,7 +115,9 @@ interface PartBase {
  */
 export interface ToolPart extends PartBase {
   readonly kind: "tool";
+  /** The tool's name. A browser call is named by its action, such as `browser_open`. */
   readonly name: string;
+  /** The call's input, or null when the step doesn't carry it. */
   readonly args: Readonly<Record<string, unknown>> | null;
   readonly class: ToolClass;
   readonly phase: ToolPhase;
@@ -111,6 +125,7 @@ export interface ToolPart extends PartBase {
   readonly output: string;
   /** The images it returned, which `/api/attachments` serves by their paths. */
   readonly images: readonly StoreFile[];
+  /** The changes it made to files. */
   readonly edits: readonly ChatsEditView[];
   /** The calls the tool made inside its own, such as a script's; its step counts the rest. */
   readonly calls?: readonly ToolPart[];
@@ -305,15 +320,19 @@ function toolClassFor(
 }
 
 /**
- * The class of a tool step, read from the server's `tool.kind`, the tool name and its small
- * input. An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's
- * own does. The browser tool's call reads as its action, such as `browser_open`. A `list` with no
- * path lists the chat's folder. A delegate is titled as the server titles its chat, by its `title`
- * or its task's first line cut to 60 characters, so a card and the chat's row agree. An MCP tool
- * reads as its title in its server, from its extension or from its `mcp__<server>__<tool>` name.
- * A tool with words of its own reads by them, and one without reads as the title its extension
- * gave it. A step the server can't classify (an engine's own tool that no extension presents)
- * falls back to its name, which reads as "Ran <name>".
+ * The class of a tool step, read from the server's `tool.kind`, the tool's name and its input.
+ *
+ * - An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's own.
+ * - A browser call reads as its action, such as `browser_open`.
+ * - A `list` with no path lists the chat's folder.
+ * - A delegate is titled as the server titles its chat, by its `title` or its task's first line
+ *   cut to 60 characters, so a card and the chat's row agree.
+ * - An MCP tool reads as its title in its server, from its extension or from its
+ *   `mcp__<server>__<tool>` name.
+ * - A tool with words of its own reads by them. One without reads as the title its extension gave
+ *   it.
+ * - A step the server can't classify, such as an engine's own tool that no extension presents,
+ *   falls back to its name and reads as "Ran <name>".
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
@@ -343,9 +362,9 @@ export function runState(run: ChatsRunView | undefined): RunState {
 }
 
 /**
- * A run's failure, with the class its engine gave it. A run that ended without one, as runs did
- * before engines sent it, is classed from the words of its error. A chat's row carries its newest
- * run's, so it reads the same way.
+ * A run's failure, with the class its engine gave it, or undefined when the run didn't fail. A
+ * failed run without a class is classed from the words of its error. A chat's row carries its
+ * newest run's failure, so pass the row to read it the same way.
  */
 export function runFailure(
   run: Pick<ChatsRunView, "status" | "error" | "failure" | "resets_at"> | undefined,
@@ -440,6 +459,7 @@ export interface TurnWork {
   readonly live: readonly ChatsLiveItem[];
   /** The turn's answer; its text renders as the reply, not as a step. */
   readonly answer: IdEntry | undefined;
+  /** The state of the turn's run, which decides whether a call with no result still runs. */
   readonly run: RunState;
   /** The chat's canvases by the call that first drew each; each shows right after its call. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
@@ -541,7 +561,17 @@ function resolveCanvasPart(
   return part;
 }
 
-/** The turn's steps, then its unsaved live thinking, text and calls, as parts in order. */
+/**
+ * Reads a turn's steps, then its live thinking, text and calls not yet saved, as the parts the
+ * transcript lays out, in order. Each step shows once. A call with no result runs while the run
+ * does, and is stopped or interrupted once the run ends without it. An open call shows its live
+ * progress as its output. A canvas follows the call that first drew it, and the answer's text is
+ * left out for the reply.
+ *
+ * The parts read from `steps` are cached by that array, so calling it again with the same steps,
+ * as a stream of live items does, rebuilds only the live parts. Pass a new array when the steps
+ * change.
+ */
 export function turnParts({
   steps,
   live,

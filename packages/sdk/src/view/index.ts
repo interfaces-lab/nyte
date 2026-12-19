@@ -3,6 +3,7 @@ export * from "./ask-calls.ts";
 export * from "./attention.ts";
 export * from "./composer-attachment.ts";
 export * from "./composer-document.ts";
+export * from "./composer-paste.ts";
 export * from "./composer-suggestions.ts";
 export * from "./composer-edit.ts";
 export * from "./context-usage.ts";

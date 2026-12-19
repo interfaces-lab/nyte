@@ -7,6 +7,7 @@ import {
   secondsUntil,
   stopControl,
   stopParams,
+  takenBack,
 } from "../../src/view/run-status.ts";
 
 const run = (extra: Partial<ChatsRunView>): ChatsRunView => ({
@@ -73,4 +74,19 @@ test("a run still stopping after 10 seconds reads unresponsive, and the next Sto
 
 test("a forced stop waits for the server to answer", () => {
   expect(stopControl(run({ status: "unresponsive" }), "force")).toBe("stopping");
+});
+
+test("what a Stop took back joins the messages oldest first, with every file, and nothing means nothing", () => {
+  const note = { path: "/tmp/note.txt", name: "note.txt", mime: "text/plain", size: 4 };
+
+  expect(
+    takenBack({
+      withdrawn: [
+        { id: "entry_a", text: "first", files: [note] },
+        { id: "entry_b", text: "" },
+        { id: "entry_c", text: "also" },
+      ],
+    }),
+  ).toEqual({ text: "first\n\nalso", files: [note] });
+  expect(takenBack({})).toBeUndefined();
 });

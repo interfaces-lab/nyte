@@ -54,8 +54,9 @@ export interface ModelCatalog {
 }
 
 /**
- * The models that run `model` with some of its modes on: each set of its modes, under its ID and
- * theirs joined by dashes in the order it lists them, such as `opus-fast-daybreak`.
+ * The variants of `model`, one for each set of its modes turned on together. A variant's ID is the
+ * model's ID and its modes joined by dashes, in the order the model lists them, such as
+ * `opus-fast-daybreak`. A model with no modes has none.
  */
 export function modelVariants(provider: string, model: ModelsModel): ModelInfo["variants"] {
   const modes = model.modes ?? [];
@@ -68,9 +69,10 @@ export function modelVariants(provider: string, model: ModelsModel): ModelInfo["
 }
 
 /**
- * The model `ref` names in a `models.watch` snapshot, and the modes it turns on: a model by its own
- * ID, or one of its {@linkcode modelVariants}. A chat that names a variant, such as `opus-fast`,
- * reads its context window, price and traits from the model it runs.
+ * Finds the model `ref` names in a `models.watch` snapshot, and the modes it turns on. `ref` may
+ * name a model by its own ID or name one of its {@linkcode modelVariants}, so a chat on
+ * `opus-fast` reads its context window, price and traits from `opus`. Undefined when no model
+ * matches.
  */
 export function findModel(
   view: Pick<ModelsView, "providers"> | undefined,

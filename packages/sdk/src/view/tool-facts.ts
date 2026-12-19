@@ -11,7 +11,10 @@ export interface ToolFacts {
   readonly verb: string | undefined;
 }
 
-/** When a tool line shows output: once the call ended, or its progress while it runs too. */
+/**
+ * When a tool line shows output. `ended` shows it once the call has ended. `progress` also shows
+ * the call's progress while it runs.
+ */
 export type OutputPolicy = "ended" | "progress";
 
 /** Reads a tool call's status, output, duration and verb. */

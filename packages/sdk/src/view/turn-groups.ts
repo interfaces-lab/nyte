@@ -5,8 +5,9 @@ import type { TextPart, ThinkingPart, ToolPart, TurnPart } from "./step-parts.ts
 export type StepPart = ThinkingPart | ToolPart;
 
 /**
- * A turn's parts as the transcript groups them: a part on its own, a step group, subagents and
- * the response.
+ * One row of a turn as the transcript groups its parts. `part` stands alone: a question, a
+ * compaction or a canvas. `step` holds thoughts and tool calls that come in a row. `agents` holds
+ * the subagents the turn started. `response` holds the reply text.
  */
 export type TurnGroup =
   | { readonly kind: "part"; readonly part: TurnPart }
@@ -14,7 +15,11 @@ export type TurnGroup =
   | { readonly kind: "agents"; readonly parts: readonly ToolPart[] }
   | { readonly kind: "response"; readonly parts: readonly TextPart[] };
 
-/** Where one part goes in the transcript's groups; see {@linkcode transcriptSlot}. */
+/**
+ * Where one part goes in the transcript's groups; see {@linkcode transcriptSlot}. `await` and
+ * `blank` add nothing. A wait on subagents shows in their agents row, and blank text only ends an
+ * open agents group.
+ */
 export type TranscriptSlot =
   | { readonly kind: "await" }
   | { readonly kind: "blank" }
@@ -65,14 +70,18 @@ interface GroupsPrefixCache {
 const groupsPrefixCache = new WeakMap<TurnPart, GroupsPrefixCache>();
 
 /**
- * Groups a turn's parts into {@linkcode TurnGroup} runs. The agents a script started follow the
- * script as the agents its turn started do, out of its step group.
+ * Groups a turn's parts into the {@linkcode TurnGroup} rows the transcript shows. Parts that go in
+ * the same kind of group and come in a row share one. Subagents started by a call inside another
+ * call, such as a script, join an agents group after it, as the turn's own subagents do.
+ *
+ * Calling it again with an array that starts with the same parts reuses the groups built for them,
+ * so a streaming turn groups only its new parts.
  */
-export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
-  const length = turn.length;
+export function turnGroups(parts: readonly TurnPart[]): TurnGroup[] {
+  const length = parts.length;
   if (length === 0) return [];
 
-  const first = turn[0];
+  const first = parts[0];
   const prev = first === undefined ? undefined : groupsPrefixCache.get(first);
   let display: TurnGroup[] = [];
   let displayLen: number[] = [];
@@ -84,7 +93,7 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
   if (prev !== undefined) {
     const limit = Math.min(length, prev.turn.length);
     let matched = 0;
-    while (matched < limit && turn[matched] === prev.turn[matched]) {
+    while (matched < limit && parts[matched] === prev.turn[matched]) {
       matched += 1;
     }
 
@@ -192,7 +201,7 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
   };
 
   for (let i = startIndex; i < length; i++) {
-    const part = turn[i];
+    const part = parts[i];
     if (part !== undefined) {
       append(part);
       if (part.kind === "tool" && part.calls !== undefined) {
@@ -209,7 +218,7 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
 
   if (first !== undefined) {
     groupsPrefixCache.set(first, {
-      turn,
+      turn: parts,
       display: display.slice(),
       displayLen,
       lastGroupLen,

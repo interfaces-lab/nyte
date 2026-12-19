@@ -40,7 +40,11 @@ function samePartKeyStep(a: PartKeyStep | undefined, b: PartKeyStep | undefined)
   return a.key === b.key && a.entry === b.entry && a.kind === b.kind;
 }
 
-/** Reads {@linkcode PartKeys} from a turn's steps. `turn` keys the parts of its first message. */
+/**
+ * Reads {@linkcode PartKeys} from a turn's steps. `turn` keys the parts of its first message.
+ * Reading the same `steps` array again returns the same keys, and an array that only adds steps
+ * after the ones last read picks up where that read stopped.
+ */
 export function partKeys(turn: string, steps: readonly PartKeyStep[]): PartKeys {
   const cached = partKeysCache.get(steps);
   if (cached !== undefined && cached.turn === turn) return cached.keys;

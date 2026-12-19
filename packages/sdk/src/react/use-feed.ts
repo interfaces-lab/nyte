@@ -20,6 +20,12 @@ import { runIsActive } from "../view/format.ts";
 /**
  * A watched snapshot: idle without a key, loading, ready with the latest data, or the error that
  * ended the watch.
+ *
+ * The `use…Feed` hooks share one watch for each connection and key, so components that read the
+ * same feed open one stream between them. When the last reader unmounts, most feeds keep watching
+ * for up to 5 minutes, so a screen that comes back draws at once. A connection keeps at most 16
+ * such idle feeds, and stops them all when it closes or is refused. A shared watch that ends
+ * before it sends anything reads as an error.
  */
 export type FeedState<T> =
   | { readonly status: "idle" }
@@ -411,7 +417,10 @@ async function* limitedChats(
   }
 }
 
-/** The chats list's first `limit` root chats. Raising the limit keeps the rows held until the longer list arrives. */
+/**
+ * The chats list's first `limit` root chats, from `chats.watch`. Raising the limit keeps the rows
+ * held until the longer list arrives. The watch stops as soon as its last reader unmounts.
+ */
 export function useChatsFeed(
   connection: Connection,
   limit = 50,
@@ -444,6 +453,15 @@ function openTurns(
     );
 }
 
+/**
+ * A chat's latest turns, from `turns.watch`. A new `attempt` starts the watch again from loading,
+ * as trying again does after the watch ended in an error. `brief` reads the turns as
+ * {@linkcode WorkReadOptions} describes.
+ *
+ * When the last reader unmounts and no run in the chat is active, the feed keeps its last
+ * snapshot and watches only for what comes after its sequence. A change that starts a run, or the
+ * watch ending, drops it, so a screen that comes back then loads the chat afresh.
+ */
 export function useTurnsFeed(
   connection: Connection,
   chatId: IdChat | undefined,
@@ -461,9 +479,9 @@ export function useTurnsFeed(
 
 /**
  * Opens a chat's {@linkcode useTurnsFeed} before its screen mounts, such as when the person
- * points at its row, so the screen draws the chat's rows in its first frame. The feed is held 3 s,
- * or until the returned function lets it go; a screen that doesn't come by then leaves it as a
- * chat left is left, watched after its sequence or not at all.
+ * points at its row, so the screen draws the chat's rows in its first frame. The feed is held for
+ * 3 s, or until the returned function lets it go. If no screen reads it by then, it is treated
+ * like a chat the person left.
  */
 export function warmTurnsFeed(
   connection: Connection,
@@ -489,14 +507,17 @@ export function warmTurnsFeed(
   return letGo;
 }
 
-/** How {@linkcode useWorkFeed} and {@linkcode useTurnSteps} read a turn's steps. */
+/**
+ * How {@linkcode useTurnsFeed}, {@linkcode warmTurnsFeed}, {@linkcode useWorkFeed} and
+ * {@linkcode useTurnSteps} read a turn's steps.
+ */
 export interface WorkReadOptions {
   /**
-   * Read the steps as `work.list` and `work.watch` send them with `brief`: each tool call's step
-   * says what the call was and how it ended, without its output, the files it wrote, the images it
-   * returned or the calls made inside it other than those that delegate, and live thinking and
-   * tool output carry only their kind. Enough for a transcript that doesn't open the calls, and a
-   * page holds far more steps.
+   * Read the steps as the server sends them with `brief`. Each tool call's step says what the call
+   * was and how it ended, without its output, the files it wrote, the images it returned or the
+   * calls made inside it other than those that delegate. Live thinking and tool output carry only
+   * their kind. This is enough for a transcript that doesn't open the calls, and a page holds far
+   * more steps.
    *
    * @default false
    */

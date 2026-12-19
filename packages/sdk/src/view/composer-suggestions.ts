@@ -163,9 +163,9 @@ export function mentionPaths(root: string, files: readonly string[]): MentionPat
 }
 
 /**
- * Orders two paths as `files.watch` sorts them: by their UTF-8 bytes, which is
- * the order of their code points. JavaScript's `<` compares UTF-16 units instead, which puts an
- * emoji before a character from U+E000 to U+FFFF.
+ * Orders two paths as `files.watch` sorts them: by their UTF-8 bytes, which is the order of their
+ * code points. JavaScript's `<` compares UTF-16 units instead, which puts an emoji before a
+ * character from U+E000 to U+FFFF. Use it as a sort comparator.
  */
 export function comparePaths(left: string, right: string): number {
   let at = 0;

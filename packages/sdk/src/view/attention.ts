@@ -4,7 +4,10 @@ import { chatDisplayTitle, parseTimestampMs } from "./format.ts";
 /** Why a chat calls for the owner: it waits on an answer, its run failed, or it finished. */
 export type AlertState = "waiting" | "failed" | "done";
 
-/** The server's `notifications.*` settings. */
+/**
+ * The server's `notifications.*` settings: `notifications.when` read as a switch per state, and
+ * `notifications` off when it picks none.
+ */
 export interface AlertSettings {
   readonly notifications: boolean;
   readonly waiting: boolean;
@@ -13,13 +16,9 @@ export interface AlertSettings {
   readonly subagents: boolean;
 }
 
-const ALERT_SETTING_IDS = {
-  notifications: "notifications.enabled",
-  waiting: "notifications.waiting",
-  failed: "notifications.failed",
-  done: "notifications.done",
-  subagents: "notifications.subagents",
-} as const satisfies Record<keyof AlertSettings, string>;
+const WHEN_SETTING = "notifications.when";
+
+const SUBAGENTS_SETTING = "notifications.subagents";
 
 /** The server's defaults, for a setting it doesn't declare. */
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
@@ -35,19 +34,25 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
  * DEFAULT_ALERT_SETTINGS} for any the server doesn't declare.
  */
 export function readAlertSettings(settings: readonly SettingsSetting[]): AlertSettings {
-  const read = (key: keyof AlertSettings): boolean => {
-    const setting = settings.find((entry) => entry.id === ALERT_SETTING_IDS[key]);
-    const value: unknown = setting?.value ?? setting?.default;
+  const read = (id: string): unknown => {
+    const setting = settings.find((entry) => entry.id === id);
 
-    return typeof value === "boolean" ? value : DEFAULT_ALERT_SETTINGS[key];
+    return setting?.value ?? setting?.default;
   };
+  const when = read(WHEN_SETTING);
+  const subagents = read(SUBAGENTS_SETTING);
+  const picked = Array.isArray(when)
+    ? {
+        notifications: when.length > 0,
+        waiting: when.includes("waiting"),
+        failed: when.includes("failed"),
+        done: when.includes("done"),
+      }
+    : DEFAULT_ALERT_SETTINGS;
 
   return {
-    notifications: read("notifications"),
-    waiting: read("waiting"),
-    failed: read("failed"),
-    done: read("done"),
-    subagents: read("subagents"),
+    ...picked,
+    subagents: typeof subagents === "boolean" ? subagents : DEFAULT_ALERT_SETTINGS.subagents,
   };
 }
 

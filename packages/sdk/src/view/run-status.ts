@@ -1,4 +1,11 @@
-import type { ChatsRetry, ChatsRunView, IdChat, Params } from "../server/client.ts";
+import type {
+  ChatsRetry,
+  ChatsRunView,
+  IdChat,
+  Params,
+  Result,
+  StoreFile,
+} from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
 import type { TaskState } from "./task-state.ts";
 
@@ -84,4 +91,25 @@ export function stopParams(
   run: Pick<ChatsRunView, "id" | "status">,
 ): Params<"runs.stop"> {
   return run.status === "unresponsive" ? { chat, run: run.id, force: true } : { chat, run: run.id };
+}
+
+/**
+ * The messages a stopped run took back, joined into one draft for the composer. Their texts come
+ * oldest first, blank ones left out, separated by a blank line, with all of their files.
+ * Undefined when the stop took nothing back, as it does once the run has answered.
+ */
+export function takenBack(
+  stopped: Result<"runs.stop">,
+): { readonly text: string; readonly files: readonly StoreFile[] } | undefined {
+  const withdrawn = stopped.withdrawn ?? [];
+
+  if (withdrawn.length === 0) return undefined;
+
+  return {
+    text: withdrawn
+      .map((message) => message.text)
+      .filter((text) => text.trim() !== "")
+      .join("\n\n"),
+    files: withdrawn.flatMap((message) => message.files ?? []),
+  };
 }

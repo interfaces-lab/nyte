@@ -257,19 +257,30 @@ test.each<{
 });
 
 test("the notifications settings read their values, then their defaults", () => {
-  const setting = (id: string, value: unknown, fallback: unknown): SettingsSetting => ({
-    id,
-    title: id,
-    type: "switch",
-    source: "server",
-    value,
-    default: fallback,
-  });
+  const setting = (
+    id: string,
+    type: SettingsSetting["type"],
+    value: unknown,
+    fallback: unknown,
+  ): SettingsSetting => ({ id, title: id, type, source: "server", value, default: fallback });
 
   expect(
     readAlertSettings([
-      setting("notifications.enabled", false, true),
-      setting("notifications.done", undefined, true),
+      setting("notifications.when", "multiple", ["waiting", "done"], ["waiting", "failed"]),
+      setting("notifications.subagents", "switch", undefined, true),
     ]),
-  ).toEqual({ ...DEFAULT_ALERT_SETTINGS, notifications: false, done: true });
+  ).toEqual({ notifications: true, waiting: true, failed: false, done: true, subagents: true });
+
+  expect(
+    readAlertSettings([setting("notifications.when", "multiple", undefined, ["failed"])]),
+  ).toEqual({ ...DEFAULT_ALERT_SETTINGS, waiting: false });
+
+  expect(readAlertSettings([setting("notifications.when", "multiple", [], ["waiting"])])).toEqual({
+    ...DEFAULT_ALERT_SETTINGS,
+    notifications: false,
+    waiting: false,
+    failed: false,
+  });
+
+  expect(readAlertSettings([])).toEqual(DEFAULT_ALERT_SETTINGS);
 });

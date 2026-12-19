@@ -29,6 +29,18 @@ test("a chat shows its own blocked asks by kind, and those no chat holds", () =>
   expect(asks.secret?.id).toBe("s1");
 });
 
+test("a program waiting in a terminal is no ask of a chat's, even the terminal's own", () => {
+  const asks = openAsks(
+    [
+      record("terminal/term_1", { app: "terminal", kind: "permission" }),
+      record("terminal/term_2", { app: "terminal", kind: "question", chat: "chat_a" }),
+    ],
+    "chat_a",
+  );
+
+  expect(asks).toEqual({ questions: [], approval: undefined, secret: undefined });
+});
+
 test("an untyped or sign-in ask is an approval", () => {
   expect(openAsks([record("a1", { chat: "chat_a" })], "chat_a").approval?.id).toBe("a1");
   expect(openAsks([record("a2", { kind: "auth", chat: "chat_a" })], "chat_a").approval?.id).toBe(

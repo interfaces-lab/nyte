@@ -73,9 +73,11 @@ export interface OpenOptions {
 }
 
 /**
- * A connection to the server that reconnects on its own. A stream the API says may be opened
- * again goes out with the handshake, a round trip sooner; anything else waits for the connection
- * to open. A dropped call is sent again only when the API says it may be.
+ * A connection to the server that reconnects on its own. A stream the API marks repeatable is sent
+ * alongside the handshake, which saves a round trip. Every other call waits for the connection to
+ * open. A dropped call is sent again only when the API says it may be. A dropped `turns.watch`
+ * picks up after the last event it delivered. A repeatable stream whose event patch can't be
+ * applied opens again from a full event, up to twice in a row.
  *
  * @see {@linkcode open}
  */
@@ -88,14 +90,16 @@ export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
   readonly outbox: Outbox;
   /**
    * Dials now instead of waiting, once per wait, and checks that an open connection still answers.
-   * Call it when the network or the route to the server changes.
+   * An open connection that has been quiet longer than the server keeps one is dropped and dialled
+   * again at once. For any other, a second dial races the check, and whichever answers first is
+   * kept. Call it when the network or the route to the server changes.
    */
   wake(): void;
   /**
-   * Says the app is back from a suspension, which can kill its socket and a dial under way
-   * without a word. A dial under way or a wait to retry gives way to a dial now. An open
+   * Tells the connection the app is back from a suspension, which can silently kill its socket or a
+   * dial under way. A dial under way, or a wait to retry, gives way to a new dial at once. An open
    * connection that has been quiet longer than the server keeps one is dropped and dialled again
-   * at once; any other is dropped when it doesn't answer within 2 s. A drop this causes doesn't
+   * at once. Any other is dropped when it doesn't answer within 2 s. A drop this causes doesn't
    * count toward making the connection unstable. Call it when the app returns to the foreground.
    */
   resume(): void;
@@ -169,10 +173,10 @@ function watchParams<M extends Stream>(
  * doubles the wait from 250 ms up to 5 s. Three such drops in a row make the connection unstable,
  * and its waits grow up to 30 s. It never stops retrying until it is closed or refused.
  *
- * An open connection the server has sent nothing on for 10 s asks the server whether it is there,
- * so the server always hears the client, and is dropped when 15 s pass without an answer. A wake
- * after 45 s with nothing heard, longer than the server keeps a silent connection, dials again at
- * once.
+ * When the server has sent nothing for 10 s, the connection asks whether it is still there. This
+ * also keeps the server hearing from the client. The connection is dropped when 15 s pass without
+ * an answer. A wake after 45 s of silence, longer than the server keeps a silent connection, drops
+ * it and dials again at once.
  *
  * @example
  * ```ts
