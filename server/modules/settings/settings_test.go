@@ -188,6 +188,9 @@ func TestAnExtensionDeclaresOnlyItsOwnSettings(t *testing.T) {
 	if settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeChoice}}) == nil {
 		t.Error("deploy declared a choice with nothing to choose")
 	}
+	if settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeMultiple}}) == nil {
+		t.Error("deploy declared a multiple with nothing to choose")
+	}
 	if err := settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeSwitch}}); err != nil {
 		t.Errorf("deploy couldn't declare deploy.b: %v", err)
 	}
@@ -225,5 +228,58 @@ func TestTheFirstSourceToGiveASectionAnIconKeepsIt(t *testing.T) {
 	withdraw()
 	if got := sections(); !slices.Equal(got, []settings.Section{{Title: "Storage", Icon: "archive"}}) {
 		t.Fatalf("after web withdrew, settings.watch has the sections %v", got)
+	}
+}
+
+func TestAMultipleKeepsEachOfItsChoicesOnceInTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	choices := []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}
+	declared := []settings.Declaration{
+		{ID: "app.when", Title: "When", Page: settings.PageNotifications, Type: settings.TypeMultiple, Default: api.JSON(`["failed","waiting","failed"]`), Choices: choices},
+		{ID: "app.none", Title: "None", Type: settings.TypeMultiple, Choices: choices},
+	}
+	owner := nytetest.NewRegistry(t, api.NewRegistry(settings.New(db, declared, nil).Methods()...)).Owner()
+
+	w := owner.Watch("settings.watch", params{})
+	first := shown(w)
+	if when := first["app.when"]; string(when.Default) != `["waiting","failed"]` || string(when.Value) != `["waiting","failed"]` || when.Set || when.Page != settings.PageNotifications {
+		t.Fatalf("app.when first shows as %+v, want its default in the order of its choices, unset, on notifications", when)
+	}
+	if none := first["app.none"]; string(none.Value) != "[]" || none.Page != "" {
+		t.Fatalf("a multiple declared without a default or a page shows as %+v, want none chosen and no page", none)
+	}
+
+	for _, bad := range []any{"waiting", []string{"waiting", "later"}, []any{1}, []any{nil}, map[string]bool{"done": true}} {
+		owner.Call("settings.set", params{"id": "app.when", "value": bad}).AssertCode(api.CodeBadRequest)
+	}
+
+	owner.Call("settings.set", params{"id": "app.when", "value": []string{"done", "waiting", "done"}}).AssertOK()
+	if when := shown(w)["app.when"]; string(when.Value) != `["waiting","done"]` || !when.Set {
+		t.Fatalf("set to done, waiting and done, app.when shows as %+v, want waiting and done, set", when)
+	}
+
+	owner.Call("settings.set", params{"id": "app.when", "value": []string{}}).AssertOK()
+	if when := shown(w)["app.when"]; string(when.Value) != "[]" || !when.Set {
+		t.Fatalf("set to none, app.when shows as %+v, want none, set", when)
+	}
+
+	again := nytetest.NewRegistry(t, api.NewRegistry(settings.New(db, declared, nil).Methods()...)).Owner()
+	if when := shown(again.Watch("settings.watch", params{}))["app.when"]; string(when.Value) != "[]" || !when.Set {
+		t.Fatalf("read again from the store, app.when shows as %+v, want none, set", when)
+	}
+
+	owner.Call("settings.set", params{"id": "app.when", "value": []string{"failed", "waiting"}}).AssertOK()
+	if when := shown(w)["app.when"]; string(when.Value) != `["waiting","failed"]` || when.Set {
+		t.Fatalf("set to its default in another order, app.when shows as %+v, want it unset", when)
 	}
 }

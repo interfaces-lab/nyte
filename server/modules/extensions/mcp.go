@@ -17,6 +17,7 @@ import (
 type MCPState string
 
 const (
+	// mcpKept is the store setting that keeps the owner's MCP servers.
 	mcpKept = "mcp"
 	// MCPPrefix starts the name of the extension that registers an MCP
 	// server's tools. The server's name follows it.
@@ -57,8 +58,9 @@ func (MCPExposure) JSONSchema() *jsonschema.Schema {
 // its stdin and stdout, or a URL that speaks it over HTTP.
 type MCPServer struct {
 	api.Object
-	Name     MCPName           `json:"name"`
-	Command  string            `json:"command,omitzero" jsonschema:"the program that serves MCP over its stdin and stdout; give it or url"`
+	Name    MCPName `json:"name"`
+	Command string  `json:"command,omitzero" jsonschema:"the program that serves MCP over its stdin and stdout; give it or url"`
+	// Args are the arguments Command runs with.
 	Args     []string          `json:"args,omitzero"`
 	Env      map[string]string `json:"env,omitzero" jsonschema:"variables added to the program's environment"`
 	Dir      string            `json:"cwd,omitzero" jsonschema:"the absolute folder the program runs in"`
@@ -81,7 +83,7 @@ func (MCPName) JSONSchema() *jsonschema.Schema {
 // MCPView is an MCP server with how it is doing, as mcp.watch sends it.
 type MCPView struct {
 	MCPServer
-	State MCPState `json:"state" jsonschema:"starting; connected; needs_sign_in, when the server asks for an OAuth sign-in, done with mcp.login; failed; or off, when it is disabled"`
+	State MCPState `json:"state" jsonschema:"starting, connected, needs_sign_in when the server asks for an OAuth sign-in that mcp.login does, failed, or off when it is disabled"`
 	Error string   `json:"error,omitzero" jsonschema:"why it failed"`
 	Tools []string `json:"tools" jsonschema:"the names of the tools it offers, as tools.list has them"`
 }
@@ -145,7 +147,10 @@ func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emi
 }
 
 func (e *Extensions) mcpAdd(ctx context.Context, _ api.Owner, s MCPServer) (api.None, error) {
-	if (s.Command == "") == (s.URL == "") {
+	switch {
+	case s.Command == "" && s.URL == "":
+		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url")
+	case s.Command != "" && s.URL != "":
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
 	}
 	return api.None{}, e.keepMCP(ctx, s.Name, func(servers []MCPServer) []MCPServer {
@@ -163,6 +168,8 @@ func (e *Extensions) mcpRemove(ctx context.Context, _ api.Owner, p mcpNameParams
 	})
 }
 
+// keepMCP saves the MCP servers as change leaves them, forgets the last report
+// on the server called name, and wakes mcp.watch.
 func (e *Extensions) keepMCP(ctx context.Context, name MCPName, change func([]MCPServer) []MCPServer) error {
 	if err := e.store.Write(ctx, func(tx *store.Tx) error {
 		servers, err := store.Setting[[]MCPServer](ctx, tx, mcpKept)
@@ -208,6 +215,8 @@ type mcpCancelParams struct {
 	ID string `json:"id"`
 }
 
+// mcpEngine holds the mcp service's callbacks, which the server calls on the
+// engine.
 type mcpEngine struct {
 	service   *api.Service
 	login     api.Callback[mcpLoginParams, models.Step, api.None]
@@ -215,6 +224,8 @@ type mcpEngine struct {
 	reconnect api.Callback[mcpNameParams, api.None, api.None]
 }
 
+// keptMCP returns the MCP server the owner added under name, or a not_found
+// *api.Error.
 func (e *Extensions) keptMCP(ctx context.Context, name MCPName) (MCPServer, error) {
 	servers, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 	if err != nil {

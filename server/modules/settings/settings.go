@@ -46,6 +46,9 @@ const (
 	TypeInteger Type = "integer"
 	// TypeChoice takes one of the setting's choices.
 	TypeChoice Type = "choice"
+	// TypeMultiple takes any of the setting's choices: a list of their
+	// values, each once, in the order of the choices.
+	TypeMultiple Type = "multiple"
 	// TypeSecret takes a string that only the extension that declared it is
 	// given.
 	TypeSecret Type = "secret"
@@ -53,27 +56,47 @@ const (
 
 // JSONSchema returns the JSON Schema the API checks a Type against.
 func (Type) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{TypeSwitch, TypeText, TypeNumber, TypeInteger, TypeChoice, TypeSecret}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{TypeSwitch, TypeText, TypeNumber, TypeInteger, TypeChoice, TypeMultiple, TypeSecret}}
 }
 
-// Choice is a value a choice setting can take, with the title a client shows.
+// Page is the page of a client's settings a setting goes on.
+type Page string
+
+// The pages of a client's settings. PageServer holds the settings of the
+// server the client is connected to.
+const (
+	PageGeneral       Page = "general"
+	PageAppearance    Page = "appearance"
+	PageModels        Page = "models"
+	PageNotifications Page = "notifications"
+	PageServer        Page = "server"
+)
+
+// JSONSchema returns the JSON Schema the API checks a Page against.
+func (Page) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{PageGeneral, PageAppearance, PageModels, PageNotifications, PageServer}}
+}
+
+// Choice is a value a choice or multiple setting can take, with the title a
+// client shows.
 type Choice struct {
-	Value string `json:"value"`
-	Title string `json:"title"`
+	Value string `json:"value" jsonschema:"what the setting holds when this choice is picked"`
+	Title string `json:"title" jsonschema:"what a client shows for this choice"`
 }
 
 // Declaration describes a setting: its ID, how a client shows it, its type
 // and its default. Min and Max bound a number or an integer.
 type Declaration struct {
-	ID          string   `json:"id" jsonschema:"lowercase words joined by dots; an extension's start with its name and a dot"`
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitzero"`
-	Section     string   `json:"section,omitzero" jsonschema:"the heading a client groups it under"`
+	ID          string   `json:"id" jsonschema:"lowercase words joined by dots. An extension's start with its name and a dot"`
+	Title       string   `json:"title" jsonschema:"the setting's name, as a client shows it"`
+	Description string   `json:"description,omitzero" jsonschema:"what the setting does, shown with its title"`
+	Page        Page     `json:"page,omitzero" jsonschema:"the page of the settings it goes on. Without one, as an extension's may be, it goes on the page for extensions, under its section"`
+	Section     string   `json:"section,omitzero" jsonschema:"the heading a client groups it under on its page"`
 	Type        Type     `json:"type"`
-	Default     api.JSON `json:"default,omitzero" jsonschema:"the value until the owner sets one: a boolean for switch, a string for text and choice, a number for number and integer; secret has none"`
-	Choices     []Choice `json:"choices,omitzero" jsonschema:"the values a choice can take, the first being the default when none is given"`
-	Min         *float64 `json:"min,omitzero"`
-	Max         *float64 `json:"max,omitzero"`
+	Default     api.JSON `json:"default,omitzero" jsonschema:"the value until the owner sets one: a boolean for switch, a string for text and choice, a number for number and integer, and a list of choice values for multiple. A secret has none"`
+	Choices     []Choice `json:"choices,omitzero" jsonschema:"the values a choice or multiple can take. Without a default, a choice defaults to the first and a multiple to none"`
+	Min         *float64 `json:"min,omitzero" jsonschema:"the least value a number or integer takes"`
+	Max         *float64 `json:"max,omitzero" jsonschema:"the greatest value a number or integer takes"`
 }
 
 // Section is how clients show the settings that name Title as their
@@ -108,17 +131,20 @@ type Setting struct {
 	Declaration
 
 	Source string   `json:"source" jsonschema:"server, or the name of the extension that declared it"`
-	Value  api.JSON `json:"value,omitzero" jsonschema:"the value now; absent for a secret, whose value only its extension is given"`
-	Set    bool     `json:"set,omitzero" jsonschema:"the owner chose the value; without it the value is the default"`
+	Value  api.JSON `json:"value,omitzero" jsonschema:"the value now. It is absent for a secret, whose value only its extension is given"`
+	Set    bool     `json:"set,omitzero" jsonschema:"the owner chose the value. Without it, the value is the default"`
 }
 
+// declared is what one source declares. generation tells one call to
+// Declare from the next, so a withdraw from an earlier call takes nothing.
 type declared struct {
 	generation uint64
 	items      []Declaration
 	sections   []Section
 }
 
-// Settings is the service that keeps the settings.
+// Settings is the service that keeps the settings. It is safe for
+// concurrent use.
 type Settings struct {
 	store *store.Store
 
@@ -150,7 +176,7 @@ type listResult struct {
 	api.Object
 
 	Settings []Setting `json:"settings"`
-	Sections []Section `json:"sections" jsonschema:"the icons the server and the extensions connected gave sections, one per title: the server's first, then each extension's by name"`
+	Sections []Section `json:"sections" jsonschema:"the icons the server and the extensions connected gave sections, one per title. The server's come first, then each extension's by name"`
 }
 
 type setParams struct {
@@ -163,15 +189,16 @@ type setParams struct {
 // Methods returns the API methods the service serves.
 func (s *Settings) Methods() []api.Method {
 	return []api.Method{
-		api.Stream("settings.watch", "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes; replace what you hold. Cancel the request to stop.", s.watch, api.Repeatable),
-		api.Define("settings.set", "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default, or to null, puts it back: a secret set to null has no value again. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.", s.set),
+		api.Stream("settings.watch", "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes: replace what you hold. Cancel the request to stop.", s.watch, api.Repeatable),
+		api.Define("settings.set", "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max, and a list of strings for multiple. A choice must be one of its choices, and each value of a multiple one of its choices. A multiple keeps each once, in the order of its choices, and an empty list is a value too. Setting one to its default, or to null, puts it back: a secret set to null has no value again. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.", s.set),
 	}
 }
 
-// Declare replaces the settings and sections source declares, which Check has
-// passed. A setting another source declares is refused, and a section another
-// source declares keeps the icon the first gave it. withdraw takes these away
-// again, unless source has declared others since.
+// Declare replaces the settings and sections source declares, which [Check]
+// has passed. It fails, and changes nothing, when another source declares one
+// of the settings. A section another source declares keeps the icon the
+// first gave it. withdraw takes these away again, unless source has declared
+// others since. Values the owner set are kept either way.
 func (s *Settings) Declare(source string, given []Declaration, sections []Section) (withdraw func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,7 +235,9 @@ func (s *Settings) Declare(source string, given []Declaration, sections []Sectio
 }
 
 // Values returns the values of the settings source declares, defaults
-// included, and a channel that is closed when any setting changes.
+// included, by setting ID. A secret the owner hasn't set is left out. The
+// channel closes when any value or any source's declarations change: call
+// Values again then.
 func (s *Settings) Values(ctx context.Context, source string) (map[string]api.JSON, <-chan struct{}, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -228,6 +257,8 @@ func (s *Settings) Values(ctx context.Context, source string) (map[string]api.JS
 	return values, s.changed, nil
 }
 
+// load reads the values from the store the first time it is called. The
+// caller holds s.mu.
 func (s *Settings) load(ctx context.Context) error {
 	if s.loaded {
 		return nil
@@ -247,6 +278,8 @@ func (s *Settings) load(ctx context.Context) error {
 	return nil
 }
 
+// wake tells everyone waiting on s.changed that something changed. The
+// caller holds s.mu.
 func (s *Settings) wake() {
 	close(s.changed)
 	s.changed = make(chan struct{})
@@ -309,8 +342,11 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	value := jsontext.Value(p.Value)
 	_ = value.Compact() // The API took p.Value only as JSON, which compacts.
 	unset := value.Kind() == 'n'
-	if err := fits(d, value); !unset && err != nil {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("settings.set: %s %v", p.ID, err)}
+	if !unset {
+		var err error
+		if value, err = fit(d, value); err != nil {
+			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("settings.set: %s %v", p.ID, err)}
+		}
 	}
 
 	if err := s.load(ctx); err != nil {
@@ -335,8 +371,9 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	return api.None{}, nil
 }
 
-// Check says why source may not declare settings: an extension's must start
-// with its name and a dot, and a choice needs a choice to default to.
+// Check returns why source may not declare settings, or nil when it may. An
+// extension's settings must start with its name and a dot, a choice needs a
+// choice to default to, and a multiple needs choices to pick from.
 func Check(source string, settings []Declaration) error {
 	for _, d := range settings {
 		switch {
@@ -344,15 +381,24 @@ func Check(source string, settings []Declaration) error {
 			return fmt.Errorf("the setting %q doesn't start with %s., the name of the extension declaring it", d.ID, source)
 		case d.Type == TypeChoice && len(d.Choices) == 0:
 			return fmt.Errorf("the setting %q is a choice with no choices", d.ID)
+		case d.Type == TypeMultiple && len(d.Choices) == 0:
+			return fmt.Errorf("the setting %q is a multiple with no choices", d.ID)
 		}
 	}
 	return nil
 }
 
+// withDefaults gives each setting declared without a default the zero of
+// its type, and puts a multiple's default in the form settings.set keeps.
 func withDefaults(given []Declaration) []Declaration {
 	filled := slices.Clone(given)
 	for i, d := range filled {
 		if len(d.Default) > 0 {
+			if d.Type == TypeMultiple {
+				if kept, err := fit(d, jsontext.Value(d.Default)); err == nil {
+					filled[i].Default = api.JSON(kept)
+				}
+			}
 			continue
 		}
 		switch d.Type {
@@ -364,39 +410,61 @@ func withDefaults(given []Declaration) []Declaration {
 			filled[i].Default = api.JSON(`""`)
 		case TypeChoice:
 			filled[i].Default, _ = json.Marshal(d.Choices[0].Value)
+		case TypeMultiple:
+			filled[i].Default = api.JSON("[]")
 		}
 	}
 	return filled
 }
 
-func fits(d Declaration, value jsontext.Value) error {
+// fit checks that value fits d and returns the value to keep: a multiple's
+// values once each, in the order of its choices, and any other value as it
+// is. The error says why value doesn't fit, after the setting's ID.
+func fit(d Declaration, value jsontext.Value) (jsontext.Value, error) {
 	switch d.Type {
 	case TypeSwitch:
 		if kind := value.Kind(); kind != 't' && kind != 'f' {
-			return fmt.Errorf("takes true or false, not %s", value)
+			return nil, fmt.Errorf("takes true or false, not %s", value)
 		}
 	case TypeNumber, TypeInteger:
 		number, err := strconv.ParseFloat(string(value), 64)
 		switch {
 		case value.Kind() != '0' || err != nil:
-			return fmt.Errorf("takes a number, not %s", value)
+			return nil, fmt.Errorf("takes a number, not %s", value)
 		case d.Type == TypeInteger && number != math.Trunc(number):
-			return fmt.Errorf("takes a whole number, not %s", value)
+			return nil, fmt.Errorf("takes a whole number, not %s", value)
 		case d.Min != nil && number < *d.Min:
-			return fmt.Errorf("must be at least %g", *d.Min)
+			return nil, fmt.Errorf("must be at least %g", *d.Min)
 		case d.Max != nil && number > *d.Max:
-			return fmt.Errorf("must be at most %g", *d.Max)
+			return nil, fmt.Errorf("must be at most %g", *d.Max)
 		}
 	case TypeChoice, TypeText, TypeSecret:
 		var text string
 		if value.Kind() != '"' || json.Unmarshal(value, &text) != nil {
-			return fmt.Errorf("takes a string, not %s", value)
+			return nil, fmt.Errorf("takes a string, not %s", value)
 		}
 		if d.Type == TypeChoice && !slices.ContainsFunc(d.Choices, func(c Choice) bool { return c.Value == text }) {
-			return fmt.Errorf("takes one of its choices, not %q", text)
+			return nil, fmt.Errorf("takes one of its choices, not %q", text)
 		}
+	case TypeMultiple:
+		var picked []string
+		if value.Kind() != '[' || json.Unmarshal(value, &picked) != nil {
+			return nil, fmt.Errorf("takes a list of its choices, not %s", value)
+		}
+		for _, text := range picked {
+			if !slices.ContainsFunc(d.Choices, func(c Choice) bool { return c.Value == text }) {
+				return nil, fmt.Errorf("takes only its choices, not %q", text)
+			}
+		}
+		kept := []string{}
+		for _, c := range d.Choices {
+			if slices.Contains(picked, c.Value) {
+				kept = append(kept, c.Value)
+			}
+		}
+		return json.Marshal(kept)
 	default:
-		return errors.New("has a type the server doesn't know")
+		return nil, errors.New("has a type the server doesn't know")
 	}
-	return nil
+	return value, nil
 }

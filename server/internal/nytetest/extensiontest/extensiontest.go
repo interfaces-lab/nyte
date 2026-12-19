@@ -17,13 +17,15 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// Extension is a registered fake extension.
+// Extension is a registered fake extension. A call of a tool or command that
+// has no Respond waits for the test to Answer it.
 type Extension struct {
 	t            testing.TB
 	conn         *nytetest.Client
@@ -49,7 +51,8 @@ func Register(app *nytetest.App, manifest nytetest.Params) *Extension {
 }
 
 // Respond has the tool or command name answer every call with what answer
-// returns for it: the result, or an error to refuse the call with.
+// returns for it: the result, or an error to refuse the call with. It returns
+// e, so calls can chain.
 func (e *Extension) Respond(name string, answer func(*Call) any) *Extension {
 	e.mu.Lock()
 	e.answers[name] = answer
@@ -68,8 +71,9 @@ func (e *Extension) Hang(name string) *Extension {
 	})
 }
 
-// Await waits for the next call of the tool or command name, in the order
-// they came.
+// Await returns the next call of the tool or command name that the test
+// hasn't taken, in the order the calls came, waiting for one when there is
+// none. It fails the test when none comes within nytetest.Patience.
 func (e *Extension) Await(name string) *Call {
 	e.t.Helper()
 
@@ -97,16 +101,17 @@ func (e *Extension) Await(name string) *Call {
 	}
 }
 
-// Settings waits for the next settings the server sends the extension, which
-// it does whenever the owner changes one, under "settings".
+// Settings waits for the next settings the server sends the extension and
+// returns them under "settings". The server sends them whenever the owner
+// changes one.
 func (e *Extension) Settings() *nytetest.JSON {
 	e.t.Helper()
 
 	return e.registration.Next()
 }
 
-// Cancel takes the extension away, and answers with how its registration
-// ended.
+// Cancel takes the extension away, as an extension that quits does, and
+// returns how its registration ended.
 func (e *Extension) Cancel() *nytetest.Result {
 	e.t.Helper()
 	e.registration.Cancel()
@@ -115,16 +120,19 @@ func (e *Extension) Cancel() *nytetest.Result {
 }
 
 // End waits for the registration to end on its own, as when another
-// registration takes the extension's name.
+// registration takes the extension's name, and returns how it ended.
 func (e *Extension) End() *nytetest.Result {
 	e.t.Helper()
 
 	return e.registration.End()
 }
 
-// Client is the extension's connection.
+// Client returns the extension's connection.
 func (e *Extension) Client() *nytetest.Client { return e.conn }
 
+// answer serves the server's calls to the extension service. It files each
+// call for Await, then answers it with the tool or command's Respond, or
+// waits for the test to Answer it.
 func (e *Extension) answer(ctx context.Context, method string, params jsontext.Value, emit func(any) error) (any, error) {
 	var named struct {
 		Tool    string `json:"tool"`
@@ -145,6 +153,7 @@ func (e *Extension) answer(ctx context.Context, method string, params jsontext.V
 
 	e.mu.Lock()
 	answer := e.answers[name]
+	c.settled.Store(answer != nil)
 	e.calls[name] = append(e.calls[name], c)
 	close(e.arrived)
 	e.arrived = make(chan struct{})
@@ -181,16 +190,26 @@ type Call struct {
 	emit     func(any) error
 	answered chan any
 	ended    chan struct{}
+
+	// settled is set once a Respond or an Answer has answered the call.
+	settled atomic.Bool
 }
 
-// Emit sends output while the tool runs.
+// Emit sends output to the server while the tool runs.
 func (c *Call) Emit(output string) error {
 	return c.emit(nytetest.Params{"output": output})
 }
 
-// Answer answers a call no Respond answers, with its result or with an error
-// to refuse it.
+// Answer answers a call that no Respond answers, with its result or with an
+// error to refuse it. It fails the test when the call was answered already,
+// by an earlier Answer or by a Respond.
 func (c *Call) Answer(result any) {
+	c.t.Helper()
+
+	if c.settled.Swap(true) {
+		c.t.Fatalf("the call was answered already")
+	}
+
 	c.answered <- result
 }
 

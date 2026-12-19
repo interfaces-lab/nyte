@@ -195,6 +195,7 @@ func TestAToolNameIsTakenOnceAndARegistrationCanBeTakenOver(t *testing.T) {
 
 type setting struct {
 	ID     string         `json:"id"`
+	Page   string         `json:"page"`
 	Source string         `json:"source"`
 	Value  jsontext.Value `json:"value"`
 	Set    bool           `json:"set"`
@@ -214,15 +215,18 @@ func TestAnExtensionsSettingsAreTheOwnersToSetAndItsToRead(t *testing.T) {
 	t.Parallel()
 
 	app := nytetest.New(t)
-	region := params{"id": "deploy.region", "title": "Region", "type": "choice", "choices": []params{{"value": "eu", "title": "Europe"}, {"value": "us", "title": "America"}}}
+	region := params{"id": "deploy.region", "title": "Region", "page": "models", "type": "choice", "choices": []params{{"value": "eu", "title": "Europe"}, {"value": "us", "title": "America"}}}
 	ext := extensiontest.Register(app, params{"name": "deploy", "settings": []params{region, {"id": "deploy.token", "title": "Token", "type": "secret"}}})
 
 	listed := settingsOf(app)
-	if got := listed["deploy.region"]; got.Source != "deploy" || string(got.Value) != `"eu"` || got.Set {
-		t.Errorf("deploy.region is listed as %+v, want deploy's, eu by default", got)
+	if got := listed["deploy.region"]; got.Source != "deploy" || string(got.Value) != `"eu"` || got.Set || got.Page != "models" {
+		t.Errorf("deploy.region is listed as %+v, want deploy's, eu by default, on the page it named", got)
+	}
+	if got := listed["deploy.token"]; got.Page != "" {
+		t.Errorf("deploy.token, declared without a page, is listed on %q", got.Page)
 	}
 
-	if _, ok := listed["agents.pause_on_sleep"]; !ok {
+	if _, ok := listed["agents.sleep"]; !ok {
 		t.Error("settings.watch lacks the server's own settings")
 	}
 
@@ -438,11 +442,22 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	servers := func() *nytetest.JSON { return app.Engine().Watch("mcp.watch", params{}).Next() }
 
 	for _, bad := range []params{
-		{"name": "files", "command": "npx", "url": "https://x"},
 		{"name": "", "command": "npx"},
 		{"name": "1files", "command": "npx"},
 	} {
 		app.Owner().Call("mcp.add", bad).AssertCode(api.CodeBadRequest)
+	}
+
+	for _, bad := range []struct {
+		server params
+		want   string
+	}{
+		{params{"name": "files"}, "mcp.add: give command or url"},
+		{params{"name": "files", "command": "npx", "url": "https://x"}, "mcp.add: give command or url, not both"},
+	} {
+		if err := app.Owner().Call("mcp.add", bad.server).AssertCode(api.CodeBadRequest).Err(); err != nil && err.Message != bad.want {
+			t.Errorf("mcp.add %v was refused with %q, want %q", bad.server, err.Message, bad.want)
+		}
 	}
 
 	app.Owner().Call("mcp.add", params{"name": "files", "command": "npx", "args": []string{"files-mcp"}}).AssertOK()
@@ -608,7 +623,7 @@ func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
 	if id := <-canceled; id != "l2" {
 		t.Errorf("the engine's sign-in %s was canceled, want l2", id)
 	}
-	abandoned.Until(func(j *nytetest.JSON) bool { return j.String("type") == "failed" }).Equals("message", "The sign-in was canceled.")
+	abandoned.Until(func(j *nytetest.JSON) bool { return j.String("type") == "failed" }).Equals("message", "The sign-in was cancelled.")
 	abandoned.End().AssertOK()
 	owner.Call("mcp.cancel", params{"id": "l2"}).AssertCode(api.CodeConflict)
 }
