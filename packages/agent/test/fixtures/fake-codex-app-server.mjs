@@ -183,6 +183,38 @@ async function runTurn(threadId, turnId, text) {
     return;
   }
 
+  if (text.includes("spawn")) {
+    const collab = (id, tool, extra) => {
+      const value = {
+        type: "collabAgentToolCall",
+        id,
+        tool,
+        status: "inProgress",
+        prompt: null,
+        receiverThreadIds: [],
+        agentsStates: {},
+        ...extra,
+      };
+
+      item(threadId, "started", value);
+      item(threadId, "completed", { ...value, status: "completed" });
+    };
+
+    collab(`spawn-${n}`, "spawnAgent", {
+      prompt: "Count the files",
+      receiverThreadIds: ["child-1"],
+      agentsStates: { "child-1": { status: "pendingInit", message: null } },
+    });
+    collab(`wait-${n}`, "wait", {
+      receiverThreadIds: ["child-1"],
+      agentsStates: { "child-1": { status: "completed", message: "42 files." } },
+    });
+    say(threadId, `msg-${n}-spawned`, "Counted.");
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
   if (text.includes("plan")) {
     notify("turn/plan/updated", {
       threadId,

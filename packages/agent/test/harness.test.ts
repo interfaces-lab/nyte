@@ -517,7 +517,7 @@ test("a Claude Code subagent's calls stream as readable lines on its Task", asyn
   ]);
 });
 
-test("Codex command actions, file changes and plan updates land with what the chat needs", async () => {
+test("Codex command actions, file changes, plan updates and its own agents land with what the chat needs", async () => {
   const folder = tempFolder();
 
   writeFileSync(join(folder, "edit.txt"), "one\ntwo\n");
@@ -557,6 +557,17 @@ test("Codex command actions, file changes and plan updates land with what the ch
       { path: join(folder, "new-name.txt"), status: "added", added: 1, removed: 0 },
     ],
   });
+
+  const spawned = await rig.ask(chat, events, "spawn");
+
+  expect(spawned.landed).toEqual([
+    "user: spawn",
+    'assistant: delegate {"task":"Count the files"}',
+    "tool ok: 42 files.",
+    'assistant: await {"task":null}',
+    'tool ok: "completed"',
+    "assistant: Counted.",
+  ]);
 
   const planned = await rig.ask(chat, events, "plan");
 

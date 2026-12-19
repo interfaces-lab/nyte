@@ -26,6 +26,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/activity"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
 	"github.com/interfaces-lab/nyte/server/modules/language"
+	"github.com/interfaces-lab/nyte/server/modules/models"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -48,6 +49,7 @@ type Broker struct {
 	activity   *activity.Activity
 	extensions *extensions.Extensions
 	language   *language.Language
+	models     *models.Models
 	home       string
 	listed     []extensions.Tool
 	tools      map[string]tool
@@ -117,9 +119,10 @@ type runToolResult struct {
 
 // New makes the broker. home is the owner's home: where a chat with no folder
 // runs its commands and reads its relative paths, and what ~ stands for.
-func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, home string) *Broker {
+func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, catalog *models.Models, home string) *Broker {
 	b := &Broker{
 		home:       home,
+		models:     catalog,
 		chats:      c,
 		files:      files,
 		terminals:  terms,
@@ -160,7 +163,7 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 // Methods returns the API methods the broker serves.
 func (b *Broker) Methods() []api.Method {
 	return []api.Method{
-		api.Define("tools.list", "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest.", b.list, api.Repeatable),
+		api.Define("tools.list", "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest. For a run that may use them, delegate's and thread_start's descriptions end with the models a chat can be started on now, by provider, so the model names one without searching for it.", b.list, api.Repeatable),
 		api.Define("tools.call", "Run one of the run's open tool calls and record its result. The call must already be saved by runs.append; its part names the tool and carries the input. Only the connection holding the run's claim can call it, and each call runs once: calling it again is refused. The request stays open while the tool runs and answers with the result's entry. A tool the server doesn't run, or input the tool doesn't accept, is recorded as an error result, so the model can correct it; tools.list names the tools, and runs.result records a tool the engine ran itself. The tool's processes are ended when the request is canceled, or when the run is stopped, fails or is let go; what the tool printed until then is the result.", b.call),
 		api.Define("tools.nest", "Run a tool inside an open tool call, for a tool that calls tools, such as a script. Only the connection running parent may call it: the one holding the run's claim, or the extension answering parent. The server names the call parent's ID, a colon and its number from 0, runs it as tools.call would, and records it on parent's result, not as a step of its own: work.watch shows it in the step's calls, and entries.read in the result's. A call made inside a nested call is refused. Files it writes count as parent's. It is canceled when parent ends, and its outcome is then stopped.", b.nest),
 		api.Define("tools.run", "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop.", b.runTool),
@@ -179,6 +182,17 @@ func (b *Broker) list(ctx context.Context, _ api.Caller, p listParams) (listResu
 	tools = slices.DeleteFunc(tools, func(listed extensions.Tool) bool {
 		return !chats.Allows(reach.Kinds, listed.Kind) || (!reach.Agents && reachesChats(listed.Name, listed.Kind))
 	})
+	// The tools that start a chat name its model, so they carry the models on
+	// offer: a model can't otherwise learn their IDs without searching for them.
+	menu, err := b.models.Menu(ctx)
+	if err != nil || menu == "" {
+		return listResult{Tools: tools}, err
+	}
+	for i, listed := range tools {
+		if listed.Name == "delegate" || listed.Name == "thread_start" {
+			tools[i].Description += "\n\n" + menu
+		}
+	}
 	return listResult{Tools: tools}, nil
 }
 

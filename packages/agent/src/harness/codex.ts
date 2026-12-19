@@ -223,6 +223,7 @@ interface ActiveTurn {
   readonly turnIdDeferred: PromiseWithResolvers<string>;
   readonly streamedItemIds: Set<string>;
   readonly fileSnapshots: Map<string, Map<string, string>>;
+  readonly delegateCallByAgentThread: Map<string, string>;
   interrupted: boolean;
   lastError: Json | undefined;
 }
@@ -331,6 +332,7 @@ async function startSession(command: string, session: SessionOptions): Promise<H
         turnIdDeferred: Promise.withResolvers<string>(),
         streamedItemIds: new Set(),
         fileSnapshots: new Map(),
+        delegateCallByAgentThread: new Map(),
         interrupted: false,
         lastError: undefined,
       };
@@ -517,6 +519,24 @@ function commandCall(item: Json): { readonly name: string; readonly input: Json 
   return { name: "shell", input: command };
 }
 
+const NYTE_TOOL_BY_COLLAB_TOOL = new Map([
+  ["spawnAgent", "delegate"],
+  ["wait", "await"],
+  ["sendInput", "send"],
+  ["sendMessage", "send"],
+  ["followupTask", "send"],
+  ["interruptAgent", "stop"],
+  ["closeAgent", "stop"],
+]);
+
+const OUTCOME_BY_ENDED_AGENT_STATUS = new Map<string, AgentToolResult["outcome"]>([
+  ["completed", "ok"],
+  ["interrupted", "stopped"],
+  ["shutdown", "stopped"],
+  ["errored", "error"],
+  ["notFound", "error"],
+]);
+
 function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
   switch (item["type"]) {
     case "commandExecution":
@@ -533,8 +553,11 @@ function extractToolCall(item: Json): { readonly name: string; readonly input: J
       };
     case "dynamicToolCall":
       return { name: nonEmpty(item["tool"]) ?? "tool", input: record(item["arguments"]) ?? {} };
-    case "collabAgentToolCall":
-      return { name: nonEmpty(item["tool"]) ?? "agent", input: { prompt: item["prompt"] } };
+    case "collabAgentToolCall": {
+      const tool = nonEmpty(item["tool"]) ?? "agent";
+
+      return { name: NYTE_TOOL_BY_COLLAB_TOOL.get(tool) ?? tool, input: { task: item["prompt"] } };
+    }
     case "webSearch":
       return { name: "web_search", input: { query: item["query"] } };
     case "imageView":
@@ -565,6 +588,24 @@ function handleItemCompleted(turn: ActiveTurn, item: Json | undefined): void {
   const tool = extractToolCall(item);
 
   if (tool === undefined) return;
+  if (item["type"] === "collabAgentToolCall") {
+    const spawnCompleted = item["tool"] === "spawnAgent" && item["status"] === "completed";
+
+    if (spawnCompleted) {
+      writer.tool({ id, ...tool });
+      for (const thread of strings(item["receiverThreadIds"]))
+        turn.delegateCallByAgentThread.set(thread, id);
+    }
+    for (const [thread, state] of Object.entries(record(item["agentsStates"]) ?? {})) {
+      const call = turn.delegateCallByAgentThread.get(thread);
+      const outcome = OUTCOME_BY_ENDED_AGENT_STATUS.get(str(record(state)?.["status"]) ?? "");
+
+      if (call === undefined || outcome === undefined) continue;
+      turn.delegateCallByAgentThread.delete(thread);
+      writer.toolResult(call, { text: str(record(state)?.["message"]) ?? "", outcome });
+    }
+    if (spawnCompleted) return;
+  }
   const snapshot = turn.fileSnapshots.get(id);
 
   writer.tool({ id, ...tool });

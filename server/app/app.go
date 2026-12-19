@@ -488,7 +488,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.activity.Methods(),
 		s.chats.Methods(),
 		s.models.Methods(),
-		broker.New(s.chats, s.files, s.terminals, s.activity, s.extensions, s.language, opts.Home).Methods(),
+		broker.New(s.chats, s.files, s.terminals, s.activity, s.extensions, s.language, s.models, opts.Home).Methods(),
 		s.settings.Methods(),
 		s.extensions.Methods(),
 		s.secrets.Methods(),

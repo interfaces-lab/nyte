@@ -338,6 +338,55 @@ func (m *Models) Starting(chosen store.Default, listings []store.Listing, disabl
 	return chosen
 }
 
+// Menu lists the models a chat can be started on now, for a model choosing
+// one: those of each provider that can do turns and isn't switched off, as
+// provider: id (name), with the modes an ID can add. It leaves out the
+// models the owner hid and those with a status, such as deprecated, and names
+// as many of a provider's as an error does. It is empty before the engine
+// publishes.
+func (m *Models) Menu(ctx context.Context) (string, error) {
+	view, err := m.view(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	var menu strings.Builder
+	example := ""
+	for _, provider := range view.Providers {
+		if !provider.Configured || slices.Contains(view.Disabled, provider.ID) {
+			continue
+		}
+		var list []string
+		for _, offered := range provider.Models {
+			hidden := slices.ContainsFunc(view.Listings, func(listed store.Listing) bool {
+				return listed.Hidden && listed.Model == store.Model{Provider: provider.ID, ID: offered.ID}
+			})
+			if hidden || offered.Status != "" {
+				continue
+			}
+			about := []string{offered.Name}
+			if example == "" && len(offered.Modes) > 0 {
+				example = offered.ID + "-" + string(offered.Modes[0])
+			}
+			for _, mode := range offered.Modes {
+				about = append(about, "-"+string(mode))
+			}
+			list = append(list, fmt.Sprintf("%s (%s)", offered.ID, strings.Join(about, ", ")))
+		}
+		if len(list) > 0 {
+			fmt.Fprintf(&menu, "\n- %s (%s): %s", provider.ID, provider.Name, named(list))
+		}
+	}
+	if menu.Len() == 0 {
+		return "", nil
+	}
+	intro := "Models on offer, by provider, as id (name). A thinking level is never part of an ID:"
+	if example != "" {
+		intro = "Models on offer, by provider, as id (name, and the -modes that can follow its ID, such as " + example + "). A thinking level is never part of an ID:"
+	}
+	return intro + menu.String(), nil
+}
+
 // offers reports whether a published provider lists model, or a model whose
 // modes it turns on. m.mu is held.
 func (m *Models) offers(model store.Model) bool {
@@ -414,7 +463,8 @@ func (m *Models) wake() {
 
 // Check fails unless model names a provider and a model, each at most 256
 // bytes, and, once the engine has published its catalog, a model the provider
-// offers. The error then names the models it does offer.
+// offers. The error then names the providers that offer a model with that ID,
+// or else the models the provider does offer.
 func (m *Models) Check(model store.Model) error {
 	if model.Provider == "" || model.ID == "" {
 		return &api.Error{Code: api.CodeBadRequest, Message: "a model takes a provider and an id"}
@@ -428,6 +478,18 @@ func (m *Models) Check(model store.Model) error {
 	if !m.published || m.offers(model) {
 		return nil
 	}
+	// A model guesses the provider from what the owner calls the model, so
+	// the refusal names the providers that do offer that ID.
+	var elsewhere []string
+	for _, provider := range m.providers {
+		if slices.ContainsFunc(provider.Models, func(offered Model) bool { return offered.runs(model.ID) }) {
+			elsewhere = append(elsewhere, provider.ID+"/"+model.ID)
+		}
+	}
+	if len(elsewhere) > 0 {
+		return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the engine offers no model %s of the provider %s; it is offered as %s", model.ID, model.Provider, named(elsewhere))}
+	}
+
 	var ids []string
 	at := slices.IndexFunc(m.providers, func(provider Provider) bool { return provider.ID == model.Provider })
 	if at < 0 {
