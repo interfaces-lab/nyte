@@ -683,6 +683,24 @@ func (q *Queries) DeleteReviewFile(ctx context.Context, path string) error {
 	return err
 }
 
+const deleteRun = `-- name: DeleteRun :exec
+DELETE FROM runs WHERE id = ?1
+`
+
+func (q *Queries) DeleteRun(ctx context.Context, argID id.Run) error {
+	_, err := q.db.ExecContext(ctx, deleteRun, argID)
+	return err
+}
+
+const deleteRunEntries = `-- name: DeleteRunEntries :exec
+DELETE FROM entries WHERE run = ?1
+`
+
+func (q *Queries) DeleteRunEntries(ctx context.Context, run id.Run) error {
+	_, err := q.db.ExecContext(ctx, deleteRunEntries, run)
+	return err
+}
+
 const deleteRuns = `-- name: DeleteRuns :exec
 DELETE FROM runs WHERE chat IN (/*SLICE:chats*/?)
 `
@@ -1465,6 +1483,29 @@ func (q *Queries) InsertTerminal(ctx context.Context, arg InsertTerminalParams) 
 	return err
 }
 
+const keepWithdrawn = `-- name: KeepWithdrawn :exec
+INSERT INTO withdrawn (id, chat, text, files, run) VALUES (?1, ?2, ?3, ?4, ?5)
+`
+
+type KeepWithdrawnParams struct {
+	ID    id.Entry
+	Chat  id.Chat
+	Text  string
+	Files string
+	Run   string
+}
+
+func (q *Queries) KeepWithdrawn(ctx context.Context, arg KeepWithdrawnParams) error {
+	_, err := q.db.ExecContext(ctx, keepWithdrawn,
+		arg.ID,
+		arg.Chat,
+		arg.Text,
+		arg.Files,
+		arg.Run,
+	)
+	return err
+}
+
 const latestRun = `-- name: LatestRun :one
 SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
 `
@@ -1577,6 +1618,53 @@ func (q *Queries) LiveRunIn(ctx context.Context, chats []id.Chat) (Run, error) {
 		&i.ResetsAt,
 	)
 	return i, err
+}
+
+const liveRuns = `-- name: LiveRuns :many
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE status IN ('queued', 'running', 'stopping') ORDER BY id
+`
+
+func (q *Queries) LiveRuns(ctx context.Context) ([]Run, error) {
+	rows, err := q.db.QueryContext(ctx, liveRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Run
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chat,
+			&i.Input,
+			&i.Status,
+			&i.Error,
+			&i.CreatedAt,
+			&i.EndedAt,
+			&i.Before,
+			&i.After,
+			&i.Changes,
+			&i.Sequence,
+			&i.Usage,
+			&i.Compact,
+			&i.External,
+			&i.Provider,
+			&i.Model,
+			&i.Copied,
+			&i.Failure,
+			&i.ResetsAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lookupEntry = `-- name: LookupEntry :one
@@ -2971,6 +3059,39 @@ func (q *Queries) SubtreeDeepestFirst(ctx context.Context, chat id.Chat) ([]Subt
 	return items, nil
 }
 
+const takenBack = `-- name: TakenBack :many
+SELECT id, chat, text, files, run FROM withdrawn WHERE run = ?1 ORDER BY rowid
+`
+
+func (q *Queries) TakenBack(ctx context.Context, run string) ([]Withdrawn, error) {
+	rows, err := q.db.QueryContext(ctx, takenBack, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Withdrawn
+	for rows.Next() {
+		var i Withdrawn
+		if err := rows.Scan(
+			&i.ID,
+			&i.Chat,
+			&i.Text,
+			&i.Files,
+			&i.Run,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const terminals = `-- name: Terminals :many
 SELECT id, chat, folder, command, columns, "rows", pid, started_at, status, code, resume, resume_dir, title FROM terminals ORDER BY id
 `
@@ -3206,7 +3327,7 @@ func (q *Queries) Withdraw(ctx context.Context, arg WithdrawParams) error {
 }
 
 const withdrawn = `-- name: Withdrawn :one
-SELECT id, chat, text, files FROM withdrawn WHERE id = ?1
+SELECT id, chat, text, files, run FROM withdrawn WHERE id = ?1
 `
 
 func (q *Queries) Withdrawn(ctx context.Context, argID id.Entry) (Withdrawn, error) {
@@ -3217,6 +3338,7 @@ func (q *Queries) Withdrawn(ctx context.Context, argID id.Entry) (Withdrawn, err
 		&i.Chat,
 		&i.Text,
 		&i.Files,
+		&i.Run,
 	)
 	return i, err
 }

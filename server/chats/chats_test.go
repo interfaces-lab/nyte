@@ -578,40 +578,83 @@ func TestInboxDelivery(t *testing.T) {
 			head:  "later",
 		},
 		{
-			name: "runs.stop holds the waiting messages",
+			name: "the owner's Stop starts the steers they sent, and holds the queued messages behind them",
 			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.held.Reply("on it")
+				s.say("later", "queue")
+				s.say("also", "steer")
+				s.stop()
+			},
+			turns:   []string{"stopped: first", "queued: also"},
+			waiting: []string{"later"},
+			head:    "also",
+		},
+		{
+			name: "the owner's Stop takes back a run that answered nothing, with the steers sent to join it",
+			play: func(s *scene) {
+				s.say("before", "steer")
+				s.claims()
+				s.held.Finish()
 				s.say("first", "steer")
 				s.claims()
 				s.say("later", "queue")
 				s.say("also", "steer")
 				s.stop()
 			},
-			turns:   []string{"stopped: first"},
-			waiting: []string{"later", "also"},
+			turns:   []string{"completed: before"},
+			waiting: []string{"later"},
 			held:    true,
-			head:    "first",
+			head:    "before",
+		},
+		{
+			name: "a run that showed text before the Stop isn't taken back",
+			play: func(s *scene) {
+				s.say("first", "steer")
+				s.claims()
+				s.held.Call("runs.progress", params{"item": "0", "kind": "text", "text": "Looking"}).AssertOK()
+				s.stop()
+			},
+			turns: []string{"stopped: first"},
+		},
+		{
+			name: "a subagent's report waiting alone stays held after the owner's Stop",
+			play: func(s *scene) {
+				s.delegating()
+				s.claims()
+				child := s.held
+				s.say("again", "steer")
+				s.claims()
+				s.held.Reply("on it")
+				child.Reply("found it")
+				child.Finish()
+				s.stop()
+			},
+			turns:   []string{"completed: go", "stopped: again"},
+			waiting: []string{"found it"},
+			held:    true,
 		},
 		{
 			name: "runs.stop with nothing waiting holds nothing",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.stop()
 			},
 			turns: []string{"stopped: first"},
-			head:  "first",
+			head:  "on it",
 		},
 		{
-			name: "stopping a queued run holds the messages behind it",
+			name: "stopping a queued run takes its message back, and holds the messages behind it",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.say("later", "queue")
 				s.stop()
 			},
-			turns:   []string{"stopped: first"},
 			waiting: []string{"later"},
 			held:    true,
-			head:    "first",
 		},
 		{
 			name: "messages waiting when a stop is asked stay held after the run has stopped",
@@ -662,6 +705,7 @@ func TestInboxDelivery(t *testing.T) {
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.say("after that", "queue")
 				s.stop()
@@ -677,6 +721,7 @@ func TestInboxDelivery(t *testing.T) {
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.stop()
 				s.say("resume", "steer")
@@ -691,6 +736,7 @@ func TestInboxDelivery(t *testing.T) {
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.stop()
 				s.say("last", "queue")
@@ -704,6 +750,7 @@ func TestInboxDelivery(t *testing.T) {
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.stop()
 				s.edit("first", "reworded")
@@ -733,18 +780,20 @@ func TestInboxDelivery(t *testing.T) {
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.stop()
 				s.remove("later")
 			},
 			turns: []string{"stopped: first"},
-			head:  "first",
+			head:  "on it",
 		},
 		{
 			name: "removing one of several held messages keeps the hold",
 			play: func(s *scene) {
 				s.say("first", "steer")
 				s.claims()
+				s.held.Reply("on it")
 				s.say("later", "queue")
 				s.say("after that", "queue")
 				s.stop()
@@ -753,7 +802,7 @@ func TestInboxDelivery(t *testing.T) {
 			turns:   []string{"stopped: first"},
 			waiting: []string{"after that"},
 			held:    true,
-			head:    "first",
+			head:    "on it",
 		},
 	}
 
@@ -1005,7 +1054,7 @@ func TestClaimHoldsTheRun(t *testing.T) {
 	}{
 		{name: "runs.finish completes it", end: func(s *scene) { s.held.Call("runs.finish", params{}).AssertOK() }, status: "completed"},
 		{name: "runs.finish with an error fails it", end: func(s *scene) { s.held.Call("runs.finish", params{"error": "the model refused"}).AssertOK() }, status: "failed", reason: "the model refused"},
-		{name: "runs.stop reaches the engine through the claim", end: func(s *scene) { s.stop() }, status: "stopped"},
+		{name: "runs.stop reaches the engine through the claim", end: func(s *scene) { s.held.Reply("on it"); s.stop() }, status: "stopped"},
 		{name: "canceling the claim fails the run as interrupted", end: func(s *scene) { s.held.Drop() }, status: "failed", reason: "interrupted: the engine let go of the run before finishing it", ended: api.CodeCanceled},
 	}
 
@@ -1137,8 +1186,8 @@ func TestStopOnlyStopsTheRunItNames(t *testing.T) {
 	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.read(elsewhere).Runs[0].ID}).AssertCode(api.CodeNotFound)
 	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.read(s.chat).Runs[1].ID}).AssertOK()
 
-	if got, want := turns(s.read(s.chat)), []string{"completed: first", "stopped: later"}; !slices.Equal(got, want) {
-		t.Errorf("after stopping the live run the runs are %q, want %q", got, want)
+	if got, want := turns(s.read(s.chat)), []string{"completed: first"}; !slices.Equal(got, want) {
+		t.Errorf("after stopping the live run, which answered nothing, the runs are %q, want %q", got, want)
 	}
 
 	if got := turns(s.read(elsewhere)); !slices.Equal(got, []string{"queued: elsewhere"}) {
@@ -1156,16 +1205,8 @@ func TestAQueuedRunStopsInOneStep(t *testing.T) {
 	watching.Next()
 	s.stop()
 
-	for status := ""; status != "stopped"; {
-		runs := watching.Next().Decode[[]run]("runs")
-
-		if len(runs) == 0 {
-			continue
-		}
-
-		if status = runs[0].Status; status != "stopped" {
-			t.Errorf("a queued run being stopped read %s", status)
-		}
+	for runs := watching.Next().Decode[[]run]("runs"); len(runs) > 0; runs = watching.Next().Decode[[]run]("runs") {
+		t.Errorf("a queued run being stopped read %s, want it taken back at once", runs[0].Status)
 	}
 
 	s.engine.Call("runs.claim", params{}).JSON().Missing("run")

@@ -186,4 +186,5 @@ type Withdrawn struct {
 	Chat  id.Chat
 	Text  string
 	Files string
+	Run   string
 }

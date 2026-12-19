@@ -16,8 +16,9 @@ type wait struct {
 	chat id.Chat
 }
 
-// Awaited is how a wait for a subagent ended: its report and how it ended, or
-// Working when the subagent works on.
+// Awaited is how a wait for a subagent ended: the subagent's report and the
+// outcome of its run, or Working when the wait ended with the subagent still
+// at work.
 type Awaited struct {
 	Report  string
 	Outcome Outcome
@@ -35,10 +36,15 @@ func subagentOf(ctx context.Context, from store.Reader, call *ToolCall, child id
 	return chat, nil
 }
 
-// SendTo sends text to child, a subagent of call's chat, which reports to
-// call's run.
+// SendTo sends text to child, a subagent of call's chat, as a steer. The
+// subagent then works in the background for call's run, and its report
+// reaches the parent's inbox. It returns an error once call's run is ending,
+// and when child isn't a subagent of call's chat.
 func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text string) error {
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
+		if err := c.requireGoing(call); err != nil {
+			return err
+		}
 		chat, err := subagentOf(ctx, tx, call, child)
 		if err != nil {
 			return err
@@ -168,8 +174,8 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 	}
 }
 
-// SubagentPath reads the messages on child's path, child a subagent of call's
-// chat.
+// SubagentPath returns the messages on the path of child, a subagent of
+// call's chat.
 func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat) ([]Message, error) {
 	var said []Message
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -193,8 +199,8 @@ func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat)
 	return said, err
 }
 
-// StopSubagent stops child's going run, child a subagent of call's chat, and
-// reports whether one was going.
+// StopSubagent stops the going run of child, a subagent of call's chat, and
+// reports whether one was going. The stopped subagent sends no report.
 func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat) (bool, error) {
 	var live store.Run
 	var going bool
@@ -217,5 +223,6 @@ func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat)
 	if !going {
 		return false, nil
 	}
-	return true, c.stop(ctx, live)
+	_, err := c.stop(ctx, live, stopOnTheWay)
+	return true, err
 }

@@ -138,6 +138,7 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 	s.Owner().Call("chats.create", params{"id": s.chat, "folder": gittest.New(t).Dir}).AssertOK()
 	s.say("start external work", "")
 	s.claims()
+	s.held.Reply("starting")
 
 	tag := "nyte-test-hold-" + uuid.NewV7().String()
 	child, childDone := startHoldChild(t, tag)

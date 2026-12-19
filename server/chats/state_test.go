@@ -218,8 +218,8 @@ func TestDeletingAChat(t *testing.T) {
 
 		s.Owner().Call("chats.delete", params{"chat": child}).AssertOK()
 
-		if read := s.read(s.chat); len(read.Inbox) != 0 || len(read.Runs) != 2 {
-			t.Errorf("after its subagent was deleted the parent has the inbox %+v and %d runs, want an empty inbox and its two runs", read.Inbox, len(read.Runs))
+		if read := s.read(s.chat); len(read.Inbox) != 0 || len(read.Runs) != 1 {
+			t.Errorf("after its subagent was deleted the parent has the inbox %+v and %d runs, want an empty inbox and its one run", read.Inbox, len(read.Runs))
 		}
 	})
 }

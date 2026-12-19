@@ -12,6 +12,9 @@ import (
 	"time"
 	"unsafe"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
@@ -37,6 +40,9 @@ type Outlined struct {
 	Role   string
 }
 
+// marshalIDArray writes ids as a JSON array of strings, each ID once in the
+// order ids first names it, for a query that reads it with json_each. One
+// parameter holds any number of IDs, so the query is prepared once.
 func marshalIDArray[K id.Kind](ids []id.ID[K]) string {
 	var b strings.Builder
 	b.Grow(len(ids)*46 + 2)
@@ -60,7 +66,13 @@ func marshalIDArray[K id.Kind](ids []id.ID[K]) string {
 	return b.String()
 }
 
-// Append adds entry to chat under parent, written by run.
+// ErrEntryExists is what [Append] returns, wrapped, when an entry with its ID
+// already exists.
+var ErrEntryExists = errors.New("entry already exists")
+
+// Append adds entry to chat under parent, or at the root when parent is
+// nil, written by run with body as its content. It returns the entry as
+// added.
 func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, parent *id.Entry, run id.Run, body T) (Node[T], error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -81,6 +93,10 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 		Sequence: sequence,
 		Run:      node.Run,
 	})
+	var failed *sqlite.Error
+	if errors.As(err, &failed) && failed.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY {
+		return Node[T]{}, fmt.Errorf("append entry %s: %w", entry, ErrEntryExists)
+	}
 	node.Number = int(number)
 	return node, err
 }
@@ -113,8 +129,10 @@ func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Ou
 	return outlined, nil
 }
 
-// OutlineTail walks backwards from tip for at most maxTurns turns and returns
-// them oldest first, along with whether older entries exist before the tail.
+// OutlineTail reads the outline of the last maxTurns turns of chat's path to
+// tip, oldest first. A turn starts at a message the owner wrote, or at a
+// compaction. The bool reports whether the path holds older entries than
+// those returned.
 func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
 	// The latest entries usually hold the path's tail; follow it through them.
 	before, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, Count: int64(max(128, maxTurns*9))})
@@ -164,9 +182,9 @@ func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, m
 	return outlined, truncated, err
 }
 
-// outlineChain is the outline, oldest first, of n entries that row gives
-// newest first, each the parent of the one before it: its ID, parent, run,
-// number and role as the database keeps them.
+// outlineChain decodes a chain of n entries into an outline, oldest first.
+// row(i) gives the columns of the i-th entry as the database keeps them,
+// newest first, each entry the parent of the one before it.
 func outlineChain(n int, row func(i int) (entry, parent, run string, number int64, role string)) ([]Outlined, error) {
 	outlined := make([]Outlined, n)
 	var run id.Run
@@ -213,8 +231,9 @@ func UserOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, er
 	return outlinedFrom(from.queries().UserOutline(ctx, chat))
 }
 
-// UserSiblings returns user entries in chat whose parent is in parents (where
-// nil selects root user entries), ordered by entry number within each parent.
+// UserSiblings reads the outline of the owner's messages on chat whose parent
+// is one of parents, in the order they were written. A nil parent stands for
+// the root, so it selects the messages that start the chat.
 func UserSiblings(ctx context.Context, from Reader, chat id.Chat, parents []*id.Entry) ([]Outlined, error) {
 	if len(parents) == 0 {
 		return nil, nil
@@ -250,7 +269,8 @@ func UserSiblings(ctx context.Context, from Reader, chat id.Chat, parents []*id.
 	return out, nil
 }
 
-// AttachedFile finds the newest file part with path attached to an entry of chat.
+// AttachedFile reads the file at path that the newest message or tool result
+// on chat attached, or reports there is none.
 func AttachedFile(ctx context.Context, from Reader, chat id.Chat, path string) (File, bool, error) {
 	row, err := from.queries().AttachedFile(ctx, db.AttachedFileParams{Chat: chat, Path: path})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -273,7 +293,8 @@ func outlinedFrom(rows []db.EntryOutline, err error) ([]Outlined, error) {
 	return outlined, nil
 }
 
-// RunTips reads the number of the last entry each of runs wrote.
+// RunTips reads the number of the last entry each of runs wrote. A run that
+// wrote none is missing from the map.
 func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, error) {
 	if len(runs) == 0 {
 		return nil, nil
@@ -289,7 +310,9 @@ func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, e
 	return tips, nil
 }
 
-// Outcomes reads the outcome of each of the tool results ids names.
+// Outcomes reads the outcome of each of chat's tool results that ids names.
+// A result with no outcome maps to "", and an ID chat doesn't hold is
+// missing from the map.
 func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (map[id.Entry]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -305,7 +328,8 @@ func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (m
 	return outcomes, nil
 }
 
-// EntriesByID reads chat's entries that ids names.
+// EntriesByID reads chat's entries that ids names, in the order they were
+// written. An ID chat doesn't hold is left out.
 func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) ([]Node[T], error) {
 	if len(ids) == 0 {
 		return nil, nil

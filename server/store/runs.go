@@ -40,7 +40,7 @@ func (RunStatus) JSONSchema() *jsonschema.Schema {
 // ran it classed the error, so a client can offer the recovery that fits.
 type Failure string
 
-// The failures an engine classes the errors that end runs as.
+// The classes of error that end a run.
 const (
 	FailureRateLimit     Failure = "rate_limit"
 	FailureAuth          Failure = "auth"
@@ -58,7 +58,8 @@ func (Failure) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{FailureRateLimit, FailureAuth, FailureQuota, FailureContextWindow, FailureOverloaded, FailureNetwork, FailureAborted, FailureProvider, FailureRunner}}
 }
 
-// Live reports whether a run is queued or going.
+// Live reports whether s is a status of a run that hasn't ended: queued,
+// running or stopping.
 func (s RunStatus) Live() bool {
 	return s == RunQueued || s == RunRunning || s.Stopping()
 }
@@ -86,9 +87,13 @@ type Run struct {
 
 	Compact  *Compaction `json:"-"`
 	External bool        `json:"-"`
+	// Model is the model the run was claimed to answer with, nil until it is
+	// claimed with one.
+	Model *Model `json:"-"`
 }
 
-// Compaction is the compaction a run chats.compact started writes.
+// Compaction is what a compaction run writes, as chats.compact asked for it:
+// the entry of the summary, and what the summary should keep.
 type Compaction struct {
 	ID           id.Entry `json:"id" jsonschema:"the ID the compaction's entry takes"`
 	Instructions string   `json:"instructions,omitzero" jsonschema:"what the owner asked the summary to keep or focus on"`
@@ -103,8 +108,9 @@ type Usage struct {
 	Cost       float64 `json:"cost,omitzero" jsonschema:"what it cost in US dollars, as the provider prices it"`
 }
 
-// Changes is what a run changed: the files with their lines, and the trees
-// before and after it.
+// Changes is what a run changed: the files with the lines it added and
+// removed, and the trees that hold those files as they were before the run
+// and after it.
 type Changes struct {
 	Files  []ChangedFile `json:"files"`
 	Before string        `json:"before,omitzero"`
@@ -142,8 +148,9 @@ func admit(ctx context.Context, tx *Tx, insert db.InsertRunParams) error {
 	return tx.write.InsertRun(ctx, insert)
 }
 
-// StartContinuation adds run to chat already running and external, to go
-// on from input, and answers with it.
+// StartContinuation adds run to chat as already running and external,
+// without queueing it, for an engine that goes on from input. It returns the
+// run as added.
 func StartContinuation(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry) (Run, error) {
 	sequence, err := tx.stamp(ctx, chat)
 	if err != nil {
@@ -178,8 +185,8 @@ func GetRun(ctx context.Context, from Reader, run id.Run) (Run, bool, error) {
 	return runFrom(from.queries().GetRun(ctx, run))
 }
 
-// GetRuns reads the runs ids names, those that exist, each once in the order
-// ids first names it.
+// GetRuns reads the runs that ids names, in the order ids names them. A run
+// named twice comes back once, and a run that doesn't exist is left out.
 func GetRuns(ctx context.Context, from Reader, ids []id.Run) ([]Run, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -187,7 +194,8 @@ func GetRuns(ctx context.Context, from Reader, ids []id.Run) ([]Run, error) {
 	return runsFrom(from.queries().GetRuns(ctx, marshalIDArray(ids)))
 }
 
-// RunsAfter reads chat's runs that changed past after.
+// RunsAfter reads chat's runs that changed after the sequence after, oldest
+// run first.
 func RunsAfter(ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Run, error) {
 	return runsFrom(from.queries().RunsAfter(ctx, db.RunsAfterParams{Chat: chat, After: int64(after)}))
 }
@@ -212,7 +220,16 @@ func UnfinishedRuns(ctx context.Context, from Reader) ([]Run, error) {
 	return runsFrom(from.queries().UnfinishedRuns(ctx))
 }
 
-// SetRunStatus moves run to status, with reason and failure when it fails.
+// LiveRuns reads the runs that are queued, running or stopping, in every
+// chat.
+func LiveRuns(ctx context.Context, from Reader) ([]Run, error) {
+	return runsFrom(from.queries().LiveRuns(ctx))
+}
+
+// SetRunStatus moves run to status, with the reason and failure class of an
+// error when there is one. A status that ends the run also records when it
+// ended. RunUnresponsive is kept as RunStopping with its reason, and reads
+// back as RunUnresponsive.
 func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason string, failure Failure) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
@@ -255,8 +272,8 @@ func SetRunAfter(ctx context.Context, tx *Tx, run Run, after string) error {
 	return tx.write.SetRunAfter(ctx, db.SetRunAfterParams{ID: run.ID, After: after, Sequence: sequence})
 }
 
-// AddRunUsage adds more to what run's responses took, and answers with the
-// sum.
+// AddRunUsage adds more to run.Usage, saves the sum as the run's usage and
+// returns it. run must carry the usage the store holds for it.
 func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) (*Usage, error) {
 	total := more
 	if run.Usage != nil {
@@ -317,6 +334,9 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	}
 	if run.Status == RunStopping && run.Error != "" {
 		run.Status = RunUnresponsive
+	}
+	if row.Provider != "" || row.Model != "" {
+		run.Model = &Model{Provider: row.Provider, ID: row.Model}
 	}
 	if run.Changes, err = decodeJSON[Changes](row.Changes); err != nil {
 		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)

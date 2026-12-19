@@ -27,7 +27,7 @@ const (
 	RoleCompaction Role = "compaction"
 )
 
-// JSONSchema returns the schema of a Role.
+// JSONSchema describes a Role as a string that takes one of the roles.
 func (Role) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{RoleUser, RoleAssistant, RoleTool, RoleCompaction}}
 }
@@ -43,7 +43,8 @@ const (
 	PartFile     PartType = "file"
 )
 
-// JSONSchema returns the schema of a PartType.
+// JSONSchema describes a PartType as a string that takes one of the part
+// types.
 func (PartType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PartText, PartThinking, PartToolCall, PartFile}}
 }
@@ -60,7 +61,7 @@ const (
 	OutcomeStopped Outcome = "stopped"
 )
 
-// JSONSchema returns the schema of an Outcome.
+// JSONSchema describes an Outcome as a string that takes one of the outcomes.
 func (Outcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomeOK, OutcomeError, OutcomeUnknown, OutcomeStopped}}
 }
@@ -87,7 +88,7 @@ type Message struct {
 	Call      string       `json:"call,omitzero"`
 	Name      string       `json:"name,omitzero"`
 	Outcome   Outcome      `json:"outcome,omitzero"`
-	Edits     []Edit       `json:"edits,omitzero" jsonschema:"on a tool result, the files it wrote, the first 256"`
+	Edits     []Edit       `json:"edits,omitzero" jsonschema:"on a tool result, the first 256 files it wrote"`
 	MoreEdits int          `json:"more_edits,omitzero" jsonschema:"how many files it wrote past those in edits"`
 	From      *id.Chat     `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
 	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
@@ -109,7 +110,8 @@ type Span struct {
 // Usage is what a response took, in tokens and cost.
 type Usage = store.Usage
 
-// Answers is the question an answer of the owner's answers.
+// Answers marks a message as the owner's answer to a question its agent
+// stopped waiting on.
 type Answers = store.Answers
 
 // Entry is a message, a tool's result or a compaction on a chat's tree.
@@ -222,7 +224,7 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		return api.None{}, err
 	}
 	if running {
-		if err := c.stop(ctx, live); err != nil {
+		if _, err := c.stop(ctx, live, stopOnTheWay); err != nil {
 			return api.None{}, err
 		}
 	}

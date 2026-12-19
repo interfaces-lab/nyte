@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,12 +108,40 @@ type (
 		Run   id.Run  `json:"run"`
 		Force bool    `json:"force,omitzero"`
 	}
+	stopResult struct {
+		api.Object
+		Withdrawn []Withdrawn `json:"withdrawn,omitzero" jsonschema:"when the run had answered nothing yet, the messages taken back, oldest first, followed by the steers sent to join it: put them back in the composer"`
+	}
 )
 
-var errEntryExists = errors.New("entry already exists")
+// Withdrawn is a message runs.stop took back from the chat, with its ID, text
+// and files, for the client to put back in its composer.
+type Withdrawn struct {
+	ID    id.Entry     `json:"id"`
+	Text  string       `json:"text"`
+	Files []store.File `json:"files,omitzero"`
+}
 
+// stopper is who asks a run to stop. Only the owner's runs.stop takes back a
+// run that answered nothing, and starts the steers it held at once.
+type stopper int
+
+const (
+	// stopOnTheWay is any other stop: one an edit makes, a parent's stop
+	// reaching its subagents, an agent stopping a subagent, or a wait that
+	// was canceled.
+	stopOnTheWay stopper = iota
+	// stopByOwner is the owner's runs.stop.
+	stopByOwner
+)
+
+// committedCap is how many of its latest appends a run keeps in memory, for
+// watches to read without the store.
 const committedCap = 8
 
+// committedAppend is an entry a run appended, kept in memory once its write
+// committed: the chat's and the store's sequences before it, the sequence it
+// committed at, and the usage it set.
 type committedAppend struct {
 	prevChatSeq   store.Sequence
 	prevGlobalSeq store.Sequence
@@ -134,6 +161,7 @@ type working struct {
 	end        context.CancelFunc
 	endedAs    store.Run
 	ending     bool
+	byOwner    bool // the owner's Stop reached it, even once ending
 	calls      map[string]*ToolCall
 	unsaved    map[string]unsavedCalls
 	nestedGen  atomic.Uint64
@@ -156,6 +184,8 @@ type working struct {
 	edits    []Edit
 }
 
+// pushCommitted keeps a, dropping the oldest kept append when full. The caller
+// holds c.mu.
 func (w *working) pushCommitted(a committedAppend) {
 	if w.committedLen == committedCap {
 		w.committedHead = (w.committedHead + 1) % committedCap
@@ -165,13 +195,15 @@ func (w *working) pushCommitted(a committedAppend) {
 	w.committedLen++
 }
 
+// committedAt returns the ith kept append, oldest first.
 func (w *working) committedAt(i int) *committedAppend {
 	return &w.committed[(w.committedHead+i)%committedCap]
 }
 
-// committedChain is the span of w's committed appends that moved a sequence
-// from from to to, one after another, each one's sequence before it as prev
-// reads it, and whether w holds all of it. The caller holds c.mu.
+// committedChain finds the kept appends that moved a sequence from from to to,
+// one after another, and returns their span as [start, end). prev reads the
+// sequence an append followed. ok is false unless w kept every append in that
+// span. The caller holds c.mu.
 func (w *working) committedChain(from, to store.Sequence, prev func(*committedAppend) store.Sequence) (start, end int, ok bool) {
 	start = -1
 	for i := range w.committedLen {
@@ -196,9 +228,9 @@ func (w *working) committedChain(from, to store.Sequence, prev func(*committedAp
 	return 0, 0, false
 }
 
-// committedGlobal reports whether w holds a contiguous chain of global
-// sequence transitions from fromSeq to toSeq, returning the last updatedAt.
-// The caller holds c.mu.
+// committedGlobal reports whether w's kept appends alone moved the store's
+// sequence from fromSeq to toSeq, and returns when the last of them was
+// written. The caller holds c.mu.
 func (w *working) committedGlobal(fromSeq, toSeq store.Sequence) (time.Time, bool) {
 	_, end, ok := w.committedChain(fromSeq, toSeq, func(a *committedAppend) store.Sequence { return a.prevGlobalSeq })
 	if !ok {
@@ -249,8 +281,8 @@ func (w *working) record(entry Entry) {
 	}
 }
 
-// remade is the ID of a tool call msg makes that w's run made already. The
-// caller holds c.mu.
+// remade returns the ID of a tool call in msg that w's run made already, and
+// false when there is none. The caller holds c.mu.
 func (w *working) remade(msg Message) (string, bool) {
 	for _, part := range msg.Parts {
 		if part.Type == PartToolCall {
@@ -266,6 +298,7 @@ type conclusion struct {
 	outcome store.RunStatus
 	reason  string
 	failure store.Failure
+	by      stopper
 	read    shown
 	after   string
 	net     trees
@@ -334,6 +367,10 @@ func (c *Chats) commitEntry(tx *store.Tx, locked, claimed *working, node store.N
 	})
 }
 
+// committedSince returns the entries work appended that moved its chat's
+// sequence from fromSeq to toSeq, appended to dst[:0], and the run's usage
+// after the last of them, nil when none set it. It reports false when work
+// didn't keep every one of them.
 func (c *Chats) committedSince(work *working, fromSeq, toSeq store.Sequence, dst []*store.Node[Message]) ([]*store.Node[Message], *store.Usage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -422,7 +459,7 @@ func (c *Chats) Recover(ctx context.Context) error {
 			}
 		}
 		for i, run := range failed {
-			if err := c.conclude(ctx, tx, run, conclusion{
+			if _, err := c.conclude(ctx, tx, run, conclusion{
 				outcome: store.RunFailed,
 				reason:  "interrupted: the server stopped while the run was running",
 				after:   after[i],
@@ -734,6 +771,11 @@ func (c *Chats) appendRun(ctx context.Context, engine api.Engine, p appendParams
 		"record it with runs.result first")
 }
 
+// writeRunEntry appends msg as entryID to the claimed run, for runs.append and
+// runs.compact. openHint tells the engine what to do when a tool call still
+// waits on its result. While the run's state in memory is current, it skips
+// reading the run from the store. If the entry turns out to exist, it tries
+// again the slow way, which answers a resend as the first write did.
 func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.Run, entryID id.Entry, msg Message, openHint string) (entryResult, error) {
 	locked := c.workOf(runID)
 	if locked != nil {
@@ -802,9 +844,6 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 
 			node, err := c.appendToRun(ctx, tx, run, work, nil, entryID, msg)
 			if err != nil {
-				if fast && strings.Contains(err.Error(), "UNIQUE constraint failed") {
-					return errEntryExists
-				}
 				return err
 			}
 			result.Entry = entryFrom(node)
@@ -817,7 +856,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 			c.commitEntry(tx, locked, work, node, "", usage)
 			return nil
 		})
-		if errors.Is(err, errEntryExists) && tryFast {
+		if errors.Is(err, store.ErrEntryExists) && tryFast {
 			tryFast = false
 			continue
 		}
@@ -1139,9 +1178,10 @@ func entriesAfter(ctx context.Context, from store.Reader, run store.Run, after i
 	return entriesFrom(nodes), *chat.Head, nil
 }
 
-func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
+func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (stopResult, error) {
 	var live *store.Run
-	result, err := c.write(ctx, func(tx *store.Tx) error {
+	var again stopResult
+	_, err := c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
 			return err
 		}
@@ -1150,6 +1190,11 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 			return err
 		}
 		if !found || run.ID != p.Run {
+			taken, from, err := store.TakenBack(ctx, tx, p.Run)
+			if err != nil || from == p.Chat {
+				again.Withdrawn = withdrawn(taken)
+				return err
+			}
 			named, err := requireRun(ctx, tx, p.Run)
 			if err != nil {
 				return err
@@ -1163,30 +1208,32 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 		return nil
 	})
 	if err != nil || live == nil {
-		return result, err
+		return again, err
 	}
 	if !p.Force {
-		return api.None{}, c.stop(ctx, *live)
+		taken, err := c.stop(ctx, *live, stopByOwner)
+		return stopResult{Withdrawn: taken}, err
 	}
 	// A forced stop kills the process trees of the run's holds and of every
 	// run it delegated to, without waiting for the engine, and answers once
 	// they are gone.
-	s, err := c.halt(ctx, *live)
+	s, err := c.halt(ctx, *live, stopByOwner)
 	if err != nil {
-		return api.None{}, err
+		return stopResult{}, err
 	}
 	if err := c.force(context.WithoutCancel(ctx), live.ID); err != nil {
-		return api.None{}, err
+		return stopResult{}, err
 	}
 	<-s.done
-	return api.None{}, s.err
+	return stopResult{Withdrawn: s.taken}, s.err
 }
 
 // settling is a run on its way to its end. Whatever ends the run shares it,
 // so a second Stop waits on the first.
 type settling struct {
-	done chan struct{}
-	err  error
+	done  chan struct{}
+	err   error
+	taken []Withdrawn
 
 	late  chan struct{}
 	timed sync.Once
@@ -1200,12 +1247,13 @@ func newSettling() *settling {
 	return &settling{done: make(chan struct{}), late: make(chan struct{}), forced: forced, force: sync.OnceFunc(func() { close(forced) })}
 }
 
-// stop answers once run has stopped, or once it has been unresponsive for
+// stop stops run and returns once it has stopped, with the messages the stop
+// took back. It returns a conflict error once run has been unresponsive for
 // stopConfirm.
-func (c *Chats) stop(ctx context.Context, run store.Run) error {
-	s, err := c.halt(ctx, run)
+func (c *Chats) stop(ctx context.Context, run store.Run, by stopper) ([]Withdrawn, error) {
+	s, err := c.halt(ctx, run, by)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	select {
 	case <-s.done:
@@ -1213,12 +1261,14 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 		select {
 		case <-s.done:
 		default:
-			return apiErrf(api.CodeConflict, "run %s is unresponsive: %s", run.ID, unresponsiveReason)
+			return nil, apiErrf(api.CodeConflict, "run %s is unresponsive: %s", run.ID, unresponsiveReason)
 		}
 	}
-	return s.err
+	return s.taken, s.err
 }
 
+// force tells the settling of run, and of every run it delegated to, to kill
+// the process trees of their holds without waiting for the engine.
 func (c *Chats) force(ctx context.Context, run id.Run) error {
 	c.mu.Lock()
 	if work := c.working[run]; work != nil && work.settling != nil {
@@ -1244,13 +1294,18 @@ func (c *Chats) force(ctx context.Context, run id.Run) error {
 	return nil
 }
 
+// halting is called once halt has interrupted the runs run delegated to and
+// before it ends run's own claim. Tests hold a stop there.
+var halting = func(*Chats, id.Run) {}
+
 // halt fences run, then interrupts every run it delegated to and run itself:
 // their claims end, their holds are told to stop and the tools the server
 // runs for them are canceled. It doesn't wait for any of them to let go.
-func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
+func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling, error) {
 	ctx = context.WithoutCancel(ctx)
 	var going *store.Run
 	var fenced *working
+	var taken []Withdrawn
 	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		now, err := requireRun(ctx, tx, run.ID)
 		if err != nil || !now.Status.Live() {
@@ -1260,7 +1315,8 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 			return err
 		}
 		if now.Status == store.RunQueued {
-			return c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped})
+			taken, err = c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped, by: by})
+			return err
 		}
 		if !now.Status.Stopping() {
 			if err := store.SetRunStatus(ctx, tx, now, store.RunStopping, "", ""); err != nil {
@@ -1269,25 +1325,29 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 			now.Status, now.Error, now.Failure = store.RunStopping, "", ""
 		}
 		c.mu.Lock()
-		if w := c.working[now.ID]; w != nil && !w.ending {
-			w.ending = true
-			fenced = w
+		if w := c.working[now.ID]; w != nil {
+			if by == stopByOwner {
+				w.byOwner = true
+			}
+			if !w.ending {
+				w.ending = true
+				fenced = w
+			}
 		}
 		c.mu.Unlock()
 		going = &now
 		return nil
 	}); err != nil {
-		if fenced != nil {
-			c.mu.Lock()
-			if fenced.settling == nil {
-				fenced.ending = false
-			}
-			c.mu.Unlock()
+		c.mu.Lock()
+		if fenced != nil && fenced.settling == nil {
+			fenced.ending = false
 		}
+		c.mu.Unlock()
 		return nil, err
 	}
 	if going == nil {
 		s := newSettling()
+		s.taken = taken
 		close(s.done)
 		return s, nil
 	}
@@ -1301,15 +1361,16 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 			errs = append(errs, err)
 			continue
 		}
-		halted, err := c.halt(ctx, live)
+		halted, err := c.halt(ctx, live, stopOnTheWay)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		first = append(first, halted)
 	}
+	halting(c, run.ID)
 
-	s := c.settle(ctx, *going, store.RunStopped, "", "", first)
+	s := c.settle(ctx, *going, conclusion{outcome: store.RunStopped, by: by}, first)
 	s.timed.Do(func() { go c.confirm(ctx, run.ID, s) })
 	return s, errors.Join(errs...)
 }
@@ -1337,7 +1398,7 @@ func (c *Chats) confirm(ctx context.Context, run id.Run, s *settling) {
 }
 
 func (c *Chats) end(ctx context.Context, run store.Run, outcome store.RunStatus, reason string, failure store.Failure) error {
-	s := c.settle(ctx, run, outcome, reason, failure, nil)
+	s := c.settle(ctx, run, conclusion{outcome: outcome, reason: reason, failure: failure}, nil)
 	<-s.done
 	return s.err
 }
@@ -1347,7 +1408,7 @@ func (c *Chats) end(ctx context.Context, run store.Run, outcome store.RunStatus,
 // go and the runs in first have settled. A run that was stopped reads
 // stopped before its after snapshot is taken. A run already settling keeps
 // the settling it has.
-func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunStatus, reason string, failure store.Failure, first []*settling) *settling {
+func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, first []*settling) *settling {
 	ctx = context.WithoutCancel(ctx)
 	run := asked.ID
 	c.mu.Lock()
@@ -1371,21 +1432,24 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 		for _, child := range first {
 			<-child.done
 		}
+		late := false
 		select {
 		case <-s.forced:
-			reason, failure = forcedReason, ""
+			end.reason, end.failure = forcedReason, ""
 		default:
+			select {
+			case <-s.late:
+				late, end.by = true, stopOnTheWay
+			default:
+			}
 		}
 
-		var read shown
-		var after string
-		var net trees
 		later := false
 		if work != nil {
 			if saved, err := requireRun(ctx, c.store, run); err == nil && saved.Status.Stopping() {
 				later = true
 			} else {
-				after = c.folders.Snapshot(ctx, work.folder)
+				end.after = c.folders.Snapshot(ctx, work.folder)
 			}
 
 			work.writeMu.RLock()
@@ -1395,11 +1459,12 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 			if len(work.edits) > 0 {
 				edits = slices.Clone(work.edits)
 			}
-			read = work.draft.read()
+			end.read = work.draft.read()
 			c.mu.Unlock()
 			work.writeMu.RUnlock()
 
-			net = c.writeTreesFrom(ctx, work.folder, edits)
+			end.net = c.writeTreesFrom(ctx, work.folder, edits)
+			end.work = work
 			work.writeMu.Lock()
 		}
 
@@ -1408,7 +1473,17 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 			if err != nil || !saved.Status.Live() {
 				return err
 			}
-			return c.conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, failure: failure, read: read, after: after, net: net, work: work})
+			// The owner's Stop may have reached a run already ending, whose
+			// settling another end began: it concludes as the owner's.
+			if work != nil && !late {
+				c.mu.Lock()
+				if work.byOwner {
+					end.by = stopByOwner
+				}
+				c.mu.Unlock()
+			}
+			s.taken, err = c.conclude(ctx, tx, saved, end)
+			return err
 		})
 		if work != nil {
 			work.writeMu.Unlock()
@@ -1422,13 +1497,17 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 		} else if work != nil {
 			work.settling = nil
 		}
+		if s.err != nil {
+			s.taken = nil
+		}
 		c.mu.Unlock()
 		close(s.done)
 
 		if s.err != nil || !later {
 			return
 		}
-		if after = c.folders.Snapshot(ctx, work.folder); after == "" {
+		after := c.folders.Snapshot(ctx, work.folder)
+		if after == "" {
 			return
 		}
 		_ = c.store.Write(ctx, func(tx *store.Tx) error {
@@ -1442,13 +1521,19 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 	return s
 }
 
-func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) error {
+// conclude ends run as end says within tx. It answers the calls left open as
+// unknown, saves the text the run was showing, records its status, after
+// snapshot and change card, and reports to its parent. On the owner's stop it
+// takes the run back when it answered nothing, and returns what it took, or
+// else starts the owner's steers at once. Otherwise what waits in the inbox
+// starts, unless the inbox is held.
+func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) ([]Withdrawn, error) {
 	if run.Status.Stopping() && end.outcome != store.RunStopped {
 		end.outcome, end.reason, end.failure = store.RunStopped, "", ""
 	}
 	chat, err := requireChat(ctx, tx, run.Chat)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var open []Part
@@ -1456,7 +1541,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	var unsaved map[string]unsavedCalls
 	if end.work != nil {
 		if err := c.ensureSynced(ctx, tx, run.ID, end.work); err != nil {
-			return err
+			return nil, err
 		}
 		c.mu.Lock()
 		open, edits, unsaved = slices.Clone(end.work.open), slices.Clone(end.work.edits), end.work.unsaved
@@ -1464,7 +1549,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	} else {
 		entries, err := store.RunEntries[Message](ctx, tx, run.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		_, open = calls(entries)
 		edits = collectEdits(entries)
@@ -1478,40 +1563,112 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		}
 		added, err := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), unknown)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		head = &added.ID
 	}
 	if len(open) == 0 && end.outcome != store.RunCompleted && head != nil && end.read.after == *head && len(end.read.text) > 0 {
-		if _, err := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), Message{Role: RoleAssistant, Parts: end.read.text}); err != nil {
-			return err
+		added, err := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), Message{Role: RoleAssistant, Parts: end.read.text})
+		if err != nil {
+			return nil, err
 		}
+		head = &added.ID
 	}
 	if err := store.SetRunStatus(ctx, tx, run, end.outcome, end.reason, end.failure); err != nil {
-		return err
+		return nil, err
 	}
 	if err := store.SetRunAfter(ctx, tx, run, end.after); err != nil {
-		return err
+		return nil, err
 	}
 	if err := saveCardFrom(ctx, tx, run, end.net, edits); err != nil {
-		return err
+		return nil, err
 	}
 
 	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure
 	if err := reportToParent(ctx, tx, chat, run); err != nil {
-		return err
+		return nil, err
 	}
 	waiting, err := store.Inbox(ctx, tx, run.Chat)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	var taken []Withdrawn
+	if end.by == stopByOwner {
+		if taken, waiting, err = takeBack(ctx, tx, chat, run, waiting); err != nil {
+			return nil, err
+		}
+		if taken == nil && slices.ContainsFunc(waiting, ownSteer) {
+			return nil, startRun(ctx, tx, run.Chat, head, steers(waiting))
+		}
 	}
 	if len(waiting) == 0 {
 		if chat.Held {
-			return store.SetHeld(ctx, tx, run.Chat, false)
+			return taken, store.SetHeld(ctx, tx, run.Chat, false)
 		}
-		return nil
+		return taken, nil
 	}
-	return dispatch(ctx, tx, run.Chat)
+	return taken, dispatch(ctx, tx, run.Chat)
+}
+
+// takeBack takes run back out of chat when it answered nothing, so every entry
+// it wrote is one of the owner's messages. It removes the run and those
+// messages, ends the chat's path where it was before them, and returns them
+// followed by the owner's steers from waiting that the held inbox kept, with
+// the rest of waiting. A subagent's run is never taken back.
+func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run, waiting []store.Item) ([]Withdrawn, []store.Item, error) {
+	if chat.Parent != nil {
+		return nil, waiting, nil
+	}
+	written, err := store.RunEntries[Message](ctx, tx, run.ID)
+	if err != nil || len(written) == 0 || slices.ContainsFunc(written, func(node store.Node[Message]) bool {
+		return node.Body.Role != RoleUser || node.Body.From != nil || node.Body.Answers != nil
+	}) {
+		return nil, waiting, err
+	}
+
+	messages := make([]store.Item, 0, len(written))
+	for _, node := range written {
+		var files []store.File
+		for _, part := range node.Body.Parts {
+			if part.Type == PartFile {
+				files = append(files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
+			}
+		}
+		messages = append(messages, store.Item{ID: node.ID, Text: spoken(node.Body), Files: files})
+	}
+	var left []store.Item
+	for _, item := range waiting {
+		if !chat.Held || !ownSteer(item) || item.Answers != nil {
+			left = append(left, item)
+			continue
+		}
+		messages = append(messages, item)
+	}
+
+	first := written[0]
+	if first.Parent == nil && untitled(chat, written[:1]) {
+		if err := store.RenameChat(ctx, tx, chat.ID, ""); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := store.TakeBack(ctx, tx, run, messages, first.Parent); err != nil {
+		return nil, nil, err
+	}
+	return withdrawn(messages), left, nil
+}
+
+func withdrawn(messages []store.Item) []Withdrawn {
+	taken := make([]Withdrawn, len(messages))
+	for i, message := range messages {
+		taken[i] = Withdrawn{ID: message.ID, Text: message.Text, Files: message.Files}
+	}
+	return taken
+}
+
+// ownSteer reports whether item is a steer the owner sent, not a subagent's
+// report.
+func ownSteer(item store.Item) bool {
+	return item.Delivery == store.DeliverySteer && item.From == nil
 }
 
 func hasSteers(waiting []store.Item) bool {

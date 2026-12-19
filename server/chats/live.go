@@ -30,18 +30,19 @@ const (
 	LiveCompaction LiveKind = "compaction"
 )
 
-// JSONSchema returns the schema of a LiveKind.
+// JSONSchema describes a LiveKind as a string that takes one of the kinds.
 func (LiveKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry, LiveCompaction}}
 }
 
-// Live is a going run's unsaved work.
+// Live is a going run's unsaved work, as turns.watch and work.watch carry it.
 type Live struct {
 	Run   id.Run     `json:"run"`
 	Items []LiveItem `json:"items"`
 }
 
-// LiveItem is one piece of a run's unsaved work, its text's tail when long.
+// LiveItem is one piece of a run's unsaved work. Text is the item's text, or
+// its tail when long, and Offset is the byte where Text starts in the whole.
 type LiveItem struct {
 	ID     string   `json:"id"`
 	Kind   LiveKind `json:"kind"`
@@ -52,7 +53,7 @@ type LiveItem struct {
 	Name  string         `json:"name,omitzero" jsonschema:"a tool item's tool, when the engine runs it before saving its call"`
 	Label string         `json:"label,omitzero" jsonschema:"with name, a line saying what the tool does, as a step's label"`
 	Tool  *ToolView      `json:"tool,omitzero" jsonschema:"with name, how the tool presents itself, as a step's tool"`
-	Input api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input when it takes at most 2 KB; work.watch carries it, turns.watch doesn't"`
+	Input api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input when it takes at most 2 KB"`
 }
 
 // Retry is the provider error a run is waiting out before it tries again.
@@ -62,10 +63,14 @@ type Retry struct {
 	Reason  string    `json:"reason" jsonschema:"why the attempt failed, as the provider said"`
 }
 
+// liveDetail is how much of an item's text a snapshot of live work carries.
 type liveDetail uint8
 
 const (
-	liveInputs liveDetail = iota
+	// liveBrief carries the text of a reply and of a retry notice, and only
+	// the kind of thinking and of tools' output, as a watch with brief does.
+	liveBrief liveDetail = iota
+	// liveFull carries the text of every item.
 	liveFull
 )
 
@@ -92,7 +97,8 @@ type draftItem struct {
 	kind LiveKind
 	text []byte
 	// jsonLen is text's length written out in JSON, or -1 once text isn't
-	// valid UTF-8.
+	// valid UTF-8. dropped counts the bytes cut from the start of a tool's
+	// output to keep it within liveLimit.
 	jsonLen      int
 	dropped      int
 	start, until time.Time
@@ -160,6 +166,10 @@ func (w *working) retry() *Retry {
 	return &Retry{Attempt: last.attempt, Until: last.next, Reason: string(last.text)}
 }
 
+// append adds p's text to the item it names, starting the item when it is new,
+// and reports false when the run already shows liveItems items. Progress of
+// any other kind ends a compaction's item, and a tool's output keeps only its
+// last liveLimit bytes.
 func (d *draft) append(head id.Entry, p progressParams) bool {
 	item, kind := p.Item, p.Kind
 	items := &d.tools
@@ -259,6 +269,7 @@ func (d *draft) spans(head id.Entry, parts []Part) []Span {
 	return spans
 }
 
+// forget drops the live output of call and reports whether there was any.
 func (d *draft) forget(call string) bool {
 	before := len(d.tools)
 	d.tools = slices.DeleteFunc(d.tools, func(item *draftItem) bool { return item.id == call })

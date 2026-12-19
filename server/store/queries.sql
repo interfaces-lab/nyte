@@ -255,6 +255,9 @@ SELECT * FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
 -- name: UnfinishedRuns :many
 SELECT * FROM runs WHERE status IN ('running', 'stopping') ORDER BY id;
 
+-- name: LiveRuns :many
+SELECT * FROM runs WHERE status IN ('queued', 'running', 'stopping') ORDER BY id;
+
 -- name: SetRunStatus :exec
 UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
 WHERE id = sqlc.arg(id);
@@ -315,8 +318,20 @@ UPDATE inbox SET place = sqlc.arg(place) WHERE chat = sqlc.arg(chat) AND id = sq
 INSERT INTO withdrawn (id, chat, text, files)
 SELECT inbox.id, inbox.chat, inbox.text, inbox.files FROM inbox WHERE inbox.chat = sqlc.arg(chat) AND inbox.id = sqlc.arg(id);
 
+-- name: KeepWithdrawn :exec
+INSERT INTO withdrawn (id, chat, text, files, run) VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(text), sqlc.arg(files), sqlc.arg(run));
+
+-- name: TakenBack :many
+SELECT * FROM withdrawn WHERE run = sqlc.arg(run) ORDER BY rowid;
+
 -- name: Withdrawn :one
 SELECT * FROM withdrawn WHERE id = sqlc.arg(id);
+
+-- name: DeleteRun :exec
+DELETE FROM runs WHERE id = sqlc.arg(id);
+
+-- name: DeleteRunEntries :exec
+DELETE FROM entries WHERE run = sqlc.arg(run);
 
 -- name: Outline :many
 WITH RECURSIVE path (id, parent) AS (

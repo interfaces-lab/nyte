@@ -28,6 +28,7 @@ type watchChatParams struct {
 // turnsDelta is what moved between the snapshot a watch sent last and the
 // next one, when the next was built from it.
 type turnsDelta struct {
+	// incremental is set when the next snapshot was built from the last.
 	incremental bool
 	// liveOnly is set when the chat stood still, so only live and the going
 	// run can have moved.
@@ -37,22 +38,34 @@ type turnsDelta struct {
 	turnChanged  bool
 	stepsRebuilt bool
 	steps        stepDelta
-	changedRuns  []int
+	// changedRuns are the places in Runs of the runs that changed.
+	changedRuns []int
 }
 
+// built is one snapshot of a chat's turns and what it was built from. A watch
+// keeps the last one so the next can build on it instead of reading the
+// chat again.
 type built struct {
-	change          Change
-	sequence        store.Sequence
-	going           *store.Run
-	goingIdx        int
-	work            *working
-	nestedGen       uint64
-	latest          []store.Outlined
-	latestNodes     map[id.Entry]*store.Node[Message]
+	change   Change
+	sequence store.Sequence
+	// going is the chat's going run, at goingIdx in change.Runs or -1, and
+	// work its state in memory, whose nested calls had moved nestedGen times.
+	going     *store.Run
+	goingIdx  int
+	work      *working
+	nestedGen uint64
+	// latest is the path's entries from the latest turn's first on, and
+	// latestNodes the bodies of those read so far.
+	latest      []store.Outlined
+	latestNodes map[id.Entry]*store.Node[Message]
+	// olderTurnsBytes is what the turns before the latest take as JSON, and
+	// stepsBytes what the latest turn's steps take.
 	olderTurnsBytes int
 	stepsBytes      int
-	contextDepth    int
-	delta           turnsDelta
+	// contextDepth is how many entries back from the head the response that
+	// gave the chat's context sits, or -1 when none within contextLook did.
+	contextDepth int
+	delta        turnsDelta
 }
 
 // inherit makes b a copy of last that b can change without changing last.
@@ -168,7 +181,7 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, snap 
 
 	detail := liveFull
 	if p.Brief {
-		detail = liveInputs
+		detail = liveBrief
 	}
 	var states [2]built
 	var last *built
@@ -273,6 +286,8 @@ func (c *Chats) patchTurns(live *liveWire, last, next *built, detail liveDetail)
 	return p.finish(order)
 }
 
+// changeOrder lists the keys c marshals with, in order, for a patch that adds
+// a key the client must place.
 func changeOrder(c *Change, hasLive bool) []string {
 	order := make([]string, 0, 11)
 	order = append(order, "read_through")
@@ -300,12 +315,17 @@ func changeOrder(c *Change, hasLive bool) []string {
 	return order
 }
 
+// turnsSnapshot builds the next snapshot of p's chat into dst. keep is the
+// turn a watch began at, zero for none. Given last, the snapshot sent before,
+// it builds on last where it can: when only live work moved, when the going
+// run appended entries it holds in memory, or when the path only grew on its
+// latest turn. Otherwise it reads the chat again.
 func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Entry, last, dst *built) error {
 	detail := stepFull
 	lDetail := liveFull
 	if p.Brief {
 		detail = stepBrief
-		lDetail = liveInputs
+		lDetail = liveBrief
 	}
 	inLimit := inboxLimit
 	if p.FullInbox {
@@ -504,6 +524,8 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 	return nil
 }
 
+// applyChainToTurn counts chain, entries that followed on the latest turn,
+// into its work and answer, as page would have.
 func applyChainToTurn(latestTurn *Turn, chain []*store.Node[Message]) {
 	for _, node := range chain {
 		latestTurn.Run = node.Run
@@ -531,6 +553,9 @@ func applyChainToTurn(latestTurn *Turn, chain []*store.Node[Message]) {
 	}
 }
 
+// advanceContext returns the chat's context tokens and contextDepth once chain
+// follows the head: the tokens of chain's latest response, none after a
+// compaction, or else what they were, deeper by chain's length.
 func advanceContext(ctxTokens int64, ctxDepth int, chain []*store.Node[Message]) (int64, int) {
 	if len(chain) == 0 {
 		return ctxTokens, ctxDepth
@@ -676,6 +701,8 @@ func (c *Chats) advance(ctx context.Context, from *store.Snapshot, chat store.Ch
 	return true, nil
 }
 
+// fillInbox sets change's inbox from inbox: its first inboxItems messages, each
+// text clipped to limit bytes unless limit is 0, and every message's ID.
 func fillInbox(change *Change, inbox []store.Item, limit int) {
 	change.Waiting = len(inbox)
 	change.Inbox = make([]store.Item, min(len(inbox), inboxItems))
@@ -694,6 +721,8 @@ func fillInbox(change *Change, inbox []store.Item, limit int) {
 	}
 }
 
+// chainAfter returns the entries of added that lead from prevHead to newHead,
+// each the child of the one before, and false when they don't get there.
 func chainAfter(prevHead, newHead id.Entry, added []store.Node[Message]) ([]*store.Node[Message], bool) {
 	if len(added) == 0 {
 		return nil, prevHead == newHead
@@ -777,6 +806,8 @@ func (c *Chats) updateGoingRun(ctx context.Context, b *built) error {
 	return nil
 }
 
+// runsOn reads the runs named as views, each marked partial when it goes on
+// past where path holds it.
 func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named []id.Run) ([]RunView, error) {
 	ends := make(map[id.Run]int, len(named))
 	for _, entry := range path {

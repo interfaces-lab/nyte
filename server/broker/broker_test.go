@@ -542,8 +542,8 @@ func TestABackgroundReportReachesItsParent(t *testing.T) {
 			check: func(t *testing.T, parent *turn, from string) {
 				t.Helper()
 				seen := parent.read()
-				if len(seen.Runs) != 2 || seen.Runs[1].Status != "stopped" || !seen.Chat.Held || len(seen.Inbox) != 2 || seen.Inbox[1].From != from {
-					t.Errorf("the parent has runs %+v, held %t and inbox %+v; want it held with the report waiting behind later", seen.Runs, seen.Chat.Held, seen.Inbox)
+				if len(seen.Runs) != 1 || !seen.Chat.Held || len(seen.Inbox) != 2 || seen.Inbox[1].From != from {
+					t.Errorf("the parent has runs %+v, held %t and inbox %+v; want the stopped run taken back and the chat held with the report waiting behind later", seen.Runs, seen.Chat.Held, seen.Inbox)
 				}
 			},
 		},

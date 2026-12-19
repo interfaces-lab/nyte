@@ -11,23 +11,35 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// Model is a model by its provider and its ID there.
+// Model names a model by its provider and its ID there.
 type Model = store.Model
 
 // Delegation is a task a run gives a subagent.
 type Delegation struct {
-	Task       string
-	Title      string
-	Model      *Model
-	Folder     string
+	// Task is the subagent's first message.
+	Task string
+	// Title is the subagent's chat's title; Task gives one when empty.
+	Title string
+	// Model answers the subagent; the parent chat's model when nil.
+	Model *Model
+	// Folder is the folder the subagent works in; the parent chat's when
+	// empty.
+	Folder string
+	// Background says the parent doesn't wait for the subagent, which sends
+	// its report to the parent's inbox when its run ends.
 	Background bool
 }
 
-// Delegate starts a subagent on task, a chat of its own under call's, and
-// answers with the run it queued there.
+// Delegate starts a subagent on task: a chat of its own under call's chat,
+// with that chat's thinking level and tool kinds. It returns the run it queued
+// there. It returns an error once call's run is ending, and when no provider
+// offers task's model.
 func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
 	var delegated store.Run
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
+		if err := c.requireGoing(call); err != nil {
+			return err
+		}
 		parent, err := requireChat(ctx, tx, call.run.Chat)
 		if err != nil {
 			return err
@@ -63,6 +75,18 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 	return delegated, err
 }
 
+// requireGoing returns an error once call's run is ending, so call gives no
+// more work to another chat. A stop reaches the runs a run delegated to when
+// the stop begins, so an agent started or sent work later would outlive it.
+func (c *Chats) requireGoing(call *ToolCall) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if call.work.ending {
+		return ended(call.run.ID, "ending")
+	}
+	return nil
+}
+
 // Await waits for the run call delegated to end and answers its report. Once
 // the owner steers the chat that waits, the wait ends with the run still
 // working.
@@ -95,7 +119,7 @@ func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) 
 		case <-changed:
 		case <-sent:
 		case <-ctx.Done():
-			if err := c.stop(settle, run); err != nil {
+			if _, err := c.stop(settle, run, stopOnTheWay); err != nil {
 				return Awaited{}, err
 			}
 		}

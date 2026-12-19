@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -17,12 +18,19 @@ type sleep struct {
 	closed   bool
 	letGo    map[id.Run]*working
 
+	// draining says the server is stopping, so nothing resumes the paused
+	// runs. drained says Drain has stopped waiting, and the runs still
+	// holding their claim are kept to fail.
+	draining bool
+	drained  bool
+
 	stopWatching context.CancelFunc
 	watchers     sync.WaitGroup
 }
 
-// Pause lets go of the runs that are going, for the machine to sleep: each
-// run's claim ends once it has no tool call open. Resume queues them again.
+// Pause lets go of the runs that are going, for the machine to sleep. Each
+// run's claim ends once it has no tool call open, and no run is claimed until
+// Resume queues them again. Pausing again before Resume does nothing.
 func (c *Chats) Pause(ctx context.Context) error {
 	c.sleep.mu.Lock()
 	defer c.sleep.mu.Unlock()
@@ -83,13 +91,16 @@ func (c *Chats) Pause(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Resume queues again the runs Pause let go, once their tools are done.
+// Resume queues again the runs Pause let go, once their tools are done, and
+// lets runs be claimed again. It does nothing unless paused, and nothing
+// after Drain. A run it fails to queue stays paused, and its error is
+// returned.
 func (c *Chats) Resume(ctx context.Context) error {
 	c.sleep.mu.Lock()
 	defer c.sleep.mu.Unlock()
 
 	c.mu.Lock()
-	if !c.sleep.paused || c.sleep.closed {
+	if !c.sleep.paused || c.sleep.closed || c.sleep.draining {
 		c.mu.Unlock()
 
 		return nil
@@ -150,6 +161,97 @@ func (c *Chats) Resume(ctx context.Context) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// Drain readies the runs for the server to stop. It pauses them as Pause does
+// for sleep and keeps them paused, so no run is claimed from then on and
+// Resume does nothing. It waits until every run that can let go has, or until
+// within has passed. A run still holding its claim then, because a tool call
+// is open or its engine runs its own tools, is marked to fail as interrupted
+// when the next server starts, and is never claimed again. The server
+// stopping cuts its tool off, and the model must not go on after a side
+// effect it never saw end.
+func (c *Chats) Drain(ctx context.Context, within time.Duration) error {
+	c.mu.Lock()
+	c.sleep.draining = true
+	c.mu.Unlock()
+
+	err := c.Pause(ctx)
+
+	after := time.After
+	if c.After != nil {
+		after = c.After
+	}
+	passed := after(within)
+
+	for waiting := true; waiting; {
+		c.mu.Lock()
+		changed := c.workingChanged
+		holding := c.holding()
+		c.mu.Unlock()
+
+		left, readErr := pausable(ctx, c.store, holding)
+		if readErr != nil || len(left) == 0 {
+			err = errors.Join(err, readErr)
+
+			break
+		}
+
+		select {
+		case <-changed:
+		case <-passed:
+			waiting = false
+		case <-ctx.Done():
+			waiting = false
+		}
+	}
+
+	return errors.Join(err, c.store.Write(ctx, func(tx *store.Tx) error {
+		c.mu.Lock()
+		c.sleep.drained = true
+		holding := c.holding()
+		c.mu.Unlock()
+
+		left, err := pausable(ctx, tx, holding)
+		for _, run := range left {
+			err = errors.Join(err, store.SetRunExternal(ctx, tx, run))
+		}
+
+		return err
+	}))
+}
+
+// holding lists the runs whose claim is neither let go nor ending. The caller
+// holds c.mu.
+func (c *Chats) holding() []id.Run {
+	var runs []id.Run
+
+	for run, work := range c.working {
+		if !work.ending {
+			runs = append(runs, run)
+		}
+	}
+
+	return runs
+}
+
+// pausable returns the runs in runs that can still let go: those running
+// whose engine runs no tools of its own.
+func pausable(ctx context.Context, from store.Reader, runs []id.Run) ([]id.Run, error) {
+	var kept []id.Run
+
+	for _, run := range runs {
+		saved, found, err := store.GetRun(ctx, from, run)
+		if err != nil {
+			return nil, err
+		}
+
+		if found && saved.Status == store.RunRunning && !saved.External {
+			kept = append(kept, run)
+		}
+	}
+
+	return kept, nil
 }
 
 // Close stops what Pause left watching for open calls to end.
@@ -247,7 +349,7 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 		defer c.mu.Unlock()
 
 		work := c.working[run]
-		if work == nil || work.ending || !c.sleep.paused || c.sleep.resuming || c.sleep.closed {
+		if work == nil || work.ending || !c.sleep.paused || c.sleep.resuming || c.sleep.closed || c.sleep.drained {
 			return nil
 		}
 
@@ -255,6 +357,7 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 		work.draft = draft{after: work.draft.after}
 		work.endAs(saved)
 		c.sleep.letGo[run] = work
+		c.wakeWorking()
 		chat = &work.chat
 
 		return nil

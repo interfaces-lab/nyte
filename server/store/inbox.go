@@ -128,7 +128,7 @@ func itemFrom(row db.Inbox) (Item, error) {
 	return item, nil
 }
 
-// Withdraw takes message out of chat's inbox and keeps it as withdrawn,
+// Withdraw takes message out of chat's inbox and keeps it for [Withdrawn],
 // reporting whether it was waiting.
 func Withdraw(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
 	if err := tx.write.Withdraw(ctx, db.WithdrawParams{Chat: chat, ID: message}); err != nil {
@@ -154,6 +154,55 @@ func Withdrawn(ctx context.Context, from Reader, message id.Entry) (Item, id.Cha
 	return Item{ID: row.ID, Text: row.Text, Files: files}, row.Chat, true, nil
 }
 
+// TakeBack undoes run, a run that wrote only the owner's messages: it keeps
+// messages as withdrawn under run for [TakenBack], takes them out of the
+// chat's inbox, moves the chat's path to end at head, or to no entry when
+// head is nil, and deletes run with the entries it wrote.
+func TakeBack(ctx context.Context, tx *Tx, run Run, messages []Item, head *id.Entry) error {
+	for _, message := range messages {
+		files, err := marshalFiles(message.Files)
+		if err != nil {
+			return err
+		}
+		if err := tx.write.KeepWithdrawn(ctx, db.KeepWithdrawnParams{ID: message.ID, Chat: run.Chat, Text: message.Text, Files: files, Run: run.ID.String()}); err != nil {
+			return err
+		}
+		if _, err := Dequeue(ctx, tx, run.Chat, message.ID); err != nil {
+			return err
+		}
+	}
+	sequence, err := tx.stampUpdated(ctx, run.Chat)
+	if err != nil {
+		return err
+	}
+	if err := tx.write.MoveHead(ctx, db.MoveHeadParams{ID: run.Chat, Head: head, Sequence: sequence, UpdatedAt: tx.now}); err != nil {
+		return err
+	}
+	if err := tx.write.DeleteRun(ctx, run.ID); err != nil {
+		return err
+	}
+	return tx.write.DeleteRunEntries(ctx, run.ID)
+}
+
+// TakenBack reads the messages [TakeBack] withdrew when it undid run, in the
+// order they were kept, and the chat they were in. It returns no messages
+// and the zero chat when run wasn't taken back.
+func TakenBack(ctx context.Context, from Reader, run id.Run) ([]Item, id.Chat, error) {
+	rows, err := from.queries().TakenBack(ctx, run.String())
+	if err != nil || len(rows) == 0 {
+		return nil, id.Chat{}, err
+	}
+	taken := make([]Item, len(rows))
+	for i, row := range rows {
+		files, err := unmarshalFiles(row.Files)
+		if err != nil {
+			return nil, id.Chat{}, fmt.Errorf("withdrawn message %s: %w", row.ID, err)
+		}
+		taken[i] = Item{ID: row.ID, Text: row.Text, Files: files}
+	}
+	return taken, rows[0].Chat, nil
+}
+
 // Dequeue takes message out of chat's inbox, reporting whether it was there.
 func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {
 	removed, err := tx.write.Dequeue(ctx, db.DequeueParams{Chat: chat, ID: message})
@@ -163,7 +212,8 @@ func Dequeue(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool,
 	return true, tx.touch(ctx, chat)
 }
 
-// EditWaiting replaces the waiting message item names with item.
+// EditWaiting replaces the delivery, text and files of the waiting message
+// with item's ID by item's.
 func EditWaiting(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	files, err := marshalFiles(item.Files)
 	if err != nil {
@@ -175,8 +225,9 @@ func EditWaiting(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	return tx.touch(ctx, chat)
 }
 
-// MoveWaiting moves message in chat's inbox to before the message before, or
-// to the end when before is nil.
+// MoveWaiting moves message in chat's inbox to just before the message
+// before, or to the end when before is nil. before must be waiting in the
+// same inbox.
 func MoveWaiting(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry, before *id.Entry) error {
 	waiting, err := Inbox(ctx, tx, chat)
 	if err != nil {

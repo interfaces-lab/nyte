@@ -26,7 +26,7 @@ const (
 	StepCompaction StepKind = "compaction"
 )
 
-// JSONSchema returns the schema of a StepKind.
+// JSONSchema describes a StepKind as a string that takes one of the kinds.
 func (StepKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepText, StepThinking, StepTool, StepCompaction}}
 }
@@ -50,7 +50,7 @@ type Step struct {
 	Result    *id.Entry      `json:"result,omitzero"`
 	Outcome   Outcome        `json:"outcome,omitzero"`
 	Edits     []EditView     `json:"edits,omitzero"`
-	More      int            `json:"more_edits,omitzero"`
+	More      int            `json:"more_edits,omitzero" jsonschema:"how many files the tool wrote past those in edits"`
 	Calls     []CallView     `json:"calls,omitzero" jsonschema:"the calls the tool made inside its own with tools.nest, such as a script's, in the order they started, the first 64; entries.read on result has up to 256"`
 	MoreCalls int            `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
 	Images    []store.File   `json:"images,omitzero" jsonschema:"the images the tool returned, which the model saw with its result; the attachments path serves each by its path"`
@@ -140,6 +140,8 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 	return answer, err
 }
 
+// onPath reads chat, its path, and where entry is on it. When entry isn't on
+// the path, it returns a conflict error that names method.
 func onPath(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry, method string) (store.Chat, []store.Outlined, int, error) {
 	found, err := requireChat(ctx, from, chat)
 	if err != nil {
@@ -158,6 +160,8 @@ func onPath(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry
 	return found, path, at, nil
 }
 
+// onPathTail finds entry on found's path as onPath does, but reads only the
+// path's latest turns when entry is among them.
 func onPathTail(ctx context.Context, from store.Reader, found store.Chat, entry id.Entry, method string) ([]store.Outlined, int, error) {
 	var path []store.Outlined
 	if found.Head != nil {
@@ -198,6 +202,9 @@ func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryRes
 	return entryResult{Entry: read}, nil
 }
 
+// stepInto appends the steps node makes to dst. A tool result lands on its
+// call's step, which calls finds in dst by the call's ID. live is the going
+// run, whose running calls show the calls made inside them.
 func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[string]int, live *working, detail stepDetail) {
 	entry := node.ID
 	message := &node.Body
@@ -297,6 +304,7 @@ func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[stri
 	}
 }
 
+// applyToolResult sets on called, a call's step, what node, its result, says.
 func (c *Chats) applyToolResult(called *Step, node *store.Node[Message], detail stepDetail) {
 	message := &node.Body
 	result := node.ID
@@ -410,6 +418,9 @@ func (c *Chats) runningInside(live *working, call string) ([]NestedCall, int, *i
 	return kept.calls, kept.more, nil
 }
 
+// callViews returns the views of the first stepCalls of calls, and how many
+// calls are left out, more counted. With stepBrief it keeps only the calls
+// that delegate and counts none left out.
 func (c *Chats) callViews(calls []NestedCall, more int, detail stepDetail) ([]CallView, int) {
 	if len(calls) == 0 {
 		if detail == stepBrief {
@@ -446,7 +457,10 @@ func (c *Chats) callViews(calls []NestedCall, more int, detail stepDetail) ([]Ca
 	return views, more + len(calls) - len(shown)
 }
 
+// workDelta is what moved between the snapshot a work watch sent last and the
+// next one.
 type workDelta struct {
+	// incremental is set when the next snapshot was built from the last.
 	incremental bool
 	// stepsChanged is set when steps took the entries that followed, as
 	// steps says.
@@ -454,13 +468,20 @@ type workDelta struct {
 	steps        stepDelta
 }
 
+// builtWork is one snapshot of a turn's work and what it was built from. A
+// watch keeps the last one so the next can build on it.
 type builtWork struct {
-	change     WorkChange
-	sequence   store.Sequence
-	going      *store.Run
-	work       *working
-	nestedGen  uint64
-	isLatest   bool
+	change   WorkChange
+	sequence store.Sequence
+	// going is the chat's going run while the turn is the latest, work its
+	// state in memory, and nestedGen how often its nested calls had moved.
+	going     *store.Run
+	work      *working
+	nestedGen uint64
+	// isLatest says the turn is the chat's latest.
+	isLatest bool
+	// turn is the turn's entries on the path, and turnNodes the bodies of
+	// those read so far.
 	turn       []store.Outlined
 	turnNodes  map[id.Entry]*store.Node[Message]
 	stepsBytes int
@@ -479,7 +500,7 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 
 	detail := liveFull
 	if p.Brief {
-		detail = liveInputs
+		detail = liveBrief
 	}
 	var states [2]builtWork
 	var last *builtWork
@@ -543,12 +564,16 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 	}
 }
 
+// workSnapshot builds the next snapshot of key's turn into dst. Given last,
+// the snapshot sent before, it builds on last where it can: when nothing
+// moved, when the going run appended entries it holds in memory, or when the
+// path only grew on the turn. Otherwise it reads the turn again.
 func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *builtWork) error {
 	detail := stepFull
 	lDetail := liveFull
 	if key.Brief {
 		detail = stepBrief
-		lDetail = liveInputs
+		lDetail = liveBrief
 	}
 
 	if last != nil {
@@ -706,6 +731,8 @@ func within(last store.Outlined, chain []*store.Node[Message]) int {
 	return len(chain)
 }
 
+// turnEnd returns where the turn that starts at path[at] ends: the place of
+// the next turn's first entry, or len(path).
 func turnEnd(path []store.Outlined, at int) int {
 	end := at + 1
 	for end < len(path) && !opensTurn(path, end) {
@@ -714,19 +741,23 @@ func turnEnd(path []store.Outlined, at int) int {
 	return end
 }
 
+// bodies reads the entries named by ids.
 type bodies func(ids []id.Entry) ([]store.Node[Message], error)
 
+// storeBodies reads chat's entries from the store, as detail asks.
 func storeBodies(ctx context.Context, from store.Reader, chat id.Chat, detail stepDetail) bodies {
 	return func(ids []id.Entry) ([]store.Node[Message], error) {
 		return readEntries(ctx, from, chat, ids, detail)
 	}
 }
 
+// bodyCache holds the entries read so far, and loads the rest with load.
 type bodyCache struct {
 	held map[id.Entry]*store.Node[Message]
 	load bodies
 }
 
+// ensure loads the entries of ids that b doesn't hold yet.
 func (b *bodyCache) ensure(ids []id.Entry) error {
 	var missing []id.Entry
 	for _, want := range ids {
@@ -750,17 +781,25 @@ func (b *bodyCache) ensure(ids []id.Entry) error {
 	return nil
 }
 
+// stepScratch holds the buffers turnStepsInto reuses from one turn to the
+// next.
 type stepScratch struct {
 	grouped [][]store.Outlined
 	wanted  []id.Entry
 	merged  []Step
 }
 
+// turnSteps returns the latest page of turn's steps before the step keyed
+// before, or the latest when before is empty: the steps oldest first, the key
+// of the first when older ones are left, and how many bytes they take.
+// running is the going run, whose live calls the steps show. It returns a bad
+// request error when no step is keyed before.
 func (c *Chats) turnSteps(cache *bodyCache, turn []store.Outlined, running *working, before string, detail stepDetail) ([]Step, string, int, error) {
 	var scratch stepScratch
 	return c.turnStepsInto(cache, turn, running, before, detail, &scratch)
 }
 
+// turnStepsInto is turnSteps with buffers from s.
 func (c *Chats) turnStepsInto(cache *bodyCache, turn []store.Outlined, running *working, before string, detail stepDetail, s *stepScratch) ([]Step, string, int, error) {
 	grouped := s.grouped[:0]
 	for i, entry := range turn {

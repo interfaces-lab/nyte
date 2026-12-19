@@ -488,6 +488,8 @@ var entryDeletes = map[string]string{
 	// A deleted chat too big for one write loses its newest entries a slice
 	// at a time.
 	"DeleteEntriesFrom": "chat",
+	// A run nothing answered goes with the message a Stop took back.
+	"DeleteRunEntries": "run",
 }
 
 func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -196,6 +197,7 @@ func TestAHoldThatNeverConfirmsIsUnresponsiveUntilForced(t *testing.T) {
 	s := play(t)
 	s.say("external work", "")
 	s.claims()
+	s.held.Reply("starting")
 
 	tag := "nyte-test-unresponsive-" + uuid.NewV7().String()
 	child, childDone := startHoldChild(t, tag)
@@ -270,4 +272,119 @@ func TestARestartedServerEndsWhatAKilledOneLeftRunning(t *testing.T) {
 	if _, err := procinfo.Environ(orphan); err == nil {
 		t.Errorf("the restarted server left process %d running", orphan)
 	}
+}
+
+type withdrawn struct {
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	Files []struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	} `json:"files"`
+}
+
+func TestTheOwnersStopTakesBackARunThatAnsweredNothing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("its messages and the steers sent to join it come back, and the chat is as it was", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		note := filepath.Join(t.TempDir(), "note.txt")
+		if err := os.WriteFile(note, []byte("look at this"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		first := newID("entry")
+		sending := params{"chat": s.chat, "id": first, "text": "first", "files": []params{{"path": note}}}
+		s.Owner().Call("chats.send", sending).AssertOK()
+		s.claims()
+		also := s.say("also", "steer")
+
+		taken := s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).Decode[[]withdrawn]("withdrawn")
+
+		if len(taken) != 2 || taken[0].ID != first || taken[0].Text != "first" || len(taken[0].Files) != 1 || taken[0].Files[0].Path != note || taken[0].Files[0].Name != "note.txt" ||
+			taken[1].ID != also || taken[1].Text != "also" || len(taken[1].Files) != 0 {
+			t.Fatalf("runs.stop took back %+v, want first with note.txt, then also", taken)
+		}
+
+		if again := s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).Decode[[]withdrawn]("withdrawn"); !slices.EqualFunc(again, taken, func(a, b withdrawn) bool { return a.ID == b.ID && a.Text == b.Text }) {
+			t.Errorf("runs.stop sent again took back %+v, want what the first took back", again)
+		}
+
+		seen := s.read(s.chat)
+		if len(seen.Turns) != 0 || len(seen.Runs) != 0 || seen.Head != "" || len(seen.Inbox) != 0 || seen.Chat.Held || seen.Chat.Title != "" {
+			t.Errorf("after the Stop the chat reads %+v, want it as it was before its first message, untitled", seen)
+		}
+
+		if nodes := s.Owner().Call("entries.list", params{"chat": s.chat}).Decode[[]any]("nodes"); len(nodes) != 0 {
+			t.Errorf("the chat's tree still offers %d entries", len(nodes))
+		}
+
+		s.Owner().Call("chats.send", sending).AssertOK()
+		s.Owner().Call("chats.send", params{"chat": s.chat, "id": first, "text": "other"}).AssertCode(api.CodeConflict)
+
+		if seen := s.read(s.chat); len(seen.Turns) != 0 || len(seen.Inbox) != 0 {
+			t.Errorf("a resend of a message taken back landed: %+v", seen)
+		}
+
+		s.say("first, again", "steer")
+
+		if seen := s.read(s.chat); !slices.Equal(turns(seen), []string{"queued: first, again"}) || seen.Chat.Title != "first, again" {
+			t.Errorf("sent again, the chat has runs %q titled %q, want the new message's run and title", turns(seen), seen.Chat.Title)
+		}
+	})
+
+	t.Run("a message sent while it stops starts once it is taken back", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+
+		lease := s.held.Watch("runs.hold", params{})
+		lease.Next().Equals("state", "ready")
+
+		stopped := s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.held.ID})
+		s.Owner().Watch("turns.watch", params{"chat": s.chat}).Until(func(j *nytetest.JSON) bool { return j.String("runs.0.status") == "stopping" })
+		s.say("now", "steer")
+		lease.Cancel()
+
+		if taken := stopped.End().Decode[[]withdrawn]("withdrawn"); len(taken) != 1 || taken[0].Text != "first" {
+			t.Errorf("runs.stop took back %+v, want first alone", taken)
+		}
+
+		if got := turns(s.read(s.chat)); !slices.Equal(got, []string{"queued: now"}) {
+			t.Errorf("runs are %q, want the message sent after the Stop queued", got)
+		}
+	})
+
+	t.Run("an edit stops it without taking it back", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("first", "steer")
+		s.claims()
+		s.edit("first", "reworded")
+
+		if got := turns(s.read(s.chat)); !slices.Equal(got, []string{"queued: reworded"}) {
+			t.Errorf("runs are %q, want the edit's", got)
+		}
+
+		s.entry("first")
+	})
+
+	t.Run("a subagent's run isn't taken back", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		child := s.delegating()
+		running := s.read(child).Runs[0].ID
+
+		s.Owner().Call("runs.stop", params{"chat": child, "run": running}).JSON().Missing("withdrawn")
+
+		if got := turns(s.read(child)); !slices.Equal(got, []string{"stopped: look around"}) {
+			t.Errorf("the subagent's runs are %q, want its stopped task", got)
+		}
+	})
 }
