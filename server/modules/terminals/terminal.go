@@ -1,6 +1,7 @@
 package terminals
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -22,13 +23,18 @@ import (
 )
 
 const (
+	// logLimit is how much of a terminal's output the server keeps.
 	logLimit = 2 << 20
 
+	// eventLimit is the most output one read or one DATA frame carries.
 	eventLimit = 64 << 10
 
+	// idleCompressAfter is how long a terminal prints nothing before its
+	// screen is compressed.
 	idleCompressAfter = 30 * time.Second
 )
 
+// terminal is one terminal the server holds, running or exited.
 type terminal struct {
 	// Terminal is what terminals.watch says of it, guarded by Terminals.mu.
 	// ID, Folder, Command, Epoch, PID and StartedAt never change after
@@ -39,42 +45,75 @@ type terminal struct {
 	cmd    *exec.Cmd
 	master *os.File
 
+	// launch tags every process the terminal starts, so the server can end
+	// what they leave running.
 	launch tree.Tree
 
+	// returned closes when the process exits, and exited once the server
+	// has ended what it left running and recorded how it ended.
 	returned chan struct{}
 	exited   chan struct{}
 
+	// settle is the timer that looks at the foreground settleFor after
+	// output or input. settleArmed says it is set, and settleStopped that
+	// the terminal has exited and it is never set again.
 	settleMu      sync.Mutex
 	settle        *time.Timer
 	settleStopped bool
 	settleArmed   atomic.Bool
 
-	// changed and resumeDir are guarded by Terminals.mu.
+	// changed, resumeDir, guess and owners are guarded by Terminals.mu.
 	changed   Cursor
 	resumeDir string
+	// guess is the command the arguments of the program in the foreground
+	// say resumes it, as for claude, codex or opencode.
+	guess *store.Resume
+	// owners are the commands that processes in the terminal reported with
+	// OSC 7577, which take the place of guess.
+	owners []*resumeOwner
 
-	// mu guards all per-terminal hot-path state: output ring, emulator,
-	// attached lanes and cached encoders. Never acquire Terminals.mu while
-	// holding mu.
+	// token is the Program Resume token of the terminal's process, empty
+	// when the server takes no reports.
+	token string
+
+	alerts *alerts
+
+	// mu guards what output changes: the kept output, the screen, the
+	// lanes attached and the key and mouse encoders. Never take
+	// Terminals.mu while holding mu.
 	mu sync.Mutex
 
+	// ring keeps the latest output, and end is the offset after its last
+	// byte. done says the output has ended. wrote closes on the next change
+	// when hasWaiters says someone waits on it.
 	ring       ringBuf
 	end        int64
 	done       bool
 	wrote      chan struct{}
 	hasWaiters bool
 
+	// screen follows the output. heldBuf holds the start of a character
+	// the output hasn't finished yet, heldLen bytes of it.
 	screen  *libghostty.Terminal
 	heldBuf [utf8.UTFMax]byte
 	heldLen int
+
+	scanner oscScanner
+	found   []sequence
+	status  statusSet
+	// resumes are the bodies of the OSC 7577 reports read, for run to
+	// check outside mu.
+	resumes [][]byte
 
 	keyEncoder   *libghostty.KeyEncoder
 	keyEvent     *libghostty.KeyEvent
 	mouseEncoder *libghostty.MouseEncoder
 	mouseEvent   *libghostty.MouseEvent
 
-	// Clients attached over /api/data, in the order they attached. The
-	// terminal takes the size of the one that owns it: see owner.
+	// lanes are the clients attached over /api/data, in the order they
+	// attached. claims are the clients that claimed the size, the latest
+	// last, and base is the size terminals.start gave. The terminal takes
+	// the size of the client that owns it, or base: see owner.
 	lanes  []*lane
 	claims []string
 	base   size
@@ -86,7 +125,8 @@ type terminal struct {
 
 	lastOutput time.Time
 	compressed bool
-	lastPgrp   int
+	// lastGroup is the foreground process group the last look saw.
+	lastGroup int
 }
 
 type outputParams struct {
@@ -98,6 +138,7 @@ type outputParams struct {
 }
 
 // Output is a stretch of a terminal's output, as terminals.read answers it.
+// The method's description says what each field means.
 type Output struct {
 	api.Object
 
@@ -109,6 +150,8 @@ type Output struct {
 
 var errMidSequence = errors.New("the terminal is in the middle of an escape sequence too long to send with its screen")
 
+// armSettle sets the settle timer, unless it is set already or the terminal
+// has exited.
 func (term *terminal) armSettle() {
 	if term.settleArmed.Load() {
 		return
@@ -120,6 +163,7 @@ func (term *terminal) armSettle() {
 	term.settleMu.Unlock()
 }
 
+// stopSettle stops the settle timer for good.
 func (term *terminal) stopSettle() {
 	term.settleMu.Lock()
 	term.settleStopped = true
@@ -129,7 +173,8 @@ func (term *terminal) stopSettle() {
 	term.settleMu.Unlock()
 }
 
-// closeResources releases the emulator and any cached encoders. Caller holds term.mu.
+// closeResources frees the screen and the key and mouse encoders. The
+// caller holds term.mu.
 func (term *terminal) closeResources() {
 	if term.keyEncoder != nil {
 		term.keyEncoder.Close()
@@ -153,6 +198,8 @@ func (term *terminal) closeResources() {
 	}
 }
 
+// run reads term's output until its process has exited and the output is
+// drained, and keeps it, feeds the screen and acts on what programs report.
 func (t *Terminals) run(term *terminal) {
 	go t.wait(term)
 	go t.follow(term)
@@ -163,8 +210,8 @@ func (t *Terminals) run(term *terminal) {
 	for {
 		n, err := term.master.Read(buf)
 		if n > 0 && err == nil && raw != nil && n < len(buf) {
-			// Drain contiguous queued PTY bytes without blocking so output bursts
-			// coalesce up to 64 KiB in a single lock, VTWrite, and lane wakeup.
+			// Read what else is waiting without blocking, up to 64 KiB, so a
+			// burst of output is kept, drawn and sent to the lanes in one go.
 			for n < len(buf) {
 				var (
 					more    int
@@ -199,8 +246,18 @@ func (t *Terminals) run(term *terminal) {
 		if n > 0 {
 			term.mu.Lock()
 			term.record(buf[:n])
+			changed, resumes := term.status.changed, term.resumes
+			term.status.changed, term.resumes = false, nil
 			term.mu.Unlock()
 			term.armSettle()
+
+			if changed {
+				t.alert(term)
+			}
+
+			if len(resumes) > 0 {
+				t.takeResumes(term, resumes)
+			}
 		}
 
 		if err != nil {
@@ -226,6 +283,9 @@ func (t *Terminals) run(term *terminal) {
 	term.wake()
 }
 
+// follow looks at term every followEvery until it exits: what runs in its
+// foreground, whether the programs that said how to resume them still run,
+// and whether its screen has been idle long enough to compress.
 func (t *Terminals) follow(term *terminal) {
 	ticker := time.NewTicker(followEvery)
 	defer ticker.Stop()
@@ -234,6 +294,7 @@ func (t *Terminals) follow(term *terminal) {
 		select {
 		case <-ticker.C:
 			t.readBusy(term, false)
+			t.checkOwners(term)
 			// A screen that has printed nothing for a while is compressed,
 			// until it has nothing left to compress.
 			term.mu.Lock()
@@ -248,6 +309,10 @@ func (t *Terminals) follow(term *terminal) {
 	}
 }
 
+// wait waits for term's process to exit, ends what it left running, and
+// records how it ended. While the server is going down, a terminal whose
+// program can be resumed isn't recorded as exited, so the next server
+// resumes it.
 func (t *Terminals) wait(term *terminal) {
 	_ = term.cmd.Wait()
 	close(term.returned)
@@ -260,7 +325,15 @@ func (t *Terminals) wait(term *terminal) {
 
 	code := term.cmd.ProcessState.ExitCode()
 
-	if err := t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, code) }); err != nil {
+	t.mu.Lock()
+	resume := term.Resume
+	t.mu.Unlock()
+
+	// A terminal whose program can be resumed ends with the server as one
+	// lost would, so the next server resumes it.
+	if t.closing.Load() && resume != nil {
+		t.log.Info("keeping a terminal's program for the next server to resume", "terminal", term.ID, "resume", resume)
+	} else if err := t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, code) }); err != nil {
 		t.log.Error("couldn't record a terminal's exit; after a restart it reads as lost", "terminal", term.ID, "code", code, "error", err)
 	}
 
@@ -268,15 +341,18 @@ func (t *Terminals) wait(term *terminal) {
 	term.mu.Lock()
 	term.Exit, term.exitedAt = &Exit{Code: &code}, time.Now()
 	term.mu.Unlock()
-	term.Busy, term.Resume, term.resumeDir = false, nil, ""
+	term.Busy, term.Resume, term.resumeDir, term.guess, term.owners = false, nil, "", nil, nil
 	term.changed = t.advance()
 	t.mu.Unlock()
+
+	t.changeStatus(term, (*statusSet).ended)
 
 	close(term.exited)
 }
 
-// record appends output to the ring buffer and feeds whole UTF-8 sequences to
-// libghostty without allocating. Caller holds term.mu.
+// record keeps output and draws it on the screen. It holds back the start of
+// a character the output splits until the rest comes, so the screen only
+// ever gets whole characters. The caller holds term.mu.
 func (term *terminal) record(output []byte) {
 	term.ring.write(output)
 	term.end += int64(len(output))
@@ -321,18 +397,55 @@ func (term *terminal) record(output []byte) {
 		term.heldLen = 0
 	}
 
+	term.found = term.scanner.scan(output, term.found[:0])
+	for _, seq := range term.found {
+		term.heard(seq)
+	}
+
 	term.lastOutput = time.Now()
 	term.compressed = false
 	term.wake()
 }
 
-// waitChan returns a channel that closes on the next wake. Caller holds term.mu.
+// heard acts on a sequence the terminal's program sent. Caller holds term.mu.
+func (term *terminal) heard(seq sequence) {
+	switch {
+	case seq.kind == sequenceReset:
+		term.status.keep(func(statusRecord) bool { return false })
+	case bytes.HasPrefix(seq.body, []byte("7501;")):
+		if report, ok := parseStatus(seq.body[len("7501;"):]); ok {
+			report.record.group, _ = foreground(term)
+			term.status.apply(report)
+		}
+	case string(seq.body) == "133;A" || bytes.HasPrefix(seq.body, []byte("133;A;")):
+		term.status.ended()
+	case bytes.HasPrefix(seq.body, []byte("7577;")) && term.token != "":
+		term.resumes = append(term.resumes, seq.body[len("7577;"):])
+	}
+}
+
+// changeStatus changes term's records with change, and shows what changed.
+func (t *Terminals) changeStatus(term *terminal, change func(*statusSet)) {
+	term.mu.Lock()
+	change(&term.status)
+	changed := term.status.changed
+	term.status.changed = false
+	term.mu.Unlock()
+
+	if changed {
+		t.alert(term)
+	}
+}
+
+// waitChan returns a channel that closes on the next wake. The caller holds
+// term.mu.
 func (term *terminal) waitChan() <-chan struct{} {
 	term.hasWaiters = true
 	return term.wrote
 }
 
-// wake notifies waiting viewers and lanes. Caller holds term.mu.
+// wake tells the lanes and anyone else waiting that something changed. The
+// caller holds term.mu.
 func (term *terminal) wake() {
 	if !term.hasWaiters {
 		return
@@ -342,6 +455,8 @@ func (term *terminal) wake() {
 	term.hasWaiters = false
 }
 
+// hangUp sends SIGHUP to the terminal's process group, and SIGKILL
+// killAfter later if it hasn't exited. It doesn't wait.
 func (term *terminal) hangUp() {
 	select {
 	case <-term.exited:
@@ -360,6 +475,7 @@ func (term *terminal) hangUp() {
 	}()
 }
 
+// control runs f on the file descriptor of the terminal's master side.
 func (term *terminal) control(f func(fd int) error) error {
 	raw, err := term.master.SyscallConn()
 	if err != nil {
@@ -403,6 +519,8 @@ func (t *Terminals) read(_ context.Context, _ api.Owner, p outputParams) (Output
 	return Output{Offset: at + int64(len(chunk)), Epoch: term.Epoch, Data: strings.ToValidUTF8(string(chunk), "\uFFFD"), Reset: reset}, nil
 }
 
+// partial returns how many bytes at the end of output start a UTF-8
+// character that isn't finished yet, or 0.
 func partial(output []byte) int {
 	for i := len(output) - 1; i >= 0 && i > len(output)-utf8.UTFMax; i-- {
 		if utf8.RuneStart(output[i]) {
@@ -417,8 +535,8 @@ func partial(output []byte) int {
 	return 0
 }
 
-// snapshotInto appends the libghostty snapshot to dst, growing dst once when needed.
-// Caller holds term.mu.
+// snapshotInto appends a libghostty snapshot of the screen to dst. The
+// caller holds term.mu.
 func (term *terminal) snapshotInto(dst []byte) ([]byte, error) {
 	base := len(dst)
 	avail := dst[base:cap(dst)]

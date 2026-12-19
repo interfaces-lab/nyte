@@ -48,6 +48,11 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if resumed, err := terminals.Resumed(os.Args[1:]); resumed {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	if pipe := os.Getenv(daemon); pipe != "" {
 		left := exec.CommandContext(context.Background(), os.Args[0])
 		left.Env = append(os.Environ(), daemon+"=", hold+"="+pipe)
@@ -370,6 +375,22 @@ func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 
 	r.Call("terminals.write", params{"id": term, "data": "sleep 30\n"}).AssertOK()
 	list.seen(t, "the shell busy", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Busy })
+
+	stopped := r.Call("terminals.stop", params{"id": term}).Decode[written]("")
+	list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil && !listed.Busy })
+}
+
+func TestATerminalStartedWithACommandIsBusyWhileItRuns(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	list := watch(r)
+	term := newID()
+
+	// sh runs an exec'ed command as itself, so no other process group ever
+	// has the terminal's foreground.
+	started := r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "exec sleep 600", "columns": 80, "rows": 24}).Decode[written]("")
+	list.seen(t, "the command busy", term, started.Cursor, func(listed terminals.Terminal, ok bool) bool { return ok && listed.Busy })
 
 	stopped := r.Call("terminals.stop", params{"id": term}).Decode[written]("")
 	list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil && !listed.Busy })

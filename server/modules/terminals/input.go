@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -48,8 +49,8 @@ type Key struct {
 // Wheel is a scroll over the screen, as terminals.input takes it.
 type Wheel struct {
 	Lines  int    `json:"lines" jsonschema:"how far, negative up and positive down"`
-	Column uint16 `json:"column,omitzero" jsonschema:"the column under the finger, from 0"`
-	Row    uint16 `json:"row,omitzero" jsonschema:"the row under the finger, from 0"`
+	Column uint16 `json:"column,omitzero" jsonschema:"the column scrolled over, from 0"`
+	Row    uint16 `json:"row,omitzero" jsonschema:"the row scrolled over, from 0"`
 }
 
 // InputPart is one part of what terminals.input types: text, a paste, a key
@@ -68,7 +69,7 @@ type inputParams struct {
 	Parts []InputPart `json:"parts"`
 }
 
-// Typed answers terminals.input with how many bytes reached the terminal.
+// Typed is the answer to terminals.input.
 type Typed struct {
 	api.Object
 
@@ -100,11 +101,16 @@ func (t *Terminals) input(_ context.Context, _ api.Owner, p inputParams) (Typed,
 
 	term.armSettle()
 
+	if slices.ContainsFunc(p.Parts, func(part InputPart) bool { return part.Wheel == nil }) {
+		t.changeStatus(term, (*statusSet).seen)
+	}
+
 	return Typed{Bytes: n}, nil
 }
 
-// ensureKeyEncoder lazily allocates and caches the terminal's key encoder and
-// event handle so keystrokes avoid per-press CGO malloc/free. Caller holds term.mu.
+// ensureKeyEncoder returns the terminal's key encoder and key event, made on
+// first use and kept so a key press allocates nothing in libghostty. It sets
+// the encoder to the modes the screen is in now. The caller holds term.mu.
 func (term *terminal) ensureKeyEncoder() (*libghostty.KeyEncoder, *libghostty.KeyEvent, error) {
 	if term.keyEncoder == nil {
 		enc, err := libghostty.NewKeyEncoder()
@@ -124,8 +130,9 @@ func (term *terminal) ensureKeyEncoder() (*libghostty.KeyEncoder, *libghostty.Ke
 	return term.keyEncoder, term.keyEvent, nil
 }
 
-// ensureMouseEncoder lazily allocates and caches the terminal's mouse encoder
-// and event handle. Caller holds term.mu.
+// ensureMouseEncoder returns the terminal's mouse encoder and mouse event,
+// made on first use and kept. It sets the encoder to the modes the screen is
+// in now. The caller holds term.mu.
 func (term *terminal) ensureMouseEncoder() (*libghostty.MouseEncoder, *libghostty.MouseEvent, error) {
 	if term.mouseEncoder == nil {
 		enc, err := libghostty.NewMouseEncoder()
@@ -218,6 +225,8 @@ func (term *terminal) encode(parts []InputPart) ([]byte, error) {
 	return out, nil
 }
 
+// pressKey encodes a press of key with encoder, using event to describe it.
+// It fails for a key name or modifier libghostty doesn't know.
 func pressKey(encoder *libghostty.KeyEncoder, event *libghostty.KeyEvent, key Key) ([]byte, error) {
 	name, err := libghostty.ParseKey(key.Name)
 	if err != nil {
@@ -273,7 +282,9 @@ func pressKey(encoder *libghostty.KeyEncoder, event *libghostty.KeyEvent, key Ke
 	return encoder.Encode(event)
 }
 
-// wheel encodes a scroll as the program on the screen asked for one.
+// wheel encodes a scroll as the program on the screen asked for one: wheel
+// events for a program that tracks the mouse, arrow keys on the alternate
+// screen, and nothing otherwise.
 func (term *terminal) wheel(w Wheel) ([]byte, error) {
 	if w.Lines == 0 {
 		return nil, nil
@@ -311,6 +322,8 @@ func (term *terminal) wheel(w Wheel) ([]byte, error) {
 	return bytes.Repeat(arrow, max(w.Lines, -w.Lines)), nil
 }
 
+// wheelEvents encodes a scroll as one mouse wheel press per line, over the
+// cell w names.
 func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 	encoder, event, err := term.ensureMouseEncoder()
 	if err != nil {

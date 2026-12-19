@@ -730,6 +730,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Program Status and Program Resume Protocols (Superlogical)
+
+- Specifications: https://www.superlogical.com/rex/docs/build/program-status
+  and https://www.superlogical.com/rex/docs/build/program-resume
+- What: `server/modules/terminals` and `apps/tui/src/lib` implement both protocols.
+  The tests use the specifications' example reports as test vectors, and
+  `server/modules/terminals/programs_test.go` adapts their `resume-wrap` script.
+
+License: the specifications state none.
+
 ## OKLab (Björn Ottosson)
 
 - Source: https://bottosson.github.io/posts/oklab/

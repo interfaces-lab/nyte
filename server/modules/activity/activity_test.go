@@ -223,6 +223,22 @@ func TestARecordGoesWithItsHolderUnlessItIsDoneOrFailed(t *testing.T) {
 	owner.Call("activity.act", params{"id": "job/2", "text": "ok"}).AssertCode(api.CodeConflict)
 }
 
+func TestOnlyABlockedRecordTakesAKind(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	seen := app.Owner().Watch("activity.watch", params{})
+	engine := app.Engine()
+
+	for _, state := range []string{"idle", "working", "done", "error"} {
+		engine.Watch("activity.notify", params{"id": "ask/" + state, "app": "agent", "state": state, "kind": "question"}).End().AssertCode(api.CodeBadRequest)
+	}
+
+	engine.Watch("activity.notify", params{"id": "ask/plain", "app": "agent", "state": "blocked", "title": "Ready?"})
+
+	until(seen, func(records []record) bool { return len(records) == 1 && records[0].ID == "ask/plain" })
+}
+
 func TestNotifyingAgainReplacesTheRecordAndOnlyItsConnectionMay(t *testing.T) {
 	t.Parallel()
 
