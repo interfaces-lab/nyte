@@ -15,7 +15,7 @@ paths:
 
 - `nyte` is one Go binary: `server/cmd/nyte` calls `cli.Main`, and the Cobra commands live in `server/cli`. Bare `nyte` or `nyte -*` execs `nyte-tui`, whose print mode (`nyte -p`) keeps Go's exit codes and JSON error shape (`apps/tui/src/cli/errors.ts`).
 - Shared behaviour lives in `cli.go`, not in a command: `failure` and `report` for errors and their JSON, `env` for output and colour, `formatRow`, `group` and `helpTemplate`.
-- `golangci-lint` and `commands_test.go` hold the mechanical rules: output only through `env`, argument checks, option names, help on stdout within 80 columns, examples that parse, and each reason's exit code. Their messages name the fix.
+- `golangci-lint` and `commands_test.go` hold the mechanical rules: output only through `env`, argument checks, option names, help on stdout within 80 columns, and examples that parse. Their messages name the fix.
 
 ## Words
 
@@ -45,7 +45,6 @@ paths:
 ## Errors and exit codes
 
 - Return a `*failure` for anything the user can act on: `usage` or `usageFor` for bad input, `unreachable` when the server can't be reached, `refusal` when it refuses a call. A plain Go error reaching `Main` becomes "nyte failed before it could finish", exit 1.
-- Exit 2 for `usage`, `bad_request`, `missing_input` and `server_not_running`. Exit 130 for `canceled`, which prints as a note. Exit 1 for every other reason.
 - Check local input before dialing or starting anything. Reads never start a server: `server status` prints `stopped` and exits 0.
 - A headline is at most 100 characters and names the failed action, its object and the cause: `Can't` for a blocker, `Couldn't` for a failed attempt, `Failed to` for a system failure. No raw status codes or stack traces. At most 2 `next` steps and 8 lines in all.
 - Escape remote text with `printable`, and keep it out of headlines and `next` commands.

@@ -90,7 +90,7 @@ func (e *env) rename(name string) error {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(answer, &renamed); err != nil {
-		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable name", rows: []row{{"Reason", err.Error()}}}
+		return &failure{reason: "failed", headline: "The Nyte server returned an unreadable name", rows: []row{{"Reason", err.Error()}}}
 	}
 	e.done("Renamed the Nyte server", row{"Name", printable(renamed.Name)})
 	return nil
@@ -113,7 +113,6 @@ func devicesCommand(e *env) *cobra.Command {
 			}
 			return &failure{
 				reason:   "usage",
-				exit:     exitUsage,
 				headline: cmd.CommandPath() + " takes one device's key, nodekey: and 64 hex digits",
 				next:     []step{{label: "See the paired devices", argv: []string{"nyte", "server", "devices"}}},
 			}
@@ -130,7 +129,6 @@ func (e *env) pair() error {
 	if !ok || !isTerminal(in) || !isTerminal(e.stderr) || e.json || (ci != "" && ci != "0" && ci != "false") {
 		return &failure{
 			reason:   "missing_input",
-			exit:     exitUsage,
 			headline: "Can't pair a device without a terminal to confirm it on",
 			next:     []step{{label: "Make a pairing link yourself", argv: []string{"nyte", "api", "call", "server.pairing.open"}}},
 		}
@@ -145,7 +143,7 @@ func (e *env) pair() error {
 	answer, err := call(ctx, p, "server.pairing.open", nil, answerWithin, nil)
 	if err != nil {
 		if ctx.Err() != nil {
-			return &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
+			return stopped("Withdrew the pairing code")
 		}
 		if failed, ok := errors.AsType[*failure](err); ok && failed.reason == string(api.CodeConflict) {
 			failed.next = []step{{label: "Put the server on your tailnet", argv: []string{"nyte", "api", "call", "server.tailscale.enable"}}}
@@ -159,7 +157,7 @@ func (e *env) pair() error {
 		Until time.Time `json:"until"`
 	}
 	if err := json.Unmarshal(answer, &opened); err != nil {
-		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable pairing code", rows: []row{{"Reason", err.Error()}}}
+		return &failure{reason: "failed", headline: "The Nyte server returned an unreadable pairing code", rows: []row{{"Reason", err.Error()}}}
 	}
 
 	qr := drawQR(opened.QR)
@@ -262,10 +260,10 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 	for {
 		select {
 		case <-ctx.Done():
-			return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"})
+			return fail(stopped("Withdrew the pairing code"))
 		case err := <-watched:
 			if err == nil {
-				err = &failure{reason: "unknown_outcome", exit: exitFailed, headline: "The Nyte server ended the pairing stream before a device was confirmed"}
+				err = &failure{reason: "unknown_outcome", headline: "The Nyte server ended the pairing stream before a device was confirmed"}
 			}
 			return fail(err)
 		case seen := <-events:
@@ -273,7 +271,6 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 			if seen.Window == nil || !seen.Window.Until.Equal(until) {
 				return pairingRequest{}, &failure{
 					reason:   "conflict",
-					exit:     exitFailed,
 					headline: "The pairing code expired or was replaced before a device was confirmed",
 					next:     []step{{label: "Show a new one", argv: []string{"nyte", "server", "pair"}}},
 				}
@@ -288,7 +285,7 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 			}
 		case line, ok := <-lines:
 			if !ok {
-				return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code: there was no answer"})
+				return fail(stopped("Withdrew the pairing code: there was no answer"))
 			}
 			if prompted == nil {
 				// Ignore stray Enter presses typed while no prompt is active.
@@ -305,7 +302,7 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 			failed, refused := errors.AsType[*failure](err)
 			switch {
 			case err != nil && ctx.Err() != nil:
-				return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"})
+				return fail(stopped("Withdrew the pairing code"))
 			case refused && failed.reason == string(api.CodeNotFound):
 				e.note("That request is no longer waiting.")
 			case err != nil:

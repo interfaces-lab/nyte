@@ -2,15 +2,15 @@ package app
 
 import (
 	"context"
-	"encoding/json/v2"
 	"log/slog"
 
 	"github.com/interfaces-lab/nyte/server/internal/power"
 	"github.com/interfaces-lab/nyte/server/modules/settings"
 )
 
-// KeepAwake keeps the machine from sleeping on its own while agents.keep_awake
-// is on and a paired device is connected or a run is working, until ctx ends.
+// KeepAwake keeps the machine from sleeping on its own while agents.sleep is
+// keep_awake and a paired device is connected or a run is working, until ctx
+// ends.
 func (a *App) KeepAwake(ctx context.Context, log *slog.Logger) {
 	var (
 		awake  power.Awake
@@ -45,15 +45,7 @@ func (a *App) awakeState(ctx context.Context) (wanted bool, settingsChanged, con
 	connected, connectedChanged := a.Tailscale.Connected()
 	working, workingChanged := a.chats.Working()
 
-	on := true
-	if err != nil {
-		return false, settingsChanged, connectedChanged, workingChanged
-	}
-	if raw, ok := values["agents.keep_awake"]; ok {
-		if json.Unmarshal(raw, &on) != nil {
-			return false, settingsChanged, connectedChanged, workingChanged
-		}
-	}
+	on := err == nil && string(values["agents.sleep"]) == `"keep_awake"`
 	return on && (connected > 0 || working > 0), settingsChanged, connectedChanged, workingChanged
 }
 

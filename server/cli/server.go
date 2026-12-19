@@ -29,9 +29,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/internal/machine"
 	"github.com/interfaces-lab/nyte/server/internal/power"
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale"
+	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -39,9 +41,10 @@ import (
 const pollEvery = 10 * time.Millisecond
 
 type serverInfo struct {
-	Version string `json:"version"`
-	Build   string `json:"build"`
-	Name    string `json:"name"`
+	Version   string    `json:"version"`
+	Build     string    `json:"build"`
+	Name      string    `json:"name"`
+	StartedAt time.Time `json:"started_at"`
 }
 
 type runOptions struct {
@@ -63,7 +66,7 @@ func (o *runOptions) resolveNode(cmd string) error {
 	}
 	node := o.node
 	if !filepath.IsAbs(node) {
-		self, err := selfExecutable()
+		self, err := procinfo.Executable()
 		if err != nil {
 			return err
 		}
@@ -114,16 +117,29 @@ func serverCommand(e *env) *cobra.Command {
 		}),
 		&cobra.Command{
 			Use:   "stop",
-			Short: "Stop the server and wait until it has exited",
-			Args:  noArgs,
-			RunE:  func(*cobra.Command, []string) error { return e.stop() },
+			Short: "Pause the chats, stop the server and wait until it has exited",
+			Long: "The Nyte server first pauses its chats: no run starts, and each running run\n" +
+				"pauses at once, or when its tool call ends, so a command is never cut off\n" +
+				"halfway. After 10 s at most it stops, and hangs up its terminals.\n\n" +
+				"When the server starts again, the paused runs pick up where they left off.\n" +
+				"A run still in a tool call after 10 s, and a Claude Code, Codex or ACP\n" +
+				"chat, which can't pause, fail as interrupted, and the messages waiting in\n" +
+				"their chats start. Terminal commands end, except agents the server can\n" +
+				"resume, such as claude.",
+			Args: noArgs,
+			RunE: func(*cobra.Command, []string) error { return e.stop() },
 		},
 		opts.flags(&cobra.Command{
 			Use:   "restart",
 			Short: "Stop the server, then start this build and wait until it answers",
-			Long:  "Restarting ends the runs in progress; each one fails as interrupted.",
-			Args:  noArgs,
-			RunE:  func(*cobra.Command, []string) error { return e.restart(opts) },
+			Long: "Restarting stops the Nyte server as nyte server stop does, then starts this\n" +
+				"build. The paused runs pick up where they left off, under the same IDs. A\n" +
+				"run still in a tool call after 10 s, and a Claude Code, Codex or ACP chat,\n" +
+				"fail as interrupted, and the messages waiting in their chats start.\n" +
+				"Terminal commands end, except agents the server can resume, such as\n" +
+				"claude.",
+			Args: noArgs,
+			RunE: func(*cobra.Command, []string) error { return e.restart(opts) },
 		}),
 		status,
 		renameCommand(e),
@@ -172,6 +188,9 @@ func (e *env) run(opts *runOptions) error {
 	}
 	home, _ := os.UserHomeDir()
 	resolveShellEnv(ctx, log, home)
+	// The token of the terminal the server was started in proves nothing to
+	// the terminals it starts, and nothing it runs may report to that one.
+	_ = os.Unsetenv(terminals.TokenVariable)
 
 	// Servers on one machine differ by their homes, so one outside the usual
 	// home is named after its folder too: ~/.nyte-dev is dev. Each then asks
@@ -275,7 +294,7 @@ const (
 func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, trees *tree.Ledger) {
 	pause := time.Second
 	resolve := func() (string, string, error) {
-		self, err := selfExecutable()
+		self, err := procinfo.Executable()
 		if err != nil {
 			return "", "", err
 		}
@@ -489,11 +508,12 @@ func (e *env) status() error {
 			Version   string        `json:"version"`
 			Build     string        `json:"build"`
 			ThisBuild string        `json:"this_build"`
+			StartedAt time.Time     `json:"started_at,omitzero"`
 			Engine    string        `json:"engine,omitzero"`
 			Memory    *serverMemory `json:"memory,omitzero"`
 			Home      string        `json:"home"`
 			Sockets   sockets       `json:"sockets"`
-		}{state, running.Name, running.Version, running.Build, build, engine, memory, p.home, sockets{p.owner, p.engine}})
+		}{state, running.Name, running.Version, running.Build, build, running.StartedAt, engine, memory, p.home, sockets{p.owner, p.engine}})
 	}
 
 	rows := []row{{"State", state}}
@@ -553,7 +573,9 @@ func startServer(p paths, opts *runOptions) error {
 	}
 	defer func() { _ = logFile.Close() }()
 
-	executable, err := os.Executable()
+	// The server keeps the build it starts with: started through its links
+	// resolved, it never runs a newer one swapped in under them.
+	executable, err := procinfo.Executable()
 	if err != nil {
 		return err
 	}
@@ -566,7 +588,7 @@ func startServer(p paths, opts *runOptions) error {
 	child.Stdout, child.Stderr = logFile, logFile
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {
-		return &failure{reason: "failed", exit: exitFailed, headline: "Failed to start the Nyte server", rows: []row{{"Reason", err.Error()}}}
+		return &failure{reason: "failed", headline: "Failed to start the Nyte server", rows: []row{{"Reason", err.Error()}}}
 	}
 
 	exited := make(chan struct{})
@@ -586,7 +608,6 @@ func startServer(p paths, opts *runOptions) error {
 			if !store.InUse(p.database) {
 				return &failure{
 					reason:   "failed",
-					exit:     exitFailed,
 					headline: "Couldn't start the Nyte server: it exited while starting",
 					rows:     []row{{"Log", p.log}},
 					next:     []step{{label: "See what it reported", argv: []string{"tail", "-n", "20", p.log}}},
@@ -596,7 +617,6 @@ func startServer(p paths, opts *runOptions) error {
 		case <-deadline.C:
 			return &failure{
 				reason:   "unknown_outcome",
-				exit:     exitFailed,
 				headline: "Couldn't confirm the Nyte server started within 10 s; it may still be starting",
 				rows:     []row{{"Log", p.log}},
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
@@ -622,14 +642,13 @@ func stopServer(p paths) error {
 	}
 	return &failure{
 		reason:   "unknown_outcome",
-		exit:     exitFailed,
 		headline: "Couldn't confirm the Nyte server stopped within 15 s; it may still be finishing calls",
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 	}
 }
 
 func thisBuild() (string, error) {
-	executable, err := os.Executable()
+	executable, err := procinfo.Executable()
 	if err != nil {
 		return "", err
 	}

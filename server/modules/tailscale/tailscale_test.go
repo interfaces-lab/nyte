@@ -114,7 +114,7 @@ func serve(t *testing.T, controlURL string) (*nytetest.Client, *tailscale.Node, 
 	dir := t.TempDir()
 	trusted := certificate(t, dir)
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Name: func() string { return "Studio" }, Log: log})
+	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Hostname: "nyte-test", Name: func() string { return "Studio" }, Log: log})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
@@ -130,7 +130,7 @@ func serve(t *testing.T, controlURL string) (*nytetest.Client, *tailscale.Node, 
 		handler.Wait()
 	})
 	local := nytetest.NewRegistry(t, registry).Owner()
-	local.Call("server.tailscale.enable", map[string]any{"hostname": "nyte-test"}).AssertOK()
+	local.Call("server.tailscale.enable", nytetest.Params{}).AssertOK()
 	return local, remote, watchUntil(t, local, "server.tailscale.watch", func(s tailscale.Status) bool { return s.Address != "" }), trusted
 }
 
@@ -412,7 +412,7 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:para
 	for _, call := range []struct{ method, params string }{
 		{"server.tailscale.disable", `{}`},
 		{"server.tailscale.logout", `{}`},
-		{"server.tailscale.enable", `{"hostname":"nyte-renamed"}`},
+		{"server.tailscale.enable", `{}`},
 	} {
 		if _, refused := session.call(call.method, call.params); refused == nil || refused.Code != api.CodeDenied {
 			t.Errorf("%s through tailnet answered %v, want denied", call.method, refused)
@@ -560,17 +560,20 @@ func TestCrossOriginAndUnreadyHostAreRefused(t *testing.T) {
 	}
 }
 
-func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
+func TestRenamingTheServerRenamesItsDeviceAndKeepsTheDevicesConnected(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
 	controlURL := control(t, sameUser)
-	local, _, status, trusted := serve(t, controlURL)
+	local, node, status, trusted := serve(t, controlURL)
 
 	phone := device(t, controlURL, trusted)
 	pair(t, local, phone, status)
 	session := connect(t, phone, status)
 
-	renamed := local.Call("server.tailscale.enable", nytetest.Params{"hostname": "studio-nyte"}).Decode[tailscale.Status]("")
+	if err := node.Rename(t.Context(), "Studio"); err != nil {
+		t.Fatal(err)
+	}
+	renamed := watchUntil(t, local, "server.tailscale.watch", func(s tailscale.Status) bool { return s.Hostname != "nyte-test" })
 	if renamed.State != tailscale.StateRunning || renamed.Hostname != "studio-nyte" {
-		t.Fatalf("renaming the device answered %+v, want it still running, asking for studio-nyte", renamed)
+		t.Fatalf("renamed Studio, the device is %+v, want it still running, asking for studio-nyte", renamed)
 	}
 	if _, err := session.call("test.who", `{}`); err != nil {
 		t.Errorf("the connection open before the rename answered %v, want it kept", err)
@@ -579,6 +582,13 @@ func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //noli
 	off := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
 	if off.Hostname != "studio-nyte" {
 		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", off.Hostname)
+	}
+
+	if err := node.Rename(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if back := local.Call("server.tailscale.enable", nytetest.Params{}).Decode[tailscale.Status](""); back.Hostname != "nyte-test" {
+		t.Errorf("with the server's name put back, the device asks for %q, want nyte-test, the hostname it started with", back.Hostname)
 	}
 }
 

@@ -80,6 +80,37 @@ func TestAServerIsCalledWhatItsOwnerNamesItOnEveryDevice(t *testing.T) {
 	running.Owner().Call("server.rename", params{"name": ""}).AssertOK().JSON().Equals("name", "Test Mac")
 }
 
+func TestRenamingTheServerNamesItsTailnetDevice(t *testing.T) {
+	t.Parallel()
+
+	running := nytetest.New(t)
+	hostname := func() string {
+		watch := running.Owner().Watch("server.tailscale.watch", nil)
+		defer watch.Cancel()
+		return watch.Next().String("hostname")
+	}
+
+	running.Owner().Call("server.rename", params{"name": "Studio"}).AssertOK()
+	if got := hostname(); got != "studio-nyte" {
+		t.Errorf("named Studio, the server asks the tailnet for %q, want studio-nyte", got)
+	}
+
+	running.Device("nodekey:tablet", "iPad").Call("server.rename", params{"name": "Nyte Den"}).AssertOK()
+	if got := hostname(); got != "nyte-den" {
+		t.Errorf("named Nyte Den from a paired device, the server asks the tailnet for %q, want nyte-den", got)
+	}
+
+	running.Restart()
+	if got := hostname(); got != "nyte-den" {
+		t.Errorf("after a restart the server asks the tailnet for %q, want nyte-den kept", got)
+	}
+
+	running.Owner().Call("server.rename", params{"name": ""}).AssertOK()
+	if got := hostname(); got != "nyte" {
+		t.Errorf("with its name put back, the server asks the tailnet for %q, want nyte, the hostname it started with", got)
+	}
+}
+
 func TestOnlyTheServersOwnMachineStopsItOrChangesHowItIsReached(t *testing.T) {
 	t.Parallel()
 

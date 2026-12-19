@@ -19,6 +19,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
+	"github.com/interfaces-lab/nyte/server/modules/terminals"
 )
 
 const (
@@ -39,13 +43,26 @@ type step struct {
 
 type failure struct {
 	reason   string
-	exit     int
 	headline string
 	rows     []row
 	next     []step
 }
 
 func (f *failure) Error() string { return f.headline }
+
+func (f *failure) exit() int {
+	switch f.reason {
+	case "usage", "missing_input", reasonNotRunning, string(api.CodeBadRequest):
+		return exitUsage
+	}
+	return exitFailed
+}
+
+// stopped ends a command the user stopped, such as with Ctrl+C. Main prints
+// it as a note, since it isn't a failure, and exits 130.
+type stopped string
+
+func (s stopped) Error() string { return string(s) }
 
 type env struct {
 	version string
@@ -60,6 +77,14 @@ type env struct {
 // Main runs the nyte CLI and returns its process exit code.
 func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.File) int {
 	e := &env{version: version, stdin: stdin, stdout: stdout, stderr: stderr}
+
+	// A terminal the server starts again after it went down runs this
+	// binary to become the program that was in it.
+	if resumed, err := terminals.Resumed(args); resumed {
+		e.report(&failure{reason: "failed", headline: "Couldn't resume the program", rows: []row{{"Reason", printable(err.Error())}}})
+
+		return exitFailed
+	}
 	root := newRoot(e)
 	root.SetArgs(args)
 	root.SetIn(stdin)
@@ -70,21 +95,20 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 	if err == nil {
 		return 0
 	}
+	if note, ok := errors.AsType[stopped](err); ok {
+		e.note(string(note))
+		return exitCanceled
+	}
 	failed, ok := errors.AsType[*failure](err)
 	if !ok {
 		failed = &failure{
 			reason:   "failed",
-			exit:     exitFailed,
 			headline: "nyte failed before it could finish",
 			rows:     []row{{"Reason", printable(err.Error())}},
 		}
 	}
-	if failed.exit == exitCanceled {
-		e.note(failed.headline)
-		return failed.exit
-	}
 	e.report(failed)
-	return failed.exit
+	return failed.exit()
 }
 
 func newRoot(e *env) *cobra.Command {
@@ -160,18 +184,10 @@ func newRoot(e *env) *cobra.Command {
 	return root
 }
 
-func selfExecutable() (string, error) {
-	self, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(self)
-}
-
 func openChat(args []string) error {
 	var app, beside string
 	environ := os.Environ()
-	if self, err := selfExecutable(); err == nil {
+	if self, err := procinfo.Executable(); err == nil {
 		environ = slices.DeleteFunc(environ, func(entry string) bool {
 			return strings.HasPrefix(entry, "NYTE_EXECUTABLE=")
 		})
@@ -187,7 +203,6 @@ func openChat(args []string) error {
 	if app == "" {
 		return &failure{
 			reason:   "chat_app_missing",
-			exit:     exitFailed,
 			headline: "Can't open the chat: the terminal app, nyte-tui, isn't installed",
 			rows:     []row{{"Looked in", beside}, {"And on", "PATH"}},
 			next:     []step{{label: "Use the server's API instead", argv: []string{"nyte", "api", "list"}}},
@@ -233,7 +248,7 @@ func usageFor(cmd *cobra.Command, headline string) *failure {
 }
 
 func usage(headline string, help ...string) *failure {
-	return &failure{reason: "usage", exit: exitUsage, headline: headline, next: []step{{label: "See the options", argv: help}}}
+	return &failure{reason: "usage", headline: headline, next: []step{{label: "See the options", argv: help}}}
 }
 
 func (e *env) report(failed *failure) {

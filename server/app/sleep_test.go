@@ -169,19 +169,19 @@ func TestARunStoppedWhileTheMachineSleepsStaysStopped(t *testing.T) {
 
 	after := r.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
-	if none.Run != nil || len(after.Runs) != 1 || after.Runs[0].Status != "stopped" {
-		t.Errorf("after waking the engine could claim %v and the chat's runs are %+v, want the run stopped and nothing to claim", none.Run, after.Runs)
+	if none.Run != nil || len(after.Runs) != 0 {
+		t.Errorf("after waking the engine could claim %v and the chat's runs are %+v, want the run, which answered nothing, taken back and nothing to claim", none.Run, after.Runs)
 	}
 }
 
-func TestTheOwnerCanKeepRunsGoingThroughSleep(t *testing.T) {
+func TestLettingTheMacSleepPausesTheRunsWhenItDoes(t *testing.T) {
 	t.Parallel()
 
 	r := nytetest.New(t)
 	claims := holding(r.Engine())
 	chat := newChat(r)
 
-	r.Owner().Call("settings.set", params{"id": "agents.pause_on_sleep", "value": false}).AssertOK()
+	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "pause"}).AssertOK()
 	sendTo(t, r, chat)
 	held := claims.take()
 
@@ -189,14 +189,8 @@ func TestTheOwnerCanKeepRunsGoingThroughSleep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "still here"}).AssertOK()
-
-	if held.claim.Answered() {
-		t.Error("the run was let go through sleep though the owner turned agents.pause_on_sleep off")
-	}
-
-	sendTo(t, r, newChat(r))
-	claims.take()
+	held.claim.End()
+	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "late"}).AssertCode(api.CodeEnded)
 }
 
 func namedChat(t *testing.T, r *nytetest.App, title string) string {
@@ -421,23 +415,23 @@ func TestKeepingTheMacAwakeLeavesASleepThatHappensAnywayToPause(t *testing.T) {
 
 	type declared struct {
 		ID      string `json:"id"`
-		Section string `json:"section"`
+		Page    string `json:"page"`
 		Default any    `json:"default"`
 	}
 	listed := map[string]declared{}
 	for _, s := range r.Owner().Watch("settings.watch", params{}).Next().Decode[[]declared]("settings") {
 		listed[s.ID] = s
 	}
-	for id, want := range map[string]declared{
-		"agents.keep_awake":  {ID: "agents.keep_awake", Section: "Agents", Default: true},
-		"notifications.dock": {ID: "notifications.dock", Section: "Notifications", Default: true},
-	} {
-		if got := listed[id]; got != want {
-			t.Errorf("settings.watch lists %s as %+v, want %+v", id, got, want)
+	if got, want := listed["agents.sleep"], (declared{ID: "agents.sleep", Page: "server", Default: "keep_awake"}); got != want {
+		t.Errorf("settings.watch lists agents.sleep as %+v, want %+v", got, want)
+	}
+	for _, gone := range []string{"agents.keep_awake", "agents.pause_on_sleep"} {
+		if _, ok := listed[gone]; ok {
+			t.Errorf("settings.watch still lists %s, which agents.sleep replaced", gone)
 		}
 	}
 
-	r.Owner().Call("settings.set", params{"id": "agents.keep_awake", "value": true}).AssertOK()
+	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "keep_awake"}).AssertOK()
 	sendTo(t, r, chat)
 	held := claims.take()
 
@@ -449,7 +443,7 @@ func TestKeepingTheMacAwakeLeavesASleepThatHappensAnywayToPause(t *testing.T) {
 	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "late"}).AssertCode(api.CodeEnded)
 }
 
-func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessTurnedOff(t *testing.T) {
+func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessLetSleep(t *testing.T) {
 	t.Parallel()
 
 	r := nytetest.New(t)
@@ -466,9 +460,15 @@ func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessTurnedOff(t *testing.T) {
 		t.Fatal("doesn't want the Mac awake while a run works")
 	}
 
-	r.Owner().Call("settings.set", params{"id": "agents.keep_awake", "value": false}).AssertOK()
+	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "pause"}).AssertOK()
 
 	if r.Server().AwakeWanted(t.Context()) {
-		t.Fatal("wants the Mac awake with agents.keep_awake off")
+		t.Fatal("wants the Mac awake with agents.sleep set to pause")
+	}
+
+	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "keep_awake"}).AssertOK()
+
+	if !r.Server().AwakeWanted(t.Context()) {
+		t.Fatal("doesn't want the Mac awake with agents.sleep set back to keep_awake")
 	}
 }

@@ -109,13 +109,12 @@ func (e *env) forward(target string, localPort int) error {
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return &failure{
 			reason:   "conflict",
-			exit:     exitFailed,
 			headline: "Can't listen on " + local + ": another program here already does",
 			next:     []step{{label: "Listen on a free port instead", argv: []string{"nyte", "forward", target}}},
 		}
 	}
 	if err != nil {
-		return &failure{reason: "platform", exit: exitFailed, headline: "Couldn't listen on " + local, rows: []row{{"Reason", printable(err.Error())}}}
+		return &failure{reason: "platform", headline: "Couldn't listen on " + local, rows: []row{{"Reason", printable(err.Error())}}}
 	}
 
 	address := listener.Addr().String()
@@ -224,7 +223,6 @@ func lostServer(p paths, method string, err error) *failure {
 
 	return &failure{
 		reason:   "server_unreachable",
-		exit:     exitFailed,
 		headline: "Lost the connection to the Nyte server",
 		rows:     []row{{"Home", p.home}, {"Reason", printable(err.Error())}},
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},

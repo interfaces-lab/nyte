@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
 
@@ -34,11 +35,20 @@ const (
 	// output.
 	OutputTail = 24 << 10
 
-	killAfter      = 2 * time.Second
-	drainFor       = 250 * time.Millisecond
-	watchFlag      = "__watch-command"
+	// killAfter is how long a command gets to exit after SIGTERM before
+	// SIGKILL.
+	killAfter = 2 * time.Second
+	// drainFor is how long Run waits, after the watcher exits, for its
+	// output to close, which a process left behind can hold open.
+	drainFor = 250 * time.Millisecond
+	// watchFlag is the first argument that makes the executable a watcher.
+	watchFlag = "__watch-command"
+	// exitNotStarted is the exit code of a command that couldn't start, as
+	// a shell gives one it can't find.
 	exitNotStarted = 127
-	aliveFD        = 3
+	// aliveFD is the watcher's end of a pipe Run holds open. Reading it ends
+	// when Run lets go of the pipe or the server dies.
+	aliveFD = 3
 )
 
 // Command is a command for Run to run.
@@ -73,15 +83,20 @@ type Exit struct {
 }
 
 // Run runs command and waits for it to exit, then ends every process the
-// command started. When ctx ends first, it ends them all at once. Run fails
-// only when the watcher can't be started or is killed. A command that fails,
-// or can't be found, ends with a nonzero Code.
+// command started. When ctx ends first, Run ends them all at once and
+// reports Killed. When ctx has already ended, Run starts nothing. Run fails
+// only when the ledger can't record the command, or the watcher can't be
+// started or is killed. A command that fails, or can't be found, ends with a
+// nonzero Code.
+//
+// The watcher is the running executable started again. This package's init
+// turns that process into the watcher before main runs.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
 	}
 
-	self, err := os.Executable()
+	self, err := procinfo.Executable()
 	if err != nil {
 		return Exit{}, err
 	}
@@ -146,12 +161,18 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	return exit, nil
 }
 
+// init runs the watcher, and exits with the command's code, when Run started
+// this process as one.
 func init() {
 	if len(os.Args) > 4 && os.Args[1] == watchFlag {
 		os.Exit(watch(os.Args[2], os.Args[3], os.Args[4], os.Args[5:]))
 	}
 }
 
+// watch is the watcher. It runs path with args in dir, in a process group of
+// its own and tagged with tag. Once the command exits, Run lets go, or a
+// signal comes, it ends the group and every process in the tree. It returns
+// the command's exit code, or 128 plus the signal that ended it.
 func watch(tag, dir, path string, args []string) int {
 	started := tree.Tree{Session: os.Getpid(), Tag: tag}
 
@@ -217,7 +238,8 @@ func watch(tag, dir, path string, args []string) int {
 }
 
 // Clip is a writer that keeps the first Head and the last Tail bytes written
-// to it. It is safe for concurrent use.
+// to it, so a command that prints without end can't fill memory. It is safe
+// for concurrent use.
 type Clip struct {
 	Head, Tail int
 
@@ -229,7 +251,8 @@ type Clip struct {
 	before byte
 }
 
-// Write keeps what Head and Tail allow of p, and never fails.
+// Write keeps what Head and Tail allow of p. It always returns len(p) and
+// nil.
 func (c *Clip) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

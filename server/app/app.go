@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -95,10 +96,14 @@ type Options struct {
 type App struct {
 	services
 
+	// API routes every method the server serves.
 	API *api.Registry
 
+	// Routes are the HTTP handlers the server serves besides the API, keyed
+	// by pattern, such as "GET /api/files".
 	Routes map[string]http.Handler
 
+	// Tailscale is the server's node on the tailnet.
 	Tailscale *tailscale.Node
 
 	// Trees records the trees the server starts beside the app, such as the
@@ -137,6 +142,9 @@ type services struct {
 
 	// readMemory reads what the server holds. Manifest leaves it nil.
 	readMemory func() Memory
+
+	// started is when the server started.
+	started time.Time
 }
 
 const (
@@ -154,6 +162,15 @@ const (
 	wakeGate = 45 * time.Second
 
 	reapAfter = 2 * time.Second
+
+	// pauseWithin is how long server.stop waits for the runs to let go before
+	// it stops the server under those still holding. It matches the 10
+	// seconds the connections then get to drain, and the 10 an engine gets to
+	// confirm a stop: long enough for most tool calls in flight, a test, a
+	// build step or a push, to end on their own, and short enough that a
+	// restart from Settings still reads as one. A run that waits on the model
+	// lets go at once, so only a call still open waits this long.
+	pauseWithin = 10 * time.Second
 )
 
 // Maintained reports what one round of Maintain removed: snapshot objects and
@@ -176,16 +193,21 @@ type versionResult struct {
 	Name    string `json:"name"`
 	Address string `json:"address,omitzero"`
 	Home    string `json:"home,omitzero"`
+
+	StartedAt time.Time `json:"started_at,omitzero"`
 }
 
 // New opens the store at opts.Database, recovers what a server before this
-// one left, and builds the services on it.
+// one left, and builds the services on it. The caller closes the App with
+// [App.Close].
 func New(ctx context.Context, opts Options) (*App, error) {
+	started := time.Now().UTC()
 	st, err := store.Open(ctx, opts.Database)
 	if err != nil {
 		return nil, err
 	}
 	a := &App{store: st}
+	a.started = started
 	st.Log = opts.Log
 	a.desks = desks.New(st)
 	st.Forget = a.desks.Forget
@@ -228,7 +250,11 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	a.uploads = attachments.New(opts.Attachments, a.chats)
 	a.data = data.New(ctx, data.TicketTTL)
+	a.activity = activity.New(a.chats.Answer)
+	a.activity.Wake, a.chats.Asking = st.Wake, a.activity.Asking
+	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, opts.Log)
+	a.terminals.Alert(a.activity, st.ID())
 	a.language = language.New(a.files)
 	a.language.Trees = a.Trees
 	if err = a.terminals.Recover(ctx); err != nil {
@@ -239,9 +265,6 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err := a.secrets.Expire(); err != nil {
 		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), a.files.Close(), st.Close())
 	}
-	a.activity = activity.New(a.chats.Answer)
-	a.activity.Wake, a.chats.Asking = st.Wake, a.activity.Asking
-	st.OnDelete(a.activity.Withdraw)
 	a.tailscale = tailscale.New(tailscale.Options{
 		Dir:      opts.Tailscale,
 		ServerID: st.ID(),
@@ -359,18 +382,15 @@ func Manifest() api.Manifest {
 	return s.registry(Options{}, "").Manifest()
 }
 
-// Pause pauses the working agents as the machine goes to sleep, unless the
-// agents.pause_on_sleep setting is off. Wake resumes them.
+// Pause pauses the working agents as the machine goes to sleep. It pauses
+// them whatever agents.sleep says, because that setting only decides whether
+// the Mac may sleep on its own, and a Mac that sleeps takes the network away
+// from the runs. [App.Wake] resumes them.
 func (a *App) Pause(ctx context.Context) error {
 	a.pausing.Lock()
 	defer a.pausing.Unlock()
 
 	a.sleeps++
-	values, _, err := a.settings.Values(ctx, settings.Server)
-	if err != nil || string(values["agents.pause_on_sleep"]) == "false" {
-		return err
-	}
-
 	return a.chats.Pause(ctx)
 }
 
@@ -414,12 +434,12 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 	about := func() versionResult {
 		name, _ := s.name.now()
 		address, _ := s.tailscale.Address()
-		return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: name, Address: address, Home: opts.Home}
+		return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: name, Address: address, Home: opts.Home, StartedAt: s.started}
 	}
 
 	r := api.NewRegistry(slices.Concat(
 		[]api.Method{
-			api.Define("server.version", "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename; until they do it is the machine's name, with what tells this server from another on the same machine after it, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none.", func(context.Context, api.Caller, api.None) (versionResult, error) {
+			api.Define("server.version", "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out.", func(context.Context, api.Caller, api.None) (versionResult, error) {
 				return about(), nil
 			}, api.Repeatable),
 			api.Stream("server.watch", "Follow what server.version reports. The first event is that, and another comes whenever the server's name or its tailnet address changes. A device that saved the server keeps both as the last event has them, so a server renamed on its machine reads the same everywhere and one whose address changed is still reached. Cancel the request to stop.", func(ctx context.Context, _ api.Caller, _ api.None, emit func(versionResult) error) (api.None, error) {
@@ -441,16 +461,25 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 					}
 				}
 			}, api.Repeatable),
-			api.Define("server.rename", "Name the server, from its machine or from any device paired with it, and get what server.version reports now. Every client following server.watch is told. An empty name puts back the one the server started with. A name longer than 64 bytes fails with bad_request.", func(ctx context.Context, _ api.Owner, p renameParams) (versionResult, error) {
+			api.Define("server.rename", "Name the server, from its machine or from any device paired with it, and get what server.version reports now. Every client following server.watch is told. The server's tailnet device is named after it too, as its hostname in server.tailscale.watch: the name in lowercase, its words joined by hyphens, with nyte after them unless it has it, such as den-nyte for Den. The device is renamed where it stands, so the devices connected stay connected, and server.watch then tells them the new address. An empty name puts back the one the server started with, and the hostname it started with. A name longer than 64 bytes fails with bad_request.", func(ctx context.Context, _ api.Owner, p renameParams) (versionResult, error) {
 				if err := s.name.rename(ctx, p.Name); err != nil {
 					return versionResult{}, err
 				}
+				if err := s.tailscale.Rename(ctx, p.Name); err != nil {
+					return versionResult{}, fmt.Errorf("server.rename: the server is renamed, but its tailnet device isn't: %w", err)
+				}
 				return about(), nil
 			}),
-			api.Define("server.memory", "Report what the server holds: its footprint, the memory the system charges it, where the system can say; the Go heap in use and what the Go runtime holds; what SQLite holds now, the most it has held and the budget it keeps to; the connections open to the database; and what it runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. Past budget the server logs a warning. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
+			api.Define("server.memory", "Report what the server holds. footprint is the memory the system charges it, where the system can say. go_heap and go_held are the Go heap in use and what the Go runtime holds. sqlite, sqlite_peak and sqlite_limit are what SQLite holds now, the most it has held and the budget it keeps to. connections counts the connections open to the database. The rest is what the server runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. The server logs a warning when its footprint passes budget. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
 				return s.readMemory(), nil
 			}, api.Repeatable),
-			api.Define("server.stop", "Stop the server. The calls in progress are canceled and answered, every connection closes, and the store is closed last; the server has stopped once its sockets and its store are free.", func(context.Context, api.Owner, api.None) (api.None, error) {
+			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, and the waiting messages that start.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
+				return s.work(ctx)
+			}, api.Repeatable),
+			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops.", func(ctx context.Context, _ api.Owner, _ api.None) (api.None, error) {
+				if err := s.chats.Drain(context.WithoutCancel(ctx), pauseWithin); err != nil && opts.Log != nil {
+					opts.Log.Error("couldn't pause every run before stopping; those still holding fail as interrupted", "error", err)
+				}
 				opts.Stop()
 
 				return api.None{}, nil
@@ -481,20 +510,14 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 }
 
 var builtIn = []settings.Declaration{
-	{ID: "agents.keep_awake", Title: "Keep the Mac awake while agents work or a device is connected", Description: "While a run is working or a paired device is connected, the Nyte server keeps the Mac from going to sleep on its own, whatever app is open. Closing the lid or choosing Sleep still sleeps it, and the runs then pause or go on as the setting below says.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "agents.pause_on_sleep", Title: "Pause agents while the Mac sleeps", Description: "Runs that are working when the Mac goes to sleep are paused, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
-	{ID: "notifications.enabled", Title: "Show notifications", Description: "Clients notify the owner when a chat needs them, fails or is done, as the settings below choose.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "notifications.waiting", Title: "Needs you", Description: "Notify when an agent asks a question or waits for an answer.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "notifications.failed", Title: "Failed", Description: "Notify when a run fails.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "notifications.done", Title: "Done", Description: "Notify when a run finishes.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
-	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
-	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Description: "The Nyte app's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
-	{ID: "terminal.theme", Title: "Theme", Description: "The colours nyte uses in a terminal. Auto follows the terminal's own light or dark mode.", Section: "Terminal", Type: settings.TypeChoice, Default: []byte(`"auto"`), Choices: []settings.Choice{{Value: "auto", Title: "Auto"}, {Value: "dark", Title: "Dark"}, {Value: "light", Title: "Light"}}},
+	{ID: "agents.sleep", Title: "When the Mac sleeps", Description: "While a run is working or a paired device is connected, the Nyte server keeps the Mac from going to sleep on its own, whatever app is open, or lets it sleep and pauses the agents. Closing the lid or choosing Sleep sleeps it either way: the runs working then pause, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "Keep it awake"}, {Value: "pause", Title: "Pause agents"}}},
+	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
+	{ID: "notifications.when", Title: "Notify me when a chat", Description: "Clients notify the owner when a chat needs them, when its run fails, or when it finishes, as chosen here. Choosing none turns notifications off.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
+	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
+	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Description: "The Nyte app's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 }
 
 var builtInSections = []settings.Section{
 	{Title: "Notifications", Icon: "bell"},
 	{Title: "Storage", Icon: "archive"},
-	{Title: "Terminal", Icon: "console"},
 }

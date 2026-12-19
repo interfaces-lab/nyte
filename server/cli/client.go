@@ -73,7 +73,6 @@ func unreachable(p paths, err error) *failure {
 	if _, statErr := os.Stat(p.owner); errors.Is(statErr, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 		return &failure{
 			reason:   reasonNotRunning,
-			exit:     exitUsage,
 			headline: "Can't reach the Nyte server: it isn't running",
 			rows:     []row{{"Home", p.home}},
 			next:     []step{{label: "Start it", argv: []string{"nyte", "server", "start"}}},
@@ -81,7 +80,6 @@ func unreachable(p paths, err error) *failure {
 	}
 	return &failure{
 		reason:   "server_unreachable",
-		exit:     exitFailed,
 		headline: "Can't reach the Nyte server: its socket is there, but connecting failed",
 		rows:     []row{{"Home", p.home}, {"Reason", printable(err.Error())}},
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
@@ -127,7 +125,6 @@ func call(ctx context.Context, p paths, method string, params any, within time.D
 		if errors.Is(cause, errSilent) {
 			return &failure{
 				reason:   "unknown_outcome",
-				exit:     exitFailed,
 				headline: fmt.Sprintf("The Nyte server didn't answer %s within %d s", method, int(within.Seconds())),
 				rows:     []row{{"Home", p.home}},
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
@@ -164,7 +161,6 @@ func call(ctx context.Context, p paths, method string, params any, within time.D
 	if errors.Is(err, client.ErrClosed) || ctx.Err() != nil {
 		return nil, lost(&failure{
 			reason:   "unknown_outcome",
-			exit:     exitFailed,
 			headline: "Lost the connection to the Nyte server before " + method + " answered",
 			rows:     []row{{"Home", p.home}},
 			next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},

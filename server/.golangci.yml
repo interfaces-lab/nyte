@@ -444,7 +444,7 @@ linters:
         - pattern: ^(fmt\.Print(f|ln)?|print|println)$
           msg: "this writes to the process's stdout; write the result to e.stdout or with e.printJSON"
         - pattern: ^os\.Exit$
-          msg: "return a *failure; Main turns it into the exit code"
+          msg: "return a *failure or stopped; Main turns it into the exit code"
         - pattern: ^cobra\.(NoArgs|ExactArgs|MinimumNArgs|MaximumNArgs|RangeArgs|ExactValidArgs|OnlyValidArgs)$
           msg: "cobra's validators fail with a plain error; use noArgs, or an Args func that returns usageFor(cmd, ...)"
         - pattern: ^cobra\.EnablePrefixMatching$

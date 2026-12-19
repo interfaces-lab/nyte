@@ -132,7 +132,6 @@ func (e *env) apiDescribe(name string) error {
 	if errors.Is(err, errNoSuchMethod) {
 		return &failure{
 			reason:   "not_found",
-			exit:     exitFailed,
 			headline: fmt.Sprintf("Can't describe %s: the server has no such method", name),
 			next:     []step{{label: "See every method", argv: []string{"nyte", "api", "list"}}},
 		}
@@ -175,7 +174,7 @@ func (e *env) apiCall(args []string) error {
 		return errPrinted
 	})
 	if ctx.Err() != nil {
-		return &failure{reason: "canceled", exit: exitCanceled, headline: "Stopped waiting."}
+		return stopped("Stopped waiting.")
 	}
 	if errors.Is(err, errPrinted) {
 		return nil
@@ -189,13 +188,11 @@ func (e *env) apiCall(args []string) error {
 func refusal(method string, refused *api.Error) *failure {
 	failed := &failure{
 		reason:   string(refused.Code),
-		exit:     exitFailed,
 		headline: "The Nyte server refused " + method,
 		rows:     []row{{"Server reported", printable(refused.Message)}},
 	}
 	switch refused.Code {
 	case api.CodeBadRequest:
-		failed.exit = exitUsage
 		failed.next = []step{{label: "See what " + method + " takes", argv: []string{"nyte", "api", "describe", method}}}
 	case api.CodeNotFound:
 		if strings.HasPrefix(refused.Message, "unknown method") {
