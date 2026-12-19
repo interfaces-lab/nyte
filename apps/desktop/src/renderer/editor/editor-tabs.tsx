@@ -15,7 +15,7 @@ import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { editorTabStyles as styles } from "./editor-tabs.stylex.ts";
 
-/** The Editor's file tabs, the old editor group's tab row: the files that don't fit go into its Open Files menu. */
+/** The Editor's row of file tabs. Files that don't fit go into its Open Files menu. */
 export function EditorTabs(input: {
   readonly viewKey: WorkbenchViewKey;
   readonly tabs: readonly FileTab[];

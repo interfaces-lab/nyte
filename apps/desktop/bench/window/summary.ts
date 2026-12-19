@@ -54,6 +54,7 @@ function hiddenLine(run: HiddenRun): string {
   return `  ${`${run.mode}/${run.throttling ? "throttled" : "unthrottled"}`.padEnd(22)} cpu renderer ${String(run.cpuPercent.renderer)}% gpu ${String(run.cpuPercent.gpu)}% main ${String(run.cpuPercent.browser)}%; lag visible p90 ${String(run.lagVisibleMs.p90)} ms, hidden p90 ${String(run.lagHiddenMs.p90)} ms; first frame ${String(run.reveal.firstFrameMs)} ms after reveal, ${String(run.reveal.firstFrameWordsBehind)} words behind, ${String(run.reveal.firstFrameDistanceFromEnd)} px from end; canvas ${String(run.canvasVisible.ms)} ms/${String(run.canvasVisible.height)} px visible, ${String(run.canvasHidden.ms)} ms/${String(run.canvasHidden.height)} px hidden`;
 }
 
+/** Writes a window bench report as plain text for the terminal, leaving out the sections that didn't run. */
 export function summary(report: Report): string {
   return [
     `window bench "${report.label}" on ${report.machine.cpu}, ${report.machine.os}`,

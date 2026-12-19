@@ -1,14 +1,15 @@
 /**
- * Colour maths for the theme generator: sRGB, OKLab and OKLCH, gamut mapping, WCAG contrast and
- * compositing. The OKLab matrices are Björn Ottosson's (public domain), from
+ * A colour in OKLCH, the perceptual colour space the theme generator works in. The functions in
+ * this module convert it to and from sRGB, fit it into what sRGB can show, measure WCAG contrast
+ * and blend colours. The OKLab matrices are Björn Ottosson's (public domain), from
  * https://bottosson.github.io/posts/oklab/.
  */
-
 export interface Oklch {
-  /** Lightness, 0 to 1. */
+  /** Lightness, 0 for black to 1 for white. */
   readonly l: number;
+  /** Chroma, how colourful it is. 0 is a grey. */
   readonly c: number;
-  /** Hue in degrees. */
+  /** Hue in degrees, 0 to 360. */
   readonly h: number;
 }
 
@@ -57,7 +58,7 @@ const GAMUT_EPSILON = 1e-4;
 const inGamut = (linear: Rgb): boolean =>
   linear.every((channel) => channel >= -GAMUT_EPSILON && channel <= 1 + GAMUT_EPSILON);
 
-/** The colour with its lightness and hue kept and its chroma cut until sRGB can show it. */
+/** Cuts the colour's chroma until sRGB can show it, keeping its lightness and hue. */
 export function toGamut(color: Oklch): Oklch {
   const kept = { l: clamp(color.l, 0, 1), c: Math.max(0, color.c), h: color.h };
 
@@ -75,19 +76,21 @@ export function toGamut(color: Oklch): Oklch {
   return { ...kept, c: low };
 }
 
+/** The colour as sRGB channels, with its chroma cut first so it fits the gamut. */
 export function oklchToRgb(color: Oklch): Rgb {
   const [r, g, b] = oklchToLinear(toGamut(color));
 
   return [toGamma(clamp(r, 0, 1)), toGamma(clamp(g, 0, 1)), toGamma(clamp(b, 0, 1))];
 }
 
+/** The sRGB colour in OKLCH. */
 export function rgbToOklch([r, g, b]: Rgb): Oklch {
   return linearToOklch([toLinear(r), toLinear(g), toLinear(b)]);
 }
 
 const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/iu;
 
-/** `#rgb` or `#rrggbb`, with or without the `#`; anything else is `undefined`. */
+/** Parses `#rgb` or `#rrggbb`, with or without the `#`. Anything else gives `undefined`. */
 export function parseHex(value: string): Oklch | undefined {
   const hex = normalizeHex(value);
 
@@ -101,7 +104,10 @@ export function parseHex(value: string): Oklch | undefined {
   ]);
 }
 
-/** `value` as lowercase `#rrggbb` when it is a 3- or 6-digit hex, with or without `#`. */
+/**
+ * Writes a 3- or 6-digit hex, with or without `#`, as lowercase `#rrggbb`. Anything else gives
+ * `undefined`.
+ */
 export function normalizeHex(value: string): string | undefined {
   const match = HEX.exec(value.trim());
 
@@ -116,7 +122,7 @@ const byte = (channel: number): string =>
     .toString(16)
     .padStart(2, "0");
 
-/** `#rrggbb`, or `#rrggbbaa` when `alpha` is below 1. */
+/** Formats the colour as `#rrggbb`, or `#rrggbbaa` when `alpha` is below 1. */
 export function formatHex(color: Oklch, alpha = 1): string {
   const [r, g, b] = oklchToRgb(color);
   const opaque = `#${byte(r)}${byte(g)}${byte(b)}`;
@@ -130,7 +136,7 @@ function relativeLuminance(color: Oklch): number {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
-/** WCAG 2 contrast ratio, 1 to 21. */
+/** The WCAG 2 contrast ratio between two colours, from 1 (none) to 21 (black on white). */
 export function contrastRatio(a: Oklch, b: Oklch): number {
   const one = relativeLuminance(a);
   const two = relativeLuminance(b);
@@ -138,7 +144,10 @@ export function contrastRatio(a: Oklch, b: Oklch): number {
   return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
 }
 
-/** `ink` at `alpha` over an opaque `base`, blended in gamma-encoded sRGB as the browser does. */
+/**
+ * The colour `ink` shows at `alpha` over an opaque `base`. It blends in gamma-encoded sRGB, as the
+ * browser does.
+ */
 export function composite(ink: Oklch, alpha: number, base: Oklch): Oklch {
   const top = oklchToRgb(ink);
   const bottom = oklchToRgb(base);
@@ -148,7 +157,10 @@ export function composite(ink: Oklch, alpha: number, base: Oklch): Oklch {
   return rgbToOklch([mix(0), mix(1), mix(2)]);
 }
 
-/** Euclidean distance in OKLab: about 0.02 is a just-noticeable step. */
+/**
+ * The straight-line distance between two colours in OKLab. About 0.02 is the smallest step the eye
+ * notices.
+ */
 export function difference(a: Oklch, b: Oklch): number {
   const lab = (color: Oklch): readonly [number, number, number] => [
     color.l,
@@ -162,9 +174,9 @@ export function difference(a: Oklch, b: Oklch): number {
 }
 
 /**
- * The lightness, with chroma and hue kept, at which `color` reaches `target` contrast against
- * `background`, searching on the side of `background` that `lighter` names. When that side can't
- * reach it, the extreme of that side.
+ * Moves `color` to the lightness at which it reaches `target` contrast against `background`,
+ * keeping its chroma and hue. It searches above the background when `lighter` is true and below it
+ * otherwise. When that side can't reach the target, it returns the lightest or darkest colour there.
  */
 export function solveLightness(
   color: Oklch,

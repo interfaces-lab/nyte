@@ -21,12 +21,19 @@ export interface HookNode {
 
 type CommitListener = (root: { readonly current: Fiber }) => void;
 
+/**
+ * The part of React DevTools' global hook that `react-dom` calls, plus the counts the bench
+ * reads.
+ */
 export interface DevtoolsHook {
   readonly supportsFiber: true;
   readonly isDisabled: false;
   readonly renderers: Map<number, unknown>;
+  /** Whether `react-dom` has registered with the hook, which it does only if the hook loads first. */
   injected: boolean;
+  /** How many fibers unmounted since the last commit. */
   unmounted: number;
+  /** Called with each commit's fiber root. */
   listener: CommitListener | undefined;
   readonly inject: (internals: unknown) => number;
   readonly checkDCE: () => void;

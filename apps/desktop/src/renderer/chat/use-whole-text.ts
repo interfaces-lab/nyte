@@ -30,6 +30,7 @@ export interface WholeText {
 /**
  * Reads whole every reply, narration, thought and summary the server sent cut short, once each, as
  * the turns and their steps arrive. A read that fails is asked for again when the next one is.
+ * The last 200 texts read stay in memory across mounts, so a chat opened again shows them at once.
  */
 export function useWholeText(
   read: ReadEntry | undefined,

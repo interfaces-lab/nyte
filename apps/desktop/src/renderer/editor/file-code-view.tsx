@@ -109,8 +109,9 @@ export function FileCodeView(input: {
 }
 
 /**
- * The viewer's callbacks, made once per tab so the viewer's options stay equal across renders: the token hooks for
- * Go to Declaration and hover, and the post-render hook that colours changes and adopts the editor's widget sheet.
+ * The viewer's callbacks, made once per tab so the viewer's options stay equal across renders. They are the token
+ * hooks for Go to Declaration and hover, and the post-render hook that colours changes, adopts the editor's widget
+ * sheet and paints the theme's editor colours.
  */
 export function viewerHandlers(latest: () => { readonly pointer: Pointer }) {
   return {

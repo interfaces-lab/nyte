@@ -45,7 +45,10 @@ export const shellLayoutStyles = create({
     flex: 1,
     minHeight: 0,
   },
-  /** The card covers the docked rail as the seat narrows; a floating rail reaches out over the content. */
+  /**
+   * The card covers the docked rail as the seat narrows. A floating rail reaches out over the
+   * content instead.
+   */
   railClip: {
     position: "absolute",
     inset: 0,

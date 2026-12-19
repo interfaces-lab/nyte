@@ -14,15 +14,15 @@ import { NEEDS_YOU_ANCHOR, needsYouStyles as styles } from "./needs-you.stylex.t
 const BADGE_CAP = 9;
 
 /**
- * The bell in the window's head, beside the sidebar toggle: its list opens under it, and toasts
+ * The Needs You bell at the end of the sidebar's first row. Its list opens under it, and toasts
  * stack from it. Base UI traps focus in a popover only when it holds a close part, so the list
  * renders a hidden one.
  *
- * `waiting` are the chats that wait on the person now, listed with the held toasts until they are
- * answered or dismissed; `urgent` marks the count when one of them asks a question, for a secret or
- * for permission.
+ * `waiting` are the chats that wait on the person now. They are listed with the held toasts until
+ * they are answered or dismissed. `urgent` marks the count when one of them asks a question, for a
+ * secret or for permission.
  *
- * `covered` says the bell is out of sight, with the sidebar hidden: toasts then stack from the
+ * `covered` says the bell is out of sight because the sidebar is hidden. Toasts then stack from the
  * window's corner.
  */
 export function NeedsYou({

@@ -11,6 +11,11 @@ import { thoughtView } from "@nyte-ai/sdk/view";
 import { useShownLive } from "./use-group-open.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
+/**
+ * One thinking part in a step group: a label that shimmers while it streams and opens to the reasoning.
+ * `text` is the reasoning's markdown. A part streamed live stays unfolded when the chat is opened again,
+ * remembered under `thoughtKey`. Renders nothing when the part has nothing to show.
+ */
 export function ThinkingLine({
   thought: part,
   text: reasoning,

@@ -9,10 +9,10 @@ import { titlebarStyles as styles } from "./titlebar.stylex.ts";
 
 /**
  * The sidebar toggle, on the row the traffic lights sit on. It and the lights are the only things
- * pinned to the window: they stay where they are while the sidebar opens and closes under them.
- * It lies over the window, so whichever row is first there starts past it.
+ * pinned to the window. They stay where they are while the sidebar opens and closes under them.
+ * The toggle lies over the window, so whichever row is first there starts past it.
  *
- * `attention` marks the toggle while the sidebar is hidden: its bell is hidden with it.
+ * `attention` marks the toggle while the sidebar is hidden, since the bell is hidden with it.
  */
 export function WindowHead({
   sidebarOpen,
@@ -68,7 +68,9 @@ export function SidebarHead({
   children,
 }: {
   readonly open: boolean;
+  /** The open sidebar's width. The controls keep it while the sidebar closes over them. */
   readonly width: number;
+  /** The sidebar's controls, each one kept clear of the window's drag region. */
   readonly children?: ReactNode;
 }): ReactElement {
   const focused = useWindowFocused();

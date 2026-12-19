@@ -76,6 +76,12 @@ function inlineCompletion(text: string, url: string): BrowserCompletion | undefi
     : { text: `${text}${form.slice(text.length)}`, url };
 }
 
+/**
+ * Builds the address field's suggestion list and its inline completion. An empty field lists
+ * recent history. Typed text gives a "go" row and a search row, then visited pages and bookmarks
+ * that match, ranked by how closely they match and then by how often and recently they were
+ * visited. `complete` allows an inline completion, and `accepted` keeps one the user already took.
+ */
 export function browserSuggestions(input: {
   readonly text: string;
   readonly complete: boolean;

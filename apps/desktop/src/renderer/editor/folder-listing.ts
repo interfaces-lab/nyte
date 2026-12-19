@@ -59,9 +59,10 @@ async function followListing(
 }
 
 /**
- * A folder's files for the explorer, the old app's `useMentionFiles` kept fresh by `files.watch`:
- * its first event lists the folder, and each one after it names the paths that joined and left the
- * listing, so only those are read into mentions. The files stay in the server's order.
+ * A folder's files for the explorer, kept fresh by `files.watch`. The first event lists the whole
+ * folder, and each later one names the paths that joined or left it, which are merged into the
+ * list. The files stay in the server's path order. If the watch fails, the last files stay and
+ * `error` says why.
  */
 export function useFolderListing(
   connection: Connection,

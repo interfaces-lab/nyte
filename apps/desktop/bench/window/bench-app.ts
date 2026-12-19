@@ -26,8 +26,11 @@ const TYPES: Readonly<Record<string, string>> = {
   ".map": "application/json",
 };
 
+/** A running {@link serveRenderer} server. */
 export interface StaticRenderer {
+  /** The folder it serves. */
   readonly root: string;
+  /** The port it listens on at 127.0.0.1. */
   readonly port: number;
   close(): Promise<void>;
 }
@@ -84,11 +87,15 @@ export async function serveRenderer(root = RENDERER): Promise<StaticRenderer> {
   };
 }
 
+/** How {@link launchApp} starts the app. */
 export interface LaunchOptions {
+  /** The Nyte home the app runs against, as `NYTE_HOME`. */
   readonly home: string;
+  /** Electron's user data folder. */
   readonly userData: string;
-  /** Where the app's proxy takes pages from; without it, from the home's server socket. */
+  /** The port the app's proxy takes pages from. Without it, pages come from the home's server socket. */
   readonly rendererPort: number | undefined;
+  /** The folder the app saves its pictures in. */
   readonly shots: string;
   /** Names the first window's pictures. */
   readonly prefix: string;
@@ -139,6 +146,12 @@ async function electronBinary(): Promise<string> {
   return join(folder, "dist", (await readFile(join(folder, "path.txt"), "utf8")).trim());
 }
 
+/**
+ * Starts the built app under Electron with `electron-main.mjs` as its entry, and waits up to a
+ * minute for its control port. Every call to the app carries a random token, so no other process
+ * can drive it. Close the returned app when done. It quits the app and kills it after 15 seconds
+ * if it hasn't exited.
+ */
 export async function launchApp(options: LaunchOptions): Promise<BenchApp> {
   const {
     ELECTRON_RUN_AS_NODE: _node,

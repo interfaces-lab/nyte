@@ -48,10 +48,10 @@ interface Followed {
 }
 
 /**
- * Follows a job's terminal over `/api/data` from its first byte the server still keeps, and shows
- * it as plain text, following the end while the view is scrolled to it. It goes on from the last
- * byte it showed when it is shown again or the lane drops, and starts over when the job runs
- * again.
+ * Follows a job's terminal over `/api/data` from the first byte the server still keeps, and shows
+ * it as plain text. The view stays at the end while it is scrolled there. When the view is shown
+ * again or the connection drops, it goes on from the last byte it showed. When the job runs again,
+ * it starts over. `fallback`, such as the job's exit note, shows while there is no output.
  */
 export function JobOutput({
   connection,

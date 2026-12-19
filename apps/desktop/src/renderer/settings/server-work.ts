@@ -3,16 +3,21 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 /** What a restart or stop does to a run: it picks up again, waits, fails, or stops. */
 export type RunFate = "resumes" | "waits" | "fails" | "stops";
 
+/** A chat's run in progress, as `server.work` reports it. */
 export interface WorkRun {
+  /** The chat's id. */
   readonly chat: string;
+  /** The provider of the run's model, when the server named one. */
   readonly provider: string | undefined;
-  /** A message waits behind it in its chat, and starts once it has failed. */
+  /** A message waits behind the run in its chat, and starts once the run has failed. */
   readonly waiting: boolean;
   readonly fate: RunFate;
 }
 
+/** A terminal with a command running, as `server.work` reports it. */
 export interface WorkTerminal {
   readonly name: string;
+  /** Whether its command comes back when the server starts again. */
   readonly resumes: boolean;
 }
 
@@ -32,7 +37,10 @@ function namesFate(value: unknown): value is RunFate {
   return typeof value === "string" && FATES.has(value);
 }
 
-/** Reads `server.work`'s answer, keeping what the confirmation names; nothing when it isn't one. */
+/**
+ * Reads the answer to `server.work`, keeping only what the confirmation names. Entries it can't
+ * read are dropped. Returns `undefined` when the value isn't an answer at all.
+ */
 export function parseServerWork(value: unknown): ServerWork | undefined {
   if (!record(value) || !Array.isArray(value["runs"]) || !Array.isArray(value["terminals"])) {
     return undefined;
@@ -60,7 +68,10 @@ export function parseServerWork(value: unknown): ServerWork | undefined {
   return { runs, terminals };
 }
 
-/** The server's work, or nothing when it can't say, such as a server from before `server.work`. */
+/**
+ * Asks the server for its work. Resolves to `undefined` when the call fails or the answer can't be
+ * read, as with a server that has no `server.work`. It never rejects.
+ */
 export async function readServerWork(connection: Connection): Promise<ServerWork | undefined> {
   try {
     const answer: unknown = await connection.call("server.work", {});
@@ -71,7 +82,10 @@ export async function readServerWork(connection: Connection): Promise<ServerWork
   }
 }
 
-/** Whether a restart or stop loses anything: a run that fails, or a terminal command that doesn't come back. */
+/**
+ * Whether a restart or stop loses anything: a run that fails, or a terminal command that doesn't
+ * come back.
+ */
 export function losesWork(work: ServerWork): boolean {
   return (
     work.runs.some((run) => run.fate === "fails") ||
@@ -97,9 +111,10 @@ const GENERIC =
   "Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.";
 
 /**
- * What the restart or stop confirmation says: the chats that stop, by provider, the terminals
- * whose commands end, the waiting messages that then start, and that the other chats go on.
- * With no count from the server it says what happens in general.
+ * Writes what the restart or stop confirmation says: the chats that stop, counted by provider, the
+ * terminals whose commands end, the waiting messages that then start, and that the other chats go
+ * on. When `work` is `undefined` it says what happens in general. `providerName` turns a provider
+ * id into the name shown.
  */
 export function workSentence(
   work: ServerWork | undefined,

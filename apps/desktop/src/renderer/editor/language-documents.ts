@@ -96,19 +96,21 @@ async function flush(entry: Held): Promise<void> {
 }
 
 /**
- * Shows the server's language servers the editors' unsaved text, which the old host took with
- * `language.open` and `language.change`. The new server serves language features from a file's
- * text "as its editors share it", its documents: while a buffer has unsaved changes its edits go
- * into the file's document with `documents.change`, and once the buffer is saved or discarded
- * `documents.reload` hands the document back to the file. Each file's changes go in order, one
- * call at a time: the edits made while one is out go together in the next, and the first after
- * the document held the file's own text is the whole text, as is one the server refused. `ready`
- * waits for a folder's, so a request sees the text the editor shows.
+ * Shows the server's language servers the editors' unsaved text. The server serves language
+ * features from each file's document, the file's text as its editors share it. While a buffer has
+ * unsaved changes, its edits go into the file's document with `documents.change`. Once the buffer
+ * is saved or discarded, `documents.reload` hands the document back to the file on disk.
+ *
+ * Each file's changes go in order, one call at a time. Edits made while a call is out go together
+ * in the next one. The first call after the document held the file's own text sends the whole
+ * text, and so does the retry after the server refuses a change. `ready` waits for all of a
+ * folder's calls, so a language request sees the text the editor shows.
  */
 export const languageDocuments = {
   /**
-   * Records an edit to a buffer with unsaved changes: `changes` made its text from the one before,
-   * as LSP orders them, and undefined means the whole text changed. `text` reads the buffer's text.
+   * Records an edit to a buffer with unsaved changes. `changes` turn the text before the edit into
+   * the text after it, in LSP order. Undefined means the whole text changed. `text` reads the
+   * buffer's current text when a call needs all of it.
    */
   edited(
     connection: Connection,

@@ -20,8 +20,11 @@ interface CodeViewFindSnapshot {
 
 /** One opening of a CodeView's find, driven by Nyte's own find widget instead of Pierre's panel. */
 export interface CodeViewFind extends FindTarget, ReplaceTarget {
+  /** The session's match count, current match and open state, stable until it changes. */
   readonly getSnapshot: () => CodeViewFindSnapshot;
+  /** Switches between find and find-and-replace. */
   setMode(mode: SearchPanelMode): void;
+  /** Ends the session in the CodeView, which sets the snapshot's `open` to false. */
   close(): void;
 }
 
@@ -93,8 +96,9 @@ function codeViewFind(session: SearchSession): {
 }
 
 /**
- * The find session a CodeView opened through `openSearch`, and the stable `renderSearchPanel` that hands it over. Pass
- * `renderSearchPanel` in the CodeView's `searchOptions`.
+ * Hands a CodeView's find session to Nyte's find widget. Pass `renderSearchPanel` in the
+ * CodeView's `searchOptions`. It keeps one identity across renders. Once the CodeView opens a
+ * search, `find` is that session, and it stays after the session closes with `open` set to false.
  */
 export function useCodeViewFind(): {
   readonly find: CodeViewFind | undefined;

@@ -64,12 +64,15 @@ export class GuestSessions {
     return this.blocking(url) === "on" ? (this.blocker?.stylesFor(url) ?? "") : "";
   }
 
-  /** Whether a guest may attach with `partition`: only the configured agent session's. */
+  /** Reports whether a guest may attach with `partition`. Only the shared session's partition may. */
   hosts(partition: string): boolean {
     return this.guest?.partition === partition;
   }
 
-  /** The session every page shares, configured on first use. */
+  /**
+   * Returns the `persist:nyte-agent` session that every page shares, Browser tabs and agent pages
+   * alike. The first call sets up its user agent, permissions, ad blocker and downloads.
+   */
   shared(): GuestSession {
     if (this.guest !== undefined) return this.guest;
     void this.ensureBlocker();
@@ -84,8 +87,9 @@ export class GuestSessions {
   }
 
   /**
-   * Takes what `configure` put on the agent session off it, so the session, which lives as long as
-   * the app, no longer reaches the pages.
+   * Removes the download, permission and request handlers that the first `shared` call put on the
+   * shared session. The session lives as long as the app, so without this its handlers would keep
+   * reaching pages after the host stops. The next `shared` call sets it up again.
    */
   release(): void {
     const guest = this.guest?.session;

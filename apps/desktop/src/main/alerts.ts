@@ -10,8 +10,9 @@ const KEPT_NOTIFICATIONS = 100;
 const shown = new Set<Notification>();
 
 /**
- * Shows a system notification and holds on to it until it is clicked or closed, so its click
- * still reaches `onClick`. It keeps the latest 100.
+ * Shows a system notification and calls `onClick` when the person clicks it. Electron drops a
+ * notification's click handler once the object is garbage collected, so each one is held until it
+ * is clicked or closed. Only the latest 100 are held.
  */
 export function showNotification(
   options: NotificationConstructorOptions,
@@ -33,18 +34,23 @@ export function showNotification(
   notification.show();
 }
 
+/** What {@link Alerts} needs from the rest of the main process. */
 export interface AlertsOptions {
-  /** Whether a Nyte window is focused, which holds back the Dock's bounce and notifications. */
+  /**
+   * Reports whether a Nyte window is focused. While one is, the Dock doesn't bounce and no
+   * notification shows.
+   */
   readonly focused: () => boolean;
-  /** Opens the chat a clicked notification names. */
+  /** Opens the chat with this ID, when the person clicks its notification. */
   readonly openChat: (id: string) => void;
 }
 
 /**
- * Tells the person, once for all windows, when a chat needs them, fails or is done: the Dock's
- * badge and bounce, and a system notification while no Nyte window is focused, as the server's
- * `notifications.*` settings choose. Nothing is told for what was already so when main first read
- * the server. Each window shows its own toasts.
+ * Tells the person when a chat needs them, fails or finishes. It runs once for the whole app, not
+ * per window. It sets the Dock badge, and while no Nyte window is focused it bounces the Dock and
+ * shows system notifications. The server's `notifications.*` settings turn each of these on or
+ * off. Chats that already needed the person when the main process first connected raise nothing.
+ * Toasts inside the app are each window's own job.
  */
 export class Alerts {
   private readonly options: AlertsOptions;
@@ -58,6 +64,10 @@ export class Alerts {
     app.on("browser-window-focus", () => this.stopBounce());
   }
 
+  /**
+   * Brings the Dock and notifications up to date with `snapshot`. Call it with every snapshot the
+   * server link publishes. While disconnected it clears the badge and raises nothing.
+   */
   update(snapshot: ServerSnapshot): void {
     const dock = planDock(snapshot, snapshot.connected ? this.asks : undefined);
     this.asks = snapshot.connected ? dock.seen : undefined;

@@ -80,9 +80,10 @@ export interface DropPreview {
  * keeps it; this view shows it and reports actions.
  *
  * The layout is headless: it places the hosts, the separators and the drop overlay, and draws
- * nothing else, not even a line on a separator unless `separatorRule` asks for one. What a pane looks like is its owner's: `paneStyle` and `dropStyle` dress the host
- * and the overlay, and whatever `renderPane` returns reads its pane with `usePane` and asks for
- * changes by name through `usePaneActions`.
+ * nothing else. A separator draws a line only when `separatorRule` asks for one. What a pane looks
+ * like is up to its owner: `paneStyle` and `dropStyle` dress the host and the overlay, and
+ * whatever `renderPane` returns reads its pane with `usePane` and asks for changes by name through
+ * `usePaneActions`.
  *
  * A pane takes the focus when something in it is pressed or focused. A press reports its focus
  * when the pointer is let go, so nothing that follows the focus moves under a held button; the
@@ -97,7 +98,10 @@ export interface PaneLayoutProps<C> {
   readonly metrics: PaneMetrics;
   /** Names the separators, as "Resize chat panes". */
   readonly separatorLabel: string;
-  /** The line each separator draws: none in a gap that parts the panes, `always` between panes that share a surface. */
+  /**
+   * The line each separator draws. `"none"`, the default, suits a gap that already parts the
+   * panes. `"always"` suits panes that share a surface, and `"hover"` shows the line on hover.
+   */
   readonly separatorRule?: ResizeHandleProps["rule"];
   readonly drop?: DropPreview | null;
   /** Makes the content of a new pane beside `pane`; without it no pane offers a split. */

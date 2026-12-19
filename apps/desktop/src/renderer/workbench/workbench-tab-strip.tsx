@@ -312,12 +312,12 @@ function dropPlace(
 }
 
 /**
- * The open workbench's tabs in its panel's header, the old `WorkbenchTabStrip` with the kinds the
- * new desktop has: the main group's Editor, Changes and terminals, a More Tabs menu for those that
- * don't fit and the groups folded away, and a + menu that opens them. A tab drags along the strip
- * to reorder it, or out onto the workbench's body to split it off. Closing the Editor closes its
- * files, asking first for one with unsaved changes; closing a shell that is running a program
- * asks first too.
+ * The open workbench's tabs in its panel's header: the main group's Editor, Changes and terminal
+ * tabs, a More Tabs menu for the tabs that don't fit and the groups folded away, and a + menu that
+ * opens new ones. While the workbench covers the chat, a Chat tab at the start brings it back. A
+ * tab drags along the strip to reorder it, or onto the workbench's body to split it off. Closing
+ * the Editor closes its files, and asks first about any with unsaved changes. Closing a shell that
+ * is running a program asks first too.
  */
 export function WorkbenchTabStrip({
   viewKey,

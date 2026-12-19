@@ -15,6 +15,7 @@ interface EditPatch {
   readonly kept: boolean;
 }
 
+/** The first file a finished edit call changed, or undefined while it runs, when it failed, or when it changed nothing. */
 export function editDiff(call: ToolPart): EditPatch | undefined {
   if (call.phase !== "ok") return undefined;
   const [edit] = call.edits;

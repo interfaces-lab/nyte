@@ -77,6 +77,10 @@ const styles = create({
   },
 });
 
+/**
+ * A resizable panel at the `side` of its row, such as a file list or visit history. Every side
+ * panel shares one saved width, and the panel always leaves room for the row's main content.
+ */
 export function SidePanel({
   side = "end",
   children,

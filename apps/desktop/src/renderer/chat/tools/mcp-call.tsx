@@ -40,6 +40,10 @@ const styles = create({
   fact: { color: role.contentTertiary, fontVariantNumeric: "tabular-nums" },
 });
 
+/**
+ * A call to an MCP server's tool as a card titled with the tool's `title` and its `server`.
+ * Opening it shows the arguments and the output, read in full on first open. Images the tool returned show as a preview.
+ */
 export function McpCallView({
   call,
   server,

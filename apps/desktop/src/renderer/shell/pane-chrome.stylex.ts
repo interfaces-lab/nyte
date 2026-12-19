@@ -25,7 +25,10 @@ export const paneChromeStyles = create({
     paddingInline: space.s1_5,
   },
   headerTop: { WebkitAppRegion: "drag" },
-  /** The title starts 14px in, or past the window's head, and travels between the two with the sidebar. */
+  /**
+   * The title starts 14px in, or past the window's head when the sidebar is hidden. It moves
+   * between the two with the sidebar.
+   */
   headerLead: {
     "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2} - ${shell.leadClear}), ${space.s2})`,
     paddingInlineStart: `max(${space.s1_5}, ${shell.leadClear})`,

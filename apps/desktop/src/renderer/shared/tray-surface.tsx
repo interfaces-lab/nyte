@@ -31,6 +31,7 @@ const styles = create({
   },
 });
 
+/** The floating card a tray above the composer sits on, named `label` for screen readers. */
 export function TraySurface({
   label,
   children,

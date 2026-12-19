@@ -5,9 +5,13 @@ import type { Range } from "@nyte-ai/ui/diffs/edit";
  * that the file now holds as `added`, from `start`.
  */
 export interface ReviewHunk {
+  /** The 0-based line in base where the removed lines start. */
   readonly baseStart: number;
+  /** The base lines the change took out, each with its line ending. */
   readonly removed: readonly string[];
+  /** The 0-based line in the file where the added lines start. */
   readonly start: number;
+  /** The lines the change put in, each with its line ending. */
   readonly added: readonly string[];
 }
 

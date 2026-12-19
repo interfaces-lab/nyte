@@ -1,21 +1,15 @@
 /* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- it puts counting wrappers in place of globals, whose types it can only meet by assertion */
-/**
- * Counts what a piece of the renderer takes and has to give back: object URLs, timeouts,
- * intervals, animation frames, listeners on `window` and `document`, Resize, Intersection and
- * Mutation observers that observe something, a connection's open watches, and whatever else a
- * test gauges, such as a cache's entries. A test takes the
- * count, exercises the code, unmounts it, and expects the count back where it started; a failure
- * names each resource still held with the stack that took it, which points at the line to fix.
- *
- * Start it after `vi.useFakeTimers()` and restore it before `vi.useRealTimers()`, so it counts the
- * fake timers rather than going around them.
- */
+/** One resource that was taken and not given back. */
 export interface Held {
+  /** What kind of resource it is, such as "timeout" or "window listener". */
   readonly kind: string;
+  /** Which one it is, such as the delay, the event type or the URL. */
   readonly detail: string;
+  /** The first frames of the stack that took it, without the tracker's or Node's own. */
   readonly stack: string;
 }
 
+/** The tracker {@link trackResources} returns. */
 export interface ResourceBalance {
   /** What is held now that wasn't at the start, or at the last `rebase`. */
   held(): readonly Held[];
@@ -51,6 +45,19 @@ function takenAt(): string {
     .join("\n");
 }
 
+/**
+ * Counts what a piece of the renderer takes and has to give back: object URLs, timeouts,
+ * intervals, animation frames, listeners on `window` and `document`, Resize, Intersection and
+ * Mutation observers that observe something, a connection's open watches, and whatever else a
+ * test gauges, such as a cache's entries.
+ *
+ * A test starts the tracker, exercises the code, unmounts it, and expects the count back where it
+ * started. A failure names each resource still held with the stack that took it, which points at
+ * the line to fix.
+ *
+ * Start it after `vi.useFakeTimers()` and restore it before `vi.useRealTimers()`, so it counts the
+ * fake timers rather than going around them.
+ */
 export function trackResources(): ResourceBalance {
   const live = new Map<symbol, Held>();
   let baseline = new Set<symbol>();

@@ -62,6 +62,7 @@ export function nextTerminalTitle(titles: readonly string[]): string {
   return `Terminal ${String(number)}`;
 }
 
+/** A window's terminals, as {@linkcode useTerminals} returns them. */
 export interface Terminals {
   /** Whether any pane has a terminal's tab. */
   readonly open: boolean;
@@ -71,7 +72,7 @@ export interface Terminals {
   readonly toggle: () => void;
   /** Starts one more terminal, beside the ones that show. */
   readonly create: () => void;
-  /** A terminal with no tab yet, for a split of a terminal's pane: one shell shows in one pane. */
+  /** A terminal with no tab yet, for splitting a terminal's pane, since one shell shows in one pane only. */
   readonly fresh: () => TerminalTab;
   /** The shells themselves, to render once in the window. */
   readonly sessions: ReactElement;
@@ -79,7 +80,7 @@ export interface Terminals {
 
 /**
  * A window's terminals. Each is a tab of the editor's layout, so it opens along the bottom edge and
- * drags to any pane or edge a file does; its shell runs for as long as the tab exists, in whichever
+ * drags to any pane or edge a file does. Its shell runs for as long as the tab exists, in whichever
  * pane it shows and while put away.
  */
 export function useTerminals({
@@ -95,7 +96,7 @@ export function useTerminals({
   readonly layout: SplitLayout;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
-  /** Where the window keeps its terminals for its next page; `withKeptTerminals` shows them. */
+  /** Where the window keeps its terminals for its next page. {@linkcode withKeptTerminals} shows them. */
   readonly kept: KeptTerminals;
 }): Terminals {
   const [away, setAwayState] = useState<readonly TerminalTab[]>(() => {

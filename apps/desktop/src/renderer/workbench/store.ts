@@ -76,7 +76,7 @@ function benchIn(desk: Desk | undefined, folder: string): Bench | undefined {
  * A window's workbench views, one per chat folder. The tabs and their layout are a desk's: the
  * server's once one is connected and loaded, which every device shares, and until then a desk on
  * this device, changed with the same ops. Which tab has the focus, the panel's width and the Changes
- * positions stay on this device; each folder's width and whether it is maximized last in `memory`.
+ * positions stay on this device. Each folder's width and whether it is maximized are kept in `memory`.
  */
 export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchStore {
   const listeners = listenerSet();

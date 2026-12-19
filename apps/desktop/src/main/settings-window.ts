@@ -7,12 +7,14 @@ import type { Rect, Size } from "./code-window-layout.ts";
 /** The Settings window's size the first time it opens, and the least it shrinks to. */
 export const SETTINGS_WINDOW = { width: 1000, height: 720, minWidth: 720, minHeight: 480 } as const;
 
-/** What main makes the Settings window with: the renderer's Settings page, and where it goes. */
+/** How the main process creates the Settings window: the page it loads, and where it goes. */
 export interface SettingsWindowStart {
+  /** The renderer page the window loads. */
   readonly html: "settings.html";
   readonly title: "Settings";
+  /** The page's query, with `page` naming the settings page to open on. */
   readonly query: Readonly<Record<string, string>>;
-  /** Where it was when it last closed, or only its size, so the system centres it. */
+  /** Where the window was when it last closed, or only a size, so the system centres it. */
   readonly bounds: Rect | Size;
   readonly minWidth: number;
   readonly minHeight: number;
@@ -31,27 +33,36 @@ export interface SettingsWindowHandle {
   readonly webContents: { send(channel: string, ...args: unknown[]): void };
 }
 
+/** What {@link startSettingsWindow} needs from the main process. */
 export interface SettingsWindowPorts<W extends SettingsWindowHandle> {
-  /** Makes a hidden window on the renderer's Settings page; it shows once its page is ready. */
+  /** Creates a hidden window on the renderer's Settings page. It shows once its page is ready. */
   readonly create: (start: SettingsWindowStart) => W;
-  /** What `keep` last wrote, or nothing. */
+  /** Returns what `keep` last saved, or `undefined` when nothing was saved. */
   readonly kept: () => string | undefined;
+  /** Saves the window's bounds, as JSON text, for the next time it opens. */
   readonly keep: (text: string) => void;
-  /** The work area of each display connected now. */
+  /** Returns the work area of each display connected now. */
   readonly workAreas: () => readonly Rect[];
 }
 
-/** The one Settings window Nyte and Nyte Code share. */
+/** The one Settings window that Nyte and Nyte Code share. */
 export interface SettingsWindow<W> {
   /**
    * Opens the window on `page`, or on the page it last showed. When it is open already, it comes
    * to the front and turns to `page`.
    */
   open(page?: string): void;
-  /** Its page has drawn and the window shows: hands it a page asked for while it loaded. */
+  /**
+   * Tells the Settings window that its page has drawn and the window shows. It then turns to any
+   * page asked for while it loaded.
+   */
   ready(window: W): void;
-  /** Its renderer is gone: pages asked for wait for the page that loads again to be `ready`. */
+  /**
+   * Tells the Settings window that its renderer is gone. A page asked for until the reloaded page
+   * calls {@link SettingsWindow.ready} waits for it.
+   */
   lost(window: W): void;
+  /** Reports whether `window` is the Settings window. */
   has(window: W): boolean;
 }
 
@@ -63,8 +74,8 @@ const KeptBounds = Type.Object({
 });
 
 /**
- * The bounds the window kept when it last closed, fitted to the display its centre was on, or
- * nothing when none were kept, they don't parse, or that display is gone.
+ * Reads the bounds the window had when it last closed, and fits them to the display its centre was
+ * on. Returns `undefined` when nothing was kept, the text doesn't parse, or that display is gone.
  */
 export function keptBounds(text: string | undefined, workAreas: readonly Rect[]): Rect | undefined {
   let parsed: unknown;
@@ -83,7 +94,7 @@ export function keptBounds(text: string | undefined, workAreas: readonly Rect[])
   return area === undefined ? undefined : fitBounds({ x, y, width, height }, area);
 }
 
-/** Keeps at most one Settings window, and its bounds across launches. */
+/** Manages the Settings window. At most one is open, and its bounds carry over to the next launch. */
 export function startSettingsWindow<W extends SettingsWindowHandle>(
   ports: SettingsWindowPorts<W>,
 ): SettingsWindow<W> {

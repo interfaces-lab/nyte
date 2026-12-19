@@ -343,6 +343,11 @@ function TurnRows({
   );
 }
 
+/**
+ * A chat's turns, with the live turn, the messages waiting to land, and the scroll rules that keep
+ * the reader's place. A chat that opens at its end mounts its last screens first and the earlier
+ * turns in a transition after, so it paints sooner. The window waits to show while `loading`.
+ */
 export function ChatTranscript({
   turns,
   runs,

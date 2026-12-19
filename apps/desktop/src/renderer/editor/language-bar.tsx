@@ -15,8 +15,8 @@ function waits(state: LanguageServerView["state"]): state is Waiting {
 
 /**
  * Says above a file why it has no code intelligence: its language server isn't installed, or it
- * stopped. The old bar offered a download and folder trust, which the new server has no part of;
- * it names what to install instead, as `language.status` says.
+ * stopped. For a missing server it names what to install, as `language.status` reports it. For
+ * one that stopped it offers Try Again. The user can dismiss it.
  */
 export function LanguageBar(input: {
   readonly path: string;

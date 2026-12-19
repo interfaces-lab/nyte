@@ -35,9 +35,10 @@ import type { BrowserSurfacesDependencies, Surface, SurfaceRegistry } from "./br
 import { guardGuest, leaveFullscreen, wireSurface } from "./browser-surface-events.ts";
 
 /**
- * How many agent pages stay alive, out of sight and held only by their sessions, before the
- * oldest are closed. A policy number, not a measured one: each costs a renderer of its own (six
- * held about 128 MB in `bench:memory`), and whether to keep fewer is the owner's call.
+ * How many idle agent pages stay open before the least recently used are closed. An idle page is
+ * out of sight, held only by agent sessions, and not in use. The number is a policy choice, not a
+ * measurement. Each page costs a renderer of its own, and six held about 128 MB in
+ * `bench:memory`.
  */
 export const WARM_POOL_LIMIT = 6;
 
@@ -46,11 +47,13 @@ const GUEST_WAIT_MS = 10_000;
 const UNBOUND_GUEST_MS = 5000;
 
 /**
- * How long a reloaded window's page has to open its Browser tabs again before their pages go. It
- * reads its tabs from the server, which may itself be starting up after a restart.
+ * How long, in milliseconds, a reloaded window has to open its Browser tabs again before their
+ * pages close. The window reads its tabs from the server, which may itself be starting up after a
+ * restart, so the wait is generous.
  */
 export const REOPEN_MS = 30_000;
 
+/** Turns the owner path a renderer sends into a {@link BrowserOwner}. No path means the home owner. */
 export function readOwner(path: string | null | undefined): BrowserOwner {
   return path === null || path === undefined ? { kind: "home" } : { kind: "project", path };
 }
@@ -87,7 +90,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     this.dependencies.emit(event);
   }
 
-  /** Takes the pages' hooks off the agent session, which outlives them, once the host stops. */
+  /**
+   * Cancels pending reopen timers and removes the pages' handlers from the shared guest session.
+   * That session lives as long as the app, so the handlers must come off when the host stops.
+   */
   stop(): void {
     for (const window of this.reopening.keys()) this.stopReopening(window);
     this.guestSessions.release();
@@ -562,6 +568,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     }
   }
 
+  /**
+   * Lets a closed or crashed window's pages go. Pages that only its Browser tabs held close.
+   * Pages still held elsewhere, such as an agent's, move to another open window.
+   */
   releaseWindow(window: HostWindow): void {
     this.announced.delete(window);
     this.stopReopening(window);
@@ -584,9 +594,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   }
 
   /**
-   * The window's page reloads, and its guests go with the old page. Its pages stay on the window
-   * for the page that loads next to mount again, an agent's among them; a Browser tab that page
-   * doesn't open again within {@linkcode REOPEN_MS} lets its page go, as a closed window's do.
+   * Handles a window whose renderer reloaded. Its `<webview>` guests are gone with the old
+   * renderer, but its pages stay assigned to the window so the new renderer can mount them again,
+   * agent pages included. A Browser tab that the new renderer doesn't open again within
+   * {@linkcode REOPEN_MS} has its page released, as if the window had closed.
    */
   reloadWindow(window: HostWindow): void {
     this.announced.delete(window);

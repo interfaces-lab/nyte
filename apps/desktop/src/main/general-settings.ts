@@ -6,12 +6,15 @@ import type { ShellGeneralSettings } from "../shared/bridge-contract.ts";
 import { serial } from "../shared/serial.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
-/** What a fresh install does: everything opens in Nyte, as it did before there was a choice. */
+/** The General settings of a fresh install: files open in Nyte, and the app starts on Nyte. */
 export const GENERAL_DEFAULTS: ShellGeneralSettings = { openIn: "nyte", startWith: "nyte" };
 
 const App = Type.Union([Type.Literal("nyte"), Type.Literal("code")]);
 
-/** A change a window may ask for. */
+/**
+ * The schema of a change a window may send to the General settings. Every field is optional, and
+ * a change with any other field is refused.
+ */
 export const GeneralChange = Type.Object(
   { openIn: Type.Optional(App), startWith: Type.Optional(App) },
   { additionalProperties: false },
@@ -25,19 +28,29 @@ const Kept = Type.Object({
 
 type Kept = Static<typeof Kept>;
 
+/** The General settings, kept in a JSON file. */
 export interface GeneralSettingsStore {
+  /** Returns the current settings. */
   get(): ShellGeneralSettings;
-  /** Applies `change`, tells every listener, and writes it; a write that fails keeps the change for this run. */
+  /**
+   * Applies `change`, tells every listener, writes the file, and resolves to the new settings.
+   * When the write fails the promise rejects, but the change still holds until the app quits.
+   */
   set(change: Partial<ShellGeneralSettings>): Promise<ShellGeneralSettings>;
+  /** Returns the folder of the Code window last in front, for starting on Nyte Code. */
   codeFolder(): string | undefined;
+  /** Remembers `folder` as the Code window's folder. A failed write is ignored. */
   keepCodeFolder(folder: string): void;
+  /** Calls `listener` with the settings after every change. Returns a function that unsubscribes. */
   subscribe(listener: (settings: ShellGeneralSettings) => void): () => void;
 }
 
 /**
- * The General page's settings in `path`, a JSON file in userData. Read once, synchronously, so the
- * launch window and the first file opened from Finder go where the owner chose; every change is
- * written whole and atomically, one write at a time.
+ * Opens the General settings stored in `path`, a JSON file in userData. The file is read once,
+ * synchronously, so the launch window and the first file opened from Finder already follow the
+ * person's choice. A missing, unreadable or invalid file gives {@link GENERAL_DEFAULTS}. Each change
+ * rewrites the whole file atomically, one write at a time. Tests pass their own `read` and
+ * `write`.
  */
 export function generalSettingsStore(
   path: string,
@@ -93,14 +106,14 @@ export function generalSettingsStore(
   };
 }
 
-/** The window a launch or a Dock click with nothing to open shows. */
+/** The window that a launch, or a Dock click with nothing open, shows. */
 export type StartWindow =
   | { readonly kind: "nyte" }
   | { readonly kind: "code"; readonly folder: string };
 
 /**
- * Nyte Code needs a folder: the one its window last in front had, while it is still a folder.
- * Without one, Nyte opens instead.
+ * Picks the window to start on. Nyte Code needs a folder, the one its window last in front had,
+ * and `isFolder` must confirm it still exists. Without one, the app starts on Nyte instead.
  */
 export function startWindow(
   settings: ShellGeneralSettings,

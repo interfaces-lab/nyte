@@ -35,8 +35,9 @@ function on(setting: SettingsSetting | undefined): boolean {
 }
 
 /**
- * When a chat notifies, from `notifications.when`; from a server before it, from the master
- * switch and the three it gated. Nothing when the server has neither.
+ * When a chat notifies, read from `notifications.when`. A server without that setting answers from
+ * `notifications.enabled` and the three switches it gates. Returns `undefined` when the server has
+ * neither.
  */
 export function notifyWhen(settings: readonly SettingsSetting[]): readonly string[] | undefined {
   const when = find(settings, WHEN_ID);
@@ -50,7 +51,10 @@ export function notifyWhen(settings: readonly SettingsSetting[]): readonly strin
   return WHEN.filter((entry) => on(find(settings, entry.legacy))).map((entry) => entry.value);
 }
 
-/** What to set for `next`: `notifications.when`, or on a server before it, the four switches. */
+/**
+ * The setting changes that store `next`. That is `notifications.when`, or on a server without it,
+ * `notifications.enabled` and the three switches it gates.
+ */
 export function notifyWhenChanges(
   settings: readonly SettingsSetting[],
   next: readonly string[],

@@ -3,6 +3,7 @@ import type { ToolPart } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { useTranscriptScope } from "../transcript-context.ts";
 
+/** The call with its whole result, read from its entry once `open` when the step clipped it, and the call as given until then. */
 export function useFullResult(call: ToolPart, open: boolean): ToolPart {
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<ToolPart>();

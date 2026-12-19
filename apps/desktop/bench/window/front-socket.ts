@@ -7,11 +7,13 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { sendRendererFile } from "./bench-app.ts";
 
+/** A stand-in server socket from {@link frontSocket}. */
 export interface FrontSocket {
   /** The home whose server socket this is, for the app's `NYTE_HOME`. */
   readonly home: string;
   /** Starts answering on the socket, as a server that has just come up does. */
   listen(): Promise<void>;
+  /** Stops answering, drops open connections and deletes the home. */
   close(): Promise<void>;
 }
 
@@ -35,9 +37,10 @@ function delayed(from: Socket, to: Duplex, delayMs: number): void {
 }
 
 /**
- * A server socket in a home of its own that stands in front of the bench's real server: pages come
- * from the built renderer, as the server serves its embedded copy, and `/api` goes on to the real
- * server, with what it answers held back `delayMs`. Until `listen`, nothing answers on the socket.
+ * Makes a server socket in `home` that stands in front of the bench's real server at `server`.
+ * Pages come from the renderer build at `renderer`, as the real server serves its embedded copy.
+ * Requests to `/api` go on to the real server, and its answers are held back `delayMs`. Nothing
+ * answers on the socket until `listen` is called.
  */
 export async function frontSocket(
   home: string,

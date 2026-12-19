@@ -770,7 +770,7 @@ function TerminalTabSession(propsInput: {
 
 /**
  * One terminal's shell, drawn into its host for as long as the terminal has a tab, shown or put
- * away. Its last unmount stops the shell; a reload of the page leaves it running, and the tab the
+ * away. Its last unmount stops the shell. A reload of the page leaves it running, and the tab the
  * next page shows from `kept` takes it up again.
  */
 export function TerminalSession({
@@ -789,6 +789,7 @@ export function TerminalSession({
   readonly visible: boolean;
   /** The shell the page before this one started for the tab, to show again. */
   readonly kept: () => IdTerminal | undefined;
+  /** The shell set a new title, which the tab shows. */
   readonly onTitle: (title: string) => void;
   /** The tab shows `terminal`: its first shell, or the one Restart made. */
   readonly onStart: (terminal: IdTerminal) => void;

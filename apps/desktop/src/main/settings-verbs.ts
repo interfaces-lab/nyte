@@ -8,39 +8,57 @@ import { GeneralChange } from "./general-settings.ts";
 import type { GeneralSettingsStore } from "./general-settings.ts";
 import { refuseUntrusted } from "./trusted-sender.ts";
 
-/** The part of `registerUpdates`' answer the Updates page uses. */
+/** The update controls the Updates page uses. */
 export interface SettingsUpdates {
+  /** Returns what the Updates page shows: versions, channel, state and any staged build. */
   updates(): ShellUpdates;
+  /** Checks the feed for an update now. */
   check(): Promise<void>;
-  /** Offers the restart into the update that is ready. */
+  /** Restarts into the update that is ready, a staged build first. */
   restart(): Promise<void>;
+  /** Switches the update channel. */
   setChannel(channel: UpdateChannel): Promise<unknown>;
 }
 
-/** What the Server page asks of main about the server process, through `server-control.ts`. */
+/** The server controls the Server page uses. `server-control.ts` does the work. */
 export interface SettingsServer {
+  /** Reads which server build runs and which one this app would start. */
   drift(): Promise<ShellServerDrift>;
+  /** Restarts the server on this app's build. */
   restart(): Promise<void>;
+  /** Stops the server. */
   stop(): Promise<void>;
+  /** Starts the server when none runs. */
   start(): Promise<void>;
 }
 
+/** What {@link registerSettingsVerbs} answers the Settings pages with. */
 export interface SettingsVerbsOptions {
+  /** The General settings store. */
   readonly general: GeneralSettingsStore;
+  /** Reads and claims the default app for code files. */
   readonly defaultApp: DefaultApp;
-  /** Updates once they are set up, which happens after the first window opens. */
+  /** Resolves to the update controls once they are set up, which happens after launch. */
   readonly updates: () => Promise<SettingsUpdates>;
+  /** The server controls. */
   readonly server: SettingsServer;
 }
 
-/** Sends `channel` and `value` to every window, for the pages that follow main's state. */
+/**
+ * Sends `value` on `channel` to every open window, for the pages that follow the main process's
+ * state.
+ */
 export function broadcast(channel: string, value: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(channel, value);
   }
 }
 
-/** What the General, Updates and Server pages ask of main. Answers a function that removes every handler. */
+/**
+ * Registers the IPC handlers behind the General, Updates and Server settings pages, and sends
+ * every window the General settings each time they change. Calls from anywhere but an app
+ * window's main frame are refused. Returns a function that removes every handler.
+ */
 export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void {
   const handlers: Readonly<Record<string, Parameters<typeof ipcMain.handle>[1]>> = {
     [SHELL_CHANNELS.getGeneralSettings]: () => options.general.get(),

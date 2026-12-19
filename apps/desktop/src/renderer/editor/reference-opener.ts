@@ -5,6 +5,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 
 /** Where a window opens what a reference names. */
 export interface ReferenceTargets {
+  /** Opens a file, selecting `lines` when given, or shows a folder when `kind` is `folder`. */
   readonly openFile: (
     path: string,
     lines?: { readonly start: number; readonly end: number },

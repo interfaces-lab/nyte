@@ -90,8 +90,7 @@ export function placement(
 }
 
 /**
- * Adapted from the old `composer-queue.tsx` `usePendingRows`: the tray's in-flight row actions.
- * `steerNext` steers the first queued message not already busy. A held inbox has nothing to steer
+ * The queued tray's row actions while they are in flight. `steerNext` steers the first queued message not already busy. A held inbox has nothing to steer
  * into, so there Steer delivers what waits instead.
  */
 export function useQueuedRows(

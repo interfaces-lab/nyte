@@ -35,6 +35,10 @@ const CLASS_ICONS = {
   custom: "bolt",
 } as const satisfies Readonly<Record<ToolClass["kind"], IconName>>;
 
+/**
+ * A script the agent ran as a card that counts the tool calls it made and the MCP servers they
+ * reached. `calls` are the calls listed in its preview. The card opens to the script's code.
+ */
 export function ScriptCallView({
   call,
   calls,

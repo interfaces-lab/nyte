@@ -83,7 +83,7 @@ export function mcpLaunchLine(view: ExtensionsMCPServer): string {
 
 export type McpTransport = "command" | "url";
 
-/** A variable or header row of the dialog; `id` names the row while it is edited, and isn't sent. */
+/** A variable or header row of the dialog. `id` names the row while it is edited and is never sent. */
 export interface McpVariable {
   readonly id: string;
   readonly key: string;

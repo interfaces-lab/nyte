@@ -5,16 +5,20 @@ import { writeAtomically } from "./write-atomically.ts";
 const THEMES: readonly ShellTheme[] = ["system", "light", "dark"];
 
 /**
- * Keeps the theme a window last asked for, so the next launch sets it before any page paints: the
- * splash and the server's starting page draw before a window's script can ask again.
+ * Saves the theme a window last chose, so the next launch applies it before any page paints. The
+ * splash and the server's starting page draw before a window's script can choose again.
  */
 export interface ThemeSource {
-  /** The theme kept on disk, or `"system"` when none is. */
+  /** The theme saved on disk, or `"system"` when none is. It updates once a `keep` write lands. */
   readonly kept: ShellTheme;
-  /** Writes `theme` after any write still going, so the last asked for is the one kept. */
+  /**
+   * Saves `theme`. Writes run one after another, so the last theme chosen is the one kept. Rejects
+   * when the write fails.
+   */
   keep(theme: ShellTheme): Promise<void>;
 }
 
+/** Reads the theme saved in the text file at `path`, and returns a {@link ThemeSource} for it. */
 export function themeSource(path: string): ThemeSource {
   let kept: ShellTheme = "system";
 

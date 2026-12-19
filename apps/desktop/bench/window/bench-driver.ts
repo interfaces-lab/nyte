@@ -11,22 +11,31 @@ import type { Part, ProbeData, RevealTiming, WindowRecord } from "./window-repor
 
 const execute = promisify(execFile);
 
+/** The wall-clock time in ms, with `performance.now()`'s precision, so it compares across processes. */
 export const now = (): number => performance.timeOrigin + performance.now();
 
+/** The ways the hidden section puts a window out of sight before it streams a reply. */
 export const HIDDEN_MODES = ["visible", "hidden", "minimized", "covered"] as const;
 
+/** One of {@link HIDDEN_MODES}. */
 export type HiddenMode = (typeof HIDDEN_MODES)[number];
 
+/** The parts of the window bench, in the order they run. */
 export const SECTIONS = ["reveal", "splash", "hidden", "memory"] as const;
 
+/** One of {@link SECTIONS}. */
 export type Section = (typeof SECTIONS)[number];
 
+/** What a window bench run measures and where it writes. */
 export interface BenchOptions {
   /** Where the report and the pictures go. */
   readonly out: string;
   readonly sections: readonly Section[];
+  /** How many times the reveal section launches the app cold. */
   readonly coldLaunches: number;
+  /** How many new windows the reveal section opens in a running app. */
   readonly newWindows: number;
+  /** How long the hidden section keeps a window out of sight while a reply streams. */
   readonly hiddenMs: number;
   readonly modes: readonly HiddenMode[];
   /** Rounds of the long session the memory section runs. */
@@ -35,14 +44,20 @@ export interface BenchOptions {
   readonly renderer: string | undefined;
 }
 
+/** What every section of a run shares. */
 export interface Context {
   readonly options: BenchOptions;
   readonly server: BenchServer;
   readonly renderer: StaticRenderer;
+  /** Electron's user data folder, which keeps the saved window layout between launches. */
   readonly userData: string;
   readonly seeded: SeededChats;
 }
 
+/**
+ * Calls `read` every 25 ms until it returns a value, and resolves with it. It throws after
+ * `timeoutMs`, naming `what` it was waiting for.
+ */
 export async function waitFor<T>(
   read: () => Promise<T | undefined>,
   what: string,
@@ -59,16 +74,19 @@ export async function waitFor<T>(
   }
 }
 
+/** Reads what the app's main process has recorded about each of its windows. */
 export async function records(app: BenchApp): Promise<WindowRecord[]> {
   return app.evaluate((_electron, _arg, main) => [...main.windows.values()]);
 }
 
+/** Sets the name the next window to open or show gives its pictures. */
 export async function setPrefix(app: BenchApp, prefix: string): Promise<void> {
   await app.evaluate((_electron, name, main) => {
     main.prefix = name;
   }, prefix);
 }
 
+/** Reads the bench probe in page `id`, or undefined before the probe has loaded. */
 export async function probe(app: BenchApp, id: number): Promise<ProbeData | undefined> {
   return app
     .inPage<ProbeData | null>(
@@ -78,6 +96,7 @@ export async function probe(app: BenchApp, id: number): Promise<ProbeData | unde
     .then((read) => read ?? undefined);
 }
 
+/** Clicks the first element that matches `selector` in page `id`, waiting for it to appear. */
 export async function click(app: BenchApp, id: number, selector: string): Promise<void> {
   const expression = `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
@@ -92,6 +111,10 @@ export async function click(app: BenchApp, id: number, selector: string): Promis
   );
 }
 
+/**
+ * Waits for the window whose pictures are named `prefix` to paint every part in `needs` and to
+ * take its picture at show. Returns its record, its probe and how long its reveal took.
+ */
 export async function readyWindow(
   app: BenchApp,
   prefix: string,
@@ -123,6 +146,7 @@ export async function readyWindow(
   return { record, probe: ready, timing };
 }
 
+/** Closes the window that holds page `id` and waits until it has closed. */
 export async function closeWindow(app: BenchApp, id: number): Promise<void> {
   await app.evaluate(async ({ BrowserWindow, webContents }, contents) => {
     const target = webContents.fromId(contents);
@@ -138,6 +162,11 @@ export async function closeWindow(app: BenchApp, id: number): Promise<void> {
   }, id);
 }
 
+/**
+ * Launches the app for a section, with its first window's pictures named `prefix`. `where`
+ * overrides the home and the user data folder. With `fromSocket`, pages come from the server
+ * instead of the bench's renderer.
+ */
 export function launch(
   context: Context,
   prefix: string,
@@ -152,20 +181,25 @@ export function launch(
   });
 }
 
+/** The file name of a window's first picture, or undefined when it has none. */
 export function shotName(record: WindowRecord): string | undefined {
   const file = record.shots[0]?.file;
 
   return file === undefined ? undefined : basename(file);
 }
 
+/** One of the app's processes, as Electron's `getAppMetrics` reports it. */
 export interface ProcessMetric {
   readonly pid: number;
+  /** Electron's process type, such as "Browser", "Tab" or "GPU". */
   readonly type: string;
   readonly name: string | undefined;
+  /** CPU time used since the process started, or null when Electron doesn't report it. */
   readonly cpuSeconds: number | null;
   readonly workingSetKB: number;
 }
 
+/** Reads every process of the app. */
 export async function metrics(app: BenchApp): Promise<ProcessMetric[]> {
   return app.evaluate(({ app: electronApp }) =>
     electronApp.getAppMetrics().map((metric) => ({
@@ -178,6 +212,7 @@ export async function metrics(app: BenchApp): Promise<ProcessMetric[]> {
   );
 }
 
+/** The process ID of page `id`'s renderer, or -1 when the page is gone. */
 export async function rendererPid(app: BenchApp, id: number): Promise<number> {
   return app.evaluate(
     ({ webContents }, contents) => webContents.fromId(contents)?.getOSProcessId() ?? -1,
@@ -185,6 +220,10 @@ export async function rendererPid(app: BenchApp, id: number): Promise<number> {
   );
 }
 
+/**
+ * Reads a process's physical footprint in bytes with macOS's `footprint` tool, the figure
+ * Activity Monitor shows as Memory. Returns null when the tool fails or prints no figure.
+ */
 export async function footprint(pid: number): Promise<number | null> {
   try {
     const { stdout } = await execute("footprint", [
@@ -202,13 +241,17 @@ export async function footprint(pid: number): Promise<number | null> {
   }
 }
 
+/** One process's memory, for the report. */
 export interface MemoryRow {
+  /** What the process is, such as "renderer (main window)" or "GPU". */
   readonly role: string;
   readonly pid: number;
   readonly workingSetMB: number;
+  /** The physical footprint, or null off macOS or when it couldn't be read. */
   readonly footprintMB: number | null;
 }
 
+/** Reads the memory of each of the app's processes. `mainId` is the main window's page. */
 export async function memory(app: BenchApp, mainId: number): Promise<MemoryRow[]> {
   const main = await rendererPid(app, mainId);
   const rows = await metrics(app);
@@ -238,12 +281,16 @@ const CANVAS_SOURCE = `export default function Bench() {
   return <div style={{ height: 240, padding: 16 }}>A bench canvas, 240 px tall.</div>;
 }`;
 
+/** How drawing one canvas went. */
 export interface CanvasDraw {
+  /** How long `canvas.render` took to answer. */
   readonly ms: number;
+  /** The height the canvas reported, or null when it reported none. */
   readonly height: number | null;
   readonly errors: readonly string[];
 }
 
+/** Draws a small canvas into a run of `chat`, as the agent's `canvas_render` tool does, and times it. */
 export async function drawCanvas(
   server: BenchServer,
   chat: IdChat,
@@ -266,6 +313,10 @@ export async function drawCanvas(
   return { ms, height: read?.height ?? null, errors: drawn.errors ?? [] };
 }
 
+/**
+ * Waits `delayMs`, then takes a picture of the window that holds page `id`. Returns the picture's
+ * path, or undefined when the window is gone.
+ */
 export async function captureAfter(
   app: BenchApp,
   id: number,
@@ -285,6 +336,10 @@ export async function captureAfter(
   );
 }
 
+/**
+ * Opens `chat` from the sidebar of page `id`, waits for its transcript to show a row, then waits
+ * a further 600 ms for it to settle.
+ */
 export async function openChat(app: BenchApp, id: number, chat: IdChat): Promise<void> {
   await click(app, id, `[data-chat-id="${chat}"] [data-slot="row-primary"]`);
   await waitFor(async () => {

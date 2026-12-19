@@ -43,4 +43,5 @@ export const workbenchChatWindow: ChatWindow = {
   referenceOpener: workbenchReferenceOpener,
 };
 
+/** The window around the chat screens below it. The Nyte app's workbench window by default. */
 export const ChatWindowContext = createContext<ChatWindow>(workbenchChatWindow);

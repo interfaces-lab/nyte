@@ -6,6 +6,7 @@ import { ToolMark, ToolVerb } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 
+/** A request for a secret as one line: what was asked for, the secret's name, and whether it was given or dismissed. */
 export function SecretCallView({ call }: { readonly call: ToolPart }): ReactElement {
   const facts = toolFacts(call);
   const asked = secretRequest(call);

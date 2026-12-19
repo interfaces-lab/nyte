@@ -21,10 +21,11 @@ const listeners = listenerSet();
 
 /**
  * Hands a chat's folder, runs, parent and context to the workbench, which sits beside the chat
- * panes rather than inside a chat, while the calling screen is on show. Undefined publishes
- * nothing yet, as before the chat's first snapshot. A stage equal to the one held keeps its
- * identity, so a streamed token renders nothing that reads it. With several screens on one chat,
- * the stage of the last one shown is read, and the others' are kept until they go.
+ * panes rather than inside a chat. The stage is published while the calling screen is shown. An
+ * undefined `stage` publishes nothing yet, as before the chat's first snapshot. A stage equal to
+ * the one held keeps its identity, so a streamed token doesn't render the workbench again. When
+ * several screens show one chat, the workbench reads the stage of the last one shown, and the
+ * others' stages stay until those screens go.
  */
 export function usePublishedChatStage(chat: IdChat, stage: ChatStage | undefined): void {
   const publisher = useRef<ChatStage | undefined>(undefined);

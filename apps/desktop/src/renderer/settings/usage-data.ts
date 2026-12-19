@@ -85,7 +85,10 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
   };
 }
 
-/** List prices by `provider/model`, from the catalog; a model's mode variants share its prices. */
+/**
+ * The catalog's list prices, keyed by `provider/model`. A model's mode variants share its prices.
+ * Models without a price are left out.
+ */
 export function listPrices(view: ModelsView | undefined): ReadonlyMap<string, ListPrice> {
   return new Map(
     (view?.providers ?? []).flatMap((provider) =>

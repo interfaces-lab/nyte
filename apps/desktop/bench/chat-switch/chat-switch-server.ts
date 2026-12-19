@@ -8,16 +8,21 @@ import type {
   IdEntry,
 } from "@nyte-ai/sdk/server";
 
+/** How many turns a fake chat has unless its shape says otherwise. */
 export const TURNS = 20;
+/** The workspace folder every fake chat runs in. */
 export const FOLDER = "/work/repo";
+/** How long {@link SLOW_TURNS} holds back a chat's turns. */
 export const SLOW_TURNS_MS = 400;
 const STARTED = Date.parse("2026-12-11T10:00:00.000Z");
 
 const stamp = (seconds: number): string => new Date(STARTED + seconds * 1000).toISOString();
 
+/** A fake chat and the snapshot the fake server sends for it. */
 export interface Chat {
   readonly id: IdChat;
   readonly name: string;
+  /** What every one of its turn IDs starts with. */
   readonly turnPrefix: string;
   readonly snapshot: ChatsChange;
 }
@@ -89,6 +94,11 @@ export interface ChatShape {
 
 const PROOF_SHAPE: ChatShape = { turns: TURNS, answers: "markdown", tools: true };
 
+/**
+ * Makes a finished fake chat. `key` goes into every ID it holds and `name` into its text, so two
+ * chats never share a row. By default it has {@link TURNS} turns, each with three tool calls and a
+ * markdown answer.
+ */
 export function chat(key: string, name: string, shape: ChatShape = PROOF_SHAPE): Chat {
   const id = `chat_${key}`;
   const turnPrefix = `turn_${key}_`;
@@ -172,24 +182,39 @@ export interface Answering {
   readonly turnsAfterMs?: number;
 }
 
+/** Answers everything after the server's delay. */
 export const NORMAL: Answering = { name: "after the delay" };
 
+/** Answers a chat's turns after {@link SLOW_TURNS_MS}, and everything else after the delay. */
 export const SLOW_TURNS: Answering = { name: "turns after 400 ms", turnsAfterMs: SLOW_TURNS_MS };
 
+/** One request the fake server received. */
 export interface Served {
+  /** The method, with " after" added for a watch that resumes from a cursor. */
   readonly method: string;
   readonly kind: "watch" | "call";
+  /** When it arrived, from `performance.now()`. */
   readonly at: number;
 }
 
+/** A fake server and what it has seen. */
 export interface FakeServer {
+  /** A connection for the app that the fake server answers. */
   readonly connection: Connection;
+  /** Every request, in the order it arrived. */
   readonly log: Served[];
+  /** When each answer went out, from `performance.now()`. */
   readonly answers: number[];
+  /** The requests the fake server has no answer for, which the bench reports. */
   readonly unserved: Set<string>;
+  /** Changes how the server answers from now on. */
   readonly answer: (answering: Answering) => void;
 }
 
+/**
+ * Serves `chats` to the chat screen with no real server. Each call and watch answers after
+ * `delay` ms, and a watch sends one snapshot and then stays open until it is aborted.
+ */
 export function fakeServer(chats: readonly Chat[], delay: number): FakeServer {
   const byId = new Map(chats.map((each) => [each.id, each]));
   const log: Served[] = [];

@@ -48,7 +48,7 @@ async function readBlame(
   return lines;
 }
 
-/** The status bar's Git blame for the caret's line, while the setting is on; a dirty file waits for its save. */
+/** The status bar's Git blame for the caret's line, while the setting is on. A file with unsaved edits waits for its save. */
 export function FileBlame(input: {
   readonly connection: Connection;
   readonly viewKey: WorkbenchViewKey;

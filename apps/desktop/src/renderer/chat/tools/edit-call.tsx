@@ -98,6 +98,10 @@ const styles = create({
   },
 });
 
+/**
+ * A file edit as one line: the verb, the file's name with its full path in a tooltip, and the lines added and removed.
+ * The name opens the file. When both sides of the edit were kept, the line opens to its diff, read on first open.
+ */
 export function EditCallView({
   call,
   toolClass,

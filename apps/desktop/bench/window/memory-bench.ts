@@ -24,17 +24,25 @@ const GPU_CATEGORIES: ReadonlySet<string> = new Set([
   "Owned physical footprint (unmapped) (graphics)",
 ]);
 
+/** One process's memory in a {@link MemorySample}. */
 export interface ProcessSample {
   readonly pid: number;
   /** What the process is: Browser (main), GPU, a window's renderer by its page, a guest, and so on. */
   readonly role: string;
+  /** The median of three footprint reads, or null when `footprint` failed. */
   readonly footprintMB: number | null;
-  /** The largest dirty footprint categories, in MB. */
+  /**
+   * Up to six of the largest dirty footprint categories of 8 MB or more, in MB. The GPU process
+   * keeps its graphics categories whatever their size.
+   */
   readonly categories: Readonly<Record<string, number>>;
 }
 
+/** The app's memory at one point in the session. */
 export interface MemorySample {
+  /** The point in the session, such as "idle" or "round 2". */
   readonly label: string;
+  /** When it was taken, from `Date.now()`. */
   readonly at: number;
   readonly processes: readonly ProcessSample[];
   /** Footprint by kind of process, summed, in MB. */
@@ -51,7 +59,9 @@ export interface MemorySample {
   readonly windowHeapMB: number | null;
 }
 
+/** Every sample of a {@link memorySession}. */
 export interface MemoryReport {
+  /** How many rounds the session ran. */
   readonly rounds: number;
   readonly samples: readonly MemorySample[];
 }
@@ -102,7 +112,7 @@ function kind(role: string): string {
   return role.replace(/ \(.*$/u, "");
 }
 
-/** Every process of the app, by what it is, with its footprint. */
+/** Samples every process of the app, by what it is, with its footprint. `main` is the main window's page. */
 export async function sampleMemory(
   app: BenchApp,
   main: number,

@@ -35,15 +35,21 @@ type FileSaveState =
   | { readonly kind: "conflict" }
   | { readonly kind: "error"; readonly message: string };
 
+/** The state of an open file's document. A new snapshot replaces it on every change. */
 export interface FileDocumentSnapshot {
+  /** The file's text as it was last read from or written to disk. */
   readonly savedContents: string;
+  /** The disk version of `savedContents`, which the next save expects to find. */
   readonly version: FileVersion;
+  /** Whether the text differs from `savedContents`. */
   readonly dirty: boolean;
   /** Counts the changes to the text. */
   readonly revision: number;
   /** The edits that made this revision's text from the one before, when an editor or an edit named them. */
   readonly changes?: readonly EditorChange[];
+  /** How the latest save went: idle, saving, saved, a conflict with a newer file on disk, or an error. */
   readonly status: FileSaveState;
+  /** Why formatting on save failed, or null when it didn't. */
   readonly formatFailure: string | null;
 }
 
@@ -60,10 +66,11 @@ export interface DocumentEditor {
 }
 
 /**
- * One open file's document. Without an editor attached it holds the text itself, so a hidden tab, a save or a
- * discard work the same. With editors attached, they hold it: Pierre's `TextDocument`
- * owns the draft and its history, and the document follows their changes without copying the text per keystroke.
- * `edit` is one undo step; given the changes that make its text, the editors apply exactly those, so carets keep their place.
+ * One open file's document, starting from the file as read from disk. Without an editor attached it holds the text
+ * itself, so a hidden tab, a save or a discard work the same. With editors attached, they hold it: Pierre's
+ * `TextDocument` owns the draft and its history, and the document follows their changes without copying the text per
+ * keystroke. `edit` is one undo step. Given the changes that make its text, the editors apply exactly those, so
+ * carets keep their place.
  */
 export function createFileDocument(document: TextFile) {
   let path = document.path;

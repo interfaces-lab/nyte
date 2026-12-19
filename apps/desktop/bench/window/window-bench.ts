@@ -18,10 +18,14 @@ import type { SplashReport } from "./splash-bench.ts";
 
 const execute = promisify(execFile);
 
+/** A window bench run's results. Each optional field is there only when its section ran. */
 export interface Report {
+  /** The name the run was given, to tell runs apart. */
   readonly label: string;
+  /** When the run finished, as an ISO 8601 time. */
   readonly at: string;
   readonly machine: { readonly os: string; readonly cpu: string };
+  /** How many chats the server was seeded with. */
   readonly seeded: { readonly short: number; readonly long: number; readonly longTurns: number };
   readonly reveal?: {
     readonly cold: RevealSummary;
@@ -31,6 +35,7 @@ export interface Report {
   };
   readonly splash?: SplashReport;
   readonly memory?: MemoryReport;
+  /** Each process's memory with one window open and idle. */
   readonly idle?: readonly MemoryRow[];
   readonly hidden?: readonly HiddenRun[];
 }
@@ -44,6 +49,11 @@ async function screenLocked(): Promise<boolean> {
   return stdout.includes('"CGSSessionScreenIsLocked"=Yes');
 }
 
+/**
+ * Runs the window bench: it builds or finds `nyte`, starts a seeded server and a renderer server,
+ * and runs each section the options ask for against the real app. It cleans up its scratch
+ * folders when done. Throws when the Mac's screen is locked, since macOS draws no windows then.
+ */
 export async function runWindowBench(label: string, options: BenchOptions): Promise<Report> {
   if (await screenLocked()) {
     throw new Error(

@@ -5,26 +5,43 @@ import type { ActivityRecord, ChatsRow, Serving, SettingsSetting } from "@nyte-a
 import { localSocket } from "@nyte-ai/sdk/server/node";
 import type { ServerActivity } from "../shared/update-state.ts";
 
-/** What main knows of the server it follows: the feeds the Dock, alerts and the menu bar icon read. */
+/**
+ * What the main process knows of the server it follows. The Dock, the system notifications and
+ * the menu bar icon read it.
+ */
 export interface ServerSnapshot {
+  /** Whether the connection is open and every feed has sent its first event. */
   readonly connected: boolean;
+  /** The server's version while connected. */
   readonly version: string | undefined;
+  /** The server's build ID while connected. */
   readonly build: string | undefined;
+  /** The chats `chats.watch` lists, pinned ones included, each once. */
   readonly rows: readonly ChatsRow[];
+  /** The records `activity.watch` lists. */
   readonly records: readonly ActivityRecord[];
+  /** The settings `settings.watch` lists. */
   readonly settings: readonly SettingsSetting[];
 }
 
+/** The main process's link to the server, as {@link followServer} returns it. */
 export interface ServerLink {
-  /** The one connection main holds, open or on its way back. */
+  /** The one connection the main process holds. It reconnects on its own after a drop. */
   readonly connection: Connection;
+  /** Returns the latest snapshot. */
   snapshot(): ServerSnapshot;
+  /** Calls `listener` with every new snapshot. Returns a function that unsubscribes. */
   subscribe(listener: (snapshot: ServerSnapshot) => void): () => void;
-  /** The connection while it is open, for a call that shouldn't wait for it. */
+  /**
+   * Returns the connection while the snapshot is connected, or `undefined` otherwise. Use it for a
+   * call that shouldn't wait for the server to come back.
+   */
   server(): Connection | undefined;
+  /** Stops the feeds and closes the connection. */
   stop(): void;
 }
 
+/** The snapshot while the server isn't connected: no version, and empty feeds. */
 export const OFFLINE: ServerSnapshot = {
   connected: false,
   version: undefined,
@@ -37,11 +54,13 @@ export const OFFLINE: ServerSnapshot = {
 const FEEDS = 3;
 
 /**
- * Follows the server on `socketPath` over one connection that reconnects on its own and answers
- * the services in `serving`. It watches `chats.watch`, `activity.watch` and `settings.watch`, each
- * event replacing what it lists. The snapshot reads as connected once the connection is open and
- * every feed has sent its first event, so what waited before is never read as news, and goes back
- * to {@linkcode OFFLINE} when the connection drops.
+ * Follows the server on `socketPath` over one connection that reconnects on its own. The
+ * connection also answers the server's calls to the services in `serving`, such as the browser.
+ *
+ * It watches `chats.watch`, `activity.watch` and `settings.watch`, and each event replaces what
+ * that feed lists. The snapshot reads as connected only once the connection is open and every feed
+ * has sent its first event, so what was already there is never mistaken for news. It goes back to
+ * {@linkcode OFFLINE} when the connection drops.
  */
 export function followServer(socketPath: string, serving: Serving = {}): ServerLink {
   const connection = open(localSocket(socketPath), { serving });
@@ -135,8 +154,9 @@ export function runWorking(row: Pick<ChatsRow, "status">): boolean {
 const ACTIVITY_MS = 15_000;
 
 /**
- * What works on the server now: chats with a run going, and terminal commands still running.
- * It waits for the connection to open, up to 15 s.
+ * Counts what is working on the server now: chats with a run going, and terminal commands still
+ * running. Waits up to 15 seconds for the connection to open and both feeds to answer, then
+ * rejects.
  */
 export async function readActivity(connection: Connection): Promise<ServerActivity> {
   const watching = new AbortController();

@@ -21,7 +21,7 @@ export class TreePaths {
       .sort((left, right) => right.length - left.length);
   }
 
-  /** Makes `model` show `paths`; the first call resets it to them. */
+  /** Makes `model` show `paths`. The first call resets the tree to them. */
   sync(model: FileTree, paths: readonly string[]): void {
     const previous = this.paths;
 
@@ -88,6 +88,7 @@ export class TreePaths {
   }
 }
 
+/** The file row of a Pierre tree that an event happened in, or undefined for a folder row or none. */
 export function fileRow(event: Event): HTMLElement | undefined {
   const row = event
     .composedPath()

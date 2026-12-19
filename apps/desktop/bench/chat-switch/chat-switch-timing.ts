@@ -10,8 +10,16 @@ export const ms = (value: number): number => Math.round(value * 10) / 10;
 
 const ID = /\b(turn|answer|call|result|run|chat)_[a-z]+\d*(?:_\d+){0,2}/gu;
 
+/**
+ * Replaces the IDs and numbers in `text` with placeholders, so the same element in two chats or
+ * two runs gets the same label.
+ */
 export const shape = (text: string): string => text.replaceAll(ID, "$1_*").replaceAll(/\d+/gu, "#");
 
+/**
+ * Names a node for a report: its tag, followed by its row key, test ID, slot, role or ARIA label
+ * when it has one.
+ */
 export function label(node: Node): string {
   if (!(node instanceof Element)) return node.nodeName.toLowerCase();
   const mark =
@@ -25,6 +33,10 @@ export function label(node: Node): string {
   return mark === null ? name : `${name}[${shape(mark)}]`;
 }
 
+/**
+ * Says where a node sits: the nearest row or labelled element around it, then the node's own
+ * label when that differs.
+ */
 export function place(node: Node): string {
   const element = node instanceof Element ? node : node.parentElement;
 
@@ -66,11 +78,16 @@ export interface Callback {
   readonly targets: readonly string[];
 }
 
+/** The browser's own `ResizeObserver`, kept before {@link timeCallbacks} replaces it. */
 export const NativeResizeObserver = ResizeObserver;
 
+/** The browser's own `requestAnimationFrame`, kept before {@link timeCallbacks} replaces it. */
 export const nativeFrame = requestAnimationFrame.bind(window);
 
-/** Resolves in a task of its own, posted now: after the task running, and its frame when it runs in one. */
+/**
+ * Resolves in a new task posted now. It runs after the current task, and after the current
+ * frame when called from inside one.
+ */
 export function nextTask(): Promise<void> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();

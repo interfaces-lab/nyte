@@ -43,7 +43,10 @@ interface HostingWindow {
 export interface Surface {
   readonly id: string;
   readonly holders: Map<string, BrowserHolder>;
-  /** The page's latest console lines, for the agent's console action. */
+  /**
+   * The page's latest 500 console messages, oldest first, each as `[level] message`. The agent's
+   * console step reads them.
+   */
   readonly consoleLines: string[];
   readonly guestSession: GuestSession;
   guest: WebContents | undefined;

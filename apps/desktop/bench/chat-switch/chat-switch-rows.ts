@@ -15,11 +15,17 @@ export interface RowPlace {
 
 /** Where the chat's rows sit in one frame, each top in px below the viewport's top edge. */
 export interface RowsInFrame {
+  /** How many of the chat's turns are on the page. */
   readonly turns: number;
+  /** Whether every turn of the chat is on the page. */
   readonly allTurns: boolean;
+  /** The top of the last turn's prompt, or null when it isn't on the page. */
   readonly lastPromptTop: number | null;
+  /** The top of the last turn's last response row, or null when it isn't on the page. */
   readonly lastAnswerTop: number | null;
+  /** The top of the first row in the transcript. */
   readonly firstRowTop: number | null;
+  /** The top of the row the reader was following, or null when there is none. */
   readonly followTop: number | null;
 }
 
@@ -35,7 +41,7 @@ function topIn(viewport: Element, element: Element | null | undefined): number |
     : element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 }
 
-/** The ids of the chat's turn sections in the order the transcript shows them. */
+/** The IDs of the chat's turn sections in the order the transcript shows them. */
 export function turnOrder(stage: ParentNode, chat: Chat): readonly string[] {
   const own = new Set(ids(chat));
 
@@ -44,6 +50,10 @@ export function turnOrder(stage: ParentNode, chat: Chat): readonly string[] {
     .filter((id) => own.has(id));
 }
 
+/**
+ * Reads where `chat`'s rows sit in the current frame. `follow` is the key of a row the reader was
+ * looking at, whose top fills in `followTop`.
+ */
 export function rowsInFrame(
   stage: ParentNode,
   chat: Chat,

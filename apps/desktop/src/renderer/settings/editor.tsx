@@ -2,7 +2,10 @@ import type { ReactElement } from "react";
 import { editorSettings } from "../editor/editor-settings.ts";
 import { SettingsSection, SwitchRow } from "./rows.tsx";
 
-/** One set of switches for both editors, Nyte Code's and the Editor tab in Nyte; word wrap reaches chat code blocks too. */
+/**
+ * The editor settings page. One set of switches serves both editors, Nyte Code's and the Editor tab
+ * in Nyte. Word wrap applies to code blocks in chat too.
+ */
 export function EditorSettings(): ReactElement {
   return (
     <SettingsSection>

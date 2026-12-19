@@ -253,6 +253,10 @@ function FollowScroll({
   );
 }
 
+/**
+ * A shell command as one line, labelled with the agent's description or else the shortened command.
+ * It opens to the command and its output, which streams in while the command runs.
+ */
 export function ShellCallView({
   call,
   toolClass,

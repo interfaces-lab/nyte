@@ -18,9 +18,16 @@ const serverStatus = Compile(Type.Object({ version: Type.String() }));
 const REPO = resolve(import.meta.dirname, "../../../..");
 const SERVER_DIR = join(REPO, "server");
 
+/** The workspace folder the bench's chats run in. */
 export const FOLDER = join(REPO, "apps/desktop");
 
-// WARNING: a server home holds Unix sockets, whose paths are capped near 104 bytes; keep the scratch root short.
+/**
+ * Makes a new folder whose name starts with `prefix`, under `WINDOW_BENCH_SCRATCH` or
+ * ~/nyte-scratch/window-bench. The caller removes it.
+ *
+ * A server home holds Unix sockets, whose paths are capped near 104 bytes, so keep the scratch
+ * root short.
+ */
 export async function scratchFolder(prefix: string): Promise<string> {
   const root =
     process.env["WINDOW_BENCH_SCRATCH"] ?? join(homedir(), "nyte-scratch", "window-bench");
@@ -46,10 +53,14 @@ export async function nyteBinary(scratch: string): Promise<string> {
   return out;
 }
 
+/** A real Nyte server the bench runs, with a fake engine in place of the agent. */
 export interface BenchServer {
+  /** The server's home folder. */
   readonly home: string;
+  /** A connection to the server as its owner. */
   readonly owner: Server;
   readonly engine: FakeEngine;
+  /** Stops the server and deletes its home. */
   stop(): Promise<void>;
 }
 
@@ -66,7 +77,7 @@ async function waitForSocket(path: string, child: ChildProcess): Promise<void> {
 }
 
 /**
- * Runs `nyte server run --engine=false` in a home of its own under the system temp folder, and
+ * Runs `nyte server run --engine=false` in a home of its own from {@link scratchFolder}, and
  * plays the engine itself, so no model is called.
  */
 export async function startServer(nyte: string): Promise<BenchServer> {
@@ -109,12 +120,17 @@ export async function startServer(nyte: string): Promise<BenchServer> {
   };
 }
 
+/** What the fake engine does in a run: it writes the run's output, and the run finishes when it resolves. */
 export type TurnScript = (run: RunWriter) => Promise<void>;
 
+/** Writes a run's output as the engine does. */
 export interface RunWriter {
   readonly id: IdRun;
+  /** Streams `text` onto the in-progress item `item`, as `runs.progress` does. */
   progress(item: string, text: string): Promise<void>;
+  /** Adds a finished entry made of `parts`. */
   append(parts: readonly ChatsPart[]): Promise<void>;
+  /** Records the result of tool call `call`. */
   result(call: string, text: string): Promise<void>;
 }
 
@@ -131,6 +147,11 @@ export class FakeEngine {
     this.owner = owner;
   }
 
+  /**
+   * Connects to the server's engine socket, introduces itself with the server's `version`, and
+   * starts claiming runs. `owner` is the owner's connection, which {@link FakeEngine.turn} sends
+   * messages on.
+   */
   static async connect(socket: string, owner: Server, version: string): Promise<FakeEngine> {
     const server = dial(socket);
 
@@ -195,7 +216,7 @@ export class FakeEngine {
     this.done.delete(chat);
   }
 
-  /** Sends `text` to `chat` as its owner and answers it with `script`; resolves once the run is finished. */
+  /** Sends `text` to `chat` as its owner and answers it with `script`. Resolves once the run is finished. */
   async turn(chat: IdChat, text: string, script: TurnScript): Promise<void> {
     const done = Promise.withResolvers<void>();
 
@@ -209,12 +230,17 @@ export class FakeEngine {
   readonly call: Server["call"] = (method, params, options) =>
     this.server.call(method, params, options);
 
+  /** Stops claiming runs and closes the engine's connection. */
   close(): void {
     this.stop.abort();
     this.server.close();
   }
 }
 
+/**
+ * A markdown answer of five paragraphs with a code block and a list. `seed` and `index` go into
+ * its text, so no two answers match.
+ */
 export function answerText(seed: string, index: number): string {
   return [
     `${seed}, turn ${String(index)}: the pager drops pinned rows when the window shrinks below the first page, so the fix keeps them in the measured set before it trims the rest.`,
@@ -244,8 +270,11 @@ export function settledTurn(seed: string, index: number): TurnScript {
   };
 }
 
+/** The chats {@link seed} made, oldest first. */
 export interface SeededChats {
+  /** Chats with one turn each. */
   readonly short: readonly IdChat[];
+  /** Chats with many turns each. */
   readonly long: readonly IdChat[];
 }
 
@@ -295,11 +324,15 @@ export async function seed(
   return { short, long };
 }
 
+/** A reply {@link stream} is writing. */
 export interface Streamed {
+  /** Resolves with the run's ID once the engine claims it. */
   readonly run: Promise<IdRun>;
   /** When each chunk went out, and the last word in it. */
   readonly sent: { readonly at: number; readonly word: number }[];
+  /** Ends the stream after the chunk in flight. */
   stop(): void;
+  /** Resolves once the run has finished. */
   readonly finished: Promise<void>;
 }
 

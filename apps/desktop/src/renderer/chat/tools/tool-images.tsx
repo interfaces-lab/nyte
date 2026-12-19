@@ -14,6 +14,7 @@ const styles = create({
   },
 });
 
+/** The images a tool call returned, as a row of small previews. Renders nothing when there are none. */
 export function ToolImages({
   images,
 }: {

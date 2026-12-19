@@ -44,7 +44,7 @@ const VIEWPORT = '[role="region"][aria-label="Messages"]';
 
 const NO_RECORDS: readonly never[] = [];
 
-/** One Profiler's report of a commit; `react-dom/profiling` calls it, the production build never does. */
+/** One Profiler's report of a commit. Only `react-dom/profiling` reports, never the production build. */
 export interface Profiled {
   readonly id: string;
   readonly phase: "mount" | "update" | "nested-update";
@@ -120,6 +120,7 @@ function HighlightProbe(): ReactElement {
   return <i>{highlight === undefined || highlight === "failed" ? "missing" : "loaded"}</i>;
 }
 
+/** Resolves with what `sample` returns in the next frame, once its layout is done. */
 export function frame<T>(sentinel: Element, sample: () => T): Promise<T> {
   return new Promise((resolve) => {
     nativeFrame(() => {
@@ -839,9 +840,9 @@ export async function idleFrameMs(sentinel: Element): Promise<number> {
   return ms(gaps[Math.floor(gaps.length / 2)] ?? 0);
 }
 
-/** Which switches a run makes and how the server answers them. */
 export type { Callback } from "./chat-switch-timing.ts";
 
+/** Which switches a run makes and how the server answers them. */
 export type Scenario = "switches" | "slow-cold" | "reading" | "short" | "reconnect";
 
 /** What a fixture builds its React root with: `react-dom/client`, or `react-dom/profiling` to hear Profilers. */
@@ -862,7 +863,7 @@ export interface Run {
 export interface Step {
   readonly to: Chat;
   readonly answering?: Answering;
-  /** Before this switch, scroll the chat on show up to its middle, so leaving it leaves a reading place. */
+  /** Before this switch, scroll the chat on screen up to its middle, so the reader leaves it partway through. */
   readonly leaveReading?: boolean;
 }
 
@@ -887,6 +888,7 @@ export interface Plan {
   readonly fromTask?: boolean;
 }
 
+/** Runs a {@link Plan}, measuring each visit until its transcript settles, then unmounts. */
 export async function scenario({
   name,
   sentinel,

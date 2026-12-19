@@ -41,10 +41,9 @@ type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
 const SUBAGENT_TITLE = "Subagent";
 
 /**
- * NEW GLUE standing in for the old `chats/` directory: the child chats a chat's agents started.
- * `family` is the chats the chat's agents started, read once for every card, line and link of
- * its transcript: `chats.list{parent}`, with the `chats.watch` rows of those whose run goes laid
- * over it.
+ * The child chats a chat's agents started, and how to open them. `family` is read once for every
+ * card, line and link of the transcript: `chats.list{parent}`, with the `chats.watch` rows of the
+ * running ones laid over it.
  */
 export interface Subagents {
   readonly family: FamilyRows;
@@ -348,6 +347,10 @@ export function callTaskState(
     : toolTaskState(status);
 }
 
+/**
+ * One delegate call as its agent's row: the title, what the agent is doing and how it ended.
+ * `task` is the child chat's row once it is read. Until then the call's own state stands.
+ */
 export function SubagentCallView({
   call,
   toolClass,
@@ -377,6 +380,7 @@ export function SubagentCallView({
   );
 }
 
+/** The agents a run of delegate calls started, one row each, under a line that counts them when there are several. */
 export function SubagentGroupView({
   calls,
   parent,
@@ -430,6 +434,10 @@ export function SubagentGroupView({
   );
 }
 
+/**
+ * A call that messages, reads or stops an agent, as one line. The agent's name opens its chat, and the
+ * line opens to the call's result when it has one.
+ */
 export function SubagentLineView({
   toolClass,
   call,

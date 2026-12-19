@@ -6,7 +6,8 @@ const primed = new Map<string, string>();
 
 /**
  * Reads a file's text ahead of the tab that will show it, so the tab mounts with its text instead of asking for it
- * once mounted, a frame later. Settles when the text is here, or after a moment without it; never rejects.
+ * once mounted, a frame later. Settles when the text arrives, or gives up after a moment without it. It never
+ * rejects.
  */
 export async function primeDocument(
   connection: Connection,

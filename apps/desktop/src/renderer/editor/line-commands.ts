@@ -86,9 +86,9 @@ export function deleteLines(
 
 /**
  * Joins lines the way GoLand's Join Lines does. A caret, or a selection on one line, joins the next line onto its
- * line; a longer selection joins all of its lines. The joined line loses its indent and the line before it its
+ * line. A longer selection joins all of its lines. The joined line loses its indent and the line before it its
  * trailing whitespace, with one space between them, or none when the next line starts with `)`, `]`, `}` or `.`, or
- * the line ends with `(` or `[`. A caret lands at the join; a selection keeps covering the same text.
+ * the line ends with `(` or `[`. A caret lands at the join, and a selection keeps covering the same text.
  */
 export function joinLines(
   document: TextDocument,
@@ -205,7 +205,7 @@ export function joinLines(
 
 /**
  * Toggles case the way GoLand's Toggle Case does. A collapsed caret first selects the identifier word under it. When
- * any selected text has a lowercase letter, every selection becomes uppercase; otherwise every one becomes lowercase.
+ * any selected text has a lowercase letter, every selection becomes uppercase. Otherwise every one becomes lowercase.
  * The selections stay on the changed text.
  */
 export function toggleCase(

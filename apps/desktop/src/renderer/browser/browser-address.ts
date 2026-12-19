@@ -13,6 +13,11 @@ function looksLikeHost(value: string): boolean {
   return /^[\w-]+(\.[\w-]+)+(:\d+)?$/.test(host);
 }
 
+/**
+ * Turns what the user typed in the address field into the URL to load. A web URL loads as typed,
+ * a bare host gets `https://` (`http://` for localhost and IP addresses), and anything else
+ * becomes a DuckDuckGo search. Returns undefined for blank input.
+ */
 export function resolveBrowserAddress(input: string): string | undefined {
   const value = input.trim();
 

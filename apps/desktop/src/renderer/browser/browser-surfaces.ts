@@ -185,6 +185,7 @@ export function forgetBrowserSurface(surface: string): void {
   publish(next);
 }
 
+/** The page state, downloads, find bar and sign-in request of one Browser tab's surface. */
 export function useBrowserSurface(surface: string): BrowserSurfaceView {
   return useSyncExternalStore(
     listeners.subscribe,

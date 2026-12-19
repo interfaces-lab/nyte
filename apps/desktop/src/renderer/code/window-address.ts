@@ -2,6 +2,7 @@ import type { DocumentTab } from "./split-layout.ts";
 
 /** What a Code window shows that its address keeps, so a reload comes back to it. */
 export interface CodeWindowPlace {
+  /** The absolute path of the folder the window has open. */
   readonly folder: string;
   /** The file or diff in front, when one is. */
   readonly tab: DocumentTab | undefined;

@@ -74,13 +74,16 @@ const ModeThemeSchema = Type.Object({
 const PaletteSchema = Type.Object({ light: ModeThemeSchema, dark: ModeThemeSchema });
 
 /**
- * One mode's theme as the owner chose it: the preset it came from, or `"custom"` once edited, and
- * the base, accent and contrast it is generated from. `accent` is `"system"` to follow the Mac.
+ * One mode's theme as the owner chose it. `preset` is the preset it came from, or `"custom"` once
+ * edited. `base`, `accent` and `contrast` are what the theme is generated from, and `accent` is
+ * `"system"` to follow the Mac's accent colour.
  */
 export type ModeTheme = Static<typeof ModeThemeSchema>;
 
+/** The owner's theme for each mode. */
 export type Palette = Static<typeof PaletteSchema>;
 
+/** Nyte's own theme in both modes, and the palette when nothing is stored. */
 export const NYTE_PALETTE: Palette = {
   light: { preset: "nyte", ...NYTE_INPUTS.light },
   dark: { preset: "nyte", ...NYTE_INPUTS.dark },
@@ -91,8 +94,9 @@ const TINT_CHROMA = 0.03;
 const TINT_LIGHTNESS: Readonly<Record<ThemeMode, number>> = { light: 0.975, dark: 0.2221 };
 
 /**
- * The palette for a window last set with the Hue and Intensity sliders: the hue becomes a tinted
- * base in both modes, as strong as the intensity, up to the most a base may carry.
+ * Builds a palette from the stored Hue and Intensity slider values that older settings carry. The
+ * hue tints the base in both modes, as strongly as the intensity asks, up to the most a base may
+ * carry. Missing values or zero intensity give {@link NYTE_PALETTE}.
  */
 export function paletteFromTint(hue: unknown, intensity: unknown): Palette {
   if (typeof intensity !== "number" || !(intensity > 0) || typeof hue !== "number") {
@@ -181,9 +185,10 @@ function definePalette(): Persisted<Palette> {
 export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
 
 /**
- * What the owner chose on this Mac. `pointerCursors`, `fontSmoothing`, `reduceTransparency` and
- * `codeBlockWordWrap` are kept for renderers that still read them, but nothing shows or follows
- * them: the cursor, smoothing and transparency follow macOS, and word wrap is the editor's switch.
+ * The appearance settings the owner chose on this Mac. Nothing shows or follows `pointerCursors`,
+ * `fontSmoothing`, `reduceTransparency` or `codeBlockWordWrap`. The cursor, font smoothing and
+ * transparency follow macOS, and word wrap is the editor's setting. They stay for renderers that
+ * read them.
  */
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
@@ -208,6 +213,7 @@ export const preferences = {
   chatWidth: definePreference("chatWidth", integer(CHAT_WIDTH.min, CHAT_WIDTH.max), 840),
 } as const;
 
+/** What the window shows, with the owner's settings resolved against the system's. */
 export interface Appearance {
   readonly theme: ShellTheme;
   readonly dark: boolean;
@@ -256,7 +262,10 @@ function readAppearance(system: {
   };
 }
 
-/** A mode's inputs ready to generate from, with a `"system"` accent read as the Mac's, or Nyte's. */
+/**
+ * Turns a mode's stored theme into inputs the generator takes. A `"system"` accent becomes
+ * `system`, the accent macOS reports, or Nyte's own accent when that is `null`.
+ */
 export function resolveInputs(theme: ModeTheme, system: string | null): ThemeInputs {
   return {
     base: theme.base,
@@ -309,6 +318,7 @@ export const appearance = {
 const unrenderedAppearance = (): Appearance =>
   (unrendered ??= readAppearance({ dark: false, reducesTransparency: false }));
 
+/** Returns {@link appearance} and re-renders when it changes. */
 export function useAppearance(): Appearance {
   return useSyncExternalStore(appearance.subscribe, appearance.get, unrenderedAppearance);
 }

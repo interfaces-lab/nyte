@@ -137,6 +137,11 @@ const styles = create({
   },
 });
 
+/**
+ * Shows the editor popup that a language action opened at the caret: a list of places to pick, a
+ * peek at a declaration, a short hint, hover documentation, a rename field or the code actions
+ * menu. Renders nothing when `popup` is undefined.
+ */
 export function DeclarationPopups({
   popup,
   api,

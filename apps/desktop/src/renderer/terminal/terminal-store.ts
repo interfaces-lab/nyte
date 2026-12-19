@@ -174,6 +174,7 @@ function getSnapshot(): TerminalSnapshot {
   return snapshot;
 }
 
+/** Every open terminal tab by its workbench tab ID, re-rendering when any of them changes. */
 export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
   return useSyncExternalStore(listeners.subscribe, getSnapshot, getSnapshot).tabs;
 }
@@ -640,6 +641,10 @@ function ignoreMissing(cause: unknown): void {
   if (!(cause instanceof ServerError && cause.code === "not_found")) throw cause;
 }
 
+/**
+ * Opens, drives and closes terminal tabs. A shell tab runs an interactive shell, and a job tab
+ * shows a background job's terminal read-only. Each action takes the workbench tab ID.
+ */
 export const terminalActions = {
   /** A new shell, or the one a tab kept across a reload; see `startShell`. */
   open({
@@ -703,6 +708,10 @@ export const terminalActions = {
 
     if (feed !== undefined) updateProgram(id, feed.reader.acknowledge());
   },
+  /**
+   * Sends typed input to a shell. Input typed while the shell starts waits and goes once it runs.
+   * Writes go in order, and input that arrives while one is out goes together in the next.
+   */
   write(id: WorkbenchTabId, data: Uint8Array): Promise<void> {
     const tab = getTerminal(id);
     const feed = feeds.get(id);

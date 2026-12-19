@@ -34,6 +34,7 @@ export function readFrame(key: WorkbenchViewKey): WorkbenchFrame {
   return frames.get(key) ?? EMPTY;
 }
 
+/** Merges `patch` into a folder's frame and tells its readers, unless nothing changed. */
 export function updateFrame(key: WorkbenchViewKey, patch: Partial<WorkbenchFrame>): void {
   const current = readFrame(key);
   const next = { ...current, ...patch };
@@ -54,6 +55,7 @@ export function updateFrame(key: WorkbenchViewKey, patch: Partial<WorkbenchFrame
   listeners.notify();
 }
 
+/** A folder's frame, re-rendering when it changes. */
 export function useWorkbenchFrame(key: WorkbenchViewKey): WorkbenchFrame {
   const read = (): WorkbenchFrame => readFrame(key);
 

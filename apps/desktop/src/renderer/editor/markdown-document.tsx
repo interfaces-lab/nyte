@@ -97,6 +97,10 @@ const styles = create({
   imageLabel: { color: role.contentSecondary, fontFamily: type.fontSans },
 });
 
+/**
+ * A Markdown file shown as an editable rich-text document, with its frontmatter as a list of
+ * properties above it. Edits are written back into the file's buffer as Markdown.
+ */
 export function MarkdownDocument(input: MarkdownDocumentProps): ReactElement {
   const [session, setSession] = useState<ReturnType<typeof createMarkdownSession>>();
 

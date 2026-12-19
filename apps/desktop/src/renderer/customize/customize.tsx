@@ -43,6 +43,10 @@ function matches(query: string, candidates: readonly (string | undefined)[]): bo
   );
 }
 
+/**
+ * The Customize page: the MCP servers and skills Nyte loads, with a search and a tab for each.
+ * `section` is the tab shown, and `onSection` reports the one picked.
+ */
 export function CustomizeSurface({
   connection,
   section,

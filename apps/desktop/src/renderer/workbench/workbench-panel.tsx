@@ -264,15 +264,15 @@ function WorkbenchSlot({
 }
 
 /**
- * The workbench panel beside a chat, the old `shell/workbench.tsx` for one folder: a resizable
- * column on the chat's end side, or the whole stage while it covers the chat. Beside chat panes
- * it is a `card` of its own, like each of them. Its first row is its header: the first group's
- * tabs, then Maximize and Close. Its body is a pane tree of the folder's slots, which the layout
- * engine places as groups parted by hairlines inside the one card; every group but the first has
- * a header of its own, whose buttons name what they ask of the engine, and closing a group closes
- * its tabs. With no tab the body offers what to open. Closed, the rail stands
- * in its place, as in the old app, or as a `card` it draws nothing and the stage seats the rail
- * inside the focused chat's card; a chat pane's toggle switches between the two.
+ * One folder's workbench panel beside a chat: a resizable column at the chat's end side, or the
+ * whole stage while it covers the chat. Beside chat panes it is a `card` of its own, like each of
+ * them. Its first row is its header: the first group's tabs, then Maximize and Close. Its body is
+ * a pane tree of the folder's slots, which the layout engine places as groups parted by hairlines
+ * inside the one card. Every group but the first has a header of its own, whose buttons name what
+ * they ask of the engine, and closing a group closes its tabs. With no tab, the body offers what
+ * to open. When the panel is closed, the rail stands in its place. As a `card` it draws nothing
+ * when closed, and the stage seats the rail inside the focused chat's card. A chat pane's toggle
+ * switches between the two.
  */
 export function WorkbenchPanel({
   connection,

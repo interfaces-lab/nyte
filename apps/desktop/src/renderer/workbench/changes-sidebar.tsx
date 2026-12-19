@@ -129,6 +129,11 @@ export function ReviewCheckbox({
   );
 }
 
+/**
+ * The Changes view's file tree: every changed file with its status and line counts, and a
+ * checkbox that marks all the shown files viewed. The user can filter it by name, by status and by
+ * whether files were viewed. Clicking a file reveals it with `onRevealPath`.
+ */
 export function ChangesSidebar({
   files,
   activePath,

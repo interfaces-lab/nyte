@@ -13,7 +13,10 @@ export interface LaunchAgentConfig extends ServerCommand {
 }
 
 export interface InstallLaunchAgentInput extends LaunchAgentConfig {
-  /** The version `nyte` prints. */
+  /**
+   * The version of `input.nyte`, as `nyte --version` prints it. An installed agent that runs a
+   * newer `nyte` is kept.
+   */
   readonly version: string;
   readonly homeDir?: string;
 }
@@ -90,7 +93,10 @@ function unescapeXml(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
-/** The `nyte` the installed login agent runs, if there is one. */
+/**
+ * Returns the path of the `nyte` that the installed login agent runs. Returns `undefined` when no
+ * agent is installed or its plist names no program.
+ */
 export function launchAgentNyte(homeDir = homedir()): string | undefined {
   const plist = installed(launchAgentPath(homeDir));
   const program = plist === undefined ? null : /<array>\s*<string>([^<]*)<\/string>/u.exec(plist);
@@ -99,10 +105,10 @@ export function launchAgentNyte(homeDir = homedir()): string | undefined {
 }
 
 /**
- * Writes the login agent for `input`, replacing one written for another `nyte`, Electron or home,
- * unless the `nyte` it runs is newer than `input`'s: launching an older app doesn't take the login
- * agent back. An agent that already matches isn't touched, so macOS doesn't report it as a new
- * login item on every launch. Answers whether it wrote one.
+ * Writes the login agent for `input`, replacing one written for another `nyte`, Electron or home.
+ * An agent that runs a newer `nyte` than `input.version` is kept, so launching an older copy of the
+ * app doesn't take the login agent back. An agent that already matches isn't touched, so macOS
+ * doesn't report it as a new login item on every launch. Resolves to whether it wrote the agent.
  */
 export async function installLaunchAgent(input: InstallLaunchAgentInput): Promise<boolean> {
   const path = launchAgentPath(input.homeDir);

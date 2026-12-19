@@ -12,19 +12,26 @@ import { BrowserShieldStore } from "./browser-shield.ts";
 import { trustedSender } from "../trusted-sender.ts";
 import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys.ts";
 
+/** The integrated browser's main-process side, as {@link startBrowserHost} returns it. */
 export interface BrowserHost {
+  /** Every page the app windows host, Browser tabs and agent pages alike. */
   readonly surfaces: BrowserSurfaces;
   /**
-   * Lets the window host page guests. Its pages go when it closes or crashes; a reload keeps them
-   * for the page that loads next.
+   * Lets the window host page guests and use the browser's IPC calls. Its pages are released when
+   * it closes or crashes. A reload keeps them for the renderer that loads next.
    */
   hostWindow(window: BrowserWindow): void;
+  /**
+   * Removes the IPC handlers, closes every guest, takes the handlers off the shared session and
+   * saves the history.
+   */
   stop(): void;
 }
 
 /**
- * The integrated browser's main side, the old desktop's `BrowserSurfaces` wiring: the app windows
- * host every page as a `<webview>` guest, and this answers their renderers' browser calls.
+ * Starts the integrated browser's main-process side. The app windows host every page as a
+ * `<webview>` guest, and this answers their renderers' browser calls. It refuses a call unless it
+ * comes from the main frame of a window passed to {@link BrowserHost.hostWindow}.
  */
 export function startBrowserHost(): BrowserHost {
   const windows = new Map<HostWindow, BrowserWindow>();

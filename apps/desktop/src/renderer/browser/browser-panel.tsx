@@ -290,8 +290,8 @@ interface BrowserPanelProps {
 }
 
 /**
- * A Browser tab: the page in a `<webview>` guest placed over the slot, with the old toolbar. An
- * agent's page shows here too, marked while the agent is at work; clicking into it takes it over.
+ * A Browser tab: its toolbar, and the page in a `<webview>` guest placed over the tab's slot. An
+ * agent's page shows here too, marked while the agent is at work. Clicking into it takes it over.
  */
 export function BrowserPanel({
   surface,

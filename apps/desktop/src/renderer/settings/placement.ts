@@ -3,13 +3,15 @@ import { SECTION_PAGES } from "./sections.ts";
 import type { SettingsSection } from "./sections.ts";
 
 /**
- * Server settings shown together on a page: on the app's pages, those one source declares; on
- * Extensions, those under one section title.
+ * Server settings shown together on a page. On the app's pages a group holds the settings one
+ * source declares. On Extensions it holds those under one section title.
  */
 export interface SettingsGroup {
+  /** Tells the groups on a page apart: the source, or `section:<title>` on Extensions. */
   readonly key: string;
   /** The group's heading, when the page has more than one kind to tell apart. */
   readonly title: string | undefined;
+  /** The group's settings, in the order the server sent them. */
   readonly settings: readonly SettingsSetting[];
 }
 
@@ -48,8 +50,9 @@ const DRAWN: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a page draws `id` with a control of its own rather than as a plain row: the settings
- * the server merged, under their old and new IDs, and the terminal theme the code theme replaces.
+ * Whether a page draws the setting `id` with a control of its own rather than as a plain row. These
+ * are the settings the server merged, under their old and new ids, the web search keys, and the
+ * terminal theme, which the code theme replaces.
  */
 export function drawnByPage(id: string): boolean {
   return DRAWN.has(id) || id.startsWith("web.search.key.");
@@ -66,18 +69,19 @@ function declaredPage(setting: SettingsSetting): SettingsSection | undefined {
 }
 
 /**
- * The page a server setting shows on: the one its `page` names; for a server from before pages,
- * the one its section's settings moved to; otherwise Extensions.
+ * The page a server setting shows on. That is the page its `page` field names. A server that sends
+ * no `page` gets the page its section maps to in {@link SECTION_PAGES}. Anything else shows on
+ * Extensions.
  */
 export function settingPage(setting: SettingsSetting): SettingsSection {
   return declaredPage(setting) ?? SECTION_PAGES[setting.section?.trim() ?? ""] ?? "extensions";
 }
 
 /**
- * Where each setting `settings.watch` declares shows in Settings, in the order the server sent
- * them. On the app's pages they're grouped by the source that declares them; on Extensions, by
- * their section's title, or their source's when they have none. Only settings of a type this
- * client draws a field for are placed, and none a page draws itself.
+ * Sorts the settings `settings.watch` declares onto Settings pages, in the order the server sent
+ * them. On the app's pages they're grouped by the source that declares them. On Extensions they're
+ * grouped by their section's title, or by their source when they have none. It skips settings of a
+ * type this client has no field for, and those a page draws itself.
  */
 export function placeSettings(
   settings: readonly SettingsSetting[],

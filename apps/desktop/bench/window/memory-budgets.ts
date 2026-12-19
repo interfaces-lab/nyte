@@ -3,24 +3,29 @@ import type { MemoryReport, MemorySample } from "./memory-bench.ts";
 /** How many pages an agent's browser keeps warm once nothing shows them (`WARM_POOL_LIMIT` in main). */
 export const WARM_POOL_LIMIT = 6;
 
+/** A budget the session went over. */
 export interface Breach {
+  /** What the budget limits. */
   readonly budget: string;
+  /** The point in the session it was measured at. */
   readonly scenario: string;
   readonly measured: number;
   readonly limit: number;
   readonly unit: "MB" | "MB a round" | "windows" | "web contents";
 }
 
-/**
- * The budgets a long session has to stay inside. The portable ones compare a run with itself, so
- * they hold on any Mac: what is left once everything is closed against idle, and what each round
- * adds after the first. The absolute ones are this repository's measured Apple silicon numbers
- * with room to spare, and hold only on a machine like it.
- */
 type Measure = "Browser" | "renderer (windows)" | "renderer (browser guests)" | "GPU IOSurface";
 
 type Growth = "main heap" | "window heap" | "GPU IOSurface";
 
+/**
+ * The budgets a long session has to stay inside.
+ *
+ * The portable ones compare a run with itself, so they hold on any Mac: what is left once
+ * everything is closed against idle, and what each round adds after the first. The absolute ones
+ * are this repository's measured Apple silicon numbers with room to spare, and hold only on a
+ * machine like it.
+ */
 export const BUDGETS: {
   readonly closedOverIdleMB: readonly (readonly [Measure, number])[];
   readonly growthPerRoundMB: Readonly<Record<Growth, number>>;
@@ -62,7 +67,11 @@ function find(report: MemoryReport, label: string): MemorySample | undefined {
   return report.samples.find((sample) => sample.label === label);
 }
 
-/** Checks a session against the budgets; `absolute` adds the ones only this repository's machine meets. */
+/**
+ * Checks a session against the budgets and returns each one it went over. `absolute` adds the
+ * budgets only this repository's machine meets. Throws when the session has no idle sample or no
+ * sample after closing, since then it didn't finish.
+ */
 export function checkMemory(report: MemoryReport, absolute: boolean): Breach[] {
   const breaches: Breach[] = [];
   const over = (breach: Breach): void => {
@@ -153,6 +162,7 @@ export function checkMemory(report: MemoryReport, absolute: boolean): Breach[] {
   return breaches;
 }
 
+/** Writes a breach as one line for a test failure or a report. */
 export function describeBreach(breach: Breach): string {
   return `${breach.budget} (${breach.scenario}): measured ${String(breach.measured)} ${breach.unit}, budget ${String(breach.limit)} ${breach.unit}`;
 }

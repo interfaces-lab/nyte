@@ -13,6 +13,10 @@ import type { FileTab } from "./file-store.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 
+/**
+ * The collapsible outline under the explorer: the symbols of the open file, indented by depth.
+ * Clicking a symbol moves the editor to its line. The open state is the shared outline setting.
+ */
 export function FileOutline({
   viewKey,
   file,

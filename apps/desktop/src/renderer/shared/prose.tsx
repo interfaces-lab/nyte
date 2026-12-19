@@ -11,13 +11,18 @@ import { inlineCodeReference } from "../markdown/code-citations.ts";
 
 const NO_FILES: readonly MentionFile[] = [];
 
+/** The file or folder a citation in {@linkcode Prose} opens, with its lines when it names them. */
 export type ProseFileTarget = MarkdownFileTarget;
 
 export interface ProseProps {
   readonly markdown: string;
+  /** Marks Markdown that is still arriving. */
   readonly streaming?: boolean;
+  /** The folder's files, so the relative paths that links and code spans name show as citations. */
   readonly files?: readonly MentionFile[];
+  /** Opens a cited file or folder. */
   readonly onOpenFile?: (target: ProseFileTarget) => void;
+  /** Opens an `http` or `https` link. Outside the app by default. */
   readonly onOpenUrl?: (url: string) => void;
 }
 

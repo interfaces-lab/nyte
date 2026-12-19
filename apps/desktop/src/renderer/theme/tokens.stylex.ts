@@ -10,9 +10,9 @@ export const sidebarMotion = defineVars({
   },
   "--nyte-sidebar-slide-offset": "-100%",
   /**
-   * The sidebar opening and closing: the card's edge and its first row's inset travel together on
-   * a critically damped spring (stiffness 1000, damping 2√1000, mass 1), sampled into `linear()`.
-   * It is 99.8% of the way at 275ms and never overshoots.
+   * How long the sidebar takes to open and close. The card's edge and its first row's inset move
+   * together on a critically damped spring (stiffness 1000, damping 2√1000, mass 1), sampled into
+   * the `linear()` easing below. It is 99.8% of the way there at 275ms and never overshoots.
    */
   "--nyte-sidebar-resize-duration": {
     default: "400ms",
@@ -33,7 +33,10 @@ export const settingsDensity = defineVars({
 
 export const layout = defineVars({
   "--nyte-shell-header-height": "36px",
-  /** Where the window's head starts: 15px past the lights `macOSTrafficLightPosition` places, which end 78px in. */
+  /**
+   * Where the window's title row starts, 15px past the traffic lights. `macOSTrafficLightPosition`
+   * places the lights so they end 78px in.
+   */
   "--nyte-titlebar-traffic-light-inset": "calc(93px / var(--nyte-window-zoom, 1))",
   "--nyte-shell-card-inset": "8px",
   "--nyte-shell-lead-clear": "0px",

@@ -24,17 +24,22 @@ export interface CommandEditor {
 }
 
 /**
- * Nyte's editing commands, run by the editor's host before Pierre sees the key: each one reads the document and
- * selections, then makes its edits as one undo step with `applyEdits` and puts the selections it computed in place.
- * Keys are read the way Pierre reads its keymap, by the key or by its physical code. The returned function takes a
- * keydown and the editor, and is true when it took the key.
+ * Builds the keydown handler for Nyte's own editing commands. The editor's host calls it before
+ * Pierre sees the key, and it returns true when it ran a command. Each command reads the document
+ * and selections, makes its edits as one undo step with `applyEdits`, then puts the selections it
+ * computed in place. A key matches by its character or by its physical code, as Pierre's keymap
+ * does.
  *
- * They are VS Code's keys where Pierre's own keymap leaves them out or binds them differently: ⌘D adds the next
- * occurrence as whole words when it starts from a bare caret, ⇧⌘K deletes the line, ⇧⌥I puts a caret at the end of
- * each selected line, ⌘F2 selects every occurrence (⇧⌘L adds the selection to chat), ⇧⌘Enter inserts a line above,
- * ⌥⌘↑ / ⌥⌘↓ add a caret above or below, and ⌃J joins lines on the Mac. ⇧⌘U toggles case, as in GoLand. Off the
- * Mac ⌃⇧J joins lines, as in GoLand, because ⌃J opens the side chat there. Pressing ⌥ twice and holding it adds a
- * caret with ↑ / ↓, as in GoLand.
+ * The keys follow VS Code where Pierre's keymap leaves them out or binds them differently. Off the
+ * Mac, ⌘ is Ctrl.
+ * - ⌘D adds the next occurrence, as whole words when it starts from a bare caret.
+ * - ⌘F2 selects every occurrence, since ⇧⌘L adds the selection to chat.
+ * - ⇧⌘K deletes the line, and ⇧⌘Enter inserts a line above.
+ * - ⇧⌥I puts a caret at the end of each selected line.
+ * - ⌥⌘↑ and ⌥⌘↓ add a caret above or below, except on Linux.
+ * - ⇧⌘U toggles case, as in GoLand.
+ * - ⌃J joins lines on the Mac. Elsewhere it is ⌃⇧J, as in GoLand, because ⌃J opens the side chat.
+ * - Tapping ⌥ twice and holding it adds a caret with ↑ or ↓, as in GoLand.
  */
 export function createEditorCommands(
   platform: string,

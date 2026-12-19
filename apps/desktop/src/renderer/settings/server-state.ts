@@ -4,18 +4,27 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import type { ShellServerDrift } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 
-/** How the Nyte Server entry reads: running, running an older build than installed, starting or stopped. */
+/**
+ * How the Nyte Server entry reads. `update` means the server runs a different build from the one
+ * installed.
+ */
 export type ServerStatus = "running" | "update" | "starting" | "stopped";
 
+/** The server as the Settings window sees it, from {@link useServerState}. */
 export interface ServerState {
   readonly status: ServerStatus;
+  /** This window's connection to the server. */
   readonly connection: ConnectionState;
-  /** Which build runs beside the installed one; nothing until main answers, or where it can't. */
+  /**
+   * The running build beside the installed one. It is `undefined` until the main process answers,
+   * and stays so where it can't.
+   */
   readonly drift: ShellServerDrift | undefined;
-  /** Reads the builds again, after a restart, a stop or a start. */
+  /** Reads the builds again. Call it after a restart, a stop or a start. */
   readonly refresh: () => void;
 }
 
+/** The label shown for each status. */
 export const STATUS_LABEL: Readonly<Record<ServerStatus, string>> = {
   running: "Running",
   update: "Update ready",
@@ -28,7 +37,7 @@ export function drifted(drift: ShellServerDrift | undefined): boolean {
   return drift?.running !== undefined && drift.running.build !== drift.installed.build;
 }
 
-/** The entry's status from this window's connection and the builds main reads. */
+/** Works out the entry's status from this window's connection and the builds main reads. */
 export function serverStatus(
   connection: ConnectionState,
   drift: ShellServerDrift | undefined,
@@ -41,8 +50,9 @@ export function serverStatus(
 
 /**
  * Follows the server for the Settings window: this window's connection, and the running and
- * installed builds from main, read again whenever the connection changes or the window comes
- * forward, since an install puts a new build in place while the window is open.
+ * installed builds from the main process. It reads the builds again whenever the connection
+ * changes or the window comes forward, because an install can put a new build in place while the
+ * window is open.
  */
 export function useServerState(connection: Connection): ServerState {
   const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);

@@ -11,6 +11,11 @@ export interface Persisted<T> {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
+/**
+ * The JSON value under `key` in local storage. A stored value that doesn't match `schema` reads as
+ * `fallback`. A change made in another window of the app reaches subscribers through the `storage`
+ * event. A write that doesn't fit shows a toast and keeps the value for this page only.
+ */
 export function persisted<S extends TSchema, Fallback>(
   key: string,
   schema: S,

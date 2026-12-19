@@ -3,32 +3,48 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import type { ReviewFile } from "@nyte-ai/sdk/server";
 import { createContext, use, useSyncExternalStore } from "react";
 
+/** The agents' changes waiting for review in a folder, as `review.watch` last reported them. */
 export interface ReviewSnapshot {
   /** The files under the folder with agents' changes waiting, sorted by path. */
   readonly files: readonly ReviewFile[];
+  /** The same files, by their path in the folder. */
   readonly byPath: ReadonlyMap<string, ReviewFile>;
 }
 
 /** Where a file opened by Next or Previous puts its caret once it knows its hunks. */
 export type ReviewJump = "first" | "last";
 
+/**
+ * A window's view of the agents' changes waiting for review in its folder, shared by the editors, the Changes
+ * view and the status bar. It also carries Next and Previous across files, as jumps a file's editor takes once it
+ * opens.
+ */
 export interface ReviewFeed {
+  /** Calls `listener` whenever the snapshot changes. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
+  /** The latest snapshot. It keeps its identity until something changes. */
   readonly get: () => ReviewSnapshot;
   /** Follows `review.watch` until the returned function is called. */
   readonly start: () => () => void;
-  /** Keeps the changes waiting in `path` with the version last seen. */
+  /**
+   * Keeps the changes waiting in `path`, as of the version last seen. With `base`, it keeps only part of them:
+   * `base` is the base held now with the kept hunks applied, and the other hunks still wait. Resolves to
+   * `conflict` when the entry changed since, and to `gone` when nothing waits in the file any more.
+   */
   readonly keep: (path: string, base?: string) => Promise<"kept" | "conflict" | "gone">;
+  /** Keeps every change waiting in the folder. Resolves to how many files had changes waiting. */
   readonly keepAll: () => Promise<number>;
   /** Asks the editor that opens `path` next to go to its first or last hunk. */
   readonly requestJump: (path: string, at: ReviewJump) => void;
   /** Takes the jump asked for `path`, once. */
   readonly takeJump: (path: string) => ReviewJump | undefined;
+  /** Calls `listener` whenever a jump is asked for. Returns the function that stops it. */
   readonly subscribeJumps: (listener: () => void) => () => void;
 }
 
 const EMPTY: ReviewSnapshot = { files: [], byPath: new Map() };
 
+/** A {@linkcode ReviewFeed} for `folder`. It follows nothing until `start` is called. */
 export function createReviewFeed(
   connection: Pick<Connection, "call" | "watch">,
   folder: string,
@@ -165,6 +181,7 @@ const NO_FEED = {
   get: () => EMPTY,
 };
 
+/** The window's review snapshot, which re-renders on each change. It is empty where no feed is provided. */
 export function useReviewSnapshot(): ReviewSnapshot {
   const feed = use(ReviewFeedContext) ?? NO_FEED;
 

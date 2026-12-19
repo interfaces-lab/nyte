@@ -23,15 +23,19 @@ import type { ColorScheme, ThemeChoice, VscodeTheme } from "../theme/vscode-them
 import { SettingsRow } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 
-/** What follows the app's theme rather than a code theme of its own. */
+/** The option value that follows the app's theme instead of a code theme of its own. */
 export const THEME_FOLLOWED = "nyte";
 
+/** One code theme in the picker. */
 interface CodeThemeOption {
+  /** Tells the option apart in the picker: {@link THEME_FOLLOWED}, or `<source>:<name>`. */
   readonly value: string;
   readonly label: string;
+  /** What picking the option stores. */
   readonly choice: ThemeChoice;
 }
 
+/** A group of code themes in the picker, with its heading when it has one. */
 interface CodeThemeGroup {
   readonly label: string | undefined;
   readonly options: readonly CodeThemeOption[];
@@ -45,7 +49,10 @@ function option(source: "built-in" | "imported", theme: VscodeTheme): CodeThemeO
   };
 }
 
-/** The code themes `scheme` offers: following the app's theme, then the imported, then the built-in. */
+/**
+ * The code themes offered for `scheme`: following the app's theme, then the imported ones, then
+ * the built-in ones.
+ */
 export function codeThemeGroups(
   scheme: ColorScheme,
   imported: readonly VscodeTheme[],
@@ -74,7 +81,7 @@ export function codeThemeGroups(
   return groups.filter((group) => group.options.length > 0);
 }
 
-/** Picks the code theme for `scheme`'s mode by its option's value. */
+/** Picks the code theme for `scheme` by its option's value. An unknown value does nothing. */
 export function chooseCodeTheme(scheme: ColorScheme, value: string): void {
   const found = codeThemeGroups(scheme, preferences.importedThemes.get())
     .flatMap((group) => group.options)
@@ -90,7 +97,10 @@ function importedWithout(theme: VscodeTheme): VscodeTheme[] {
     .filter((other) => other.name !== theme.name || other.scheme !== theme.scheme);
 }
 
-/** Adds a VS Code or iTerm2 theme file and picks it for the mode its background belongs to. */
+/**
+ * Adds a VS Code or iTerm2 theme file and picks it for the mode its background belongs to. A file
+ * it can't parse shows an error toast instead.
+ */
 export async function importCodeTheme(file: File): Promise<void> {
   const content = await file.text();
 
@@ -111,7 +121,7 @@ export async function importCodeTheme(file: File): Promise<void> {
   }
 }
 
-/** Removes an imported theme; a mode that used it follows the app's theme again. */
+/** Removes an imported theme. A mode that used it follows the app's theme again. */
 export function removeCodeTheme(theme: VscodeTheme): void {
   const choices = preferences.themes.get();
   const choice = choices[theme.scheme];

@@ -20,10 +20,13 @@ export interface OsVerbsOptions {
   readonly checkForUpdates: () => Promise<ShellUpdateStatus>;
   readonly getAppInfo: () => ShellAppInfo;
   readonly onWindowReady: (window: BrowserWindow) => void;
-  /** Keeps the theme a window asked for, for the next launch's first paint. */
+  /**
+   * Saves the theme a window chose, so the next launch paints its first frame in it. A failed
+   * save is ignored.
+   */
   readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
-  /** Opens the Settings window, on `page` when a window names one. */
+  /** Opens the Settings window, on `page` when the asking window names one. */
   readonly openSettings: (page?: string) => void;
 }
 
@@ -46,6 +49,12 @@ function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
 }
 
+/**
+ * Registers the IPC handlers behind the window bridge's OS calls: dialogs, links, theme, zoom,
+ * notifications, fonts, accent colour and the clipboard. Messages from anywhere but an app
+ * window's main frame are refused or ignored. Returns a function that removes the handlers and
+ * stops watching the accent colour.
+ */
 export function registerOsVerbs(options: OsVerbsOptions): () => void {
   const handledChannels: string[] = [];
   const listenedChannels: [string, (event: IpcMainEvent, ...args: unknown[]) => void][] = [];

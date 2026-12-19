@@ -38,21 +38,24 @@ type PathChange =
   | { readonly kind: "added"; readonly file: string }
   | { readonly kind: "manual"; readonly line: string };
 
-/** The version of the `nyte` the app's bundle holds in `resources`, which may differ from the app's. */
+/**
+ * Reads the version of the `nyte` bundled in the app's `resources` folder, from its `nyte.version`
+ * file. It can differ from the app's own version.
+ */
 export async function bundledVersion(resources: string): Promise<string> {
   return (await readFile(join(resources, "nyte.version"), "utf8")).trim();
 }
 
-/** Where the app stages the `nyte` of `version` for this machine's architecture. */
+/** Returns the path, under `stages`, of the staged `nyte` for `version` and this machine's architecture. */
 export function stagedNyte(stages: string, version: string): string {
   return join(stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"), "nyte");
 }
 
 /**
- * Copies the bundle's `nyte` and the engine files it runs beside it into a folder of their own
- * under `stages`, once per version, and answers the staged `nyte`. The server and the login agent
- * run from that copy, so replacing the app's bundle never pulls files out from under a running
- * server. A stage that exists is never written again: a server may be running from it.
+ * Copies the bundle's `nyte`, and the engine files it runs beside, into a folder of its own under
+ * `stages`, and resolves to the staged `nyte`. The server and the login agent run from that copy,
+ * so replacing the app's bundle never pulls files out from under a running server. Each version is
+ * staged once. An existing stage is never written again, because a server may be running from it.
  */
 export async function stageCli(options: {
   readonly resources: string;
@@ -84,11 +87,15 @@ export async function stageCli(options: {
 }
 
 /**
- * Settles the staged CLIs once the app knows which server runs. `~/.nyte/bin/nyte` moves to this
- * app's `nyte` when it points at a stage or runs an older nyte, never when it runs a newer one, so
- * launching an older app doesn't take the command back. A missing command stays missing until the
- * user installs it. Every stage but this app's, the one `~/.nyte/bin/nyte` points at, and those
- * that `keep` names (the running server's, the login agent's) is removed.
+ * Tidies the staged CLIs once the app knows which server runs.
+ *
+ * `~/.nyte/bin/nyte` is pointed at `staged` when it runs an older `nyte` than `version`, or when it
+ * already points at one of the app's stages. It is never moved off a newer `nyte`, so launching
+ * an older copy of the app doesn't take the command back. A missing command stays missing until the
+ * user installs it.
+ *
+ * Then every stage is removed except this app's, the one `~/.nyte/bin/nyte` points at, and those of
+ * the `nyte` paths in `keep`, such as the running server's and the login agent's.
  */
 export async function adoptStagedCli(
   nyteHome: string,
@@ -117,7 +124,10 @@ export async function adoptStagedCli(
   }
 }
 
-/** The version a `nyte` prints, or undefined when it can't be run. */
+/**
+ * Runs `path --version` and resolves to what it prints. Resolves to `undefined` when it can't be
+ * run, prints nothing, or takes longer than ten seconds.
+ */
 export async function nyteVersion(path: string): Promise<string | undefined> {
   const ran = await execute(path, ["--version"], { timeout: 10_000 }).catch(() => undefined);
   const version = ran?.stdout.trim();

@@ -47,6 +47,12 @@ export interface CompletionPopup {
   readonly selected: number;
 }
 
+/**
+ * Code completion for one file's editor. Asks the folder's language server for completions when
+ * the user types a trigger character, pauses in a word, or presses ⌃Space. Filters them as the
+ * word grows, and inserts the one picked. The editor feeds it keys, edits, caret moves and scrolls, and gets back the
+ * popup to show. Does nothing for a read-only file or one outside the folder.
+ */
 export function useCompletion(input: {
   readonly path: string;
   /** The folder's language API and the folder, undefined for a file outside it. */

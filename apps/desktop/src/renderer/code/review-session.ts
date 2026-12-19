@@ -21,17 +21,23 @@ import type { ReviewHunk } from "./review-hunks.ts";
 
 /** Lines a comment is about: 1-based and inclusive, in the file as it is now or, `old`, in base. */
 export interface CommentLines {
+  /** `new` for lines of the file as it is now, `old` for lines of base. */
   readonly side: "new" | "old";
+  /** The first line. */
   readonly start: number;
+  /** The last line. */
   readonly end: number;
 }
 
 /** A line comment being written, shown after the annotation line `anchor`. */
 export interface CommentDraft {
+  /** The lines the comment is about. */
   readonly lines: CommentLines;
+  /** The 1-based line of the file the comment box shows after, or 0 for the top of the file. */
   readonly anchor: number;
   /** Before the removed lines shown at `anchor`, or after them when the comment is about them. */
   readonly place: "before" | "after";
+  /** The text of the lines, which goes to the chat with the comment. */
   readonly code: string;
 }
 
@@ -52,19 +58,31 @@ interface ReviewState {
 
 /** What the window asks of the review in a document: the active editor's commands. */
 export interface DocumentReview {
+  /** The hunks waiting in the file, or undefined while nothing in it waits for review. */
   readonly hunks: () => readonly ReviewHunk[] | undefined;
+  /** The 0-based line the caret is on, or undefined before the editor reports one. */
   readonly caretLine: () => number | undefined;
+  /** Keeps the hunk under the caret. */
   readonly keep: () => void;
+  /** Undoes the hunk under the caret and saves the file. */
   readonly undo: () => void;
+  /** Opens a comment on the selected lines. */
   readonly comment: () => void;
+  /** Puts the caret on the first line of hunk `index` and scrolls to it. */
   readonly jumpTo: (index: number) => void;
 }
 
+/** What a {@linkcode ReviewSession} needs from the document it reviews. */
 export interface ReviewSessionInput {
+  /** The connection that removes a file Undo takes back to nothing. */
   readonly connection: Pick<Connection, "call">;
+  /** The window's folder. */
   readonly folder: string;
+  /** The file's path in the folder. */
   readonly path: string;
+  /** The folder's review feed, or null where nothing reviews. */
   readonly feed: ReviewFeed | null;
+  /** The editor showing the file, or undefined before it attaches. */
   readonly editor: () =>
     | {
         getText(): string;
@@ -73,10 +91,12 @@ export interface ReviewSessionInput {
         getViewState(): { readonly selections?: EditorSelection[] };
       }
     | undefined;
+  /** The code view the editor draws in, where the review draws its annotations. */
   readonly viewer: () => {
     getItem(id: string): CodeViewItem<undefined> | undefined;
     updateItem(item: CodeViewItem<undefined>): boolean;
   } | null;
+  /** Called with how many hunks wait in the file, or undefined when the file has no review entry or the session stops. */
   readonly onCount?: (count: number | undefined) => void;
   /** The file an agent made was removed by Undo. */
   readonly onRemoved?: () => void;
@@ -171,10 +191,12 @@ export class ReviewSession {
     this.loaded = text;
   }
 
+  /** Keeps what the owner typed in the comment box. */
   setCommentWords(words: string): void {
     this.commentWords = words;
   }
 
+  /** Calls `listener` whenever the review's state changes. Returns the function that stops it. */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
 
@@ -183,6 +205,7 @@ export class ReviewSession {
     };
   };
 
+  /** The review's state now, for `useSyncExternalStore`. */
   readonly get = (): ReviewState => this.state;
 
   /** Follows the feed's entry for the file, and jumps asked of it, until the returned function runs. */
@@ -234,6 +257,7 @@ export class ReviewSession {
     this.draw();
   }
 
+  /** Follows the caret, which decides the hunk Keep and Undo act on. */
   caretMoved(selections: readonly EditorSelection[] | undefined): void {
     const primary = selections?.at(-1);
     const head =
@@ -242,16 +266,22 @@ export class ReviewSession {
     this.set({ caret: head?.line });
   }
 
+  /** Makes hunk `hunk`, under the pointer, the one whose actions show. -1 hands back to the caret's hunk. */
   pointerAt(hunk: number): void {
     if (hunk === this.hover) return;
     this.hover = hunk;
     this.set({});
   }
 
+  /** Keeps hunk `index`, so it no longer waits for review. */
   keep(index: number): void {
     void this.act(index, (hunk, entry) => this.keepPath(keptBase(entry.base, hunk)));
   }
 
+  /**
+   * Puts base's lines back in place of hunk `index` and saves the file. Undoing the whole of a file an agent made
+   * removes the file.
+   */
   undo(index: number): void {
     void this.act(index, async (hunk, entry, text) => {
       const editor = this.input.editor();
@@ -269,10 +299,12 @@ export class ReviewSession {
     });
   }
 
+  /** Keeps every hunk waiting in the file. */
   keepFile(): void {
     void this.run(() => this.keepPath());
   }
 
+  /** Puts the whole file back as base has it and saves it, or removes it when an agent made it. */
   undoFile(): void {
     const entry = this.state.entry;
     const editor = this.input.editor();
@@ -346,12 +378,13 @@ export class ReviewSession {
     });
   }
 
+  /** Closes the comment box and drops what was typed in it. */
   closeComment(): void {
     this.commentWords = "";
     this.set({ comment: null });
   }
 
-  /** Adds the open comment to the docked chat's composer; false when no chat is open to take it. */
+  /** Adds the open comment to the docked chat's composer. Returns false when no chat is open to take it. */
   sendComment(words: string): boolean {
     const draft = this.state.comment;
 
@@ -381,6 +414,7 @@ export class ReviewSession {
     return true;
   }
 
+  /** Puts the caret on the first line of hunk `index` and scrolls to it. */
   jumpTo(index: number): void {
     const hunk = this.state.hunks[index];
 

@@ -10,7 +10,7 @@ const HEAD_BLOCK_START = `calc(${shell.cardInset} - 1px)`;
 const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
 
 export const titlebarStyles = create({
-  /** The sidebar toggle, on the row the traffic lights sit on. Nothing else is pinned to the window. */
+  /** The sidebar toggle, on the row the traffic lights sit on. Nothing else is pinned there. */
   head: {
     position: "absolute",
     zIndex: layer.chrome,

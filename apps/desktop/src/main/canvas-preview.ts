@@ -175,8 +175,10 @@ async function previewOffscreen(
 }
 
 /**
- * Answers a window's `canvas.preview`: an offscreen window loads the asking window's page as the
- * preview page, the old desktop's offscreen previewer, and draws the canvas there.
+ * Answers the app windows' `canvas.preview` calls. An offscreen window loads the asking window's
+ * page in preview mode and renders the canvas there. A new request with the same ID, a cancel
+ * message, or the asking window closing stops a run. Calls from anywhere but an app window's main
+ * frame are refused. Returns a function that removes the IPC handlers and stops every run.
  */
 export function registerCanvasPreview(): () => void {
   const running = new Map<string, AbortController>();

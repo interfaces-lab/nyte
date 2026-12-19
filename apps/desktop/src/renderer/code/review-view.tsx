@@ -42,7 +42,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewSession {
 }
 
 /**
- * Keeps the hunk under the pointer for review's actions: pass to the element around the editor.
+ * Pointer handlers that tell `session` which hunk is under the pointer, so its actions show there. Spread them on
+ * the element around the editor.
  */
 export function reviewPointerHandlers(session: ReviewSession) {
   return {
@@ -83,7 +84,7 @@ export function fromReviewUi(event: { readonly nativeEvent: Event }): boolean {
     .some((node) => node instanceof HTMLElement && node.hasAttribute("data-review-ui"));
 }
 
-/** What review shows in the annotation row after `line`: a comment box, a hunk's removed lines and actions. */
+/** What review shows in the annotation row after `line`: a comment box, or a hunk's removed lines and actions. */
 export function ReviewAnnotation({
   session,
   line,

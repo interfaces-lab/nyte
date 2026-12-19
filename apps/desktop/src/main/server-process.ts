@@ -6,18 +6,24 @@ import { errorMessage } from "../shared/error-message.ts";
 
 const execute = promisify(execFile);
 
+/** What `nyte server status --json` reports. */
 export interface ServerStatus {
   readonly state: "running" | "stopped" | "unresponsive";
   /** The running server's version, when it answers. */
   readonly version: string | undefined;
+  /** The running server's build ID, when it answers. */
   readonly build: string | undefined;
-  /** The build of the `nyte` that read the status. */
+  /** The build ID of the `nyte` that read the status. */
   readonly thisBuild: string;
   readonly engine: "connected" | "not_connected" | undefined;
 }
 
+/** How the app runs its `nyte` to control the server. */
 export interface ServerCommand {
-  /** The app's staged `nyte`, beside the engine it runs; never the one inside the bundle, which an install replaces. */
+  /**
+   * The app's staged `nyte`, which sits beside the engine it runs. Never the one inside the app
+   * bundle, because installing an update replaces that.
+   */
   readonly nyte: string;
   readonly nyteHome: string;
   /** The Electron that runs the engine as Node. */
@@ -62,7 +68,11 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
-/** Runs `nyte server <verb>` for the app's home, with the app's Electron as the engine's Node. */
+/**
+ * Runs `nyte server <verb>` for the app's Nyte home. `start` and `restart` run the engine with the
+ * app's Electron as Node. Rejects with what the command printed to stderr when it fails, or after
+ * a minute.
+ */
 export async function runServer(
   command: ServerCommand,
   verb: "start" | "restart" | "stop",
@@ -85,21 +95,25 @@ export async function runServer(
   });
 }
 
+/**
+ * How {@link ensureServer} ended: a server already ran, with its status, this app started one, or
+ * it failed, with a message to show.
+ */
 export type ServerStart =
   | { readonly kind: "running"; readonly status: ServerStatus }
   | { readonly kind: "started" }
   | { readonly kind: "failed"; readonly message: string };
 
-/** Whether the server runs another build than the `nyte` that read `status`. */
+/** Reports whether a running server is on another build than the `nyte` that read `status`. */
 export function drifted(status: ServerStatus): boolean {
   return status.state === "running" && status.build !== status.thisBuild;
 }
 
 /**
- * Makes sure the app's server runs: started with the app's `nyte` when it isn't running, and left
- * alone when it is, on whatever build. A server on another build, older or newer than the app's,
- * keeps running until the owner restarts it; the answer carries its status so the drift shows.
- * The server outlives the app, as the old host did.
+ * Makes sure the app's server runs. When none runs, it starts one with the app's `nyte`. A server
+ * that already runs is left alone, whatever its build, and keeps running until the person restarts
+ * it. The answer carries its status, so the app can show when it runs another build. The server
+ * outlives the app. Never rejects: a failure comes back as `failed`.
  *
  * Only a server that answers `server.version` is taken as one: the old app's host listens on the
  * same socket but doesn't speak this API, and `nyte server status` reads it as `unresponsive`.

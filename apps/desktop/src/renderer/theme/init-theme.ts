@@ -34,6 +34,10 @@ function keepSystemAccent(color: string | null): void {
   if (color !== null && color !== systemAccent.get()) systemAccent.set(color);
 }
 
+/**
+ * Applies the stored appearance to the window and keeps it applied as settings, the system accent,
+ * full screen and zoom change. Call it once, before the first render.
+ */
 export function initTheme(): void {
   const shell = getShellBridge();
   const root = document.documentElement;

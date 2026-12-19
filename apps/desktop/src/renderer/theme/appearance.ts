@@ -27,6 +27,10 @@ export function applyPointerCursors(enabled: boolean): void {
   toggle(arrow, !enabled);
 }
 
+/**
+ * Turns the window's translucent surfaces opaque when `reduced` is true. They are always opaque off
+ * macOS, where the window has no vibrancy behind it.
+ */
 export function applyTransparency(reduced: boolean): void {
   toggle(opaque, reduced || document.documentElement.dataset["platform"] !== "darwin");
 }

@@ -2,22 +2,33 @@ import { nyteVersion } from "./native/cli.ts";
 import { ensureServer, runServer, serverStatus } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
+/** One build of the Nyte server. */
 export interface ServerBuild {
+  /** The version `nyte --version` prints. */
   readonly version: string;
+  /** The build ID, which tells two builds of the same version apart. */
   readonly build: string;
 }
 
-/** The build the server runs beside the one this app would start; they differ until the owner restarts the server. */
+/**
+ * The server build that runs beside the one this app would start. They differ after an update
+ * until the person restarts the server.
+ */
 export interface ServerDrift {
-  /** Undefined while no server answers. */
+  /** The build that runs, or `undefined` while no server answers. */
   readonly running: ServerBuild | undefined;
+  /** The build this app's `nyte` would start. */
   readonly installed: ServerBuild;
 }
 
+/** What the app needs to start, stop and restart its own server. */
 export interface ServerControl {
   /** This app's staged `nyte`, the Nyte home and the app's Electron. */
   readonly command: ServerCommand;
-  /** Reloads the app's windows: their pages come from the server, so they are another build's after a restart. */
+  /**
+   * Reloads the app's windows. Their pages come from the server, so after a restart they belong
+   * to another build until they reload.
+   */
   readonly reload: () => void;
 }
 
@@ -32,7 +43,10 @@ export async function stopServer(control: ServerControl): Promise<void> {
   await runServer(control.command, "stop");
 }
 
-/** Starts this app's build of the server when none runs, and reloads the windows. A running server is left alone. */
+/**
+ * Starts this app's build of the server when none runs, then reloads the windows. A running
+ * server is left alone. Rejects with the reason when the server can't start.
+ */
 export async function startServer(control: ServerControl): Promise<void> {
   const started = await ensureServer(control.command);
 
@@ -40,7 +54,10 @@ export async function startServer(control: ServerControl): Promise<void> {
   if (started.kind === "started") control.reload();
 }
 
-/** Reads which build runs and which one this app's `nyte` would start. */
+/**
+ * Reads which server build runs and which one this app's `nyte` would start. Rejects when the
+ * staged `nyte` can't be run.
+ */
 export async function readServerDrift(control: ServerControl): Promise<ServerDrift> {
   const [status, version] = await Promise.all([
     serverStatus(control.command),

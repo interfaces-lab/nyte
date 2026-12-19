@@ -33,6 +33,7 @@ const execute = promisify(execFile);
 
 /** A recording of a cold start, read for stalls: stretches where the screen didn't change while the mark was up. */
 export interface Recording {
+  /** The screen recording's path. */
   readonly movie: string;
   /** Frames from the recording, a tenth of a second apart, side by side. */
   readonly strip: string | undefined;
@@ -44,8 +45,10 @@ export interface Recording {
   readonly seconds: number;
 }
 
+/** How the splash looked in one theme. */
 export interface SplashLook {
   readonly theme: Theme;
+  /** The recording of the first start with the server down, when one was made. */
   readonly recording: Recording | undefined;
   /** How light the mark drew, 0 to 1, in the captures taken as the splash showed. */
   readonly markLightness: Spread;
@@ -53,18 +56,24 @@ export interface SplashLook {
   readonly screenshots: readonly string[];
 }
 
+/** How steady the local proxy's starting page stayed while the server was down. */
 export interface StartingPage {
   /** Captures taken while the server was down and the starting page refreshed. */
   readonly sampled: number;
   /** Of those, how many had no mark in the middle: a blink. */
   readonly blank: number;
+  /** How much of the middle each capture had drawn, 0 to 1. */
   readonly coverage: Spread;
 }
 
+/** What {@link splashRuns} measured. */
 export interface SplashReport {
+  /** Reveals against a server that answers late. */
   readonly slow: RevealSummary;
+  /** Reveals that started while the server was down. */
   readonly starting: RevealSummary;
   readonly startingPage: StartingPage;
+  /** One per theme. */
   readonly looks: readonly SplashLook[];
 }
 

@@ -100,9 +100,9 @@ type FollowedFile =
   | { readonly kind: "ready"; readonly document: FileDocument };
 
 /**
- * Follows one open file with `files.follow`, the old app's document query refetched on each
- * `documents.watch` event: the first event is the file as it is, and each later one is the file
- * changed on disk. Mount it with a key per path; `retry` follows again after a failure.
+ * Follows one open file with `files.follow`. The first event is the file as it is, and each later
+ * one is the file as it changed on disk. Mount it with a key per path. `retry` follows again after
+ * a failure.
  */
 export function useFollowedFile(
   connection: Connection,

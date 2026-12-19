@@ -3,9 +3,9 @@ import type { Session } from "electron";
 const APP_PERMISSIONS: ReadonlySet<string> = new Set(["clipboard-sanitized-write", "fullscreen"]);
 
 /**
- * Lets the app's own windows have what they use, copying and full screen, and nothing else.
- * Chromium grants what no handler answers, `openExternal` included, which would hand a navigation
- * to the OS; links go out through `shell.openExternal` alone.
+ * Grants the app's own windows the two permissions they use, clipboard writes and full screen, and
+ * denies the rest. Without a handler Chromium grants every request, `openExternal` included, which
+ * would let a page hand a link to the OS. Links leave the app through `shell.openExternal` only.
  */
 export function guardAppSession(
   session: Pick<Session, "setPermissionRequestHandler" | "setPermissionCheckHandler">,

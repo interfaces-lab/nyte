@@ -17,7 +17,10 @@ export function setWorkingChats(next: ReadonlySet<string>): void {
   listeners.notify();
 }
 
-/** A side chat's agent works while its parent's run waits on it; remember the parent to tell. */
+/**
+ * Remembers a side chat's parent. A side chat's agent works while its parent's run waits on it, so
+ * its pages show as driven while the parent's run is at work.
+ */
 export function rememberAgentParent(chat: string, parent: string | undefined): void {
   if (parent === undefined || parents.get(chat) === parent) return;
   parents.set(chat, parent);
@@ -35,7 +38,10 @@ export function agentDriving(surface: string): boolean {
   return working.has(chat) || (parent !== undefined && working.has(parent));
 }
 
-/** Whether the chat that opened this page has a run at work, the old "agent is driving" mark. */
+/**
+ * Whether an agent is driving this page, as {@link agentDriving} decides. Re-renders when a chat's
+ * run starts or stops, or a side chat's parent becomes known.
+ */
 export function useAgentDriving(surface: string): boolean {
   return useSyncExternalStore(
     listeners.subscribe,

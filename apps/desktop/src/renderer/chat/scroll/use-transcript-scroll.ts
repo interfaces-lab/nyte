@@ -64,6 +64,7 @@ export interface TranscriptScrollHandle {
   readonly follow: () => void;
   readonly earlierStalled: boolean;
   readonly askEarlier: () => void;
+  /** Whether the chat opened at its end rather than at a place the reader left it, so only its last screens need to mount first. */
   readonly openedAtEnd: boolean;
 }
 

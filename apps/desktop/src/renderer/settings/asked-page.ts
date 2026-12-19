@@ -2,8 +2,9 @@ import { readOpenSection } from "./sections.ts";
 import type { OpenSection } from "./sections.ts";
 
 /**
- * The page the Settings window was opened on, taken off its address: a reload then stays on the
- * page the owner moved to since, which the window keeps.
+ * Reads the page the Settings window was opened on from its address, then removes it from the
+ * address. A reload then stays on the page the owner moved to, which the window keeps. Returns
+ * `undefined` when the address names no page or one Settings doesn't have.
  */
 export function takeAskedPage(
   where: Pick<Location, "href">,

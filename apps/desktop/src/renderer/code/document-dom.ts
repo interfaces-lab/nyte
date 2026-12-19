@@ -41,8 +41,8 @@ export function cursorFromSelections(
 }
 
 /**
- * Focuses the editor where its caret is, or on `defaultLine` when it has none, without scrolling;
- * false while the editor isn't attached.
+ * Focuses the editor where its caret is, or on `defaultLine` when it has none, without scrolling. Returns false
+ * while the editor isn't attached to its file yet.
  */
 export function focusEditorWithoutScroll(
   editor: Editor | undefined,

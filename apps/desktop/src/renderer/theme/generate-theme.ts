@@ -10,52 +10,73 @@ import {
 } from "./color.ts";
 import type { Oklch } from "./color.ts";
 
+/** The colour mode a theme is drawn for. */
 export type ThemeMode = "light" | "dark";
 
-/** What one mode's theme is generated from. `accent` is a hex here: "system" is resolved before. */
+/** What one mode's theme is generated from. */
 export interface ThemeInputs {
+  /** The window's background colour as a hex. */
   readonly base: string;
+  /** The accent colour as a hex. The caller resolves "system" to the system accent first. */
   readonly accent: string;
-  /** 0 to 100; 30 is the default. */
+  /** How far text and fills stand apart from the base, 0 to 100. The default is 30. */
   readonly contrast: number;
 }
 
+/** The steps of a colour ramp, from 0 at the light end to 150 at the dark end. */
 export const STEPS = [
   0, 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 135, 140, 145, 150,
 ] as const;
 
+/** One step of a colour ramp. */
 export type Step = (typeof STEPS)[number];
 
-/** Nyte's own inputs, which render the built-in ramp exactly. */
+/** The contrast Nyte's own themes use, and the default for a custom one. */
 export const DEFAULT_CONTRAST = 30;
 
+/** Nyte's own inputs for each mode. They render the built-in ramps exactly. */
 export const NYTE_INPUTS: Readonly<Record<ThemeMode, ThemeInputs>> = {
   light: { base: "#ffffff", accent: "#3884d2", contrast: DEFAULT_CONTRAST },
   dark: { base: "#1b1b1b", accent: "#3884d2", contrast: DEFAULT_CONTRAST },
 };
 
-/** How far a base may go before it is toned down, so the window stays glass. */
+/**
+ * How far a base may go before it is toned down, so the window still reads as glass. `chroma` caps
+ * its colourfulness, `darkMax` caps a dark base's lightness and `lightMin` floors a light base's.
+ */
 export const BASE_LIMITS = { chroma: 0.03, darkMax: 0.34, lightMin: 0.86 } as const;
 
-/** What was changed in a base to keep it within `BASE_LIMITS`. */
+/** What was changed in a base to keep it within {@link BASE_LIMITS}. */
 export type BaseAdjustment = "chroma" | "lightness";
 
+/** A ramp step drawn as an ink colour laid over the base at some opacity. */
 export interface TranslucentStep {
+  /** The colour laid over the base. */
   readonly ink: Oklch;
+  /** Its opacity, 0 to 1. */
   readonly alpha: number;
 }
 
+/** The four text colours, from the strongest to the faintest. */
 export type TextLevel = "primary" | "secondary" | "tertiary" | "quaternary";
 
+/** One mode's theme, as {@link generateTheme} builds it from {@link ThemeInputs}. */
 export interface GeneratedTheme {
+  /** The mode it is drawn for. */
   readonly mode: ThemeMode;
   /** The base after toning down. */
   readonly base: Oklch;
+  /** What toning down changed in the base. Empty when the base was within {@link BASE_LIMITS}. */
   readonly adjusted: readonly BaseAdjustment[];
+  /** The neutral ramp as solid colours. */
   readonly opaque: Readonly<Record<Step, Oklch>>;
+  /** The neutral ramp as inks over the base. */
   readonly translucent: Readonly<Record<Step, TranslucentStep>>;
+  /** The accent ramp as solid colours. */
   readonly accentOpaque: Readonly<Record<Step, Oklch>>;
+  /** The accent ramp as inks over the base. */
   readonly accentTranslucent: Readonly<Record<Step, TranslucentStep>>;
+  /** The focus ring colour, with at least {@link FOCUS_CONTRAST} against the base. */
   readonly focus: Oklch;
   /** Each text level as the roles draw it, with their lightness caps applied. */
   readonly text: Readonly<Record<TextLevel, Oklch>>;
@@ -98,7 +119,10 @@ function toned(mode: ThemeMode, raw: Oklch): { base: Oklch; adjusted: BaseAdjust
   return { base: toGamut({ l, c, h: raw.h }), adjusted };
 }
 
-/** The base a mode draws with, toned down to `BASE_LIMITS`, and what was changed. */
+/**
+ * Parses the base hex for `mode` and tones it down to {@link BASE_LIMITS}. Returns the base the mode
+ * draws with and what was changed. An unreadable hex falls back to Nyte's own base.
+ */
 export function toneBase(
   mode: ThemeMode,
   hex: string,
@@ -302,7 +326,7 @@ function focusColor(mode: ThemeMode, seed: Oklch, base: Oklch): Oklch {
 const sameColor = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** One mode's whole theme, from its base, accent and contrast. */
+/** Builds one mode's whole theme from its base, accent and contrast. */
 export function generateTheme(mode: ThemeMode, inputs: ThemeInputs): GeneratedTheme {
   const { base, adjusted } = toneBase(mode, inputs.base);
   const neutral = neutralRamp(mode, base, inputs.contrast);
@@ -353,7 +377,7 @@ export function textContrast(theme: GeneratedTheme): Record<TextLevel, number> {
   };
 }
 
-/** A translucent step as CSS. */
+/** Formats a translucent step as a CSS `rgb()` colour with alpha. */
 export function translucentCss({ ink, alpha }: TranslucentStep): string {
   const [r, g, b] = oklchToRgb(ink).map((channel) => Math.round(channel * 255));
 
@@ -392,9 +416,9 @@ function accentVariables(theme: GeneratedTheme): Record<string, string> {
 }
 
 /**
- * What the window's root needs on top of the built-in tokens to show `inputs` in `mode`: nothing for
- * Nyte's own inputs, the neutral ramp when the base or contrast differ, the accent ramp when the
- * accent does, and the focus colour with either.
+ * The CSS variables the window's root needs on top of the built-in tokens to show `inputs` in
+ * `mode`. Nyte's own inputs need none. A different base or contrast adds the neutral ramp, a
+ * different accent adds the accent ramp, and either adds the focus colour.
  */
 export function themeOverrides(mode: ThemeMode, inputs: ThemeInputs): Record<string, string> {
   const nyte = NYTE_INPUTS[mode];
@@ -413,12 +437,19 @@ export function themeOverrides(mode: ThemeMode, inputs: ThemeInputs): Record<str
 
 /** The colours a small window preview of a theme needs, as the roles would draw them. */
 export interface ThemeSwatches {
+  /** The window chrome around the content, such as the sidebar. */
   readonly chrome: string;
+  /** The content background. */
   readonly base: string;
+  /** A fill on the chrome, such as a selected sidebar row. */
   readonly fill: string;
+  /** A fainter fill on the chrome. */
   readonly fillMuted: string;
+  /** Text on the base. */
   readonly text: string;
+  /** Fainter text on the base. */
   readonly textMuted: string;
+  /** The accent fill. */
   readonly accent: string;
 }
 
@@ -429,6 +460,7 @@ const SURFACE_STEPS: Readonly<
   dark: { chrome: 150, base: 145, fill: 120, fillMuted: 130 },
 };
 
+/** Picks the preview colours out of a generated theme as CSS colour strings. */
 export function themeSwatches(theme: GeneratedTheme): ThemeSwatches {
   const steps = SURFACE_STEPS[theme.mode];
 
