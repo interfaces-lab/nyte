@@ -17,12 +17,15 @@ import type { MarkdownCell, MarkdownRow } from "./table.tsx";
 
 /** A place in a file or folder that a {@linkcode Markdown} citation opens. */
 export interface MarkdownFileTarget {
+  /** The path of the file or folder. */
   readonly path: string;
+  /** The lines the citation points at, counted from 1 and inclusive. Absent for a whole file. */
   readonly lines?: { readonly start: number; readonly end: number };
 }
 
 /** A file or folder that a link or a code span in {@linkcode Markdown} names, as `citeFile` finds it. */
 export interface MarkdownFile extends MarkdownFileTarget {
+  /** Whether the citation shows a file's icon or a folder's. */
   readonly kind: "file" | "folder";
   /** What the citation's tooltip says, such as the path and its lines. */
   readonly title: string;

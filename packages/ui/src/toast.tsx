@@ -22,9 +22,11 @@ import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
 import { useMountEffect } from "./use-mount-effect.ts";
 
-/** What Nyte stores on each toast: when it was added and how many times it was added while showing. */
+/** What Nyte stores on each toast. `toast.add` fills it in. */
 export interface ToastData {
+  /** When the toast was last added, in milliseconds since the epoch. */
   readonly at?: number;
+  /** How many times the toast was added while it showed, counting the first. */
   readonly count?: number;
 }
 
@@ -545,8 +547,9 @@ function registerStack(id: string): () => void {
 }
 
 /**
- * Where the toasts show. They hang under `anchor`; with `placement="corner"` they stack up from
- * the window's bottom end corner instead, for when the anchor is out of sight.
+ * Where the toasts show. They hang under the CSS anchor named by `anchor`. With
+ * `placement="corner"` they stack up from the window's bottom end corner instead, for when the
+ * anchor is out of sight. Only the first stack mounted shows toasts.
  */
 export function ToastStack({
   anchor,

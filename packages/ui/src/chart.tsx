@@ -90,17 +90,23 @@ export interface ChartSeries {
 
 /** One bar of a {@linkcode BarChart}, such as a day, with one value per series. */
 export interface ChartBucket {
+  /** Identifies the bucket. It must be unique among the chart's buckets. */
   readonly key: string;
+  /** The text on the axis and at the top of the readout, such as "Mon". */
   readonly label: string;
+  /** One number per series, in the order of `series`. A missing value counts as zero. */
   readonly values: readonly number[];
 }
 
 /** What a {@linkcode BarChart} plots and how it labels it. */
 export interface BarChartProps {
+  /** What the chart shows and over what period. It is the chart's accessible name. */
   readonly label: string;
   /** With two or more, each series is named above the first bar it appears in. */
   readonly series: readonly ChartSeries[];
+  /** The bars, from left to right. */
   readonly buckets: readonly ChartBucket[];
+  /** Turns a value into the readout's text, with its unit, such as "1,200 tokens". */
   readonly format: (value: number) => string;
   /** The bars' height in pixels, without the axis or the series names. @default 88 */
   readonly height?: number;
@@ -325,10 +331,15 @@ export function BarChart({
 
 /** The values a {@linkcode Sparkline} draws, and its size and hue. */
 export interface SparklineProps {
+  /** The points from left to right. The scale runs from zero to the largest value. */
   readonly values: readonly number[];
+  /** The line's hue. Without one it draws in the secondary text colour. */
   readonly tint?: Tint;
+  /** Names the trend for screen readers. Without it the line is hidden from them. */
   readonly label?: string;
+  /** The width in pixels. @default 72 */
   readonly width?: number;
+  /** The height in pixels. @default 20 */
   readonly height?: number;
   readonly className?: string;
   readonly style?: CSSProperties;

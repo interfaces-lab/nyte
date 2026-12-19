@@ -16,6 +16,10 @@ export type ScrollAreaProps = StyledProps<
   useRender.ComponentProps<"div">,
   Restyle<"ScrollArea">
 > & {
+  /**
+   * Where to keep room for the scrollbar: at the end edge, at both edges so centred content stays
+   * centred, or nowhere. Defaults to `end`.
+   */
   readonly gutter?: "end" | "both" | "none";
 };
 

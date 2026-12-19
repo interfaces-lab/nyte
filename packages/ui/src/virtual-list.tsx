@@ -20,8 +20,11 @@ const styles = create({
 
 /** The props of {@linkcode VirtualList}: a `ScrollArea`'s props, the items and how to draw each. */
 export type VirtualListProps<Item> = Omit<ScrollAreaProps, "children" | "render"> & {
+  /** Every item in the list, in order, including those out of view. */
   readonly items: readonly Item[];
+  /** A key that stays the same for an item as the list changes, such as its path. */
   readonly getItemKey: (item: Item, index: number) => Key;
+  /** Draws one row. Every row must be the same height. */
   readonly renderItem: (item: Item, index: number) => ReactNode;
 };
 

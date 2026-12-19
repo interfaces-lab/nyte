@@ -23,8 +23,11 @@ const styles = create({
 
 /** The props of {@linkcode Grid}: a `div`'s props and how it sizes its columns. */
 export type GridProps = StyledProps<ComponentProps<"div">, Restyle<"Grid">> & {
+  /** How many columns to show. `"auto"`, the default, fits as many as `minWidth` allows. */
   readonly columns?: number | "auto";
+  /** The narrowest a column can be, in pixels or as a CSS length. Defaults to 160. */
   readonly minWidth?: number | string;
+  /** The space between rows and columns, in steps of the space scale. Defaults to 2. */
   readonly gap?: Gap;
 };
 

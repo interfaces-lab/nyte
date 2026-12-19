@@ -14,7 +14,7 @@ Draws Markdown as a message, such as an assistant's reply, and the blocks it's m
 - Pass the code fence's info string as `language`, such as `"ts"`. Only its first word counts, and a language the highlighter doesn't know shows as plain text.
 - Set `streaming` on a `CodeBlock` while its code is still arriving, so each update highlights only the new text.
 - Use `CodeText` for code inside a popup or a tooltip, where a frame and a copy button would crowd it.
-- Pass a `MermaidDiagram` the diagram's source. It shows a code block while the renderer can't draw it.
+- Pass a `MermaidDiagram` the diagram's source. When the renderer can't draw it, it shows the source as a code block.
 - Don't make a new `citeFile` function on every render. Each new one cites every path again, so keep it the same while the files it reads stay the same.
 - Don't use `CodeBlock` for code people edit. Use the editor, and `codeBlockStyles` to match its frame.
 - Don't use `MarkdownTable` for data you hold as values. Use `Table`, which sorts, aligns numbers and takes cells as React nodes.

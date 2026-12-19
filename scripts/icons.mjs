@@ -6,6 +6,9 @@ import process from "node:process";
 const root = join(import.meta.dirname, "..");
 
 /**
+ * The packages that draw icons. Each gets a generated `selected` file that re-exports its Central
+ * or Lucide set. `central` lists the package aliases its Central sets install under.
+ *
  * @type {readonly {
  *   name: string,
  *   package: string,
@@ -74,6 +77,10 @@ function selectedSource(consumer, set) {
   ].join("\n");
 }
 
+/**
+ * Writes each consumer's `selected` file for the set {@link iconSet} picks, and leaves a file that
+ * already says the same untouched. Returns each consumer's set, its file and whether it changed.
+ */
 export function selectIcons(env = process.env) {
   return ICON_CONSUMERS.map((consumer) => {
     const set = iconSet(consumer.name, env);

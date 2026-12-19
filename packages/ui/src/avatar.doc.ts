@@ -62,7 +62,7 @@ export const doc: ComponentDoc<typeof import("./avatar.tsx")> = {
         tone: {
           description: "The hue of the fallback's fill and initials. A loaded photo covers it.",
           values: {
-            neutral: "Gray fill with primary text.",
+            neutral: "Grey fill with primary text.",
             orange: "Orange fill and initials.",
             blue: "Blue fill and initials.",
             violet: "Violet fill and initials.",

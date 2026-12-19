@@ -35,20 +35,24 @@ export interface PublicDoc<Components> {
     readonly do: readonly string[];
     readonly dont: readonly string[];
   };
-  /** What the component does for assistive technology, and what callers still owe it. */
+  /** What the component does for assistive technology, and what callers still have to add. */
   readonly accessibility?: readonly string[];
+  /** One doc per exported component, keyed by its name, such as `Dialog.Popup`. */
   readonly components: Components;
 }
 
 /** A part of Nyte's own apps, such as the chat transcript. It ships, but isn't supported outside Nyte. */
 export interface InternalDoc {
   readonly status: "internal";
+  /** The entry's name in sentence case. */
   readonly title: string;
+  /** What the entry is, and which part of Nyte it belongs to. */
   readonly summary: string;
 }
 
 /** One exported component, such as `Button` or `Dialog.Popup`. */
 export interface PartDoc<Props> {
+  /** What the component renders and how it fits with the entry's other parts. */
   readonly summary: string;
   /** The props Nyte adds. Props passed through to Base UI or the DOM are left out. */
   readonly props?: [Props] extends [never]
@@ -58,6 +62,7 @@ export interface PartDoc<Props> {
 
 /** One prop as readers see it. */
 export interface PropDoc {
+  /** What the prop does, in a sentence or two. */
   readonly description: string;
   /** The prop's type, written as TypeScript. Left out for booleans and for props with `values`. */
   readonly type?: string;
@@ -67,7 +72,9 @@ export interface PropDoc {
    * union too long to list, such as `IconName`.
    */
   readonly values?: Readonly<Record<string, string>>;
+  /** The value the component uses when the prop is left out. */
   readonly default?: string | number | boolean;
+  /** The prop has to be passed. */
   readonly required?: true;
   /** The prop only works in a browser, so the iOS components don't take it. */
   readonly webOnly?: true;

@@ -20,12 +20,12 @@ export const doc: ComponentDoc<typeof import("./file-type-icon.tsx")> = {
   },
   accessibility: [
     "`FileTypeIcon` and `FileTypeIconSprite` are hidden from assistive technology.",
-    "Callers owe the file's name as text next to the icon.",
+    "Write the file's name as text next to the icon, so screen readers have something to read.",
   ],
   components: {
     FileTypeIcon: {
       summary:
-        "The icon for one file, in a 16px box. A file with no known type gets a gray icon. It has no size or style props.",
+        "The icon for one file, in a 16px box. A file with no known type gets a grey icon. It has no size or style props.",
       props: {
         path: {
           description: "The file's path or name. Forward slashes and backslashes both work.",

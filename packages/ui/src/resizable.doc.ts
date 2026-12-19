@@ -90,7 +90,7 @@ export const doc: ComponentDoc<typeof import("./resizable.tsx")> = {
         xstyle: {
           description:
             "StyleX styles that place the handle, such as `insetBlock`, `insetInlineEnd` and `width`.",
-          type: "XStyle",
+          type: 'Restyle<"ResizeHandle">',
           webOnly: true,
         },
       },

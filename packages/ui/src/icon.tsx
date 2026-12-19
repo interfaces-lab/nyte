@@ -149,7 +149,9 @@ function IconFrame({
 
 /** Which glyph an {@linkcode Icon} draws, at what size, and its accessible name. */
 export type IconProps = {
+  /** The icon's width and height. Defaults to `md`, 16px. */
   readonly size?: GlyphSize;
+  /** The accessible name. Without it the icon is hidden from screen readers. */
   readonly label?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
@@ -178,8 +180,8 @@ function glyphKey(iconProps: IconProps): string {
 }
 
 /**
- * An icon that crossfades to its next glyph when its name changes, as a copy
- * button turning into a checkmark. The first glyph shows without animating.
+ * An icon that crossfades to its next glyph when its name changes, such as a
+ * copy button's icon turning into a checkmark. The first glyph shows without animating.
  */
 export function IconSwap(iconProps: IconProps): ReactElement {
   const [swap, setSwap] = useState<{ shown: IconProps; leaving?: IconProps }>({

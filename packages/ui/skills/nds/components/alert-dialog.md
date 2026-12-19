@@ -40,7 +40,7 @@ A modal dialog that asks before a destructive action. Control it with `open` and
 - `pending` (`boolean`, default `false`): Marks the action as running. The confirm button shows a spinner, Cancel is disabled, and Escape no longer closes the dialog. `handle.close()` still does.
 - `error` (`string`): A message shown in red above the buttons when the action failed.
 - `tint` (`"gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red" | "teal"`): Tints the dialog's background, borders and text with a hue.
-  - `"gray"`: Gray.
+  - `"gray"`: Grey.
   - `"brown"`: Brown.
   - `"orange"`: Orange.
   - `"yellow"`: Yellow.

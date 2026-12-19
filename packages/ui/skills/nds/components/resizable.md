@@ -40,4 +40,4 @@ The handle. It draws nothing but a resize cursor, a focus ring and, unless `rule
 - `onDragEnd` (`(commit: boolean, delta: number) => void`, required): Runs when the drag ends, with the final distance. `commit` is false when Escape or the system cancelled it.
 - `onStep` (`(step: ResizeStep) => void`, required): Runs on an arrow key, Home or End. A step of kind `"by"` has a `direction` of -1 or 1 and `large` when Shift is held. `"start"` and `"end"` ask for the minimum and the maximum.
 - `onReset` (`() => void`): Runs on a double-click, usually to go back to the default size.
-- `xstyle` (`XStyle`, web only): StyleX styles that place the handle, such as `insetBlock`, `insetInlineEnd` and `width`.
+- `xstyle` (`Restyle<"ResizeHandle">`, web only): StyleX styles that place the handle, such as `insetBlock`, `insetInlineEnd` and `width`.

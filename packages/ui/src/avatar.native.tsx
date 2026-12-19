@@ -109,7 +109,7 @@ const LoadContext = createContext<{
   readonly setLoaded: (loaded: boolean) => void;
 }>({ loaded: false, setLoaded: () => undefined });
 
-/** The props of {@linkcode Avatar}: an `html.div`'s props and its look. */
+/** The props of {@linkcode Avatar}: an `html.div`'s props plus its size, shape, ring and tone. */
 export type AvatarProps = ComponentProps<typeof html.div> & AvatarOptions;
 
 /** A person or account as a photo, with initials in its place until the photo loads or if it fails. */
@@ -191,7 +191,10 @@ export function AvatarGroup({
   );
 }
 
-/** The props of {@linkcode AvatarImage}: an `html.img`'s props, which it loads itself. */
+/**
+ * The props of {@linkcode AvatarImage}: an `html.img`'s props without `onLoad` and `onError`, which
+ * the image uses to show itself once it loads.
+ */
 export type AvatarImageProps = Omit<ComponentProps<typeof html.img>, "onLoad" | "onError">;
 
 /** The photo inside an {@linkcode Avatar}. It stays hidden until it loads. */

@@ -81,11 +81,12 @@ export const doc: ComponentDoc<typeof import("./row.tsx")> = {
       summary: 'Stacks a `Row.Label` over a `Row.Description`. Use it with `size="lg"`.',
     },
     "Row.Label": {
-      summary: "The row's name. It takes the free width and cuts off with an ellipsis.",
+      summary:
+        "The row's name. It takes the free width and cuts off with an ellipsis. When it's cut off, hovering shows the whole name.",
     },
     "Row.Description": {
       summary:
-        "A secondary line under the label, in a quieter colour. It cuts off with an ellipsis.",
+        "A secondary line under the label, in a quieter colour. It cuts off with an ellipsis, and hovering shows the whole line.",
     },
     "Row.Meta": { summary: "A short fact at the end of the row, such as a time or a count." },
     "Row.Actions": {

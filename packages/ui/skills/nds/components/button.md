@@ -9,7 +9,7 @@ Starts an action when pressed. Use it for anything that changes state, opens som
 - Give each view at most one `solid` button, for the action people came to take.
 - Write labels as verbs that name the result, such as "Save changes" or "Delete chat".
 - Set `loading` while the action runs, so the button can't be pressed twice.
-- Explain a disabled button with `disabledReason`, which shows on hover and focus.
+- Explain a disabled button with `disabledReason`, which shows on hover.
 - Match the size of the controls in the same row.
 - Don't use a button to navigate. Use `ButtonLink`, which renders a real link.
 - Don't use `tone="danger"` for an action that can be undone. Save red for loss.

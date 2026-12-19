@@ -474,6 +474,10 @@ export const theme = defineVars({
   ...neutral(130),
 });
 
+/**
+ * The accent colour's ramp, its translucent steps and its focus colour, blue by default. An app
+ * sets these variables to give NDS its own accent, and `intent.primary` and focus rings follow.
+ */
 export const accentRamp = defineVars({
   ...Object.fromEntries(steps.map((step, index) => [`--nyte-accent-${step}`, opaque.blue[index]])),
   ...Object.fromEntries(
@@ -485,6 +489,7 @@ export const accentRamp = defineVars({
   "--nyte-accent-focus": "lab(53.1052% -1.53607 -54.9391)",
 });
 
+/** Points the `theme` ramp at the accent ramp, so the surface it styles draws in the accent. */
 export const accentHue = createTheme(theme, {
   ...Object.fromEntries(
     steps.map((step) => [`--nyte-theme-${step}`, `var(--nyte-accent-${step})`]),

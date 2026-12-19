@@ -40,7 +40,7 @@ Opens the dialog when pressed. Render a `Button` through it with `render={<Butto
 The dialog panel. It renders its own portal and backdrop, sits in the middle of the window, is up to 448px wide and scrolls when its content is taller than the window.
 
 - `tint` (`"gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red" | "teal"`): Tints the dialog's background, borders and text with a hue.
-  - `"gray"`: Gray.
+  - `"gray"`: Grey.
   - `"brown"`: Brown.
   - `"orange"`: Orange.
   - `"yellow"`: Yellow.

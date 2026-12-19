@@ -57,12 +57,12 @@ Stacks a `Row.Label` over a `Row.Description`. Use it with `size="lg"`.
 
 ## `Row.Label`
 
-The row's name. It takes the free width and cuts off with an ellipsis.
+The row's name. It takes the free width and cuts off with an ellipsis. When it's cut off, hovering shows the whole name.
 
 
 ## `Row.Description`
 
-A secondary line under the label, in a quieter colour. It cuts off with an ellipsis.
+A secondary line under the label, in a quieter colour. It cuts off with an ellipsis, and hovering shows the whole line.
 
 
 ## `Row.Meta`

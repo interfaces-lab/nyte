@@ -36,6 +36,7 @@ const styles = create({
 
 /** The props of {@linkcode Breadcrumbs}: a `nav`'s props and the size of its crumbs. */
 export type BreadcrumbsProps = StyledProps<ComponentProps<"nav">, Restyle<"Breadcrumbs">> & {
+  /** The text size and the size of each crumb's button. Defaults to `md`. */
   readonly size?: Size;
 };
 
@@ -92,8 +93,11 @@ export type BreadcrumbsCrumbProps = Omit<
   | "children"
   | "aria-label"
 > & {
+  /** An icon before the label, such as the file's type. */
   readonly icon?: ReactNode;
+  /** Marks the crumb for the open item with `aria-current` and a stronger label. */
   readonly current?: boolean;
+  /** The label. It shortens with an ellipsis when the row runs out of room. */
   readonly children: ReactNode;
 };
 

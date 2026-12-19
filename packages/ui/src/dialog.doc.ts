@@ -49,7 +49,7 @@ export const doc: ComponentDoc<typeof import("./dialog.tsx")> = {
         tint: {
           description: "Tints the dialog's background, borders and text with a hue.",
           values: {
-            gray: "Gray.",
+            gray: "Grey.",
             brown: "Brown.",
             orange: "Orange.",
             yellow: "Yellow.",

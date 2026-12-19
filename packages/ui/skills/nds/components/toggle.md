@@ -43,7 +43,7 @@ A button with a pressed state. Inside a `ToggleGroup`, give it a `value` and the
 - `pill` (`boolean`, default `false`): Fully rounded ends instead of the size's corner radius.
 - `iconOnly` (`boolean`, default `false`): Shows only the icon, in a square toggle. It then needs an `aria-label`, which also becomes its tooltip.
 - `icon` (`IconName`): An icon before the label.
-- `iconEnd` (`IconName`): An icon after the label, such as a chevron.
+- `iconEnd` (`IconName`): An icon after the label, such as a chevron. Hidden when `iconOnly` is set.
 - `children` (`ReactNode`): The label. Optional only when `iconOnly` is set.
 - `aria-label` (`string`): The accessible name of an icon-only toggle, shown as its tooltip.
 - `xstyle` (`ButtonLayout`, web only): StyleX styles for the toggle's place in a layout, such as margin or width.

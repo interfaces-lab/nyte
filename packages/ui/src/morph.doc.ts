@@ -30,7 +30,7 @@ export const doc: ComponentDoc<typeof import("./morph.tsx")> = {
   components: {
     "Morph.Root": {
       summary:
-        "Holds the open state and the shared layout id that links the trigger to the popup. It renders nothing itself.",
+        "Holds the open state and links the trigger to the popup. It renders nothing itself.",
       props: {
         open: {
           description: "Whether the popup shows. Pair it with `onOpenChange`.",

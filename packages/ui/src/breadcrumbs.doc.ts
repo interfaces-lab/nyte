@@ -21,7 +21,7 @@ export const doc: ComponentDoc<typeof import("./breadcrumbs.tsx")> = {
     'A `nav`. Give it an `aria-label`, such as "Breadcrumb" or "File path".',
     "The chevrons are hidden from screen readers.",
     '`current` sets `aria-current="location"` on its crumb.',
-    "Set `title` on a crumb whose label may shorten, so the full path shows on hover.",
+    "A crumb whose label is cut off shows the whole label on hover. Set `title` on the crumb to show something else, such as the full path.",
   ],
   components: {
     Breadcrumbs: {

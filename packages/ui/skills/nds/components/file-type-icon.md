@@ -17,11 +17,11 @@ The icon for a file's language or format, picked from its path and tinted to mat
 ## Accessibility
 
 - `FileTypeIcon` and `FileTypeIconSprite` are hidden from assistive technology.
-- Callers owe the file's name as text next to the icon.
+- Write the file's name as text next to the icon, so screen readers have something to read.
 
 ## `FileTypeIcon`
 
-The icon for one file, in a 16px box. A file with no known type gets a gray icon. It has no size or style props.
+The icon for one file, in a 16px box. A file with no known type gets a grey icon. It has no size or style props.
 
 - `path` (`string`, required): The file's path or name. Forward slashes and backslashes both work.
 

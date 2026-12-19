@@ -609,7 +609,10 @@ const targets = ["min", "gap"]
   })
   .join("\n");
 
-const scaleOutput = `/** NDS spacing in pixels on the web and points in React Native, on 4-point steps. */
+const scaleOutput = `/**
+ * NDS spacing, in pixels on the web and points in React Native. A step's number times 4 is its
+ * size, so \`s2\` is 8.
+ */
 export const space = {
 ${lengths("space")}
 } as const;
@@ -648,7 +651,10 @@ ${durations}
 ${easings}
 } as const;
 
-/** The least size of a hit area and the least gap between two, with a mouse and on touch screens. */
+/**
+ * The smallest hit area and the smallest gap between two hit areas: \`min\` and \`gap\` for a mouse,
+ * \`minTouch\` and \`gapTouch\` for touch.
+ */
 export const target = {
 ${targets}
 } as const;

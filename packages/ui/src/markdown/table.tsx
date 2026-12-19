@@ -16,7 +16,9 @@ import type { ReactElement } from "react";
 
 /** One cell of a {@linkcode MarkdownTable}: its content as HTML and how it aligns. */
 export interface MarkdownCell {
+  /** The cell's content, as HTML that Markdown has already drawn and styled. */
   readonly html: string;
+  /** How the cell's content lines up in its column. */
   readonly align: "start" | "center" | "end";
 }
 

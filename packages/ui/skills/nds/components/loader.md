@@ -16,7 +16,7 @@ A turning ring for waiting on the app or the network, such as opening a file, ru
 ## Accessibility
 
 - Always hidden from assistive technology. It has no `label` prop.
-- Callers owe the loading state in words, such as a status message or `aria-busy` on the region that's loading.
+- Say that something is loading in words, such as a status message, or with `aria-busy` on the region that's loading.
 - With reduced motion on, the ring stops turning and shows a still arc.
 
 ## `Loader`

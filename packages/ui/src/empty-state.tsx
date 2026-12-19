@@ -45,6 +45,7 @@ export type EmptyStateSectionProps = Omit<
   ComponentProps<"section">,
   "className" | "style" | "title"
 > & {
+  /** The section's heading, rendered as an `h2` that names the section. */
   readonly title: ReactNode;
 };
 

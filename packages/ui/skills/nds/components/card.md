@@ -29,7 +29,7 @@ The card. Its children are the content, laid out in a column. It passes other pr
   - `"filled"`: A muted fill with no border, for a group inside a page that already has a frame.
   - `"floating"`: A raised fill with a deeper shadow, for a card that sits above other content, such as a request docked over a message list.
 - `title` (`ReactNode`): The card's heading, shown at the top.
-- `description` (`ReactNode`): A sentence under the title that says what the card shows.
+- `description` (`ReactNode`): A sentence under the title that says what the card shows. It only shows when the card has a `title` or `actions`.
 - `actions` (`ReactNode`): Buttons or other controls at the end of the title row.
 - `padding` (`0 | 2 | 3 | 4`, default `4`): The space inside the card around its content, in steps of the space scale. `0` lets the content run to the edges.
 - `gap` (`0 | 1 | 2 | 3 | 4 | 6`, default `2`): The space between the content's children, in steps of the space scale. `2` is `space.s2`, 8px at the default scale.

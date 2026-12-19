@@ -45,7 +45,8 @@ export const doc: ComponentDoc<typeof import("./card.tsx")> = {
           type: "ReactNode",
         },
         description: {
-          description: "A sentence under the title that says what the card shows.",
+          description:
+            "A sentence under the title that says what the card shows. It only shows when the card has a `title` or `actions`.",
           type: "ReactNode",
         },
         actions: {

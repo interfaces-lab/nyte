@@ -1,4 +1,7 @@
-/** NDS spacing in pixels on the web and points in React Native, on 4-point steps. */
+/**
+ * NDS spacing, in pixels on the web and points in React Native. A step's number times 4 is its
+ * size, so `s2` is 8.
+ */
 export const space = {
   px: 1,
   s0_5: 2,
@@ -75,7 +78,10 @@ export const motion = {
   easeInOutStrong: "cubic-bezier(0.77, 0, 0.175, 1)",
 } as const;
 
-/** The least size of a hit area and the least gap between two, with a mouse and on touch screens. */
+/**
+ * The smallest hit area and the smallest gap between two hit areas: `min` and `gap` for a mouse,
+ * `minTouch` and `gapTouch` for touch.
+ */
 export const target = {
   min: 24,
   minTouch: 44,

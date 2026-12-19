@@ -24,7 +24,7 @@ A modal dialog that grows out of its trigger and shrinks back into it when it cl
 
 ## `Morph.Root`
 
-Holds the open state and the shared layout id that links the trigger to the popup. It renders nothing itself.
+Holds the open state and links the trigger to the popup. It renders nothing itself.
 
 - `open` (`boolean`, required): Whether the popup shows. Pair it with `onOpenChange`.
 

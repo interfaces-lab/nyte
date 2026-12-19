@@ -173,8 +173,9 @@ type Align = "start" | "center" | "end";
 
 /** How a {@linkcode Table} sizes and frames itself. Other props go to its `table` element. */
 export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "width"> & {
-  /** Fixes the layout to this many pixels; the columns take their `TableHead` widths. */
+  /** Fixes the table at this many pixels wide, with each column at its `TableHead` width. */
   readonly width?: number | undefined;
+  /** Stretches the table to the width of its container. */
   readonly fullWidth?: boolean;
   /**
    * Whether the table draws its own frame. See {@linkcode TableVariant}.
@@ -239,7 +240,9 @@ export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
 
 /** How a {@linkcode TableRow} shows hover, focus and selection. */
 export type TableRowProps = ComponentProps<"tr"> & {
+  /** Fills the row on hover and focus, for a row that holds a button or link. */
   readonly interactive?: boolean;
+  /** Fills the row to show that it's selected. It changes only the look. */
   readonly selected?: boolean;
 };
 
@@ -271,6 +274,7 @@ export type TableHeadProps = Omit<
   ComponentProps<"th">,
   "align" | "className" | "style" | "width"
 > & {
+  /** Where the heading sits in its column. Defaults to `start`. */
   readonly align?: Align;
   /** The column's width in pixels when the table is fixed. */
   readonly width?: number | undefined;
@@ -312,7 +316,9 @@ export type TableCellTone = "primary" | "secondary";
 
 /** How a {@linkcode TableCell} aligns and colours its content. */
 export type TableCellProps = Omit<ComponentProps<"td">, "align" | "className" | "style"> & {
+  /** Where the content sits in its column. Use `end` for numbers. Defaults to `start`. */
   readonly align?: Align;
+  /** The colour of the cell's text. Defaults to `primary`. */
   readonly tone?: TableCellTone;
 };
 

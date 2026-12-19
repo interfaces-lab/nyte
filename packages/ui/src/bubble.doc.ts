@@ -4,5 +4,5 @@ export const doc: ComponentDoc = {
   status: "internal",
   title: "Bubble",
   summary:
-    "A chat message's text in a rounded bubble, with optional reactions. It belongs to Nyte's transcript.",
+    "Unstyled parts for a chat message and its reactions. Nyte's transcript gives them their look, and they belong to it.",
 };

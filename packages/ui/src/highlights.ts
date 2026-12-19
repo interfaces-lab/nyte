@@ -20,7 +20,9 @@ function escapeHtml(text: string): string {
 
 /** One coloured run of a highlighted line, from {@linkcode highlightTokens}: its text and its inline style. */
 export interface HighlightToken {
+  /** The run's text, not escaped. */
   readonly content: string;
+  /** The run's colours as an inline CSS declaration list, using the `--diffs-token-` variables. */
   readonly style: string;
 }
 
@@ -49,10 +51,16 @@ export function highlightCode(code: string, language: string): readonly string[]
   return highlightTokens(code, language)?.map(lineHtml);
 }
 
-/** Code highlighted as it streams in, from {@linkcode openCodeStream}. */
+/**
+ * Code highlighted as it streams in, from {@linkcode openCodeStream}. Pass it to
+ * {@linkcode streamCode} and {@linkcode finishCode}, which update it, and don't change it yourself.
+ */
 export interface CodeStream {
+  /** The tokenizer the code goes to. Call its `dispose()` to drop a stream before it finishes. */
   readonly tokenizer: StreamTokenizer;
+  /** The HTML of every line the tokenizer has finished so far. */
   lines: readonly string[];
+  /** All the code fed to the tokenizer so far. */
   fed: string;
 }
 
@@ -64,8 +72,12 @@ export function openCodeStream(language: string): CodeStream | undefined {
 }
 
 /**
- * Highlights the code a {@linkcode CodeStream} has gained since the last call, as one HTML string
- * per line. Returns `undefined` when the code no longer starts with what the stream has seen.
+ * Highlights the code a {@linkcode CodeStream} has gained since the last call, and returns every
+ * line so far as one HTML string each. `code` is the whole code so far, not only the new part.
+ * The last line, which may still grow, comes back escaped but not coloured.
+ *
+ * Returns `undefined` when `code` doesn't start with what the stream has seen, or contains a
+ * carriage return. Dispose the stream's tokenizer then, and open a new stream.
  */
 export function streamCode(stream: CodeStream, code: string): readonly string[] | undefined {
   const added = appended(stream, code);
@@ -78,7 +90,11 @@ export function streamCode(stream: CodeStream, code: string): readonly string[] 
   return stream.lines.concat(escapeHtml(code.slice(code.lastIndexOf("\n") + 1)));
 }
 
-/** Highlights the rest of a {@linkcode CodeStream}'s code and ends it, as one HTML string per line. */
+/**
+ * Highlights the rest of a {@linkcode CodeStream}'s code and ends the stream, returning every line
+ * as one HTML string each. Returns `undefined`, and disposes the tokenizer, when `code` doesn't
+ * continue what the stream has seen. Highlight the code with {@linkcode highlightCode} then.
+ */
 export function finishCode(stream: CodeStream, code: string): readonly string[] | undefined {
   const added = appended(stream, code);
 
