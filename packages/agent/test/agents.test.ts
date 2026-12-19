@@ -71,6 +71,7 @@ function acpFake(
       FAKE_ACP_NAME: id,
       FAKE_ACP_LOG: ACP_LOG,
       FAKE_ACP_SESSIONS: join(dir, `${id}-sessions.json`),
+      FAKE_ACP_RELEASE: join(dir, `${id}-release`),
       ...env,
     },
   };
@@ -392,6 +393,41 @@ test.each([
     expect(landed.join("\n")).toContain(answer);
   },
 );
+
+test("an agent that can't be steered gets a message sent mid-turn as its next prompt, and each prompt's plan lands", async () => {
+  const { chat, events } = await openChat(OPENCODE_AGENT.model);
+
+  await sendTo(rig.server, chat, "plan, then wait");
+  await working(events);
+  await sendTo(rig.server, chat, "plan again");
+  writeFileSync(join(dir, `${OPEN.provider}-release`), "");
+
+  const { landed, run } = await settle(rig.server, chat, events);
+
+  expect(run.status).toBe("completed");
+  expect(landed.filter((line) => line.includes("update_plan"))).toHaveLength(2);
+  expect(landed.join("\n")).toContain("planned: plan again");
+});
+
+test("a Claude Code turn that fails with a steer still queued ends its session, so the next turn never gets that steer's answer", async () => {
+  const { chat, events } = await openChat(CLAUDE.model);
+
+  await sendTo(rig.server, chat, "hold and break");
+  await working(events);
+  const failed = fake.sessions.at(-1);
+
+  await sendTo(rig.server, chat, "wait for the next message");
+  await failed?.took(2);
+  fake.release();
+  expect((await settle(rig.server, chat, events)).run.status).toBe("failed");
+
+  const { landed, run } = await rig.ask(chat, events, "third");
+
+  expect(run.status).toBe("completed");
+  expect(landed.join("\n")).not.toContain("Answered the message before.");
+  expect(landed.join("\n")).toContain("Answered: third");
+  expect(failed?.closed).toBe(true);
+});
 
 test.each([
   {

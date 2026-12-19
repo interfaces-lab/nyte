@@ -14,7 +14,7 @@ import type {
   ToolContent,
 } from "./protocol.ts";
 
-/** The most a terminal's output keeps, its tail, as the server's terminal log does. */
+/** How many characters of a terminal's output are kept, the last ones, as the server's log does. */
 export const TERMINAL_OUTPUT_LIMIT = 2 << 20;
 
 interface ActiveToolCall {
@@ -49,15 +49,18 @@ interface ActiveSubagent {
   settled: boolean;
 }
 
+/** Turns an ACP session's updates into a chat's entries and live work, for one run. */
 export interface TurnUpdateTracker {
   handleUpdate(update: SessionUpdate): void;
+  /** Whether a tool call, terminal, compaction or subagent the agent started is still going. */
   hasActiveWork(): boolean;
 }
 
 /**
- * Handles chunked and full-message text/thinking updates without duplicating streamed text.
- * Only the newest message of each kind keeps its text: a message with a new ID supersedes the one
- * before, which keeps just its ID, so a late full copy of it is dropped instead of written again.
+ * Writes an agent's text and thinking, from chunks and from whole messages, without writing any
+ * text twice. A whole message writes only what its chunks didn't. Only the newest message of each
+ * kind keeps its text: a message with a new ID replaces the one before, and a late whole copy of
+ * that one is dropped.
  */
 export function createMessageStream(
   writer: Pick<AgentWriter, "text" | "thinking">,
@@ -112,6 +115,11 @@ export function createMessageStream(
   };
 }
 
+/**
+ * Makes the tracker of one run. It writes the agent's text, and its tool calls, plans, terminals
+ * and subagents as tool calls, to the sink's writer. A compaction the agent finishes becomes the
+ * chat's summary, and each terminal is also reported as a job.
+ */
 export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUpdateTracker {
   const { writer } = sink;
   const writeMessage = createMessageStream(writer);

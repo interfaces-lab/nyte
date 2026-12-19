@@ -1,0 +1,65 @@
+import { expect, test } from "vitest";
+import type { ChatsEntry, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
+import { agentWriter } from "../../src/agents/writer.ts";
+import type { AgentWriterTurn } from "../../src/agents/writer.ts";
+
+function serverTurn(): { readonly turn: AgentWriterTurn; readonly written: string[] } {
+  const written: string[] = [];
+  const open = new Set<string>();
+  let number = 1;
+  const land = (message: ChatsMessage): Promise<ChatsEntry> => {
+    number += 1;
+
+    return Promise.resolve({ id: `entry_${number}`, number, run: "run_1", created_at: "", message });
+  };
+  const refuseOpen = (method: string): void => {
+    if (open.size > 0) throw new Error(`${method} refused: a call is open`);
+  };
+  const describe = (part: ChatsPart): string =>
+    part.type === "tool_call" ? `call ${part.id ?? ""}` : `${part.type} ${part.text ?? ""}`;
+
+  return {
+    written,
+    turn: {
+      progress: () => undefined,
+      append(parts) {
+        refuseOpen("runs.append");
+        for (const part of parts) if (part.type === "tool_call") open.add(part.id ?? "");
+        written.push(`append [${parts.map(describe).join(" | ")}]`);
+
+        return land({ role: "assistant", parts });
+      },
+      result(result) {
+        open.delete(result.call);
+        written.push(`result ${result.call}`);
+
+        return land({ role: "tool", parts: [{ type: "text", text: result.text }] });
+      },
+      compact(summary) {
+        refuseOpen("runs.compact");
+        written.push(`compact ${summary}`);
+
+        return land({ role: "compaction", parts: [{ type: "text", text: summary }] });
+      },
+    },
+  };
+}
+
+test("a compaction lands where the agent made it, before the text it wrote after, even while a call runs", async () => {
+  const { turn, written } = serverTurn();
+  const writer = agentWriter(turn);
+
+  writer.text("Starting the dev server.");
+  writer.tool({ id: "call_1", name: "shell", input: { command: "pnpm dev" } });
+  writer.compact("The summary.");
+  writer.text("Here is the final answer.");
+  writer.toolResult("call_1", { text: "ready" });
+  await writer.finish();
+
+  expect(written).toEqual([
+    "append [text Starting the dev server.]",
+    "compact The summary.",
+    "append [text Here is the final answer. | call call_1]",
+    "result call_1",
+  ]);
+});

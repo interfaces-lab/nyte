@@ -5,9 +5,13 @@ import { renderHistory } from "../history.ts";
 import { nonEmpty, parseJson, str } from "../read.ts";
 import type { Turn } from "../turn.ts";
 
+/** Where an agent's session for a chat left off, kept in a blob so a later turn can resume it. */
 export interface Checkpoint {
+  /** The agent's ID for the session. */
   readonly session: string;
+  /** The folder the session worked in. */
   readonly cwd: string;
+  /** The last chat entry the session has seen. */
   readonly lastEntry?: IdEntry;
 }
 
@@ -21,6 +25,7 @@ export const HISTORY_CHARS = 400_000;
 const checkpointBlobName = (provider: string, chatId: string): string =>
   `sessions/${provider}/${chatId}`;
 
+/** Reads the chat's checkpoint for an agent, or undefined when it is missing or unreadable. */
 export async function readCheckpoint(
   turn: Pick<Turn, "chat" | "readBlob">,
   provider: string,
@@ -44,6 +49,10 @@ export async function readCheckpoint(
   }
 }
 
+/**
+ * Saves the chat's checkpoint for an agent, or clears it when `checkpoint` is undefined. A failed
+ * write is ignored.
+ */
 export async function writeCheckpoint(
   turn: Pick<Turn, "chat" | "writeBlob">,
   provider: string,
@@ -58,6 +67,10 @@ export async function writeCheckpoint(
   } catch {}
 }
 
+/**
+ * Whether the turn's input comes right after `lastEntry`, so a session that has seen the chat up
+ * to `lastEntry` can go on from it.
+ */
 export function followsEntry(turn: Turn, lastEntry: IdEntry | undefined): boolean {
   if (lastEntry === undefined) return false;
   const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
@@ -65,6 +78,7 @@ export function followsEntry(turn: Turn, lastEntry: IdEntry | undefined): boolea
   return inputIndex > 0 && turn.history[inputIndex - 1]?.id === lastEntry;
 }
 
+/** Runs `work` while the run holds the agent's process tree, so a Stop ends the tree. */
 export async function underHold<Result>(
   turn: Turn,
   tree: string,
@@ -79,12 +93,20 @@ export async function underHold<Result>(
   }
 }
 
+/**
+ * The `NYTE_TREE` tag of an agent's process tree. It nests under the tag Nyte itself runs with,
+ * when it has one.
+ */
 export function treeTag(session: string, env: NodeJS.ProcessEnv): string {
   const parent = env["NYTE_TREE"]?.trim();
 
   return parent === undefined || parent === "" ? `nyte-agent/${session}` : `${parent}/${session}`;
 }
 
+/**
+ * The chat before the turn's input as text, framed for a fresh session to go on from, or
+ * undefined when nothing came before it.
+ */
 export function formatReplayPreamble(turn: Turn): string | undefined {
   const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
   const replay = renderHistory(
@@ -101,8 +123,10 @@ export function formatReplayPreamble(turn: Turn): string | undefined {
   ].join("\n\n");
 }
 
+/** How a turn ended: the agent finished it, or the owner stopped it. */
 export type TurnOutcome = "completed" | "stopped";
 
+/** The part of a harness session that {@link runTurnWithSteering} drives. */
 export interface SteeringSession {
   prompt(input: AgentPrompt): Promise<void>;
   steer(input: AgentPrompt): Promise<boolean>;
@@ -110,18 +134,30 @@ export interface SteeringSession {
   close(): Promise<void>;
 }
 
+/** A session parked in a {@link WarmPool} between turns. */
 export interface WarmEntry {
   readonly cwd: string;
+  /** The last chat entry the session has seen. */
   readonly lastEntry: IdEntry;
   readonly close: () => Promise<void>;
   readonly hasExited: () => boolean;
 }
 
+/**
+ * Sessions kept open between a chat's turns, by key. A parked session closes once it has been idle
+ * for the pool's time, or when another is parked under its key.
+ */
 export interface WarmPool<Entry extends WarmEntry> {
+  /**
+   * Takes the session parked under `key` when it can go on: its process lives, it works in `cwd`,
+   * and the turn follows its last entry. A session that can't is closed, and undefined returned.
+   */
   takeIfValid(key: string, turn: Turn, cwd: string): Promise<Entry | undefined>;
+  /** Parks a session. It is closed at once when the pool is closed or keeps nothing warm. */
   park(key: string, entry: Entry): void;
   evict(key: string): Promise<void>;
   evictByPrefix(prefix: string): Promise<void>;
+  /** Closes every parked session. A session parked after this is closed at once. */
   closeAll(): Promise<void>;
 }
 
@@ -130,6 +166,7 @@ interface Parked<Entry extends WarmEntry> {
   readonly idleTimer: NodeJS.Timeout;
 }
 
+/** Makes a {@link WarmPool} that keeps a session for `idleMs`. With 0 or less, it keeps none. */
 export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPool<Entry> {
   const parked = new Map<string, Parked<Entry>>();
   let closed = false;
@@ -200,6 +237,11 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
   };
 }
 
+/**
+ * Waits for a prompt to end. When `stopSignal` aborts, it interrupts the agent, and closes the
+ * session if the prompt hasn't ended after `graceMs`. It resolves to `stopped` after a stop, even
+ * when the prompt then fails, and rethrows a failure that came without one.
+ */
 export async function awaitPromptOrStop(options: {
   readonly promptPromise: Promise<void>;
   readonly stopSignal: AbortSignal;
@@ -243,6 +285,11 @@ export async function awaitPromptOrStop(options: {
   }
 }
 
+/**
+ * Runs a turn on an agent's session. While a prompt runs, the owner's new messages are steered
+ * into it. A message the agent can't take, or one sent too late, goes in the next prompt, until no
+ * message is left.
+ */
 export async function runTurnWithSteering(options: {
   readonly turn: Turn;
   readonly stopSignal: AbortSignal;

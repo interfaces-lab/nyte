@@ -68,12 +68,20 @@ import { responsesWire } from "./wire/responses.ts";
 
 export interface ApiEngineOptions {
   readonly link: Link;
+  /** Nyte's home folder, which holds the owner's `models.json`. The engine reloads it on change. */
   readonly home: string;
+  /** Where keys and `models.json` variables are read from: the process's own when left out. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * The provider IDs a custom provider can't take, each with what holds it. The agents' IDs when
+   * left out.
+   */
   readonly reserved?: ReadonlyMap<string, string>;
   readonly fetch?: typeof fetch;
+  /** Where the model catalog is downloaded from: Nyte's catalog when left out. */
   readonly catalogUrl?: string;
   readonly clock?: Clock;
+  /** Writes a line to the log: stderr when left out. */
   readonly log?: (line: string) => void;
 }
 
@@ -170,6 +178,10 @@ function systemPrompt(turn: Turn): string {
   return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
 }
 
+/**
+ * Runs chats on models Nyte calls itself over a provider's API: the catalog's providers with the
+ * owner's `models.json` applied. Nyte runs the agent loop and the tools.
+ */
 export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   const { link, home } = options;
   const env = options.env ?? process.env;

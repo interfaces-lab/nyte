@@ -98,7 +98,8 @@ async function previewCanvas(
 
 /**
  * The canvas extension: canvas_render, canvas_preview and the canvas skill, which holds the kit's
- * guide. It writes the skill into skillDir before the server reads it at registration.
+ * guide. It writes the skill into `skillDir` at once, so the skill is there when the server reads
+ * it at registration.
  */
 export const canvasExtension = (skillDir: string): Extension => {
   const skill = join(skillDir, "SKILL.md");

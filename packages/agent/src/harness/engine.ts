@@ -32,10 +32,13 @@ import {
 import type { TurnOutcome, WarmEntry } from "./session.ts";
 
 export interface HarnessEngineOptions {
-  /** The kind the engine publishes its agents as: Claude Code and Codex are harnesses, ACP agents acp. */
+  /** The kind it lists its agents as: `harness` for Claude Code and Codex, `acp` for ACP agents. */
   readonly kind?: Extract<Kind, "harness" | "acp">;
+  /** The agents it runs: Claude Code and Codex when left out. */
   readonly harnesses?: readonly Harness[];
+  /** The environment agents start from: the process's own when left out. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Writes a line to the log: stderr when left out. */
   readonly log?: (line: string) => void;
   /** How long a session waits for the chat's next turn before it is closed. */
   readonly idleMs?: number;

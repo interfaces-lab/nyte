@@ -16,6 +16,11 @@ export interface LoopHost {
   callTool(call: ToolCallPart, signal: AbortSignal): Promise<ToolResultMessage>;
   refuseTool(call: ToolCallPart, reason: string): Promise<ToolResultMessage>;
   takeSteered(): Promise<readonly UserMessage[]>;
+  /**
+   * Summarizes the chat and returns the transcript to go on with. The loop calls it when the
+   * transcript nears the context window, or when the model refuses it as too long. Without it,
+   * the loop doesn't compact.
+   */
   compact?(signal: AbortSignal): Promise<Message[]>;
 }
 

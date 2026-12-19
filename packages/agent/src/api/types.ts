@@ -142,6 +142,10 @@ export function extractText(
   return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(separator);
 }
 
+/**
+ * The thinking levels a model offers, from least to most. A reasoning model offers every level its
+ * map doesn't set to null, except `xhigh` and `max`, which it offers only when the map names them.
+ */
 export function supportedThinkingLevels(
   model: Pick<Model, "reasoning" | "thinkingLevelMap">,
 ): StoreThinking[] {
@@ -154,6 +158,11 @@ export function supportedThinkingLevels(
   );
 }
 
+/**
+ * What a request sends for a thinking level, from the model's map, or undefined to send nothing.
+ * A level the model doesn't offer is moved to one it does, as {@link pickThinking} picks it, and a
+ * level the map doesn't name is sent by its own name.
+ */
 export function resolveThinkingEffort(
   model: Pick<Model, "reasoning" | "thinkingLevelMap">,
   level: StoreThinking | undefined,

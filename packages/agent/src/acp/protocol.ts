@@ -1,39 +1,57 @@
 import type { ApiJSONObject, StoreUsage } from "@nyte-ai/sdk/server";
 import { list, nonEmpty, num, record, records, str, strings } from "../read.ts";
 
+/**
+ * The generation of the Agent Client Protocol an agent speaks. Generation 2 renames methods and
+ * fields, and ends a prompt with a state update instead of the prompt's answer.
+ */
 export type AcpProtocolGeneration = 1 | 2;
 
+/** A way an agent offers to sign in, from its `initialize` answer. */
 export interface AuthMethod {
   readonly id: string;
   readonly name: string;
+  /** Such as `agent` or `terminal`. It is `agent` when the agent leaves it out. */
   readonly type: string;
+  /** Arguments to start the agent with for a terminal sign-in. */
   readonly args: readonly string[];
+  /** Variables to start the agent with for a terminal sign-in. */
   readonly env: Readonly<Record<string, string>>;
+  /** The command and arguments that sign in from a terminal, when the agent names one. */
   readonly terminalCommand?: readonly string[];
 }
 
+/** What an agent can do, from its `initialize` answer, read the same for both generations. */
 export interface AcpAgentCapabilities {
   readonly protocolGeneration: AcpProtocolGeneration;
+  /** The agent's own version, such as `1.4.2`. */
   readonly version?: string;
   readonly supportsLoad: boolean;
   readonly supportsResume: boolean;
   readonly supportsClose: boolean;
   readonly supportsDelete: boolean;
+  /** Whether the agent can reach an MCP server over HTTP, as Nyte serves its tools. */
   readonly supportsMcpHttp: boolean;
   readonly supportsImages: boolean;
   readonly supportsLogout: boolean;
+  /** Whether the agent answers `auth/status` with the accounts it is signed in to. */
   readonly supportsAuthStatus: boolean;
   readonly authMethods: readonly AuthMethod[];
+  /** The agent's `_meta` fields, for extensions this client reads by name. */
   readonly meta: Readonly<Record<string, unknown>>;
 }
 
+/** A session setting the agent lets the client choose, such as its model or thinking level. */
 export interface ConfigOption {
   readonly id: string;
+  /** What the option sets, such as `model` or `thought_level`. */
   readonly category?: string;
+  /** The value chosen now. */
   readonly current?: string;
   readonly values: readonly { readonly value: string; readonly name: string }[];
 }
 
+/** A piece of what a tool call shows: text, a file's change, or a terminal it runs in. */
 export type ToolContent =
   | { readonly type: "text"; readonly text: string }
   | {
@@ -44,55 +62,78 @@ export type ToolContent =
     }
   | { readonly type: "terminal"; readonly terminalId: string };
 
+/**
+ * A tool call as one update reports it. The first update starts the call, and later ones carry
+ * only the fields that changed, so a field left out keeps its last value.
+ */
 export interface ToolCall {
   readonly id: string;
+  /** Whether this update starts the call (`tool_call`) or changes it (`tool_call_update`). */
   readonly started: boolean;
   readonly name?: string;
+  /** What the call does, in the agent's words, such as `Read src/main.ts`. */
   readonly title?: string;
+  /** Such as `read`, `edit` or `execute`. */
   readonly kind?: string;
+  /** Such as `pending`, `in_progress`, `completed` or `failed`. */
   readonly status?: string;
   readonly rawInput?: ApiJSONObject;
   readonly rawOutput?: unknown;
   readonly content?: readonly ToolContent[];
+  /** The paths of the files the call touches. */
   readonly locations?: readonly string[];
 }
 
+/** One step of an agent's plan. */
 export interface PlanEntry {
   readonly content: string;
+  /** Such as `pending`, `in_progress` or `completed`. */
   readonly status: string;
 }
 
+/** How a terminal's command ended: its exit code, or the signal that ended it. */
 export interface TerminalExit {
   readonly code?: number;
   readonly signal?: string;
 }
 
+/** A terminal the agent runs a command in. A field left out keeps its last value. */
 export interface TerminalUpdate {
   readonly terminalId: string;
   readonly command?: string;
+  /** The terminal's whole output so far. */
   readonly output?: string;
+  /** Set once the command has ended. */
   readonly exit?: TerminalExit;
 }
 
+/** Where a compaction the agent runs on its own is. */
 export type CompactionStatus = "in_progress" | "completed" | "failed" | "cancelled";
 
+/** A compaction the agent runs on its own, with its summary once it is written. */
 export interface CompactionUpdate {
   readonly compactionId: string;
   readonly status: CompactionStatus;
   readonly summary?: string;
 }
 
+/** Where a subagent's session is, read from its state and stop reason. */
 export type SubagentStatus = "running" | "completed" | "failed" | "cancelled";
 
+/** A subagent the agent started, in a session of its own. */
 export interface SubagentUpdate {
+  /** The subagent's session. */
   readonly sessionId: string;
   readonly title?: string;
   readonly description?: string;
+  /** Absent when the update doesn't say. */
   readonly status?: SubagentStatus;
   readonly error?: string;
 }
 
+/** A message one of an agent's sessions sent to another, such as a subagent's report. */
 export interface SessionMessageUpdate {
+  /** The session the update arrived on. */
   readonly sessionId: string;
   readonly messageId: string;
   readonly senderSessionId?: string;
@@ -100,11 +141,18 @@ export interface SessionMessageUpdate {
   readonly text: string;
 }
 
+/** Why a prompt failed, as the agent reports it. */
 export interface PromptError {
+  /** The JSON-RPC error code, such as `-32000` when the agent asks to sign in. */
   readonly code?: number;
   readonly message: string;
 }
 
+/**
+ * One `session/update` notification, read into a shape that is the same for both generations.
+ * `heartbeat` stands for an update that is valid but carries nothing this client shows. It still
+ * tells the client the agent is alive.
+ */
 export type SessionUpdate =
   | { readonly type: "text"; readonly text: string; readonly messageId?: string }
   | { readonly type: "thinking"; readonly text: string; readonly messageId?: string }
@@ -135,9 +183,12 @@ export type SessionUpdate =
   | { readonly type: "config"; readonly options: readonly ConfigOption[] }
   | { readonly type: "heartbeat" };
 
+/** An agent asking the client to allow something, such as a tool call or a command. */
 export interface PermissionRequest {
+  /** The tool call or terminal it is about. Empty when the request names neither. */
   readonly toolCallId: string;
   readonly title?: string;
+  /** The answers the agent offers, each of a `kind` such as `allow_once` or `reject_once`. */
   readonly options: readonly {
     readonly optionId: string;
     readonly name: string;
@@ -145,18 +196,26 @@ export interface PermissionRequest {
   }[];
 }
 
+/** How a prompt ended. */
 export interface PromptResult {
+  /** Such as `end_turn`, `cancelled`, `refusal` or `max_tokens`. */
   readonly stopReason: string;
   readonly usage?: StoreUsage;
   readonly error?: PromptError;
 }
 
+/** What the client knows of a session's settings. It changes as the agent sends updates. */
 export interface SessionState {
   configOptions: readonly ConfigOption[];
+  /**
+   * The models the agent lists apart from its config options. Only a generation 1 agent is
+   * switched to another model through them.
+   */
   models?: {
     readonly current?: string;
     readonly values: readonly { readonly value: string; readonly name: string }[];
   };
+  /** What the session has cost so far, as the agent last reported it. */
   cost?: number;
 }
 
@@ -164,6 +223,10 @@ function capabilityPresent(value: unknown): boolean {
   return value === true || record(value) !== undefined;
 }
 
+/**
+ * Tells which generation an agent speaks from its `initialize` answer. An answer with `info`, or
+ * with `capabilities` and none of generation 1's fields, is generation 2. Any other is 1.
+ */
 export function detectProtocolGeneration(
   answer: Record<string, unknown> | undefined,
 ): AcpProtocolGeneration {
@@ -179,6 +242,10 @@ export function detectProtocolGeneration(
   return 1;
 }
 
+/**
+ * Reads what an agent can do from its `initialize` answer, in the shape of the given generation.
+ * A capability the answer leaves out is read as unsupported.
+ */
 export function parseCapabilities(
   answer: Record<string, unknown> | undefined,
   generation: AcpProtocolGeneration,
@@ -272,6 +339,7 @@ function parseEnvRecord(value: unknown): Record<string, string> {
   );
 }
 
+/** Reads a session's settings from its `session/new`, `session/load` or `session/resume` answer. */
 export function parseSessionState(value: unknown): SessionState {
   const answer = record(value);
   const models = record(answer?.["models"]);
@@ -292,6 +360,10 @@ export function parseSessionState(value: unknown): SessionState {
   };
 }
 
+/**
+ * Reads a session's config options. Only options that pick one value from a list are kept, and
+ * grouped values are flattened into one list.
+ */
 export function parseConfigOptions(values: unknown): ConfigOption[] {
   return records(values).flatMap((option) => {
     const id = nonEmpty(option["configId"]) ?? nonEmpty(option["id"]);
@@ -325,6 +397,10 @@ function parseSelectValues(value: unknown): { readonly value: string; readonly n
   });
 }
 
+/**
+ * Reads a `session/request_permission` request. Generation 1 names a tool call, and generation 2
+ * names a subject, which is a tool call or a command.
+ */
 export function parsePermissionRequest(message: Record<string, unknown>): PermissionRequest {
   const v1ToolCall = record(message["toolCall"]);
   let toolCallId = "";
@@ -387,6 +463,10 @@ function parsePromptError(value: unknown): PromptError | undefined {
   return message === undefined ? undefined : { code: num(err?.["code"]), message };
 }
 
+/**
+ * Reads a generation 1 agent's answer to `session/prompt`. A missing stop reason reads as
+ * `end_turn`.
+ */
 export function parsePromptResult(value: unknown): PromptResult {
   const reply = record(value);
 
@@ -397,6 +477,12 @@ export function parsePromptResult(value: unknown): PromptResult {
   };
 }
 
+/**
+ * Reads the `update` of a `session/update` notification. `notificationSessionId` is the session
+ * the notification names, which a `session_message` update needs. It returns undefined for a value
+ * that isn't an update or lacks a field it needs, and a heartbeat for an update this client
+ * doesn't show.
+ */
 export function parseSessionUpdate(
   value: unknown,
   notificationSessionId: string | undefined,

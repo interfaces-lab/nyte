@@ -13,10 +13,15 @@ import { authenticateWithAgent, formatAgentError } from "./auth.ts";
 import { AUTH_REQUIRED, connectAcp, findDefaultAllowOptionId } from "./client.ts";
 import type { AcpClient, AcpSession, PromptBlock, PromptResult } from "./client.ts";
 import { createTurnUpdateTracker } from "./updates.ts";
+import type { TurnUpdateTracker } from "./updates.ts";
 
 const SETUP_TIMEOUT_MS = 60_000;
 
-/** The same as {@linkcode Harness}, for an agent that speaks the Agent Client Protocol. */
+/**
+ * Runs an agent that speaks the Agent Client Protocol as a {@link Harness}. Each session gets its
+ * own agent process. To list models, it starts the agent in an empty temporary folder and opens a
+ * session there.
+ */
 export function acpHarness(agent: AcpAgent): Harness {
   const notInstalled = `${agent.name} isn't installed on this computer, or \`${[agent.command, ...agent.args].join(" ")}\` doesn't start. Install ${agent.name}, then refresh the models.`;
   const signedOut = (): RunFailure =>
@@ -199,6 +204,8 @@ function openSession(
   },
 ): HarnessSession {
   let touch = (): void => undefined;
+  // WARNING: A run can prompt the session again with what it couldn't steer. Its tracker lasts the run, as its writer does, so the call IDs it makes stay unique in the run.
+  const trackers = new WeakMap<TurnSink, TurnUpdateTracker>();
 
   return {
     id: session.id,
@@ -219,7 +226,9 @@ function openSession(
     },
 
     async prompt(input, sink) {
-      const tracker = createTurnUpdateTracker(agent, sink);
+      const tracker = trackers.get(sink) ?? createTurnUpdateTracker(agent, sink);
+
+      trackers.set(sink, tracker);
       const results: PromptResult[] = [];
       const watchdog = inactivityWatchdog(
         agent,

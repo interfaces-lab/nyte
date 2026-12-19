@@ -30,27 +30,39 @@ export type HarnessDetectionResult =
       readonly accounts?: Listed["accounts"];
     };
 
+/** What {@link Harness.detect} is given. */
 export interface DetectOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly signal: AbortSignal;
+  /** Writes a line to the engine's log. */
   readonly log: (line: string) => void;
 }
 
+/** What {@link Harness.open} is given. */
 export interface SessionOptions {
+  /** The folder the agent works in. */
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  /** The ID of the agent's session to resume. A new session starts when it is absent. */
   readonly resume?: string;
+  /** Whether the agent should keep no record of the session, as for one that writes a summary. */
   readonly ephemeral?: boolean;
+  /** The ID of the model, as the agent lists it. */
   readonly model: string;
   readonly thinking?: StoreThinking;
+  /** Where Nyte serves its tools to the agent over MCP, when it does. */
   readonly tools?: Pick<AgentTools, "url" | "token">;
   readonly signal?: AbortSignal;
+  /** Writes a line to the engine's log. */
   readonly log: (line: string) => void;
 }
 
+/** Where a session sends what happens in one run. */
 export interface TurnSink {
   readonly writer: AgentWriter;
+  /** Asks the owner a question and waits for the answer. */
   ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
+  /** Shows that the agent will try its request again after `delayMs`. */
   retrying(attempt: number, delayMs: number, reason: string): void;
   /** Shows live work the writer doesn't carry, such as a compaction the agent runs itself. */
   progress(item: string, kind: ChatsLiveKind, text: string): void;
@@ -58,16 +70,26 @@ export interface TurnSink {
   reportJob(id: string, report: JobReport): void;
 }
 
+/** A session open on an agent, kept between a chat's turns while it can go on. */
 export interface HarnessSession {
+  /** The agent's ID for the session, which a later {@link Harness.open} can resume. */
   readonly id: string | undefined;
+  /** Whether the session can't take another prompt: its process ended, or it can't go on as it is. */
   readonly hasExited: boolean;
+  /** Switches the session to a model and thinking level before the next prompt. */
   configure(
     model: string,
     thinking: StoreThinking | undefined,
     signal?: AbortSignal,
   ): Promise<void>;
+  /** Sends a prompt and resolves once the agent is done with it. It rejects when the turn fails. */
   prompt(input: AgentPrompt, sink: TurnSink): Promise<void>;
+  /**
+   * Adds a message to the prompt that is running. It resolves to false when the agent can't take
+   * it, and the engine then sends it as the next prompt.
+   */
   steer(input: AgentPrompt): Promise<boolean>;
+  /** Asks the agent to stop the running prompt. */
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }
@@ -87,6 +109,7 @@ export interface Harness {
   open(options: SessionOptions): Promise<HarnessSession>;
   /** Signs in through the agent. An agent without it keeps its own sign-in. */
   signIn?(request: SignIn, env: NodeJS.ProcessEnv): Promise<void>;
+  /** Signs the agent out. An agent without it is signed out only inside the agent itself. */
   signOut?(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void>;
 }
 
@@ -140,6 +163,7 @@ export async function promptUser(
   );
 }
 
+/** Reads a file as UTF-8, or returns undefined when it can't be read. */
 export function readFileText(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");

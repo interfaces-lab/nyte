@@ -40,6 +40,10 @@ export const readLog = (file: string): Sent[] =>
         .map((line): Sent => JSON.parse(line))
     : [];
 
+/**
+ * Watches the rig's activity for records that wait on the owner. `records` holds each one once,
+ * `next` waits for the next, and `stop` ends the watch.
+ */
 export function watchBlocked(active: Rig) {
   const records: ActivityRecord[] = [];
   const watching = new AbortController();

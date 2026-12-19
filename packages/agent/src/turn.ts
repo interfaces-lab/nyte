@@ -72,9 +72,12 @@ interface TakeOptions {
   readonly signal?: AbortSignal;
 }
 
+/** The state of a job an agent runs on its own, as the owner's activity shows it. */
 export interface JobReport {
   readonly state: "working" | "done" | "error";
+  /** What the job is, such as the command a terminal runs. */
   readonly title: string;
+  /** A line on how it is going or how it ended. */
   readonly msg?: string;
 }
 
@@ -83,6 +86,7 @@ export interface Turn {
   readonly input: IdEntry;
   readonly chat: StoreChat;
   readonly history: readonly ChatsEntry[];
+  /** The model the run uses: the chat's, or the server's default. */
   readonly model: StoreModel;
   readonly thinking?: StoreThinking;
   readonly instructions?: ResourcesInstructions;
@@ -93,6 +97,10 @@ export interface Turn {
   tools(): Promise<ExtensionsTool[]>;
   progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
   retrying(attempt: number, delayMs: number, reason: string): void;
+  /**
+   * Shows a job in the owner's activity, or updates the one with the same `id` in this run. A
+   * report that changes nothing is skipped. Long fields are cut to fit.
+   */
   reportJob(id: string, report: JobReport): void;
   append(parts: ChatsPart[], usage?: StoreUsage): Promise<ChatsEntry>;
   compact(summary: string): Promise<ChatsEntry>;
@@ -106,19 +114,25 @@ export interface Turn {
   writeBlob(name: string, value: string, callSignal?: AbortSignal): Promise<void>;
   setTitle(title: string, callSignal?: AbortSignal): Promise<void>;
   /**
-   * Tells the server that an agent's process tree, tagged with tree in NYTE_TREE, works for the
-   * run, so a Stop ends it. It answers with the function that lets go.
+   * Tells the server that an agent's process tree, tagged with `tree` in `NYTE_TREE`, works for
+   * the run, so a Stop ends it. Once the server holds it, it resolves to the function that lets go.
    */
   hold(tree?: string): Promise<() => Promise<void>>;
 }
 
 type ProgressParams = Params<"runs.progress">;
 
+/** A turn and what the manager needs to end it. */
 export interface OpenTurn {
   readonly turn: Turn;
+  /**
+   * Drops the live progress not yet sent, and waits for what is on its way and for every job
+   * report to settle.
+   */
   drainProgress(): Promise<void>;
 }
 
+/** Opens the turn of a claimed run, with the model the run uses. */
 export function openTurn(
   server: Server,
   claimed: Events<"runs.claim"> & { readonly model: StoreModel },

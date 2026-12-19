@@ -155,6 +155,11 @@ async function runTool(session, toolCallId, title, kind, input, content) {
   });
 }
 
+async function released() {
+  while (!existsSync(env.FAKE_ACP_RELEASE)) await new Promise((done) => setTimeout(done, 10));
+  rmSync(env.FAKE_ACP_RELEASE);
+}
+
 async function prompt(id, params) {
   const session = sessions.get(params.sessionId);
   if (session === undefined) {
@@ -222,6 +227,16 @@ async function prompt(id, params) {
       return finish(await done.promise);
     case "silent":
       return;
+    case "plan, then wait":
+    case "plan again":
+      update(session.id, {
+        sessionUpdate: "plan",
+        entries: [{ content: command, priority: "medium", status: "in_progress" }],
+      });
+      await new Promise((done) => setTimeout(done, 100));
+      said(session, `planned: ${command}`);
+      if (command === "plan, then wait") await released();
+      return finish("end_turn");
     case "steer":
       said(session, "first");
       return finish(await done.promise);

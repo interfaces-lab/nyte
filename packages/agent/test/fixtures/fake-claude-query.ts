@@ -252,6 +252,16 @@ export function fakeClaude(): FakeClaude {
           await released.promise;
           released = Promise.withResolvers<void>();
           result(call, "held");
+          if (text.includes("break")) {
+            ends(answered, {
+              subtype: "error_during_execution",
+              is_error: true,
+              result: "API Error: 529 Overloaded",
+              queued_turn_count: session.prompts.length - 1,
+            });
+
+            return;
+          }
           says("text", "Held.");
           ends(answered);
 
@@ -266,6 +276,15 @@ export function fakeClaude(): FakeClaude {
           is_error: true,
           errors: ["[ede_diagnostic] result_type=user"],
         });
+
+        return;
+      }
+
+      if (text.includes("wait for the next message")) {
+        await Promise.race([session.took(session.prompts.length + 1), closed.promise]);
+        if (session.closed) return;
+        says("text", "Answered the message before.");
+        ends(answered);
 
         return;
       }

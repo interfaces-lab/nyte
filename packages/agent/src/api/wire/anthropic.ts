@@ -98,7 +98,15 @@ function serializeMessages(
       const content = serializeContentBlocks(message.content);
       appendTurn("user", content.length === 0 ? [{ type: "text", text: "(no text)" }] : content);
     } else if (message.role === "tool") {
-      const content = serializeContentBlocks(message.content);
+      const content = serializeContentBlocks(
+        message.failed
+          ? message.content.map((part) =>
+              part.type === "image"
+                ? { type: "text", text: "(image left out of the error)" }
+                : part,
+            )
+          : message.content,
+      );
       appendTurn("user", [
         {
           type: "tool_result",

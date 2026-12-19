@@ -15,6 +15,11 @@ export interface SearchCall {
   readonly signal: AbortSignal;
 }
 
+/**
+ * Searches the web with the chosen provider, or the default one when the choice is unknown, and
+ * answers with the hits as Markdown. Each hit's text is cut to about 1500 characters. It gives up
+ * after 25 seconds.
+ */
 export async function webSearch({
   query,
   provider: chosen,

@@ -17,26 +17,56 @@ interface AgentTool {
   readonly input?: ApiJSONObject;
 }
 
+/** The result of a tool the agent ran itself. */
 export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
+  /** The file changes the tool made. Edits a served Nyte tool made are added to them. */
   readonly edits?: ChatsWrite[];
 }
 
+/** What the writer needs of a turn: it shows live work and saves entries. */
+export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact">;
+
 export interface AgentWriterOptions {
+  /**
+   * The Nyte tools served to the agent. A call to one of them is saved under its bare name, and
+   * its result carries the edits the tool made.
+   */
   readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
+  /**
+   * Saves nothing to the chat, for a run that only writes a summary. Text and thinking are still
+   * shown live, and the text is kept for {@link AgentWriter.takeText}. Tool calls are dropped.
+   */
   readonly textOnly?: boolean;
 }
 
+/**
+ * Turns what an external agent streams into a chat's live work and entries. Text and thinking are
+ * shown as they arrive, and saved when a tool call ends, a summary is written or
+ * {@link AgentWriter.finish} runs.
+ * Writes go to the server in order.
+ */
 export interface AgentWriter {
   text(delta: string): void;
   thinking(delta: string): void;
   tool(call: AgentTool): void;
   toolOutput(id: string, delta: string): void;
   toolResult(id: string, result: AgentToolResult): void;
+  /**
+   * Saves a summary the agent wrote of the chat, after the text before it. A blank summary is
+   * ignored.
+   */
   compact(summary: string): void;
+  /** Adds to the usage saved with the next entry. */
   usage(usage: StoreUsage): void;
+  /** Returns the text not yet saved, and drops all of it, thinking included. */
   takeText(): string;
+  /**
+   * Ends every tool call still open with a result that says the agent gave none, saves what is
+   * left, and waits for every write. It throws the first write the server refused, unless the run
+   * had already ended.
+   */
   finish(): Promise<void>;
 }
 
@@ -57,7 +87,8 @@ const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u"
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
 /**
  * Reads the bare name of a Nyte tool from the name an agent gave its call, such as
- * `mcp__nyte__delegate`, `nyte.delegate` or `nyte/delegate`. With offered, only those names count.
+ * `mcp__nyte__delegate`, `nyte.delegate` or `nyte/delegate`. When `offered` is given, only the
+ * names in it count. It returns undefined for any other tool.
  */
 export function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
   const tool = NYTE_TOOL.exec(name)?.[1];
@@ -65,12 +96,12 @@ export function nyteToolName(name: string, offered?: ReadonlySet<string>): strin
   return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
 }
 
-export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
+/** Makes the {@link AgentWriter} of one run of `turn`. */
+export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions = {}): AgentWriter {
   const { tools, textOnly = false } = options;
   const inFlightTools = new Map<string, InFlightTool>();
   let bufferedParts: BufferedPart[] = [];
   let pendingUsage: StoreUsage | undefined;
-  let pendingCompaction: string | undefined;
   let writeQueue = Promise.resolve();
   let firstWriteError: unknown;
 
@@ -117,20 +148,6 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     return usage;
   };
 
-  const flushPendingCompaction = (): void => {
-    if (pendingCompaction === undefined || inFlightTools.size > 0) return;
-    const summary = pendingCompaction;
-
-    pendingCompaction = undefined;
-    const parts = drainBufferedParts();
-    const usage = parts.length > 0 ? drainPendingUsage() : undefined;
-
-    enqueueWrite(async () => {
-      if (parts.length > 0) await turn.append(parts, usage);
-      await turn.compact(summary);
-    });
-  };
-
   const commitToolResult = (id: string, result: AgentToolResult): void => {
     if (textOnly) return;
     const existingTool = inFlightTools.get(id);
@@ -156,7 +173,6 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
         edits: edits.length === 0 ? undefined : edits,
       });
     });
-    flushPendingCompaction();
   };
 
   return {
@@ -187,13 +203,19 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
 
     toolResult: commitToolResult,
 
+    // WARNING: Don't hold a summary back until the running calls end: text written after it would land before it, where a model reading from the summary on never sees it.
     compact(summary) {
       if (textOnly) return;
       const trimmed = summary.trim();
 
       if (trimmed === "") return;
-      pendingCompaction = trimmed;
-      flushPendingCompaction();
+      const parts = drainBufferedParts();
+      const usage = parts.length > 0 ? drainPendingUsage() : undefined;
+
+      enqueueWrite(async () => {
+        if (parts.length > 0) await turn.append(parts, usage);
+        await turn.compact(trimmed);
+      });
     },
 
     usage(usage) {
@@ -222,7 +244,6 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
       for (const id of inFlightTools.keys()) {
         commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
       }
-      flushPendingCompaction();
 
       const parts = drainBufferedParts();
       const usage = drainPendingUsage();

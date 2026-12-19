@@ -317,6 +317,7 @@ async function startSession(
   let stderr = "";
   let sessionId = session.resume;
   let hasExited = false;
+  let spent = false;
   let streamError: unknown;
   let activeTurn: ActiveTurn | undefined;
   let model = session.model;
@@ -481,7 +482,7 @@ async function startSession(
       return sessionId;
     },
     get hasExited() {
-      return hasExited;
+      return hasExited || spent;
     },
 
     async configure(requestedModel, thinking) {
@@ -520,6 +521,11 @@ async function startSession(
 
       try {
         await turn.completion.promise;
+      } catch (error) {
+        // WARNING: Claude Code still answers the steers a failed turn left queued, so a later prompt would take their answers as its own. The session can't go on.
+        if (turn.pendingMessageUuids.size > 0) spent = true;
+
+        throw error;
       } finally {
         if (activeTurn === turn) activeTurn = undefined;
       }

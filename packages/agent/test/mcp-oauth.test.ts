@@ -405,7 +405,7 @@ test("a browser that can't reach this machine signs in by pasting the URL it end
     if (step.type === "open") await server.server.call("mcp.cancel", { id: "canceled" });
   });
 
-  expect(canceled.at(-1)).toMatchObject({ type: "failed", message: "The sign-in was canceled." });
+  expect(canceled.at(-1)).toMatchObject({ type: "failed", message: "The sign-in was cancelled." });
 
   let landed = "";
   const pasted = await login("pasted", async (step) => {

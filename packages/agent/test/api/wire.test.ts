@@ -310,6 +310,44 @@ test("a Claude subscription's request says it is Claude Code's, with the token a
   expect(message.content[0]).toMatchObject({ type: "tool_call", name: "read" });
 });
 
+test("an Anthropic error result carries only text, since the API refuses images in one", async () => {
+  const fake = await serving(() => ({ text: "ok" }));
+  await answer(
+    "anthropic-messages",
+    model("anthropic-messages", fake.url),
+    request({
+      messages: [
+        ...request().messages,
+        {
+          role: "assistant",
+          content: [{ type: "tool_call", id: "call_1", name: "shell", input: {} }],
+          api: "anthropic-messages",
+          provider: "acme",
+          model: "wide-1",
+          stop: "tool_use",
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+        },
+        {
+          role: "tool",
+          call: "call_1",
+          name: "shell",
+          content: [
+            { type: "text", text: "boom" },
+            { type: "image", mime: "image/png", base64: "aGk=" },
+          ],
+          failed: true,
+        },
+      ],
+    }),
+  );
+  const result = dig(fake.asked[0]?.body, "messages", 2, "content", 0);
+  expect(dig(result, "is_error")).toBe(true);
+  expect(dig(result, "content")).toEqual([
+    { type: "text", text: "boom" },
+    { type: "text", text: "(image left out of the error)" },
+  ]);
+});
+
 test("a ChatGPT subscription's request names the account, and fast and Daybreak are asked for by name", async () => {
   const fake = await serving(() => ({ text: "ok" }));
   await answer(

@@ -9,6 +9,10 @@ export interface AgentPrompt {
   readonly images: readonly Extract<InputPart, { readonly type: "image" }>[];
 }
 
+/**
+ * Reads chat entries into one prompt for an external agent, as {@link readMessage} reads each
+ * message. The text is joined with blank lines, and the images are sent beside it.
+ */
 export async function buildAgentPrompt(
   entries: readonly ChatsEntry[],
   turn: Pick<Turn, "attachment">,

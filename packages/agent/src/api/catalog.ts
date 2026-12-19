@@ -7,7 +7,9 @@ import type { Link } from "../link.ts";
 import { parseJson, str } from "../read.ts";
 import { COMPAT_KEYS } from "./types.ts";
 
+/** The catalog's providers, and why the latest copy couldn't be downloaded when it couldn't. */
 export interface CatalogDownload {
+  /** The latest catalog, or the cached copy when the download failed, or none without either. */
   readonly providers: readonly Provider[];
   readonly error?: Error;
 }
@@ -20,6 +22,11 @@ const ENV_VAR_PATTERN = /\$\$|\$!|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-
 const COMMAND_TIMEOUT_MS = 10_000;
 const execFileAsync = promisify(execFile);
 
+/**
+ * Downloads the model catalog, asking only for a copy newer than the one cached in the server's
+ * blobs, and caches what it downloads. A failed download falls back to the cached copy and
+ * carries the error. It throws only when `signal` aborts.
+ */
 export async function downloadCatalog(
   link: Link,
   options: { readonly url: string; readonly fetch: typeof fetch; readonly signal: AbortSignal },
