@@ -11,16 +11,10 @@
       "bundleIdentifier": "dev.nyte.ios",
       "appleTeamId": "KBPJG8WNLV",
       "deploymentTarget": "26.0",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "infoPlist": {
-        "UISupportedInterfaceOrientations~ipad": [
-          "UIInterfaceOrientationPortrait",
-          "UIInterfaceOrientationPortraitUpsideDown",
-          "UIInterfaceOrientationLandscapeLeft",
-          "UIInterfaceOrientationLandscapeRight"
-        ],
         "NSLocalNetworkUsageDescription": "Connect to the Nyte host on your Mac, over your local network or tailnet.",
-        "NSCameraUsageDescription": "Take a photo to attach to a Nyte message.",
+        "NSCameraUsageDescription": "Scan your Mac's pairing code, or take a photo to attach to a Nyte message.",
         "NSMicrophoneUsageDescription": "Use the microphone to dictate a Nyte task.",
         "NSSpeechRecognitionUsageDescription": "Use speech recognition to transcribe a Nyte task.",
         "ITSAppUsesNonExemptEncryption": false
