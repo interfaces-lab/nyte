@@ -179,7 +179,8 @@ type chatParams struct {
 type Canvases struct {
 	api.Object
 
-	Canvases []View `json:"canvases" jsonschema:"each version of each canvas, by canvas and then version"`
+	Canvases []View      `json:"canvases" jsonschema:"each version of each canvas, by canvas and then version"`
+	Drafts   []DraftView `json:"drafts,omitzero" jsonschema:"the canvases streaming in at canvas_render calls that haven't finished, oldest call first"`
 }
 
 type readParams struct {
@@ -218,6 +219,7 @@ type Service struct {
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
 	preview api.Callback[ClientPreviewParams, api.None, ClientPreviewResult]
 	methods []api.Method
+	drafts  drafts
 }
 
 // New returns the service. It keeps the canvases in records.
@@ -228,6 +230,7 @@ func New(records *store.Store) *Service {
 	)
 	s := &Service{
 		records: records,
+		drafts:  drafts{records: records},
 		draw: api.DefineCallback[ClientRenderParams, ClientRenderResult](
 			service,
 			"canvas.render",
@@ -253,7 +256,7 @@ func New(records *store.Store) *Service {
 		),
 		api.Stream(
 			"canvas.watch",
-			"Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. The first event lists them all, and another comes whenever a version is added. Each event replaces the list you hold. A version's code doesn't change once kept; read it with canvas.read. Cancel the request to stop.",
+			"Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
 			s.watch,
 			api.Repeatable,
 		),
@@ -277,6 +280,7 @@ func New(records *store.Store) *Service {
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
+	defer s.drafts.drop(p.Call)
 	chatFound, canvasFound := false, p.Canvas == ""
 	var before store.Canvas
 	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
@@ -367,6 +371,7 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 	defer forget()
 
 	var sent []View
+	var sentDrafts []*DraftView
 	for first := true; ; first = false {
 		var event Canvases
 		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
@@ -379,14 +384,19 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 		}); err != nil {
 			return api.None{}, err
 		}
-		if first || !slices.Equal(event.Canvases, sent) {
+		drafted, redrafted := s.drafts.read(p.Chat)
+		if first || !slices.Equal(event.Canvases, sent) || !slices.Equal(drafted, sentDrafts) {
+			for _, draft := range drafted {
+				event.Drafts = append(event.Drafts, *draft)
+			}
 			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
-			sent = event.Canvases
+			sent, sentDrafts = event.Canvases, drafted
 		}
 		select {
 		case <-changed:
+		case <-redrafted:
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		}

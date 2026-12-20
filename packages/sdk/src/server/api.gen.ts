@@ -89,6 +89,7 @@ export interface AppWorkTerminal {
 }
 export interface CanvasCanvases {
   canvases: CanvasView[];
+  drafts?: CanvasDraftView[];
 }
 export interface CanvasClientPreviewParams {
   chat: IdChat;
@@ -118,6 +119,16 @@ export interface CanvasClientRenderParams {
 export interface CanvasClientRenderResult {
   errors?: string[];
   height?: number;
+}
+export interface CanvasDraftView {
+  run: IdRun;
+  call: string;
+  canvas?: string;
+  title?: string;
+  code: string;
+  runtime: number;
+  height?: number;
+  state?: ApiJSONObject;
 }
 export interface CanvasDrawn {
   canvas: string;
@@ -3295,4 +3306,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "1607b6475239";
+export const schemaHash = "75bee90a1002";

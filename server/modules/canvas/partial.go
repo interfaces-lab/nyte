@@ -14,39 +14,65 @@ import (
 // ok is false until the source string has started. An escape or a UTF-8
 // sequence cut in two is left out until the rest arrives.
 func PartialToolSource(argsJSON string) (source string, files map[string]string, ok bool) {
+	in := readPartialInput(argsJSON)
+	return in.source, in.files, in.started
+}
+
+// partialInput is what has streamed in of canvas_render's input.
+type partialInput struct {
+	source string
+	files  map[string]string
+	// started says the source string has started.
+	started bool
+	// title is as far as it has come.
+	title string
+	// canvas is the canvas the call adds a version to, once its string
+	// has ended.
+	canvas string
+}
+
+func readPartialInput(argsJSON string) (in partialInput) {
 	r := jsonReader{s: argsJSON}
 	r.space()
 	if !r.eat('{') {
-		return "", nil, false
+		return in
 	}
 	for {
 		r.space()
 		if r.done() || r.peek() == '}' {
-			return source, files, ok
+			return in
 		}
 		if r.eat(',') {
 			continue
 		}
 		key, complete := r.string()
 		if !complete {
-			return source, files, ok
+			return in
 		}
 		r.space()
 		if !r.eat(':') {
-			return source, files, ok
+			return in
 		}
 		r.space()
+		quoted := !r.done() && r.peek() == '"'
 		switch {
-		case key == "source" && !r.done() && r.peek() == '"':
-			source, complete = r.string()
-			ok = true
+		case key == "source" && quoted:
+			in.source, complete = r.string()
+			in.started = true
+		case key == "title" && quoted:
+			in.title, complete = r.string()
+		case key == "canvas" && quoted:
+			var canvas string
+			if canvas, complete = r.string(); complete {
+				in.canvas = canvas
+			}
 		case key == "files" && !r.done() && r.peek() == '{':
-			complete = r.files(&files)
+			complete = r.files(&in.files)
 		default:
 			complete = r.skip()
 		}
 		if !complete {
-			return source, files, ok
+			return in
 		}
 	}
 }

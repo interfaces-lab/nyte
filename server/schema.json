@@ -330,7 +330,7 @@
         "events": { "$ref": "#/$defs/canvas.Canvases" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. The first event lists them all, and another comes whenever a version is added. Each event replaces the list you hold. A version's code doesn't change once kept; read it with canvas.read. Cancel the request to stop.",
+      "description": "Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3789,6 +3789,11 @@
           "type": "array",
           "items": { "$ref": "#/$defs/canvas.View" },
           "description": "each version of each canvas, by canvas and then version"
+        },
+        "drafts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.DraftView" },
+          "description": "the canvases streaming in at canvas_render calls that haven't finished, oldest call first"
         }
       },
       "required": ["canvases"]
@@ -3876,6 +3881,38 @@
           "description": "the height it drew at, in pixels, at the width of the chat"
         }
       }
+    },
+    "canvas.DraftView": {
+      "type": "object",
+      "properties": {
+        "run": { "$ref": "#/$defs/id.Run" },
+        "call": {
+          "type": "string",
+          "description": "the canvas_render call it streams in at, where it is shown"
+        },
+        "canvas": {
+          "type": "string",
+          "description": "the canvas the call adds a version to, once its input names one"
+        },
+        "title": { "type": "string", "description": "the title as far as it has come" },
+        "code": {
+          "type": "string",
+          "description": "precompiled ES module JavaScript ready to load in the canvas shell as a draft"
+        },
+        "runtime": {
+          "type": "integer",
+          "description": "minimum canvas shell runtime version required"
+        },
+        "height": {
+          "type": "integer",
+          "description": "with canvas, the height its latest version drew at, in pixels"
+        },
+        "state": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "with canvas, the state the owner left in its latest version, which the draft starts from"
+        }
+      },
+      "required": ["run", "call", "code", "runtime"]
     },
     "canvas.Drawn": {
       "type": "object",
@@ -6837,7 +6874,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "1607b6475239",
+  "hash": "75bee90a1002",
   "services": {
     "type": "object",
     "properties": {
