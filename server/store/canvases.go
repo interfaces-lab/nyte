@@ -9,54 +9,118 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Canvas is a canvas an agent drew in a chat, compiled to an ES module and
-// shown at the tool call that first drew it. Revision counts its draws.
+// Canvas is a version of a canvas an agent drew in a chat, compiled to an ES
+// module and shown at the tool call that drew it. A canvas keeps every
+// version, numbered from 1; Latest is the canvas's newest when it was read.
 type Canvas struct {
-	Chat     id.Chat
-	ID       string
-	Call     string
-	Title    string
-	Code     string
-	Runtime  int
-	Height   int
-	Revision int
+	Chat    id.Chat
+	ID      string
+	Version int
+	Latest  int
+	Call    string
+	Title   string
+	Code    string
+	Runtime int
+	Height  int
+	// State is what the owner left set in this version, as JSON, or nil.
+	State []byte
 }
 
-// PutCanvas saves c as a new canvas, or, when replaces is set, draws it over
-// the canvas of that ID, which stays at its call. It answers false when the
-// canvas to replace isn't in the chat.
-func PutCanvas(ctx context.Context, tx *Tx, c Canvas, replaces bool) (bool, error) {
+// PutCanvas saves c as version 1 of a new canvas, or, when adds is set, as
+// the next version of the canvas of that ID. It answers with the version it
+// saved, 0 when the canvas to add to isn't in the chat.
+func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 	if err := tx.touch(ctx, c.Chat); err != nil {
-		return false, err
+		return 0, err
 	}
-	if !replaces {
-		return true, tx.write.InsertCanvas(ctx, db.InsertCanvasParams{Chat: c.Chat, ID: c.ID, Call: c.Call, Title: c.Title, Code: c.Code, Runtime: int64(c.Runtime), Height: int64(c.Height)})
+	version := 1
+	if adds {
+		before, err := tx.write.LatestCanvasVersion(ctx, db.LatestCanvasVersionParams{Chat: c.Chat, Canvas: c.ID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		version = int(before.Version) + 1
 	}
-	replaced, err := tx.write.ReplaceCanvas(ctx, db.ReplaceCanvasParams{Chat: c.Chat, ID: c.ID, Title: c.Title, Code: c.Code, Runtime: int64(c.Runtime), Height: int64(c.Height)})
-	return replaced == 1, err
+	return version, tx.write.InsertCanvasVersion(ctx, db.InsertCanvasVersionParams{
+		Chat:    c.Chat,
+		Canvas:  c.ID,
+		Version: int64(version),
+		Call:    c.Call,
+		Title:   c.Title,
+		Code:    c.Code,
+		Runtime: int64(c.Runtime),
+		Height:  int64(c.Height),
+	})
 }
 
-// GetCanvas reads a chat's canvas with its code.
-func GetCanvas(ctx context.Context, from Reader, chat id.Chat, canvas string) (Canvas, bool, error) {
-	row, err := from.queries().GetCanvas(ctx, db.GetCanvasParams{Chat: chat, ID: canvas})
+// GetCanvas reads a version of a chat's canvas with its code and state; a
+// version of 0 reads the latest.
+func GetCanvas(ctx context.Context, from Reader, chat id.Chat, canvas string, version int) (Canvas, bool, error) {
+	latest, err := from.queries().LatestCanvasVersion(ctx, db.LatestCanvasVersionParams{Chat: chat, Canvas: canvas})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Canvas{}, false, nil
 	}
 	if err != nil {
 		return Canvas{}, false, err
 	}
-	return Canvas{Chat: row.Chat, ID: row.ID, Call: row.Call, Title: row.Title, Code: row.Code, Runtime: int(row.Runtime), Height: int(row.Height), Revision: int(row.Revision)}, true, nil
+	if version == 0 {
+		version = int(latest.Version)
+	}
+	row, err := from.queries().GetCanvasVersion(ctx, db.GetCanvasVersionParams{Chat: chat, Canvas: canvas, Version: int64(version)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Canvas{}, false, nil
+	}
+	if err != nil {
+		return Canvas{}, false, err
+	}
+	c := Canvas{
+		Chat:    row.Chat,
+		ID:      row.Canvas,
+		Version: int(row.Version),
+		Latest:  int(latest.Version),
+		Call:    row.Call,
+		Title:   row.Title,
+		Code:    row.Code,
+		Runtime: int(row.Runtime),
+		Height:  int(row.Height),
+	}
+	if row.State.Valid {
+		c.State = []byte(row.State.String)
+	}
+	return c, true, nil
 }
 
-// ChatCanvases lists a chat's canvases without their code, by ID.
+// ChatCanvases lists every version of a chat's canvases without their code
+// or state, by ID and then version.
 func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, error) {
-	rows, err := from.queries().ChatCanvases(ctx, chat)
+	rows, err := from.queries().ChatCanvasVersions(ctx, chat)
 	if err != nil {
 		return nil, err
 	}
 	canvases := make([]Canvas, len(rows))
 	for i, row := range rows {
-		canvases[i] = Canvas{Chat: chat, ID: row.ID, Call: row.Call, Title: row.Title, Runtime: int(row.Runtime), Height: int(row.Height), Revision: int(row.Revision)}
+		canvases[i] = Canvas{Chat: chat, ID: row.Canvas, Version: int(row.Version), Call: row.Call, Title: row.Title, Runtime: int(row.Runtime), Height: int(row.Height)}
+	}
+	// Rows come by version within a canvas, so a canvas's last row is its
+	// latest.
+	for i := len(canvases) - 1; i >= 0; i-- {
+		canvases[i].Latest = canvases[i].Version
+		if i+1 < len(canvases) && canvases[i+1].ID == canvases[i].ID {
+			canvases[i].Latest = canvases[i+1].Latest
+		}
 	}
 	return canvases, nil
+}
+
+// SetCanvasState keeps state, JSON or nil, as what the owner left set in a
+// version of a chat's canvas. It answers false when the chat has no such
+// version. It doesn't touch the chat: a slider's value is no news to the
+// chat's row or its watchers.
+func SetCanvasState(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version int, state []byte) (bool, error) {
+	saved := sql.NullString{String: string(state), Valid: state != nil}
+	n, err := tx.write.SetCanvasState(ctx, db.SetCanvasStateParams{Chat: chat, Canvas: canvas, Version: int64(version), State: saved})
+	return n == 1, err
 }

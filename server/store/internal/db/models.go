@@ -16,15 +16,16 @@ type Blob struct {
 	Version string
 }
 
-type Canvas struct {
-	Chat     id.Chat
-	ID       string
-	Call     string
-	Title    string
-	Code     string
-	Runtime  int64
-	Height   int64
-	Revision int64
+type CanvasVersion struct {
+	Chat    id.Chat
+	Canvas  string
+	Version int64
+	Call    string
+	Title   string
+	Code    string
+	Runtime int64
+	Height  int64
+	State   sql.NullString
 }
 
 type Chat struct {

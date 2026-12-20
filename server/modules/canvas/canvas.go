@@ -62,8 +62,9 @@ type ClientRenderResult struct {
 type RenderResult struct {
 	api.Object
 
-	Canvas string   `json:"canvas,omitzero" jsonschema:"the canvas's ID, to replace it later; absent when a new canvas failed to compile"`
-	Errors []string `json:"errors,omitzero" jsonschema:"what failed to compile or render, which the model should fix"`
+	Canvas  string   `json:"canvas,omitzero" jsonschema:"the canvas's ID, to add a version to it later; absent when a new canvas failed to compile"`
+	Version int      `json:"version,omitzero" jsonschema:"the version it kept, counting from 1; absent when nothing was kept"`
+	Errors  []string `json:"errors,omitzero" jsonschema:"what failed to compile or render, which the model should fix"`
 }
 
 // PreviewParams are the params of canvas.preview.
@@ -155,14 +156,15 @@ type PreviewResult struct {
 	Preview     *Preview `json:"preview,omitzero" jsonschema:"what a window drew"`
 }
 
-// View is a canvas as canvas.watch lists it.
+// View is a version of a canvas as canvas.watch lists it.
 type View struct {
-	Canvas   string `json:"canvas"`
-	Call     string `json:"call" jsonschema:"the tool call that first drew it, where it is shown"`
-	Title    string `json:"title"`
-	Runtime  int    `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
-	Height   int    `json:"height,omitzero" jsonschema:"the height it drew at, or the one asked for, in pixels"`
-	Revision int    `json:"revision" jsonschema:"counts its draws; it grows each time the canvas is replaced"`
+	Canvas  string `json:"canvas"`
+	Version int    `json:"version" jsonschema:"this version's number, counting from 1"`
+	Latest  int    `json:"latest" jsonschema:"the canvas's latest version"`
+	Call    string `json:"call" jsonschema:"the tool call that drew this version, where it is shown"`
+	Title   string `json:"title"`
+	Runtime int    `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
+	Height  int    `json:"height,omitzero" jsonschema:"the height it drew at, or the one asked for, in pixels"`
 }
 
 type chatParams struct {
@@ -171,21 +173,24 @@ type chatParams struct {
 	Chat id.Chat `json:"chat"`
 }
 
-// Canvases is every canvas of a chat, as canvas.watch sends them.
+// Canvases is every version of every canvas of a chat, as canvas.watch sends
+// them.
 type Canvases struct {
 	api.Object
 
-	Canvases []View `json:"canvases"`
+	Canvases []View `json:"canvases" jsonschema:"each version of each canvas, by canvas and then version"`
 }
 
 type readParams struct {
 	api.Object
 
-	Chat   id.Chat `json:"chat"`
-	Canvas string  `json:"canvas"`
+	Chat    id.Chat `json:"chat"`
+	Canvas  string  `json:"canvas"`
+	Version int     `json:"version,omitzero" jsonschema:"the version to read, counting from 1; the latest when left out"`
 }
 
-// Drawn is a canvas with its compiled code, as canvas.read answers.
+// Drawn is a version of a canvas with its compiled code, as canvas.read
+// answers.
 type Drawn struct {
 	api.Object
 
@@ -193,8 +198,8 @@ type Drawn struct {
 	Code string `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
 }
 
-// Service keeps the canvases agents draw, one row per canvas in the store,
-// replaced in place when an agent draws one again by its ID.
+// Service keeps the canvases agents draw, with every version of each: an
+// agent that draws a canvas again by its ID adds a version.
 type Service struct {
 	records *store.Store
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
@@ -225,7 +230,7 @@ func New(records *store.Store) *Service {
 		service.Method(),
 		api.Define(
 			"canvas.render",
-			"Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, or in place of the canvas that canvas names. Answer with its ID and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
+			"Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
 			s.render,
 		),
 		api.Define(
@@ -235,13 +240,13 @@ func New(records *store.Store) *Service {
 		),
 		api.Stream(
 			"canvas.watch",
-			"Follow a chat's canvases. Each comes with its ID, the tool call that first drew it and where it is shown, its title, runtime, height and revision. The first event lists them all, and another comes whenever one is drawn or replaced. Each event replaces the list you hold. Read a canvas's code with canvas.read when its revision changes. Cancel the request to stop.",
+			"Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. The first event lists them all, and another comes whenever a version is added. Each event replaces the list you hold. A version's code doesn't change once kept; read it with canvas.read. Cancel the request to stop.",
 			s.watch,
 			api.Repeatable,
 		),
 		api.Define(
 			"canvas.read",
-			"Read a chat's canvas with its compiled code, to draw it. A canvas the chat doesn't have is not found.",
+			"Read a version of a chat's canvas, the latest when version is left out, with its compiled code, to draw it. A canvas or version the chat doesn't have is not found.",
 			s.read,
 			api.Repeatable,
 		),
@@ -254,11 +259,12 @@ func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
 	chatFound, canvasFound := false, p.Canvas == ""
+	var before store.Canvas
 	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
 		if _, chatFound, err = store.GetChat(ctx, from, p.Chat); err != nil || !chatFound || canvasFound {
 			return err
 		}
-		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas)
+		before, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas, 0)
 		return err
 	}); err != nil {
 		return RenderResult{}, err
@@ -266,7 +272,7 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	if !chatFound {
 		return RenderResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.render: there is no chat %s", p.Chat)}
 	}
-	// A canvas to replace that isn't there is the model's to fix, before
+	// A canvas to add to that isn't there is the model's to fix, before
 	// anything is compiled or drawn.
 	missing := RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}
 	if !canvasFound {
@@ -303,18 +309,22 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	if drawn.Height > 0 {
 		height = drawn.Height
 	}
-	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: p.Call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
-	var replaced bool
+	call := p.Call
+	if p.Canvas != "" {
+		call = before.Call
+	}
+	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
+	var version int
 	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
-		replaced, err = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
+		version, err = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
 		return err
 	}); err != nil {
 		return RenderResult{}, err
 	}
-	if !replaced {
+	if version == 0 {
 		return missing, nil
 	}
-	return RenderResult{Canvas: canvas, Errors: drawn.Errors}, nil
+	return RenderResult{Canvas: canvas, Version: version, Errors: drawn.Errors}, nil
 }
 
 func (s *Service) previewCanvas(ctx context.Context, _ api.Engine, p PreviewParams) (PreviewResult, error) {
@@ -371,21 +381,26 @@ func (s *Service) read(ctx context.Context, _ api.Owner, p readParams) (Drawn, e
 	var drawn Drawn
 	var found bool
 	err := s.records.Read(ctx, func(from *store.Snapshot) error {
-		kept, ok, err := store.GetCanvas(ctx, from, p.Chat, p.Canvas)
+		kept, ok, err := store.GetCanvas(ctx, from, p.Chat, p.Canvas, p.Version)
 		drawn, found = Drawn{View: view(kept), Code: kept.Code}, ok
 		return err
 	})
 	if err == nil && !found {
-		err = &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.read: chat %s has no canvas %s", p.Chat, p.Canvas)}
+		missing := fmt.Sprintf("canvas.read: chat %s has no canvas %s", p.Chat, p.Canvas)
+		if p.Version != 0 {
+			missing = fmt.Sprintf("canvas.read: chat %s has no version %d of canvas %s", p.Chat, p.Version, p.Canvas)
+		}
+		err = &api.Error{Code: api.CodeNotFound, Message: missing}
 	}
 	return drawn, err
 }
 
 func view(c store.Canvas) View {
-	return View{Canvas: c.ID, Call: c.Call, Title: c.Title, Runtime: c.Runtime, Height: c.Height, Revision: c.Revision}
+	return View{Canvas: c.ID, Version: c.Version, Latest: c.Latest, Call: c.Call, Title: c.Title, Runtime: c.Runtime, Height: c.Height}
 }
 
-// newID names a canvas in a few characters the model can repeat to replace it.
+// newID names a canvas in a few characters the model can repeat to add a
+// version to it.
 func newID() string {
 	var b [5]byte
 	_, _ = rand.Read(b[:])

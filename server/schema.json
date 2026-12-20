@@ -276,13 +276,20 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" }, "canvas": { "type": "string" } },
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "canvas": { "type": "string" },
+            "version": {
+              "type": "integer",
+              "description": "the version to read, counting from 1; the latest when left out"
+            }
+          },
           "required": ["chat", "canvas"],
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/canvas.Drawn" }
       },
-      "description": "Read a chat's canvas with its compiled code, to draw it. A canvas the chat doesn't have is not found.",
+      "description": "Read a version of a chat's canvas, the latest when version is left out, with its compiled code, to draw it. A canvas or version the chat doesn't have is not found.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -294,7 +301,7 @@
         "params": { "$ref": "#/$defs/canvas.RenderParams" },
         "result": { "$ref": "#/$defs/canvas.RenderResult" }
       },
-      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, or in place of the canvas that canvas names. Answer with its ID and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
+      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -311,7 +318,7 @@
         "events": { "$ref": "#/$defs/canvas.Canvases" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a chat's canvases. Each comes with its ID, the tool call that first drew it and where it is shown, its title, runtime, height and revision. The first event lists them all, and another comes whenever one is drawn or replaced. Each event replaces the list you hold. Read a canvas's code with canvas.read when its revision changes. Cancel the request to stop.",
+      "description": "Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. The first event lists them all, and another comes whenever a version is added. Each event replaces the list you hold. A version's code doesn't change once kept; read it with canvas.read. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3765,7 +3772,13 @@
     },
     "canvas.Canvases": {
       "type": "object",
-      "properties": { "canvases": { "type": "array", "items": { "$ref": "#/$defs/canvas.View" } } },
+      "properties": {
+        "canvases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.View" },
+          "description": "each version of each canvas, by canvas and then version"
+        }
+      },
       "required": ["canvases"]
     },
     "canvas.ClientPreviewParams": {
@@ -3852,9 +3865,11 @@
       "type": "object",
       "properties": {
         "canvas": { "type": "string" },
+        "version": { "type": "integer", "description": "this version's number, counting from 1" },
+        "latest": { "type": "integer", "description": "the canvas's latest version" },
         "call": {
           "type": "string",
-          "description": "the tool call that first drew it, where it is shown"
+          "description": "the tool call that drew this version, where it is shown"
         },
         "title": { "type": "string" },
         "runtime": {
@@ -3865,16 +3880,12 @@
           "type": "integer",
           "description": "the height it drew at, or the one asked for, in pixels"
         },
-        "revision": {
-          "type": "integer",
-          "description": "counts its draws; it grows each time the canvas is replaced"
-        },
         "code": {
           "type": "string",
           "description": "precompiled ES module JavaScript ready to load in the canvas shell"
         }
       },
-      "required": ["canvas", "call", "title", "runtime", "revision", "code"]
+      "required": ["canvas", "version", "latest", "call", "title", "runtime", "code"]
     },
     "canvas.LayoutFinding": {
       "type": "object",
@@ -4018,7 +4029,11 @@
       "properties": {
         "canvas": {
           "type": "string",
-          "description": "the canvas's ID, to replace it later; absent when a new canvas failed to compile"
+          "description": "the canvas's ID, to add a version to it later; absent when a new canvas failed to compile"
+        },
+        "version": {
+          "type": "integer",
+          "description": "the version it kept, counting from 1; absent when nothing was kept"
         },
         "errors": {
           "type": "array",
@@ -4032,9 +4047,11 @@
       "type": "object",
       "properties": {
         "canvas": { "type": "string" },
+        "version": { "type": "integer", "description": "this version's number, counting from 1" },
+        "latest": { "type": "integer", "description": "the canvas's latest version" },
         "call": {
           "type": "string",
-          "description": "the tool call that first drew it, where it is shown"
+          "description": "the tool call that drew this version, where it is shown"
         },
         "title": { "type": "string" },
         "runtime": {
@@ -4044,13 +4061,9 @@
         "height": {
           "type": "integer",
           "description": "the height it drew at, or the one asked for, in pixels"
-        },
-        "revision": {
-          "type": "integer",
-          "description": "counts its draws; it grows each time the canvas is replaced"
         }
       },
-      "required": ["canvas", "call", "title", "runtime", "revision"]
+      "required": ["canvas", "version", "latest", "call", "title", "runtime"]
     },
     "capabilities.Action": {
       "type": "string",
@@ -6777,7 +6790,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "d54975563080",
+  "hash": "0af8d1b367cc",
   "services": {
     "type": "object",
     "properties": {

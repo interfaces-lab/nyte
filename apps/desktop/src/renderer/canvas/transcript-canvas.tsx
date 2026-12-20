@@ -20,20 +20,20 @@ const styles = create({
 });
 
 /**
- * NEW GLUE: a canvas the agent drew, shown in the transcript at the tool call that first drew
- * it. A canvas drawn again by its ID keeps showing the last revision until the next one is read.
+ * NEW GLUE: a version of a canvas the agent drew, shown in the transcript at the tool call that
+ * drew it. A view that moves to another version keeps showing the one before until it is read.
  */
 export function TranscriptCanvasView({ view }: { readonly view: CanvasView }): ReactElement | null {
   const canvases = useTranscriptScope()?.canvases;
   const shown = useDeferredValue(view);
-  const key = `${shown.canvas}@${String(shown.revision)}`;
+  const key = `${shown.canvas}@${String(shown.version)}`;
   const [held, setHeld] = useState<Held | undefined>();
   let read = held?.key === key ? held.read : undefined;
 
   if (canvases === undefined) return null;
 
   if (read === undefined) {
-    read = canvases.read(shown.canvas).catch(() => undefined);
+    read = canvases.read(shown.canvas, shown.version).catch(() => undefined);
     setHeld({ key, read });
   }
 

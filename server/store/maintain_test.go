@@ -409,7 +409,7 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
 		"SELECT count(*) FROM runs WHERE chat IN " + in,
 		"SELECT count(*) FROM inbox WHERE chat IN " + in + " OR source IN " + in,
 		"SELECT count(*) FROM withdrawn WHERE chat IN " + in,
-		"SELECT count(*) FROM canvases WHERE chat IN " + in,
+		"SELECT count(*) FROM canvas_versions WHERE chat IN " + in,
 		"SELECT count(*) FROM terminals WHERE chat IN " + in,
 	} {
 		if n, err := s.Count(ctx, left); err != nil || n != 0 {

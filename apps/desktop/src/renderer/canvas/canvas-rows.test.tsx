@@ -25,7 +25,8 @@ const revenue: CanvasView = {
   title: "Revenue",
   runtime: 1,
   height: 212,
-  revision: 2,
+  version: 1,
+  latest: 1,
 };
 
 test("a canvas shows right after the call that first drew it, and a call that replaced it shows none", () => {

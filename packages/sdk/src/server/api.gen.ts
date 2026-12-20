@@ -120,11 +120,12 @@ export interface CanvasClientRenderResult {
 }
 export interface CanvasDrawn {
   canvas: string;
+  version: number;
+  latest: number;
   call: string;
   title: string;
   runtime: number;
   height?: number;
-  revision: number;
   code: string;
 }
 export interface CanvasLayoutFinding {
@@ -180,16 +181,18 @@ export interface CanvasRenderParams {
 }
 export interface CanvasRenderResult {
   canvas?: string;
+  version?: number;
   errors?: string[];
 }
 export type CanvasTheme = "" | "light" | "dark";
 export interface CanvasView {
   canvas: string;
+  version: number;
+  latest: number;
   call: string;
   title: string;
   runtime: number;
   height?: number;
-  revision: number;
 }
 export type CapabilitiesAction = "open" | "snapshot" | "click" | "type" | "press" | "scroll" | "wait" | "console" | "capture" | "evaluate";
 export interface ChatsActivity {
@@ -1429,6 +1432,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       canvas: string;
+      version?: number;
     };
     result: CanvasDrawn;
   };
@@ -3272,4 +3276,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "d54975563080";
+export const schemaHash = "0af8d1b367cc";

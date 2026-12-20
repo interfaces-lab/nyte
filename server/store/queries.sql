@@ -517,26 +517,31 @@ WHERE parent IS NULL AND archived = 0 AND pinned = 1
 ORDER BY sequence DESC, id DESC
 LIMIT sqlc.arg(count);
 
--- name: InsertCanvas :exec
-INSERT INTO canvases (chat, id, call, title, code, runtime, height, revision)
-VALUES (sqlc.arg(chat), sqlc.arg(id), sqlc.arg(call), sqlc.arg(title), sqlc.arg(code), sqlc.arg(runtime), sqlc.arg(height), 1);
+-- name: InsertCanvasVersion :exec
+INSERT INTO canvas_versions (chat, canvas, version, call, title, code, runtime, height, state)
+VALUES (sqlc.arg(chat), sqlc.arg(canvas), sqlc.arg(version), sqlc.arg(call), sqlc.arg(title), sqlc.arg(code), sqlc.arg(runtime), sqlc.arg(height), sqlc.narg(state));
 
--- name: ReplaceCanvas :execrows
-UPDATE canvases SET title = sqlc.arg(title), code = sqlc.arg(code), runtime = sqlc.arg(runtime), height = sqlc.arg(height), revision = revision + 1
-WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+-- name: LatestCanvasVersion :one
+SELECT version, state FROM canvas_versions WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas)
+ORDER BY version DESC LIMIT 1;
 
--- name: GetCanvas :one
-SELECT * FROM canvases WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
+-- name: GetCanvasVersion :one
+SELECT * FROM canvas_versions WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas) AND version = sqlc.arg(version);
 
--- name: ChatCanvases :many
-SELECT id, call, title, runtime, height, revision FROM canvases WHERE chat = sqlc.arg(chat) ORDER BY id;
+-- name: ChatCanvasVersions :many
+SELECT canvas, version, call, title, runtime, height FROM canvas_versions WHERE chat = sqlc.arg(chat) ORDER BY canvas, version;
+
+-- name: SetCanvasState :execrows
+UPDATE canvas_versions SET state = sqlc.narg(state)
+WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas) AND version = sqlc.arg(version);
 
 -- name: CopyCanvases :exec
-INSERT INTO canvases (chat, id, call, title, code, runtime, height, revision)
-SELECT sqlc.arg(copy), source.id, source.call, source.title, source.code, source.runtime, source.height, source.revision FROM canvases AS source WHERE source.chat = sqlc.arg(original);
+INSERT INTO canvas_versions (chat, canvas, version, call, title, code, runtime, height, state)
+SELECT sqlc.arg(copy), source.canvas, source.version, source.call, source.title, source.code, source.runtime, source.height, source.state
+FROM canvas_versions AS source WHERE source.chat = sqlc.arg(original);
 
 -- name: DeleteCanvases :exec
-DELETE FROM canvases WHERE chat IN (sqlc.slice(chats));
+DELETE FROM canvas_versions WHERE chat IN (sqlc.slice(chats));
 
 -- name: Desks :many
 SELECT id, label, position, revision, body FROM desks ORDER BY position, id;

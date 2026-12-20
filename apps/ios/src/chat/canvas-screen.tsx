@@ -30,7 +30,7 @@ type CanvasLoad =
 
 /**
  * A canvas on its own, dark, under a native header with close. It follows the chat's
- * `canvas.watch`, so a canvas the agent draws again shows its new revision.
+ * `canvas.watch`, so a canvas the agent draws again shows its latest version.
  */
 export function CanvasScreen({
   connection,
@@ -49,7 +49,9 @@ export function CanvasScreen({
   );
   const view =
     feed.status === "ready"
-      ? feed.data.canvases.find((candidate) => candidate.canvas === canvas)
+      ? feed.data.canvases.find(
+          (candidate) => candidate.canvas === canvas && candidate.version === candidate.latest,
+        )
       : undefined;
   const read = useDrawnCanvas(canvases, view);
   const load = canvasLoad(feed.status === "ready", view !== undefined, read, away);

@@ -192,35 +192,35 @@ func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChatRow, erro
 	return items, nil
 }
 
-const chatCanvases = `-- name: ChatCanvases :many
-SELECT id, call, title, runtime, height, revision FROM canvases WHERE chat = ?1 ORDER BY id
+const chatCanvasVersions = `-- name: ChatCanvasVersions :many
+SELECT canvas, version, call, title, runtime, height FROM canvas_versions WHERE chat = ?1 ORDER BY canvas, version
 `
 
-type ChatCanvasesRow struct {
-	ID       string
-	Call     string
-	Title    string
-	Runtime  int64
-	Height   int64
-	Revision int64
+type ChatCanvasVersionsRow struct {
+	Canvas  string
+	Version int64
+	Call    string
+	Title   string
+	Runtime int64
+	Height  int64
 }
 
-func (q *Queries) ChatCanvases(ctx context.Context, chat id.Chat) ([]ChatCanvasesRow, error) {
-	rows, err := q.db.QueryContext(ctx, chatCanvases, chat)
+func (q *Queries) ChatCanvasVersions(ctx context.Context, chat id.Chat) ([]ChatCanvasVersionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, chatCanvasVersions, chat)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ChatCanvasesRow
+	var items []ChatCanvasVersionsRow
 	for rows.Next() {
-		var i ChatCanvasesRow
+		var i ChatCanvasVersionsRow
 		if err := rows.Scan(
-			&i.ID,
+			&i.Canvas,
+			&i.Version,
 			&i.Call,
 			&i.Title,
 			&i.Runtime,
 			&i.Height,
-			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -484,8 +484,9 @@ func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) 
 }
 
 const copyCanvases = `-- name: CopyCanvases :exec
-INSERT INTO canvases (chat, id, call, title, code, runtime, height, revision)
-SELECT ?1, source.id, source.call, source.title, source.code, source.runtime, source.height, source.revision FROM canvases AS source WHERE source.chat = ?2
+INSERT INTO canvas_versions (chat, canvas, version, call, title, code, runtime, height, state)
+SELECT ?1, source.canvas, source.version, source.call, source.title, source.code, source.runtime, source.height, source.state
+FROM canvas_versions AS source WHERE source.chat = ?2
 `
 
 type CopyCanvasesParams struct {
@@ -557,7 +558,7 @@ func (q *Queries) DeleteBlob(ctx context.Context, name string) error {
 }
 
 const deleteCanvases = `-- name: DeleteCanvases :exec
-DELETE FROM canvases WHERE chat IN (/*SLICE:chats*/?)
+DELETE FROM canvas_versions WHERE chat IN (/*SLICE:chats*/?)
 `
 
 func (q *Queries) DeleteCanvases(ctx context.Context, chats []id.Chat) error {
@@ -1074,27 +1075,29 @@ func (q *Queries) GetBlob(ctx context.Context, name string) (GetBlobRow, error) 
 	return i, err
 }
 
-const getCanvas = `-- name: GetCanvas :one
-SELECT chat, id, call, title, code, runtime, height, revision FROM canvases WHERE chat = ?1 AND id = ?2
+const getCanvasVersion = `-- name: GetCanvasVersion :one
+SELECT chat, canvas, version, call, title, code, runtime, height, state FROM canvas_versions WHERE chat = ?1 AND canvas = ?2 AND version = ?3
 `
 
-type GetCanvasParams struct {
-	Chat id.Chat
-	ID   string
+type GetCanvasVersionParams struct {
+	Chat    id.Chat
+	Canvas  string
+	Version int64
 }
 
-func (q *Queries) GetCanvas(ctx context.Context, arg GetCanvasParams) (Canvas, error) {
-	row := q.db.QueryRowContext(ctx, getCanvas, arg.Chat, arg.ID)
-	var i Canvas
+func (q *Queries) GetCanvasVersion(ctx context.Context, arg GetCanvasVersionParams) (CanvasVersion, error) {
+	row := q.db.QueryRowContext(ctx, getCanvasVersion, arg.Chat, arg.Canvas, arg.Version)
+	var i CanvasVersion
 	err := row.Scan(
 		&i.Chat,
-		&i.ID,
+		&i.Canvas,
+		&i.Version,
 		&i.Call,
 		&i.Title,
 		&i.Code,
 		&i.Runtime,
 		&i.Height,
-		&i.Revision,
+		&i.State,
 	)
 	return i, err
 }
@@ -1263,30 +1266,34 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 	return items, nil
 }
 
-const insertCanvas = `-- name: InsertCanvas :exec
-INSERT INTO canvases (chat, id, call, title, code, runtime, height, revision)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)
+const insertCanvasVersion = `-- name: InsertCanvasVersion :exec
+INSERT INTO canvas_versions (chat, canvas, version, call, title, code, runtime, height, state)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 `
 
-type InsertCanvasParams struct {
+type InsertCanvasVersionParams struct {
 	Chat    id.Chat
-	ID      string
+	Canvas  string
+	Version int64
 	Call    string
 	Title   string
 	Code    string
 	Runtime int64
 	Height  int64
+	State   sql.NullString
 }
 
-func (q *Queries) InsertCanvas(ctx context.Context, arg InsertCanvasParams) error {
-	_, err := q.db.ExecContext(ctx, insertCanvas,
+func (q *Queries) InsertCanvasVersion(ctx context.Context, arg InsertCanvasVersionParams) error {
+	_, err := q.db.ExecContext(ctx, insertCanvasVersion,
 		arg.Chat,
-		arg.ID,
+		arg.Canvas,
+		arg.Version,
 		arg.Call,
 		arg.Title,
 		arg.Code,
 		arg.Runtime,
 		arg.Height,
+		arg.State,
 	)
 	return err
 }
@@ -1504,6 +1511,28 @@ func (q *Queries) KeepWithdrawn(ctx context.Context, arg KeepWithdrawnParams) er
 		arg.Run,
 	)
 	return err
+}
+
+const latestCanvasVersion = `-- name: LatestCanvasVersion :one
+SELECT version, state FROM canvas_versions WHERE chat = ?1 AND canvas = ?2
+ORDER BY version DESC LIMIT 1
+`
+
+type LatestCanvasVersionParams struct {
+	Chat   id.Chat
+	Canvas string
+}
+
+type LatestCanvasVersionRow struct {
+	Version int64
+	State   sql.NullString
+}
+
+func (q *Queries) LatestCanvasVersion(ctx context.Context, arg LatestCanvasVersionParams) (LatestCanvasVersionRow, error) {
+	row := q.db.QueryRowContext(ctx, latestCanvasVersion, arg.Chat, arg.Canvas)
+	var i LatestCanvasVersionRow
+	err := row.Scan(&i.Version, &i.State)
+	return i, err
 }
 
 const latestRun = `-- name: LatestRun :one
@@ -2297,35 +2326,6 @@ func (q *Queries) RenameTerminal(ctx context.Context, arg RenameTerminalParams) 
 	return err
 }
 
-const replaceCanvas = `-- name: ReplaceCanvas :execrows
-UPDATE canvases SET title = ?1, code = ?2, runtime = ?3, height = ?4, revision = revision + 1
-WHERE chat = ?5 AND id = ?6
-`
-
-type ReplaceCanvasParams struct {
-	Title   string
-	Code    string
-	Runtime int64
-	Height  int64
-	Chat    id.Chat
-	ID      string
-}
-
-func (q *Queries) ReplaceCanvas(ctx context.Context, arg ReplaceCanvasParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, replaceCanvas,
-		arg.Title,
-		arg.Code,
-		arg.Runtime,
-		arg.Height,
-		arg.Chat,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const reportedTo = `-- name: ReportedTo :many
 SELECT DISTINCT chat FROM inbox WHERE source IN (/*SLICE:chats*/?) ORDER BY chat
 `
@@ -2691,6 +2691,31 @@ type SetArchivedParams struct {
 func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error {
 	_, err := q.db.ExecContext(ctx, setArchived, arg.Archived, arg.ID)
 	return err
+}
+
+const setCanvasState = `-- name: SetCanvasState :execrows
+UPDATE canvas_versions SET state = ?1
+WHERE chat = ?2 AND canvas = ?3 AND version = ?4
+`
+
+type SetCanvasStateParams struct {
+	State   sql.NullString
+	Chat    id.Chat
+	Canvas  string
+	Version int64
+}
+
+func (q *Queries) SetCanvasState(ctx context.Context, arg SetCanvasStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCanvasState,
+		arg.State,
+		arg.Chat,
+		arg.Canvas,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setChatModel = `-- name: SetChatModel :exec

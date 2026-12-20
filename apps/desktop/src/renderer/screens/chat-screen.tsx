@@ -611,7 +611,8 @@ export function ChatScreen({
               byCall: canvasesByCall(
                 canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : [],
               ),
-              read: (canvas) => connection.call("canvas.read", { chat: chatId, canvas }),
+              read: (canvas, version) =>
+                connection.call("canvas.read", { chat: chatId, canvas, version }),
             },
             recovery: {
               compact: async () => {

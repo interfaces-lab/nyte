@@ -208,7 +208,7 @@ function run(id: string, status: ChatsRunView["status"], extra: Partial<ChatsRun
 }
 
 const CANVASES = new Map<string, CanvasView>([
-  ["canvas1", { canvas: "canvas_1", call: "canvas1", title: "Paging", runtime: 1, revision: 1 }],
+  ["canvas1", { canvas: "canvas_1", call: "canvas1", title: "Paging", runtime: 1, version: 1, latest: 1 }],
 ]);
 
 function drawn(

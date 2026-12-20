@@ -109,7 +109,7 @@ export default function Dashboard() {
 		t.Errorf("compiled code still holds TypeScript:\n%s", got.Code)
 	}
 
-	want := canvas.View{Canvas: answer.Canvas, Call: "call_1", Title: "Revenue", Runtime: 1, Height: 212, Revision: 1}
+	want := canvas.View{Canvas: answer.Canvas, Call: "call_1", Title: "Revenue", Runtime: 1, Height: 212, Version: 1, Latest: 1}
 	if kept := d.kept(); !slices.Equal(kept, []canvas.View{want}) {
 		t.Errorf("canvas.watch = %+v, want %+v, at the height the client drew it", kept, want)
 	}
@@ -267,7 +267,7 @@ func TestWhatFailsToCompileGoesBackToTheModelWithoutAClientAndKeepsNothing(t *te
 		t.Errorf("the client was asked to draw %s after compile errors", drawn.Canvas)
 	default:
 	}
-	if views := d.kept(); len(views) != 1 || views[0].Revision != 1 {
+	if views := d.kept(); len(views) != 1 || views[0].Version != 1 {
 		t.Errorf("canvas.watch = %+v, want only the canvas drawn first, unchanged", views)
 	}
 }

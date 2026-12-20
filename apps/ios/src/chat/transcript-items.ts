@@ -453,7 +453,8 @@ function sameCanvasView(a: CanvasView, b: CanvasView): boolean {
     a.title === b.title &&
     a.runtime === b.runtime &&
     a.height === b.height &&
-    a.revision === b.revision
+    a.version === b.version &&
+    a.latest === b.latest
   );
 }
 

@@ -155,9 +155,10 @@ describe("createTranscriptItems incremental derivation", () => {
       call: "call_c1",
       title: "Chart",
       runtime: 1,
-      revision: 1,
+      version: 1,
+      latest: 1,
     };
-    const canvas2: CanvasView = { ...canvas1, revision: 2 };
+    const canvas2: CanvasView = { ...canvas1, version: 2, latest: 2 };
     const canvasStep = makeStep("c1", 5, {
       key: "call:call_c1",
       name: "canvas_render",
