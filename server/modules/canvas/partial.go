@@ -270,7 +270,8 @@ func ClosePartialTSX(src string) string {
 	if len(l.cuts) == 0 {
 		return withDefaultExport("", false, "")
 	}
-	return l.cuts[len(l.cuts)-1].close(src, true)
+	last := l.cuts[len(l.cuts)-1]
+	return withDefaultExport(last.close(src), last.exported, last.component)
 }
 
 // Draft is a canvas compiled from source still streaming in.
@@ -283,14 +284,14 @@ type Draft struct {
 	Source string
 }
 
-// DraftError is why no closing of a draft compiled: the errors of the first
-// try, which closes at the last whole point.
+// DraftError is why a draft or an island didn't compile: compile's errors,
+// for a draft those of its first try, which closes at the last whole point.
 type DraftError struct {
 	Errors []string
 }
 
 func (e *DraftError) Error() string {
-	return "canvas: the draft doesn't compile: " + strings.Join(e.Errors, "; ")
+	return "canvas: it doesn't compile: " + strings.Join(e.Errors, "; ")
 }
 
 // maxDraftTries bounds how many closings of a draft CompileDraft compiles.
@@ -302,17 +303,11 @@ const maxDraftTries = 5
 // the entry module at earlier whole points, first the one before, then each
 // one nesting less deep than the last tried, up to five tries in all.
 func CompileDraft(source string, files map[string]string) (Draft, error) {
-	return compileDraft(source, files, compile)
-}
-
-type compileFunc func(source string, files map[string]string) (code string, runtime int, errs []string)
-
-func compileDraft(source string, files map[string]string, build compileFunc) (Draft, error) {
 	closed := make(map[string]string, len(files))
 	for name, file := range files {
 		if strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx") {
 			if l := lexTSX(file); !l.clean && len(l.cuts) > 0 {
-				file = l.cuts[len(l.cuts)-1].close(file, false)
+				file = l.cuts[len(l.cuts)-1].close(file)
 			}
 		}
 		closed[name] = file
@@ -330,7 +325,7 @@ func compileDraft(source string, files map[string]string, build compileFunc) (Dr
 			continue
 		}
 		picked, depth = picked+1, at.open.level()
-		tries = append(tries, at.close(source, true))
+		tries = append(tries, withDefaultExport(at.close(source), at.exported, at.component))
 	}
 	if len(tries) == 0 {
 		tries = append(tries, withDefaultExport("", false, ""))
@@ -338,7 +333,7 @@ func compileDraft(source string, files map[string]string, build compileFunc) (Dr
 
 	var first []string
 	for _, try := range tries {
-		code, runtime, errs := build(try, closed)
+		code, runtime, errs := compile(try, closed)
 		if len(errs) == 0 {
 			return Draft{Code: code, Runtime: runtime, Source: try}, nil
 		}
@@ -418,9 +413,8 @@ type cut struct {
 	component string
 }
 
-// close answers with src up to the cut and the closers of what is open, and,
-// for an entry module, a default export when there isn't one yet.
-func (c cut) close(src string, entry bool) string {
+// close answers with src up to the cut and the closers of what is open.
+func (c cut) close(src string) string {
 	var b strings.Builder
 	b.WriteString(src[:c.at])
 	for f := c.open; f != nil; f = f.parent {
@@ -439,10 +433,7 @@ func (c cut) close(src string, entry bool) string {
 			b.WriteString("</" + f.name + ">")
 		}
 	}
-	if !entry {
-		return b.String()
-	}
-	return withDefaultExport(b.String(), c.exported, c.component)
+	return b.String()
 }
 
 type lexMode uint8
@@ -467,7 +458,10 @@ type tsxLexer struct {
 	// inImport says a top-level import hasn't reached its module's name, so
 	// no cut is taken in it.
 	inImport bool
-	cuts     []cut
+	// afterParen is the cut after a paren that just closed, taken only once
+	// the next token shows the paren isn't an arrow function's parameters.
+	afterParen *cut
+	cuts       []cut
 	// clean says the source ended outside any construct or unfinished token.
 	clean bool
 
@@ -549,6 +543,15 @@ func (l *tsxLexer) code() bool {
 	next := byte(0)
 	if i+1 < len(s) {
 		next = s[i+1]
+	}
+	if pending := l.afterParen; pending != nil && !isSpace(c) && (c != '/' || next != '/' && next != '*') {
+		if c == '=' && next == 0 {
+			return false
+		}
+		l.afterParen = nil
+		if c != '=' || next != '>' {
+			l.cuts = append(l.cuts, *pending)
+		}
 	}
 	switch {
 	case isSpace(c):
@@ -642,7 +645,7 @@ func (l *tsxLexer) code() bool {
 		l.safe()
 	case c == '=' && next == '>':
 		l.i += 2
-		if l.arrowCuts >= 0 && l.arrowCuts <= len(l.cuts) {
+		if l.arrowCuts >= 0 {
 			l.cuts = l.cuts[:l.arrowCuts]
 		}
 		l.punct()
@@ -680,10 +683,14 @@ func (l *tsxLexer) closeBracket(c byte) {
 	default:
 		l.expr, l.dot = false, false
 		l.arrowCuts = -1
-		if closed.kind == frameParen {
-			l.arrowCuts = closed.cuts
+		if closed.kind != frameParen {
+			l.safe()
+			return
 		}
-		l.safe()
+		l.arrowCuts = closed.cuts
+		if l.top == nil || l.top.inTemplate == 0 {
+			l.afterParen = &cut{at: l.i, open: l.top, exported: l.exported, component: l.component}
+		}
 	}
 }
 
@@ -732,20 +739,16 @@ func (l *tsxLexer) word(w string) {
 		l.exported = true
 	case w == "function":
 		l.afterFunction = true
-	case afterFunction && w[0] >= 'A' && w[0] <= 'Z' && l.takesNoProps():
-		l.component = w
+	case afterFunction && w[0] >= 'A' && w[0] <= 'Z':
+		// Only a component that takes no props can stand in as the default
+		// export.
+		i := skipSpace(l.src, l.i)
+		if i < len(l.src) && l.src[i] == '(' {
+			if i = skipSpace(l.src, i+1); i < len(l.src) && l.src[i] == ')' {
+				l.component = w
+			}
+		}
 	}
-}
-
-// takesNoProps says the function named just before i declares no
-// parameters, so it can be drawn as the default export.
-func (l *tsxLexer) takesNoProps() bool {
-	i := skipSpace(l.src, l.i)
-	if i >= len(l.src) || l.src[i] != '(' {
-		return false
-	}
-	i = skipSpace(l.src, i+1)
-	return i < len(l.src) && l.src[i] == ')'
 }
 
 // openTag reads the < and name that open a JSX element or fragment.
@@ -859,8 +862,12 @@ func (l *tsxLexer) children() bool {
 		}
 		l.i = len(s)
 		at := len(s)
-		if amp := strings.LastIndexByte(s[i:], '&'); amp >= 0 && isEntityPrefix(s[i+amp+1:]) {
-			at = i + amp
+		if amp := strings.LastIndexByte(s[i:], '&'); amp >= 0 {
+			entity := s[i+amp+1:]
+			if strings.TrimLeft(entity, "#0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+				// An entity cut short would show as text.
+				at = i + amp
+			}
 		}
 		l.safeAt(at)
 	}
@@ -934,15 +941,6 @@ func scanRegex(s string, i int) int {
 		}
 	}
 	return -1
-}
-
-func isEntityPrefix(s string) bool {
-	for i := range len(s) {
-		if c := s[i]; c != '#' && !isIdentPart(c) {
-			return false
-		}
-	}
-	return true
 }
 
 func skipSpace(s string, i int) int {
