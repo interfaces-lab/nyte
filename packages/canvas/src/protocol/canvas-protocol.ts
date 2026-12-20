@@ -102,6 +102,11 @@ export interface CanvasModule {
    * it already holds, so a module swapped into a running shell keeps what the owner set.
    */
   readonly state?: CanvasState;
+  /**
+   * The module is a draft compiled from a canvas still streaming in. The shell keeps showing the
+   * last draft that rendered when one fails to load or render, and reports no error for it.
+   */
+  readonly draft?: boolean;
 }
 
 // oxlint-disable-next-line typescript/consistent-type-definitions -- stored as Json, which needs the implicit index signature only a type alias has
@@ -247,6 +252,7 @@ export function renderNotification(module: CanvasModule): Json {
       code: module.code,
       title: module.title,
       ...(module.state === undefined ? {} : { state: module.state }),
+      ...(module.draft === true ? { draft: true } : {}),
     },
   };
 }
@@ -401,6 +407,7 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     const code = params?.["code"];
     const title = params?.["title"];
     const state = params?.["state"] === undefined ? undefined : readState(params["state"]);
+    const draft = params?.["draft"] === true;
 
     return Number.isInteger(runtime) &&
       typeof runtime === "number" &&
@@ -409,7 +416,13 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
       typeof title === "string"
       ? {
           kind: "render",
-          module: { runtime, code, title, ...(state === undefined ? {} : { state }) },
+          module: {
+            runtime,
+            code,
+            title,
+            ...(state === undefined ? {} : { state }),
+            ...(draft ? { draft } : {}),
+          },
         }
       : undefined;
   }

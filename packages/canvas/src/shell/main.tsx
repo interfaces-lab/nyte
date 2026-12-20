@@ -1,6 +1,6 @@
 import "./shell.css";
 import "@nyte-ai/ui/styles/tokens.stylex";
-import React, { Component, StrictMode } from "react";
+import React, { Component, StrictMode, useEffect } from "react";
 import type { ComponentType, ErrorInfo, ReactElement, ReactNode } from "react";
 import jsxRuntime from "react/jsx-runtime";
 import ReactDom from "react-dom";
@@ -49,8 +49,10 @@ interface ViewProps {
 }
 
 interface Loaded {
+  readonly id: number;
   readonly title: string;
   readonly Canvas: ComponentType<ViewProps>;
+  readonly draft: boolean;
 }
 
 interface State {
@@ -174,6 +176,12 @@ let moduleUrl: string | null = null;
 
 let moduleCode = "";
 
+let drafting = false;
+
+let requestedLoads = 0;
+
+let lastRendered: Loaded | null = null;
+
 function post(message: unknown): void {
   const bridge = "ReactNativeWebView" in window ? window.ReactNativeWebView : undefined;
 
@@ -236,6 +244,23 @@ class Boundary extends Component<
   }
 }
 
+function Rendered({ loaded }: { readonly loaded: Loaded }): null {
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- runs once the module's tree has committed without throwing, marking it as the one a failed draft falls back to
+  useEffect(() => {
+    lastRendered = loaded;
+  }, [loaded]);
+
+  return null;
+}
+
+function restoreLastRendered(failed: Loaded): void {
+  state = {
+    ...state,
+    loaded: lastRendered !== null && lastRendered !== failed ? lastRendered : null,
+  };
+  paint();
+}
+
 function FailureNote({ failure }: { readonly failure: Failure }): ReactElement {
   return (
     <div role="alert" {...props(styles.failure)}>
@@ -258,7 +283,13 @@ function Shell({ scheme, loaded, failure, part }: State): ReactElement {
           {failure !== null ? <FailureNote failure={failure} /> : null}
           {loaded !== null && failure === null ? (
             <Boundary
+              key={loaded.id}
               onError={(error, info) => {
+                if (loaded.draft) {
+                  restoreLastRendered(loaded);
+
+                  return;
+                }
                 const described = describe(error);
                 fail(
                   { phase: "render", message: described.message },
@@ -267,6 +298,7 @@ function Shell({ scheme, loaded, failure, part }: State): ReactElement {
               }}
             >
               {part === undefined ? <loaded.Canvas /> : <loaded.Canvas state={part} act={act} />}
+              <Rendered loaded={loaded} />
             </Boundary>
           ) : null}
         </TooltipProvider>
@@ -284,7 +316,12 @@ function exportsComponent(value: unknown): value is ComponentType<ViewProps> {
 }
 
 async function load(module: CanvasModule): Promise<void> {
+  requestedLoads += 1;
+  const id = requestedLoads;
+  const draft = module.draft === true;
+
   if (module.runtime > CANVAS_RUNTIME) {
+    if (draft) return;
     fail({
       phase: "load",
       message: `This canvas needs a newer Nyte: it was built for runtime ${String(module.runtime)}, and this one is ${String(CANVAS_RUNTIME)}.`,
@@ -293,26 +330,38 @@ async function load(module: CanvasModule): Promise<void> {
     return;
   }
 
-  if (moduleUrl !== null) URL.revokeObjectURL(moduleUrl);
-  moduleCode = module.code;
-  moduleUrl = URL.createObjectURL(new Blob([module.code], { type: "text/javascript" }));
+  const url = URL.createObjectURL(new Blob([module.code], { type: "text/javascript" }));
+  if (!draft) moduleCode = module.code;
 
   try {
-    const imported: unknown = await import(/* @vite-ignore */ moduleUrl);
+    const imported: unknown = await import(/* @vite-ignore */ url);
+
+    if (id !== requestedLoads) {
+      URL.revokeObjectURL(url);
+
+      return;
+    }
     const Canvas =
       typeof imported === "object" && imported !== null && "default" in imported
         ? imported.default
         : undefined;
 
     if (!exportsComponent(Canvas)) {
+      URL.revokeObjectURL(url);
+      if (draft) return;
       fail({ phase: "load", message: "The module's default export is not a component." });
 
       return;
     }
 
-    state = { ...state, loaded: { title: module.title, Canvas }, failure: null };
+    if (moduleUrl !== null) URL.revokeObjectURL(moduleUrl);
+    moduleUrl = url;
+    moduleCode = module.code;
+    state = { ...state, loaded: { id, title: module.title, Canvas, draft }, failure: null };
     paint();
   } catch (error) {
+    URL.revokeObjectURL(url);
+    if (id !== requestedLoads || draft) return;
     const described = describe(error);
     fail({ phase: "load", message: described.message }, described.stack);
   }
@@ -346,6 +395,7 @@ function receive(data: unknown): void {
 
       return;
     case "render":
+      drafting = message.module.draft === true;
       if (message.module.state !== undefined) seedCanvasState(message.module.state);
       void load(message.module);
 
@@ -389,12 +439,14 @@ window.addEventListener("message", (event) => receive(event.data));
 
 window.addEventListener("error", (event) => {
   event.preventDefault();
+  if (drafting) return;
   const described = describe(event.error ?? event.message);
   fail({ phase: "render", message: described.message }, described.stack);
 });
 
 window.addEventListener("unhandledrejection", (event) => {
   event.preventDefault();
+  if (drafting) return;
   const described = describe(event.reason);
   fail({ phase: "render", message: described.message }, described.stack);
 });
