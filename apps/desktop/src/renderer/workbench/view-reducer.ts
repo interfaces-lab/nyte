@@ -3,7 +3,13 @@ import { findGroup, listPanes, shownPane } from "../layout/tree.ts";
 import type { Layout, LayoutAction, Place } from "../layout/tree.ts";
 import { benchTab, deskNode, deskPane, deskScope, UNREVEALED } from "./bench-view.ts";
 import type { ChangesPresentation, WorkbenchPresentation } from "./bench-view.ts";
-import { activeEditorFile, changesScopeValue, matchingBrowserTab, tabSlot } from "./model.ts";
+import {
+  activeEditorFile,
+  changesScopeValue,
+  matchingBrowserTab,
+  matchingCanvasTab,
+  tabSlot,
+} from "./model.ts";
 import { addGroup, runLayout, slotTab } from "./workbench-layout.ts";
 import type {
   KindTab,
@@ -105,7 +111,9 @@ export function planView(input: WorkbenchPlanInput, action: WorkbenchViewAction)
       const existing =
         action.tab.kind === "browser"
           ? matchingBrowserTab(view.tabs, action.tab)
-          : view.tabs.find((tab) => tab.kind === action.tab.kind);
+          : action.tab.kind === "canvas"
+            ? matchingCanvasTab(view.tabs, action.tab)
+            : view.tabs.find((tab) => tab.kind === action.tab.kind);
 
       if (existing === undefined) return addTab(input, action.tab, action.activate);
 

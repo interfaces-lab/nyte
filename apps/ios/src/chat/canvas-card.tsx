@@ -53,7 +53,7 @@ function LiveCanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCa
     setExpanded(true);
     router.push({
       pathname: "/canvas/[id]",
-      params: { id: canvases.chat, canvas: view.canvas },
+      params: { id: canvases.chat, canvas: view.canvas, version: String(view.version) },
     });
   };
 

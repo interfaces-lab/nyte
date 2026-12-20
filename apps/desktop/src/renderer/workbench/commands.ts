@@ -1,3 +1,4 @@
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { fileActions } from "../editor/file-store.ts";
 import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
@@ -27,6 +28,21 @@ export function openUrl(view: WorkbenchViewKey, url: string, activate = true): v
     kind: "open",
     tab: { id: crypto.randomUUID(), kind: "browser", url, surface: null },
     activate,
+  });
+}
+
+/**
+ * Pins a version of a chat's canvas in a Canvas tab, or shows the tab already pinned to it. The
+ * tab stays on that version when the agent adds newer ones.
+ */
+export function pinCanvas(
+  view: WorkbenchViewKey,
+  canvas: { readonly chat: IdChat; readonly canvas: string; readonly version: number },
+): void {
+  workbench.dispatch(view, {
+    kind: "open",
+    tab: { id: crypto.randomUUID(), kind: "canvas", ...canvas },
+    activate: true,
   });
 }
 

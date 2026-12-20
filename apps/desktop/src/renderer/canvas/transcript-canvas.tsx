@@ -7,6 +7,7 @@ import { Suspense, use, useDeferredValue, useState } from "react";
 import type { ReactElement } from "react";
 import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT } from "@nyte-ai/canvas/protocol";
 import { CanvasFrame } from "./canvas-frame.tsx";
+import { PaneAction } from "../shell/pane-chrome.tsx";
 import { useTranscriptScope } from "../chat/transcript-context.ts";
 
 interface Held {
@@ -16,6 +17,21 @@ interface Held {
 
 const styles = create({
   standIn: { marginBlock: space.s2_5 },
+  live: { display: "flex", flexDirection: "column", marginBlockStart: space.s2_5 },
+  header: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s2,
+    minWidth: 0,
+    color: role.contentSecondary,
+  },
+  title: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   missing: { marginBlock: space.s2_5, color: role.contentSecondary },
   superseded: {
     marginBlock: space.s1_5,
@@ -43,6 +59,29 @@ export function TranscriptCanvasView({ view }: { readonly view: CanvasView }): R
   return <LiveCanvas view={view} />;
 }
 
+function CanvasHeader({
+  view,
+  pin,
+}: {
+  readonly view: CanvasView;
+  readonly pin: ((canvas: string, version: number) => void) | undefined;
+}): ReactElement {
+  return (
+    <div {...props(text.sm, styles.header)}>
+      <span {...props(styles.title)}>
+        {view.version > 1 ? `${view.title}, version ${String(view.version)}` : view.title}
+      </span>
+      {pin !== undefined && (
+        <PaneAction
+          label="Pin in Workbench"
+          icon="pin"
+          onClick={() => pin(view.canvas, view.version)}
+        />
+      )}
+    </div>
+  );
+}
+
 function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | null {
   const canvases = useTranscriptScope()?.canvases;
   const shown = useDeferredValue(view);
@@ -58,21 +97,29 @@ function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | nul
   }
 
   return (
-    <Suspense
-      fallback={
-        <div
-          aria-hidden="true"
-          {...props(styles.standIn)}
-          style={{ height: clampCanvasHeight(view.height ?? CANVAS_DEFAULT_HEIGHT) }}
-        />
-      }
-    >
-      <DrawnCanvas read={read} />
-    </Suspense>
+    <div {...props(styles.live)}>
+      <CanvasHeader view={view} pin={canvases.pin} />
+      <Suspense
+        fallback={
+          <div
+            aria-hidden="true"
+            {...props(styles.standIn)}
+            style={{ height: clampCanvasHeight(view.height ?? CANVAS_DEFAULT_HEIGHT) }}
+          />
+        }
+      >
+        <DrawnCanvas read={read} />
+      </Suspense>
+    </div>
   );
 }
 
-function DrawnCanvas({ read }: { readonly read: Promise<CanvasDrawn | undefined> }): ReactElement {
+/** The canvas a read answers with, in a frame, or a line saying it couldn't be loaded. */
+export function DrawnCanvas({
+  read,
+}: {
+  readonly read: Promise<CanvasDrawn | undefined>;
+}): ReactElement {
   const drawn = use(read);
 
   if (drawn === undefined) {

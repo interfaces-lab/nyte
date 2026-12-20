@@ -4721,7 +4721,7 @@
     },
     "desks.BenchKind": {
       "type": "string",
-      "enum": ["terminal", "changes", "editor", "file", "browser", "side"]
+      "enum": ["terminal", "changes", "editor", "file", "browser", "side", "canvas"]
     },
     "desks.BenchTab": {
       "type": "object",
@@ -4746,6 +4746,12 @@
         "surface": {
           "type": "string",
           "description": "browser: the surface an agent's page is named by; absent for a page the person opened"
+        },
+        "chat": { "$ref": "#/$defs/id.Chat", "description": "canvas: the chat that drew it" },
+        "canvas": { "type": "string", "description": "canvas: the canvas's ID" },
+        "version": {
+          "type": "integer",
+          "description": "canvas: the version it shows, which stays when the canvas gets newer ones"
         }
       },
       "required": ["id", "kind"]
@@ -6790,7 +6796,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "069021fa4809",
+  "hash": "2a4ff3ed0b30",
   "services": {
     "type": "object",
     "properties": {

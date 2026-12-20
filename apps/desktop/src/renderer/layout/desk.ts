@@ -69,7 +69,14 @@ export type BenchTab =
       readonly url: string;
       readonly surface?: string;
     }
-  | { readonly id: string; readonly kind: "side" };
+  | { readonly id: string; readonly kind: "side" }
+  | {
+      readonly id: string;
+      readonly kind: "canvas";
+      readonly chat: IdChat;
+      readonly canvas: string;
+      readonly version: number;
+    };
 
 export interface Bench {
   readonly folder: string;
@@ -716,6 +723,8 @@ function benchTabValid(tab: BenchTab): boolean {
       return tab.path.startsWith("/");
     case "browser":
       return tab.url !== "";
+    case "canvas":
+      return tab.chat !== "" && tab.canvas !== "" && Number.isInteger(tab.version) && tab.version > 0;
     case "editor":
     case "side":
       return true;
@@ -927,6 +936,7 @@ function patchTab(tab: BenchTab, patch: BenchTabPatch): BenchTab | undefined {
     case "terminal":
     case "editor":
     case "side":
+    case "canvas":
       return undefined;
     default: {
       const _exhaustive: never = tab;

@@ -58,7 +58,7 @@ type Bench struct {
 type BenchKind string
 
 // The kinds of bench tab: a terminal, the changes of a scope, the Editor, a
-// file, a browser page, and a side chat.
+// file, a browser page, a side chat, and one version of a chat's canvas.
 const (
 	BenchTerminal BenchKind = "terminal"
 	BenchChanges  BenchKind = "changes"
@@ -66,11 +66,12 @@ const (
 	BenchFile     BenchKind = "file"
 	BenchBrowser  BenchKind = "browser"
 	BenchSide     BenchKind = "side"
+	BenchCanvas   BenchKind = "canvas"
 )
 
 // JSONSchema returns the JSON Schema the API checks a BenchKind against.
 func (BenchKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{BenchTerminal, BenchChanges, BenchEditor, BenchFile, BenchBrowser, BenchSide}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{BenchTerminal, BenchChanges, BenchEditor, BenchFile, BenchBrowser, BenchSide, BenchCanvas}}
 }
 
 // Owner says who opened a terminal tab.
@@ -126,6 +127,9 @@ type BenchTab struct {
 	Preview  bool        `json:"preview,omitzero" jsonschema:"file: shown until another file takes its place"`
 	URL      string      `json:"url,omitzero" jsonschema:"browser: the page's address"`
 	Surface  string      `json:"surface,omitzero" jsonschema:"browser: the surface an agent's page is named by; absent for a page the person opened"`
+	Chat     id.Chat     `json:"chat,omitzero" jsonschema:"canvas: the chat that drew it"`
+	Canvas   string      `json:"canvas,omitzero" jsonschema:"canvas: the canvas's ID"`
+	Version  int         `json:"version,omitzero" jsonschema:"canvas: the version it shows, which stays when the canvas gets newer ones"`
 }
 
 // Patch changes a bench tab: only the fields of its kind.
@@ -736,9 +740,12 @@ func checkBenchTab(tab BenchTab) error {
 	case BenchBrowser:
 		fields.URL, fields.Surface = tab.URL, tab.Surface
 		ok = tab.URL != ""
+	case BenchCanvas:
+		fields.Chat, fields.Canvas, fields.Version = tab.Chat, tab.Canvas, tab.Version
+		ok = tab.Chat != id.Chat{} && tab.Canvas != "" && tab.Version > 0
 	}
 	if !ok || fields != tab {
-		return fail(api.CodeInvalid, "bench tab %s has the fields of a %s tab, and only those: terminal and owner for a terminal, scope for changes, an absolute path for a file, url for a browser", tab.ID, tab.Kind)
+		return fail(api.CodeInvalid, "bench tab %s has the fields of a %s tab, and only those: terminal and owner for a terminal, scope for changes, an absolute path for a file, url for a browser, chat, canvas and version for a canvas", tab.ID, tab.Kind)
 	}
 	return nil
 }

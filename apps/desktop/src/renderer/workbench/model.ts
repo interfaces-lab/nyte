@@ -1,4 +1,4 @@
-import type { IdRun, IdTerminal } from "@nyte-ai/sdk/server";
+import type { IdChat, IdRun, IdTerminal } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { browserBridge } from "../browser/browser-bridge.ts";
 import type { Layout } from "../layout/tree.ts";
@@ -50,6 +50,12 @@ interface TabFields {
   };
   /** The side chats of the chat on screen. It follows that chat, so it names none. */
   readonly side: Readonly<Record<never, never>>;
+  /** One version of a chat's canvas, pinned: it stays on that version when the canvas gets newer ones. */
+  readonly canvas: {
+    readonly chat: IdChat;
+    readonly canvas: string;
+    readonly version: number;
+  };
 }
 
 export type WorkbenchTabKind = keyof TabFields;
@@ -79,6 +85,7 @@ export const WORKBENCH_KINDS = {
   terminal: { label: "Terminal", icon: "console" },
   browser: { label: "Browser", icon: "globe" },
   side: { label: "Side Chat", icon: "bubble-question" },
+  canvas: { label: "Canvas", icon: "canvas-grid" },
   file: { label: "File", icon: "file" },
 } as const satisfies Record<WorkbenchTabKind, { readonly label: string; readonly icon: IconName }>;
 
@@ -107,6 +114,20 @@ export function matchingBrowserTab(
   );
 }
 
+/** The Canvas tab already pinned to this version of this canvas. */
+export function matchingCanvasTab(
+  tabs: readonly WorkbenchTab[],
+  input: KindInput<"canvas">,
+): KindTab<"canvas"> | undefined {
+  return tabs.find(
+    (tab): tab is KindTab<"canvas"> =>
+      tab.kind === "canvas" &&
+      tab.chat === input.chat &&
+      tab.canvas === input.canvas &&
+      tab.version === input.version,
+  );
+}
+
 /** The tab that shows a job's terminal, so opening the job again shows it there. */
 export function jobTerminalTab(
   tabs: readonly WorkbenchTab[],
@@ -120,6 +141,8 @@ export function jobTerminalTab(
 
 export function workbenchTabLabel(tab: WorkbenchTab | WorkbenchStripTab): string {
   if (tab.kind === "file") return tab.path.split(/[\\/]/).at(-1) ?? tab.path;
+
+  if (tab.kind === "canvas") return `${WORKBENCH_KINDS.canvas.label} v${String(tab.version)}`;
 
   return WORKBENCH_KINDS[tab.kind].label;
 }

@@ -3,7 +3,7 @@ import { findGroup, listGroups } from "../layout/tree.ts";
 import type { Edge, Place } from "../layout/tree.ts";
 import { fileActions } from "../editor/file-store.ts";
 import { closeTab } from "./close-tab.ts";
-import { EDITOR_SLOT, tabSlot, WORKBENCH_KINDS } from "./model.ts";
+import { EDITOR_SLOT, tabSlot, WORKBENCH_KINDS, workbenchTabLabel } from "./model.ts";
 import type { WorkbenchTab, WorkbenchViewKey, WorkbenchViewState } from "./model.ts";
 import { workbench } from "./store.ts";
 import { readFrame } from "./workbench-frame.ts";
@@ -21,6 +21,8 @@ export function slotLabel(
   if (tab === undefined) return slot;
 
   if (tab.kind === "terminal") return terminal?.(tab.id) ?? WORKBENCH_KINDS.terminal.label;
+
+  if (tab.kind === "canvas") return workbenchTabLabel(tab);
 
   return WORKBENCH_KINDS[tab.kind === "file" ? "editor" : tab.kind].label;
 }

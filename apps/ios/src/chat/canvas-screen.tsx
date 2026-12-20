@@ -29,17 +29,20 @@ type CanvasLoad =
   | { kind: "unavailable"; title: string; description: string };
 
 /**
- * A canvas on its own, dark, under a native header with close. It follows the chat's
- * `canvas.watch`, so a canvas the agent draws again shows its latest version.
+ * A canvas on its own, dark, under a native header with close. It shows the version it was
+ * opened at and stays on it when the agent adds newer ones. Opened without a version, it follows
+ * the chat's `canvas.watch` to the latest.
  */
 export function CanvasScreen({
   connection,
   chat,
   canvas,
+  version,
 }: {
   connection: Connection;
   chat: string;
   canvas: string;
+  version: number | undefined;
 }) {
   const canvases = chatCanvases(connection, chat);
   const feed = useCanvasesFeed(connection, chat);
@@ -50,7 +53,8 @@ export function CanvasScreen({
   const view =
     feed.status === "ready"
       ? feed.data.canvases.find(
-          (candidate) => candidate.canvas === canvas && candidate.version === candidate.latest,
+          (candidate) =>
+            candidate.canvas === canvas && candidate.version === (version ?? candidate.latest),
         )
       : undefined;
   const read = useDrawnCanvas(canvases, view);
@@ -58,7 +62,7 @@ export function CanvasScreen({
 
   return (
     <DarkScheme>
-      <CanvasFrame title={load.kind === "content" ? load.drawn.title : "Canvas"}>
+      <CanvasFrame title={load.kind === "content" ? screenTitle(load.drawn) : "Canvas"}>
         {load.kind === "content" ? (
           <FullCanvas module={load.drawn} />
         ) : (
@@ -67,6 +71,10 @@ export function CanvasScreen({
       </CanvasFrame>
     </DarkScheme>
   );
+}
+
+function screenTitle(drawn: CanvasDrawn): string {
+  return drawn.version > 1 ? `${drawn.title}, version ${String(drawn.version)}` : drawn.title;
 }
 
 function canvasLoad(

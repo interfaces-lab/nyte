@@ -515,7 +515,7 @@ export interface DesksBench {
   tabs: DesksBenchTab[];
   layout?: DesksLayout;
 }
-export type DesksBenchKind = "terminal" | "changes" | "editor" | "file" | "browser" | "side";
+export type DesksBenchKind = "terminal" | "changes" | "editor" | "file" | "browser" | "side" | "canvas";
 export interface DesksBenchTab {
   id: string;
   kind: DesksBenchKind;
@@ -526,6 +526,9 @@ export interface DesksBenchTab {
   preview?: boolean;
   url?: string;
   surface?: string;
+  chat?: IdChat;
+  canvas?: string;
+  version?: number;
 }
 export type DesksContent = {
   chat?: string;
@@ -3276,4 +3279,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "069021fa4809";
+export const schemaHash = "2a4ff3ed0b30";

@@ -9,6 +9,8 @@ export interface ChatCanvases {
   readonly chat: string;
   readonly byCall: ReadonlyMap<string, CanvasView>;
   readonly read: (canvas: string, version: number) => Promise<CanvasDrawn>;
+  /** Pins a version in a Canvas tab of the chat folder's workbench; absent without one. */
+  readonly pin?: (canvas: string, version: number) => void;
 }
 
 export function canvasesByCall(canvases: readonly CanvasView[]): ReadonlyMap<string, CanvasView> {

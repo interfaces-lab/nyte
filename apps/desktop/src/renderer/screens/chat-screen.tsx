@@ -95,6 +95,7 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { ChatWindowContext } from "./chat-window.ts";
 import { absolutePath } from "../workbench/paths.ts";
+import { pinCanvas } from "../workbench/commands.ts";
 import { PaneWhenFocused } from "../layout/pane-layout.tsx";
 import { usePublishedChatStage } from "./published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
@@ -613,6 +614,10 @@ export function ChatScreen({
               ),
               read: (canvas, version) =>
                 connection.call("canvas.read", { chat: chatId, canvas, version }),
+              pin:
+                chatWindow.workbench && folder !== undefined
+                  ? (canvas, version) => pinCanvas(folder, { chat: chatId, canvas, version })
+                  : undefined,
             },
             recovery: {
               compact: async () => {

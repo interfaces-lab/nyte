@@ -73,6 +73,14 @@ export function benchTab(tab: WorkbenchTab): BenchTab {
       return tab.surface === null
         ? { id: tab.id, kind: "browser", url: tab.url }
         : { id: tab.id, kind: "browser", url: tab.url, surface: tab.surface };
+    case "canvas":
+      return {
+        id: tab.id,
+        kind: "canvas",
+        chat: tab.chat,
+        canvas: tab.canvas,
+        version: tab.version,
+      };
     case "editor":
     case "side":
       return { id: tab.id, kind: tab.kind };
@@ -103,6 +111,7 @@ function viewTab(
     case "terminal":
     case "editor":
     case "side":
+    case "canvas":
       return tab;
     default: {
       const _exhaustive: never = tab;

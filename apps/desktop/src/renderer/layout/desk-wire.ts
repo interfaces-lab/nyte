@@ -116,6 +116,14 @@ function readBenchTab(tab: DesksBenchTab): BenchTab {
       return { id, kind: "file", path: need(tab.path), preview: tab.preview };
     case "browser":
       return { id, kind: "browser", url: need(tab.url), surface: tab.surface };
+    case "canvas":
+      return {
+        id,
+        kind: "canvas",
+        chat: need(tab.chat),
+        canvas: need(tab.canvas),
+        version: need(tab.version),
+      };
     default:
       return { id, kind: tab.kind };
   }

@@ -34,6 +34,7 @@ import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
 import { basename } from "@nyte-ai/sdk/view";
 import { SideChatPanel } from "../side-chat/side-chat-panel.tsx";
+import { CanvasPanel } from "../canvas/canvas-panel.tsx";
 import {
   cardSurface,
   groupDrop,
@@ -125,6 +126,18 @@ function PanelContent({
   }
 
   if (tab.kind === "side") return <SideChatPanel visible={visible} />;
+
+  if (tab.kind === "canvas") {
+    return (
+      <CanvasPanel
+        connection={workspace.connection}
+        chat={tab.chat}
+        canvas={tab.canvas}
+        version={tab.version}
+        visible={visible}
+      />
+    );
+  }
 
   const change = (patch: ChangesTabPatch): void =>
     workbench.dispatch(viewKey, {
