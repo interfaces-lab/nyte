@@ -1,4 +1,5 @@
 import type {
+  CanvasDraftView,
   CanvasView,
   ChatsCallView,
   ChatsEditView,
@@ -95,8 +96,9 @@ export interface Failure {
 interface PartBase {
   readonly id: string;
   /**
-   * Set on a text or thinking part, whose `id` changes when its streamed text is saved: the key
-   * it keeps through that. Read it with {@linkcode partKey}.
+   * Set on a text or thinking part, whose `id` changes when its streamed text is saved, and on a
+   * canvas, whose draft gives way to its version: the key it keeps through that. Read it with
+   * {@linkcode partKey}.
    */
   readonly key?: string;
   readonly at: number;
@@ -146,8 +148,18 @@ export type ThinkingPart = ProseBase & { readonly kind: "thinking" };
 /** Where the chat was compacted, with the summary that took the place of what came before. */
 export type CompactionPart = ProseBase & { readonly kind: "compaction" };
 
-/** A version of a canvas, which shows right after the call that drew it. */
-export type CanvasPart = PartBase & { readonly kind: "canvas"; readonly canvas: CanvasView };
+/**
+ * A canvas at the call that drew it, right after that call: the version the call drew, or, while
+ * the call runs, the draft streaming in. A draft gives way to its version under the same key.
+ */
+export type CanvasPart = PartBase & { readonly kind: "canvas"; readonly call: string } & (
+    | { readonly canvas: CanvasView; readonly draft?: undefined }
+    | { readonly canvas?: undefined; readonly draft: CanvasDraftView }
+  );
+
+function canvasKey(call: string): string {
+  return `canvas:call:${call}`;
+}
 
 /** One piece of a turn. See {@linkcode turnParts}. */
 export type TurnPart = ToolPart | TextPart | ThinkingPart | CompactionPart | CanvasPart;
@@ -463,6 +475,11 @@ export interface TurnWork {
   readonly run: RunState;
   /** The chat's canvases by the call that first drew each; each shows right after its call. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
+  /**
+   * The canvases streaming in at calls that haven't finished, by call. Each shows right after its
+   * call, or after the live parts before the call is saved, until its version is listed.
+   */
+  readonly drafts?: ReadonlyMap<string, CanvasDraftView>;
   /** The turn the steps are of, which keys the parts of its first message apart from other turns'. */
   readonly turn?: IdEntry;
   /** The texts read whole for steps the server sent cut short, by step key. */
@@ -551,9 +568,11 @@ function resolveCanvasPart(
   if (entry.canvasView === drawn && entry.canvasPart !== undefined) return entry.canvasPart;
   const part: TurnPart = {
     id: `canvas:${drawn.canvas}:${String(drawn.version)}`,
+    key: canvasKey(callId),
     at: entry.at,
     endedAt: entry.endedAt,
     kind: "canvas",
+    call: callId,
     canvas: drawn,
   };
   entry.canvasView = drawn;
@@ -578,6 +597,7 @@ export function turnParts({
   answer,
   run,
   canvases,
+  drafts,
   turn,
   whole,
 }: TurnWork): readonly TurnPart[] {
@@ -739,7 +759,7 @@ export function turnParts({
     settledStepsCache.set(steps, cacheEntry);
   }
 
-  if (live.length === 0) return baseParts;
+  if (live.length === 0) return withDrafts(baseParts, drafts, canvases, lastAt);
 
   const parts = baseParts.slice();
 
@@ -807,5 +827,38 @@ export function turnParts({
     }
   }
 
-  return parts;
+  return withDrafts(parts, drafts, canvases, lastAt);
+}
+
+const draftParts = new WeakMap<CanvasDraftView, TurnPart>();
+
+function withDrafts(
+  parts: readonly TurnPart[],
+  drafts: ReadonlyMap<string, CanvasDraftView> | undefined,
+  canvases: ReadonlyMap<string, CanvasView> | undefined,
+  at: number,
+): readonly TurnPart[] {
+  if (drafts === undefined || drafts.size === 0) return parts;
+  let shown: TurnPart[] | undefined;
+  for (const draft of drafts.values()) {
+    if (canvases?.has(draft.call) === true) continue;
+    let part = draftParts.get(draft);
+    if (part === undefined) {
+      part = {
+        id: `canvas:draft:${draft.call}`,
+        key: canvasKey(draft.call),
+        at,
+        kind: "canvas",
+        call: draft.call,
+        draft,
+      };
+      draftParts.set(draft, part);
+    }
+    shown ??= parts.slice();
+    const called = `call:${draft.call}`;
+    const after = shown.findIndex((each) => each.kind === "tool" && each.id === called);
+    if (after < 0) shown.push(part);
+    else shown.splice(after + 1, 0, part);
+  }
+  return shown ?? parts;
 }

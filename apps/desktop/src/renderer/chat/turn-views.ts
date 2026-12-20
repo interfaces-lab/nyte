@@ -1,4 +1,5 @@
 import type {
+  CanvasDraftView,
   CanvasView,
   ChatsLive,
   ChatsRunView,
@@ -15,6 +16,7 @@ interface ViewInputs {
   readonly before: IdRun | undefined;
   readonly after: IdRun | undefined;
   readonly live: ChatsLive | undefined;
+  readonly drafts: ReadonlyMap<string, CanvasDraftView> | undefined;
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
   readonly whole: ReadonlyMap<string, string> | undefined;
 }
@@ -79,6 +81,7 @@ export function turnViews(input: TranscriptInput): readonly TurnView[] {
       before: turns[index - 1]?.run,
       after: turns[index + 1]?.run,
       live: index === turns.length - 1 ? input.live : undefined,
+      drafts: index === turns.length - 1 ? input.drafts : undefined,
       canvases: input.canvases,
       whole: input.whole,
     };
@@ -90,6 +93,7 @@ export function turnViews(input: TranscriptInput): readonly TurnView[] {
       held.inputs.before === inputs.before &&
       held.inputs.after === inputs.after &&
       held.inputs.live === inputs.live &&
+      held.inputs.drafts === inputs.drafts &&
       sameCanvases(held.inputs.canvases) &&
       sameWhole(held.inputs.whole);
 

@@ -188,7 +188,7 @@ function TurnGroupView({
       );
     case "part":
       if (group.part.kind === "tool") return <ToolCallView call={group.part} cwd={cwd} />;
-      if (group.part.kind === "canvas") return <TranscriptCanvasView view={group.part.canvas} />;
+      if (group.part.kind === "canvas") return <TranscriptCanvasView part={group.part} />;
       return group.part.kind === "compaction" ? (
         <CompactionMarker summary={group.part.markdown} />
       ) : null;
@@ -422,6 +422,7 @@ export function ChatTranscript({
     work,
     live,
     canvases: transcriptScope?.canvases?.byCall,
+    drafts: transcriptScope?.canvases?.drafts,
     whole: whole.texts,
   });
 

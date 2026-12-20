@@ -1,5 +1,6 @@
 import type { Unsent } from "@nyte-ai/sdk/connect";
 import type {
+  CanvasDraftView,
   CanvasView,
   ChatsRetry,
   IdChat,
@@ -95,7 +96,12 @@ export type TranscriptRow =
       readonly startedAt: number | undefined;
     }
   | { readonly kind: "agents"; readonly id: string; readonly calls: readonly ToolPart[] }
-  | { readonly kind: "canvas"; readonly id: string; readonly view: CanvasView }
+  | {
+      readonly kind: "canvas";
+      readonly id: string;
+      readonly view: CanvasView | undefined;
+      readonly draft: CanvasDraftView | undefined;
+    }
   | { readonly kind: "summary"; readonly id: string; readonly text: string }
   | { readonly kind: "marker"; readonly id: string; readonly text: string }
   | { readonly kind: "jobs"; readonly id: string; readonly run: IdRun };
@@ -287,8 +293,9 @@ function groupRow(group: TurnGroup): TranscriptRow | null {
     }
     case "part": {
       const { part } = group;
-      if (part.kind === "canvas") row = { kind: "canvas", id, view: part.canvas };
-      else if (part.kind === "compaction") {
+      if (part.kind === "canvas") {
+        row = { kind: "canvas", id, view: part.canvas, draft: part.draft };
+      } else if (part.kind === "compaction") {
         row = /\S/u.test(part.markdown)
           ? { kind: "summary", id, text: part.markdown }
           : { kind: "marker", id, text: "Earlier context summarized" };
@@ -445,8 +452,9 @@ function sameWorkWords(a: WorkWords, b: WorkWords): boolean {
   );
 }
 
-function sameCanvasView(a: CanvasView, b: CanvasView): boolean {
+function sameCanvasView(a: CanvasView | undefined, b: CanvasView | undefined): boolean {
   if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
   return (
     a.canvas === b.canvas &&
     a.call === b.call &&
@@ -555,7 +563,7 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
     case "agents":
       return b.kind === "agents" && sameAgentCalls(a.calls, b.calls);
     case "canvas":
-      return b.kind === "canvas" && sameCanvasView(a.view, b.view);
+      return b.kind === "canvas" && sameCanvasView(a.view, b.view) && a.draft === b.draft;
     case "summary":
       return b.kind === "summary" && a.text === b.text;
     case "marker":

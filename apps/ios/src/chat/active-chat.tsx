@@ -8,7 +8,14 @@ import {
   useTurnSteps,
 } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import type { CanvasView, ChatsChange, ChatsRow, ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+import type {
+  CanvasDraftView,
+  CanvasView,
+  ChatsChange,
+  ChatsRow,
+  ChatsRunView,
+  IdChat,
+} from "@nyte-ai/sdk/server";
 import { chatDisplayTitle, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
 import type { TurnView } from "@nyte-ai/sdk/view";
 import { useHost, useHostLive, useHostStatus } from "../computers/host-context.tsx";
@@ -105,6 +112,7 @@ export function useActiveChat(): ActiveChat {
 
 const NO_UNSENT: readonly Unsent[] = [];
 const NO_CANVASES: ReadonlyMap<string, CanvasView> = new Map();
+const NO_DRAFTS: ReadonlyMap<string, CanvasDraftView> = new Map();
 
 function useUnsent(connection: Connection, chat: IdChat): readonly Unsent[] {
   const all = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
@@ -125,6 +133,22 @@ function canvasesByCall(views: readonly CanvasView[] | undefined): ReadonlyMap<s
     if (view !== undefined) map.set(view.call, view);
   }
   canvasesMapCache.set(views, map);
+  return map;
+}
+
+const draftsMapCache = new WeakMap<
+  readonly CanvasDraftView[],
+  ReadonlyMap<string, CanvasDraftView>
+>();
+
+function draftsByCall(
+  drafts: readonly CanvasDraftView[] | undefined,
+): ReadonlyMap<string, CanvasDraftView> {
+  if (drafts === undefined || drafts.length === 0) return NO_DRAFTS;
+  const cached = draftsMapCache.get(drafts);
+  if (cached !== undefined) return cached;
+  const map = new Map(drafts.map((draft) => [draft.call, draft]));
+  draftsMapCache.set(drafts, map);
   return map;
 }
 
@@ -240,6 +264,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
       canvases: canvasesByCall(
         canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
       ),
+      drafts: draftsByCall(canvasFeed.status === "ready" ? canvasFeed.data.drafts : undefined),
     }),
     runs: shown.runs,
     loadEarlier: shown.loadEarlier,

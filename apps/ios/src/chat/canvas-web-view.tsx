@@ -95,6 +95,7 @@ export function CanvasWebView({
       code: canvas.code,
       title: canvas.title,
       ...(state === undefined ? {} : { state }),
+      ...(canvas.draft === true ? { draft: true } : {}),
     };
   });
 
@@ -115,7 +116,7 @@ export function CanvasWebView({
   useEffect(() => {
     if (!ready) return;
     inject(webView.current, renderNotification(module()));
-  }, [ready, canvas.runtime, canvas.code, canvas.title]);
+  }, [ready, canvas.runtime, canvas.code, canvas.title, canvas.draft]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- injects the color scheme into the WebView shell
   useEffect(() => {

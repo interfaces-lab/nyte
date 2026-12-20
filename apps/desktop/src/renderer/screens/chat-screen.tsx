@@ -85,7 +85,7 @@ import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { canvasesByCall } from "../canvas/canvas-context.ts";
+import { canvasesByCall, draftsByCall } from "../canvas/canvas-context.ts";
 import { TrustOffer } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
@@ -611,6 +611,9 @@ export function ChatScreen({
               chat: chatId,
               byCall: canvasesByCall(
                 canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : [],
+              ),
+              drafts: draftsByCall(
+                canvasesFeed.status === "ready" ? canvasesFeed.data.drafts : undefined,
               ),
               read: (canvas, version) =>
                 connection.call("canvas.read", { chat: chatId, canvas, version }),

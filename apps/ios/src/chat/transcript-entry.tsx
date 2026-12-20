@@ -66,7 +66,7 @@ function EntryContent({ row }: { row: TranscriptRow }) {
 }
 
 function ChatCanvas({ row }: { row: Extract<TranscriptRow, { kind: "canvas" }> }) {
-  return <CanvasCard view={row.view} canvases={useChatPresentation().canvases} />;
+  return <CanvasCard view={row.view} draft={row.draft} canvases={useChatPresentation().canvases} />;
 }
 
 const styles = css.create({

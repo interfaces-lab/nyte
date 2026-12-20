@@ -105,6 +105,11 @@ export interface DrawnCanvas {
   readonly heights?: readonly CanvasMeasuredHeight[];
   /** The state the version was saved with, which the canvas starts from. */
   readonly saved?: CanvasState;
+  /**
+   * It is a draft of a canvas still streaming in. The shell keeps the last draft that rendered
+   * through one that fails, and the frame doesn't shrink while drafts follow one another.
+   */
+  readonly draft?: boolean;
 }
 
 const SAVE_DELAY = 300;
@@ -120,6 +125,7 @@ export function CanvasFrame({
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>();
   const [reported, setReported] = useState<{ readonly code: string; readonly height: number }>();
+  const [tallestDraft, setTallestDraft] = useState(0);
   const [error, setError] = useState<CanvasError>();
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the box before paint to start the canvas at its height at that width
@@ -127,9 +133,12 @@ export function CanvasFrame({
     setWidth(boxRef.current?.clientWidth);
   }, []);
 
-  const reportedHeight = reported?.code === state.code ? reported.height : undefined;
+  const drafted = tallestDraft > 0;
+  const reportedHeight =
+    reported?.code === state.code || drafted || state.draft === true ? reported?.height : undefined;
   const tooNew = state.runtime > CANVAS_RUNTIME;
-  const height = canvasFrameHeight(state, width, tooNew ? undefined : reportedHeight);
+  const drawnHeight = canvasFrameHeight(state, width, tooNew ? undefined : reportedHeight);
+  const height = state.draft === true ? Math.max(drawnHeight, tallestDraft) : drawnHeight;
   const failure = error?.code === state.code ? error.message : undefined;
 
   return (
@@ -141,7 +150,10 @@ export function CanvasFrame({
           <Suspense fallback={null}>
             <CanvasShell
               state={state}
-              onResize={(next) => setReported({ code: state.code, height: next })}
+              onResize={(next) => {
+                setReported({ code: state.code, height: next });
+                if (state.draft === true) setTallestDraft((tallest) => Math.max(tallest, next));
+              }}
               onError={(message) => setError({ code: state.code, message })}
               onSave={onSave}
             />
@@ -179,6 +191,7 @@ function CanvasShell({
   const code = state.code;
   const title = state.title;
   const saved = state.saved;
+  const draft = state.draft === true;
   const resized = useEffectEvent(onResize);
   const failed = useEffectEvent(onError);
   const pending = useRef<{ state: CanvasState; timer: ReturnType<typeof setTimeout> }>(undefined);
@@ -210,7 +223,13 @@ function CanvasShell({
       for (const effect of canvasFrameEffects(message, {
         hostInfo: hostInfo(),
         hostContext: hostContext(theme),
-        module: { runtime, code, title, ...(saved === undefined ? {} : { state: saved }) },
+        module: {
+          runtime,
+          code,
+          title,
+          ...(saved === undefined ? {} : { state: saved }),
+          ...(draft ? { draft } : {}),
+        },
       })) {
         switch (effect.kind) {
           case "post":
@@ -248,17 +267,27 @@ function CanvasShell({
     window.addEventListener("message", receive);
 
     return () => window.removeEventListener("message", receive);
-  }, [shell, theme, runtime, code, title, saved, openFile]);
+  }, [shell, theme, runtime, code, title, saved, draft, openFile]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts the theme to the running iframe shell
   useLayoutEffect(() => {
     if (started.current) post(frameRef.current, hostContextChangedNotification(theme));
   }, [theme]);
 
+  const changed = useEffectEvent(() =>
+    renderNotification({
+      runtime,
+      code,
+      title,
+      ...(saved === undefined ? {} : { state: saved }),
+      ...(draft ? { draft } : {}),
+    }),
+  );
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts changed code to the running iframe shell
   useLayoutEffect(() => {
-    if (started.current) post(frameRef.current, renderNotification({ runtime, code, title }));
-  }, [runtime, code, title]);
+    if (started.current) post(frameRef.current, changed());
+  }, [runtime, code, title, draft]);
 
   return (
     <iframe

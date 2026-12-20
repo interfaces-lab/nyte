@@ -1,4 +1,5 @@
 import type {
+  CanvasDraftView,
   CanvasView,
   ChatsLive,
   ChatsLiveItem,
@@ -106,6 +107,8 @@ export interface TranscriptInput {
   readonly live: ChatsLive | undefined;
   /** The chat's canvases by the call that first drew each. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
+  /** The canvases streaming in at calls that haven't finished, by call; the latest turn shows them. */
+  readonly drafts?: ReadonlyMap<string, CanvasDraftView>;
   /** The texts read whole for steps the server sent cut short, by step key. */
   readonly whole?: ReadonlyMap<string, string>;
 }
@@ -134,7 +137,7 @@ type ResponseGroup = Extract<TurnGroup, { readonly kind: "response" }>;
 
 /** A group's key, stable while the group grows and when its streamed text is saved. */
 export function turnGroupKey(group: TurnGroup): string {
-  if (group.kind === "part") return group.part.id;
+  if (group.kind === "part") return partKey(group.part);
   const [first] = group.parts;
 
   return `${group.kind}:${first === undefined ? "" : partKey(first)}`;
@@ -200,6 +203,7 @@ interface TurnInputs {
   readonly openedAt: number;
   readonly inOpenedWorked: boolean;
   readonly live: ChatsLive | undefined;
+  readonly drafts: ReadonlyMap<string, CanvasDraftView> | undefined;
 }
 
 interface TurnRecord extends TurnInputs {
@@ -213,6 +217,7 @@ interface Transcript {
   readonly work: ReadonlyMap<IdEntry, TurnSteps>;
   readonly workSize: number;
   readonly live: ChatsLive | undefined;
+  readonly drafts: ReadonlyMap<string, CanvasDraftView> | undefined;
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
   readonly canvasesSize: number;
   readonly whole: ReadonlyMap<string, string> | undefined;
@@ -229,8 +234,18 @@ function buildTurnView(
   canvases: ReadonlyMap<string, CanvasView> | undefined,
   whole: ReadonlyMap<string, string> | undefined,
 ): TurnRecord {
-  const { turn, run, feedStatus, steps, latest, lastOfRun, openedAt, inOpenedWorked, live } =
-    inputs;
+  const {
+    turn,
+    run,
+    feedStatus,
+    steps,
+    latest,
+    lastOfRun,
+    openedAt,
+    inOpenedWorked,
+    live,
+    drafts,
+  } = inputs;
   const working = latest && state === "running";
   const liveItems = live?.items ?? EMPTY_LIVE;
   const readySteps = steps ?? EMPTY_STEPS;
@@ -257,6 +272,7 @@ function buildTurnView(
           answer: answer?.id,
           run: state,
           canvases,
+          drafts: working ? drafts : undefined,
           turn: turn.id,
           whole,
         })
@@ -396,6 +412,7 @@ export function transcriptTurns({
   runs,
   work,
   live,
+  drafts,
   canvases,
   whole,
 }: TranscriptInput): readonly TurnView[] {
@@ -441,7 +458,7 @@ export function transcriptTurns({
       same += 1;
     }
     start = same === count && count === last.turns.length ? count : Math.max(0, same - 1);
-    if (start === count && live !== last.live) start = count - 1;
+    if (start === count && (live !== last.live || drafts !== last.drafts)) start = count - 1;
 
     if (start === count) {
       const first = turns[0];
@@ -484,7 +501,7 @@ export function transcriptTurns({
       prior.joins === joins &&
       prior.lastOfRun === lastOfRun &&
       (!joins || (prior.openedAt === openedAt && prior.inOpenedWorked === openedWorked)) &&
-      (!working || prior.live === live)
+      (!working || (prior.live === live && prior.drafts === drafts))
     ) {
       openedAt = prior.openedAt;
       openedWorked = prior.outOpenedWorked;
@@ -505,6 +522,7 @@ export function transcriptTurns({
         openedAt: joins ? openedAt : parseTimestampMs(turn.created_at),
         inOpenedWorked: joins && openedWorked,
         live: working ? live : undefined,
+        drafts: working ? drafts : undefined,
       },
       state,
       canvases,
@@ -529,6 +547,7 @@ export function transcriptTurns({
       work,
       workSize: work.size,
       live,
+      drafts,
       canvases,
       canvasesSize,
       whole,

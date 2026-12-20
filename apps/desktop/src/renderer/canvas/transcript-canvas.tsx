@@ -1,4 +1,5 @@
-import type { CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
+import type { CanvasDraftView, CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
+import type { CanvasPart } from "@nyte-ai/sdk/view";
 import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -9,6 +10,7 @@ import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT, readState } from "@nyte-ai/ca
 import type { CanvasState } from "@nyte-ai/canvas/protocol";
 import type { CanvasSave } from "./canvas-context.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
+import type { DrawnCanvas as FrameState } from "./canvas-frame.tsx";
 import { PaneAction } from "../shell/pane-chrome.tsx";
 import { useTranscriptScope } from "../chat/transcript-context.ts";
 
@@ -27,6 +29,7 @@ const styles = create({
     minWidth: 0,
     color: role.contentSecondary,
   },
+  drafting: { flexShrink: 0, color: role.contentTertiary },
   title: {
     flex: 1,
     minWidth: 0,
@@ -45,12 +48,15 @@ const styles = create({
 });
 
 /**
- * NEW GLUE: a version of a canvas the agent drew, shown in the transcript at the tool call that
- * drew it. Only the latest version is live; one the agent has since updated is a line that points
- * to the newer one, with no frame mounted.
+ * NEW GLUE: a canvas the agent drew, shown in the transcript at the tool call that drew it. Only
+ * the latest version is live; one the agent has since updated is a line that points to the newer
+ * one, with no frame mounted. While the call runs, its draft streams into one frame, which then
+ * loads the version the call kept.
  */
-export function TranscriptCanvasView({ view }: { readonly view: CanvasView }): ReactElement | null {
-  if (view.version < view.latest) {
+export function TranscriptCanvasView({ part }: { readonly part: CanvasPart }): ReactElement | null {
+  const view = part.canvas;
+
+  if (view !== undefined && view.version < view.latest) {
     return (
       <p {...props(text.sm, styles.superseded)}>
         {view.title}: updated to version {view.latest} below
@@ -58,7 +64,111 @@ export function TranscriptCanvasView({ view }: { readonly view: CanvasView }): R
     );
   }
 
-  return <LiveCanvas view={view} />;
+  return <CallCanvas view={view} draft={part.draft} />;
+}
+
+function CallCanvas({
+  view,
+  draft,
+}: {
+  readonly view: CanvasView | undefined;
+  readonly draft: CanvasDraftView | undefined;
+}): ReactElement | null {
+  const [drafted] = useState(draft !== undefined);
+
+  if (drafted) return <DraftedCanvas view={view} draft={draft} />;
+
+  return view === undefined ? null : <LiveCanvas view={view} />;
+}
+
+interface Final {
+  readonly key: string;
+  readonly drawn: CanvasDrawn | undefined;
+}
+
+function DraftedCanvas({
+  view,
+  draft,
+}: {
+  readonly view: CanvasView | undefined;
+  readonly draft: CanvasDraftView | undefined;
+}): ReactElement | null {
+  const canvases = useTranscriptScope()?.canvases;
+  const [shownDraft, setShownDraft] = useState(draft);
+  const [reading, setReading] = useState<string>();
+  const [final, setFinal] = useState<Final>();
+
+  if (draft !== undefined && draft !== shownDraft) setShownDraft(draft);
+
+  if (canvases === undefined) return null;
+
+  const key = view === undefined ? undefined : `${view.canvas}@${String(view.version)}`;
+
+  if (view !== undefined && key !== undefined && reading !== key) {
+    setReading(key);
+    void canvases
+      .read(view.canvas, view.version)
+      .catch(() => undefined)
+      .then((drawn) => setFinal({ key, drawn }));
+  }
+
+  const drawn = final !== undefined && final.key === key ? final : undefined;
+
+  if (drawn !== undefined && drawn.drawn === undefined) {
+    return <p {...props(text.sm, styles.missing)}>This canvas couldn’t be loaded.</p>;
+  }
+
+  const kept = drawn?.drawn;
+  const frame = kept === undefined ? draftFrame(shownDraft) : keptFrame(kept);
+
+  if (frame === undefined) return null;
+
+  return (
+    <div {...props(styles.live)}>
+      {kept !== undefined && view !== undefined ? (
+        <CanvasHeader view={view} pin={canvases.pin} />
+      ) : (
+        <div {...props(text.sm, styles.header)}>
+          <span {...props(styles.title)}>{frame.title}</span>
+          <span {...props(styles.drafting)}>Drafting</span>
+        </div>
+      )}
+      <CanvasFrame
+        state={frame}
+        onSave={
+          kept === undefined
+            ? undefined
+            : (state) => canvases.save(kept.canvas, kept.version, state)
+        }
+      />
+    </div>
+  );
+}
+
+function keptFrame(kept: CanvasDrawn): FrameState {
+  const saved = savedState(kept);
+
+  return {
+    runtime: kept.runtime,
+    code: kept.code,
+    title: kept.title,
+    height: kept.height ?? null,
+    ...(saved === undefined ? {} : { saved }),
+  };
+}
+
+function draftFrame(draft: CanvasDraftView | undefined): FrameState | undefined {
+  if (draft === undefined) return undefined;
+  const seed = draftState(draft);
+
+  return {
+    runtime: draft.runtime,
+    code: draft.code,
+    title: draft.title ?? "",
+    height: draft.height ?? null,
+    ...(seed === undefined ? {} : { saved: seed }),
+    draft: true,
+  };
 }
 
 function CanvasHeader({
@@ -144,6 +254,14 @@ export function DrawnCanvas({
       onSave={(state) => save(drawn.canvas, drawn.version, state)}
     />
   );
+}
+
+const draftStates = new WeakMap<CanvasDraftView, CanvasState | undefined>();
+
+function draftState(draft: CanvasDraftView): CanvasState | undefined {
+  if (!draftStates.has(draft)) draftStates.set(draft, readState(draft.state));
+
+  return draftStates.get(draft);
 }
 
 const savedStates = new WeakMap<CanvasDrawn, CanvasState | undefined>();
