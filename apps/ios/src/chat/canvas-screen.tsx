@@ -18,12 +18,7 @@ import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { iconSizes, radii, space, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
-import {
-  chatCanvases,
-  drawnModule,
-  useDrawnCanvas,
-  useSaveCanvasState,
-} from "./canvas-reads.ts";
+import { chatCanvases, drawnModule, useDrawnCanvas, useSaveCanvasState } from "./canvas-reads.ts";
 import type { DrawnRead } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";

@@ -139,7 +139,11 @@ export const canvasExtension = (skillDir: string): Extension => {
     async tool({ tool, chat, run, call, input }, { server, signal }) {
       if (tool === "canvas_preview") return previewCanvas(server, { chat, run, input }, signal);
       const args = { chat, run, call, ...toolInput(input, RENDER_INPUT) };
-      const { canvas, version, errors = [] } = await server.call("canvas.render", args, {
+      const {
+        canvas,
+        version,
+        errors = [],
+      } = await server.call("canvas.render", args, {
         signal,
       });
       if (errors.length > 0) {

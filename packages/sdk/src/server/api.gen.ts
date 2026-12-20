@@ -113,6 +113,7 @@ export interface CanvasClientRenderParams {
   runtime: number;
   height?: number;
   canvas: string;
+  state?: ApiJSONObject;
 }
 export interface CanvasClientRenderResult {
   errors?: string[];
@@ -3293,4 +3294,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "b3854c58c31f";
+export const schemaHash = "a6bad87c2bc5";

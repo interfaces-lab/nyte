@@ -40,14 +40,15 @@ type RenderParams struct {
 type ClientRenderParams struct {
 	api.Object
 
-	Chat    id.Chat `json:"chat"`
-	Run     id.Run  `json:"run"`
-	Call    string  `json:"call" jsonschema:"the tool call that drew it"`
-	Title   string  `json:"title"`
-	Code    string  `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
-	Runtime int     `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
-	Height  int     `json:"height,omitzero" jsonschema:"the height to start at, in pixels"`
-	Canvas  string  `json:"canvas" jsonschema:"the canvas's ID"`
+	Chat    id.Chat        `json:"chat"`
+	Run     id.Run         `json:"run"`
+	Call    string         `json:"call" jsonschema:"the tool call that drew it"`
+	Title   string         `json:"title"`
+	Code    string         `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
+	Runtime int            `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
+	Height  int            `json:"height,omitzero" jsonschema:"the height to start at, in pixels"`
+	Canvas  string         `json:"canvas" jsonschema:"the canvas's ID"`
+	State   api.JSONObject `json:"state,omitzero" jsonschema:"the state a new version starts from, the one the owner left in the version before it"`
 }
 
 // ClientRenderResult is what the client found drawing a canvas.
@@ -277,11 +278,12 @@ func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
 	chatFound, canvasFound := false, p.Canvas == ""
+	var before store.Canvas
 	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
 		if _, chatFound, err = store.GetChat(ctx, from, p.Chat); err != nil || !chatFound || canvasFound {
 			return err
 		}
-		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas, 0)
+		before, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas, 0)
 		return err
 	}); err != nil {
 		return RenderResult{}, err
@@ -314,6 +316,7 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 		Runtime: runtime,
 		Height:  p.Height,
 		Canvas:  canvas,
+		State:   api.JSONObject(before.State),
 	}, nil)
 	switch {
 	case errors.Is(err, api.ErrNotServed), errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):

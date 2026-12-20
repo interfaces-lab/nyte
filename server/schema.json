@@ -3855,7 +3855,11 @@
           "description": "minimum canvas shell runtime version required"
         },
         "height": { "type": "integer", "description": "the height to start at, in pixels" },
-        "canvas": { "type": "string", "description": "the canvas's ID" }
+        "canvas": { "type": "string", "description": "the canvas's ID" },
+        "state": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "the state a new version starts from, the one the owner left in the version before it"
+        }
       },
       "required": ["chat", "run", "call", "title", "code", "runtime", "canvas"]
     },
@@ -6829,7 +6833,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "b3854c58c31f",
+  "hash": "a6bad87c2bc5",
   "services": {
     "type": "object",
     "properties": {

@@ -1,4 +1,9 @@
-import { CANVAS_DEFAULT_HEIGHT, libraryResult, readShellMessage } from "@nyte-ai/canvas/protocol";
+import {
+  CANVAS_DEFAULT_HEIGHT,
+  libraryResult,
+  readShellMessage,
+  readState,
+} from "@nyte-ai/canvas/protocol";
 import type { CanvasClientRenderParams, CanvasClientRenderResult } from "@nyte-ai/sdk/server";
 import { canvasFrameEffects } from "./canvas-frame.ts";
 import { loadCanvasShell } from "./canvas-shell.ts";
@@ -39,6 +44,8 @@ export async function drawCanvasOutOfSight(
     zIndex: "-1",
   });
 
+  const state = readState(params.state);
+  const seed = state === undefined ? {} : { state };
   const errors: string[] = [];
   let height: number | undefined;
   const done = Promise.withResolvers<void>();
@@ -58,7 +65,7 @@ export async function drawCanvasOutOfSight(
     for (const effect of canvasFrameEffects(message, {
       hostInfo: hostInfo(),
       hostContext: hostContext(currentCanvasTheme()),
-      module: { runtime: params.runtime, code: params.code, title: params.title },
+      module: { runtime: params.runtime, code: params.code, title: params.title, ...seed },
     })) {
       switch (effect.kind) {
         case "post":

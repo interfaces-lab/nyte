@@ -27,13 +27,14 @@ type Canvas struct {
 }
 
 // PutCanvas saves c as version 1 of a new canvas, or, when adds is set, as
-// the next version of the canvas of that ID. It answers with the version it
-// saved, 0 when the canvas to add to isn't in the chat.
+// the next version of the canvas of that ID, which starts from the state the
+// owner left in the version before it. It answers with the version it saved,
+// 0 when the canvas to add to isn't in the chat.
 func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 	if err := tx.touch(ctx, c.Chat); err != nil {
 		return 0, err
 	}
-	version := 1
+	version, state := 1, sql.NullString{}
 	if adds {
 		before, err := tx.write.LatestCanvasVersion(ctx, db.LatestCanvasVersionParams{Chat: c.Chat, Canvas: c.ID})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -42,7 +43,7 @@ func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		version = int(before.Version) + 1
+		version, state = int(before.Version)+1, before.State
 	}
 	return version, tx.write.InsertCanvasVersion(ctx, db.InsertCanvasVersionParams{
 		Chat:    c.Chat,
@@ -53,6 +54,7 @@ func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 		Code:    c.Code,
 		Runtime: int64(c.Runtime),
 		Height:  int64(c.Height),
+		State:   state,
 	})
 }
 
