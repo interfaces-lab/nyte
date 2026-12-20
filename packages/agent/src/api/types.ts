@@ -125,7 +125,24 @@ export type Auth =
       readonly headers: Readonly<Record<string, string>>;
     };
 
-export type DeltaHandler = (kind: "text" | "thinking", index: number, text: string) => void;
+/**
+ * What a streamed delta adds to: the reply's text, its thinking, or the JSON arguments of a tool
+ * call, which arrive as fragments of one JSON object that only parses once the call ends.
+ */
+export type DeltaKind = "text" | "thinking" | "tool_input";
+
+/** The tool call a `tool_input` delta belongs to. */
+export interface DeltaCall {
+  readonly id: string;
+  /** The tool's name as the request offered it. */
+  readonly name: string;
+}
+
+/**
+ * Takes one streamed delta of the block at `index`. A `tool_input` delta always comes with `call`,
+ * and its `text` is the next fragment of the call's arguments JSON.
+ */
+export type DeltaHandler = (kind: DeltaKind, index: number, text: string, call?: DeltaCall) => void;
 
 export type Wire = (
   model: Model,

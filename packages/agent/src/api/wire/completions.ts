@@ -189,11 +189,16 @@ export function completionsWire(fetcher: typeof fetch): Wire {
           const index = num(call?.["index"]) ?? 0;
           const fn = record(call?.["function"]);
           const existing = toolCalls.get(index) ?? { id: "", name: "", argumentsJson: "" };
-          toolCalls.set(index, {
+          const argumentsDelta = str(fn?.["arguments"]) ?? "";
+          const next = {
             id: str(call?.["id"]) ?? existing.id,
             name: existing.name + (str(fn?.["name"]) ?? ""),
-            argumentsJson: existing.argumentsJson + (str(fn?.["arguments"]) ?? ""),
-          });
+            argumentsJson: existing.argumentsJson + argumentsDelta,
+          };
+          toolCalls.set(index, next);
+          if (argumentsDelta !== "") {
+            onDelta?.("tool_input", index, argumentsDelta, { id: next.id, name: next.name });
+          }
         }
       },
       finalize() {

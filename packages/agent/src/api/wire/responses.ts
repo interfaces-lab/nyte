@@ -331,6 +331,9 @@ export function responsesWire(fetcher: typeof fetch): Wire {
           onDelta?.("thinking", index, "\n\n");
         } else if (type === "response.function_call_arguments.delta") {
           state.toolArguments.set(index, (state.toolArguments.get(index) ?? "") + delta);
+          if (current?.type === "tool_call" && delta !== "") {
+            onDelta?.("tool_input", index, delta, { id: current.id, name: current.name });
+          }
         } else if (type === "response.output_item.done") {
           handleOutputItemDone(state, index, record(event["item"]));
         } else if (

@@ -511,6 +511,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     const messages = turn.history.map((entry) => entry.message);
     let liveItems = new Map<string, string>();
     const showDelta: DeltaHandler = (kind, index, text) => {
+      if (kind === "tool_input") return;
       const blockKey = `${kind}:${index}`;
       const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
       liveItems.set(blockKey, item);

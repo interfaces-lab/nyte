@@ -256,6 +256,7 @@ function applyContentBlockDelta(
   delta: Json | undefined,
   index: number,
   onDelta: DeltaHandler | undefined,
+  restoreToolName: (wireName: string) => string,
 ): void {
   if (block === undefined || delta === undefined) return;
   const textDelta = str(delta["text"]);
@@ -269,7 +270,14 @@ function applyContentBlockDelta(
   } else if (delta["type"] === "signature_delta" && block.type === "thinking") {
     block.signature = (block.signature ?? "") + (str(delta["signature"]) ?? "");
   } else if (delta["type"] === "input_json_delta" && block.type === "tool_call") {
-    block.argumentsJson += str(delta["partial_json"]) ?? "";
+    const inputDelta = str(delta["partial_json"]) ?? "";
+    block.argumentsJson += inputDelta;
+    if (inputDelta !== "") {
+      onDelta?.("tool_input", index, inputDelta, {
+        id: block.id,
+        name: restoreToolName(block.name),
+      });
+    }
   }
 }
 
@@ -305,7 +313,13 @@ export function anthropicWire(fetcher: typeof fetch): Wire {
         } else if (type === "content_block_start") {
           blocks.set(index, createContentBlockAccumulator(record(event["content_block"])));
         } else if (type === "content_block_delta") {
-          applyContentBlockDelta(blocks.get(index), record(event["delta"]), index, onDelta);
+          applyContentBlockDelta(
+            blocks.get(index),
+            record(event["delta"]),
+            index,
+            onDelta,
+            restoreToolName,
+          );
         } else if (type === "message_delta") {
           stopReason = str(record(event["delta"])?.["stop_reason"]) ?? stopReason;
           mergeAnthropicUsage(tokens, record(event["usage"]));

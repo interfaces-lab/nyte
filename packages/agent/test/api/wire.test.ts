@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { APIS } from "@nyte-ai/ai/model";
 import type { Api, Model } from "@nyte-ai/ai/model";
-import type { AssistantMessage, Auth, ModelRequest, Wire } from "../../src/api/types.ts";
+import type { AssistantMessage, Auth, DeltaKind, ModelRequest, Wire } from "../../src/api/types.ts";
 import { anthropicWire } from "../../src/api/wire/anthropic.ts";
 import { completionsWire } from "../../src/api/wire/completions.ts";
 import { responsesWire } from "../../src/api/wire/responses.ts";
@@ -9,7 +9,7 @@ import { dig, fakeProvider } from "./fake-provider.ts";
 import type { Asked, FakeProvider, Reply } from "./fake-provider.ts";
 
 interface RecordedDelta {
-  readonly kind: "text" | "thinking";
+  readonly kind: DeltaKind;
   readonly index: number;
   readonly text: string;
 }
