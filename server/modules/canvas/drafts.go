@@ -124,7 +124,12 @@ func (d *drafts) compile(draft *callDraft) {
 
 	in := readPartialInput(input)
 	if in.canvas != "" && in.canvas != canvas {
-		canvas, before = in.canvas, d.latest(draft.chat, in.canvas)
+		canvas, before = in.canvas, store.Canvas{}
+		ctx := context.Background()
+		_ = d.records.Read(ctx, func(from *store.Snapshot) (err error) {
+			before, _, err = store.GetCanvas(ctx, from, draft.chat, canvas, 0)
+			return err
+		})
 	}
 	var view *DraftView
 	if in.started {
@@ -148,17 +153,6 @@ func (d *drafts) compile(draft *callDraft) {
 		d.wake(draft.chat)
 	}
 	d.schedule(draft)
-}
-
-// latest reads the latest version of a chat's canvas, or none.
-func (d *drafts) latest(chat id.Chat, canvas string) store.Canvas {
-	var kept store.Canvas
-	ctx := context.Background()
-	_ = d.records.Read(ctx, func(from *store.Snapshot) (err error) {
-		kept, _, err = store.GetCanvas(ctx, from, chat, canvas, 0)
-		return err
-	})
-	return kept
 }
 
 // drop forgets call's draft.
