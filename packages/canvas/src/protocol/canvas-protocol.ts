@@ -1,6 +1,6 @@
 import { CANVAS_LIBRARY_VERSIONS } from "./canvas-libraries.ts";
 
-export const CANVAS_RUNTIME = 2;
+export const CANVAS_RUNTIME = 3;
 
 export const CANVAS_GLOBAL = "__nyteCanvas";
 

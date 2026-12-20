@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -117,9 +118,19 @@ func compile(source string, files map[string]string) (code string, runtime int, 
 	if out := built.OutputFiles[0].Contents; len(out) > maxOutput {
 		return "", 0, []string{fmt.Sprintf("compiled output (%d bytes) exceeds limit of %d bytes", len(out), maxOutput)}
 	}
+	code = string(built.OutputFiles[0].Contents)
 	runtime = 1
 	if needs2.Load() {
 		runtime = 2
 	}
-	return string(built.OutputFiles[0].Contents), runtime, nil
+	// The kit gained useCanvasState in runtime 3. Each kit export the bundle
+	// keeps reads it by name, and tree shaking drops the rest, so the name
+	// is in the code only when the canvas uses it.
+	if strings.Contains(code, strconv.Quote(stateHook)) {
+		runtime = 3
+	}
+	return code, runtime, nil
 }
+
+// stateHook is the kit export a shell of runtime 3 or later has.
+const stateHook = "useCanvasState"
