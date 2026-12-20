@@ -27,12 +27,12 @@ type RenderParams struct {
 
 	Chat   id.Chat           `json:"chat"`
 	Run    id.Run            `json:"run"`
-	Call   string            `json:"call" jsonschema:"the tool call that drew it; the canvas is shown at that call"`
+	Call   string            `json:"call" jsonschema:"the tool call that drew it; this version is shown at that call"`
 	Title  string            `json:"title"`
 	Source string            `json:"source" jsonschema:"the entry module, TSX whose default export is a React component"`
 	Files  map[string]string `json:"files,omitzero" jsonschema:"other modules by path, imported as ./path"`
 	Height int               `json:"height,omitzero" jsonschema:"the height to start at, in pixels"`
-	Canvas string            `json:"canvas,omitzero" jsonschema:"a canvas drawn before in this chat, to replace in place"`
+	Canvas string            `json:"canvas,omitzero" jsonschema:"a canvas drawn before in this chat, to add a version to at this call"`
 }
 
 // ClientRenderParams are what the server sends a client serving canvas, to
@@ -199,7 +199,8 @@ type Drawn struct {
 }
 
 // Service keeps the canvases agents draw, with every version of each: an
-// agent that draws a canvas again by its ID adds a version.
+// agent that draws a canvas again by its ID adds a version at the call that
+// drew it.
 type Service struct {
 	records *store.Store
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
@@ -230,7 +231,7 @@ func New(records *store.Store) *Service {
 		service.Method(),
 		api.Define(
 			"canvas.render",
-			"Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
+			"Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names; a new version is shown at its own call, where the chat is now, and the versions before it stay at theirs. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
 			s.render,
 		),
 		api.Define(
@@ -259,12 +260,11 @@ func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
 	chatFound, canvasFound := false, p.Canvas == ""
-	var before store.Canvas
 	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
 		if _, chatFound, err = store.GetChat(ctx, from, p.Chat); err != nil || !chatFound || canvasFound {
 			return err
 		}
-		before, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas, 0)
+		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas, 0)
 		return err
 	}); err != nil {
 		return RenderResult{}, err
@@ -309,11 +309,7 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	if drawn.Height > 0 {
 		height = drawn.Height
 	}
-	call := p.Call
-	if p.Canvas != "" {
-		call = before.Call
-	}
-	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
+	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: p.Call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
 	var version int
 	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
 		version, err = store.PutCanvas(ctx, tx, kept, p.Canvas != "")

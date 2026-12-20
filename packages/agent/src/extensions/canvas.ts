@@ -19,7 +19,11 @@ const RENDER_INPUT = {
       additionalProperties: { ...str, maxLength: SOURCE_LIMIT },
       description: "Other modules by path (`chart.tsx`), imported as `./chart`.",
     },
-    canvas: { ...str, description: "The id of a canvas to replace in place." },
+    canvas: {
+      ...str,
+      description:
+        "The id of a canvas to update. The update is added as its next version where the chat is now; the canvas isn't redrawn at its first call.",
+    },
     height: { type: "integer", minimum: 80, maximum: 2000, description: "Initial height in px." },
   },
 } as const;
@@ -52,7 +56,7 @@ const SKILL = [
   "- `source` is a TSX module whose default export is a React component; split a large one into `files`. Imports: `react`, `react-dom` (createPortal, flushSync), `nyte/canvas`, your own files and `three`, `d3-*`, `recharts`, `@nivo/*`. No network.",
   `- It is ${CANVAS_PREVIEW_WIDTHS.chat} px wide, ${CANVAS_PREVIEW_WIDTHS.phone} on a phone, and grows to 2000 px tall; give an SVG or a @nivo chart's box a fixed pixel height. Take every colour, font and space from the kit, never a literal value.`,
   "- Before rendering, call `canvas_preview` with the same `source` and `files`: it shows you the canvas and its errors, layout findings, console and height without the user seeing it. Fix what it shows, then render once.",
-  "- canvas_render answers with the canvas's id; pass it as `canvas` to replace that canvas in place. What fails to compile or render comes back as the call's error, for you to fix.",
+  "- canvas_render answers with the canvas's id and version. To update a canvas, call canvas_render again with its id as `canvas`: the update appears as its next version where the chat is now, not at the call that first drew it, and the chat shows only the latest version. Draw a new canvas, without `canvas`, only for a different subject. What fails to compile or render comes back as the call's error, for you to fix.",
   "",
   "## nyte/canvas",
   "",
@@ -134,7 +138,9 @@ export const canvasExtension = (skillDir: string): Extension => {
     async tool({ tool, chat, run, call, input }, { server, signal }) {
       if (tool === "canvas_preview") return previewCanvas(server, { chat, run, input }, signal);
       const args = { chat, run, call, ...toolInput(input, RENDER_INPUT) };
-      const { canvas, errors = [] } = await server.call("canvas.render", args, { signal });
+      const { canvas, version, errors = [] } = await server.call("canvas.render", args, {
+        signal,
+      });
       if (errors.length > 0) {
         const text =
           canvas === undefined
@@ -143,7 +149,10 @@ export const canvasExtension = (skillDir: string): Extension => {
         return { output: text, outcome: "error" };
       }
       return {
-        output: `${args.canvas === undefined ? "Rendered" : "Replaced"} canvas ${canvas ?? ""}: ${args.title}.`,
+        output:
+          args.canvas === undefined
+            ? `Rendered canvas ${canvas ?? ""}, version 1: ${args.title}.`
+            : `Added version ${String(version ?? "")} of canvas ${canvas ?? ""} here: ${args.title}.`,
       };
     },
   };

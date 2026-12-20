@@ -301,7 +301,7 @@
         "params": { "$ref": "#/$defs/canvas.RenderParams" },
         "result": { "$ref": "#/$defs/canvas.RenderResult" }
       },
-      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
+      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names; a new version is shown at its own call, where the chat is now, and the versions before it stay at theirs. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -4004,7 +4004,7 @@
         "run": { "$ref": "#/$defs/id.Run" },
         "call": {
           "type": "string",
-          "description": "the tool call that drew it; the canvas is shown at that call"
+          "description": "the tool call that drew it; this version is shown at that call"
         },
         "title": { "type": "string" },
         "source": {
@@ -4019,7 +4019,7 @@
         "height": { "type": "integer", "description": "the height to start at, in pixels" },
         "canvas": {
           "type": "string",
-          "description": "a canvas drawn before in this chat, to replace in place"
+          "description": "a canvas drawn before in this chat, to add a version to at this call"
         }
       },
       "required": ["chat", "run", "call", "title", "source"]
@@ -6790,7 +6790,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "0af8d1b367cc",
+  "hash": "069021fa4809",
   "services": {
     "type": "object",
     "properties": {
