@@ -50,7 +50,14 @@ export function CanvasPanel({
   return (
     <div {...props(styles.panel, !visible && styles.hidden)}>
       <Suspense fallback={null}>
-        <DrawnCanvas read={read} />
+        <DrawnCanvas
+          read={read}
+          save={(drawnCanvas, drawnVersion, state) =>
+            void connection
+              .call("canvas.state", { chat, canvas: drawnCanvas, version: drawnVersion, state })
+              .catch(() => undefined)
+          }
+        />
       </Suspense>
     </div>
   );

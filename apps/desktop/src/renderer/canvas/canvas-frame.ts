@@ -11,6 +11,7 @@ import type {
   CanvasLibrary,
   CanvasMeasuredHeight,
   CanvasModule,
+  CanvasState as SavedState,
   Json,
   JsonRpcId,
   ShellMessage,
@@ -30,6 +31,7 @@ type CanvasFrameEffect =
   | { readonly kind: "height"; readonly height: number }
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
   | { readonly kind: "library"; readonly name: CanvasLibrary }
+  | { readonly kind: "state"; readonly state: SavedState }
   | { readonly kind: "act"; readonly id: JsonRpcId; readonly action: string; readonly input: Json }
   | { readonly kind: "error"; readonly phase: "load" | "render"; readonly message: string };
 
@@ -72,6 +74,8 @@ export function canvasFrameEffects(
       return [{ kind: "open-link", id: message.id, url: message.url }];
     case "library":
       return [{ kind: "library", name: message.name }];
+    case "state":
+      return [{ kind: "state", state: message.state }];
     case "act":
       return [{ kind: "act", id: message.id, action: message.action, input: message.input }];
     case "error":

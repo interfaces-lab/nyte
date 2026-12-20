@@ -86,6 +86,7 @@ export function startCanvasPreviewPage(): void {
             break;
           case "open-link":
           case "act":
+          case "state":
             break;
         }
       }

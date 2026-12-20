@@ -1,4 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { readState } from "@nyte-ai/canvas/protocol";
+import type { CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
 
@@ -6,12 +8,48 @@ import type { CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
 export interface ChatCanvases {
   readonly chat: string;
   readonly read: (canvas: string, version: number) => Promise<CanvasDrawn>;
+  readonly save: (canvas: string, version: number, state: CanvasState) => Promise<unknown>;
 }
 
 export function chatCanvases(connection: Pick<Connection, "call">, chat: string): ChatCanvases {
   return {
     chat,
     read: (canvas, version) => connection.call("canvas.read", { chat, canvas, version }),
+    save: (canvas, version, state) =>
+      connection.call("canvas.state", { chat, canvas, version, state }),
+  };
+}
+
+/** A version read for the shell: its module, with the state it was saved with. */
+export function drawnModule(drawn: CanvasDrawn): CanvasModule & Pick<CanvasDrawn, "height"> {
+  const state = readState(drawn.state);
+
+  return {
+    runtime: drawn.runtime,
+    code: drawn.code,
+    title: drawn.title,
+    height: drawn.height,
+    ...(state === undefined ? {} : { state }),
+  };
+}
+
+/**
+ * Saves what the owner set in a version, and keeps it in the version's read, so a web view drawn
+ * again from that read, as the card is after full screen closes, starts from it.
+ */
+export function useSaveCanvasState(
+  canvases: ChatCanvases,
+  drawn: Pick<CanvasDrawn, "canvas" | "version"> | undefined,
+): (state: CanvasState) => void {
+  const client = useQueryClient();
+
+  return (state) => {
+    if (drawn === undefined) return;
+    client.setQueryData<CanvasDrawn>(
+      ["canvas", canvases.chat, drawn.canvas, drawn.version],
+      (held) => (held === undefined ? held : { ...held, state }),
+    );
+    void canvases.save(drawn.canvas, drawn.version, state).catch(() => undefined);
   };
 }
 

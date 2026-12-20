@@ -127,6 +127,7 @@ export interface CanvasDrawn {
   runtime: number;
   height?: number;
   code: string;
+  state?: ApiJSONObject;
 }
 export interface CanvasLayoutFinding {
   rule: string;
@@ -183,6 +184,12 @@ export interface CanvasRenderResult {
   canvas?: string;
   version?: number;
   errors?: string[];
+}
+export interface CanvasStateParams {
+  chat: IdChat;
+  canvas: string;
+  version: number;
+  state: ApiJSONObject;
 }
 export type CanvasTheme = "" | "light" | "dark";
 export interface CanvasView {
@@ -1442,6 +1449,10 @@ export interface Methods {
   "canvas.render": {
     params: CanvasRenderParams;
     result: CanvasRenderResult;
+  };
+  "canvas.state": {
+    params: CanvasStateParams;
+    result: {};
   };
   "canvas.watch": {
     params: {
@@ -2919,6 +2930,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "canvas.render": {},
+  "canvas.state": {
+    "repeatable": true
+  },
   "canvas.watch": {
     "repeatable": true,
     "stream": true
@@ -3279,4 +3293,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "2a4ff3ed0b30";
+export const schemaHash = "b3854c58c31f";

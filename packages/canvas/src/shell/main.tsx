@@ -25,6 +25,7 @@ import {
   readCanvasLibrary,
   readHostMessage,
   sizeChangedNotification,
+  stateNotification,
 } from "../protocol/canvas-protocol.ts";
 import type {
   CanvasHostContext,
@@ -34,6 +35,7 @@ import type {
 } from "../protocol/canvas-protocol.ts";
 import { kit } from "../kit/index.ts";
 import { SchemeContext } from "../kit/scheme.ts";
+import { canvasState, reportCanvasState, seedCanvasState } from "../kit/state.ts";
 import { installLayoutCheck } from "./layout-check.ts";
 
 interface Failure {
@@ -156,6 +158,17 @@ function act(action: string, input: Json = {}): Promise<Json> {
 
   return answered.promise;
 }
+
+let stateQueued = false;
+
+reportCanvasState(() => {
+  if (stateQueued) return;
+  stateQueued = true;
+  queueMicrotask(() => {
+    stateQueued = false;
+    post(stateNotification(canvasState()));
+  });
+});
 
 let moduleUrl: string | null = null;
 
@@ -333,6 +346,7 @@ function receive(data: unknown): void {
 
       return;
     case "render":
+      if (message.module.state !== undefined) seedCanvasState(message.module.state);
       void load(message.module);
 
       return;

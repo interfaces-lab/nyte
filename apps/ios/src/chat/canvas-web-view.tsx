@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppState, StyleSheet, View, useColorScheme } from "react-native";
 import { WebView } from "react-native-webview";
 import type { WebViewMessageEvent } from "react-native-webview";
@@ -14,7 +14,7 @@ import {
   openLinkResult,
   renderNotification,
 } from "@nyte-ai/canvas/protocol";
-import type { CanvasModule } from "@nyte-ai/canvas/protocol";
+import type { CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import {
@@ -41,6 +41,8 @@ const EVERY_ORIGIN = ["*"];
 
 const STOPPED = "This canvas stopped responding.";
 
+const SAVE_DELAY = 300;
+
 function inject(view: WebView<unknown> | null, message: ShellBound): void {
   view?.injectJavaScript(shellScript(message));
 }
@@ -50,14 +52,20 @@ export interface CanvasFit {
   readonly scrolls: boolean;
 }
 
+/**
+ * A canvas in a web view of the shell. It starts from the state its version was saved with, and
+ * hands what the owner sets to `onSave` once it has settled for 300 ms.
+ */
 export function CanvasWebView({
   canvas,
   size,
   onResize,
+  onSave,
 }: {
   canvas: CanvasModule;
   size: CanvasFit;
   onResize: (fit: CanvasFit) => void;
+  onSave?: (state: CanvasState) => void;
 }) {
   const theme = useTheme();
   const openWebLink = useOpenWebLink();
@@ -67,6 +75,30 @@ export function CanvasWebView({
   const crashed = useRef(false);
   const [generation, setGeneration] = useState(0);
   const [ready, setReady] = useState(false);
+  const latest = useRef<CanvasState>(undefined);
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; flush: () => void }>(undefined);
+  const hold = (state: CanvasState) => {
+    latest.current = state;
+    clearTimeout(pending.current?.timer);
+    const flush = () => {
+      clearTimeout(pending.current?.timer);
+      pending.current = undefined;
+      onSave?.(state);
+    };
+    pending.current = { timer: setTimeout(flush, SAVE_DELAY), flush };
+  };
+  const module = useEffectEvent((): CanvasModule => {
+    const state = latest.current ?? canvas.state;
+
+    return {
+      runtime: canvas.runtime,
+      code: canvas.code,
+      title: canvas.title,
+      ...(state === undefined ? {} : { state }),
+    };
+  });
+
+  useMountEffect(() => () => pending.current?.flush());
 
   useMountEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
@@ -82,10 +114,7 @@ export function CanvasWebView({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- injects the module into the WebView shell on load and change
   useEffect(() => {
     if (!ready) return;
-    inject(
-      webView.current,
-      renderNotification({ runtime: canvas.runtime, code: canvas.code, title: canvas.title }),
-    );
+    inject(webView.current, renderNotification(module()));
   }, [ready, canvas.runtime, canvas.code, canvas.title]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- injects the color scheme into the WebView shell
@@ -115,6 +144,9 @@ export function CanvasWebView({
         break;
       case "library":
         inject(webView.current, libraryResult(effect.name, shell.libraries[effect.name]));
+        break;
+      case "state":
+        hold(effect.state);
         break;
       case "error":
         setFailure({ code: canvas.code, message: effect.message, fatal: false });

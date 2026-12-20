@@ -195,7 +195,18 @@ type Drawn struct {
 	api.Object
 
 	View
-	Code string `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
+	Code  string         `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
+	State api.JSONObject `json:"state,omitzero" jsonschema:"what the owner left set in this version, by the key the canvas keeps it under; the canvas starts from it"`
+}
+
+// StateParams are the params of canvas.state.
+type StateParams struct {
+	api.Object
+
+	Chat    id.Chat        `json:"chat"`
+	Canvas  string         `json:"canvas"`
+	Version int            `json:"version" jsonschema:"the version the owner set it in, counting from 1"`
+	State   api.JSONObject `json:"state" jsonschema:"every value the canvas keeps, by key, in place of what was saved before"`
 }
 
 // Service keeps the canvases agents draw, with every version of each: an
@@ -247,8 +258,14 @@ func New(records *store.Store) *Service {
 		),
 		api.Define(
 			"canvas.read",
-			"Read a version of a chat's canvas, the latest when version is left out, with its compiled code, to draw it. A canvas or version the chat doesn't have is not found.",
+			"Read a version of a chat's canvas, the latest when version is left out, with its compiled code and the state the owner left in it, to draw it. A canvas or version the chat doesn't have is not found.",
 			s.read,
+			api.Repeatable,
+		),
+		api.Define(
+			"canvas.state",
+			"Save what the owner set in a version of a chat's canvas, such as a slider's value or a selection: every value the canvas keeps, by key, in place of what was saved before. canvas.read answers with it, and the next version the agent adds starts from it. Saving it doesn't change the chat or its canvas.watch. A canvas or version the chat doesn't have is not found.",
+			s.saveState,
 			api.Repeatable,
 		),
 	}
@@ -378,7 +395,7 @@ func (s *Service) read(ctx context.Context, _ api.Owner, p readParams) (Drawn, e
 	var found bool
 	err := s.records.Read(ctx, func(from *store.Snapshot) error {
 		kept, ok, err := store.GetCanvas(ctx, from, p.Chat, p.Canvas, p.Version)
-		drawn, found = Drawn{View: view(kept), Code: kept.Code}, ok
+		drawn, found = Drawn{View: view(kept), Code: kept.Code, State: api.JSONObject(kept.State)}, ok
 		return err
 	})
 	if err == nil && !found {
@@ -389,6 +406,20 @@ func (s *Service) read(ctx context.Context, _ api.Owner, p readParams) (Drawn, e
 		err = &api.Error{Code: api.CodeNotFound, Message: missing}
 	}
 	return drawn, err
+}
+
+func (s *Service) saveState(ctx context.Context, _ api.Owner, p StateParams) (api.None, error) {
+	var saved bool
+	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
+		saved, err = store.SetCanvasState(ctx, tx, p.Chat, p.Canvas, p.Version, []byte(p.State))
+		return err
+	}); err != nil {
+		return api.None{}, err
+	}
+	if !saved {
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.state: chat %s has no version %d of canvas %s", p.Chat, p.Version, p.Canvas)}
+	}
+	return api.None{}, nil
 }
 
 func view(c store.Canvas) View {

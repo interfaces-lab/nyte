@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { Suspense, use, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import {
   CANVAS_RUNTIME,
@@ -10,7 +10,7 @@ import {
   readShellMessage,
   renderNotification,
 } from "@nyte-ai/canvas/protocol";
-import type { CanvasMeasuredHeight } from "@nyte-ai/canvas/protocol";
+import type { CanvasMeasuredHeight, CanvasState } from "@nyte-ai/canvas/protocol";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -103,9 +103,20 @@ export interface DrawnCanvas {
   readonly title: string;
   readonly height: number | null;
   readonly heights?: readonly CanvasMeasuredHeight[];
+  /** The state the version was saved with, which the canvas starts from. */
+  readonly saved?: CanvasState;
 }
 
-export function CanvasFrame({ state }: { readonly state: DrawnCanvas }): ReactElement {
+const SAVE_DELAY = 300;
+
+export function CanvasFrame({
+  state,
+  onSave,
+}: {
+  readonly state: DrawnCanvas;
+  /** Saves what the owner set in the canvas once it has settled for 300 ms. */
+  readonly onSave?: (state: CanvasState) => void;
+}): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>();
   const [reported, setReported] = useState<{ readonly code: string; readonly height: number }>();
@@ -132,6 +143,7 @@ export function CanvasFrame({ state }: { readonly state: DrawnCanvas }): ReactEl
               state={state}
               onResize={(next) => setReported({ code: state.code, height: next })}
               onError={(message) => setError({ code: state.code, message })}
+              onSave={onSave}
             />
           </Suspense>
         )}
@@ -150,10 +162,12 @@ function CanvasShell({
   state,
   onResize,
   onError,
+  onSave,
 }: {
   readonly state: DrawnCanvas;
   readonly onResize: (height: number) => void;
   readonly onError: (message: string) => void;
+  readonly onSave: ((state: CanvasState) => void) | undefined;
 }): ReactElement {
   const shell = use(loadCanvasShell());
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -164,8 +178,26 @@ function CanvasShell({
   const runtime = state.runtime;
   const code = state.code;
   const title = state.title;
+  const saved = state.saved;
   const resized = useEffectEvent(onResize);
   const failed = useEffectEvent(onError);
+  const pending = useRef<{ state: CanvasState; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const save = useEffectEvent((next: CanvasState) => onSave?.(next));
+  const flush = useEffectEvent(() => {
+    const held = pending.current;
+
+    if (held === undefined) return;
+    clearTimeout(held.timer);
+    pending.current = undefined;
+    save(held.state);
+  });
+  const hold = useEffectEvent((next: CanvasState) => {
+    if (pending.current !== undefined) clearTimeout(pending.current.timer);
+    pending.current = { state: next, timer: setTimeout(flush, SAVE_DELAY) };
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- saves the owner's last change when the canvas goes away before it settled
+  useEffect(() => () => flush(), []);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- iframe shell messages, answered with the current module, theme and libraries
   useLayoutEffect(() => {
@@ -178,7 +210,7 @@ function CanvasShell({
       for (const effect of canvasFrameEffects(message, {
         hostInfo: hostInfo(),
         hostContext: hostContext(theme),
-        module: { runtime, code, title },
+        module: { runtime, code, title, ...(saved === undefined ? {} : { state: saved }) },
       })) {
         switch (effect.kind) {
           case "post":
@@ -201,6 +233,9 @@ function CanvasShell({
           case "library":
             post(frame, libraryResult(effect.name, shell.libraries[effect.name]));
             break;
+          case "state":
+            hold(effect.state);
+            break;
           case "act":
             break;
           case "error":
@@ -213,7 +248,7 @@ function CanvasShell({
     window.addEventListener("message", receive);
 
     return () => window.removeEventListener("message", receive);
-  }, [shell, theme, runtime, code, title, openFile]);
+  }, [shell, theme, runtime, code, title, saved, openFile]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts the theme to the running iframe shell
   useLayoutEffect(() => {

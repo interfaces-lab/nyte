@@ -83,6 +83,7 @@ export async function drawCanvasOutOfSight(
           break;
         case "open-link":
         case "act":
+        case "state":
           break;
       }
     }

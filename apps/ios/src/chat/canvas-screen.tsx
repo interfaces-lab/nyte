@@ -7,7 +7,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { canvasStartHeight } from "@nyte-ai/canvas/protocol";
-import type { CanvasModule } from "@nyte-ai/canvas/protocol";
+import type { CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { useCanvasesFeed } from "@nyte-ai/sdk/react";
 import type { CanvasDrawn } from "@nyte-ai/sdk/server";
@@ -18,7 +18,12 @@ import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { iconSizes, radii, space, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
-import { chatCanvases, useDrawnCanvas } from "./canvas-reads.ts";
+import {
+  chatCanvases,
+  drawnModule,
+  useDrawnCanvas,
+  useSaveCanvasState,
+} from "./canvas-reads.ts";
 import type { DrawnRead } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
@@ -58,13 +63,14 @@ export function CanvasScreen({
         )
       : undefined;
   const read = useDrawnCanvas(canvases, view);
+  const save = useSaveCanvasState(canvases, read.kind === "drawn" ? read.drawn : undefined);
   const load = canvasLoad(feed.status === "ready", view !== undefined, read, away);
 
   return (
     <DarkScheme>
       <CanvasFrame title={load.kind === "content" ? screenTitle(load.drawn) : "Canvas"}>
         {load.kind === "content" ? (
-          <FullCanvas module={load.drawn} />
+          <FullCanvas module={drawnModule(load.drawn)} onSave={save} />
         ) : (
           <CanvasPlaceholder load={load} />
         )}
@@ -143,7 +149,13 @@ function CanvasFrame({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-function FullCanvas({ module }: { module: CanvasModule & Pick<CanvasDrawn, "height"> }) {
+function FullCanvas({
+  module,
+  onSave,
+}: {
+  module: CanvasModule & Pick<CanvasDrawn, "height">;
+  onSave: (state: CanvasState) => void;
+}) {
   const theme = useTheme();
   const [room, setRoom] = useState<number>();
   const [width, setWidth] = useState<number>();
@@ -171,6 +183,7 @@ function FullCanvas({ module }: { module: CanvasModule & Pick<CanvasDrawn, "heig
             canvas={module}
             size={{ height, scrolls: (fit?.scrolls ?? false) || natural > height }}
             onResize={setFit}
+            onSave={onSave}
           />
         </View>
       </Inset>

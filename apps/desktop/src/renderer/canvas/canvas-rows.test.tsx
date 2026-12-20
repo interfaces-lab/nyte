@@ -81,6 +81,7 @@ test("the transcript holds a canvas's place at its height while its code is read
                   chat: "chat_1",
                   byCall: canvasesByCall(canvases),
                   read: () => new Promise(() => undefined),
+                  save: () => undefined,
                 },
               }),
         }}

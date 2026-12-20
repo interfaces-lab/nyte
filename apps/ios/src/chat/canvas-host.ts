@@ -5,7 +5,13 @@ import {
   hostContextChangedNotification,
   readShellMessage,
 } from "@nyte-ai/canvas/protocol";
-import type { CanvasHostContext, CanvasLibrary, Json, JsonRpcId } from "@nyte-ai/canvas/protocol";
+import type {
+  CanvasHostContext,
+  CanvasLibrary,
+  CanvasState,
+  Json,
+  JsonRpcId,
+} from "@nyte-ai/canvas/protocol";
 
 /** A message for the shell inside the web view. */
 export type ShellBound = Json;
@@ -16,6 +22,7 @@ export type CanvasEffect =
   | { readonly kind: "height"; readonly height: number; readonly scrolls: boolean }
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
   | { readonly kind: "library"; readonly name: CanvasLibrary }
+  | { readonly kind: "state"; readonly state: CanvasState }
   | { readonly kind: "error"; readonly message: string };
 
 export function shellScript(message: ShellBound): string {
@@ -54,6 +61,8 @@ export function shellEffect(data: string): CanvasEffect | undefined {
       return { kind: "open-link", id: message.id, url: message.url };
     case "library":
       return { kind: "library", name: message.name };
+    case "state":
+      return { kind: "state", state: message.state };
     case "error":
       return { kind: "error", message: message.message };
     case "act":

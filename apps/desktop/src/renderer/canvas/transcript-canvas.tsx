@@ -5,7 +5,9 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Suspense, use, useDeferredValue, useState } from "react";
 import type { ReactElement } from "react";
-import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT } from "@nyte-ai/canvas/protocol";
+import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT, readState } from "@nyte-ai/canvas/protocol";
+import type { CanvasState } from "@nyte-ai/canvas/protocol";
+import type { CanvasSave } from "./canvas-context.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import { PaneAction } from "../shell/pane-chrome.tsx";
 import { useTranscriptScope } from "../chat/transcript-context.ts";
@@ -108,7 +110,7 @@ function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | nul
           />
         }
       >
-        <DrawnCanvas read={read} />
+        <DrawnCanvas read={read} save={canvases.save} />
       </Suspense>
     </div>
   );
@@ -117,14 +119,18 @@ function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | nul
 /** The canvas a read answers with, in a frame, or a line saying it couldn't be loaded. */
 export function DrawnCanvas({
   read,
+  save,
 }: {
   readonly read: Promise<CanvasDrawn | undefined>;
+  readonly save: CanvasSave;
 }): ReactElement {
   const drawn = use(read);
 
   if (drawn === undefined) {
     return <p {...props(text.sm, styles.missing)}>This canvas couldn’t be loaded.</p>;
   }
+
+  const saved = savedState(drawn);
 
   return (
     <CanvasFrame
@@ -133,7 +139,17 @@ export function DrawnCanvas({
         code: drawn.code,
         title: drawn.title,
         height: drawn.height ?? null,
+        ...(saved === undefined ? {} : { saved }),
       }}
+      onSave={(state) => save(drawn.canvas, drawn.version, state)}
     />
   );
+}
+
+const savedStates = new WeakMap<CanvasDrawn, CanvasState | undefined>();
+
+function savedState(drawn: CanvasDrawn): CanvasState | undefined {
+  if (!savedStates.has(drawn)) savedStates.set(drawn, readState(drawn.state));
+
+  return savedStates.get(drawn);
 }

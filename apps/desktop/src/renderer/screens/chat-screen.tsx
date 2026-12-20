@@ -614,6 +614,10 @@ export function ChatScreen({
               ),
               read: (canvas, version) =>
                 connection.call("canvas.read", { chat: chatId, canvas, version }),
+              save: (canvas, version, state) =>
+                void connection
+                  .call("canvas.state", { chat: chatId, canvas, version, state })
+                  .catch(() => undefined),
               pin:
                 chatWindow.workbench && folder !== undefined
                   ? (canvas, version) => pinCanvas(folder, { chat: chatId, canvas, version })

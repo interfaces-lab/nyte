@@ -7,7 +7,7 @@ import type { CanvasView } from "@nyte-ai/sdk/server";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { opacities, radii, sizes, space, tokens } from "../ui/theme.ts";
-import { useDrawnCanvas } from "./canvas-reads.ts";
+import { drawnModule, useDrawnCanvas, useSaveCanvasState } from "./canvas-reads.ts";
 import type { ChatCanvases } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
@@ -31,13 +31,9 @@ export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: Cha
   return <LiveCanvasCard view={view} canvases={canvases} />;
 }
 
-/**
- * A canvas live inside the transcript, read from the server at the version the chat's
- * `canvas.watch` names. While its full screen covers the chat, the card keeps its height and lets
- * its web view go.
- */
 function LiveCanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCanvases }) {
   const read = useDrawnCanvas(canvases, view);
+  const save = useSaveCanvasState(canvases, read.kind === "drawn" ? read.drawn : undefined);
   const focused = useIsFocused();
   const [expanded, setExpanded] = useState(false);
   const windowWidth = useWindowDimensions().width;
@@ -84,7 +80,8 @@ function LiveCanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCa
             <View style={{ height }} />
           ) : (
             <CanvasWebView
-              canvas={read.drawn}
+              canvas={drawnModule(read.drawn)}
+              onSave={save}
               size={{ height, scrolls: fit?.scrolls ?? false }}
               onResize={setFit}
             />

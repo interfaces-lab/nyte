@@ -17,6 +17,7 @@ import { nameKit } from "./floor.ts";
 import { FileLink, Steps, Tabs, Tracker } from "./flow.tsx";
 import { Grid, Pane, Panes, Stack } from "./layout.tsx";
 import { useColorScheme } from "./scheme.ts";
+import { useCanvasState } from "./state.ts";
 import { Switch } from "./switch.tsx";
 import { Callout, Card, Code, Section } from "./surface.tsx";
 import { Icon } from "./icon.tsx";
@@ -78,6 +79,7 @@ export const kit = {
   Icon,
   Spinner,
   useColorScheme,
+  useCanvasState,
 };
 
 nameKit(kit);

@@ -90,10 +90,18 @@ export interface CanvasHostContext {
   readonly deviceCapabilities: { readonly touch: boolean; readonly hover: boolean };
 }
 
+/** What the owner set in a canvas, by the key `useCanvasState` keeps each value under. */
+export type CanvasState = Readonly<Record<string, Json>>;
+
 export interface CanvasModule {
   readonly runtime: number;
   readonly code: string;
   readonly title: string;
+  /**
+   * The state the version was saved with. The shell seeds its state store from it, keeping a key
+   * it already holds, so a module swapped into a running shell keeps what the owner set.
+   */
+  readonly state?: CanvasState;
 }
 
 // oxlint-disable-next-line typescript/consistent-type-definitions -- stored as Json, which needs the implicit index signature only a type alias has
@@ -110,6 +118,7 @@ export type ShellMessage =
   | { readonly kind: "size"; readonly height: number }
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
   | { readonly kind: "library"; readonly name: CanvasLibrary }
+  | { readonly kind: "state"; readonly state: CanvasState }
   | {
       readonly kind: "act";
       readonly id: JsonRpcId;
@@ -154,6 +163,8 @@ const HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed";
 const RENDER = "nyte/notifications/render";
 
 const PART_STATE = "nyte/notifications/part-state";
+
+const STATE = "nyte/notifications/state";
 
 const ACT = "nyte/act";
 
@@ -231,8 +242,18 @@ export function renderNotification(module: CanvasModule): Json {
   return {
     jsonrpc: "2.0",
     method: RENDER,
-    params: { runtime: module.runtime, code: module.code, title: module.title },
+    params: {
+      runtime: module.runtime,
+      code: module.code,
+      title: module.title,
+      ...(module.state === undefined ? {} : { state: module.state }),
+    },
   };
+}
+
+/** The shell's whole state store, sent each time a value in it changes, for the host to save. */
+export function stateNotification(state: CanvasState): Json {
+  return { jsonrpc: "2.0", method: STATE, params: { state } };
 }
 
 export function partStateNotification(state: Json): Json {
@@ -294,6 +315,12 @@ export function readShellMessage(data: unknown): ShellMessage | undefined {
     const name = readCanvasLibrary(params?.["name"]);
 
     return name !== undefined && id === name ? { kind: "library", name } : undefined;
+  }
+
+  if (method === STATE) {
+    const state = readState(params?.["state"]);
+
+    return state === undefined ? undefined : { kind: "state", state };
   }
 
   if (method === ACT && id !== undefined) {
@@ -373,13 +400,17 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     const runtime = params?.["runtime"];
     const code = params?.["code"];
     const title = params?.["title"];
+    const state = params?.["state"] === undefined ? undefined : readState(params["state"]);
 
     return Number.isInteger(runtime) &&
       typeof runtime === "number" &&
       runtime > 0 &&
       typeof code === "string" &&
       typeof title === "string"
-      ? { kind: "render", module: { runtime, code, title } }
+      ? {
+          kind: "render",
+          module: { runtime, code, title, ...(state === undefined ? {} : { state }) },
+        }
       : undefined;
   }
 
@@ -558,6 +589,17 @@ function readJson(value: unknown): Json | undefined {
   const json = entries.filter((entry): entry is readonly [string, Json] => entry[1] !== undefined);
 
   return json.length === entries.length ? Object.fromEntries(json) : undefined;
+}
+
+/** Reads a canvas state: a JSON object, which is what a host saved or a shell sent. */
+export function readState(value: unknown): CanvasState | undefined {
+  const json = record(value) === undefined ? undefined : readJson(value);
+
+  return json !== undefined && keyed(json) ? json : undefined;
+}
+
+function keyed(json: Json): json is CanvasState {
+  return typeof json === "object" && json !== null && !Array.isArray(json);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
