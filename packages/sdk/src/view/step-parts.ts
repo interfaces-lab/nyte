@@ -854,9 +854,11 @@ function withDrafts(
       };
       draftParts.set(draft, part);
     }
-    shown ??= parts.slice();
     const called = `call:${draft.call}`;
-    const after = shown.findIndex((each) => each.kind === "tool" && each.id === called);
+    const after = (shown ?? parts).findIndex((each) => each.kind === "tool" && each.id === called);
+    const call = after < 0 ? undefined : (shown ?? parts)[after];
+    if (call?.kind === "tool" && call.phase !== "running") continue;
+    shown ??= parts.slice();
     if (after < 0) shown.push(part);
     else shown.splice(after + 1, 0, part);
   }
