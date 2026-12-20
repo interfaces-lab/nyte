@@ -205,10 +205,12 @@ export function openTurn(
 
       progress(item, kind, text, tool) {
         if (text === "" && tool === undefined && kind !== "compaction") return;
-        const pending = pendingProgress.get(item);
+        // A call's input and its output share the call's ID as their item.
+        const key = kind === "tool_input" ? `${kind}:${item}` : item;
+        const pending = pendingProgress.get(key);
 
         if (pending === undefined) {
-          pendingProgress.set(item, {
+          pendingProgress.set(key, {
             run: runId,
             item,
             kind,

@@ -45,6 +45,9 @@ type Tool struct {
 	Subject     string         `json:"subject,omitzero" jsonschema:"the input property that names what a call acts on, such as path, command or url; a client shows its value beside the title"`
 	Extension   string         `json:"extension,omitzero" jsonschema:"the extension that runs it; absent for the server's own tools"`
 	Exposure    Exposure       `json:"exposure,omitzero" jsonschema:"who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"`
+	// StreamsInput has the engine show a call's input while the model
+	// writes it, for a client to draw from before the call runs.
+	StreamsInput bool `json:"streams_input,omitzero" jsonschema:"show each call's input as the live item tool_input while the model writes it, so a client can draw from it before the call runs"`
 }
 
 // Exposure says who calls a tool: the model, or only code a tool runs.

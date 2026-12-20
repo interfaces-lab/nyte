@@ -2465,7 +2465,7 @@
             "text": { "type": "string" },
             "name": {
               "type": "string",
-              "description": "with kind tool, the tool the engine is running before it saves the call, so the run shows it while it runs"
+              "description": "with kind tool, the tool the engine is running before it saves the call, so the run shows it while it runs; with kind tool_input, the tool the model is calling"
             },
             "input": {
               "$ref": "#/$defs/api.JSONObject",
@@ -4294,7 +4294,7 @@
         "text": { "type": "string" },
         "name": {
           "type": "string",
-          "description": "a tool item's tool, when the engine runs it before saving its call"
+          "description": "a tool item's tool, when the engine runs it before saving its call; a tool_input item's tool"
         },
         "label": {
           "type": "string",
@@ -4313,7 +4313,7 @@
     },
     "chats.LiveKind": {
       "type": "string",
-      "enum": ["text", "thinking", "tool", "retry", "compaction"]
+      "enum": ["text", "thinking", "tool", "tool_input", "retry", "compaction"]
     },
     "chats.Mark": {
       "type": "object",
@@ -5299,6 +5299,10 @@
         "exposure": {
           "$ref": "#/$defs/extensions.Exposure",
           "description": "who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"
+        },
+        "streams_input": {
+          "type": "boolean",
+          "description": "show each call's input as the live item tool_input while the model writes it, so a client can draw from it before the call runs"
         }
       },
       "required": ["name", "description", "input"]
@@ -6833,7 +6837,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "a6bad87c2bc5",
+  "hash": "1607b6475239",
   "services": {
     "type": "object",
     "properties": {

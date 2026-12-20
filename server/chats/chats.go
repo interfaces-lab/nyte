@@ -86,6 +86,11 @@ type Chats struct {
 	// Review is told of every file an agent writes, in the order they were
 	// written; nothing is when nil.
 	Review Reviewer
+	// ToolInput hears the input of each call to a tool that streams it,
+	// whole so far, each time more arrives; nothing does when nil. It is
+	// called outside any lock, and may hear a shorter input after a longer
+	// one when progress arrives at once.
+	ToolInput func(ToolInput)
 
 	store     *store.Store
 	folders   Folders

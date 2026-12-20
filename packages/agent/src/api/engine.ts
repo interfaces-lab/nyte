@@ -506,12 +506,18 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     turn: Turn,
     system: string,
     tools: readonly Tool[],
+    streaming: ReadonlySet<string>,
   ): LoopHost => {
     const session = turn.chat.id;
     const messages = turn.history.map((entry) => entry.message);
     let liveItems = new Map<string, string>();
-    const showDelta: DeltaHandler = (kind, index, text) => {
-      if (kind === "tool_input") return;
+    const showDelta: DeltaHandler = (kind, index, text, call) => {
+      if (kind === "tool_input") {
+        if (call !== undefined && streaming.has(call.name)) {
+          turn.progress(call.id, "tool_input", text, { name: call.name });
+        }
+        return;
+      }
       const blockKey = `${kind}:${index}`;
       const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
       liveItems.set(blockKey, item);
@@ -805,17 +811,21 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         return;
       }
       const system = systemPrompt(turn);
-      const tools = (await turn.tools())
-        .filter((tool) => tool.exposure !== "code")
-        .map((tool): Tool => ({
+      const offered = (await turn.tools()).filter((tool) => tool.exposure !== "code");
+      const tools = offered.map(
+        (tool): Tool => ({
           name: tool.name,
           description: tool.description,
           input: tool.input,
-        }));
+        }),
+      );
+      const streaming = new Set(
+        offered.filter((tool) => tool.streams_input === true).map((tool) => tool.name),
+      );
       try {
         await runLoop(
           await buildTranscript(turn.history, turn),
-          buildLoopHost(caller, modes, turn, system, tools),
+          buildLoopHost(caller, modes, turn, system, tools, streaming),
           signal,
           { contextWindow: model.contextWindow, clock: options.clock },
         );

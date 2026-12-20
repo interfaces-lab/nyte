@@ -343,6 +343,9 @@ func (c *Chats) patchLiveText(p *objPatch, w *liveWire, run id.Run, head *id.Ent
 		reply = work.draft.reply
 	}
 	tools := work.draft.tools
+	if detail != liveFull && slices.ContainsFunc(tools, func(item *draftItem) bool { return item.kind == LiveToolInput }) {
+		tools = slices.DeleteFunc(slices.Clone(tools), func(item *draftItem) bool { return item.kind == LiveToolInput })
+	}
 	if len(reply)+len(tools) != len(w.items) {
 		return false
 	}
@@ -376,7 +379,9 @@ func (c *Chats) patchLiveText(p *objPatch, w *liveWire, run id.Run, head *id.Ent
 			continue
 		}
 		offset, used := 0, item.jsonLen
-		if item.jsonLen > budget {
+		if item.kind == LiveToolInput {
+			used = 0
+		} else if item.jsonLen > budget {
 			offset, used = tail(item.text, budget)
 		}
 		budget = max(budget-used, 0)

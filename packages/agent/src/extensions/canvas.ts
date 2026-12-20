@@ -124,6 +124,7 @@ export const canvasExtension = (skillDir: string): Extension => {
           title: "Canvas",
           kind: "render",
           subject: "title",
+          streams_input: true,
           description: `Show the user a chart, table, dashboard or diagram inline in the chat. \`source\` is a TSX module whose default export is a React component built with the \`nyte/canvas\` kit. Before your first canvas, read the canvas skill (${skill}) for the kit and its rules.`,
           input: RENDER_INPUT,
         },

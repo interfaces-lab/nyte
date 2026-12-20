@@ -308,7 +308,7 @@ export interface ChatsLiveItem {
   tool?: ChatsToolView;
   input?: ApiJSONObject;
 }
-export type ChatsLiveKind = "text" | "thinking" | "tool" | "retry" | "compaction";
+export type ChatsLiveKind = "text" | "thinking" | "tool" | "tool_input" | "retry" | "compaction";
 export interface ChatsMark {
   sequence: StoreSequence;
   chat: IdChat;
@@ -724,6 +724,7 @@ export interface ExtensionsTool {
   subject?: string;
   extension?: string;
   exposure?: ExtensionsExposure;
+  streams_input?: boolean;
 }
 export interface FrameCancel {
   type: "cancel";
@@ -3294,4 +3295,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "a6bad87c2bc5";
+export const schemaHash = "1607b6475239";

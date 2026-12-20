@@ -51,7 +51,7 @@ func (w *working) doing() doing {
 		return doing{kind: ActivityTool, call: w.open[len(w.open)-1]}
 	}
 	for _, v := range slices.Backward(w.draft.tools) {
-		if item := v; item.name != "" {
+		if item := v; item.name != "" && item.kind == LiveTool {
 			return doing{kind: ActivityTool, call: Part{ID: item.id, Name: item.name, Input: item.input}}
 		}
 	}
