@@ -17,13 +17,33 @@ interface Held {
 const styles = create({
   standIn: { marginBlock: space.s2_5 },
   missing: { marginBlock: space.s2_5, color: role.contentSecondary },
+  superseded: {
+    marginBlock: space.s1_5,
+    color: role.contentSecondary,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
 });
 
 /**
  * NEW GLUE: a version of a canvas the agent drew, shown in the transcript at the tool call that
- * drew it. A view that moves to another version keeps showing the one before until it is read.
+ * drew it. Only the latest version is live; one the agent has since updated is a line that points
+ * to the newer one, with no frame mounted.
  */
 export function TranscriptCanvasView({ view }: { readonly view: CanvasView }): ReactElement | null {
+  if (view.version < view.latest) {
+    return (
+      <p {...props(text.sm, styles.superseded)}>
+        {view.title}: updated to version {view.latest} below
+      </p>
+    );
+  }
+
+  return <LiveCanvas view={view} />;
+}
+
+function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | null {
   const canvases = useTranscriptScope()?.canvases;
   const shown = useDeferredValue(view);
   const key = `${shown.canvas}@${String(shown.version)}`;

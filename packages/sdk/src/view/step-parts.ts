@@ -146,7 +146,7 @@ export type ThinkingPart = ProseBase & { readonly kind: "thinking" };
 /** Where the chat was compacted, with the summary that took the place of what came before. */
 export type CompactionPart = ProseBase & { readonly kind: "compaction" };
 
-/** A canvas, which shows right after the call that first drew it. */
+/** A version of a canvas, which shows right after the call that drew it. */
 export type CanvasPart = PartBase & { readonly kind: "canvas"; readonly canvas: CanvasView };
 
 /** One piece of a turn. See {@linkcode turnParts}. */
@@ -550,7 +550,7 @@ function resolveCanvasPart(
   if (drawn === undefined) return undefined;
   if (entry.canvasView === drawn && entry.canvasPart !== undefined) return entry.canvasPart;
   const part: TurnPart = {
-    id: `canvas:${drawn.canvas}`,
+    id: `canvas:${drawn.canvas}:${String(drawn.version)}`,
     at: entry.at,
     endedAt: entry.endedAt,
     kind: "canvas",

@@ -14,11 +14,29 @@ import type { CanvasFit } from "./canvas-web-view.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 /**
- * A canvas the agent drew, live inside the transcript, read from the server at the revision the
- * chat's `canvas.watch` names. While its full screen covers the chat, the card keeps its height
- * and lets its web view go.
+ * A version of a canvas the agent drew, at the call that drew it. The latest version is live; one
+ * the agent has since updated is a line that points to the newer one, with no web view.
  */
 export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCanvases }) {
+  if (view.version < view.latest) {
+    return (
+      <Inset start="composer" end="composer">
+        <Text size="base" tone="secondary" tabular style={styles.title}>
+          {view.title}: updated to version {view.latest} below
+        </Text>
+      </Inset>
+    );
+  }
+
+  return <LiveCanvasCard view={view} canvases={canvases} />;
+}
+
+/**
+ * A canvas live inside the transcript, read from the server at the version the chat's
+ * `canvas.watch` names. While its full screen covers the chat, the card keeps its height and lets
+ * its web view go.
+ */
+function LiveCanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCanvases }) {
   const read = useDrawnCanvas(canvases, view);
   const focused = useIsFocused();
   const [expanded, setExpanded] = useState(false);

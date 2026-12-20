@@ -39,7 +39,7 @@ test("a canvas shows right after the call that first drew it, and a call that re
   });
 
   expect(parts.map((part) => part.kind)).toEqual(["tool", "canvas", "tool", "tool"]);
-  expect(parts[1]).toMatchObject({ id: "canvas:cv_0a1b2c3d4e", canvas: revenue });
+  expect(parts[1]).toMatchObject({ id: "canvas:cv_0a1b2c3d4e:1", canvas: revenue });
   expect(parts[0]).toMatchObject({ class: { kind: "custom", name: "Canvas", detail: "Revenue" } });
   expect(turnGroups(parts).map((group) => group.kind)).toEqual(["step", "part", "step"]);
 });
