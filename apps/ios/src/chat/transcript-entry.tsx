@@ -40,6 +40,7 @@ function EntryContent({ row }: { row: TranscriptRow }) {
       return (
         <AnswerText
           text={row.text}
+          segments={row.segments}
           streaming={row.streaming}
           activity={row.activity}
           fork={row.fork}

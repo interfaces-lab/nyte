@@ -61,11 +61,14 @@ export function CanvasWebView({
   size,
   onResize,
   onSave,
+  onError,
 }: {
   canvas: CanvasModule;
   size: CanvasFit;
   onResize: (fit: CanvasFit) => void;
   onSave?: (state: CanvasState) => void;
+  /** Hears what failed to load or render, which the view shows below the canvas too. */
+  onError?: (message: string) => void;
 }) {
   const theme = useTheme();
   const openWebLink = useOpenWebLink();
@@ -151,6 +154,7 @@ export function CanvasWebView({
         break;
       case "error":
         setFailure({ code: canvas.code, message: effect.message, fatal: false });
+        onError?.(effect.message);
         break;
       default: {
         const exhaustive: never = effect;

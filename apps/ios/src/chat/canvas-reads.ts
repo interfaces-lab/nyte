@@ -9,6 +9,12 @@ export interface ChatCanvases {
   readonly chat: string;
   readonly read: (canvas: string, version: number) => Promise<CanvasDrawn>;
   readonly save: (canvas: string, version: number, state: CanvasState) => Promise<unknown>;
+  /** Records the height a version drew at, or what failed as it drew. */
+  readonly report: (
+    canvas: string,
+    version: number,
+    drew: { readonly height?: number; readonly error?: string },
+  ) => Promise<unknown>;
 }
 
 export function chatCanvases(connection: Pick<Connection, "call">, chat: string): ChatCanvases {
@@ -17,6 +23,8 @@ export function chatCanvases(connection: Pick<Connection, "call">, chat: string)
     read: (canvas, version) => connection.call("canvas.read", { chat, canvas, version }),
     save: (canvas, version, state) =>
       connection.call("canvas.state", { chat, canvas, version, state }),
+    report: (canvas, version, drew) =>
+      connection.call("canvas.report", { chat, canvas, version, ...drew }),
   };
 }
 

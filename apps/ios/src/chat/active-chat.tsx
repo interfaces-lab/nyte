@@ -10,13 +10,14 @@ import {
 import type { FeedState } from "@nyte-ai/sdk/react";
 import type {
   CanvasDraftView,
+  CanvasIslandView,
   CanvasView,
   ChatsChange,
   ChatsRow,
   ChatsRunView,
   IdChat,
 } from "@nyte-ai/sdk/server";
-import { chatDisplayTitle, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
+import { chatDisplayTitle, islandDraftKey, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
 import type { TurnView } from "@nyte-ai/sdk/view";
 import { useHost, useHostLive, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
@@ -47,6 +48,10 @@ export interface ActiveChat {
   readonly parent: { readonly id: IdChat; readonly name: string } | undefined;
   /** Each shown turn as the desktop lays it out, earlier pages first. */
   readonly turns: readonly TurnView[];
+  /** The chat's canvases by the call each version is shown at. */
+  readonly canvasViews: ReadonlyMap<string, CanvasView>;
+  /** The `ui` islands of the replies streaming now, by {@linkcode islandDraftKey}. */
+  readonly islands: ReadonlyMap<string, CanvasIslandView>;
   readonly runs: readonly ChatsRunView[];
   /** Reads the page of turns before the oldest shown; undefined when none are older. */
   readonly loadEarlier: (() => Promise<number>) | undefined;
@@ -152,6 +157,24 @@ function draftsByCall(
   return map;
 }
 
+const NO_ISLANDS: ReadonlyMap<string, CanvasIslandView> = new Map();
+
+const islandsMapCache = new WeakMap<
+  readonly CanvasIslandView[],
+  ReadonlyMap<string, CanvasIslandView>
+>();
+
+function islandsByKey(
+  islands: readonly CanvasIslandView[] | undefined,
+): ReadonlyMap<string, CanvasIslandView> {
+  if (islands === undefined || islands.length === 0) return NO_ISLANDS;
+  const cached = islandsMapCache.get(islands);
+  if (cached !== undefined) return cached;
+  const map = new Map(islands.map((island) => [islandDraftKey(island), island]));
+  islandsMapCache.set(islands, map);
+  return map;
+}
+
 function useStableValue<T>(next: T, equals: (a: T, b: T) => boolean): T {
   const [held, setHeld] = useState(next);
 
@@ -247,6 +270,9 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     sameChatPresentation,
   );
 
+  const canvasViews = canvasesByCall(
+    canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
+  );
   const value: ActiveChat = {
     id: chat,
     connection,
@@ -261,11 +287,11 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
       runs: shown.runs,
       work,
       live,
-      canvases: canvasesByCall(
-        canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
-      ),
+      canvases: canvasViews,
       drafts: draftsByCall(canvasFeed.status === "ready" ? canvasFeed.data.drafts : undefined),
     }),
+    canvasViews,
+    islands: islandsByKey(canvasFeed.status === "ready" ? canvasFeed.data.islands : undefined),
     runs: shown.runs,
     loadEarlier: shown.loadEarlier,
     activeRun,

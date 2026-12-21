@@ -27,6 +27,8 @@ export function Markdown(props: {
   text: string;
   streaming?: boolean;
   copyMessage?: boolean;
+  /** What Copy Message copies, when `text` is a part of the message. */
+  copyText?: string;
   onViewActivity?: (() => void) | undefined;
   onFork?: (() => void) | undefined;
   ink?: MarkdownInk;
@@ -81,7 +83,7 @@ export function Markdown(props: {
                 {
                   text: "Copy Message",
                   icon: "doc.on.doc",
-                  onPress: () => void setStringAsync(text),
+                  onPress: () => void setStringAsync(props.copyText ?? text),
                 },
                 ...(onViewActivity === undefined
                   ? []

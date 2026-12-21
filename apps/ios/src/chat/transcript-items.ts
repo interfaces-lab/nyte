@@ -12,8 +12,10 @@ import type {
 import {
   earlierQueued,
   failureNotice,
+  mayHoldIslands,
   parseTimestampMs,
   PLANNING_LABEL,
+  replySegments,
   runFailure,
   stepGroupLine,
   toolStatus,
@@ -21,7 +23,9 @@ import {
 } from "@nyte-ai/sdk/view";
 import type {
   Recovery,
+  ReplySegment,
   StepPart,
+  TextPart,
   ToolClass,
   ToolPart,
   TurnGroup,
@@ -82,6 +86,8 @@ export type TranscriptRow =
       readonly id: string;
       readonly text: string;
       readonly streaming: boolean;
+      /** The text cut at its `ui` islands, when it holds any. */
+      readonly segments?: readonly ReplySegment[];
       /** The turn whose steps View Activity opens. */
       readonly activity?: IdEntry;
       /** The entry a fork from this answer goes up to. */
@@ -283,11 +289,14 @@ function groupRow(group: TurnGroup): TranscriptRow | null {
     case "response": {
       const texts = group.parts;
       const only = texts.length === 1 ? texts[0] : undefined;
+      const text =
+        only !== undefined ? only.markdown : texts.map((part) => part.markdown).join("\n\n");
       row = {
         kind: "answer",
         id,
-        text: only !== undefined ? only.markdown : texts.map((text) => text.markdown).join("\n\n"),
-        streaming: only !== undefined ? only.live : texts.some((text) => text.live),
+        text,
+        streaming: only !== undefined ? only.live : texts.some((part) => part.live),
+        ...islandSegments(text, texts),
       };
       break;
     }
@@ -305,6 +314,13 @@ function groupRow(group: TurnGroup): TranscriptRow | null {
   }
   groupRowCache.set(group, row);
   return row;
+}
+
+function islandSegments(
+  text: string,
+  parts: readonly TextPart[] | undefined,
+): { readonly segments?: readonly ReplySegment[] } {
+  return parts === undefined || !mayHoldIslands(text) ? {} : { segments: replySegments(parts) };
 }
 
 function replyGroup(view: TurnView): TurnGroup | undefined {
@@ -336,10 +352,11 @@ function turnRows(
   if (answer !== undefined) {
     rows.push({
       kind: "answer",
-      id: `answer:${answer.id}`,
+      id: view.reply === undefined ? `answer:${answer.id}` : turnGroupKey(view.reply),
       text: answer.text,
       streaming: false,
       fork: answer.id,
+      ...islandSegments(answer.text, view.reply?.parts),
     });
   }
 
@@ -550,6 +567,7 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
         b.kind === "answer" &&
         a.text === b.text &&
         a.streaming === b.streaming &&
+        (a.segments === undefined) === (b.segments === undefined) &&
         a.activity === b.activity &&
         a.fork === b.fork
       );
