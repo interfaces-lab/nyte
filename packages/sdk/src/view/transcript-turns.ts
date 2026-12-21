@@ -272,7 +272,7 @@ function buildTurnView(
           answer: answer?.id,
           run: state,
           canvases,
-          drafts: working ? drafts : undefined,
+          drafts,
           turn: turn.id,
           whole,
         })

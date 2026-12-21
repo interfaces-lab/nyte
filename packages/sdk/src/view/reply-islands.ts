@@ -135,10 +135,7 @@ export function replySegments(parts: readonly ReplyPart[]): readonly ReplySegmen
     const entry = part.live ? undefined : (part.step?.entry ?? part.id);
     let index = entry === undefined ? 0 : (seen.get(entry) ?? 0);
     let local = 0;
-    const blocks = mayHoldIslands(part.markdown)
-      ? islandBlocks(part.markdown)
-      : [{ kind: "text" as const, text: part.markdown, complete: true }];
-    for (const block of blocks) {
+    for (const block of islandBlocks(part.markdown)) {
       if (block.kind === "text") {
         const last = segments.at(-1);
         if (last?.kind === "text") {
@@ -157,7 +154,7 @@ export function replySegments(parts: readonly ReplyPart[]): readonly ReplySegmen
         source: block.text,
         complete: block.complete,
         ...(entry === undefined
-          ? { draft: `${part.id}#${String(index)}` }
+          ? { draft: islandDraftKey({ item: part.id, index }) }
           : { call: `${entry}#${String(index)}` }),
       });
       index++;

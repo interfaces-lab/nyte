@@ -152,7 +152,7 @@ export type CompactionPart = ProseBase & { readonly kind: "compaction" };
  * A canvas at the call that drew it, right after that call: the version the call drew, or, while
  * the call runs, the draft streaming in. A draft gives way to its version under the same key.
  */
-export type CanvasPart = PartBase & { readonly kind: "canvas"; readonly call: string } & (
+export type CanvasPart = PartBase & { readonly kind: "canvas" } & (
     | { readonly canvas: CanvasView; readonly draft?: undefined }
     | { readonly canvas?: undefined; readonly draft: CanvasDraftView }
   );
@@ -572,7 +572,6 @@ function resolveCanvasPart(
     at: entry.at,
     endedAt: entry.endedAt,
     kind: "canvas",
-    call: callId,
     canvas: drawn,
   };
   entry.canvasView = drawn;
@@ -838,7 +837,7 @@ function withDrafts(
   canvases: ReadonlyMap<string, CanvasView> | undefined,
   at: number,
 ): readonly TurnPart[] {
-  if (drafts === undefined || drafts.size === 0) return parts;
+  if (drafts === undefined) return parts;
   let shown: TurnPart[] | undefined;
   for (const draft of drafts.values()) {
     if (canvases?.has(draft.call) === true) continue;
@@ -849,18 +848,17 @@ function withDrafts(
         key: canvasKey(draft.call),
         at,
         kind: "canvas",
-        call: draft.call,
         draft,
       };
       draftParts.set(draft, part);
     }
+    const list = shown ?? parts;
     const called = `call:${draft.call}`;
-    const after = (shown ?? parts).findIndex((each) => each.kind === "tool" && each.id === called);
-    const call = after < 0 ? undefined : (shown ?? parts)[after];
+    const after = list.findIndex((each) => each.kind === "tool" && each.id === called);
+    const call = list[after];
     if (call?.kind === "tool" && call.phase !== "running") continue;
     shown ??= parts.slice();
-    if (after < 0) shown.push(part);
-    else shown.splice(after + 1, 0, part);
+    shown.splice(after < 0 ? shown.length : after + 1, 0, part);
   }
   return shown ?? parts;
 }
