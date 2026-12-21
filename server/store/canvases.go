@@ -24,6 +24,8 @@ type Canvas struct {
 	Height  int
 	// State is what the owner left set in this version, as JSON, or nil.
 	State []byte
+	// Error is what failed as the version compiled or drew, or empty.
+	Error string
 }
 
 // PutCanvas saves c as version 1 of a new canvas, or, when adds is set, as
@@ -55,6 +57,7 @@ func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 		Runtime: int64(c.Runtime),
 		Height:  int64(c.Height),
 		State:   state,
+		Error:   c.Error,
 	})
 }
 
@@ -88,6 +91,7 @@ func GetCanvas(ctx context.Context, from Reader, chat id.Chat, canvas string, ve
 		Code:    row.Code,
 		Runtime: int(row.Runtime),
 		Height:  int(row.Height),
+		Error:   row.Error,
 	}
 	if row.State.Valid {
 		c.State = []byte(row.State.String)
@@ -104,7 +108,7 @@ func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, err
 	}
 	canvases := make([]Canvas, len(rows))
 	for i, row := range rows {
-		canvases[i] = Canvas{Chat: chat, ID: row.Canvas, Version: int(row.Version), Call: row.Call, Title: row.Title, Runtime: int(row.Runtime), Height: int(row.Height)}
+		canvases[i] = Canvas{Chat: chat, ID: row.Canvas, Version: int(row.Version), Call: row.Call, Title: row.Title, Runtime: int(row.Runtime), Height: int(row.Height), Error: row.Error}
 	}
 	// Rows come by version within a canvas, so a canvas's last row is its
 	// latest.
@@ -124,5 +128,19 @@ func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, err
 func SetCanvasState(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version int, state []byte) (bool, error) {
 	saved := sql.NullString{String: string(state), Valid: state != nil}
 	n, err := tx.write.SetCanvasState(ctx, db.SetCanvasStateParams{Chat: chat, Canvas: canvas, Version: int64(version), State: saved})
+	return n == 1, err
+}
+
+// SetCanvasError keeps what failed as a version of a chat's canvas drew. It
+// answers false when the chat has no such version.
+func SetCanvasError(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version int, failed string) (bool, error) {
+	n, err := tx.write.SetCanvasError(ctx, db.SetCanvasErrorParams{Chat: chat, Canvas: canvas, Version: int64(version), Error: failed})
+	return n == 1, err
+}
+
+// SetCanvasHeight keeps the height a version of a chat's canvas drew at. It
+// answers false when the chat has no such version.
+func SetCanvasHeight(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version, height int) (bool, error) {
+	n, err := tx.write.SetCanvasHeight(ctx, db.SetCanvasHeightParams{Chat: chat, Canvas: canvas, Version: int64(version), Height: int64(height)})
 	return n == 1, err
 }

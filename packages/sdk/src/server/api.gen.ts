@@ -90,6 +90,7 @@ export interface AppWorkTerminal {
 export interface CanvasCanvases {
   canvases: CanvasView[];
   drafts?: CanvasDraftView[];
+  islands?: CanvasIslandView[];
 }
 export interface CanvasClientPreviewParams {
   chat: IdChat;
@@ -138,8 +139,18 @@ export interface CanvasDrawn {
   title: string;
   runtime: number;
   height?: number;
+  error?: string;
   code: string;
   state?: ApiJSONObject;
+}
+export interface CanvasIslandView {
+  run: IdRun;
+  item: string;
+  index: number;
+  complete?: boolean;
+  code?: string;
+  runtime?: number;
+  errors?: string[];
 }
 export interface CanvasLayoutFinding {
   rule: string;
@@ -197,6 +208,13 @@ export interface CanvasRenderResult {
   version?: number;
   errors?: string[];
 }
+export interface CanvasReportParams {
+  chat: IdChat;
+  canvas: string;
+  version: number;
+  height?: number;
+  error?: string;
+}
 export interface CanvasStateParams {
   chat: IdChat;
   canvas: string;
@@ -212,6 +230,7 @@ export interface CanvasView {
   title: string;
   runtime: number;
   height?: number;
+  error?: string;
 }
 export type CapabilitiesAction = "open" | "snapshot" | "click" | "type" | "press" | "scroll" | "wait" | "console" | "capture" | "evaluate";
 export interface ChatsActivity {
@@ -1462,6 +1481,10 @@ export interface Methods {
   "canvas.render": {
     params: CanvasRenderParams;
     result: CanvasRenderResult;
+  };
+  "canvas.report": {
+    params: CanvasReportParams;
+    result: {};
   };
   "canvas.state": {
     params: CanvasStateParams;
@@ -2943,6 +2966,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "canvas.render": {},
+  "canvas.report": {
+    "repeatable": true
+  },
   "canvas.state": {
     "repeatable": true
   },
@@ -3306,4 +3332,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "75bee90a1002";
+export const schemaHash = "e12607205018";

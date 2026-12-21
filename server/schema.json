@@ -306,6 +306,18 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "canvas.report": {
+      "type": "object",
+      "properties": {
+        "params": { "$ref": "#/$defs/canvas.ReportParams" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Record how a version of a chat's canvas drew in the owner's window: the height it drew at, at the width of the chat, which canvas.watch lists so a client can hold its place before it loads, and what failed to load or render, which canvas.watch lists as its error. A ui island in a reply has no out-of-sight draw to check it, so the window that shows it reports it. A canvas or version the chat doesn't have is not found.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "canvas.state": {
       "type": "object",
       "properties": {
@@ -330,7 +342,7 @@
         "events": { "$ref": "#/$defs/canvas.Canvases" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
+      "description": "Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. islands lists the ui islands of the replies streaming now, by the live text item and the island's place in it, each compiled from its source so far, or whole once its fence closes. When the reply's message is saved, each of its islands is kept as version 1 of a canvas whose call is the message's entry, #, and the island's place among the ui islands of the message's text, from 0, and the item's islands leave the list. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3794,6 +3806,11 @@
           "type": "array",
           "items": { "$ref": "#/$defs/canvas.DraftView" },
           "description": "the canvases streaming in at canvas_render calls that haven't finished, oldest call first"
+        },
+        "islands": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.IslandView" },
+          "description": "the ui islands of the replies streaming now, by item, oldest first, and by index within each"
         }
       },
       "required": ["canvases"]
@@ -3933,6 +3950,10 @@
           "type": "integer",
           "description": "the height it drew at, or the one asked for, in pixels"
         },
+        "error": {
+          "type": "string",
+          "description": "what failed as it compiled or drew, as canvas.report recorded it; a ui island kept with an error has no code, and a client shows its source instead"
+        },
         "code": {
           "type": "string",
           "description": "precompiled ES module JavaScript ready to load in the canvas shell"
@@ -3943,6 +3964,38 @@
         }
       },
       "required": ["canvas", "version", "latest", "call", "title", "runtime", "code"]
+    },
+    "canvas.IslandView": {
+      "type": "object",
+      "properties": {
+        "run": { "$ref": "#/$defs/id.Run" },
+        "item": {
+          "type": "string",
+          "description": "the live text item of the reply the island is in"
+        },
+        "index": {
+          "type": "integer",
+          "description": "the island's place among the ui islands of the item's text, from 0"
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "its closing fence has arrived, so code is the island whole and won't change"
+        },
+        "code": {
+          "type": "string",
+          "description": "precompiled ES module JavaScript ready to load in the canvas shell; load it as a draft until complete"
+        },
+        "runtime": {
+          "type": "integer",
+          "description": "minimum canvas shell runtime version required"
+        },
+        "errors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "with complete, what failed to compile; there is no code"
+        }
+      },
+      "required": ["run", "item", "index"]
     },
     "canvas.LayoutFinding": {
       "type": "object",
@@ -4099,6 +4152,20 @@
         }
       }
     },
+    "canvas.ReportParams": {
+      "type": "object",
+      "properties": {
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "canvas": { "type": "string" },
+        "version": { "type": "integer", "description": "the version that drew, counting from 1" },
+        "height": {
+          "type": "integer",
+          "description": "the height it drew at, in pixels, at the width of the chat"
+        },
+        "error": { "type": "string", "description": "what failed to load or render" }
+      },
+      "required": ["chat", "canvas", "version"]
+    },
     "canvas.StateParams": {
       "type": "object",
       "properties": {
@@ -4134,6 +4201,10 @@
         "height": {
           "type": "integer",
           "description": "the height it drew at, or the one asked for, in pixels"
+        },
+        "error": {
+          "type": "string",
+          "description": "what failed as it compiled or drew, as canvas.report recorded it; a ui island kept with an error has no code, and a client shows its source instead"
         }
       },
       "required": ["canvas", "version", "latest", "call", "title", "runtime"]
@@ -6652,6 +6723,7 @@
     "canvas.preview",
     "canvas.read",
     "canvas.render",
+    "canvas.report",
     "canvas.state",
     "canvas.watch",
     "catalog.watch",
@@ -6874,7 +6946,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "75bee90a1002",
+  "hash": "e12607205018",
   "services": {
     "type": "object",
     "properties": {

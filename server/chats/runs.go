@@ -784,8 +784,10 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 	}
 
 	var result entryResult
+	var reply *ReplyText
 	tryFast := locked != nil
 	for {
+		reply = nil
 		err := c.store.Write(ctx, func(tx *store.Tx) error {
 			var run store.Run
 			var work *working
@@ -798,6 +800,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 						run = store.Run{ID: runID, Chat: w.chat, Status: store.RunRunning, Usage: w.usage}
 						if msg.Role == RoleAssistant {
 							msg.Spans = w.draft.spans(w.head, msg.Parts)
+							reply = c.savedReply(runID, w, msg)
 						}
 						fast = true
 					}
@@ -838,6 +841,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 				}
 				if msg.Role == RoleAssistant {
 					msg.Spans = work.draft.spans(work.head, msg.Parts)
+					reply = c.savedReply(runID, work, msg)
 				}
 				c.mu.Unlock()
 			}
@@ -860,8 +864,21 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 			tryFast = false
 			continue
 		}
+		if err == nil && reply != nil {
+			reply.Entry = entryID
+			c.ReplyText(*reply)
+		}
 		return result, err
 	}
+}
+
+// savedReply is what ReplyText hears of msg, which work saves, or nil when
+// nothing hears it. The caller holds c.mu.
+func (c *Chats) savedReply(run id.Run, work *working, msg Message) *ReplyText {
+	if c.ReplyText == nil {
+		return nil
+	}
+	return &ReplyText{Chat: work.chat, Run: run, Items: work.draft.textItems(work.head), Text: spoken(msg), Ended: work.ended}
 }
 
 func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultParams) (entryResult, error) {

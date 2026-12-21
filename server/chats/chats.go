@@ -91,6 +91,12 @@ type Chats struct {
 	// called outside any lock, and may hear a shorter input after a longer
 	// one when progress arrives at once.
 	ToolInput func(ToolInput)
+	// ReplyText hears the text of each reply a run streams, whole so far,
+	// each time more arrives while it holds a code fence, and the text of
+	// each message the run saves; nothing does when nil. It is called
+	// outside any lock, and may hear a shorter text after a longer one when
+	// progress arrives at once.
+	ReplyText func(ReplyText)
 
 	store     *store.Store
 	folders   Folders

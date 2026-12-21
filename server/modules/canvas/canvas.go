@@ -166,6 +166,7 @@ type View struct {
 	Title   string `json:"title"`
 	Runtime int    `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
 	Height  int    `json:"height,omitzero" jsonschema:"the height it drew at, or the one asked for, in pixels"`
+	Error   string `json:"error,omitzero" jsonschema:"what failed as it compiled or drew, as canvas.report recorded it; a ui island kept with an error has no code, and a client shows its source instead"`
 }
 
 type chatParams struct {
@@ -179,8 +180,9 @@ type chatParams struct {
 type Canvases struct {
 	api.Object
 
-	Canvases []View      `json:"canvases" jsonschema:"each version of each canvas, by canvas and then version"`
-	Drafts   []DraftView `json:"drafts,omitzero" jsonschema:"the canvases streaming in at canvas_render calls that haven't finished, oldest call first"`
+	Canvases []View       `json:"canvases" jsonschema:"each version of each canvas, by canvas and then version"`
+	Drafts   []DraftView  `json:"drafts,omitzero" jsonschema:"the canvases streaming in at canvas_render calls that haven't finished, oldest call first"`
+	Islands  []IslandView `json:"islands,omitzero" jsonschema:"the ui islands of the replies streaming now, by item, oldest first, and by index within each"`
 }
 
 type readParams struct {
@@ -209,6 +211,17 @@ type StateParams struct {
 	Canvas  string         `json:"canvas"`
 	Version int            `json:"version" jsonschema:"the version the owner set it in, counting from 1"`
 	State   api.JSONObject `json:"state" jsonschema:"every value the canvas keeps, by key, in place of what was saved before"`
+}
+
+// ReportParams are the params of canvas.report.
+type ReportParams struct {
+	api.Object
+
+	Chat    id.Chat `json:"chat"`
+	Canvas  string  `json:"canvas"`
+	Version int     `json:"version" jsonschema:"the version that drew, counting from 1"`
+	Height  int     `json:"height,omitzero" jsonschema:"the height it drew at, in pixels, at the width of the chat"`
+	Error   string  `json:"error,omitzero" jsonschema:"what failed to load or render"`
 }
 
 // Service keeps the canvases agents draw, with every version of each: an
@@ -256,7 +269,7 @@ func New(records *store.Store) *Service {
 		),
 		api.Stream(
 			"canvas.watch",
-			"Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
+			"Follow a chat's canvases. Each version of each canvas comes with the canvas's ID, its version number, the canvas's latest version, the tool call that drew it, where it is shown, and its title, runtime and height. A version's code doesn't change once kept; read it with canvas.read. drafts lists the canvases still streaming in at canvas_render calls that haven't finished, each compiled from the call's input so far with its code: load one in the shell as a draft. A call's draft is replaced as more input compiles, and leaves the list once canvas.render for the call finishes, after its version is listed, or its run ends; it is never kept. islands lists the ui islands of the replies streaming now, by the live text item and the island's place in it, each compiled from its source so far, or whole once its fence closes. When the reply's message is saved, each of its islands is kept as version 1 of a canvas whose call is the message's entry, #, and the island's place among the ui islands of the message's text, from 0, and the item's islands leave the list. The first event lists them all, and another comes whenever a version is added or a draft changes. Each event replaces what you hold. Cancel the request to stop.",
 			s.watch,
 			api.Repeatable,
 		),
@@ -270,6 +283,12 @@ func New(records *store.Store) *Service {
 			"canvas.state",
 			"Save what the owner set in a version of a chat's canvas, such as a slider's value or a selection: every value the canvas keeps, by key, in place of what was saved before. canvas.read answers with it, and the next version the agent adds starts from it. Saving it doesn't change the chat or its canvas.watch. A canvas or version the chat doesn't have is not found.",
 			s.saveState,
+			api.Repeatable,
+		),
+		api.Define(
+			"canvas.report",
+			"Record how a version of a chat's canvas drew in the owner's window: the height it drew at, at the width of the chat, which canvas.watch lists so a client can hold its place before it loads, and what failed to load or render, which canvas.watch lists as its error. A ui island in a reply has no out-of-sight draw to check it, so the window that shows it reports it. A canvas or version the chat doesn't have is not found.",
+			s.report,
 			api.Repeatable,
 		),
 	}
@@ -372,6 +391,7 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 
 	var sent []View
 	var sentDrafts []*DraftView
+	var sentIslands []*IslandView
 	for first := true; ; first = false {
 		var event Canvases
 		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
@@ -384,15 +404,18 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 		}); err != nil {
 			return api.None{}, err
 		}
-		drafted, redrafted := s.drafts.read(p.Chat)
-		if first || !slices.Equal(event.Canvases, sent) || !slices.Equal(drafted, sentDrafts) {
+		drafted, islands, redrafted := s.drafts.read(p.Chat)
+		if first || !slices.Equal(event.Canvases, sent) || !slices.Equal(drafted, sentDrafts) || !slices.Equal(islands, sentIslands) {
 			for _, draft := range drafted {
 				event.Drafts = append(event.Drafts, *draft)
+			}
+			for _, island := range islands {
+				event.Islands = append(event.Islands, *island)
 			}
 			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
-			sent, sentDrafts = event.Canvases, drafted
+			sent, sentDrafts, sentIslands = event.Canvases, drafted, islands
 		}
 		select {
 		case <-changed:
@@ -435,8 +458,32 @@ func (s *Service) saveState(ctx context.Context, _ api.Owner, p StateParams) (ap
 	return api.None{}, nil
 }
 
+func (s *Service) report(ctx context.Context, _ api.Owner, p ReportParams) (api.None, error) {
+	found := true
+	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
+		if p.Height > 0 {
+			if found, err = store.SetCanvasHeight(ctx, tx, p.Chat, p.Canvas, p.Version, p.Height); err != nil || !found {
+				return err
+			}
+		}
+		if p.Error != "" {
+			found, err = store.SetCanvasError(ctx, tx, p.Chat, p.Canvas, p.Version, p.Error)
+		}
+		return err
+	}); err != nil {
+		return api.None{}, err
+	}
+	if !found {
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.report: chat %s has no version %d of canvas %s", p.Chat, p.Version, p.Canvas)}
+	}
+	if p.Error != "" {
+		s.records.Wake(p.Chat)
+	}
+	return api.None{}, nil
+}
+
 func view(c store.Canvas) View {
-	return View{Canvas: c.ID, Version: c.Version, Latest: c.Latest, Call: c.Call, Title: c.Title, Runtime: c.Runtime, Height: c.Height}
+	return View{Canvas: c.ID, Version: c.Version, Latest: c.Latest, Call: c.Call, Title: c.Title, Runtime: c.Runtime, Height: c.Height, Error: c.Error}
 }
 
 // newID names a canvas in a few characters the model can repeat to add a

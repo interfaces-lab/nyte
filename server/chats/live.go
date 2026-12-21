@@ -1,6 +1,7 @@
 package chats
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"time"
@@ -71,6 +72,24 @@ type ToolInput struct {
 	Name string
 	// Input is the call's JSON input so far, a prefix of the whole.
 	Input string
+	// Ended is done once the run ends.
+	Ended context.Context
+}
+
+// ReplyText is the text of a reply as far as the model has written it, or
+// whole once its message is saved, which [Chats.ReplyText] hears.
+type ReplyText struct {
+	Chat id.Chat
+	Run  id.Run
+	// Item is the live text item the reply streams as, and Text its whole
+	// text so far. Once the message is saved, Item is empty, Entry names
+	// the message, Text is its text parts joined by a blank line, as its
+	// turn's answer shows them, and Items lists the live text items it
+	// streamed as.
+	Item  string
+	Entry id.Entry
+	Items []string
+	Text  string
 	// Ended is done once the run ends.
 	Ended context.Context
 }
@@ -162,12 +181,21 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 			input = work.draft.toolInput(p.Item)
 			input.Chat, input.Run, input.Ended = chat, p.Run, work.ended
 		}
+		var reply *ReplyText
+		if taken && p.Kind == LiveText && c.ReplyText != nil {
+			if text, fenced := work.draft.fencedText(p.Item); fenced {
+				reply = &ReplyText{Chat: chat, Run: p.Run, Item: p.Item, Text: text, Ended: work.ended}
+			}
+		}
 		c.mu.Unlock()
 		if !taken {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)
 		}
 		if input != nil {
 			c.ToolInput(*input)
+		}
+		if reply != nil {
+			c.ReplyText(*reply)
 		}
 		c.store.Wake(chat)
 		if moved {
@@ -311,6 +339,35 @@ func (d *draft) toolInput(call string) *ToolInput {
 		}
 	}
 	return &ToolInput{Call: call}
+}
+
+// fencedText is the whole text of the reply's text item so far, when it holds
+// the start of a code fence. The caller holds c.mu.
+func (d *draft) fencedText(item string) (string, bool) {
+	for _, shown := range d.reply {
+		if shown.id == item && shown.kind == LiveText {
+			if !bytes.Contains(shown.text, []byte("```")) && !bytes.Contains(shown.text, []byte("~~~")) {
+				return "", false
+			}
+			return string(shown.text), true
+		}
+	}
+	return "", false
+}
+
+// textItems lists the reply's text items while it follows head. The caller
+// holds c.mu.
+func (d *draft) textItems(head id.Entry) []string {
+	if d.after != head {
+		return nil
+	}
+	var items []string
+	for _, item := range d.reply {
+		if item.kind == LiveText {
+			items = append(items, item.id)
+		}
+	}
+	return items
 }
 
 // forget drops the live output and input of call and reports whether there

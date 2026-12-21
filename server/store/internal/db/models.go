@@ -26,6 +26,7 @@ type CanvasVersion struct {
 	Runtime int64
 	Height  int64
 	State   sql.NullString
+	Error   string
 }
 
 type Chat struct {

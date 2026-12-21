@@ -278,6 +278,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Tailscale = a.tailscale
 	a.canvas = canvas.New(st)
 	a.chats.ToolInput = a.canvas.ToolInput
+	a.chats.ReplyText = a.canvas.ReplyText
 	a.ports = ports.New(a.data)
 
 	a.readMemory = a.memory

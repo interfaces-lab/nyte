@@ -35,12 +35,14 @@ type DraftView struct {
 }
 
 // drafts keeps the latest draft that compiled of each canvas_render call
-// whose input is streaming, in memory only.
+// whose input is streaming, and of each ui island in a streaming reply, in
+// memory only.
 type drafts struct {
 	records *store.Store
 
 	mu      sync.Mutex
 	calls   map[string]*callDraft
+	replies map[string]*replyDraft
 	runs    map[id.Run]bool
 	changed map[id.Chat]chan struct{}
 	next    uint64
@@ -83,11 +85,14 @@ func (s *Service) ToolInput(in chats.ToolInput) {
 	draft := d.calls[in.Call]
 	if draft == nil {
 		if d.calls == nil {
-			d.calls, d.runs = map[string]*callDraft{}, map[id.Run]bool{}
+			d.calls = map[string]*callDraft{}
 		}
 		d.next++
 		draft = &callDraft{chat: in.Chat, run: in.Run, call: in.Call, order: d.next}
 		d.calls[in.Call] = draft
+		if d.runs == nil {
+			d.runs = map[id.Run]bool{}
+		}
 		if !d.runs[in.Run] && in.Ended != nil {
 			d.runs[in.Run] = true
 			run := in.Run
@@ -164,7 +169,7 @@ func (d *drafts) drop(call string) {
 	}
 }
 
-// dropRun forgets the drafts of run's calls.
+// dropRun forgets the drafts of run's calls and replies.
 func (d *drafts) dropRun(run id.Run) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -172,6 +177,11 @@ func (d *drafts) dropRun(run id.Run) {
 	for _, draft := range d.calls {
 		if draft.run == run {
 			d.forget(draft)
+		}
+	}
+	for _, reply := range d.replies {
+		if reply.run == run {
+			d.forgetReply(reply)
 		}
 	}
 }
@@ -197,9 +207,9 @@ func (d *drafts) wake(chat id.Chat) {
 	}
 }
 
-// read answers with chat's drafts, oldest call first, and a channel closed
-// when they change.
-func (d *drafts) read(chat id.Chat) ([]*DraftView, <-chan struct{}) {
+// read answers with chat's drafts, oldest call first, the islands of its
+// streaming replies, and a channel closed when either changes.
+func (d *drafts) read(chat id.Chat) ([]*DraftView, []*IslandView, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	changed := d.changed[chat]
@@ -221,5 +231,5 @@ func (d *drafts) read(chat id.Chat) ([]*DraftView, <-chan struct{}) {
 	for i, draft := range shown {
 		views[i] = draft.view
 	}
-	return views, changed
+	return views, d.readIslands(chat), changed
 }
