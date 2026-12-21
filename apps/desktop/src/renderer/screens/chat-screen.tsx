@@ -85,7 +85,7 @@ import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { canvasesByCall, draftsByCall } from "../canvas/canvas-context.ts";
+import { canvasesByCall, draftsByCall, islandsByKey } from "../canvas/canvas-context.ts";
 import { TrustOffer } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
@@ -620,6 +620,13 @@ export function ChatScreen({
               save: (canvas, version, state) =>
                 void connection
                   .call("canvas.state", { chat: chatId, canvas, version, state })
+                  .catch(() => undefined),
+              islands: islandsByKey(
+                canvasesFeed.status === "ready" ? canvasesFeed.data.islands : undefined,
+              ),
+              report: (canvas, version, drew) =>
+                void connection
+                  .call("canvas.report", { chat: chatId, canvas, version, ...drew })
                   .catch(() => undefined),
               pin:
                 chatWindow.workbench && folder !== undefined

@@ -27,6 +27,7 @@ export * from "./question-dock.ts";
 export * from "./resets.ts";
 export * from "./queued-edit.ts";
 export * from "./row-mark.ts";
+export * from "./reply-islands.ts";
 export * from "./run-status.ts";
 export * from "./server-settings.ts";
 export * from "./session-settings.ts";

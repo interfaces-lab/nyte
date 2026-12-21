@@ -5,7 +5,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { replyAge, workedFor } from "@nyte-ai/sdk/view";
+import { mayHoldIslands, replyAge, replySegments, workedFor } from "@nyte-ai/sdk/view";
+import type { TextPart } from "@nyte-ai/sdk/view";
+import { ReplyIsland } from "../canvas/reply-island.tsx";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { Prose } from "../shared/prose.tsx";
@@ -16,6 +18,8 @@ const SENT_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 
 export interface MarkdownAnswerProps {
   readonly markdown: string;
+  /** The text parts `markdown` joins, whose `ui` islands draw in place. */
+  readonly parts?: readonly TextPart[];
   readonly streaming: boolean;
   /** It is the answer of a turn that ended, so it says how long the turn worked and has actions. */
   readonly ended: boolean;
@@ -110,8 +114,40 @@ function AnswerActions({
   );
 }
 
+function IslandProse({
+  parts,
+  streaming,
+  files,
+  onOpenFile,
+  onOpenUrl,
+}: Pick<MarkdownAnswerProps, "streaming" | "files" | "onOpenFile" | "onOpenUrl"> & {
+  readonly parts: readonly TextPart[];
+}): ReactElement {
+  const segments = replySegments(parts);
+
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.kind === "island" ? (
+          <ReplyIsland key={segment.key} island={segment} />
+        ) : (
+          <Prose
+            key={`text:${String(index)}`}
+            markdown={segment.markdown}
+            streaming={streaming && index === segments.length - 1}
+            files={files}
+            onOpenFile={onOpenFile}
+            onOpenUrl={onOpenUrl}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
 export function MarkdownAnswer({
   markdown,
+  parts,
   streaming,
   ended,
   latest,
@@ -133,13 +169,23 @@ export function MarkdownAnswer({
       {...props(answerStyles.root, ended && latest && answerStyles.latest)}
     >
       {worked !== undefined && <span {...props(answerStyles.worked)}>{worked}</span>}
-      <Prose
-        markdown={markdown}
-        streaming={streaming}
-        files={files}
-        onOpenFile={onOpenFile}
-        onOpenUrl={onOpenUrl}
-      />
+      {parts === undefined || !mayHoldIslands(markdown) ? (
+        <Prose
+          markdown={markdown}
+          streaming={streaming}
+          files={files}
+          onOpenFile={onOpenFile}
+          onOpenUrl={onOpenUrl}
+        />
+      ) : (
+        <IslandProse
+          parts={parts}
+          streaming={streaming}
+          files={files}
+          onOpenFile={onOpenFile}
+          onOpenUrl={onOpenUrl}
+        />
+      )}
       {ended && (
         <AnswerActions
           markdown={markdown}

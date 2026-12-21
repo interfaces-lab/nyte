@@ -171,6 +171,7 @@ function TurnGroupView({
       return (
         <MarkdownAnswer
           markdown={group.parts.map((text) => text.markdown).join("\n\n")}
+          parts={group.parts}
           streaming={group.parts.some((text) => text.live)}
           ended={answer !== undefined}
           latest={answer?.latest ?? false}

@@ -31,6 +31,7 @@ const styles = create({
     marginBlock: space.s2_5,
     marginInline: 0,
   },
+  bare: { marginBlock: 0 },
   box: {
     position: "relative",
     width: "100%",
@@ -117,10 +118,19 @@ const SAVE_DELAY = 300;
 export function CanvasFrame({
   state,
   onSave,
+  onError,
+  onHeight,
+  bare = false,
 }: {
   readonly state: DrawnCanvas;
   /** Saves what the owner set in the canvas once it has settled for 300 ms. */
   readonly onSave?: (state: CanvasState) => void;
+  /** Hears what failed to load or render, which the frame shows below the canvas too. */
+  readonly onError?: (message: string) => void;
+  /** Hears each height the canvas reports drawing at. */
+  readonly onHeight?: (height: number) => void;
+  /** It sits in a reply as its content, with no margin of its own. */
+  readonly bare?: boolean;
 }): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>();
@@ -142,7 +152,7 @@ export function CanvasFrame({
   const failure = error?.code === state.code ? error.message : undefined;
 
   return (
-    <figure aria-label={state.title} {...props(styles.figure)}>
+    <figure aria-label={state.title} {...props(styles.figure, bare && styles.bare)}>
       <div ref={boxRef} {...props(styles.box)} style={{ height }}>
         {tooNew ? (
           <p {...props(styles.message)}>Update Nyte to see this canvas.</p>
@@ -153,8 +163,12 @@ export function CanvasFrame({
               onResize={(next) => {
                 setReported({ code: state.code, height: next });
                 if (state.draft === true) setTallestDraft((tallest) => Math.max(tallest, next));
+                onHeight?.(next);
               }}
-              onError={(message) => setError({ code: state.code, message })}
+              onError={(message) => {
+                setError({ code: state.code, message });
+                onError?.(message);
+              }}
               onSave={onSave}
             />
           </Suspense>

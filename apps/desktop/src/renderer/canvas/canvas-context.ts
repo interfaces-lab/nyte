@@ -1,5 +1,11 @@
 import type { CanvasState } from "@nyte-ai/canvas/protocol";
-import type { CanvasDraftView, CanvasDrawn, CanvasView } from "@nyte-ai/sdk/server";
+import type {
+  CanvasDraftView,
+  CanvasDrawn,
+  CanvasIslandView,
+  CanvasView,
+} from "@nyte-ai/sdk/server";
+import { islandDraftKey } from "@nyte-ai/sdk/view";
 
 /**
  * NEW GLUE, standing in for the old app's canvas parts: the versions of the chat's canvases by the
@@ -16,6 +22,15 @@ export interface ChatCanvases {
   readonly pin?: (canvas: string, version: number) => void;
   /** Saves what the owner set in a version, which the next version starts from. */
   readonly save: CanvasSave;
+  /** The `ui` islands of the replies streaming now, by {@linkcode islandDraftKey}. */
+  readonly islands?: ReadonlyMap<string, CanvasIslandView>;
+  /** Records the height a version drew at, or what failed as it drew. */
+  readonly report?: (canvas: string, version: number, drew: CanvasReport) => void;
+}
+
+export interface CanvasReport {
+  readonly height?: number;
+  readonly error?: string;
 }
 
 export type CanvasSave = (canvas: string, version: number, state: CanvasState) => void;
@@ -41,4 +56,26 @@ export function draftsByCall(
 
 export function canvasesByCall(canvases: readonly CanvasView[]): ReadonlyMap<string, CanvasView> {
   return new Map(canvases.map((view) => [view.call, view]));
+}
+
+const NO_ISLANDS: ReadonlyMap<string, CanvasIslandView> = new Map();
+
+const islandMaps = new WeakMap<
+  readonly CanvasIslandView[],
+  ReadonlyMap<string, CanvasIslandView>
+>();
+
+/** The islands by {@linkcode islandDraftKey}, the same map for the same list. */
+export function islandsByKey(
+  islands: readonly CanvasIslandView[] | undefined,
+): ReadonlyMap<string, CanvasIslandView> {
+  if (islands === undefined || islands.length === 0) return NO_ISLANDS;
+  let byKey = islandMaps.get(islands);
+
+  if (byKey === undefined) {
+    byKey = new Map(islands.map((island) => [islandDraftKey(island), island]));
+    islandMaps.set(islands, byKey);
+  }
+
+  return byKey;
 }
