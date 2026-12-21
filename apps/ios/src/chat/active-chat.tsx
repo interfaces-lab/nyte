@@ -9,6 +9,7 @@ import {
 } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import type {
+  CanvasCanvases,
   CanvasDraftView,
   CanvasIslandView,
   CanvasView,
@@ -17,7 +18,13 @@ import type {
   ChatsRunView,
   IdChat,
 } from "@nyte-ai/sdk/server";
-import { chatDisplayTitle, islandDraftKey, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
+import {
+  cachedIndex,
+  chatDisplayTitle,
+  islandDraftKey,
+  runIsActive,
+  transcriptTurns,
+} from "@nyte-ai/sdk/view";
 import type { TurnView } from "@nyte-ai/sdk/view";
 import { useHost, useHostLive, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
@@ -48,10 +55,6 @@ export interface ActiveChat {
   readonly parent: { readonly id: IdChat; readonly name: string } | undefined;
   /** Each shown turn as the desktop lays it out, earlier pages first. */
   readonly turns: readonly TurnView[];
-  /** The chat's canvases by the call each version is shown at. */
-  readonly canvasViews: ReadonlyMap<string, CanvasView>;
-  /** The `ui` islands of the replies streaming now, by {@linkcode islandDraftKey}. */
-  readonly islands: ReadonlyMap<string, CanvasIslandView>;
   readonly runs: readonly ChatsRunView[];
   /** Reads the page of turns before the oldest shown; undefined when none are older. */
   readonly loadEarlier: (() => Promise<number>) | undefined;
@@ -101,6 +104,26 @@ export function useChatStructure(): ChatStructure {
   return value;
 }
 
+const canvasesByCall = cachedIndex((view: CanvasView) => view.call);
+const draftsByCall = cachedIndex((draft: CanvasDraftView) => draft.call);
+const islandsByKey = cachedIndex<CanvasIslandView>(islandDraftKey);
+
+const CanvasList = createContext<CanvasCanvases | undefined>(undefined);
+
+/**
+ * What a reply island reads: the chat's canvases by the call each version is shown at, and the `ui`
+ * islands of the replies streaming now by {@linkcode islandDraftKey}. Both change only when
+ * canvas.watch does, not per streamed token.
+ */
+export function useIslandCanvases(): {
+  readonly views: ReadonlyMap<string, CanvasView>;
+  readonly islands: ReadonlyMap<string, CanvasIslandView>;
+} {
+  const list = use(CanvasList);
+
+  return { views: canvasesByCall(list?.canvases), islands: islandsByKey(list?.islands) };
+}
+
 const ActiveChatContext = createContext<ActiveChat | undefined>(undefined);
 
 /**
@@ -116,63 +139,12 @@ export function useActiveChat(): ActiveChat {
 }
 
 const NO_UNSENT: readonly Unsent[] = [];
-const NO_CANVASES: ReadonlyMap<string, CanvasView> = new Map();
-const NO_DRAFTS: ReadonlyMap<string, CanvasDraftView> = new Map();
 
 function useUnsent(connection: Connection, chat: IdChat): readonly Unsent[] {
   const all = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
   if (all.length === 0) return NO_UNSENT;
   const matching = all.filter((message) => message.chat === chat);
   return matching.length === 0 ? NO_UNSENT : matching;
-}
-
-const canvasesMapCache = new WeakMap<readonly CanvasView[], ReadonlyMap<string, CanvasView>>();
-
-function canvasesByCall(views: readonly CanvasView[] | undefined): ReadonlyMap<string, CanvasView> {
-  if (views === undefined || views.length === 0) return NO_CANVASES;
-  const cached = canvasesMapCache.get(views);
-  if (cached !== undefined) return cached;
-  const map = new Map<string, CanvasView>();
-  for (let i = 0; i < views.length; i += 1) {
-    const view = views[i];
-    if (view !== undefined) map.set(view.call, view);
-  }
-  canvasesMapCache.set(views, map);
-  return map;
-}
-
-const draftsMapCache = new WeakMap<
-  readonly CanvasDraftView[],
-  ReadonlyMap<string, CanvasDraftView>
->();
-
-function draftsByCall(
-  drafts: readonly CanvasDraftView[] | undefined,
-): ReadonlyMap<string, CanvasDraftView> {
-  if (drafts === undefined || drafts.length === 0) return NO_DRAFTS;
-  const cached = draftsMapCache.get(drafts);
-  if (cached !== undefined) return cached;
-  const map = new Map(drafts.map((draft) => [draft.call, draft]));
-  draftsMapCache.set(drafts, map);
-  return map;
-}
-
-const NO_ISLANDS: ReadonlyMap<string, CanvasIslandView> = new Map();
-
-const islandsMapCache = new WeakMap<
-  readonly CanvasIslandView[],
-  ReadonlyMap<string, CanvasIslandView>
->();
-
-function islandsByKey(
-  islands: readonly CanvasIslandView[] | undefined,
-): ReadonlyMap<string, CanvasIslandView> {
-  if (islands === undefined || islands.length === 0) return NO_ISLANDS;
-  const cached = islandsMapCache.get(islands);
-  if (cached !== undefined) return cached;
-  const map = new Map(islands.map((island) => [islandDraftKey(island), island]));
-  islandsMapCache.set(islands, map);
-  return map;
 }
 
 function useStableValue<T>(next: T, equals: (a: T, b: T) => boolean): T {
@@ -270,9 +242,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     sameChatPresentation,
   );
 
-  const canvasViews = canvasesByCall(
-    canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
-  );
+  const canvasList = canvasFeed.status === "ready" ? canvasFeed.data : undefined;
   const value: ActiveChat = {
     id: chat,
     connection,
@@ -287,11 +257,9 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
       runs: shown.runs,
       work,
       live,
-      canvases: canvasViews,
-      drafts: draftsByCall(canvasFeed.status === "ready" ? canvasFeed.data.drafts : undefined),
+      canvases: canvasesByCall(canvasList?.canvases),
+      drafts: draftsByCall(canvasList?.drafts),
     }),
-    canvasViews,
-    islands: islandsByKey(canvasFeed.status === "ready" ? canvasFeed.data.islands : undefined),
     runs: shown.runs,
     loadEarlier: shown.loadEarlier,
     activeRun,
@@ -306,7 +274,9 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     <Structure value={structure}>
       <Presentation value={presentation}>
         <ChatFolder value={structure.folder}>
-          <ActiveChatContext value={value}>{children}</ActiveChatContext>
+          <CanvasList value={canvasList}>
+            <ActiveChatContext value={value}>{children}</ActiveChatContext>
+          </CanvasList>
         </ChatFolder>
       </Presentation>
     </Structure>

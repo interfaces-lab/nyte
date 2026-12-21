@@ -13,7 +13,7 @@ import { localCopies } from "../media/staged-message.ts";
 import type { KeyValue } from "../store/saved.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
-import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
+import { useChatPresentation, useChatStructure } from "./active-chat.tsx";
 import type { TranscriptRow } from "./transcript-items.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
@@ -46,7 +46,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
   const { store } = useHost();
   const { connection } = chat;
-  const { activeRun } = useActiveChat();
+  const { activeRun } = useChatStructure();
 
   const refusal = chat.away ?? (chat.fresh ? undefined : STALE_INBOX);
   const whenCurrent = (failure: string, run: () => void) => () => {

@@ -66,7 +66,7 @@ export function CanvasWebView({
   canvas: CanvasModule;
   size: CanvasFit;
   onResize: (fit: CanvasFit) => void;
-  onSave?: (state: CanvasState) => void;
+  onSave: (state: CanvasState) => void;
   /** Hears what failed to load or render, which the view shows below the canvas too. */
   onError?: (message: string) => void;
 }) {
@@ -86,21 +86,11 @@ export function CanvasWebView({
     const flush = () => {
       clearTimeout(pending.current?.timer);
       pending.current = undefined;
-      onSave?.(state);
+      onSave(state);
     };
     pending.current = { timer: setTimeout(flush, SAVE_DELAY), flush };
   };
-  const module = useEffectEvent((): CanvasModule => {
-    const state = latest.current ?? canvas.state;
-
-    return {
-      runtime: canvas.runtime,
-      code: canvas.code,
-      title: canvas.title,
-      ...(state === undefined ? {} : { state }),
-      ...(canvas.draft === true ? { draft: true } : {}),
-    };
-  });
+  const module = useEffectEvent(() => ({ ...canvas, state: latest.current ?? canvas.state }));
 
   useMountEffect(() => () => pending.current?.flush());
 

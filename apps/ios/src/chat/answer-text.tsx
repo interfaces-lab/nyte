@@ -34,40 +34,32 @@ export function AnswerText({
 
   const onViewActivity = activity === undefined ? undefined : () => openActivity(chat, activity);
   const onFork = fork === undefined ? undefined : () => forkChat(fork);
-
-  if (segments !== undefined) {
-    return (
-      <Inset start="composer" end="composer">
-        <html.div style={styles.segments}>
-          {segments.map((segment, index) =>
-            segment.kind === "island" ? (
-              <ReplyIsland key={segment.key} island={segment} />
-            ) : (
-              <Markdown
-                key={`text:${String(index)}`}
-                text={segment.markdown}
-                streaming={streaming && fresh && index === segments.length - 1}
-                copyMessage
-                copyText={text}
-                onViewActivity={onViewActivity}
-                onFork={onFork}
-              />
-            ),
-          )}
-        </html.div>
-      </Inset>
-    );
-  }
+  const shown: readonly ReplySegment[] = segments ?? [{ kind: "text", markdown: text }];
 
   return (
     <Inset start="composer" end="composer">
-      <Markdown
-        text={text}
-        streaming={streaming && fresh}
-        copyMessage
-        onViewActivity={onViewActivity}
-        onFork={onFork}
-      />
+      <html.div style={styles.segments}>
+        {shown.map((segment, index) =>
+          segment.kind === "island" ? (
+            <ReplyIsland
+              key={segment.key}
+              source={segment.source}
+              draftKey={segment.draft}
+              call={segment.call}
+            />
+          ) : (
+            <Markdown
+              key={`text:${String(index)}`}
+              text={segment.markdown}
+              streaming={streaming && fresh && index === shown.length - 1}
+              copyMessage
+              copyText={text}
+              onViewActivity={onViewActivity}
+              onFork={onFork}
+            />
+          ),
+        )}
+      </html.div>
     </Inset>
   );
 }

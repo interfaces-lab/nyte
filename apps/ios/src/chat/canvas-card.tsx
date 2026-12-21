@@ -25,7 +25,7 @@ export function CanvasCard({
   canvases,
 }: {
   view: CanvasView | undefined;
-  draft?: CanvasDraftView | undefined;
+  draft: CanvasDraftView | undefined;
   canvases: ChatCanvases;
 }) {
   if (view !== undefined && view.version < view.latest) {
@@ -38,21 +38,7 @@ export function CanvasCard({
     );
   }
 
-  return <CallCanvasCard view={view} draft={draft} canvases={canvases} />;
-}
-
-function CallCanvasCard({
-  view,
-  draft,
-  canvases,
-}: {
-  view: CanvasView | undefined;
-  draft: CanvasDraftView | undefined;
-  canvases: ChatCanvases;
-}) {
-  const [drafted] = useState(draft !== undefined);
-
-  return <LiveCanvasCard view={view} draft={drafted ? draft : undefined} canvases={canvases} />;
+  return <LiveCanvasCard view={view} draft={draft} canvases={canvases} />;
 }
 
 function LiveCanvasCard({
@@ -65,7 +51,7 @@ function LiveCanvasCard({
   canvases: ChatCanvases;
 }) {
   const [shownDraft, setShownDraft] = useState(draft);
-  if (draft !== undefined && draft !== shownDraft) setShownDraft(draft);
+  if (draft !== undefined && shownDraft !== undefined && draft !== shownDraft) setShownDraft(draft);
   const read = useDrawnCanvas(canvases, view);
   const save = useSaveCanvasState(canvases, read.kind === "drawn" ? read.drawn : undefined);
   const focused = useIsFocused();
@@ -132,7 +118,7 @@ function LiveCanvasCard({
           ) : (
             <CanvasWebView
               canvas={module}
-              onSave={drafting ? undefined : save}
+              onSave={save}
               size={{ height, scrolls: fit?.scrolls ?? false }}
               onResize={(next) => {
                 setFit(next);

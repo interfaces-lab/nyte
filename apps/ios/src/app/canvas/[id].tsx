@@ -8,7 +8,7 @@ export default function Canvas() {
   const params = useLocalSearchParams<{ id: string; canvas?: string; version?: string }>();
   const chat = firstParam(params.id);
   const canvas = firstParam(params.canvas);
-  const version = Number(firstParam(params.version));
+  const version = firstParam(params.version);
   const connection = useConnection();
 
   if (chat === undefined || canvas === undefined) {
@@ -20,7 +20,7 @@ export default function Canvas() {
       connection={connection}
       chat={chat}
       canvas={canvas}
-      version={Number.isInteger(version) && version > 0 ? version : undefined}
+      version={version === undefined ? undefined : Number(version)}
     />
   );
 }
