@@ -5,11 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/id"
@@ -31,6 +29,9 @@ type IslandView struct {
 	Code     string   `json:"code,omitzero" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell; load it as a draft until complete"`
 	Runtime  int      `json:"runtime,omitzero" jsonschema:"minimum canvas shell runtime version required"`
 	Errors   []string `json:"errors,omitzero" jsonschema:"with complete, what failed to compile; there is no code"`
+
+	// source is the island's source it was compiled from.
+	source string
 }
 
 // IslandCall is the call a reply's island is kept at: the message's entry
@@ -47,22 +48,12 @@ func islandCanvas(call string) string {
 
 // replyDraft is the islands of one streaming text item of a reply.
 type replyDraft struct {
-	chat  id.Chat
-	run   id.Run
-	item  string
-	order uint64
-
-	text     string
-	compiled int
-	last     time.Time
-	timer    *time.Timer
-	busy     bool
-	done     bool
+	stream
+	item string
 
 	// views are the item's islands that compiled, by index. A complete
 	// island's view doesn't change, and is reused while its source doesn't.
-	views   []*IslandView
-	sources []string
+	views []*IslandView
 }
 
 // ReplyText takes a reply's text so far, and compiles drafts of the ui
@@ -74,112 +65,76 @@ type replyDraft struct {
 func (s *Service) ReplyText(in chats.ReplyText) {
 	d := &s.drafts
 	if in.Item == "" {
-		finals := d.takeReplies(in.Items)
-		if strings.Contains(in.Text, "```") || strings.Contains(in.Text, "~~~") {
-			go s.keepIslands(in.Chat, in.Entry, in.Text, finals)
-		}
+		go s.keepIslands(in.Chat, in.Entry, in.Text, d.takeReplies(in.Items))
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	reply := d.replies[in.Item]
 	if reply == nil {
-		if d.replies == nil {
-			d.replies = map[string]*replyDraft{}
-		}
-		if d.runs == nil {
-			d.runs = map[id.Run]bool{}
-		}
 		d.next++
-		reply = &replyDraft{chat: in.Chat, run: in.Run, item: in.Item, order: d.next}
+		reply = &replyDraft{chat: in.Chat, run: in.Run, order: d.next, item: in.Item}
 		d.replies[in.Item] = reply
-		if !d.runs[in.Run] && in.Ended != nil {
-			d.runs[in.Run] = true
-			run := in.Run
-			context.AfterFunc(in.Ended, func() { d.dropRun(run) })
-		}
+		context.AfterFunc(in.Ended, func() {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.forgetReply(reply)
+		})
 	}
-	if len(in.Text) <= len(reply.text) {
-		return
+	if len(in.Text) > len(reply.text) {
+		reply.text = in.Text
+		reply.schedule(func() { d.compileReply(reply) })
 	}
-	reply.text = in.Text
-	d.scheduleReply(reply)
-}
-
-// scheduleReply compiles reply once draftEvery has passed since it last did,
-// unless a compile is waiting or running. The caller holds d.mu.
-func (d *drafts) scheduleReply(reply *replyDraft) {
-	if reply.done || reply.timer != nil || reply.busy || len(reply.text) == reply.compiled {
-		return
-	}
-	wait := max(draftEvery-time.Since(reply.last), 0)
-	reply.timer = time.AfterFunc(wait, func() { d.compileReply(reply) })
 }
 
 func (d *drafts) compileReply(reply *replyDraft) {
 	d.mu.Lock()
-	reply.timer = nil
-	if reply.done {
-		d.mu.Unlock()
+	text, ok := reply.start()
+	views := reply.views
+	d.mu.Unlock()
+	if !ok {
 		return
 	}
-	reply.busy, reply.last = true, time.Now()
-	text, views, sources := reply.text, reply.views, reply.sources
-	d.mu.Unlock()
 
 	islands := ExtractIslands(text)
 	next := make([]*IslandView, len(islands))
-	nextSources := make([]string, len(islands))
 	changed := len(islands) != len(views)
 	for i, island := range islands {
 		var held *IslandView
 		if i < len(views) {
 			held = views[i]
 		}
-		switch {
-		case held != nil && held.Complete && sources[i] == island.Source:
-			next[i], nextSources[i] = held, sources[i]
-			continue
-		case held != nil && !held.Complete && !island.Complete && sources[i] == island.Source:
-			next[i], nextSources[i] = held, sources[i]
+		if held != nil && held.source == island.Source && (held.Complete || !island.Complete) {
+			next[i] = held
 			continue
 		}
-		view := &IslandView{Run: reply.run, Item: reply.item, Index: i, Complete: island.Complete}
-		compiled, err := CompileIsland(island.Source, island.Complete)
+		view := &IslandView{Run: reply.run, Item: reply.item, Index: i, Complete: island.Complete, source: island.Source}
+		code, runtime, errs := CompileIsland(island.Source, island.Complete)
 		switch {
-		case err == nil:
-			view.Code, view.Runtime = compiled.Code, compiled.Runtime
+		case len(errs) == 0:
+			view.Code, view.Runtime = code, runtime
 		case island.Complete:
-			view.Errors = compileErrors(err)
+			view.Errors = errs
 		case held != nil && !held.Complete:
 			// A draft that doesn't compile keeps the last one that did.
-			next[i], nextSources[i] = held, sources[i]
+			next[i] = held
 			continue
 		default:
 			continue
 		}
-		next[i], nextSources[i], changed = view, island.Source, true
+		next[i], changed = view, true
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	reply.busy, reply.compiled = false, len(text)
-	if reply.done {
+	if !reply.finish(text) {
 		return
 	}
 	if changed {
-		reply.views, reply.sources = next, nextSources
+		reply.views = next
 		d.wake(reply.chat)
 	}
-	d.scheduleReply(reply)
-}
-
-// compileErrors is what err says failed to compile.
-func compileErrors(err error) []string {
-	if failed, ok := errors.AsType[*DraftError](err); ok {
-		return failed.Errors
-	}
-	return []string{err.Error()}
+	reply.schedule(func() { d.compileReply(reply) })
 }
 
 // takeReplies drops the drafts of items, and answers with the complete
@@ -193,9 +148,9 @@ func (d *drafts) takeReplies(items []string) map[string]*IslandView {
 		if reply == nil {
 			continue
 		}
-		for i, view := range reply.views {
+		for _, view := range reply.views {
 			if view != nil && view.Complete {
-				finals[reply.sources[i]] = view
+				finals[view.source] = view
 			}
 		}
 		d.forgetReply(reply)
@@ -205,10 +160,8 @@ func (d *drafts) takeReplies(items []string) map[string]*IslandView {
 
 // forgetReply drops reply. The caller holds d.mu.
 func (d *drafts) forgetReply(reply *replyDraft) {
-	reply.done = true
-	if reply.timer != nil {
-		reply.timer.Stop()
-		reply.timer = nil
+	if !reply.stop() {
+		return
 	}
 	delete(d.replies, reply.item)
 	if len(reply.views) > 0 {
@@ -234,12 +187,8 @@ func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals 
 			kept[i].Code, kept[i].Runtime, kept[i].Error = final.Code, final.Runtime, strings.Join(final.Errors, "\n")
 			continue
 		}
-		compiled, err := CompileIsland(island.Source, true)
-		if err != nil {
-			kept[i].Error = strings.Join(compileErrors(err), "\n")
-			continue
-		}
-		kept[i].Code, kept[i].Runtime = compiled.Code, compiled.Runtime
+		code, runtime, errs := CompileIsland(island.Source, true)
+		kept[i].Code, kept[i].Runtime, kept[i].Error = code, runtime, strings.Join(errs, "\n")
 	}
 	ctx := context.Background()
 	_ = s.records.Write(ctx, func(tx *store.Tx) error {

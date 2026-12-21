@@ -174,21 +174,19 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 	if work := c.working[p.Run]; work != nil && !work.ending && work.connection == engine.Connection {
 		chat := work.chat
 		was, did := work.retry(), work.doing()
-		taken := work.draft.append(work.head, p)
+		item := work.draft.append(work.head, p)
 		moved := (was == nil) != (work.retry() == nil) || (work.isChild && !work.doing().same(did))
 		var input *ToolInput
-		if taken && p.Kind == LiveToolInput && c.ToolInput != nil {
-			input = work.draft.toolInput(p.Item)
-			input.Chat, input.Run, input.Ended = chat, p.Run, work.ended
+		if item != nil && item.kind == LiveToolInput && c.ToolInput != nil {
+			input = &ToolInput{Chat: chat, Run: p.Run, Call: p.Item, Name: item.name, Input: string(item.text), Ended: work.ended}
 		}
 		var reply *ReplyText
-		if taken && p.Kind == LiveText && c.ReplyText != nil {
-			if text, fenced := work.draft.fencedText(p.Item); fenced {
-				reply = &ReplyText{Chat: chat, Run: p.Run, Item: p.Item, Text: text, Ended: work.ended}
-			}
+		if item != nil && item.kind == LiveText && c.ReplyText != nil &&
+			(bytes.Contains(item.text, []byte("```")) || bytes.Contains(item.text, []byte("~~~"))) {
+			reply = &ReplyText{Chat: chat, Run: p.Run, Item: p.Item, Text: string(item.text), Ended: work.ended}
 		}
 		c.mu.Unlock()
-		if !taken {
+		if item == nil {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)
 		}
 		if input != nil {
@@ -225,10 +223,10 @@ func (w *working) retry() *Retry {
 }
 
 // append adds p's text to the item it names, starting the item when it is new,
-// and reports false when the run already shows liveItems items. Progress of
-// any other kind ends a compaction's item, and a tool's output keeps only its
-// last liveLimit bytes.
-func (d *draft) append(head id.Entry, p progressParams) bool {
+// and answers with the item, or nil when the run already shows liveItems
+// items. Progress of any other kind ends a compaction's item, and a tool's
+// output keeps only its last liveLimit bytes.
+func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 	item, kind := p.Item, p.Kind
 	items := &d.tools
 	shelved := kind == LiveTool || kind == LiveToolInput
@@ -256,7 +254,7 @@ func (d *draft) append(head id.Entry, p progressParams) bool {
 	})
 	if at < 0 {
 		if len(d.reply)+len(d.tools) >= liveItems {
-			return false
+			return nil
 		}
 		*items = append(*items, &draftItem{id: item, kind: kind, start: time.Now().UTC()})
 		at = len(*items) - 1
@@ -296,7 +294,7 @@ func (d *draft) append(head id.Entry, p progressParams) bool {
 	if kind == LiveRetry {
 		shown.attempt, shown.next = p.Attempt, p.Until
 	}
-	return true
+	return shown
 }
 
 // spans matches the text and thinking parts of the message about to follow
@@ -328,31 +326,6 @@ func (d *draft) spans(head id.Entry, parts []Part) []Span {
 		spans = append(spans, Span{Part: i, Start: item.start, End: item.until})
 	}
 	return spans
-}
-
-// toolInput is the input of call so far, from its tool_input item. The caller
-// holds c.mu.
-func (d *draft) toolInput(call string) *ToolInput {
-	for _, item := range d.tools {
-		if item.id == call && item.kind == LiveToolInput {
-			return &ToolInput{Call: call, Name: item.name, Input: string(item.text)}
-		}
-	}
-	return &ToolInput{Call: call}
-}
-
-// fencedText is the whole text of the reply's text item so far, when it holds
-// the start of a code fence. The caller holds c.mu.
-func (d *draft) fencedText(item string) (string, bool) {
-	for _, shown := range d.reply {
-		if shown.id == item && shown.kind == LiveText {
-			if !bytes.Contains(shown.text, []byte("```")) && !bytes.Contains(shown.text, []byte("~~~")) {
-				return "", false
-			}
-			return string(shown.text), true
-		}
-	}
-	return "", false
 }
 
 // textItems lists the reply's text items while it follows head. The caller

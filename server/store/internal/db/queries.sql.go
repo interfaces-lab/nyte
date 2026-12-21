@@ -2331,6 +2331,35 @@ func (q *Queries) RenameTerminal(ctx context.Context, arg RenameTerminalParams) 
 	return err
 }
 
+const reportCanvas = `-- name: ReportCanvas :execrows
+UPDATE canvas_versions SET
+	height = iif(CAST(?1 AS INTEGER) > 0, ?1, height),
+	error = iif(CAST(?2 AS TEXT) != '', ?2, error)
+WHERE chat = ?3 AND canvas = ?4 AND version = ?5
+`
+
+type ReportCanvasParams struct {
+	Height  int64
+	Error   string
+	Chat    id.Chat
+	Canvas  string
+	Version int64
+}
+
+func (q *Queries) ReportCanvas(ctx context.Context, arg ReportCanvasParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reportCanvas,
+		arg.Height,
+		arg.Error,
+		arg.Chat,
+		arg.Canvas,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reportedTo = `-- name: ReportedTo :many
 SELECT DISTINCT chat FROM inbox WHERE source IN (/*SLICE:chats*/?) ORDER BY chat
 `
@@ -2696,56 +2725,6 @@ type SetArchivedParams struct {
 func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error {
 	_, err := q.db.ExecContext(ctx, setArchived, arg.Archived, arg.ID)
 	return err
-}
-
-const setCanvasError = `-- name: SetCanvasError :execrows
-UPDATE canvas_versions SET error = ?1
-WHERE chat = ?2 AND canvas = ?3 AND version = ?4
-`
-
-type SetCanvasErrorParams struct {
-	Error   string
-	Chat    id.Chat
-	Canvas  string
-	Version int64
-}
-
-func (q *Queries) SetCanvasError(ctx context.Context, arg SetCanvasErrorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setCanvasError,
-		arg.Error,
-		arg.Chat,
-		arg.Canvas,
-		arg.Version,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setCanvasHeight = `-- name: SetCanvasHeight :execrows
-UPDATE canvas_versions SET height = ?1
-WHERE chat = ?2 AND canvas = ?3 AND version = ?4
-`
-
-type SetCanvasHeightParams struct {
-	Height  int64
-	Chat    id.Chat
-	Canvas  string
-	Version int64
-}
-
-func (q *Queries) SetCanvasHeight(ctx context.Context, arg SetCanvasHeightParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setCanvasHeight,
-		arg.Height,
-		arg.Chat,
-		arg.Canvas,
-		arg.Version,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const setCanvasState = `-- name: SetCanvasState :execrows

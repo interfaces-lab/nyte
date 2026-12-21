@@ -535,12 +535,10 @@ SELECT canvas, version, call, title, runtime, height, error FROM canvas_versions
 UPDATE canvas_versions SET state = sqlc.narg(state)
 WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas) AND version = sqlc.arg(version);
 
--- name: SetCanvasHeight :execrows
-UPDATE canvas_versions SET height = sqlc.arg(height)
-WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas) AND version = sqlc.arg(version);
-
--- name: SetCanvasError :execrows
-UPDATE canvas_versions SET error = sqlc.arg(error)
+-- name: ReportCanvas :execrows
+UPDATE canvas_versions SET
+	height = iif(CAST(sqlc.arg(height) AS INTEGER) > 0, sqlc.arg(height), height),
+	error = iif(CAST(sqlc.arg(error) AS TEXT) != '', sqlc.arg(error), error)
 WHERE chat = sqlc.arg(chat) AND canvas = sqlc.arg(canvas) AND version = sqlc.arg(version);
 
 -- name: CopyCanvases :exec

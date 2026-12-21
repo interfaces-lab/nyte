@@ -131,16 +131,10 @@ func SetCanvasState(ctx context.Context, tx *Tx, chat id.Chat, canvas string, ve
 	return n == 1, err
 }
 
-// SetCanvasError keeps what failed as a version of a chat's canvas drew. It
-// answers false when the chat has no such version.
-func SetCanvasError(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version int, failed string) (bool, error) {
-	n, err := tx.write.SetCanvasError(ctx, db.SetCanvasErrorParams{Chat: chat, Canvas: canvas, Version: int64(version), Error: failed})
-	return n == 1, err
-}
-
-// SetCanvasHeight keeps the height a version of a chat's canvas drew at. It
-// answers false when the chat has no such version.
-func SetCanvasHeight(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version, height int) (bool, error) {
-	n, err := tx.write.SetCanvasHeight(ctx, db.SetCanvasHeightParams{Chat: chat, Canvas: canvas, Version: int64(version), Height: int64(height)})
+// ReportCanvas keeps how a version of a chat's canvas drew: the height it
+// drew at, when height is above 0, and what failed, when failed isn't empty.
+// It answers false when the chat has no such version.
+func ReportCanvas(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version, height int, failed string) (bool, error) {
+	n, err := tx.write.ReportCanvas(ctx, db.ReportCanvasParams{Chat: chat, Canvas: canvas, Version: int64(version), Height: int64(height), Error: failed})
 	return n == 1, err
 }

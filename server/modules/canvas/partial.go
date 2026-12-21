@@ -7,17 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// PartialToolSource reads canvas_render's input while it streams in:
-// argsJSON is a prefix of a JSON object such as {"title": .., "source": ..,
-// "files": {..}}. It answers with source decoded as far as it has come, and
-// with every file whose content has started, the last one possibly cut short.
-// ok is false until the source string has started. An escape or a UTF-8
-// sequence cut in two is left out until the rest arrives.
-func PartialToolSource(argsJSON string) (source string, files map[string]string, ok bool) {
-	in := readPartialInput(argsJSON)
-	return in.source, in.files, in.started
-}
-
 // partialInput is what has streamed in of canvas_render's input.
 type partialInput struct {
 	source string
@@ -278,7 +267,7 @@ func trimPartialRune(s string) string {
 	return s
 }
 
-// ClosePartialTSX turns TSX cut short by a stream into a module esbuild can
+// closePartialTSX turns TSX cut short by a stream into a module esbuild can
 // compile. It lexes src while keeping the stack of what is open (brackets,
 // strings, template literals, JSX tags, elements, fragments and expression
 // containers), cuts back to the last point where the code before it is whole
@@ -288,86 +277,29 @@ func trimPartialRune(s string) string {
 // opens, and after any bracket that closes. A module that hasn't
 // reached its default export gets one: its last top-level component function
 // that takes no props, or a component that draws nothing. A whole module comes back as it is.
-func ClosePartialTSX(src string) string {
+func closePartialTSX(src string) string {
 	l := lexTSX(src)
 	if l.clean {
 		return withDefaultExport(src, l.exported, l.component)
-	}
-	if len(l.cuts) == 0 {
-		return withDefaultExport("", false, "")
 	}
 	last := l.cuts[len(l.cuts)-1]
 	return withDefaultExport(last.close(src), last.exported, last.component)
 }
 
-// Draft is a canvas compiled from source still streaming in.
-type Draft struct {
-	// Code is the compiled ES module and Runtime the canvas shell runtime it
-	// needs, as canvas.render keeps them.
-	Code    string
-	Runtime int
-	// Source is the closed entry module that compiled.
-	Source string
-}
-
-// DraftError is why a draft or an island didn't compile: compile's errors,
-// for a draft those of its first try, which closes at the last whole point.
-type DraftError struct {
-	Errors []string
-}
-
-func (e *DraftError) Error() string {
-	return "canvas: it doesn't compile: " + strings.Join(e.Errors, "; ")
-}
-
-// maxDraftTries bounds how many closings of a draft CompileDraft compiles.
-const maxDraftTries = 5
-
 // CompileDraft compiles source and files, the parts of a canvas_render call
 // that have streamed in so far, to draw it before the call ends. It closes
-// each with ClosePartialTSX and compiles; when that fails, it tries closing
-// the entry module at earlier whole points, first the one before, then each
-// one nesting less deep than the last tried, up to five tries in all.
-func CompileDraft(source string, files map[string]string) (Draft, error) {
+// each with closePartialTSX and compiles them, and answers as compile does.
+func CompileDraft(source string, files map[string]string) (code string, runtime int, errs []string) {
 	closed := make(map[string]string, len(files))
 	for name, file := range files {
 		if strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx") {
-			if l := lexTSX(file); !l.clean && len(l.cuts) > 0 {
+			if l := lexTSX(file); !l.clean {
 				file = l.cuts[len(l.cuts)-1].close(file)
 			}
 		}
 		closed[name] = file
 	}
-
-	l := lexTSX(source)
-	var tries []string
-	if l.clean {
-		tries = append(tries, withDefaultExport(source, l.exported, l.component))
-	}
-	picked, depth := 0, -1
-	for k := len(l.cuts) - 1; k >= 0 && len(tries) < maxDraftTries; k-- {
-		at := l.cuts[k]
-		if picked >= 2 && at.open.level() >= depth {
-			continue
-		}
-		picked, depth = picked+1, at.open.level()
-		tries = append(tries, withDefaultExport(at.close(source), at.exported, at.component))
-	}
-	if len(tries) == 0 {
-		tries = append(tries, withDefaultExport("", false, ""))
-	}
-
-	var first []string
-	for _, try := range tries {
-		code, runtime, errs := compile(try, closed)
-		if len(errs) == 0 {
-			return Draft{Code: code, Runtime: runtime, Source: try}, nil
-		}
-		if first == nil {
-			first = errs
-		}
-	}
-	return Draft{}, &DraftError{Errors: first}
+	return compile(closePartialTSX(source), closed)
 }
 
 // withDefaultExport adds a default export to src when it has none: name, or
@@ -403,20 +335,12 @@ type frame struct {
 	kind   frameKind
 	name   string
 	parent *frame
-	depth  int
 	// inTemplate counts the template literals open at or below this frame;
 	// no cut is taken inside one.
 	inTemplate int
 	// cuts is how many cuts were taken before a paren opened, to drop the
 	// ones inside it once it turns out to be an arrow function's parameters.
 	cuts int
-}
-
-func (f *frame) level() int {
-	if f == nil {
-		return 0
-	}
-	return f.depth
 }
 
 func (f *frame) is(kinds ...frameKind) bool {
@@ -462,15 +386,6 @@ func (c cut) close(src string) string {
 	return b.String()
 }
 
-type lexMode uint8
-
-const (
-	modeCode lexMode = iota
-	modeTemplate
-	modeTag
-	modeChildren
-)
-
 type tsxLexer struct {
 	src string
 	i   int
@@ -499,15 +414,15 @@ func lexTSX(src string) *tsxLexer {
 	l := &tsxLexer{src: src, expr: true, arrowCuts: -1, cuts: []cut{{}}}
 	for l.i < len(l.src) {
 		var more bool
-		switch l.mode() {
-		case modeCode:
-			more = l.code()
-		case modeTemplate:
+		switch {
+		case l.top.is(frameTemplate):
 			more = l.template()
-		case modeTag:
+		case l.top.is(frameTag):
 			more = l.tag()
-		case modeChildren:
+		case l.top.is(frameChildren):
 			more = l.children()
+		default:
+			more = l.code()
 		}
 		if !more {
 			return l
@@ -517,20 +432,8 @@ func lexTSX(src string) *tsxLexer {
 	return l
 }
 
-func (l *tsxLexer) mode() lexMode {
-	switch {
-	case l.top.is(frameTemplate):
-		return modeTemplate
-	case l.top.is(frameTag):
-		return modeTag
-	case l.top.is(frameChildren):
-		return modeChildren
-	}
-	return modeCode
-}
-
 func (l *tsxLexer) push(kind frameKind, name string) {
-	f := &frame{kind: kind, name: name, parent: l.top, depth: l.top.level() + 1, cuts: len(l.cuts)}
+	f := &frame{kind: kind, name: name, parent: l.top, cuts: len(l.cuts)}
 	if l.top != nil {
 		f.inTemplate = l.top.inTemplate
 	}
@@ -554,7 +457,7 @@ func (l *tsxLexer) safeAt(at int) {
 		return
 	}
 	c := cut{at: at, open: l.top, exported: l.exported, component: l.component}
-	if n := len(l.cuts); n > 0 && l.cuts[n-1].at == at {
+	if n := len(l.cuts); l.cuts[n-1].at == at {
 		l.cuts[n-1] = c
 		return
 	}
@@ -800,7 +703,7 @@ func (l *tsxLexer) openTag() bool {
 
 // endElement follows an element that just closed.
 func (l *tsxLexer) endElement() {
-	if l.mode() == modeCode {
+	if !l.top.is(frameTemplate, frameTag, frameChildren) {
 		l.value()
 	}
 	l.safe()

@@ -1,15 +1,10 @@
 package canvas
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
 // Island is a UI island in a reply: the body of a fenced code block whose
-// info string is ui. Index counts the reply's islands from 0, and Complete
-// says its closing fence has arrived.
+// info string is ui. Complete says its closing fence has arrived.
 type Island struct {
-	Index    int
 	Source   string
 	Complete bool
 }
@@ -47,7 +42,7 @@ func ExtractIslands(markdown string) []Island {
 		}
 		if closingFence(line, char, length) {
 			if ui {
-				islands = append(islands, Island{Index: len(islands), Source: body.String(), Complete: true})
+				islands = append(islands, Island{Source: body.String(), Complete: true})
 			}
 			open = false
 			body.Reset()
@@ -65,7 +60,7 @@ func ExtractIslands(markdown string) []Island {
 		}
 	}
 	if open && ui {
-		islands = append(islands, Island{Index: len(islands), Source: body.String()})
+		islands = append(islands, Island{Source: body.String()})
 	}
 	return islands
 }
@@ -114,66 +109,24 @@ func runOf(s string, c byte) int {
 	return n
 }
 
-// islandHooks are the React hooks an island has in scope.
-var islandHooks = []string{"useCallback", "useEffect", "useMemo", "useRef", "useState"}
-
-// IslandModule makes the TSX module that draws an island's source: a
+// CompileIsland compiles the TSX module that draws an island's source: a
 // component whose body runs the island's <script> elements in order and
 // returns the rest of the source in a column Stack with a gap of 3, so the
-// island's top-level parts get the kit's spacing between them. Everything nyte/canvas
-// exports, useCanvasState and React's hooks are imported for it. When the
-// island isn't complete, a <script> still open is left out and the JSX is
-// closed with ClosePartialTSX. The module compiles as a canvas's source does.
-func IslandModule(source string, complete bool) string {
-	if !complete {
-		return ClosePartialTSX(streamingIsland(source))
-	}
-	return completeIsland(source)
-}
-
-// CompileIsland compiles an island's source: as it is once complete, and
-// while it streams with CompileDraft, which tries earlier closings of its
-// JSX when the first doesn't compile.
-func CompileIsland(source string, complete bool) (Draft, error) {
-	if !complete {
-		return CompileDraft(streamingIsland(source), nil)
-	}
-	module := completeIsland(source)
-	code, runtime, errs := compile(module, nil)
-	if len(errs) > 0 {
-		return Draft{}, &DraftError{Errors: errs}
-	}
-	return Draft{Code: code, Runtime: runtime, Source: module}, nil
-}
-
-// completeIsland is the module of an island whose closing fence has arrived.
-// A script with no closing tag runs to the end of the source.
-func completeIsland(source string) string {
+// island's top-level parts get the kit's spacing between them. Everything
+// nyte/canvas exports, as kitExports lists it after
+// packages/canvas/src/kit/index.ts, and React's hooks are imported for it.
+// Once the island is complete, a script with no closing tag runs to the end
+// of the source. While it streams, such a script is left out and the module
+// is compiled with CompileDraft, which closes its JSX. It answers as compile
+// does.
+func CompileIsland(source string, complete bool) (code string, runtime int, errs []string) {
 	scripts, markup, unclosed := splitScripts(source)
-	if unclosed != "" {
+	if complete && unclosed != "" {
 		scripts = append(scripts, unclosed)
 	}
-	return islandBody(scripts, markup) + "\n</Stack>);\n}\n"
-}
-
-// streamingIsland is the module of an island still streaming, before its JSX
-// is closed. A script with no closing tag yet is left out.
-func streamingIsland(source string) string {
-	scripts, markup, _ := splitScripts(source)
-	return islandBody(scripts, markup)
-}
-
-// islandBody is an island's module up to the end of its markup: the imports,
-// as kitExports lists the kit's after packages/canvas/src/kit/index.ts, the
-// component's scripts, and the Stack it returns, left open.
-func islandBody(scripts []string, markup string) string {
-	kit := strings.Fields(kitExports)
-	if !slices.Contains(kit, "useCanvasState") {
-		kit = append(kit, "useCanvasState")
-	}
 	var b strings.Builder
-	b.WriteString("import { " + strings.Join(kit, ", ") + " } from \"nyte/canvas\";\n")
-	b.WriteString("import { " + strings.Join(islandHooks, ", ") + " } from \"react\";\n")
+	b.WriteString("import { " + strings.Join(strings.Fields(kitExports), ", ") + " } from \"nyte/canvas\";\n")
+	b.WriteString("import { useCallback, useEffect, useMemo, useRef, useState } from \"react\";\n")
 	b.WriteString("\nexport default function Island() {\n")
 	for _, script := range scripts {
 		b.WriteString(script)
@@ -181,7 +134,11 @@ func islandBody(scripts []string, markup string) string {
 	}
 	b.WriteString("return (<Stack gap={3}>\n")
 	b.WriteString(markup)
-	return b.String()
+	if !complete {
+		return CompileDraft(b.String(), nil)
+	}
+	b.WriteString("\n</Stack>);\n}\n")
+	return compile(b.String(), nil)
 }
 
 // splitScripts takes the bodies of source's <script> elements out of it, and

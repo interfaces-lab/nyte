@@ -243,7 +243,12 @@ func New(records *store.Store) *Service {
 	)
 	s := &Service{
 		records: records,
-		drafts:  drafts{records: records},
+		drafts: drafts{
+			records: records,
+			calls:   map[string]*callDraft{},
+			replies: map[string]*replyDraft{},
+			changed: map[id.Chat]chan struct{}{},
+		},
 		draw: api.DefineCallback[ClientRenderParams, ClientRenderResult](
 			service,
 			"canvas.render",
@@ -459,16 +464,9 @@ func (s *Service) saveState(ctx context.Context, _ api.Owner, p StateParams) (ap
 }
 
 func (s *Service) report(ctx context.Context, _ api.Owner, p ReportParams) (api.None, error) {
-	found := true
+	var found bool
 	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
-		if p.Height > 0 {
-			if found, err = store.SetCanvasHeight(ctx, tx, p.Chat, p.Canvas, p.Version, p.Height); err != nil || !found {
-				return err
-			}
-		}
-		if p.Error != "" {
-			found, err = store.SetCanvasError(ctx, tx, p.Chat, p.Canvas, p.Version, p.Error)
-		}
+		found, err = store.ReportCanvas(ctx, tx, p.Chat, p.Canvas, p.Version, p.Height, p.Error)
 		return err
 	}); err != nil {
 		return api.None{}, err

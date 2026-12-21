@@ -43,26 +43,71 @@ type drafts struct {
 	mu      sync.Mutex
 	calls   map[string]*callDraft
 	replies map[string]*replyDraft
-	runs    map[id.Run]bool
 	changed map[id.Chat]chan struct{}
 	next    uint64
 }
 
-// callDraft is one call's draft as its input streams in.
-type callDraft struct {
+// stream is text streaming in that a draft is compiled from at most every
+// draftEvery, the last time after the text stops growing. Its fields are
+// guarded by drafts.mu.
+type stream struct {
 	chat  id.Chat
 	run   id.Run
-	call  string
 	order uint64
 
-	// input is the longest input heard, and compiled its length when it
-	// was last compiled.
-	input    string
+	// text is the longest text heard, and compiled its length when it was
+	// last compiled.
+	text     string
 	compiled int
 	last     time.Time
 	timer    *time.Timer
 	busy     bool
 	done     bool
+}
+
+// schedule runs compile once draftEvery has passed since the last compile
+// started, unless one is waiting or running or the text hasn't grown.
+func (s *stream) schedule(compile func()) {
+	if s.done || s.timer != nil || s.busy || len(s.text) == s.compiled {
+		return
+	}
+	s.timer = time.AfterFunc(max(draftEvery-time.Since(s.last), 0), compile)
+}
+
+// start begins a compile, and answers with the text to compile, or false
+// once the stream is stopped.
+func (s *stream) start() (string, bool) {
+	s.timer = nil
+	if s.done {
+		return "", false
+	}
+	s.busy, s.last = true, time.Now()
+	return s.text, true
+}
+
+// finish ends the compile of text, and reports whether the stream goes on.
+func (s *stream) finish(text string) bool {
+	s.busy, s.compiled = false, len(text)
+	return !s.done
+}
+
+// stop ends the stream, and reports false when it had ended already.
+func (s *stream) stop() bool {
+	if s.done {
+		return false
+	}
+	s.done = true
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	return true
+}
+
+// callDraft is one call's draft as its input streams in.
+type callDraft struct {
+	stream
+	call string
 
 	// canvas is the canvas the input names, and before its latest version,
 	// read once.
@@ -84,48 +129,29 @@ func (s *Service) ToolInput(in chats.ToolInput) {
 	defer d.mu.Unlock()
 	draft := d.calls[in.Call]
 	if draft == nil {
-		if d.calls == nil {
-			d.calls = map[string]*callDraft{}
-		}
 		d.next++
-		draft = &callDraft{chat: in.Chat, run: in.Run, call: in.Call, order: d.next}
+		draft = &callDraft{chat: in.Chat, run: in.Run, order: d.next, call: in.Call}
 		d.calls[in.Call] = draft
-		if d.runs == nil {
-			d.runs = map[id.Run]bool{}
-		}
-		if !d.runs[in.Run] && in.Ended != nil {
-			d.runs[in.Run] = true
-			run := in.Run
-			context.AfterFunc(in.Ended, func() { d.dropRun(run) })
-		}
+		context.AfterFunc(in.Ended, func() {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.forget(draft)
+		})
 	}
-	if len(in.Input) <= len(draft.input) {
-		return
+	if len(in.Input) > len(draft.text) {
+		draft.text = in.Input
+		draft.schedule(func() { d.compile(draft) })
 	}
-	draft.input = in.Input
-	d.schedule(draft)
-}
-
-// schedule compiles draft once draftEvery has passed since it last did,
-// unless a compile is waiting or running. The caller holds d.mu.
-func (d *drafts) schedule(draft *callDraft) {
-	if draft.done || draft.timer != nil || draft.busy || len(draft.input) == draft.compiled {
-		return
-	}
-	wait := max(draftEvery-time.Since(draft.last), 0)
-	draft.timer = time.AfterFunc(wait, func() { d.compile(draft) })
 }
 
 func (d *drafts) compile(draft *callDraft) {
 	d.mu.Lock()
-	draft.timer = nil
-	if draft.done {
-		d.mu.Unlock()
+	input, ok := draft.start()
+	canvas, before := draft.canvas, draft.before
+	d.mu.Unlock()
+	if !ok {
 		return
 	}
-	draft.busy, draft.last = true, time.Now()
-	input, canvas, before := draft.input, draft.canvas, draft.before
-	d.mu.Unlock()
 
 	in := readPartialInput(input)
 	if in.canvas != "" && in.canvas != canvas {
@@ -138,26 +164,25 @@ func (d *drafts) compile(draft *callDraft) {
 	}
 	var view *DraftView
 	if in.started {
-		if compiled, err := CompileDraft(in.source, in.files); err == nil {
-			view = &DraftView{Run: draft.run, Call: draft.call, Canvas: canvas, Title: in.title, Code: compiled.Code, Runtime: compiled.Runtime}
-			if canvas != "" {
-				view.Height, view.State = before.Height, api.JSONObject(before.State)
+		if code, runtime, errs := CompileDraft(in.source, in.files); len(errs) == 0 {
+			view = &DraftView{
+				Run: draft.run, Call: draft.call, Canvas: canvas, Title: in.title, Code: code, Runtime: runtime,
+				Height: before.Height, State: api.JSONObject(before.State),
 			}
 		}
 	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	draft.busy, draft.compiled = false, len(input)
 	draft.canvas, draft.before = canvas, before
-	if draft.done {
+	if !draft.finish(input) {
 		return
 	}
 	if view != nil {
 		draft.view = view
 		d.wake(draft.chat)
 	}
-	d.schedule(draft)
+	draft.schedule(func() { d.compile(draft) })
 }
 
 // drop forgets call's draft.
@@ -169,29 +194,10 @@ func (d *drafts) drop(call string) {
 	}
 }
 
-// dropRun forgets the drafts of run's calls and replies.
-func (d *drafts) dropRun(run id.Run) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	delete(d.runs, run)
-	for _, draft := range d.calls {
-		if draft.run == run {
-			d.forget(draft)
-		}
-	}
-	for _, reply := range d.replies {
-		if reply.run == run {
-			d.forgetReply(reply)
-		}
-	}
-}
-
 // forget drops draft. The caller holds d.mu.
 func (d *drafts) forget(draft *callDraft) {
-	draft.done = true
-	if draft.timer != nil {
-		draft.timer.Stop()
-		draft.timer = nil
+	if !draft.stop() {
+		return
 	}
 	delete(d.calls, draft.call)
 	if draft.view != nil {
@@ -214,9 +220,6 @@ func (d *drafts) read(chat id.Chat) ([]*DraftView, []*IslandView, <-chan struct{
 	defer d.mu.Unlock()
 	changed := d.changed[chat]
 	if changed == nil {
-		if d.changed == nil {
-			d.changed = map[id.Chat]chan struct{}{}
-		}
 		changed = make(chan struct{})
 		d.changed[chat] = changed
 	}
