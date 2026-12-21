@@ -11,6 +11,8 @@ import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 type StepStatus = "done" | "current" | "todo";
 
+const NONE: readonly never[] = [];
+
 const STEP_TONES = { done: intent.success, current: surfaceTheme.blue, todo: null } as const;
 
 const steps = create({
@@ -64,9 +66,9 @@ const steps = create({
 });
 
 export function Steps({
-  items,
+  items = NONE,
 }: {
-  readonly items: readonly {
+  readonly items?: readonly {
     readonly title: ReactNode;
     readonly body?: ReactNode;
     readonly meta?: ReactNode;
@@ -139,10 +141,10 @@ const tracker = create({
 });
 
 export function Tracker({
-  data,
+  data = NONE,
   label,
 }: {
-  readonly data: readonly {
+  readonly data?: readonly {
     readonly tone: "success" | "warning" | "danger" | "neutral";
     readonly label: string;
   }[];

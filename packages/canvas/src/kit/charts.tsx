@@ -31,6 +31,8 @@ import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useColorScheme } from "./scheme.ts";
 
+const NONE: readonly never[] = [];
+
 type Scheme = ReturnType<typeof useColorScheme>;
 
 const HUES: readonly Tint[] = [
@@ -272,7 +274,7 @@ interface LineSeriesInput {
 }
 
 export function LineChart({
-  series,
+  series = NONE,
   height = 240,
   xFormat,
   yFormat,
@@ -280,7 +282,7 @@ export function LineChart({
   area = false,
   legend,
 }: {
-  readonly series: readonly LineSeriesInput[];
+  readonly series?: readonly LineSeriesInput[];
   readonly height?: number;
   readonly xFormat?: Format<number | string>;
   readonly yFormat?: Format<number>;
@@ -369,8 +371,8 @@ export function LineChart({
 type BarKey = string | { readonly key: string; readonly label?: string; readonly tint?: Tint };
 
 export function BarChart({
-  data,
-  keys,
+  data = NONE,
+  keys = NONE,
   indexBy,
   height = 240,
   layout = "vertical",
@@ -378,8 +380,8 @@ export function BarChart({
   valueFormat,
   legend,
 }: {
-  readonly data: readonly Readonly<Record<string, number | string>>[];
-  readonly keys: readonly BarKey[];
+  readonly data?: readonly Readonly<Record<string, number | string>>[];
+  readonly keys?: readonly BarKey[];
   readonly indexBy: string;
   readonly height?: number;
   readonly layout?: "vertical" | "horizontal";
@@ -469,13 +471,13 @@ interface PieDatum {
 }
 
 export function PieChart({
-  data,
+  data = NONE,
   height = 240,
   donut = false,
   valueFormat,
   legend = true,
 }: {
-  readonly data: readonly PieDatum[];
+  readonly data?: readonly PieDatum[];
   readonly height?: number;
   readonly donut?: boolean;
   readonly valueFormat?: Format<number>;

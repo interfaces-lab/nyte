@@ -119,7 +119,8 @@ var islandHooks = []string{"useCallback", "useEffect", "useMemo", "useRef", "use
 
 // IslandModule makes the TSX module that draws an island's source: a
 // component whose body runs the island's <script> elements in order and
-// returns the rest of the source as a fragment. Everything nyte/canvas
+// returns the rest of the source in a column Stack with a gap of 3, so the
+// island's top-level parts get the kit's spacing between them. Everything nyte/canvas
 // exports, useCanvasState and React's hooks are imported for it. When the
 // island isn't complete, a <script> still open is left out and the JSX is
 // closed with ClosePartialTSX. The module compiles as a canvas's source does.
@@ -152,7 +153,7 @@ func completeIsland(source string) string {
 	if unclosed != "" {
 		scripts = append(scripts, unclosed)
 	}
-	return islandBody(scripts, markup) + "\n</>);\n}\n"
+	return islandBody(scripts, markup) + "\n</Stack>);\n}\n"
 }
 
 // streamingIsland is the module of an island still streaming, before its JSX
@@ -164,7 +165,7 @@ func streamingIsland(source string) string {
 
 // islandBody is an island's module up to the end of its markup: the imports,
 // as kitExports lists the kit's after packages/canvas/src/kit/index.ts, the
-// component's scripts, and the fragment it returns, left open.
+// component's scripts, and the Stack it returns, left open.
 func islandBody(scripts []string, markup string) string {
 	kit := strings.Fields(kitExports)
 	if !slices.Contains(kit, "useCanvasState") {
@@ -178,7 +179,7 @@ func islandBody(scripts []string, markup string) string {
 		b.WriteString(script)
 		b.WriteString("\n")
 	}
-	b.WriteString("return (<>\n")
+	b.WriteString("return (<Stack gap={3}>\n")
 	b.WriteString(markup)
 	return b.String()
 }
