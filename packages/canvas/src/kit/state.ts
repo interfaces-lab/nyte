@@ -5,7 +5,7 @@ const values = new Map<string, Json>();
 
 const listeners = new Set<() => void>();
 
-let report: ((state: CanvasState) => void) | undefined;
+let report: (() => void) | undefined;
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -38,8 +38,8 @@ export function seedCanvasState(state: CanvasState): void {
   if (added) publish();
 }
 
-/** Sets what hears each change the canvas makes, with the whole store, for the host to save. */
-export function reportCanvasState(listener: (state: CanvasState) => void): void {
+/** Sets what hears each change the canvas makes, for the host to save the store. */
+export function reportCanvasState(listener: () => void): void {
   report = listener;
 }
 
@@ -69,12 +69,7 @@ export function useCanvasState<T extends Json>(
   key: string,
   initial: T,
 ): [T, (next: T | ((prev: T) => T)) => void] {
-  const value = useSyncExternalStore(
-    subscribe,
-    () => values.get(key),
-    () => values.get(key),
-  );
-  const shown = value !== undefined && fits(value, initial) ? value : initial;
+  const shown = useSyncExternalStore(subscribe, () => kept(key, initial));
   const set = useCallback(
     (next: T | ((prev: T) => T)): void => {
       const resolved = typeof next === "function" ? next(kept(key, initial)) : next;
@@ -82,7 +77,7 @@ export function useCanvasState<T extends Json>(
       if (values.get(key) === resolved) return;
       values.set(key, resolved);
       publish();
-      report?.(canvasState());
+      report?.();
     },
     [key, initial],
   );

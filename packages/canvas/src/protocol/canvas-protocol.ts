@@ -406,7 +406,7 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     const runtime = params?.["runtime"];
     const code = params?.["code"];
     const title = params?.["title"];
-    const state = params?.["state"] === undefined ? undefined : readState(params["state"]);
+    const state = readState(params?.["state"]);
     const draft = params?.["draft"] === true;
 
     return Number.isInteger(runtime) &&
@@ -606,7 +606,7 @@ function readJson(value: unknown): Json | undefined {
 
 /** Reads a canvas state: a JSON object, which is what a host saved or a shell sent. */
 export function readState(value: unknown): CanvasState | undefined {
-  const json = record(value) === undefined ? undefined : readJson(value);
+  const json = readJson(value);
 
   return json !== undefined && keyed(json) ? json : undefined;
 }

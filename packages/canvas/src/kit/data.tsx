@@ -13,8 +13,6 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FlushCardContext } from "./surface.tsx";
 
-const NONE: readonly never[] = [];
-
 const TONES = {
   neutral: null,
   info: surfaceTheme.blue,
@@ -222,12 +220,12 @@ interface Column {
 }
 
 export function Table({
-  columns = NONE,
-  rows = NONE,
+  columns,
+  rows,
   caption,
 }: {
-  readonly columns?: readonly Column[];
-  readonly rows?: readonly Readonly<Record<string, ReactNode>>[];
+  readonly columns: readonly Column[];
+  readonly rows: readonly Readonly<Record<string, ReactNode>>[];
   readonly caption?: string;
 }): ReactElement {
   const inset = use(FlushCardContext);
@@ -312,9 +310,9 @@ const list = create({
 });
 
 export function KeyValue({
-  items = NONE,
+  items,
 }: {
-  readonly items?: readonly { readonly label: ReactNode; readonly value: ReactNode }[];
+  readonly items: readonly { readonly label: ReactNode; readonly value: ReactNode }[];
 }): ReactElement {
   const inset = use(FlushCardContext);
 
@@ -423,11 +421,11 @@ const bars = create({
 });
 
 export function BarList({
-  data = NONE,
+  data,
   format,
   tint = "blue",
 }: {
-  readonly data?: readonly { readonly label: string; readonly value: number }[];
+  readonly data: readonly { readonly label: string; readonly value: number }[];
   readonly format?: (value: number) => string;
   readonly tint?: Tint;
 }): ReactElement {

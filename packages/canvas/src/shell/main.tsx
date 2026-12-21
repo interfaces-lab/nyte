@@ -253,14 +253,6 @@ function Rendered({ loaded }: { readonly loaded: Loaded }): null {
   return null;
 }
 
-function restoreLastRendered(failed: Loaded): void {
-  state = {
-    ...state,
-    loaded: lastRendered !== null && lastRendered !== failed ? lastRendered : null,
-  };
-  paint();
-}
-
 function FailureNote({ failure }: { readonly failure: Failure }): ReactElement {
   return (
     <div role="alert" {...props(styles.failure)}>
@@ -286,7 +278,8 @@ function Shell({ scheme, loaded, failure, part }: State): ReactElement {
               key={loaded.id}
               onError={(error, info) => {
                 if (loaded.draft) {
-                  restoreLastRendered(loaded);
+                  state = { ...state, loaded: lastRendered === loaded ? null : lastRendered };
+                  paint();
 
                   return;
                 }
