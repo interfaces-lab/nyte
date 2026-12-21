@@ -10,7 +10,7 @@ import {
   readShellMessage,
   renderNotification,
 } from "@nyte-ai/canvas/protocol";
-import type { CanvasMeasuredHeight, CanvasState } from "@nyte-ai/canvas/protocol";
+import type { CanvasMeasuredHeight, CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -222,6 +222,13 @@ function CanvasShell({
     if (pending.current !== undefined) clearTimeout(pending.current.timer);
     pending.current = { state: next, timer: setTimeout(flush, SAVE_DELAY) };
   });
+  const module = useEffectEvent((): CanvasModule => ({
+    runtime,
+    code,
+    title,
+    ...(saved === undefined ? {} : { state: saved }),
+    ...(draft ? { draft } : {}),
+  }));
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- saves the owner's last change when the canvas goes away before it settled
   useEffect(() => () => flush(), []);
@@ -237,13 +244,7 @@ function CanvasShell({
       for (const effect of canvasFrameEffects(message, {
         hostInfo: hostInfo(),
         hostContext: hostContext(theme),
-        module: {
-          runtime,
-          code,
-          title,
-          ...(saved === undefined ? {} : { state: saved }),
-          ...(draft ? { draft } : {}),
-        },
+        module: module(),
       })) {
         switch (effect.kind) {
           case "post":
@@ -281,26 +282,16 @@ function CanvasShell({
     window.addEventListener("message", receive);
 
     return () => window.removeEventListener("message", receive);
-  }, [shell, theme, runtime, code, title, saved, draft, openFile]);
+  }, [shell, theme, openFile]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts the theme to the running iframe shell
   useLayoutEffect(() => {
     if (started.current) post(frameRef.current, hostContextChangedNotification(theme));
   }, [theme]);
 
-  const changed = useEffectEvent(() =>
-    renderNotification({
-      runtime,
-      code,
-      title,
-      ...(saved === undefined ? {} : { state: saved }),
-      ...(draft ? { draft } : {}),
-    }),
-  );
-
   // oxlint-disable-next-line nyte-code/no-direct-effect -- posts changed code to the running iframe shell
   useLayoutEffect(() => {
-    if (started.current) post(frameRef.current, changed());
+    if (started.current) post(frameRef.current, renderNotification(module()));
   }, [runtime, code, title, draft]);
 
   return (

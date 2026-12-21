@@ -724,9 +724,7 @@ function benchTabValid(tab: BenchTab): boolean {
     case "browser":
       return tab.url !== "";
     case "canvas":
-      return (
-        tab.chat !== "" && tab.canvas !== "" && Number.isInteger(tab.version) && tab.version > 0
-      );
+      return tab.chat !== "" && tab.canvas !== "" && tab.version > 0;
     case "editor":
     case "side":
       return true;

@@ -7,12 +7,13 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { CANVAS_DEFAULT_HEIGHT, readState } from "@nyte-ai/canvas/protocol";
+import { CANVAS_DEFAULT_HEIGHT } from "@nyte-ai/canvas/protocol";
 import type { CanvasState } from "@nyte-ai/canvas/protocol";
 import { useTranscriptScope } from "../chat/transcript-context.ts";
 import type { ChatCanvases } from "./canvas-context.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import type { DrawnCanvas } from "./canvas-frame.tsx";
+import { keptFrame, useKeptVersion } from "./transcript-canvas.tsx";
 
 const styles = create({
   root: { display: "flow-root", minWidth: 0 },
@@ -27,11 +28,6 @@ const styles = create({
 });
 
 const NEAR_PX = 1200;
-
-interface Final {
-  readonly key: string;
-  readonly drawn: CanvasDrawn | undefined;
-}
 
 /**
  * NEW GLUE: a `ui` island in a reply, drawn in place with no chrome, at the reply's width. While
@@ -58,38 +54,35 @@ function LiveIsland({
   const draft = island.draft === undefined ? undefined : canvases.islands?.get(island.draft);
   const view = island.call === undefined ? undefined : canvases.byCall.get(island.call);
   const [shownDraft, setShownDraft] = useState<CanvasIslandView>();
-  const [reading, setReading] = useState<string>();
-  const [final, setFinal] = useState<Final>();
-  const [failed, setFailed] = useState<{ readonly key: string; readonly message: string }>();
+  const kept = useKeptVersion(canvases, view?.error === undefined ? view : undefined);
+  const [failed, setFailed] = useState<{ readonly kept: CanvasDrawn; readonly message: string }>();
   const [latestState, setLatestState] = useState<CanvasState>();
   const reportedHeight = useRef(false);
-  const near = useNearViewport();
+  // WARNING: destructured; React Compiler reads `near.shown` on an object holding `ref` as a ref read and skips this component, so every streamed token redraws the frame.
+  const { ref: nearRef, shown: near, height: farHeight } = useNearViewport();
+  const { save, report } = canvases;
 
   if (draft?.code !== undefined && draft !== shownDraft) setShownDraft(draft);
 
-  const key = view === undefined ? undefined : `${view.canvas}@${String(view.version)}`;
-
-  if (view !== undefined && key !== undefined && reading !== key && view.error === undefined) {
-    setReading(key);
-    void canvases
-      .read(view.canvas, view.version)
-      .catch(() => undefined)
-      .then((drawn) => setFinal({ key, drawn }));
-  }
-
-  const kept = final !== undefined && final.key === key ? final.drawn : undefined;
   const compileFailure =
     view?.error ?? (draft?.complete === true ? draft.errors?.join("\n") : undefined);
-  const renderFailure = failed !== undefined && failed.key === key ? failed.message : undefined;
+  const renderFailure = failed !== undefined && failed.kept === kept ? failed.message : undefined;
   const failure = compileFailure ?? renderFailure;
 
   if (failure !== undefined) return <IslandSource island={island} failure={failure} />;
 
-  const frame = kept === undefined ? draftFrame(shownDraft) : keptFrame(kept, latestState);
-
-  if (final !== undefined && final.key === key && final.drawn === undefined) {
+  if (kept === null) {
     return <IslandSource island={island} failure="its canvas couldn’t be loaded" />;
   }
+
+  const frame =
+    kept === undefined
+      ? draftFrame(shownDraft)
+      : {
+          ...keptFrame(kept),
+          title: "",
+          ...(latestState === undefined ? {} : { saved: latestState }),
+        };
 
   if (frame === undefined) {
     return island.call !== undefined && view === undefined && shownDraft === undefined ? (
@@ -98,8 +91,8 @@ function LiveIsland({
   }
 
   return (
-    <div ref={near.ref} {...props(styles.root)}>
-      {near.shown ? (
+    <div ref={nearRef} {...props(styles.root)}>
+      {near ? (
         <CanvasFrame
           bare
           state={frame}
@@ -108,24 +101,24 @@ function LiveIsland({
               ? undefined
               : (state) => {
                   setLatestState(state);
-                  canvases.save(kept.canvas, kept.version, state);
+                  save(kept.canvas, kept.version, state);
                 }
           }
           onError={(message) => {
-            if (kept === undefined || key === undefined) return;
-            setFailed({ key, message });
-            canvases.report?.(kept.canvas, kept.version, { error: message });
+            if (kept === undefined) return;
+            setFailed({ kept, message });
+            report?.(kept.canvas, kept.version, { error: message });
           }}
           onHeight={(height) => {
             if (kept === undefined || reportedHeight.current || view?.height !== undefined) return;
             reportedHeight.current = true;
-            canvases.report?.(kept.canvas, kept.version, { height });
+            report?.(kept.canvas, kept.version, { height });
           }}
         />
       ) : (
         <div
           aria-hidden="true"
-          style={{ height: near.height ?? frame.height ?? CANVAS_DEFAULT_HEIGHT }}
+          style={{ height: farHeight ?? frame.height ?? CANVAS_DEFAULT_HEIGHT }}
         />
       )}
     </div>
@@ -162,21 +155,6 @@ function draftFrame(draft: CanvasIslandView | undefined): DrawnCanvas | undefine
     title: "",
     height: null,
     draft: true,
-  };
-}
-
-const savedStates = new WeakMap<CanvasDrawn, CanvasState | undefined>();
-
-function keptFrame(kept: CanvasDrawn, latest: CanvasState | undefined): DrawnCanvas {
-  if (!savedStates.has(kept)) savedStates.set(kept, readState(kept.state));
-  const saved = latest ?? savedStates.get(kept);
-
-  return {
-    runtime: kept.runtime,
-    code: kept.code,
-    title: "",
-    height: kept.height ?? null,
-    ...(saved === undefined ? {} : { saved }),
   };
 }
 
