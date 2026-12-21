@@ -11,8 +11,8 @@ import { subscribeSystemTransparency, systemReducesTransparency } from "./appear
 import { formatHex, rgbToOklch, toGamut } from "./color.ts";
 import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
 import type { CodeFont, UiFont } from "./fonts.ts";
-import { NYTE_INPUTS } from "./generate-theme.ts";
-import type { ThemeInputs, ThemeMode } from "./generate-theme.ts";
+import { NYTE_INPUTS, tintBase } from "./generate-theme.ts";
+import type { ThemeInputs, ThemeMode, Tint } from "./generate-theme.ts";
 import { RETIRED_PRESET_IDS } from "./theme-presets.ts";
 import type { ThemePresetId } from "./theme-presets.ts";
 import { ThemeChoicesSchema, VscodeThemeSchema, findTheme } from "./vscode-theme.ts";
@@ -82,6 +82,8 @@ export type ModeTheme = Static<typeof ModeThemeSchema>;
 
 /** The owner's theme for each mode. */
 export type Palette = Static<typeof PaletteSchema>;
+
+const TintSchema = Type.Object({ hue: integer(0, 359), strength: integer(0, 100) });
 
 /** Nyte's own theme in both modes, and the palette when nothing is stored. */
 export const NYTE_PALETTE: Palette = {
@@ -185,15 +187,18 @@ function definePalette(): Persisted<Palette> {
 export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
 
 /**
- * The appearance settings the owner chose on this Mac. Nothing shows or follows `pointerCursors`,
- * `fontSmoothing`, `reduceTransparency` or `codeBlockWordWrap`. The cursor, font smoothing and
- * transparency follow macOS, and word wrap is the editor's setting. They stay for renderers that
- * read them.
+ * The appearance settings the owner chose on this Mac. `tint` lays a hue over whichever theme is
+ * picked, and `glass` is how see-through the window's surfaces are, 0 to 100. Nothing shows or
+ * follows `pointerCursors`, `fontSmoothing`, `reduceTransparency` or `codeBlockWordWrap`. The
+ * cursor and font smoothing follow macOS, `glass` replaced `reduceTransparency`, and word wrap is
+ * the editor's setting. They stay for renderers that read them.
  */
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
   pointerCursors: definePreference("pointerCursors", Type.Boolean(), false),
   palette: definePalette(),
+  tint: definePreference("tint", TintSchema, { hue: 250, strength: 0 }),
+  glass: definePreference("glass", integer(0, 100), 100),
   themes: definePreference("themes", ThemeChoicesSchema, {
     light: { source: "nyte" },
     dark: { source: "nyte" },
@@ -226,7 +231,8 @@ export interface Appearance {
   readonly uiFontSize: number;
   readonly codeFontSize: number;
   readonly antialiased: boolean;
-  readonly reduceTransparency: boolean;
+  /** How opaque translucent surfaces are, 0 to 1. 1 when macOS reduces transparency. */
+  readonly reduceTransparency: number;
   readonly codeBlockWordWrap: boolean;
   readonly chatWidth: number;
 }
@@ -245,6 +251,7 @@ function readAppearance(system: {
     themeInputs: resolveInputs(
       preferences.palette.get()[dark ? "dark" : "light"],
       systemAccent.get(),
+      preferences.tint.get(),
     ),
     vscodeTheme: findTheme(
       dark ? "dark" : "light",
@@ -256,7 +263,7 @@ function readAppearance(system: {
     uiFontSize: preferences.uiFontSize.get(),
     codeFontSize: preferences.codeFontSize.get(),
     antialiased: true,
-    reduceTransparency: system.reducesTransparency,
+    reduceTransparency: system.reducesTransparency ? 1 : 1 - preferences.glass.get() / 100,
     codeBlockWordWrap: editorSettings.wordWrap.get(),
     chatWidth: preferences.chatWidth.get(),
   };
@@ -264,11 +271,12 @@ function readAppearance(system: {
 
 /**
  * Turns a mode's stored theme into inputs the generator takes. A `"system"` accent becomes
- * `system`, the accent macOS reports, or Nyte's own accent when that is `null`.
+ * `system`, the accent macOS reports, or Nyte's own accent when that is `null`, and the base takes
+ * `tint`.
  */
-export function resolveInputs(theme: ModeTheme, system: string | null): ThemeInputs {
+export function resolveInputs(theme: ModeTheme, system: string | null, tint: Tint): ThemeInputs {
   return {
-    base: theme.base,
+    base: tintBase(theme.base, tint),
     accent: theme.accent === "system" ? (system ?? NYTE_INPUTS.light.accent) : theme.accent,
     contrast: theme.contrast,
   };

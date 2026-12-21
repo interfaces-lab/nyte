@@ -46,6 +46,45 @@ export const NYTE_INPUTS: Readonly<Record<ThemeMode, ThemeInputs>> = {
  */
 export const BASE_LIMITS = { chroma: 0.03, darkMax: 0.34, lightMin: 0.86 } as const;
 
+/** A hue laid over every base, as strong as `strength`, 0 to 100. 0 leaves the base as it is. */
+export interface Tint {
+  /** The OKLCH hue in degrees. */
+  readonly hue: number;
+  /** How far the base moves toward the hue, 0 to 100. */
+  readonly strength: number;
+}
+
+const TINT_LIGHTNESS_FLOOR = 0.94;
+
+/**
+ * Moves `hex` toward `tint`'s hue at the most chroma a base may carry. At full strength the base
+ * takes the hue outright; in between its own colour fades into the tint. A base too light to hold
+ * that chroma darkens until it does, down to {@link TINT_LIGHTNESS_FLOOR}.
+ */
+export function tintBase(hex: string, tint: Tint): string {
+  const base = parseHex(hex);
+
+  if (base === undefined || tint.strength === 0) return hex;
+  const t = tint.strength / 100;
+  const from = (base.h * Math.PI) / 180;
+  const to = (tint.hue * Math.PI) / 180;
+  const a = base.c * Math.cos(from) * (1 - t) + BASE_LIMITS.chroma * Math.cos(to) * t;
+  const b = base.c * Math.sin(from) * (1 - t) + BASE_LIMITS.chroma * Math.sin(to) * t;
+  const degrees = (Math.atan2(b, a) * 180) / Math.PI;
+  const wanted: Oklch = {
+    l: base.l,
+    c: Math.hypot(a, b),
+    h: degrees < 0 ? degrees + 360 : degrees,
+  };
+  let l = base.l;
+
+  while (l > TINT_LIGHTNESS_FLOOR && toGamut({ ...wanted, l }).c < wanted.c - 0.0005) {
+    l = Math.max(TINT_LIGHTNESS_FLOOR, l - 0.005);
+  }
+
+  return formatHex(toGamut({ ...wanted, l }));
+}
+
 /** What was changed in a base to keep it within {@link BASE_LIMITS}. */
 export type BaseAdjustment = "chroma" | "lightness";
 

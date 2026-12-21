@@ -1,4 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
+import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
 import {
@@ -20,12 +21,13 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import type { ShellFontCatalog, ShellTheme } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import type { Persisted } from "../lib/persisted.ts";
+import { subscribeSystemTransparency, systemReducesTransparency } from "../theme/appearance.ts";
 import {
   CHAT_WIDTH,
   preferences,
@@ -34,7 +36,7 @@ import {
   useAppearance,
 } from "../theme/appearance-store.ts";
 import type { ModeTheme, Palette } from "../theme/appearance-store.ts";
-import { normalizeHex } from "../theme/color.ts";
+import { formatHex, normalizeHex, toGamut } from "../theme/color.ts";
 import {
   codeFontFamily,
   localFontFamily,
@@ -43,7 +45,8 @@ import {
 } from "../theme/fonts.ts";
 import type { CodeFont, UiFont } from "../theme/fonts.ts";
 import { generateTheme, NYTE_INPUTS, themeSwatches, toneBase } from "../theme/generate-theme.ts";
-import type { BaseAdjustment, ThemeMode, ThemeSwatches } from "../theme/generate-theme.ts";
+import type { BaseAdjustment, ThemeMode, ThemeSwatches, Tint } from "../theme/generate-theme.ts";
+import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ACCENT_COLORS, THEME_PRESETS } from "../theme/theme-presets.ts";
 import type { ThemePresetId } from "../theme/theme-presets.ts";
@@ -108,10 +111,17 @@ function useModeTheme(mode: ThemeMode): {
 
 const presetSwatches = new Map<string, ThemeSwatches>();
 
-function swatchesFor(mode: ThemeMode, theme: ModeTheme, system: string | null): ThemeSwatches {
-  const inputs = resolveInputs(theme, system);
+function swatchesFor(
+  mode: ThemeMode,
+  theme: ModeTheme,
+  system: string | null,
+  tint: Tint,
+): ThemeSwatches {
+  const inputs = resolveInputs(theme, system, tint);
 
-  if (theme.preset === "custom") return themeSwatches(generateTheme(mode, inputs));
+  if (theme.preset === "custom" || tint.strength > 0) {
+    return themeSwatches(generateTheme(mode, inputs));
+  }
   const key = `${mode} ${theme.preset} ${inputs.accent}`;
   const kept = presetSwatches.get(key) ?? themeSwatches(generateTheme(mode, inputs));
 
@@ -188,6 +198,7 @@ export function presetPalette(preset: (typeof THEME_PRESETS)[number]): Palette {
 function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
   const palette = usePersisted(preferences.palette);
   const system = usePersisted(systemAccent);
+  const tint = usePersisted(preferences.tint);
   const theme = palette[shown];
 
   return (
@@ -198,7 +209,12 @@ function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
           mode={shown}
           value={preset.id}
           name={preset.name}
-          swatches={swatchesFor(shown, { preset: preset.id, ...preset.colors[shown] }, system)}
+          swatches={swatchesFor(
+            shown,
+            { preset: preset.id, ...preset.colors[shown] },
+            system,
+            tint,
+          )}
           checked={theme.preset === preset.id}
           onSelect={() => preferences.palette.set(presetPalette(preset))}
         />
@@ -207,7 +223,7 @@ function PresetRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
         mode={shown}
         value="custom"
         name="Custom"
-        swatches={theme.preset === "custom" ? swatchesFor(shown, theme, system) : null}
+        swatches={theme.preset === "custom" ? swatchesFor(shown, theme, system, tint) : null}
         checked={theme.preset === "custom"}
         onSelect={() =>
           preferences.palette.set({
@@ -248,18 +264,33 @@ function SharedAccentRow({ shown }: { readonly shown: ThemeMode }): ReactElement
   );
 }
 
-function ContrastSlider({
+function RowSlider({
+  label,
   value,
+  valueText,
+  max = 100,
+  disabled = false,
   onChange,
 }: {
+  readonly label: string;
   readonly value: number;
-  readonly onChange: (contrast: number) => void;
+  readonly valueText: string;
+  readonly max?: number;
+  readonly disabled?: boolean;
+  readonly onChange: (value: number) => void;
 }): ReactElement {
   return (
-    <Slider.Root min={0} max={100} value={value} xstyle={styles.slider} onValueChange={onChange}>
+    <Slider.Root
+      min={0}
+      max={max}
+      value={value}
+      disabled={disabled}
+      xstyle={styles.slider}
+      onValueChange={onChange}
+    >
       <Slider.Control>
         <Slider.Track>
-          <Slider.Thumb aria-label="Contrast" aria-valuetext={String(value)} />
+          <Slider.Thumb aria-label={label} aria-valuetext={valueText} />
         </Slider.Track>
       </Slider.Control>
     </Slider.Root>
@@ -271,8 +302,10 @@ function SharedContrastRow({ shown }: { readonly shown: ThemeMode }): ReactEleme
 
   return (
     <SettingsRow title="Contrast" controlWidth="wide">
-      <ContrastSlider
+      <RowSlider
+        label="Contrast"
         value={palette[shown].contrast}
+        valueText={String(palette[shown].contrast)}
         onChange={(contrast) => changeBoth({ contrast })}
       />
     </SettingsRow>
@@ -488,7 +521,12 @@ function ContrastRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
 
   return (
     <SettingsRow title="Contrast" controlWidth="wide">
-      <ContrastSlider value={theme.contrast} onChange={(contrast) => change({ contrast })} />
+      <RowSlider
+        label="Contrast"
+        value={theme.contrast}
+        valueText={String(theme.contrast)}
+        onChange={(contrast) => change({ contrast })}
+      />
     </SettingsRow>
   );
 }
@@ -549,6 +587,74 @@ function CustomTheme({ shown }: { readonly shown: ThemeMode }): ReactElement {
   );
 }
 
+function AdvancedTheme(): ReactElement {
+  const tint = usePersisted(preferences.tint);
+  const glass = usePersisted(preferences.glass);
+  const reduced = useSyncExternalStore(
+    subscribeSystemTransparency,
+    systemReducesTransparency,
+    systemReducesTransparency,
+  );
+  const [open, setOpen] = useState(tint.strength > 0 || glass < 100);
+
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={settingsPatterns.rowRule}>
+      <Collapsible.Trigger xstyle={styles.advancedTrigger}>
+        <Collapsible.Chevron size="xs" />
+        Advanced
+      </Collapsible.Trigger>
+      <Collapsible.Panel xstyle={[settingsPatterns.rowRule, styles.advancedPanel]}>
+        <SettingsRow title="Hue" controlWidth="wide">
+          <span {...props(styles.controls)}>
+            <span
+              aria-hidden="true"
+              {...props(
+                hairline.ringAfter,
+                styles.hueSwatch,
+                styles.paint(formatHex(toGamut({ l: 0.66, c: 0.14, h: tint.hue }))),
+              )}
+            />
+            <RowSlider
+              label="Hue"
+              max={359}
+              value={tint.hue}
+              valueText={`${String(tint.hue)} degrees`}
+              onChange={(hue) => preferences.tint.set({ ...tint, hue })}
+            />
+          </span>
+        </SettingsRow>
+        <SettingsRow
+          title="Tint"
+          description="How far the background moves toward the hue"
+          controlWidth="wide"
+        >
+          <RowSlider
+            label="Tint"
+            value={tint.strength}
+            valueText={tint.strength === 0 ? "Off" : `${String(tint.strength)} percent`}
+            onChange={(strength) => preferences.tint.set({ ...tint, strength })}
+          />
+        </SettingsRow>
+        {getShellBridge().platform === "darwin" && (
+          <SettingsRow
+            title="Transparency"
+            description={reduced ? "Off while Reduce Transparency is on in macOS" : undefined}
+            controlWidth="wide"
+          >
+            <RowSlider
+              label="Transparency"
+              value={reduced ? 0 : glass}
+              valueText={reduced ? "Off" : `${String(glass)} percent`}
+              disabled={reduced}
+              onChange={(next) => preferences.glass.set(next)}
+            />
+          </SettingsRow>
+        )}
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
 function ThemeSection(): ReactElement {
   const shown: ThemeMode = useAppearance().dark ? "dark" : "light";
   const palette = usePersisted(preferences.palette);
@@ -565,6 +671,7 @@ function ThemeSection(): ReactElement {
           <SharedContrastRow shown={shown} />
         </>
       )}
+      <AdvancedTheme />
     </SettingsSection>
   );
 }
@@ -692,8 +799,8 @@ function ChatWidthRow(): ReactElement {
 
 /**
  * The Appearance page: light or dark, the theme both modes share with its accent and contrast,
- * Custom's colours for each mode, the fonts, the code theme the editor and terminal use, and how
- * wide a chat grows.
+ * Custom's colours for each mode, a tint and the window's transparency under Advanced, the fonts,
+ * the code theme the editor and terminal use, and how wide a chat grows.
  */
 export function AppearanceSettings(): ReactElement {
   return (
@@ -840,6 +947,19 @@ const styles = create({
   dotOn: { outlineStyle: "solid" },
   dotEmpty: { color: role.contentTertiary },
   slider: { width: 180, minWidth: 0, flex: "0 1 auto", paddingBlock: space.s2 },
+  hueSwatch: {
+    position: "relative",
+    display: "block",
+    flexShrink: 0,
+    width: glyph.md,
+    height: glyph.md,
+    borderRadius: radius.pill,
+  },
+  advancedTrigger: {
+    minHeight: settings.rowMinHeight,
+    padding: settings.rowPadding,
+  },
+  advancedPanel: { display: "flex", flexDirection: "column" },
   size: { width: 104, flexShrink: 0 },
   custom: { display: "flex", flexDirection: "column", gap: space.s2, paddingBlockStart: space.s3 },
   customTabs: { alignSelf: "flex-start", marginInline: space.s3 },

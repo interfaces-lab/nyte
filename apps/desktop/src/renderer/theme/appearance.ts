@@ -1,10 +1,8 @@
 import { createTheme, props } from "@stylexjs/stylex";
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
-import { focusModality, pointerCursor, transparency } from "@nyte-ai/ui/styles/tokens.stylex";
+import { focusModality, pointerCursor } from "@nyte-ai/ui/styles/tokens.stylex";
 
 const arrow = createTheme(pointerCursor, { "--nyte-cursor-interactive": "default" });
-
-const opaque = createTheme(transparency, { "--nyte-reduce-transparency": "1" });
 
 const quiet = createTheme(focusModality, { "--nyte-focus-ring": "transparent" });
 
@@ -28,11 +26,16 @@ export function applyPointerCursors(enabled: boolean): void {
 }
 
 /**
- * Turns the window's translucent surfaces opaque when `reduced` is true. They are always opaque off
- * macOS, where the window has no vibrancy behind it.
+ * Sets how opaque the window's translucent surfaces are, from 0 for the most glass to 1 for fully
+ * opaque. They are always opaque off macOS, where the window has no vibrancy behind it.
  */
-export function applyTransparency(reduced: boolean): void {
-  toggle(opaque, reduced || document.documentElement.dataset["platform"] !== "darwin");
+export function applyTransparency(opacity: number): void {
+  const root = document.documentElement;
+
+  root.style.setProperty(
+    "--nyte-reduce-transparency",
+    root.dataset["platform"] === "darwin" ? String(opacity) : "1",
+  );
 }
 
 export function applyFocusModality(modality: "keyboard" | "pointer"): void {

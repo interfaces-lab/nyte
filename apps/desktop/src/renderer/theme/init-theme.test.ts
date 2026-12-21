@@ -156,6 +156,21 @@ test("a tint left at zero intensity is plain Nyte", async () => {
   expect(written()).toEqual([]);
 });
 
+test("glass sets how opaque surfaces are on macOS, and off macOS they stay opaque", async () => {
+  const { preferences } = await boot({ glass: 40 });
+
+  expect(variable("--nyte-reduce-transparency")).toBe("1");
+
+  root.dataset["platform"] = "darwin";
+  preferences.glass.set(30);
+
+  expect(variable("--nyte-reduce-transparency")).toBe("0.7");
+
+  preferences.glass.set(100);
+
+  expect(variable("--nyte-reduce-transparency")).toBe("0");
+});
+
 test("each mode draws from its own inputs, and switching modes regenerates", async () => {
   const { preferences } = await boot({ theme: "light", palette: claude });
 

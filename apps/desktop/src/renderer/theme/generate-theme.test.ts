@@ -12,6 +12,7 @@ import {
   generateTheme,
   textContrast,
   themeOverrides,
+  tintBase,
   toneBase,
 } from "./generate-theme.ts";
 import type { Step, ThemeInputs, ThemeMode } from "./generate-theme.ts";
@@ -252,5 +253,25 @@ describe("accent", () => {
     expect(overrides["--nyte-accent-80"]).toBe("#9547b8");
     expect(overrides["--nyte-theme-80"]).toBeUndefined();
     expect(overrides["--nyte-accent-focus"]).toBeDefined();
+  });
+});
+
+describe("tintBase", () => {
+  test.each(MODES)("takes the hue at full strength on the %s base", (mode) => {
+    const base = NYTE_INPUTS[mode].base;
+    const tinted = hex(tintBase(base, { hue: 250, strength: 100 }));
+
+    expect(Math.abs(tinted.h - 250)).toBeLessThan(4);
+    expect(tinted.c).toBeGreaterThan(BASE_LIMITS.chroma * 0.8);
+    expect(tinted.c).toBeLessThanOrEqual(BASE_LIMITS.chroma + 0.002);
+    expect(tinted.l).toBeLessThanOrEqual(hex(base).l);
+    expect(hex(base).l - tinted.l).toBeLessThan(0.07);
+  });
+
+  test("grows with strength", () => {
+    const chroma = (strength: number): number => hex(tintBase("#ffffff", { hue: 140, strength })).c;
+
+    expect(chroma(20)).toBeLessThan(chroma(60));
+    expect(chroma(60)).toBeLessThan(chroma(100));
   });
 });

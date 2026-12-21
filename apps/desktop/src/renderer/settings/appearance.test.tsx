@@ -151,6 +151,27 @@ test("the accent dots and the contrast slider change both modes and keep the pre
   expect(root.style.getPropertyValue("--nyte-theme-30")).not.toBe("");
 });
 
+test("Advanced tints the picked preset without making it custom", async () => {
+  startLight();
+  const host = await render(<AppearanceSettings />);
+  const advanced = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent === "Advanced",
+  );
+
+  act(() => advanced?.click());
+  slide(host, "Hue", 140);
+  slide(host, "Tint", 60);
+
+  expect(preferences.tint.get()).toEqual({ hue: 140, strength: 60 });
+  expect(preferences.palette.get().light.preset).toBe("nyte");
+  expect(root.style.getPropertyValue("--nyte-theme-0")).not.toBe("");
+  expect(host.querySelector('input[aria-label="Transparency"]')).toBeNull();
+
+  slide(host, "Tint", 0);
+
+  expect(root.style.getPropertyValue("--nyte-theme-0")).toBe("");
+});
+
 test("Custom keeps a base for each mode, and says when it was toned down", async () => {
   startLight();
   const host = await render(<AppearanceSettings />);

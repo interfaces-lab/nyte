@@ -22,7 +22,7 @@ document.documentElement.dataset["platform"] = "darwin";
 document.documentElement.dataset["nyteSurface"] = "desktop";
 document.documentElement.dataset["parityMaterial"] = material;
 applyDisplayMode(mode);
-applyTransparency(material === "classic");
+applyTransparency(material === "classic" ? 1 : 0);
 
 const container = document.getElementById("root");
 
