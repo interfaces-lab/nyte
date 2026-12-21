@@ -53,6 +53,7 @@ const SKILL = [
   "",
   "A canvas shows the user a chart, table, dashboard or diagram inline in the chat.",
   "",
+  "- When your instructions describe `ui` islands, write one in your reply for a small view that fits it, such as a few Stats, a short Table or one control; it takes no call. Use canvas_render for a canvas that needs a library, its own files or more room, or that you will update.",
   "- `source` is a TSX module whose default export is a React component; split a large one into `files`. Imports: `react`, `react-dom` (createPortal, flushSync), `nyte/canvas`, your own files and `three`, `d3-*`, `recharts`, `@nivo/*`. No network.",
   `- It is ${CANVAS_PREVIEW_WIDTHS.chat} px wide, ${CANVAS_PREVIEW_WIDTHS.phone} on a phone, and grows to 2000 px tall; give an SVG or a @nivo chart's box a fixed pixel height. Take every colour, font and space from the kit, never a literal value.`,
   "- Before rendering, call `canvas_preview` with the same `source` and `files`: it shows you the canvas and its errors, layout findings, console and height without the user seeing it. Fix what it shows, then render once.",

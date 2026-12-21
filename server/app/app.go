@@ -242,7 +242,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
-	a.resources.Add(a.extensions)
+	a.resources.Add(promptAdder{extensions: a.extensions, settings: a.settings})
 
 	if err = a.chats.Recover(ctx); err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -513,6 +513,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 
 var builtIn = []settings.Declaration{
 	{ID: "agents.sleep", Title: "When the Mac sleeps", Description: "While a run is working or a paired device is connected, the Nyte server keeps the Mac from going to sleep on its own, whatever app is open, or lets it sleep and pauses the agents. Closing the lid or choosing Sleep sleeps it either way: the runs working then pause, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "Keep it awake"}, {Value: "pause", Title: "Pause agents"}}},
+	{ID: inlineUISetting, Title: "Inline UI in replies", Description: "Agents may write small interactive views, such as a few numbers side by side, a short table or a control, straight into a reply as a ui code block, which the reply draws in place. Clients that can't draw one show its source.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
 	{ID: "notifications.when", Title: "Notify me when a chat", Description: "Clients notify the owner when a chat needs them, when its run fails, or when it finishes, as chosen here. Choosing none turns notifications off.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
 	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
