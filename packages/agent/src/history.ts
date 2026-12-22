@@ -9,7 +9,6 @@ const UNREADABLE_ATTACHMENT_CODES: ReadonlySet<string> = new Set(["not_found", "
 
 type ImageMime = (typeof IMAGE_MIMES)[number];
 
-/** A piece of a message as a model reads it: text, or an image it can see. */
 export type InputPart =
   | { readonly type: "text"; readonly text: string }
   | {
@@ -33,11 +32,6 @@ function imageMime(mime: string | undefined): ImageMime | undefined {
   return IMAGE_MIMES.find((each) => each === mime);
 }
 
-/**
- * Reads a user message or a tool result into what a model is given: its text, then each attached
- * file. With `images` set, an image that can still be read comes as an image, followed by the note
- * the server kept on how it was scaled. Any other file is named in a line of text.
- */
 export async function readMessage(
   message: ChatsMessage,
   turn: Pick<Turn, "attachment">,
@@ -94,61 +88,6 @@ export async function readMessage(
   ];
 }
 
-/**
- * Renders a chat as plain text from its latest summary on, for a model to summarize or for a new
- * session to go on from. Tool inputs and results are cut at `partChars`, the whole keeps its last
- * `totalChars`, and thinking is left out.
- */
-export function renderHistory(
-  messages: readonly ChatsMessage[],
-  { partChars, totalChars }: { readonly partChars: number; readonly totalChars: number },
-): string {
-  const cut = (text: string): string =>
-    text.length > partChars ? `${text.slice(0, partChars)}… [cut]` : text;
-  const start = Math.max(
-    messages.findLastIndex((message) => message.role === "compaction"),
-    0,
-  );
-  const rendered = messages
-    .slice(start)
-    .flatMap((message): string[] => {
-      const text = joinText(message).trim();
-
-      if (message.role === "compaction") return [`Summary of what came before: ${text}`];
-      if (message.role === "tool") {
-        return [
-          `Result of ${message.name ?? "a tool"}${message.outcome === "ok" ? "" : " (failed)"}: ${cut(text)}`,
-        ];
-      }
-
-      const speaker =
-        message.role === "assistant"
-          ? "Assistant"
-          : message.from === undefined
-            ? "User"
-            : "Report from the chat you delegated to";
-
-      return [
-        ...(text === "" ? [] : [`${speaker}: ${text}`]),
-        ...message.parts.flatMap((part) =>
-          part.type === "tool_call"
-            ? [
-                `Assistant called ${part.name ?? "a tool"}: ${cut(JSON.stringify(part.input ?? {}))}`,
-              ]
-            : part.type === "file" && part.path !== undefined
-              ? [`Attached file: ${part.path}`]
-              : [],
-        ),
-      ];
-    })
-    .join("\n\n");
-
-  return rendered.length > totalChars
-    ? `[The start of the conversation is left out.]\n\n${rendered.slice(-totalChars)}`
-    : rendered;
-}
-
-/** The summary instructions, with what the user asked the summary to do when they said. */
 export function summaryInstructions(turn: Pick<Turn, "compaction">): string {
   const asked = turn.compaction?.instructions?.trim() ?? "";
 

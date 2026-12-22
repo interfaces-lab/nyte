@@ -36,7 +36,7 @@ export const webExtension = (
           title: "Search web",
           kind: "fetch",
           subject: "query",
-          description: `Search the web for current information. Answers with results, each with its URL and an excerpt; read a result in full with web_fetch. This is where to look something up when you don't have its URL. The year is ${new Date().getFullYear()}.`,
+          description: `Search the web. Answers with URLs and excerpts; web_fetch reads one in full. The year is ${new Date().getFullYear()}.`,
           input: searchParameters,
         },
         {
@@ -45,7 +45,7 @@ export const webExtension = (
           kind: "fetch",
           subject: "url",
           description:
-            "Read an http(s) URL as markdown, text or HTML. This is how to open a link: one the owner sends, a web_search result, an article, docs, a GitHub page, a raw file, or a site sent as a design reference, whose html format gives the markup and class names behind the layout. It reads what the server sends, without running the page's scripts or signing in, and cuts long pages. It can't read images or PDFs. For GitHub issues, pull requests and private repositories, the gh command in shell gives more when it is installed.",
+            "Read a URL as markdown, text or HTML, without running its scripts or signing in. Use it for any link the owner sends. It can't read images or PDFs. For GitHub issues, pull requests and private repositories, use gh in shell.",
           input: fetchParameters,
         },
       ],

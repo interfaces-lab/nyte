@@ -423,6 +423,11 @@ SOFTWARE.
   `packages/effect-acp/src/client.ts` and
   `packages/provider-acp-registry/src/server/subagentSessions.ts` at commit
   `61c3e166525f6d44925d2d70c70dc5afe07cd90a`.
+- The order in which `packages/agent/src/harness/handoff.ts` picks what a session
+  is told of a chat, and telling a resumed session only what it missed, are
+  adapted from `packages/provider-core/src/server/handoffBudget.ts` and
+  `apps/server/src/orchestration-v2/ContextHandoffService.ts` at commit
+  `458c6bdc1440806e6555ff7bd318b7f7818e54e8`.
 - The global-path walk in `scripts/oxlint/ios/rules/hermes-apis.ts` is adapted
   from `oxlint-plugin-t3code/rules/no-hermes-unsupported-apis.ts` at commit
   `537f36aa61fff9c8a6cbe0d8d4877eea7453ddc0`.

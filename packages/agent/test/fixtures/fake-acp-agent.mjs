@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { callNyteTool } from "./nyte-tool.ts";
 
 const env = process.env;
 const name = env.FAKE_ACP_NAME ?? "fake";
@@ -155,6 +156,34 @@ async function runTool(session, toolCallId, title, kind, input, content) {
   });
 }
 
+async function delegate(session, input) {
+  const [server] = session.mcpServers;
+  const nyte = { url: server.url, authorization: server.headers[0].value };
+  const scripted = modelsIn === "config";
+  const call = {
+    toolCallId: `call-${++nextId}`,
+    title: scripted ? "execute" : "Running call_mcp_tool",
+    rawInput: scripted
+      ? { code: `return await tools.nyte.delegate(${JSON.stringify(input)})` }
+      : { ServerName: "nyte", ToolName: "delegate", Arguments: input },
+  };
+  const starts = () =>
+    update(session.id, { sessionUpdate: "tool_call", kind: "other", status: "pending", ...call });
+
+  if (!scripted) starts();
+  const answering = callNyteTool(nyte, "delegate", input);
+  if (scripted) setTimeout(starts, 20);
+  const report = await answering;
+
+  update(session.id, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: call.toolCallId,
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: report } }],
+  });
+  return report;
+}
+
 async function released() {
   while (!existsSync(env.FAKE_ACP_RELEASE)) await new Promise((done) => setTimeout(done, 10));
   rmSync(env.FAKE_ACP_RELEASE);
@@ -168,8 +197,9 @@ async function prompt(id, params) {
   const text = params.prompt
     .filter((b) => b.type === "text")
     .map((b) => b.text)
-    .join("\n");
+    .join("\n\n");
   const command = text.split("\n\n").at(-1).trim();
+  const [, delegated] = /^delegate (\{.*\})$/u.exec(command) ?? [];
   const active = open.get(session.id);
 
   if (active !== undefined) {
@@ -220,6 +250,13 @@ async function prompt(id, params) {
     }
     process.stdout.write(payload);
   };
+
+  if (delegated !== undefined) {
+    const report = await delegate(session, JSON.parse(delegated));
+
+    said(session, `The report: ${report}`);
+    return finish("end_turn");
+  }
 
   switch (command) {
     case "hang":
@@ -572,6 +609,7 @@ async function request(id, method, params) {
       });
     case "session/new": {
       const session = newSession(`${name}-${Math.random().toString(36).slice(2, 10)}`, params.cwd);
+      session.mcpServers = params.mcpServers;
       return send({ id, result: { sessionId: session.id, ...setup(session) } });
     }
     case "session/resume":

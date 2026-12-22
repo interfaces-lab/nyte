@@ -3,6 +3,7 @@ import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Api, Mode, Model } from "@nyte-ai/ai/model";
 import type { Provider } from "@nyte-ai/ai/provider";
 import type {
@@ -13,7 +14,8 @@ import type {
   ModelsSignIn,
   ResourcesSection,
 } from "@nyte-ai/sdk/server";
-import { renderHistory, summaryInstructions } from "../history.ts";
+import { writeHistory } from "../harness/handoff.ts";
+import { summaryInstructions } from "../history.ts";
 import type { Link } from "../link.ts";
 import { AGENT_NAMES } from "../providers/provider.ts";
 import type {
@@ -68,20 +70,12 @@ import { responsesWire } from "./wire/responses.ts";
 
 export interface ApiEngineOptions {
   readonly link: Link;
-  /** Nyte's home folder, which holds the owner's `models.json`. The engine reloads it on change. */
   readonly home: string;
-  /** Where keys and `models.json` variables are read from: the process's own when left out. */
   readonly env?: NodeJS.ProcessEnv;
-  /**
-   * The provider IDs a custom provider can't take, each with what holds it. The agents' IDs when
-   * left out.
-   */
   readonly reserved?: ReadonlyMap<string, string>;
   readonly fetch?: typeof fetch;
-  /** Where the model catalog is downloaded from: Nyte's catalog when left out. */
   readonly catalogUrl?: string;
   readonly clock?: Clock;
-  /** Writes a line to the log: stderr when left out. */
   readonly log?: (line: string) => void;
 }
 
@@ -94,10 +88,13 @@ interface Caller {
   ): Promise<AssistantMessage>;
 }
 
-const CHARACTERS_PER_TOKEN = 2;
-const SUMMARY_PART_CHARS = 2000;
+const BYTES_PER_TOKEN = 2;
 const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
+const ANTHROPIC_CACHE_MS = 5 * 60_000;
+const OTHER_CACHE_MS = 60 * 60_000;
+const CACHE_REFRESH_MS = 270_000;
+const MAX_CACHE_REFRESHES = 10;
 
 function findModel(
   provider: Provider,
@@ -178,10 +175,6 @@ function systemPrompt(turn: Turn): string {
   return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
 }
 
-/**
- * Runs chats on models Nyte calls itself over a provider's API: the catalog's providers with the
- * owner's `models.json` applied. Nyte runs the agent loop and the tools.
- */
 export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   const { link, home } = options;
   const env = options.env ?? process.env;
@@ -478,10 +471,10 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     messages: readonly ChatsMessage[],
     stepSignal: AbortSignal,
   ): Promise<string> => {
-    const transcript = renderHistory(messages, {
-      partChars: SUMMARY_PART_CHARS,
-      totalChars: caller.model.contextWindow * CHARACTERS_PER_TOKEN,
-    });
+    const { text: transcript } = writeHistory(
+      messages,
+      caller.model.contextWindow * BYTES_PER_TOKEN,
+    );
     const { text: summary, failure } = await completeText(
       caller,
       {
@@ -498,79 +491,6 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       );
     }
     return summary;
-  };
-
-  const buildLoopHost = (
-    caller: Caller,
-    modes: readonly Mode[],
-    turn: Turn,
-    system: string,
-    tools: readonly Tool[],
-    streaming: ReadonlySet<string>,
-  ): LoopHost => {
-    const session = turn.chat.id;
-    const messages = turn.history.map((entry) => entry.message);
-    let liveItems = new Map<string, string>();
-    const showDelta: DeltaHandler = (kind, index, text, call) => {
-      if (call !== undefined) {
-        if (text === "") turn.progress(call.id, "tool", "", { name: call.name });
-        else if (streaming.has(call.name)) {
-          turn.progress(call.id, "tool_input", text, { name: call.name });
-        }
-        return;
-      }
-      const blockKey = `${kind}:${index}`;
-      const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
-      liveItems.set(blockKey, item);
-      turn.progress(item, kind, text);
-    };
-    return {
-      respond: (transcript, stepSignal) =>
-        caller.call(
-          { system, messages: transcript, tools, thinking: turn.thinking, modes, session },
-          stepSignal,
-          showDelta,
-        ),
-      retrying(attempt, delayMs, reason) {
-        liveItems = new Map();
-        turn.retrying(attempt, delayMs, reason);
-      },
-      async save(message) {
-        const parts = toChatsParts(message);
-        liveItems = new Map();
-        if (parts.length > 0) {
-          const saved = await turn.append(parts, {
-            input: message.usage.input,
-            output: message.usage.output,
-            cache_read: message.usage.cacheRead,
-            cache_write: message.usage.cacheWrite,
-            cost: message.usage.cost,
-          });
-          messages.push(saved.message);
-        }
-      },
-      async callTool(call) {
-        const result = await turn.callTool(call.id);
-        messages.push(result);
-        return toToolResultMessage(result, turn);
-      },
-      async refuseTool(call, reason) {
-        const { message } = await turn.result({ call: call.id, text: reason, outcome: "error" });
-        messages.push(message);
-        return toToolResultMessage(message, turn);
-      },
-      async takeSteered() {
-        const steered = await turn.take();
-        messages.push(...steered.map((entry) => entry.message));
-        return extractSteeredUserMessages(steered, turn);
-      },
-      async compact(stepSignal) {
-        turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-        const summary = await summarize(caller, turn, messages, stepSignal);
-        messages.push((await turn.compact(summary)).message);
-        return [summaryMessage(summary)];
-      },
-    };
   };
 
   const changeAccounts = async (
@@ -806,8 +726,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           log(`naming ${turn.chat.id} failed: ${errorMessage(error)}`);
         });
       }
+      let messages = turn.history.map((entry) => entry.message);
       if (turn.compaction !== undefined) {
-        const messages = turn.history.map((entry) => entry.message);
         await turn.compact(await summarize(caller, turn, messages, signal));
         return;
       }
@@ -821,14 +741,102 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       const streaming = new Set(
         offered.filter((tool) => tool.streams_input === true).map((tool) => tool.name),
       );
+      const expiresSoon = model.api === "anthropic-messages";
+      const transcript = await buildTranscript(
+        turn.history,
+        turn,
+        expiresSoon ? ANTHROPIC_CACHE_MS : OTHER_CACHE_MS,
+      );
+      let liveItems = new Map<string, string>();
+      let waiting = new AbortController();
+      let refreshCost = 0;
+      // WARNING: Anthropic forgets a prompt five minutes after the last request that used it, so a tool that runs longer would have the whole chat written to the cache again. The same request for one token keeps it.
+      const keepCached = async (request: ModelRequest, answered: AbortSignal): Promise<void> => {
+        for (let refreshes = 0; refreshes < MAX_CACHE_REFRESHES; refreshes += 1) {
+          await sleep(CACHE_REFRESH_MS, undefined, { signal: answered });
+          const { failure, usage } = await caller.call({ ...request, maxTokens: 1 }, answered);
+          if (failure !== undefined) return;
+          refreshCost += usage.cost;
+        }
+      };
+      const showDelta: DeltaHandler = (kind, index, text, call) => {
+        if (call !== undefined) {
+          if (text === "") turn.progress(call.id, "tool", "", { name: call.name });
+          else if (streaming.has(call.name)) {
+            turn.progress(call.id, "tool_input", text, { name: call.name });
+          }
+          return;
+        }
+        const blockKey = `${kind}:${index}`;
+        const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
+        liveItems.set(blockKey, item);
+        turn.progress(item, kind, text);
+      };
+      const host: LoopHost = {
+        respond(messagesSoFar, stepSignal) {
+          const request = {
+            system,
+            messages: messagesSoFar,
+            tools,
+            thinking: turn.thinking,
+            modes,
+            session,
+          };
+          waiting.abort();
+          waiting = new AbortController();
+          if (expiresSoon && model.compat?.["forceAdaptiveThinking"] === true) {
+            keepCached(request, waiting.signal).catch(() => undefined);
+          }
+          return caller.call(request, stepSignal, showDelta);
+        },
+        retrying(attempt, delayMs, reason) {
+          liveItems = new Map();
+          turn.retrying(attempt, delayMs, reason);
+        },
+        async save(message) {
+          const parts = toChatsParts(message);
+          liveItems = new Map();
+          if (parts.length > 0) {
+            const saved = await turn.append(parts, {
+              input: message.usage.input,
+              output: message.usage.output,
+              cache_read: message.usage.cacheRead,
+              cache_write: message.usage.cacheWrite,
+              cost: message.usage.cost + refreshCost,
+            });
+            refreshCost = 0;
+            messages.push(saved.message);
+          }
+        },
+        async callTool(call) {
+          const result = await turn.callTool(call.id);
+          messages.push(result);
+          return toToolResultMessage(result, turn);
+        },
+        async refuseTool(call, reason) {
+          const { message } = await turn.result({ call: call.id, text: reason, outcome: "error" });
+          messages.push(message);
+          return toToolResultMessage(message, turn);
+        },
+        async takeSteered() {
+          const steered = await turn.take();
+          messages.push(...steered.map((entry) => entry.message));
+          return extractSteeredUserMessages(steered, turn);
+        },
+        async compact(stepSignal) {
+          turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
+          const summary = await summarize(caller, turn, messages, stepSignal);
+          messages = [(await turn.compact(summary)).message];
+          return [summaryMessage(summary)];
+        },
+      };
       try {
-        await runLoop(
-          await buildTranscript(turn.history, turn),
-          buildLoopHost(caller, modes, turn, system, tools, streaming),
-          signal,
-          { contextWindow: model.contextWindow, clock: options.clock },
-        );
+        await runLoop(transcript, host, signal, {
+          contextWindow: model.contextWindow,
+          clock: options.clock,
+        });
       } finally {
+        waiting.abort();
         const cached = limitsCache.get(model.provider);
         if (cached !== undefined) {
           limitsCache.set(model.provider, { fetchedAtMs: 0, limits: cached.limits });

@@ -2,11 +2,15 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatsToolKind, ChatsWrite, ExtensionsTool } from "@nyte-ai/sdk/server";
-import { errorMessage } from "../read.ts";
+import { errorMessage, nonEmpty, num } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import { VERSION } from "../version.ts";
+import type { AgentWriter } from "./writer.ts";
 
 export const TOOLS_SERVER_NAME = "nyte";
+
+const HEARTBEAT_MS = 15_000;
+export const WAITING_TOOLS: ReadonlySet<string> = new Set(["delegate", "await"]);
 
 const AGENT_NATIVE_TOOL_KINDS: ReadonlySet<ChatsToolKind> = new Set([
   "read",
@@ -17,20 +21,23 @@ const AGENT_NATIVE_TOOL_KINDS: ReadonlySet<ChatsToolKind> = new Set([
   "fetch",
 ]);
 
+interface ActiveTurn {
+  readonly turn: Pick<Turn, "runTool">;
+  readonly writer: Pick<AgentWriter, "locate">;
+}
+
 export interface AgentTools {
   readonly url: string;
   readonly token: string;
   readonly names: ReadonlySet<string>;
-  withTurn<Result>(
-    turn: Pick<Turn, "run" | "runTool">,
-    work: () => Promise<Result>,
-  ): Promise<Result>;
+  withTurn<Result>(active: ActiveTurn, work: () => Promise<Result>): Promise<Result>;
   takeEdits(): ChatsWrite[];
   close(): Promise<void>;
 }
 
 export async function serveTools(
   tools: readonly ExtensionsTool[],
+  maxWaitS?: number,
 ): Promise<AgentTools | undefined> {
   const servedTools = tools.filter(
     (tool) =>
@@ -46,9 +53,8 @@ export async function serveTools(
     import("@modelcontextprotocol/sdk/types.js"),
   ]);
   const token = randomBytes(24).toString("hex");
-  let activeTurn: Pick<Turn, "run" | "runTool"> | undefined;
+  let activeTurn: ActiveTurn | undefined;
   let edits: ChatsWrite[] = [];
-  let nextCallSeq = 0;
 
   const handleHttpRequest = async (
     request: IncomingMessage,
@@ -71,10 +77,7 @@ export async function serveTools(
       { name: TOOLS_SERVER_NAME, version: VERSION },
       { capabilities: { tools: {} } },
     );
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
     mcpServer.setRequestHandler(types.ListToolsRequestSchema, async () => ({
       tools: servedTools.map((tool) => ({
@@ -85,36 +88,58 @@ export async function serveTools(
       })),
     }));
 
-    mcpServer.setRequestHandler(types.CallToolRequestSchema, async ({ params }) => {
-      const turn = activeTurn;
+    mcpServer.setRequestHandler(
+      types.CallToolRequestSchema,
+      async ({ params }, { signal, sendNotification }) => {
+        const active = activeTurn;
+        const { name, arguments: input = {}, _meta: meta } = params;
 
-      if (turn === undefined) {
-        return {
-          content: [{ type: "text" as const, text: "No run is going for this tool call." }],
-          isError: true,
-        };
-      }
+        if (active === undefined) {
+          return {
+            content: [{ type: "text" as const, text: "No run is going for this tool call." }],
+            isError: true,
+          };
+        }
 
-      try {
-        const toolResult = await turn.runTool(
-          params.name,
-          params.arguments ?? {},
-          `nyte_${turn.run}_${++nextCallSeq}`,
-        );
+        const progressToken = meta?.progressToken;
+        let progress = 0;
+        // WARNING: OpenCode gives up on a call it hears nothing about for some 6 minutes.
+        const heartbeat = setInterval(() => {
+          if (progressToken === undefined) return;
+          void sendNotification({
+            method: "notifications/progress",
+            params: { progressToken, progress: ++progress },
+          }).catch(() => undefined);
+        }, HEARTBEAT_MS);
 
-        edits.push(...(toolResult.edits ?? []));
+        try {
+          const call = nonEmpty(meta?.["claudecode/toolUseId"]) ?? nonEmpty(meta?.["callId"]);
+          const place = call === undefined ? await active.writer.locate(name, input) : { call };
+          const toolResult = await active.turn.runTool(
+            name,
+            maxWaitS !== undefined && WAITING_TOOLS.has(name)
+              ? { ...input, timeout: Math.min(num(input["timeout"]) || maxWaitS, maxWaitS) }
+              : input,
+            place,
+            signal,
+          );
 
-        return {
-          content: [{ type: "text" as const, text: toolResult.output }],
-          isError: toolResult.outcome !== "ok",
-        };
-      } catch (error) {
-        return {
-          content: [{ type: "text" as const, text: errorMessage(error) }],
-          isError: true,
-        };
-      }
-    });
+          edits.push(...(toolResult.edits ?? []));
+
+          return {
+            content: [{ type: "text" as const, text: toolResult.output }],
+            isError: toolResult.outcome !== "ok",
+          };
+        } catch (error) {
+          return {
+            content: [{ type: "text" as const, text: errorMessage(error) }],
+            isError: true,
+          };
+        } finally {
+          clearInterval(heartbeat);
+        }
+      },
+    );
 
     response.once("close", () => {
       void transport.close();
@@ -149,13 +174,13 @@ export async function serveTools(
     token,
     names: new Set(servedTools.map((tool) => tool.name)),
 
-    async withTurn(turn, work) {
-      activeTurn = turn;
+    async withTurn(active, work) {
+      activeTurn = active;
 
       try {
         return await work();
       } finally {
-        if (activeTurn === turn) activeTurn = undefined;
+        if (activeTurn === active) activeTurn = undefined;
       }
     },
 

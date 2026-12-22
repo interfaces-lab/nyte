@@ -9,16 +9,13 @@ import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { apiEngine } from "../src/api/engine.ts";
 import { fakeProvider } from "./api/fake-provider.ts";
 import type { FakeProvider } from "./api/fake-provider.ts";
-import { claudeCode } from "../src/harness/claude-code.ts";
-import { harnessEngine } from "../src/harness/engine.ts";
-import { claudeModel, FAKE_CLAUDE, tempFolder } from "./agents.ts";
+import { tempFolder } from "./agents.ts";
 import { sendTo, transcript } from "./chats.ts";
-import { fakeClaude } from "./fixtures/fake-claude-query.ts";
+import { createFakeAgents } from "./fake-agents.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
-const claude = fakeClaude();
-const lastPrompt = (): string => claude.sessions.at(-1)?.prompts.at(-1) ?? "";
+const agents = createFakeAgents();
 const API_MODEL: StoreModel = { provider: "acme", id: "m-1" };
 const LONG = 30_000;
 let provider: FakeProvider;
@@ -76,10 +73,7 @@ beforeAll(async () => {
         catalogUrl: "http://127.0.0.1:1/catalog.json",
         log: () => undefined,
       }),
-      harnessEngine({
-        harnesses: [claudeCode({ executable: FAKE_CLAUDE, query: claude.query, uid: () => 501 })],
-        log: () => undefined,
-      }),
+      ...agents.engines(agents.familiar, () => undefined),
     ],
     server,
   );
@@ -97,14 +91,14 @@ test(
   "a restart in the middle of a command and of an agent's turn goes on with both runs",
   async () => {
     const api = await createChat(API_MODEL);
-    const agent = await createChat(claudeModel());
+    const agent = await createChat(agents.claude.model);
 
     await sendTo(server.server, api, "echo begun; sleep 60");
     await sendTo(server.server, agent, "sleep a while");
     await expect
       .poll(async () => (await transcript(server.server, api)).length, { timeout: LONG })
       .toBeGreaterThan(1);
-    await expect.poll(() => lastPrompt(), { timeout: LONG }).toBe("sleep a while");
+    await expect.poll(() => agents.claude.last().text, { timeout: LONG }).toBe("sleep a while");
     const before = [await readRuns(api), await readRuns(agent)].map((runs) => runs[0]?.id);
 
     await server.restart();
@@ -118,7 +112,7 @@ test(
     expect((await transcript(server.server, api)).at(-1)).toContain(
       "The Nyte server stopped before this finished",
     );
-    expect(lastPrompt()).toMatch(
+    expect(agents.claude.last().text).toMatch(
       /User: sleep a while[\s\S]*The Nyte server restarted and cut you off/u,
     );
   },

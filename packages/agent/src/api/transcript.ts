@@ -1,5 +1,6 @@
 import type { ChatsEntry, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
-import { readMessage, renderHistory } from "../history.ts";
+import { writeHistory } from "../harness/handoff.ts";
+import { readMessage } from "../history.ts";
 import { parseJson, str } from "../read.ts";
 import { joinText } from "../turn.ts";
 import type { Turn } from "../turn.ts";
@@ -18,6 +19,19 @@ const MAX_TITLE_CONTEXT = 8000;
 const MAX_FIRST_MESSAGE = 2000;
 const MAX_TITLE_OUTPUT = 64;
 const TITLE_TIMEOUT_MS = 60_000;
+const KEEP_RESULT_CHARS = 72_000;
+const SHORT_RESULT_CHARS = 1000;
+const CLEARED_RESULT =
+  "[Old output, cleared to save context. Look it up again if you still need it.]";
+const CLEARABLE_TOOLS: ReadonlySet<string | undefined> = new Set([
+  "browser",
+  "codemode",
+  "read",
+  "shell",
+  "web_fetch",
+  "web_search",
+]);
+const INSTRUCTIONS_FILE_PATTERN = /\b(?:SKILL|AGENTS|CLAUDE)\.md\b/u;
 const LEADING_COMMAND_PATTERN = /^\s*\/[a-z0-9][a-z0-9-]*(?=\s|$)/u;
 
 const TITLE_PROMPT = `You name conversations so the user can find them later in a list of past sessions.
@@ -111,19 +125,79 @@ export function summaryMessage(summary: string): UserMessage {
   };
 }
 
-export function buildTranscript(
-  entries: readonly ChatsEntry[],
+export async function buildTranscript(
+  history: readonly ChatsEntry[],
   turn: Pick<Turn, "attachment">,
+  cacheLifetimeMs: number,
 ): Promise<Message[]> {
-  const lastCompactionIndex = entries.findLastIndex((entry) => entry.message.role === "compaction");
+  const entries = inCallOrder(history);
+  const cleared = clearedAtColdStart(entries, cacheLifetimeMs);
   return Promise.all(
-    entries.slice(Math.max(lastCompactionIndex, 0)).map(async ({ message }): Promise<Message> => {
+    entries.map(async ({ message }, index): Promise<Message> => {
       if (message.role === "compaction") return summaryMessage(joinText(message));
-      if (message.role === "assistant") return toAssistantMessage(message);
-      if (message.role === "tool") return toToolResultMessage(message, turn);
-      return toUserMessage(message, turn);
+      if (message.role === "user") return toUserMessage(message, turn);
+      if (message.role === "tool") {
+        return toToolResultMessage(
+          cleared.calls.has(message.call)
+            ? { ...message, parts: [{ type: "text", text: CLEARED_RESULT }] }
+            : message,
+          turn,
+        );
+      }
+      const answered = toAssistantMessage(message);
+      if (index >= cleared.before) return answered;
+      // WARNING: Anthropic refuses a thinking block once anything before it has changed, so thinking goes with the results that were cleared. OpenAI refuses an item whose ID names reasoning that isn't sent, and signatures hold those IDs, so they go too.
+      return {
+        ...answered,
+        content: answered.content.flatMap((part) =>
+          part.type === "thinking" ? [] : [{ ...part, signature: undefined }],
+        ),
+      };
     }),
   );
+}
+
+// WARNING: The server keeps parallel results in the order they finished, but the loop sent them in the order they were called. Sending any other order misses the prompt cache, and Anthropic drops all the thinking after it.
+function inCallOrder(entries: readonly ChatsEntry[]): ChatsEntry[] {
+  const places = new Map(
+    entries.flatMap(({ message: { parts } }, index) =>
+      parts.flatMap((part, nth) =>
+        part.type === "tool_call" ? [[part.id, index + (nth + 1) / (parts.length + 1)]] : [],
+      ),
+    ) satisfies [string | undefined, number][],
+  );
+  return entries
+    .map((entry, index) => ({ entry, place: places.get(entry.message.call) ?? index }))
+    .toSorted((left, right) => left.place - right.place)
+    .map(({ entry }) => entry);
+}
+
+// WARNING: Changing what was sent before loses the prompt cache after it, so a chat is only shortened where a run began with the cache already expired. The entries alone decide it, so every later run sends the same start.
+function clearedAtColdStart(
+  entries: readonly ChatsEntry[],
+  cacheLifetimeMs: number,
+): { readonly before: number; readonly calls: ReadonlySet<string | undefined> } {
+  const before = entries.findLastIndex((entry, index) => {
+    const previous = entries[index - 1];
+    return (
+      previous !== undefined &&
+      previous.run !== entry.run &&
+      Date.parse(entry.created_at) - Date.parse(previous.created_at) > cacheLifetimeMs
+    );
+  });
+  const calls = new Set<string | undefined>();
+  let kept = 0;
+  for (const { message } of entries.slice(0, Math.max(before, 0)).toReversed()) {
+    for (const part of message.parts) {
+      if (INSTRUCTIONS_FILE_PATTERN.test(JSON.stringify(part.input))) calls.delete(part.id);
+    }
+    if (!CLEARABLE_TOOLS.has(message.name)) continue;
+    const size = joinText(message).length;
+    if (size <= SHORT_RESULT_CHARS) continue;
+    kept += size;
+    if (kept > KEEP_RESULT_CHARS) calls.add(message.call);
+  }
+  return { before: calls.size === 0 ? 0 : before, calls };
 }
 
 export function extractSteeredUserMessages(
@@ -189,7 +263,7 @@ function toAssistantMessage(message: ChatsMessage): AssistantMessage {
     api: origin?.api ?? "unknown",
     model: origin?.model ?? "unknown",
     usage: NO_USAGE,
-    stop: content.some((part) => part.type === "tool_call") ? "tool_use" : "stop",
+    stop: "stop",
   };
 }
 
@@ -200,16 +274,13 @@ function stripLeadingCommand(message: ChatsMessage): string {
 function historyPrompt(first: ChatsMessage, messages: readonly ChatsMessage[]): string {
   const original = `Original request:\n${stripLeadingCommand(first).slice(0, MAX_FIRST_MESSAGE)}`;
   const prefix = `${original}\n\nRecent conversation:\n`;
-  const recent = renderHistory(
+  const { text: recent } = writeHistory(
     messages.flatMap((message) =>
       message === first || (message.role !== "user" && message.role !== "assistant")
         ? []
         : [{ ...message, parts: message.parts.filter((part) => part.type === "text") }],
     ),
-    {
-      partChars: MAX_FIRST_MESSAGE,
-      totalChars: MAX_TITLE_CONTEXT - conversationPrompt("").length - prefix.length,
-    },
+    MAX_TITLE_CONTEXT - conversationPrompt("").length - prefix.length,
   );
   return conversationPrompt(recent === "" ? original : `${prefix}${recent}`);
 }

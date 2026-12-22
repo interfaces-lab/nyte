@@ -1,4 +1,6 @@
-import { record } from "../read.ts";
+import type { ApiJSONObject } from "@nyte-ai/sdk/server";
+import type { AgentCall } from "../agents/writer.ts";
+import { nonEmpty, record } from "../read.ts";
 import type { AcpAgentCapabilities, PermissionRequest, ToolCall } from "./client.ts";
 
 export type SteeringMode = "concurrent_prompt" | "steering_rpc";
@@ -11,9 +13,11 @@ export interface AcpAgent {
   readonly env?: Readonly<Record<string, string | undefined>>;
   resolveSteeringMode?(capabilities: AcpAgentCapabilities): SteeringMode | undefined;
   extractToolName?(call: ToolCall): string | undefined;
+  unwrapTool?(name: string, input: ApiJSONObject): AgentCall | undefined;
   shouldPromptUser?(request: PermissionRequest): boolean;
   readonly terminalCodeAuthMethodIds?: readonly string[];
   readonly idleTimeoutMs?: number;
+  readonly maxToolWaitS?: number;
 }
 
 export const ANTIGRAVITY: AcpAgent = {
@@ -34,7 +38,16 @@ export const ANTIGRAVITY: AcpAgent = {
     /^(?:Run|Running)\s+([A-Za-z_][\w.-]*)\??$/u.exec(call.title ?? "")?.[1],
   shouldPromptUser: (request) => request.toolCallId.startsWith("interaction_"),
   terminalCodeAuthMethodIds: ["terminal-login"],
+  unwrapTool(name, input) {
+    const server = nonEmpty(input["ServerName"]);
+    const tool = nonEmpty(input["ToolName"]);
+
+    return name !== "call_mcp_tool" || server === undefined || tool === undefined
+      ? undefined
+      : { name: `mcp__${server}__${tool}`, input: record(input["Arguments"]) ?? {} };
+  },
   idleTimeoutMs: 15 * 60_000,
+  maxToolWaitS: 165,
 };
 
 export const OPENCODE: AcpAgent = {
@@ -48,6 +61,7 @@ export const OPENCODE: AcpAgent = {
     call.started && call.title !== undefined && /^[a-z][\w-]*$/u.test(call.title)
       ? call.title
       : undefined,
+  unwrapTool: (name, input) => (name === "execute" ? { name: "codemode", input } : undefined),
 };
 
 export const ACP_AGENTS: readonly AcpAgent[] = [ANTIGRAVITY, OPENCODE];

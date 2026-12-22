@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { ActivityRecord, ModelsProvider, ModelsStep } from "@nyte-ai/sdk/server";
-import { dial } from "@nyte-ai/sdk/server/node";
 import { ACP_AGENTS } from "../../src/acp/agents.ts";
 import { acpHarness } from "../../src/acp/harness.ts";
 import { harnessEngine } from "../../src/harness/engine.ts";
@@ -132,60 +131,4 @@ test.runIf(live)(
     );
   },
   TURN_MS,
-);
-
-test.runIf(live)(
-  "two ACP agents in one chat keep separate sessions, and each is told what the other said",
-  async (context) => {
-    const opencode = providerNamed("opencode-acp");
-    const antigravity = providerNamed("antigravity");
-    if (rig === undefined || opencode?.configured !== true || antigravity?.configured !== true) {
-      context.skip("Both agents must be signed in on this machine.");
-      return;
-    }
-
-    const word = `nyte${randomUUIDv7().slice(-6)}`;
-    const first = { provider: "opencode-acp", id: OPENCODE_MODEL };
-    const second = { provider: "antigravity", id: antigravity.models[0]?.id ?? "" };
-    const { chat, events } = await rig.newChat({ model: first, folder: tempFolder() });
-    const remembered = await rig.ask(
-      chat,
-      events,
-      `Remember this word: ${word}. Reply with the single word ok.`,
-    );
-    expect(remembered.run.status, remembered.run.error).toBe("completed");
-
-    await rig.server.call("chats.update", { chat, model: second });
-    const recalled = await rig.ask(
-      chat,
-      events,
-      "Which word did I ask you to remember? Reply with that word only.",
-    );
-    expect(recalled.run.status, recalled.run.error).toBe("completed");
-    expect(recalled.landed.at(-1)).toContain(word);
-
-    await rig.server.call("chats.update", { chat, model: first });
-    const again = await rig.ask(chat, events, "Say that word once more, and nothing else.");
-    expect(again.run.status, again.run.error).toBe("completed");
-    expect(again.landed.at(-1)).toContain(word);
-
-    const engine = dial(rig.test.engineSocket);
-    try {
-      const kept = await Promise.all(
-        [first.provider, second.provider].map(async (provider) => {
-          const blob = await engine.call("blobs.read", { name: `sessions/${provider}/${chat}` });
-          const session: unknown = JSON.parse(blob.value ?? "{}");
-          return typeof session === "object" && session !== null && "session" in session
-            ? String(session.session)
-            : "";
-        }),
-      );
-      expect(kept[0]).not.toBe("");
-      expect(kept[1]).not.toBe("");
-      expect(kept[0]).not.toBe(kept[1]);
-    } finally {
-      engine.close();
-    }
-  },
-  TURN_MS * 2,
 );

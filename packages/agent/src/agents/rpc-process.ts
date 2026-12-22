@@ -40,35 +40,19 @@ export interface RpcCallOptions {
   readonly timeoutMs?: number;
 }
 
-/** How {@link spawnRpcProcess} speaks with an agent, and what it does with the agent's messages. */
 export interface RpcOptions {
-  /** Whether each message carries `"jsonrpc": "2.0"`. Codex's app-server leaves it out. */
   readonly includeJsonRpcVersion: boolean;
   onNotification(method: string, params: unknown): void;
-  /**
-   * Answers a request from the agent. A thrown {@link RpcError} is sent with its code, and any
-   * other error as an internal error.
-   */
   onRequest(method: string, params: unknown): Promise<unknown>;
 }
 
-/** An agent process that speaks JSON-RPC over its stdin and stdout, one message per line. */
 export interface RpcProcess {
-  /**
-   * Sends a request and resolves to its result. It rejects with an {@link RpcError} when the agent
-   * answers with an error. It also rejects when `options` time out or abort, or when the process
-   * exits first.
-   */
   request(method: string, params: unknown, options?: RpcCallOptions): Promise<unknown>;
   notify(method: string, params: unknown): Promise<void>;
-  /** Settles once stdout has ended and every pending request has been rejected. */
   readonly closed: Promise<void>;
-  /** Settles when the process exits, with how it ended. */
   readonly exited: Promise<AgentExit>;
   readonly hasExited: boolean;
-  /** Ends the agent's stdin, which asks most agents to exit. */
   closeStdin(): void;
-  /** Ends the agent's process group: SIGTERM, then SIGKILL if it still runs two seconds later. */
   kill(): Promise<void>;
 }
 
@@ -92,11 +76,7 @@ function waitForExitOrTimeout(
   ]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Starts an agent in a process group of its own and speaks JSON-RPC with it. Messages are split
- * on LF only, because U+2028 and U+2029 are valid inside JSON strings. A line that isn't a JSON
- * object is dropped. The caller ends the process with {@link RpcProcess.kill}.
- */
+/** Messages are split on LF only, because U+2028 and U+2029 are valid inside JSON strings. */
 export async function spawnRpcProcess(
   command: AgentCommand,
   options: RpcOptions,

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import os from "node:os";
-import type { ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
+import path from "node:path";
+import type { IdEntry, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
 import { agentEnv } from "../agents/find.ts";
 import { buildAgentPrompt } from "../agents/prompt.ts";
 import { serveTools } from "../agents/tools.ts";
@@ -8,7 +10,7 @@ import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
 import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
-import { renderHistory, summaryInstructions } from "../history.ts";
+import { summaryInstructions } from "../history.ts";
 import { errorMessage, untilAborted } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import { pickThinking } from "../thinking.ts";
@@ -16,14 +18,11 @@ import { userEntriesForTurn } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
+import { GO_ON, handOff, missedEntries, writeHistory } from "./handoff.ts";
 import type { Harness, HarnessDetectionResult, HarnessSession, TurnSink } from "./harness.ts";
 import {
   awaitPromptOrStop,
   createWarmPool,
-  followsEntry,
-  formatReplayPreamble,
-  GO_ON,
-  HISTORY_CHARS,
   readCheckpoint,
   runTurnWithSteering,
   treeTag,
@@ -33,39 +32,30 @@ import {
 import type { TurnOutcome, WarmEntry } from "./session.ts";
 
 export interface HarnessEngineOptions {
-  /** The kind it lists its agents as: `harness` for Claude Code and Codex, `acp` for ACP agents. */
   readonly kind?: Extract<Kind, "harness" | "acp">;
-  /** The agents it runs: Claude Code and Codex when left out. */
   readonly harnesses?: readonly Harness[];
-  /** The environment agents start from: the process's own when left out. */
   readonly env?: NodeJS.ProcessEnv;
-  /** Writes a line to the log: stderr when left out. */
   readonly log?: (line: string) => void;
-  /** How long a session waits for the chat's next turn before it is closed. */
   readonly idleMs?: number;
 }
 
 const IDLE_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 5000;
-const SUMMARY_PART_CHARS = 2000;
+const SUMMARIZED_BYTES = 400_000;
 
 interface Opened {
   readonly session: HarnessSession;
   readonly tools: AgentTools | undefined;
   readonly tree: string;
   readonly cwd: string;
-  readonly fresh: boolean;
+  readonly lastEntry: IdEntry | undefined;
+  readonly handoffFolder: string;
   readonly hasExited: () => boolean;
   readonly close: () => Promise<void>;
 }
 
 type Warm = Opened & WarmEntry;
 
-/**
- * Runs chats on agents that bring their own loop and tools. A session stays warm between a chat's
- * turns, is resumed from its checkpoint when its process has gone, and is started fresh, with the
- * chat replayed to it, when neither can go on from the chat as it stands.
- */
 export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngine {
   const kind = options.kind ?? "harness";
   const env = options.env ?? process.env;
@@ -162,12 +152,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   ): Promise<Opened | undefined> => {
     const checkpoint = await readCheckpoint(turn, harness.id, signal);
     const resume =
-      checkpoint?.cwd === cwd && followsEntry(turn, checkpoint.lastEntry)
+      checkpoint?.cwd === cwd && missedEntries(turn, checkpoint.lastEntry) !== undefined
         ? checkpoint.session
         : undefined;
     let tools = await turn
       .tools()
-      .then(serveTools)
+      .then((offered) => serveTools(offered, harness.maxToolWaitS))
       .catch((error: unknown) => {
         log(
           `Nyte's tools couldn't be served to the agent, which goes on without them: ${errorMessage(error)}`,
@@ -187,17 +177,20 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         log,
       });
       const sessionTools = tools;
+      const handoffFolder = path.join(os.tmpdir(), `nyte-handoff-${randomUUID()}`);
 
       return {
         session,
         tools: sessionTools,
         tree,
         cwd,
-        fresh: resumeId === undefined,
+        lastEntry: resumeId === undefined ? undefined : checkpoint?.lastEntry,
+        handoffFolder,
         hasExited: () => session.hasExited,
         async close() {
           await session.close().catch(() => undefined);
           await sessionTools?.close().catch(() => undefined);
+          rmSync(handoffFolder, { recursive: true, force: true });
         },
       };
     };
@@ -268,16 +261,16 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           turn.cutOff === true
             ? { text: GO_ON, images: [] }
             : await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
-        const replay =
-          opened.fresh || turn.cutOff === true ? formatReplayPreamble(turn) : undefined;
 
         return runTurnWithSteering({
           turn,
           stopSignal: signal,
           graceMs: STOP_GRACE_MS,
           supportsImages: images,
-          initialPrompt:
-            replay === undefined ? prompt : { ...prompt, text: `${replay}\n\n${prompt.text}` },
+          initialPrompt: {
+            ...prompt,
+            context: handOff(turn, opened.lastEntry, opened.handoffFolder),
+          },
           session: {
             prompt: (input) => {
               prompted = true;
@@ -294,7 +287,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       let failure: Error | undefined;
 
       try {
-        outcome = await (tools === undefined ? work() : tools.withTurn(turn, work));
+        outcome = await (tools === undefined ? work() : tools.withTurn({ turn, writer }, work));
       } catch (error) {
         failure = toError(error);
       }
@@ -326,8 +319,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     const { session } = opened;
     const lastEntry = turn.lastEntry();
 
-    // WARNING: Park the session after the hold is released: the server ends the agent's processes if the run finishes while it holds them.
-    if (kept && !session.hasExited) warmPool.park(key, { ...opened, fresh: false, lastEntry });
+    if (kept && !session.hasExited) warmPool.park(key, { ...opened, lastEntry });
     else await opened.close();
     if (taken) {
       await writeCheckpoint(
@@ -346,9 +338,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     cwd: string,
     signal: AbortSignal,
   ): Promise<void> => {
-    const transcript = renderHistory(
+    const { text: transcript } = writeHistory(
       turn.history.map((entry) => entry.message),
-      { partChars: SUMMARY_PART_CHARS, totalChars: HISTORY_CHARS },
+      SUMMARIZED_BYTES,
     );
 
     if (transcript === "") throw new Error("There is nothing in this chat to summarize.");

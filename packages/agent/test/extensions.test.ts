@@ -397,7 +397,7 @@ test("canvas_render keeps a canvas with layout problems and tells the agent how 
               rule: "icon",
               message: 'Icon has no glyph named "spark"',
               fix: "Use a name from the icon set",
-              widths: [808, 358],
+              widths: [688, 358],
             },
           ],
         };

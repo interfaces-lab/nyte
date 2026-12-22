@@ -28,10 +28,8 @@ const MAX_FETCH_SECONDS = 120;
 
 const SECTION = "Web Search";
 
-/** The settings section that holds the web search settings. */
 export const searchSections: SettingsSection[] = [{ title: SECTION, icon: "globe" }];
 
-/** The web search settings, on the models page: the provider, and a key for each provider. */
 export const searchSettings: SettingsDeclaration[] = [
   {
     id: SEARCH_PROVIDER_SETTING,
@@ -53,7 +51,6 @@ export const searchSettings: SettingsDeclaration[] = [
   })),
 ];
 
-/** The JSON Schema of web_search's input. */
 export const searchParameters = {
   type: "object",
   additionalProperties: false,
@@ -68,7 +65,6 @@ export const searchParameters = {
   },
 } as const;
 
-/** The JSON Schema of web_fetch's input. */
 export const fetchParameters = {
   type: "object",
   additionalProperties: false,
@@ -91,7 +87,6 @@ export const fetchParameters = {
 
 export type Format = "markdown" | "text" | "html";
 
-/** web_fetch's input, as {@link fetchParameters} describes it. */
 export type FetchInput = XStatic<typeof fetchParameters>;
 
 export interface SearchResult {

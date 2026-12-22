@@ -17,6 +17,8 @@ const TOOLS: ExtensionsTool[] = [
   { name: "codemode_only", description: "For scripts.", input: {}, exposure: "code" },
 ];
 
+const writer = { locate: async () => ({ call: "call_1" }) };
+
 async function connect(url: string, token: string): Promise<Client> {
   const client = new Client({ name: "an-agent", version: "1" });
 
@@ -38,10 +40,9 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
   if (tools === undefined) return;
 
   const ran: unknown[] = [];
-  const turn: Pick<Turn, "run" | "runTool"> = {
-    run: "run_1",
-    async runTool(name, input, call) {
-      ran.push({ name, input, call });
+  const turn: Pick<Turn, "runTool"> = {
+    async runTool(name, input, place) {
+      ran.push({ name, input, place });
 
       return { output: "handed over", outcome: "ok", edits: [{ path: "a.txt", new_text: "a" }] };
     },
@@ -60,11 +61,11 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
     });
 
     expect(
-      await tools.withTurn(turn, () =>
+      await tools.withTurn({ turn, writer }, () =>
         client.callTool({ name: "delegate", arguments: { task: "look" } }),
       ),
     ).toMatchObject({ isError: false, content: [{ type: "text", text: "handed over" }] });
-    expect(ran).toEqual([{ name: "delegate", input: { task: "look" }, call: "nyte_run_1_1" }]);
+    expect(ran).toEqual([{ name: "delegate", input: { task: "look" }, place: { call: "call_1" } }]);
     expect(tools.takeEdits()).toEqual([{ path: "a.txt", new_text: "a" }]);
     expect(tools.takeEdits()).toEqual([]);
 
@@ -72,4 +73,46 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
   } finally {
     await tools.close();
   }
+});
+
+test("a call that waits on an agent is answered before its client gives up, and one the client drops is canceled", async () => {
+  const tools = await serveTools(TOOLS, 165);
+
+  if (tools === undefined) throw new Error("No tools were served.");
+  const waits: unknown[] = [];
+  const running = Promise.withResolvers<void>();
+  const canceled = Promise.withResolvers<void>();
+  const turn: Pick<Turn, "runTool"> = {
+    async runTool(_name, input, _place, signal) {
+      waits.push(input["timeout"]);
+      if (input["task"] !== "wait") return { output: "", outcome: "ok" };
+      signal.addEventListener("abort", () => canceled.resolve());
+      running.resolve();
+      await canceled.promise;
+
+      return { output: "", outcome: "stopped" };
+    },
+  };
+
+  try {
+    const client = await connect(tools.url, tools.token);
+
+    await tools.withTurn({ turn, writer }, async () => {
+      for (const timeout of [undefined, 30, 9000]) {
+        await client.callTool({ name: "delegate", arguments: { task: "look", timeout } });
+      }
+      const waiting = client
+        .callTool({ name: "delegate", arguments: { task: "wait" } })
+        .catch(() => undefined);
+
+      await running.promise;
+      await client.close();
+      await canceled.promise;
+      await waiting;
+    });
+  } finally {
+    await tools.close();
+  }
+
+  expect(waits).toEqual([165, 30, 165, 165]);
 });

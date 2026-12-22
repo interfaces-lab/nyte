@@ -17,11 +17,6 @@ import type { TurnUpdateTracker } from "./updates.ts";
 
 const SETUP_TIMEOUT_MS = 60_000;
 
-/**
- * Runs an agent that speaks the Agent Client Protocol as a {@link Harness}. Each session gets its
- * own agent process. To list models, it starts the agent in an empty temporary folder and opens a
- * session there.
- */
 export function acpHarness(agent: AcpAgent): Harness {
   const notInstalled = `${agent.name} isn't installed on this computer, or \`${[agent.command, ...agent.args].join(" ")}\` doesn't start. Install ${agent.name}, then refresh the models.`;
   const signedOut = (): RunFailure =>
@@ -46,6 +41,7 @@ export function acpHarness(agent: AcpAgent): Harness {
   return {
     id: agent.id,
     name: agent.name,
+    maxToolWaitS: agent.maxToolWaitS,
 
     async detect({ env, signal, log }) {
       if (findExecutable(agent.command, env) === undefined) {
@@ -204,7 +200,6 @@ function openSession(
   },
 ): HarnessSession {
   let touch = (): void => undefined;
-  // WARNING: A run can prompt the session again with what it couldn't steer. Its tracker lasts the run, as its writer does, so the call IDs it makes stay unique in the run.
   const trackers = new WeakMap<TurnSink, TurnUpdateTracker>();
 
   return {
@@ -387,6 +382,7 @@ function requiresSignIn(error: unknown): boolean {
 
 function toBlocks(prompt: AgentPrompt): PromptBlock[] {
   return [
+    ...(prompt.context === undefined ? [] : [{ type: "text" as const, text: prompt.context }]),
     { type: "text", text: prompt.text },
     ...prompt.images.map((image): PromptBlock => ({
       type: "image",

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ApiJSONObject, ChatsWrite } from "@nyte-ai/sdk/server";
-import type { AgentWriter } from "../agents/writer.ts";
+import type { AgentCall, AgentWriter } from "../agents/writer.ts";
 import type { TurnSink } from "../harness/harness.ts";
 import { nonEmpty } from "../read.ts";
 import type { AcpAgent } from "./agents.ts";
@@ -15,7 +15,6 @@ import type {
   ToolContent,
 } from "./protocol.ts";
 
-/** How many characters of a terminal's output are kept, the last ones, as the server's log does. */
 export const TERMINAL_OUTPUT_LIMIT = 2 << 20;
 
 interface ActiveToolCall {
@@ -50,19 +49,11 @@ interface ActiveSubagent {
   settled: boolean;
 }
 
-/** Turns an ACP session's updates into a chat's entries and live work, for one run. */
 export interface TurnUpdateTracker {
   handleUpdate(update: SessionUpdate): void;
-  /** Whether a tool call, terminal, compaction or subagent the agent started is still going. */
   hasActiveWork(): boolean;
 }
 
-/**
- * Writes an agent's text and thinking, from chunks and from whole messages, without writing any
- * text twice. A whole message writes only what its chunks didn't. Only the newest message of each
- * kind keeps its text: a message with a new ID replaces the one before, and a late whole copy of
- * that one is dropped.
- */
 export function createMessageStream(
   writer: Pick<AgentWriter, "text" | "thinking">,
 ): (update: SessionUpdate) => void {
@@ -116,11 +107,6 @@ export function createMessageStream(
   };
 }
 
-/**
- * Makes the tracker of one run. It writes the agent's text, and its tool calls, plans, terminals
- * and subagents as tool calls, to the sink's writer. A compaction the agent finishes becomes the
- * chat's summary, and each terminal is also reported as a job.
- */
 export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUpdateTracker {
   const { writer } = sink;
   const writeMessage = createMessageStream(writer);
@@ -192,7 +178,7 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
     if (call.locations !== undefined) active.locations = call.locations;
     if (call.content !== undefined) active.content = call.content;
     if (call.rawOutput !== undefined) active.rawOutput = call.rawOutput;
-    writer.tool({ id: call.id, ...nyteCall(active) });
+    writer.tool({ id: call.id, ...nyteCall(agent, active) });
     if (call.content !== undefined) registerTerminalLinks(call.id, call.content);
 
     const textOutput = streamToolText(call.id, active);
@@ -586,10 +572,13 @@ function formatToolResultText(
   return JSON.stringify(rawOutput);
 }
 
-function nyteCall({ name, kind, input, locations, content }: ActiveToolCall): {
-  readonly name: string;
-  readonly input: ApiJSONObject;
-} {
+function nyteCall(
+  agent: AcpAgent,
+  { name, kind, input, locations, content }: ActiveToolCall,
+): AgentCall {
+  const unwrapped = agent.unwrapTool?.(name, input);
+
+  if (unwrapped !== undefined) return unwrapped;
   const diff = content.find((item) => item.type === "diff");
   const file = diff?.path ?? locations[0] ?? nonEmpty(input["path"]);
 

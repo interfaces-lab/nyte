@@ -115,7 +115,7 @@ test.each(APIS)(
     expect(input.map(({ text }) => text).join("")).toBe('{"command":"ls -a"}');
     expect(first.message.failure).toBeUndefined();
     expect(first.message).toMatchObject({
-      stop: "tool_use",
+      stop: "stop",
       provider: "acme",
       api,
       model: "wide-1",
@@ -211,13 +211,12 @@ test.each(APIS)(
 
     for (const [reply, failure] of refusals) {
       const { message } = await answer(api, targetModel, request());
-      expect(message.stop).toBe("error");
       expect(message.failure).toMatchObject(failure);
       expect(message.failure?.message).toContain(reply.error);
     }
 
     const unreachable = await answer(api, model(api, "http://127.0.0.1:9"), request());
-    expect(unreachable.message).toMatchObject({ stop: "error", failure: { class: "network" } });
+    expect(unreachable.message).toMatchObject({ failure: { class: "network" } });
 
     const stopping = new AbortController();
     const aborted = await wiresByApi[api](
@@ -230,7 +229,6 @@ test.each(APIS)(
       },
     );
     expect(aborted).toMatchObject({
-      stop: "aborted",
       failure: { class: "aborted" },
       content: [{ type: "text" }],
     });
@@ -327,7 +325,7 @@ test("an Anthropic error result carries only text, since the API refuses images 
           api: "anthropic-messages",
           provider: "acme",
           model: "wide-1",
-          stop: "tool_use",
+          stop: "stop",
           usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
         },
         {

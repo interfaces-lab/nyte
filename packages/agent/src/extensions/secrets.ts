@@ -30,7 +30,7 @@ export const secretsExtension = (): Extension => ({
         kind: "ask",
         subject: "label",
         description:
-          "Ask the owner for one API key, token or password instead of asking in chat. Answers with the path of a file only the owner can read that holds it; you never see the value. Read the file only in the command that needs it, and never print it.",
+          "Ask the owner for an API key, token or password. Answers with the path of a private file that holds it. Read the file only in the command that needs it, and never print it.",
         input: SECRET_INPUT,
       },
     ],

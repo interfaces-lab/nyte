@@ -374,12 +374,7 @@ export function anthropicWire(fetcher: typeof fetch): Wire {
         return {
           content,
           tokens,
-          stop:
-            stopReason === "tool_use"
-              ? "tool_use"
-              : stopReason === "max_tokens"
-                ? "length"
-                : "stop",
+          stop: stopReason === "max_tokens" ? "length" : "stop",
           serviceTier: isFast ? "fast" : undefined,
           failure: failure ?? refusalFailure,
           truncated: stopReason === undefined,

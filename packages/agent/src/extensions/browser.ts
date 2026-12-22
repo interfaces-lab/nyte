@@ -72,8 +72,12 @@ export const browserExtension = (): Extension => ({
         title: "Browser",
         kind: "browse",
         subject: "action",
-        description:
-          "Drive pages of the owner's browser, kept for this chat. It is for pages you operate: trying the site or app you are building, clicking through a flow, filling in a form, using the owner's sign-in, or taking a screenshot the owner asked for. A link in a message is something to read, and web_fetch reads it without opening a page. That covers GitHub links and sites sent as a design reference or an example, where the text and markup are enough to discuss it and borrow from it. When web_fetch answers with an error or an empty page, open the link here. open loads a URL and answers with the page's id and a snapshot. It takes the page you opened last, in place of what it showed; set new only when you need both at once. navigate takes a page to a URL, or back, forward or reload, and answers with a snapshot. close closes a page and its tab: close yours when you are done, except one the owner asked to see. pages lists what is open: your pages, and the Browser tabs the owner shares with you. When they mention a page or tab they have open, call pages first and pass its id as page. A shared tab is theirs: work in it as they asked, and open your own page to go anywhere else. snapshot reads a page as text with a ref on each node, which click, type, press, scroll and evaluate act on. click, type, press and scroll answer with what changed on the page, so take a new snapshot only to read it whole. When you know several of them ahead, such as a form to fill or controls to try, do them in one call with steps: it stops at a step that fails or a page that changes, and answers once with what changed. dialog answers an alert or confirm the page is waiting on. wait waits for the page to load, for text, or for ms. console reads the page's latest console lines. capture saves the page as a PNG and answers with its path.",
+        description: `Operate pages in the owner's browser: try the site you are building, click through a flow, use the owner's sign-in or take a screenshot. To read a link use web_fetch, and open it here only when that fails.
+- open and navigate answer with a snapshot: the page as text, with the refs click, type, press, scroll and evaluate act on. Those answer with what changed, so take a new snapshot only to read the whole page.
+- open reuses your last page unless new is set. Close yours when done, except one the owner asked to see.
+- pages lists your pages and the tabs the owner shares. When they mention an open tab, pass its id as page, and open your own page to go elsewhere.
+- steps runs several known actions in one call, and stops when one fails or the page changes.
+- capture saves a PNG and answers with its path.`,
         input: INPUT,
       },
     ],

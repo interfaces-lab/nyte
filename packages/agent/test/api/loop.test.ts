@@ -25,7 +25,6 @@ const says = (text: string, changes: Partial<AssistantMessage> = {}): AssistantM
 
 const calls = (...ids: string[]): AssistantMessage =>
   says("", {
-    stop: "tool_use",
     content: ids.map((id): ToolCallPart => ({
       type: "tool_call",
       id,
@@ -34,7 +33,7 @@ const calls = (...ids: string[]): AssistantMessage =>
     })),
   });
 
-const fails = (failure: Failure): AssistantMessage => says("", { stop: "error", failure });
+const fails = (failure: Failure): AssistantMessage => says("", { failure });
 const user = (text: string): UserMessage => ({ role: "user", content: [{ type: "text", text }] });
 const result = (call: ToolCallPart, text: string, failed = false): ToolResultMessage => ({
   role: "tool",
@@ -199,7 +198,6 @@ test("stopping during a retry's wait ends the loop at once", async () => {
 test("a cut-off response or invalid JSON input has its calls refused and the model is told", async () => {
   const cut = { ...calls("a"), stop: "length" as const };
   const broken = says("", {
-    stop: "tool_use",
     content: [{ type: "tool_call", id: "b", name: "shell", input: {}, inputError: "not JSON" }],
   });
   const model = host([cut, broken, says("done")]);

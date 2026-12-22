@@ -39,11 +39,14 @@ export async function startRig(
   const stopping = new AbortController();
   const link = createLink();
   const log: string[] = [];
-  const providers = createProviders({ engines: engines(link), log: (line) => log.push(line) });
+  const served = engines(link);
+  const providers = createProviders({ engines: served, log: (line) => log.push(line) });
 
-  void providers.refresh(stopping.signal).catch((error: unknown) => {
-    log.push(`refresh failed: ${error instanceof Error ? error.message : String(error)}`);
-  });
+  for (const engine of served) {
+    void providers.look(engine, stopping.signal).catch((error: unknown) => {
+      log.push(`refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
 
   const managed = runManager({
     socket: test.engineSocket,

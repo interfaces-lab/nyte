@@ -107,7 +107,7 @@ function serializeMessages(request: ModelRequest, model: Model): WireItem[] {
 function buildRequestBody(model: Model, request: ModelRequest): WireItem {
   const effort = resolveThinkingEffort(model, request.thinking);
   const maxTokensField =
-    model.compat?.["maxTokensField"] ??
+    str(model.compat?.["maxTokensField"]) ??
     (model.baseUrl.includes("api.openai.com") ? "max_completion_tokens" : "max_tokens");
   const tools = request.tools.map((tool) => ({
     type: "function",
@@ -125,10 +125,7 @@ function buildRequestBody(model: Model, request: ModelRequest): WireItem {
       model.compat?.["supportsUsageInStreaming"] === false ? undefined : { include_usage: true },
     messages: serializeMessages(request, model),
     tools: tools.length === 0 ? undefined : tools,
-    [typeof maxTokensField === "string" ? maxTokensField : "max_tokens"]: resolveMaxTokens(
-      model,
-      request,
-    ),
+    [maxTokensField]: resolveMaxTokens(model, request),
     reasoning_effort:
       effort === undefined || model.compat?.["supportsReasoningEffort"] === false
         ? undefined
@@ -224,7 +221,7 @@ export function completionsWire(fetcher: typeof fetch): Wire {
         return {
           content,
           tokens,
-          stop: toolCalls.size > 0 ? "tool_use" : finishReason === "length" ? "length" : "stop",
+          stop: finishReason === "length" ? "length" : "stop",
           failure,
           truncated: finishReason === undefined && model.compat?.["supportsFinishReason"] !== false,
         };

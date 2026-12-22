@@ -19,7 +19,6 @@ export const FAKE_CODEX = fileURLToPath(
 );
 export const FAKE_ACP = fileURLToPath(new URL("fixtures/fake-acp-agent.mjs", import.meta.url));
 
-/** A message a fake agent sent or was sent, as it logs it. */
 export interface Sent {
   readonly agent?: string;
   readonly id?: string | number;
@@ -40,10 +39,6 @@ export const readLog = (file: string): Sent[] =>
         .map((line): Sent => JSON.parse(line))
     : [];
 
-/**
- * Watches the rig's activity for records that wait on the owner. `records` holds each one once,
- * `next` waits for the next, and `stop` ends the watch.
- */
 export function watchBlocked(active: Rig) {
   const records: ActivityRecord[] = [];
   const watching = new AbortController();
@@ -75,7 +70,6 @@ export function watchBlocked(active: Rig) {
   };
 }
 
-/** Waits until the chat's run is working: it is running and shows what the agent does. */
 export async function working(events: Events): Promise<IdRun> {
   for (;;) {
     const event = await events.next();
@@ -85,7 +79,6 @@ export async function working(events: Events): Promise<IdRun> {
   }
 }
 
-/** Reads the tool results of a chat's turns, oldest first. */
 export async function toolResults(rig: Rig, chat: IdChat): Promise<ChatsMessage[]> {
   const { turns } = await rig.server.call("chats.read", { chat });
   const ids: IdEntry[] = [];

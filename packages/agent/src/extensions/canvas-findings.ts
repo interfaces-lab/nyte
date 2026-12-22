@@ -1,9 +1,7 @@
 import type { CanvasLayoutFinding } from "@nyte-ai/sdk/server";
 
-/** The widths a canvas is drawn and checked at, in pixels. */
-export const CANVAS_WIDTHS = { chat: 808, phone: 358 } as const;
+export const CANVAS_WIDTHS = { chat: 688, phone: 358 } as const;
 
-/** Lists layout findings for the model, each rule once with its fix. */
 export function describeCanvasFindings(findings: readonly CanvasLayoutFinding[]): string {
   const everywhere = Object.values(CANVAS_WIDTHS).length;
 

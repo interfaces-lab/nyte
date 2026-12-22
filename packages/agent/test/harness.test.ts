@@ -268,6 +268,7 @@ test("Claude Code runs turns in full access for every listed model with thinking
         type: "http",
         url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u),
         headers: { Authorization: expect.stringMatching(/^Bearer [0-9a-f]{48}$/u) },
+        timeout: 86_400_000,
       });
       expect(options).not.toHaveProperty("allowedTools");
       expect(options).not.toHaveProperty("disallowedTools");

@@ -241,7 +241,7 @@ test("delegation runs child chats synchronously, in background, and via await", 
   );
 });
 
-test("a stop during sleep ends the run stopped and aborts the engine", async () => {
+test("a stop during sleep takes the unanswered run back and aborts the engine", async () => {
   const { chat, events } = await newChat();
   let running: IdRun | undefined;
 
@@ -256,7 +256,7 @@ test("a stop during sleep ends the run stopped and aborts the engine", async () 
 
   const read = await rig.server.call("chats.read", { chat });
 
-  expect(read.runs?.[0]?.status).toBe("stopped");
+  expect(read.runs ?? []).toEqual([]);
   await expect.poll(() => runsAbortedUnderTheEngine).toContain(running);
 });
 

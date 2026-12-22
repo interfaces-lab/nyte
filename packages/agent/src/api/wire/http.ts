@@ -203,42 +203,6 @@ async function* parseSseEvents(
   }
 }
 
-function buildFailedMessage(
-  model: Model,
-  failure: Failure,
-  partial?: Partial<AssistantMessage>,
-): AssistantMessage {
-  return {
-    role: "assistant",
-    content: partial?.content ?? [],
-    provider: model.provider,
-    api: model.api,
-    model: model.id,
-    usage: partial?.usage ?? NO_USAGE,
-    stop: failure.class === "aborted" ? "aborted" : "error",
-    failure,
-  };
-}
-
-function buildAssistantMessage(
-  model: Model,
-  content: AssistantMessage["content"],
-  usage: Usage,
-  stop: StopReason,
-  failure?: Failure,
-): AssistantMessage {
-  const message: AssistantMessage = {
-    role: "assistant",
-    content,
-    provider: model.provider,
-    api: model.api,
-    model: model.id,
-    usage,
-    stop,
-  };
-  return failure === undefined ? message : buildFailedMessage(model, failure, message);
-}
-
 export async function streamSseRequest(options: {
   readonly model: Model;
   readonly url: string;
@@ -256,7 +220,11 @@ export async function streamSseRequest(options: {
     options.signal,
     options.fetcher,
   );
-  if (sent.kind === "failure") return buildFailedMessage(options.model, sent.failure);
+  const { id: model, provider, api } = options.model;
+  const origin = { role: "assistant", provider, api, model } as const;
+  if (sent.kind === "failure") {
+    return { ...origin, content: [], usage: NO_USAGE, stop: "stop", failure: sent.failure };
+  }
 
   let streamFailure: Failure | undefined;
   try {
@@ -269,18 +237,16 @@ export async function streamSseRequest(options: {
   }
 
   const outcome = options.finalize();
-  const failure =
-    streamFailure ??
-    outcome.failure ??
-    (outcome.truncated === true ? TRUNCATED_FAILURE : undefined);
-
-  return buildAssistantMessage(
-    options.model,
-    outcome.content,
-    calculateUsageCost(options.model, outcome.tokens, outcome.serviceTier),
-    outcome.stop,
-    failure,
-  );
+  return {
+    ...origin,
+    content: outcome.content,
+    usage: calculateUsageCost(options.model, outcome.tokens, outcome.serviceTier),
+    stop: outcome.stop,
+    failure:
+      streamFailure ??
+      outcome.failure ??
+      (outcome.truncated === true ? TRUNCATED_FAILURE : undefined),
+  };
 }
 
 export function splitToolResult(content: readonly (TextPart | ImagePart)[]): {
@@ -334,5 +300,5 @@ export function parseToolInput(json: string): {
 }
 
 export function joinUrl(base: string, path: string): string {
-  return `${base.replace(/\/+$/u, "")}/${path.replace(/^\/+/u, "")}`;
+  return `${base.replace(/\/+$/u, "")}/${path}`;
 }

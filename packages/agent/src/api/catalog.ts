@@ -7,9 +7,7 @@ import type { Link } from "../link.ts";
 import { parseJson, str } from "../read.ts";
 import { COMPAT_KEYS } from "./types.ts";
 
-/** The catalog's providers, and why the latest copy couldn't be downloaded when it couldn't. */
 export interface CatalogDownload {
-  /** The latest catalog, or the cached copy when the download failed, or none without either. */
   readonly providers: readonly Provider[];
   readonly error?: Error;
 }
@@ -22,11 +20,6 @@ const ENV_VAR_PATTERN = /\$\$|\$!|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-
 const COMMAND_TIMEOUT_MS = 10_000;
 const execFileAsync = promisify(execFile);
 
-/**
- * Downloads the model catalog, asking only for a copy newer than the one cached in the server's
- * blobs, and caches what it downloads. A failed download falls back to the cached copy and
- * carries the error. It throws only when `signal` aborts.
- */
 export async function downloadCatalog(
   link: Link,
   options: { readonly url: string; readonly fetch: typeof fetch; readonly signal: AbortSignal },
@@ -39,9 +32,7 @@ export async function downloadCatalog(
     .then((blob) => (blob.value === undefined ? undefined : parseJson(blob.value)))
     .catch(() => undefined);
   const cachedEtag = str(cachedBlob?.["etag"]);
-  const cachedProviders = readCatalog(
-    cachedBlob?.["catalog"] ?? parseJson(str(cachedBlob?.["body"]) ?? ""),
-  );
+  const cachedProviders = readCatalog(cachedBlob?.["catalog"]);
   try {
     const response = await options.fetch(options.url, {
       headers:
@@ -54,9 +45,8 @@ export async function downloadCatalog(
       return { providers: cachedProviders };
     }
     if (!response.ok) throw new Error(`The model catalog answered ${response.status}.`);
-    const catalog = parseJson(await response.text());
-    const providers = readCatalog(catalog);
-    if (catalog === undefined || providers === undefined) {
+    const providers = readCatalog(parseJson(await response.text()));
+    if (providers === undefined) {
       throw new Error("The model catalog isn't in a shape Nyte reads.");
     }
     await link
@@ -98,11 +88,6 @@ export async function downloadCatalog(
   }
 }
 
-/**
- * The catalog's providers after the owner's `models.json`, given as the file's text, with what it
- * set that was refused. A file that isn't JSON loads no custom provider, and its problem says
- * where the fault is without quoting it.
- */
 export function configureCatalog(
   catalog: readonly Provider[],
   file: string | undefined,

@@ -10,7 +10,13 @@ function serverTurn(): { readonly turn: AgentWriterTurn; readonly written: strin
   const land = (message: ChatsMessage): Promise<ChatsEntry> => {
     number += 1;
 
-    return Promise.resolve({ id: `entry_${number}`, number, run: "run_1", created_at: "", message });
+    return Promise.resolve({
+      id: `entry_${number}`,
+      number,
+      run: "run_1",
+      created_at: "",
+      message,
+    });
   };
   const refuseOpen = (method: string): void => {
     if (open.size > 0) throw new Error(`${method} refused: a call is open`);
@@ -62,4 +68,26 @@ test("a compaction lands where the agent made it, before the text it wrote after
     "append [text Here is the final answer. | call call_1]",
     "result call_1",
   ]);
+});
+
+test("a tool call from the agent is matched to the call it says it made, though it says so late", async () => {
+  const { turn } = serverTurn();
+  const writer = agentWriter(turn, {
+    tools: { names: new Set(["delegate"]), takeEdits: () => [] },
+  });
+  const calls = (id: string, task: string): void =>
+    writer.tool({ id, name: "mcp__nyte__delegate", input: { task } });
+
+  calls("call_1", "one");
+  calls("call_2", "two");
+  calls("call_3", "two");
+
+  expect(await writer.locate("delegate", { task: "two" })).toEqual({ call: "call_2" });
+  expect(await writer.locate("delegate", { task: "two" })).toEqual({ call: "call_3" });
+  expect(await writer.locate("delegate", { task: "one" })).toEqual({ call: "call_1" });
+
+  const late = writer.locate("delegate", { task: "late" });
+
+  calls("call_4", "late");
+  expect(await late).toEqual({ call: "call_4" });
 });

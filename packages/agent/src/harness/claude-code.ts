@@ -77,6 +77,7 @@ const SIGNED_OUT =
 
 const START_TIMEOUT_MS = 60_000;
 const STATUS_TIMEOUT_MS = 15_000;
+const TOOL_TIMEOUT_MS = 24 * 60 * 60_000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_STDERR_CHARS = 4000;
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
@@ -289,7 +290,11 @@ function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserM
     type: "user",
     message: {
       role: "user",
-      content: [...(text === "" ? [] : [{ type: "text" as const, text }]), ...images],
+      content: [
+        ...(input.context === undefined ? [] : [{ type: "text" as const, text: input.context }]),
+        ...images,
+        ...(text === "" ? [] : [{ type: "text" as const, text }]),
+      ],
     },
     parent_tool_use_id: null,
     uuid,
@@ -360,6 +365,7 @@ async function startSession(
                 type: "http",
                 url: session.tools.url,
                 headers: { Authorization: `Bearer ${session.tools.token}` },
+                timeout: TOOL_TIMEOUT_MS,
               },
             },
           }
@@ -522,7 +528,6 @@ async function startSession(
       try {
         await turn.completion.promise;
       } catch (error) {
-        // WARNING: Claude Code still answers the steers a failed turn left queued, so a later prompt would take their answers as its own. The session can't go on.
         if (turn.pendingMessageUuids.size > 0) spent = true;
 
         throw error;

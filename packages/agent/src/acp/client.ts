@@ -43,104 +43,54 @@ const INTERNAL_ERROR = -32_603;
 const REMOTE_CLOSE_TIMEOUT_MS = 5000;
 const CLOSE_GRACE_MS = 1000;
 
-/** The JSON-RPC error code an agent answers with when it needs the owner to sign in. */
 export const AUTH_REQUIRED = -32_000;
 
-/** A piece of a prompt: text, or an image as base64. */
 export type PromptBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
-/** Receives a session's updates and answers its permission requests. */
 interface SessionHandler {
   update(update: SessionUpdate): void;
-  /** Answers with the ID of the option chosen, or undefined to cancel the request. */
   permission(request: PermissionRequest): Promise<string | undefined>;
 }
 
-/** A session open on an ACP agent. */
 export interface AcpSession {
   readonly id: string;
-  /** What the session has cost so far, as the agent last reported it. */
   readonly cost: number | undefined;
-  /**
-   * Switches the session to a model. It resolves to false when the agent doesn't offer the model,
-   * and changes nothing when the model is already chosen.
-   */
   selectModel(modelId: string, options?: RpcCallOptions): Promise<boolean>;
-  /**
-   * Sets the session's thinking level to the one {@link pickThinking} picks from those the agent
-   * offers. It does nothing when the request is undefined or the agent has no thinking option.
-   */
   applyThinking(requested: StoreThinking | undefined, options?: RpcCallOptions): Promise<void>;
-  /**
-   * Lists the agent's models, each with `traits` and the thinking levels it offers. It switches
-   * the session to each model in turn to read its levels, and leaves out a model it can't switch
-   * to. Once `signal` aborts, the remaining models are listed without their levels.
-   */
   discoverModels(
     traits: Pick<ModelsModel, "images" | "steer">,
     signal: AbortSignal,
   ): Promise<ModelsModel[]>;
-  /**
-   * Sends a prompt and waits until it, and any prompt steered into it, has ended. `onResult` is
-   * called as each one ends. It rejects with the first error any of them hit.
-   */
   prompt(
     blocks: readonly PromptBlock[],
     onResult?: (result: PromptResult) => void,
   ): Promise<readonly PromptResult[]>;
-  /**
-   * Steers the running prompt by sending another `session/prompt` beside it, which a generation 1
-   * agent can take. It returns false when no prompt runs or the agent speaks generation 2.
-   */
   steerConcurrentPrompt(blocks: readonly PromptBlock[]): boolean;
-  /**
-   * Steers the running prompt through the `_session/steering` extension. It resolves to false when
-   * the agent asks for a new prompt instead.
-   */
   sendSteeringExtension(blocks: readonly PromptBlock[]): Promise<boolean>;
-  /** Asks the agent to stop the running prompt. */
   cancel(): Promise<void>;
-  /**
-   * Forgets the session, and closes and deletes it on the agent when the agent can. A prompt still
-   * waiting for its end is rejected.
-   */
   closeRemote(): Promise<void>;
-  /**
-   * Sets the handler of the session's updates and permission requests, replacing any before it.
-   * It returns the function that removes it.
-   */
   subscribe(handler: SessionHandler): () => void;
 }
 
-/** A connection to an ACP agent's process. */
 export interface AcpClient {
   readonly capabilities: AcpAgentCapabilities;
-  /** Whether the agent's process has ended. */
   readonly hasExited: boolean;
-  /** Signs in with one of the agent's {@link AuthMethod}s. */
   authenticate(methodId: string, options?: RpcCallOptions): Promise<void>;
   logout(options?: RpcCallOptions): Promise<void>;
-  /** Lists the accounts the agent is signed in to, or none when the agent can't say. */
   readAccounts(options?: RpcCallOptions): Promise<Listed["accounts"]>;
-  /** Starts a session in `cwd` with the MCP servers given, in the protocol's shape. */
   createSession(
     cwd: string,
     mcpServers: readonly unknown[],
     options?: RpcCallOptions,
   ): Promise<AcpSession>;
-  /**
-   * Opens an earlier session. It uses `session/resume` when the agent speaks generation 2 or
-   * offers resuming, and `session/load` otherwise.
-   */
   resumeOrLoadSession(
     sessionId: string,
     cwd: string,
     mcpServers: readonly unknown[],
     options?: RpcCallOptions,
   ): Promise<AcpSession>;
-  /** Closes the agent's stdin, waits up to a second for it to exit, then ends its process. */
   close(): Promise<void>;
 }
 
@@ -156,11 +106,6 @@ interface PromptBatchState {
   readonly onResult?: (result: PromptResult) => void;
 }
 
-/**
- * Starts an ACP agent and initializes it. `timeoutMs` and `signal` bound only the `initialize`
- * call. With `terminalAuth`, the client tells the agent it can sign in from a terminal. The caller
- * closes the client. When `initialize` fails, the agent's process is ended and the error rethrown.
- */
 export async function connectAcp(options: {
   readonly command: AgentCommand;
   readonly timeoutMs: number;
@@ -380,10 +325,6 @@ export async function connectAcp(options: {
   }
 }
 
-/**
- * Picks the answer that allows a permission request: allow always, then allow once, then any
- * option that isn't a rejection. It returns undefined when every option rejects.
- */
 export function findDefaultAllowOptionId(
   options: PermissionRequest["options"],
 ): string | undefined {

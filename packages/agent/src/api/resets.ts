@@ -1,10 +1,5 @@
 import { num, parseJson, record } from "../read.ts";
 
-/**
- * When a refusal says the account's quota resets, in milliseconds since the epoch: ChatGPT names
- * it in the body, as `resets_at` in seconds or `resets_in_seconds`, and a Claude subscription in
- * the `anthropic-ratelimit-unified-reset` header, in seconds.
- */
 export function quotaResetsAt(
   headers: Headers,
   body: string,

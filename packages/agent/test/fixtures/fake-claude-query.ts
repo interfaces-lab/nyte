@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelInfo, Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeQuery, ClaudeRun } from "../../src/harness/claude-code.ts";
+import { record, str } from "../../src/read.ts";
+import { callNyteTool } from "./nyte-tool.ts";
 
 export const FAKE_CLAUDE_MODELS: ModelInfo[] = [
   {
@@ -66,7 +68,7 @@ function readText(message: SDKUserMessage): string {
 
   return typeof content === "string"
     ? content
-    : content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    : content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
 export function fakeClaude(): FakeClaude {
@@ -237,6 +239,27 @@ export function fakeClaude(): FakeClaude {
           result: "API Error: 529 Overloaded",
           api_error_status: 529,
         });
+
+        return;
+      }
+
+      if (text.startsWith("delegate ")) {
+        const input: unknown = JSON.parse(text.slice("delegate ".length));
+        const server = record(options.mcpServers?.["nyte"]);
+        const call = uses("mcp__nyte__delegate", record(input) ?? {});
+        const report = await callNyteTool(
+          {
+            url: str(server?.["url"]) ?? "",
+            authorization: str(record(server?.["headers"])?.["Authorization"]) ?? "",
+          },
+          "delegate",
+          input,
+          { "claudecode/toolUseId": call },
+        );
+
+        result(call, report);
+        says("text", `The report: ${report}`);
+        ends(answered);
 
         return;
       }

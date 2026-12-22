@@ -22,6 +22,7 @@ function track(writes?: Written[]): ReturnType<typeof createTurnUpdateTracker> {
     tool: (call) => void writes?.push({ type: "tool", id: call.id, name: call.name }),
     toolOutput: (id, text) => void writes?.push({ type: "output", id, text }),
     toolResult: (id, result) => void writes?.push({ type: "result", id, text: result.text }),
+    locate: () => Promise.resolve(undefined),
     compact: () => undefined,
     usage: () => undefined,
     takeText: () => "",

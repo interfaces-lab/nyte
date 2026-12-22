@@ -53,17 +53,9 @@ export interface ProviderEngine {
   list(): Listing;
   watch(changed: () => void): () => void;
   refresh(signal: AbortSignal): Promise<void>;
-  /**
-   * Signs in to a provider the engine owns. It returns undefined when the provider keeps its own
-   * accounts, so the owner signs in inside the agent itself.
-   */
   signIn?(request: SignIn): Promise<void> | undefined;
   selectAccount?(account: AccountRef, signal: AbortSignal): Promise<void>;
   renameAccount?(account: AccountRef, label: string, signal: AbortSignal): Promise<void>;
-  /**
-   * Removes an account, or signs an agent out. It returns undefined when the provider keeps its
-   * own accounts.
-   */
   removeAccount?(account: AccountRef, signal: AbortSignal): Promise<void> | undefined;
   offered?(provider: string): readonly ModelsModel[];
   probe?(request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]>;

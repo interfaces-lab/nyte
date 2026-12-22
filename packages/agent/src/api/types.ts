@@ -4,7 +4,6 @@ import { pickThinking, THINKING_LEVELS } from "../thinking.ts";
 
 export const OPENAI_ORIGINATOR = "nyte";
 
-/** The compatibility flags the wires read. The model catalog's cache keeps only these. */
 export const COMPAT_KEYS = [
   "forceAdaptiveThinking",
   "maxTokensField",
@@ -62,7 +61,7 @@ export interface ToolResultMessage {
   readonly failed: boolean;
 }
 
-export type StopReason = "stop" | "length" | "tool_use" | "error" | "aborted";
+export type StopReason = "stop" | "length";
 
 export interface Usage {
   readonly input: number;
@@ -125,23 +124,13 @@ export type Auth =
       readonly headers: Readonly<Record<string, string>>;
     };
 
-/**
- * What a streamed delta adds to: the reply's text, its thinking, or the JSON arguments of a tool
- * call, which arrive as fragments of one JSON object that only parses once the call ends.
- */
 export type DeltaKind = "text" | "thinking" | "tool_input";
 
-/** The tool call a `tool_input` delta belongs to. */
 export interface DeltaCall {
   readonly id: string;
-  /** The tool's name as the request offered it. */
   readonly name: string;
 }
 
-/**
- * Takes one streamed delta of the block at `index`. A `tool_input` delta always comes with `call`,
- * and its `text` is the next fragment of the call's arguments JSON, or empty when the call starts.
- */
 export type DeltaHandler = (kind: DeltaKind, index: number, text: string, call?: DeltaCall) => void;
 
 export type Wire = (
@@ -159,10 +148,6 @@ export function extractText(
   return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(separator);
 }
 
-/**
- * The thinking levels a model offers, from least to most. A reasoning model offers every level its
- * map doesn't set to null, except `xhigh` and `max`, which it offers only when the map names them.
- */
 export function supportedThinkingLevels(
   model: Pick<Model, "reasoning" | "thinkingLevelMap">,
 ): StoreThinking[] {
@@ -175,11 +160,6 @@ export function supportedThinkingLevels(
   );
 }
 
-/**
- * What a request sends for a thinking level, from the model's map, or undefined to send nothing.
- * A level the model doesn't offer is moved to one it does, as {@link pickThinking} picks it, and a
- * level the map doesn't name is sent by its own name.
- */
 export function resolveThinkingEffort(
   model: Pick<Model, "reasoning" | "thinkingLevelMap">,
   level: StoreThinking | undefined,

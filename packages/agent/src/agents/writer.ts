@@ -1,4 +1,6 @@
 import { randomUUIDv7 } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type {
   ApiJSONObject,
@@ -7,66 +9,42 @@ import type {
   ChatsWrite,
   StoreUsage,
 } from "@nyte-ai/sdk/server";
-import type { Turn } from "../turn.ts";
+import type { ToolPlace, Turn } from "../turn.ts";
 import { TOOLS_SERVER_NAME } from "./tools.ts";
 import type { AgentTools } from "./tools.ts";
 
-interface AgentTool {
-  readonly id: string;
+export interface AgentCall {
   readonly name: string;
   readonly input?: ApiJSONObject;
 }
 
-/** The result of a tool the agent ran itself. */
+interface AgentTool extends AgentCall {
+  readonly id: string;
+}
+
 export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
-  /** The file changes the tool made. Edits a served Nyte tool made are added to them. */
   readonly edits?: ChatsWrite[];
 }
 
-/** What the writer needs of a turn: it shows live work and saves entries. */
 export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact">;
 
 export interface AgentWriterOptions {
-  /**
-   * The Nyte tools served to the agent. A call to one of them is saved under its bare name, and
-   * its result carries the edits the tool made.
-   */
   readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
-  /**
-   * Saves nothing to the chat, for a run that only writes a summary. Text and thinking are still
-   * shown live, and the text is kept for {@link AgentWriter.takeText}. Tool calls are dropped.
-   */
   readonly textOnly?: boolean;
 }
 
-/**
- * Turns what an external agent streams into a chat's live work and entries. Text and thinking are
- * shown as they arrive, and saved when a tool call ends, a summary is written or
- * {@link AgentWriter.finish} runs.
- * Writes go to the server in order.
- */
 export interface AgentWriter {
   text(delta: string): void;
   thinking(delta: string): void;
   tool(call: AgentTool): void;
   toolOutput(id: string, delta: string): void;
   toolResult(id: string, result: AgentToolResult): void;
-  /**
-   * Saves a summary the agent wrote of the chat, after the text before it. A blank summary is
-   * ignored.
-   */
+  locate(name: string, input: ApiJSONObject): Promise<ToolPlace | undefined>;
   compact(summary: string): void;
-  /** Adds to the usage saved with the next entry. */
   usage(usage: StoreUsage): void;
-  /** Returns the text not yet saved, and drops all of it, thinking included. */
   takeText(): string;
-  /**
-   * Ends every tool call still open with a result that says the agent gave none, saves what is
-   * left, and waits for every write. It throws the first write the server refused, unless the run
-   * had already ended.
-   */
   finish(): Promise<void>;
 }
 
@@ -84,22 +62,19 @@ interface InFlightTool {
 }
 
 const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u");
+const LOCATE_EVERY_MS = 20;
+const LOCATE_TRIES = 50;
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
-/**
- * Reads the bare name of a Nyte tool from the name an agent gave its call, such as
- * `mcp__nyte__delegate`, `nyte.delegate` or `nyte/delegate`. When `offered` is given, only the
- * names in it count. It returns undefined for any other tool.
- */
 export function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
   const tool = NYTE_TOOL.exec(name)?.[1];
 
   return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
 }
 
-/** Makes the {@link AgentWriter} of one run of `turn`. */
 export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions = {}): AgentWriter {
   const { tools, textOnly = false } = options;
   const inFlightTools = new Map<string, InFlightTool>();
+  const located = new Set<string>();
   let bufferedParts: BufferedPart[] = [];
   let pendingUsage: StoreUsage | undefined;
   let writeQueue = Promise.resolve();
@@ -203,7 +178,30 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
 
     toolResult: commitToolResult,
 
-    // WARNING: Don't hold a summary back until the running calls end: text written after it would land before it, where a model reading from the summary on never sees it.
+    // WARNING: An agent's call can reach the MCP server before the agent says it made it, so this waits a moment for the call to show up.
+    async locate(name, input) {
+      for (let tries = 0; tries < LOCATE_TRIES; tries++) {
+        const running = [...inFlightTools];
+        const [call] =
+          running.find(
+            ([id, tool]) =>
+              !located.has(id) && tool.name === name && isDeepStrictEqual(tool.input, input),
+          ) ?? [];
+
+        if (call !== undefined) {
+          located.add(call);
+
+          return { call };
+        }
+        const [parent] = running.findLast(([, tool]) => tool.name === "codemode") ?? [];
+
+        if (parent !== undefined) return { parent };
+        await sleep(LOCATE_EVERY_MS);
+      }
+
+      return undefined;
+    },
+
     compact(summary) {
       if (textOnly) return;
       const trimmed = summary.trim();

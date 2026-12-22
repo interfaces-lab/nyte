@@ -3,10 +3,12 @@
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { callNyteTool } from "./nyte-tool.ts";
 
 const log = process.env.FAKE_CODEX_LOG;
 const waiting = new Map();
 const threads = new Map();
+const servers = new Map();
 let nextRequest = 0;
 let experimental = false;
 let steered;
@@ -93,6 +95,37 @@ async function runTurn(threadId, turnId, text) {
       message: "You've hit your usage limit.",
       codexErrorInfo: "usageLimitExceeded",
     });
+
+    return;
+  }
+
+  if (text.startsWith("delegate ")) {
+    const input = JSON.parse(text.slice("delegate ".length));
+    const server = servers.get(threadId);
+    const value = {
+      type: "mcpToolCall",
+      id: `exec-delegate-${n}`,
+      server: "nyte",
+      tool: "delegate",
+      arguments: input,
+      status: "inProgress",
+    };
+
+    item(threadId, "started", value);
+    const report = await callNyteTool(
+      { url: server.url, authorization: server.http_headers.Authorization },
+      "delegate",
+      input,
+      { callId: value.id },
+    );
+
+    item(threadId, "completed", {
+      ...value,
+      status: "completed",
+      result: { content: [{ type: "text", text: report }] },
+    });
+    say(threadId, `msg-${n}-delegated`, `The report: ${report}`);
+    complete(threadId, turnId, "completed");
 
     return;
   }
@@ -283,6 +316,7 @@ function threadStarted(params, id) {
   }
 
   threads.set(id, params.cwd);
+  servers.set(id, params.config?.mcp_servers?.nyte);
   notify("thread/started", { thread: { id } });
 
   return { result: { thread: { id } } };
@@ -311,7 +345,7 @@ function handle({ id, method, params }) {
       return threadStarted(params, params.threadId);
     case "turn/start": {
       const turnId = `turn-${process.pid}-${id}`;
-      const text = params.input.find((input) => input.type === "text")?.text ?? "";
+      const text = params.input.findLast((input) => input.type === "text")?.text ?? "";
 
       setImmediate(() => void runTurn(params.threadId, turnId, text.split("\n").at(-1)));
 

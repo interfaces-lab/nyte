@@ -44,6 +44,7 @@ const SIGNED_OUT =
   "Codex isn't signed in. Run `codex login` in a terminal, then refresh the models.";
 
 const START_TIMEOUT_MS = 30_000;
+const TOOL_TIMEOUT_S = 24 * 60 * 60;
 const CLOSE_GRACE_MS = 3000;
 
 const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
@@ -211,6 +212,9 @@ function thinkingToEffort(thinking: StoreThinking | undefined): string | undefin
 
 function formatPromptInput(prompt: AgentPrompt): unknown[] {
   return [
+    ...(prompt.context === undefined
+      ? []
+      : [{ type: "text", text: prompt.context, text_elements: [] }]),
     { type: "text", text: prompt.text, text_elements: [] },
     ...prompt.images.map((image) => ({ type: "localImage", path: image.path })),
   ];
@@ -266,6 +270,7 @@ async function startSession(command: string, session: SessionOptions): Promise<H
                 [TOOLS_SERVER_NAME]: {
                   url: session.tools.url,
                   http_headers: { Authorization: `Bearer ${session.tools.token}` },
+                  tool_timeout_sec: TOOL_TIMEOUT_S,
                 },
               },
             },
@@ -593,8 +598,9 @@ function handleItemCompleted(turn: ActiveTurn, item: Json | undefined): void {
 
     if (spawnCompleted) {
       writer.tool({ id, ...tool });
-      for (const thread of strings(item["receiverThreadIds"]))
+      for (const thread of strings(item["receiverThreadIds"])) {
         turn.delegateCallByAgentThread.set(thread, id);
+      }
     }
     for (const [thread, state] of Object.entries(record(item["agentsStates"]) ?? {})) {
       const call = turn.delegateCallByAgentThread.get(thread);

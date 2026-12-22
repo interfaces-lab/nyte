@@ -10,7 +10,7 @@ const MAX_ITEMS = 32;
 
 const WAIT_MS = 120_000;
 
-const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` } as const;
+const nonBlank = { type: "string", pattern: String.raw`\S` } as const;
 
 const questionParameters = {
   type: "object",
@@ -104,7 +104,7 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
         title: "Ask",
         kind: "ask",
         description:
-          "Ask the user questions with choices and wait up to two minutes for the answers. Use it when a decision is theirs to make. If they don't answer in time, keep working; the answer arrives later as a message. If they dismiss it, keep working with your best judgment.",
+          "Ask the user when a decision is theirs. Waits two minutes; then keep working, and the answer arrives as a message. If they dismiss it, use your best judgment.",
         input: questionParameters,
       },
     ],

@@ -41,10 +41,8 @@ export function findExecutable(
 }
 
 /**
- * The environment an agent's process starts with. It is `env` with `PATH` extended by the usual
- * install folders, such as `~/.local/bin` and `/opt/homebrew/bin`, and `extra` on top.
  * `ELECTRON_RUN_AS_NODE` is removed, so an Electron app the agent starts runs as itself and not as
- * Node. A variable set to undefined in `extra` is removed too.
+ * Node.
  */
 export function agentEnv(
   env: NodeJS.ProcessEnv,

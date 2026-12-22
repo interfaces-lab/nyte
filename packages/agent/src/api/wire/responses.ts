@@ -113,6 +113,8 @@ function serializeInput(transcript: readonly Message[], model: Model): WireItem[
             call_id: sanitizeCallId(part.id),
             name: part.name,
             arguments: JSON.stringify(part.input),
+            // WARNING: OpenAI returned the call as completed, and GPT-6.2+ drops the reasoning after a call that is sent back any other way.
+            status: "completed",
           },
         ];
       }
@@ -357,11 +359,7 @@ export function responsesWire(fetcher: typeof fetch): Wire {
         return {
           content,
           tokens: state.tokens,
-          stop: content.some((part) => part.type === "tool_call")
-            ? "tool_use"
-            : state.ended === "incomplete"
-              ? "length"
-              : "stop",
+          stop: state.ended === "incomplete" ? "length" : "stop",
           serviceTier:
             state.serviceTier === "priority" || state.serviceTier === "flex"
               ? state.serviceTier

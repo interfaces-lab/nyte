@@ -20,8 +20,7 @@ const RENDER_INPUT = {
     },
     canvas: {
       ...str,
-      description:
-        "The id of a canvas to update. The update is added as its next version where the chat is now; the canvas isn't redrawn at its first call.",
+      description: "The id of a canvas to update, shown as a new version.",
     },
     height: { type: "integer", minimum: 80, maximum: 2000, description: "Initial height in px." },
   },
@@ -55,11 +54,6 @@ const SKILL = [
   "",
 ].join("\n");
 
-/**
- * The canvas extension: canvas_render and the canvas skill, which holds the kit's
- * guide. It writes the skill into `skillDir` at once, so the skill is there when the server reads
- * it at registration.
- */
 export const canvasExtension = (skillDir: string): Extension => {
   const skill = join(skillDir, "SKILL.md");
 
@@ -79,7 +73,7 @@ export const canvasExtension = (skillDir: string): Extension => {
           kind: "render",
           subject: "title",
           streams_input: true,
-          description: `Show the user a chart, table, dashboard or diagram inline in the chat. \`source\` is a TSX module whose default export is a React component built with the \`nyte/canvas\` kit. Before your first canvas, read the canvas skill (${skill}) for the kit and its rules.`,
+          description: `Show the user a chart, table, dashboard or diagram inline in the chat. Read the canvas skill (${skill}) before your first one.`,
           input: RENDER_INPUT,
         },
       ],
