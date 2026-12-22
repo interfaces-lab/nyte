@@ -1,13 +1,14 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { create, props } from "@stylexjs/stylex";
-import { useRef } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { intent } from "./surface-theme.ts";
 import type { Tint } from "./surface-theme.ts";
 import { text } from "./styles/text.stylex.ts";
 import { role } from "./styles/vars.stylex.ts";
 import { Button } from "./button.tsx";
+import { CheckboxField } from "./checkbox.tsx";
 import { Dialog } from "./dialog.tsx";
 
 const styles = create({
@@ -17,10 +18,8 @@ const styles = create({
   },
 });
 
-/** Makes a handle that opens a `ConfirmDialog` for one item, with `openWithPayload(item)`. */
 export const createConfirmHandle = AlertDialog.createHandle;
 
-/** Opens and closes a `ConfirmDialog` from outside it, carrying the item being confirmed. */
 export type ConfirmHandle<Payload> = AlertDialog.Handle<Payload>;
 
 interface ConfirmContent {
@@ -30,16 +29,65 @@ interface ConfirmContent {
   readonly onConfirm: () => void;
 }
 
+function ConfirmActions({
+  cancelRef,
+  pending,
+  confirmLabel,
+  onConfirm,
+  onDontAskAgain,
+}: Pick<ConfirmContent, "confirmLabel" | "onConfirm"> & {
+  readonly cancelRef: RefObject<HTMLButtonElement | null>;
+  readonly pending: boolean;
+  readonly onDontAskAgain: (() => void) | undefined;
+}): ReactElement {
+  const [dontAskAgain, setDontAskAgain] = useState(false);
+
+  return (
+    <>
+      {onDontAskAgain !== undefined && (
+        <CheckboxField
+          label="Don't ask again"
+          checked={dontAskAgain}
+          disabled={pending}
+          onCheckedChange={setDontAskAgain}
+        />
+      )}
+      <Dialog.Footer>
+        <Dialog.Close
+          ref={cancelRef}
+          render={
+            <Button variant="outline" disabled={pending} focusableWhenDisabled>
+              Cancel
+            </Button>
+          }
+        />
+        <Button
+          variant="solid"
+          tone="danger"
+          loading={pending}
+          onClick={() => {
+            if (dontAskAgain) onDontAskAgain?.();
+            onConfirm();
+          }}
+        >
+          {confirmLabel}
+        </Button>
+      </Dialog.Footer>
+    </>
+  );
+}
+
 /**
- * Asks before a destructive action. Open it with `open`, or for content that depends on what is
- * being confirmed, through a handle's `openWithPayload`: Base UI keeps the payload through the
- * exit animation, so the text never blanks while the dialog closes.
+ * Open it with `open`, or for content that depends on what is being confirmed, through a handle's
+ * `openWithPayload`: Base UI keeps the payload through the exit animation, so the text never blanks
+ * while the dialog closes.
  */
 export function ConfirmDialog<Payload>(
   input: Pick<AlertDialog.Popup.Props, "finalFocus"> & {
     readonly pending?: boolean;
     readonly error?: string;
     readonly tint?: Tint;
+    readonly onDontAskAgain?: () => void;
   } & (
       | (ConfirmContent & { readonly open: boolean; readonly onClose: () => void })
       | {
@@ -49,7 +97,7 @@ export function ConfirmDialog<Payload>(
         }
     ),
 ): ReactElement {
-  const { pending = false, error, tint, finalFocus, onClose } = input;
+  const { pending = false, error, tint, finalFocus, onClose, onDontAskAgain } = input;
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -84,19 +132,13 @@ export function ConfirmDialog<Payload>(
                   {error}
                 </p>
               )}
-              <Dialog.Footer>
-                <Dialog.Close
-                  ref={cancelRef}
-                  render={
-                    <Button variant="outline" disabled={pending} focusableWhenDisabled>
-                      Cancel
-                    </Button>
-                  }
-                />
-                <Button variant="solid" tone="danger" loading={pending} onClick={content.onConfirm}>
-                  {content.confirmLabel}
-                </Button>
-              </Dialog.Footer>
+              <ConfirmActions
+                cancelRef={cancelRef}
+                pending={pending}
+                confirmLabel={content.confirmLabel}
+                onConfirm={content.onConfirm}
+                onDontAskAgain={onDontAskAgain}
+              />
             </Dialog.Popup>
           )
         );

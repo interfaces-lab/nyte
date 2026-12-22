@@ -1,7 +1,3 @@
-/*
- * In forced colours mode, such as Windows High Contrast, every colour role takes a system colour.
- * The roles are important so a tinted or danger scope can't bring its own colours back.
- */
 @layer base {
   @media (forced-colors: active) {
     * {

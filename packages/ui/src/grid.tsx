@@ -21,9 +21,8 @@ const styles = create({
   layout: (gap: string, columns: string) => ({ gap, gridTemplateColumns: columns }),
 });
 
-/** The props of {@linkcode Grid}: a `div`'s props and how it sizes its columns. */
 export type GridProps = StyledProps<ComponentProps<"div">, Restyle<"Grid">> & {
-  /** How many columns to show. `"auto"`, the default, fits as many as `minWidth` allows. */
+  /** `"auto"`, the default, fits as many as `minWidth` allows. */
   readonly columns?: number | "auto";
   /** The narrowest a column can be, in pixels or as a CSS length. Defaults to 160. */
   readonly minWidth?: number | string;
@@ -31,7 +30,6 @@ export type GridProps = StyledProps<ComponentProps<"div">, Restyle<"Grid">> & {
   readonly gap?: Gap;
 };
 
-/** Lays out its children in equal columns that fold onto more rows as the grid narrows. */
 export function Grid({
   columns = "auto",
   minWidth = 160,

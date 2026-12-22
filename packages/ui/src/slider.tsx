@@ -106,26 +106,16 @@ function SliderThumb({
   );
 }
 
-/**
- * Picks a value by dragging a thumb along a track. Build it from `Root`, `Control`, `Track`,
- * `Indicator` and `Thumb`, with `Label` and `Value` when the slider shows its own text.
- */
 export const Slider = {
-  /** Holds the value, range and step. Thumbs sit flush with the track's ends by default. */
+  /** Thumbs sit flush with the track's ends by default. */
   Root: SliderRoot,
-  /** A visible label, linked to the thumbs as their name. */
   Label: styled("Slider.Label", SliderPrimitive.Label, [text.base, styles.label]),
-  /** The current value as text, in small tabular figures. */
   Value: styled("Slider.Value", SliderPrimitive.Value, styles.value),
-  /** The area that takes the pointer and gives the track its hit area. */
   Control: styled("Slider.Control", SliderPrimitive.Control, styles.control),
-  /** The rail the thumb moves along. */
   Track: styled("Slider.Track", SliderPrimitive.Track, styles.track),
-  /** Fills the track up to the thumb, or between two thumbs, in the accent colour. */
   Indicator: styled("Slider.Indicator", SliderPrimitive.Indicator, [
     intent.primary,
     styles.indicator,
   ]),
-  /** The handle people drag. It holds the hidden range input that takes keyboard focus. */
   Thumb: SliderThumb,
 };

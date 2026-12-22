@@ -17,38 +17,26 @@ const styles = create({
 
 const toggleSizes: Record<InputSize, ButtonSize> = { sm: "xs", md: "sm", lg: "md", xl: "lg" };
 
-/**
- * The props of {@linkcode PasswordField}. Props for the `input` go to the input, and `xstyle`,
- * `className` and `style` go to the frame.
- */
+/** Props for the `input` go to the input, and `xstyle`, `className` and `style` go to the frame. */
 export type PasswordFieldProps = StyledProps<
   Omit<PasswordFieldPrimitive.Input.Props, "size" | "render" | "className" | "style">,
   Restyle<"PasswordField">
 > & {
-  /** How the frame is drawn, as for `InputGroup`. Defaults to `raised`. */
+  /** Defaults to `raised`. */
   readonly variant?: ComponentProps<typeof InputGroup>["variant"];
-  /** The field's height. The eye button is one size smaller. Defaults to `md`. */
+  /** Defaults to `md`. */
   readonly size?: InputSize;
-  /** Shows the field as invalid or disabled. */
   readonly state?: ControlState;
-  /** Shows a focus ring when the field gets keyboard focus. Defaults to `true`. */
+  /** Defaults to `true`. */
   readonly focusRing?: boolean;
-  /** Disables the field and its eye button. */
   readonly disabled?: boolean;
-  /** Whether the value shows as plain text, for a field whose visibility you control. */
   readonly revealed?: boolean;
-  /** Whether the value starts out showing, for a field that keeps its own state. */
   readonly defaultRevealed?: boolean;
-  /** Called when the value is about to show or hide, from the button or from the form. */
   readonly onRevealedChange?: PasswordFieldPrimitive.Root.Props["onRevealedChange"];
-  /** The eye button's name and tooltip. Defaults to "Show password". */
+  /** Defaults to "Show password". */
   readonly toggleLabel?: string;
 };
 
-/**
- * A field for a password or secret, with a button that shows it as plain text. It draws the
- * `InputGroup` frame around an `Input`, and submitting its form hides the value again.
- */
 export function PasswordField({
   variant = "raised",
   size = "md",

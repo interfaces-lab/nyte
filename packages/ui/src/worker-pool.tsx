@@ -138,10 +138,7 @@ registerCustomTheme("nyte-editor-light", async () => textmateEditorThemes.light,
 registerCustomTheme("nyte-editor-dark", async () => editorThemes.dark, "zed");
 registerCustomTheme("nyte-editor-dark", async () => textmateEditorThemes.dark, "textmate");
 
-/**
- * Nyte's themes on the Highlights backend, which parses a file several times faster than Shiki's
- * TextMate grammars. Pierre runs one backend per page, so every surface on a page takes it.
- */
+/** Pierre runs one backend per page, so every surface on a page takes it. */
 export const PIERRE_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-light", dark: "nyte-dark" },
   preferredHighlighter: "highlights",

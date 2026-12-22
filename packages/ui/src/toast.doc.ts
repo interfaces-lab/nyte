@@ -36,13 +36,6 @@ export const doc: ComponentDoc<typeof import("./toast.tsx")> = {
     ToastStack: {
       summary:
         "Where the toasts show: stacked up from the bottom end corner of the window. Older toasts tuck behind the newest one and fan out while the pointer is over them. Swiping a toast down or right dismisses it.",
-      props: {
-        above: {
-          description:
-            "The CSS anchor name of an element at the bottom of the window that the toasts stay clear of, such as a composer. Give that element the same `anchorName`.",
-          type: "string",
-        },
-      },
     },
   },
 };

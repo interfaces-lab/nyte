@@ -13,10 +13,6 @@ import { useMountEffect } from "../use-mount-effect.ts";
 import { loadDeferred, useDeferred } from "./deferred.ts";
 import type { Runtimes } from "./deferred.ts";
 
-/**
- * The styles of {@linkcode CodeBlock}'s frame, its scrolling box and its `pre`, for an editor that
- * draws its own editable code block to match.
- */
 export const codeBlockStyles = create({
   figure: {
     position: "relative",
@@ -141,7 +137,6 @@ function useHighlighter(language: string): void {
   });
 }
 
-/** Highlighted code with no frame, such as a signature inside a popup. */
 export function CodeText({
   code,
   language: asked,
@@ -156,7 +151,6 @@ export function CodeText({
   return <HighlightedCode code={code} language={language} streaming={false} />;
 }
 
-/** A framed block of highlighted code with a button that copies it. */
 export function CodeBlock({
   code,
   language: asked,

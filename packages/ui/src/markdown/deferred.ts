@@ -7,7 +7,6 @@ const entries = {
 
 type Name = keyof typeof entries;
 
-/** The modules `Markdown` loads only when a message first needs them, by name. */
 export type Runtimes = { [Key in Name]: Awaited<ReturnType<(typeof entries)[Key]>> };
 
 const loaders: { [Key in Name]: () => Promise<Runtimes[Key]> } = entries;
@@ -28,10 +27,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/**
- * Loads a deferred module once and shares it with every caller. A failed load rejects, marks the
- * module as failed for {@linkcode useDeferred}, and is tried again on the next call.
- */
 export function loadDeferred<Key extends Name>(name: Key): Promise<Runtimes[Key]> {
   const ready = published[name];
 
@@ -55,11 +50,6 @@ export function loadDeferred<Key extends Name>(name: Key): Promise<Runtimes[Key]
   );
 }
 
-/**
- * Reads a deferred module without loading it. It returns the module once {@linkcode loadDeferred}
- * has it, `"failed"` after a load fails, and `undefined` before then, and it re-renders when that
- * changes.
- */
 export function useDeferred<Key extends Name>(name: Key): Runtimes[Key] | "failed" | undefined {
   const read = (): Runtimes[Key] | "failed" | undefined =>
     published[name] ?? (failed.has(name) ? "failed" : undefined);

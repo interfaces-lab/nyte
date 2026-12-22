@@ -43,10 +43,8 @@ const styles = create({
   neutralDot: { backgroundColor: role.contentTertiary },
 });
 
-/** The props of {@linkcode Badge}: a `span`'s props, its tone and whether it shows a dot. */
 export type BadgeProps = StyledProps<ComponentProps<"span">, Restyle<"Badge">> & BadgeOptions;
 
-/** A short status or count in a small tinted label, such as "Passing" or "3 new". */
 export function Badge({
   tone = "neutral",
   dot = false,

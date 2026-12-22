@@ -22,7 +22,7 @@ import { Icon } from "./icon.tsx";
 import { Spinner } from "./spinner.tsx";
 import { useMountEffect } from "./use-mount-effect.ts";
 
-/** What Nyte stores on each toast. `toast.add` fills it in. */
+/** `toast.add` fills it in. */
 export interface ToastData {
   /** When the toast was last added, in milliseconds since the epoch. */
   readonly at?: number;
@@ -30,7 +30,6 @@ export interface ToastData {
   readonly count?: number;
 }
 
-/** What `toast.add` takes, such as `type`, `title`, `description` and `actionProps`. */
 export type ToastOptions = ToastManagerAddOptions<ToastData>;
 
 const WIDTH = `min(${toastSize.width}, calc(100vw - 2 * ${space.s4}))`;
@@ -63,10 +62,6 @@ const styles = create({
     insetBlockEnd: space.s5,
     insetInlineEnd: space.s5,
   },
-  above: (anchor: string) => ({
-    positionAnchor: anchor,
-    insetBlockEnd: `calc(anchor(top, ${space.s2}) + ${space.s3})`,
-  }),
   root: {
     "--nyte-hairline-elevation": shadow.shadowLg,
     "--_gap": space.s2,
@@ -92,6 +87,7 @@ const styles = create({
     backgroundColor: role.bgElevated,
     color: role.contentPrimary,
     userSelect: "none",
+    WebkitAppRegion: "no-drag",
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: 1,
     outlineColor: appearance.focusRing,
@@ -277,7 +273,7 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
   );
 }
 
-function ToastCards({ above }: { readonly above: string | undefined }): ReactElement[] {
+function ToastCards(): ReactElement[] {
   return Toast.useToastManager<ToastData>().toasts.map((item) => {
     const copy = item.type === "error" ? copyText(item.title, item.description) : undefined;
     const count = item.data?.count ?? 1;
@@ -299,7 +295,6 @@ function ToastCards({ above }: { readonly above: string | undefined }): ReactEle
         {...props(
           styles.root,
           styles.placed,
-          above !== undefined && styles.above(above),
           count > 1 && styles.bump(count % 2 === 1),
           styles.bridge,
           hairline.floatingRing,
@@ -396,11 +391,7 @@ function stamped(id: string, options: ToastOptions, at: number, count: number): 
   };
 }
 
-/**
- * Shows and closes toasts from anywhere. Adding an identical toast while it shows counts it up
- * instead of stacking a copy. A `warning` or `error` stays until it is dismissed unless its
- * `timeout` says otherwise.
- */
+/** A `warning` or `error` stays until it is dismissed unless its `timeout` says otherwise. */
 export const toast: ToastManager<ToastData> = { ...manager, add };
 
 /** Connects `toast` to the toasts on screen and shows at most three at a time. Wrap the app in one. */
@@ -436,12 +427,8 @@ function registerStack(id: string): () => void {
   };
 }
 
-/**
- * Where the toasts show: stacked up from the window's bottom end corner. `above` names the CSS
- * anchor of an element at the window's bottom that the stack stays clear of, such as a composer.
- * Only the first stack mounted shows toasts.
- */
-export function ToastStack({ above }: { readonly above?: string }): ReactElement | null {
+/** Only the first stack mounted shows toasts. */
+export function ToastStack(): ReactElement | null {
   const id = useId();
   const owner = useSyncExternalStore(
     subscribeStacks,
@@ -455,11 +442,8 @@ export function ToastStack({ above }: { readonly above?: string }): ReactElement
 
   return (
     <Toast.Portal>
-      <Toast.Viewport
-        data-slot="toast-viewport"
-        {...props(styles.viewport, styles.placed, above !== undefined && styles.above(above))}
-      >
-        <ToastCards above={above} />
+      <Toast.Viewport data-slot="toast-viewport" {...props(styles.viewport, styles.placed)}>
+        <ToastCards />
       </Toast.Viewport>
     </Toast.Portal>
   );

@@ -31,11 +31,9 @@ const TONES = {
   danger: [intent.danger, styles.accent],
 } as const;
 
-/** The props of {@linkcode Text}: a `span`'s props, `render` for another element, and its look. */
 export type TextProps = StyledProps<useRender.ComponentProps<"span">, Restyle<"Text">> &
   TextOptions;
 
-/** Body text in one of the type scale's sizes and a tone, such as a caption or a status line. */
 export function Text({
   size = "base",
   tone = "primary",

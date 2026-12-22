@@ -34,18 +34,11 @@ const styles = create({
   current: { color: role.contentPrimary, fontWeight: type.weightMedium },
 });
 
-/** The props of {@linkcode Breadcrumbs}: a `nav`'s props and the size of its crumbs. */
 export type BreadcrumbsProps = StyledProps<ComponentProps<"nav">, Restyle<"Breadcrumbs">> & {
-  /** The text size and the size of each crumb's button. Defaults to `md`. */
+  /** Defaults to `md`. */
   readonly size?: Size;
 };
 
-/**
- * A row of crumbs that shows where something sits, such as the folders above an open file.
- * It puts a chevron between each pair of children. Make each crumb a `Breadcrumbs.Crumb`, a ghost
- * button whose label shortens with an ellipsis, and render it as a menu trigger to list what sits
- * beside it.
- */
 export function Breadcrumbs({
   size = "md",
   children,
@@ -79,7 +72,6 @@ export function Breadcrumbs({
   );
 }
 
-/** The props of `Breadcrumbs.Crumb`: a ghost button's props, a leading icon and whether it is the current place. */
 export type BreadcrumbsCrumbProps = Omit<
   ButtonProps,
   | "variant"
@@ -93,11 +85,8 @@ export type BreadcrumbsCrumbProps = Omit<
   | "children"
   | "aria-label"
 > & {
-  /** An icon before the label, such as the file's type. */
   readonly icon?: ReactNode;
-  /** Marks the crumb for the open item with `aria-current` and a stronger label. */
   readonly current?: boolean;
-  /** The label. It shortens with an ellipsis when the row runs out of room. */
   readonly children: ReactNode;
 };
 

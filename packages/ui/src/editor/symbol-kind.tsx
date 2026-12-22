@@ -75,7 +75,6 @@ const styles = create({
   hued: { color: role.contentAccent },
 });
 
-/** A symbol's kind as one letter on a tint shared by its family: callables, types, values, containers and literals. */
 export function SymbolKindGlyph({ kind }: { readonly kind: SymbolKindName }): ReactElement {
   const [letter, family] = KINDS[kind];
   const scope = SCOPES[family];

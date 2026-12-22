@@ -16,10 +16,8 @@ const styles = create({
   },
 });
 
-/** The props of {@linkcode Divider}: an `hr`'s props, without children. */
 export type DividerProps = Omit<StyledProps<ComponentProps<"hr">, Restyle<"Divider">>, "children">;
 
-/** A horizontal line that separates two groups of content. */
 export function Divider({ className, style, xstyle, ...rest }: DividerProps): ReactElement {
   return <hr {...rest} {...mergeStyleProps(props(styles.line, xstyle), className, style)} />;
 }

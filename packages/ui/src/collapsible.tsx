@@ -227,22 +227,10 @@ function CollapsibleChevron({
   );
 }
 
-/** A section that opens and closes from a trigger, for detail people only sometimes need. */
 export const Collapsible = {
-  /** Holds the open state. */
   Root: CollapsibleRoot,
-  /**
-   * The button that opens and closes the section. Clicks on controls inside it, and clicks that
-   * select text, don't toggle it.
-   */
   Trigger: CollapsibleTrigger,
-  /** The content shown while the section is open. The browser's find in page can open it. */
   Panel: CollapsiblePanel,
-  /** A chevron that turns as the section opens. Place it inside `Collapsible.Trigger`. */
   Chevron: CollapsibleChevron,
-  /**
-   * Shows part of the content while the section is closed, in place of `Collapsible.Panel`.
-   * Clicking it opens the section.
-   */
   Preview: CollapsiblePreview,
 };

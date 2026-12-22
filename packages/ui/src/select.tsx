@@ -258,19 +258,10 @@ const styles = create({
   itemIndicator: { display: "flex" },
 });
 
-/** The heights a `SelectTrigger` comes in, matching the button sizes of the same name. */
 export type SelectTriggerSize = "sm" | "md" | "lg" | "xl";
 
-/**
- * Holds a select's chosen value and open state. Put a `SelectTrigger` and a `SelectContent` inside
- * it.
- */
 export const Select = SelectPrimitive.Root;
 
-/**
- * Groups related options under a `SelectGroupLabel`. A `SelectSeparator` that starts the group
- * hides while the group is the first one shown, such as when a search filters out the groups above.
- */
 export function SelectGroup({
   className,
   style,
@@ -281,9 +272,6 @@ export function SelectGroup({
   );
 }
 
-/**
- * An outlined button that shows the chosen value and opens the list. Put a `SelectValue` inside it.
- */
 export function SelectTrigger({
   size = "md",
   width = "standard",
@@ -322,13 +310,8 @@ export function SelectTrigger({
   );
 }
 
-/** Shows the chosen option's label, or a placeholder, inside a `SelectTrigger`. */
 export const SelectValue = SelectPrimitive.Value;
 
-/**
- * Makes the `Select` inside it searchable. Put a `SelectSearch` in the `search` slot of its
- * `SelectContent`. Base UI marks filtering as a preview, so its behaviour may change.
- */
 export function SelectFilterProvider({
   autoHighlight = true,
   ...rest
@@ -342,10 +325,6 @@ export function SelectFilterProvider({
  */
 export const useSelectFilter = SelectPrimitive.useFilter;
 
-/**
- * The popup that holds a select's options, with scroll arrows when they don't fit. With a
- * `search`, the options scroll with a scrollbar under the search field instead.
- */
 export function SelectContent({
   side = "bottom",
   align = "start",
@@ -366,10 +345,7 @@ export function SelectContent({
     "side" | "align" | "sideOffset" | "alignOffset" | "alignItemWithTrigger" | "collisionAvoidance"
   > & {
     readonly matchAnchorWidth?: boolean;
-    /**
-     * What sits above the options and stays put while they scroll: a `SelectSearch`, then any
-     * `SelectStatus` or `SelectEmpty`. Needs a `SelectFilterProvider` around the `Select`.
-     */
+    /** Needs a `SelectFilterProvider` around the `Select`. */
     readonly search?: ReactNode;
   }): ReactElement {
   return (
@@ -430,10 +406,6 @@ export function SelectContent({
   );
 }
 
-/**
- * The search field at the top of a filterable select, with a button that clears it once it has
- * text. Pass it to the `search` slot of `SelectContent`.
- */
 export function SelectSearch({
   xstyle,
   className,
@@ -465,9 +437,6 @@ export function SelectSearch({
   );
 }
 
-/**
- * The message a filterable select shows in place of its options when nothing matches the search.
- */
 export const SelectEmpty = styled(
   "SelectEmpty",
   SelectPrimitive.Empty,
@@ -475,10 +444,6 @@ export const SelectEmpty = styled(
   "select-empty",
 );
 
-/**
- * A message about the options themselves, such as a loading notice, announced to screen readers
- * when it changes. It takes no space while it's empty.
- */
 export function SelectStatus({
   xstyle,
   className,
@@ -497,7 +462,6 @@ export function SelectStatus({
   );
 }
 
-/** A small heading that names a `SelectGroup`. */
 export function SelectGroupLabel({
   xstyle,
   className,
@@ -513,7 +477,6 @@ export function SelectGroupLabel({
   );
 }
 
-/** A line between groups of options. */
 export function SelectSeparator({
   inset = false,
   xstyle,
@@ -536,7 +499,6 @@ export function SelectSeparator({
   );
 }
 
-/** One option in a select, with an optional description under its label. */
 export function SelectItem({
   description,
   variant = "default",

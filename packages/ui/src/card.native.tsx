@@ -79,10 +79,8 @@ const gaps = css.create({
   6: { gap: space.s6 },
 });
 
-/** The props of {@linkcode Card}: an `html.section`'s props, its look, its heading and its spacing. */
 export type CardProps = Omit<ComponentProps<typeof html.section>, "title"> & CardOptions;
 
-/** A framed box that holds one group of content, with an optional title, description and actions above it. */
 export function Card({
   variant = "raised",
   title,

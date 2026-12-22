@@ -81,25 +81,21 @@ const EDITOR_COLORS = [
   "editorBracketMatch.border",
 ];
 
-/** Themes for diffs and chat, which keep text readable on the diff line and word tints. */
 export const codeThemes = {
   light: pierreTheme(pierreLight, vscodeLight, "light", diffSurfaces("light")),
   dark: pierreTheme(pierreDark, vscodeDark, "dark", diffSurfaces("dark")),
 } satisfies Record<Mode, Theme>;
 
-/** Themes for the editor, which draws only its surface and the current line. */
 export const editorThemes = {
   light: pierreTheme(pierreLight, vscodeLight, "light", editorSurfaces(vscodeLight, "light")),
   dark: pierreTheme(pierreDark, vscodeDark, "dark", editorSurfaces(vscodeDark, "dark")),
 } satisfies Record<Mode, Theme>;
 
-/** TextMate themes for diffs and chat, raised to the contrast floor on diff tints. */
 export const textmateCodeThemes = {
   light: textmateTheme("nyte-light", vscodeLight, "light", diffSurfaces("light")),
   dark: textmateTheme("nyte-dark", vscodeDark, "dark", diffSurfaces("dark")),
 } satisfies Record<Mode, TextmateTheme>;
 
-/** TextMate themes for the editor, raised to the contrast floor on its surface. */
 export const textmateEditorThemes = {
   light: textmateTheme(
     "nyte-editor-light",
@@ -163,7 +159,7 @@ function textmateTheme(
     };
   });
 
-  const goPackageColor = scopeColor(vscode, "entity.name.package.go");
+  const goPackageColor = scopeColor(selectorColors(vscode), "entity.name.package.go");
 
   if (goPackageColor !== undefined) {
     tokenColors.push({
@@ -205,8 +201,9 @@ function pierreTheme(
 ): Theme {
   const { light, floor, tertiaryFloor } = luminanceFloors(mode, surfaces);
 
+  const colors = selectorColors(vscode);
   const standard = Object.entries(CAPTURE_SCOPES).flatMap(([capture, scope]) => {
-    const color = scopeColor(vscode, scope);
+    const color = scopeColor(colors, scope);
 
     return color === undefined ? [] : [[capture, color] as const];
   });
@@ -258,18 +255,20 @@ function editorSurfaces(vscode: VSCodeTheme, mode: Mode): readonly (readonly num
   return currentLine === undefined ? [surface] : [surface, composite(currentLine, surface)];
 }
 
-function scopeColor(vscode: VSCodeTheme, scope: string): string | undefined {
-  const matches = vscode.tokenColors.flatMap((rule, order) => {
-    const color = rule.settings.foreground;
+function selectorColors(vscode: VSCodeTheme): ReadonlyMap<string, string> {
+  return new Map(
+    vscode.tokenColors.flatMap(({ scope, settings: { foreground } }) =>
+      foreground === undefined
+        ? []
+        : ruleSelectors(scope).map((selector) => [selector, foreground] as const),
+    ),
+  );
+}
 
-    if (color === undefined) return [];
+function scopeColor(colors: ReadonlyMap<string, string>, scope: string): string | undefined {
+  const parent = scope.lastIndexOf(".");
 
-    return ruleSelectors(rule.scope)
-      .filter((selector) => scope === selector || scope.startsWith(`${selector}.`))
-      .map((selector) => ({ depth: selector.split(".").length, order, color }));
-  });
-
-  return matches.toSorted((a, b) => b.depth - a.depth || b.order - a.order)[0]?.color;
+  return colors.get(scope) ?? (parent < 0 ? undefined : scopeColor(colors, scope.slice(0, parent)));
 }
 
 function meetLuminance(color: string, target: number, light: boolean): string {

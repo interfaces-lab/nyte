@@ -195,7 +195,6 @@ interface AvatarGroupValue {
 
 const AvatarGroupContext = createContext<AvatarGroupValue>({});
 
-/** A person or account as a photo, with initials in its place until the photo loads or if it fails. */
 export function Avatar({
   className,
   corners,
@@ -233,7 +232,6 @@ export function Avatar({
   );
 }
 
-/** A row of overlapping avatars that shows the first `max` and counts the rest as +N. */
 export function AvatarGroup({
   children,
   className,
@@ -308,7 +306,6 @@ export function AvatarGroup({
   );
 }
 
-/** The photo inside an {@linkcode Avatar}. It stays hidden until it loads. */
 export const AvatarImage = styled(
   "AvatarImage",
   AvatarPrimitive.Image,
@@ -316,7 +313,6 @@ export const AvatarImage = styled(
   "avatar-image",
 );
 
-/** What an {@linkcode Avatar} shows while its photo loads or when it fails, usually initials. */
 export const AvatarFallback = styled(
   "AvatarFallback",
   AvatarPrimitive.Fallback,

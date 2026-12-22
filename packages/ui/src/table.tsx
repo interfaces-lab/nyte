@@ -155,14 +155,6 @@ const measureClass = props(styles.measure).className ?? "";
 
 const Layout = createContext<"auto" | "fixed">("auto");
 
-/**
- * How a {@linkcode Table} sets itself apart from what surrounds it.
- *
- * - `"framed"` draws a ring around the table and fills its header and footer, for a table that
- *   sits among other content, such as prose in a message.
- * - `"plain"` draws only the rules between rows, and its outer columns line up with the text
- *   around it, for a table that is the whole body of its section or sits inside a card.
- */
 export type TableVariant = "framed" | "plain";
 
 const Variant = createContext<TableVariant>("framed");
@@ -171,11 +163,10 @@ const Section = createContext<"body" | "footer">("body");
 
 type Align = "start" | "center" | "end";
 
-/** How a {@linkcode Table} sizes and frames itself. Other props go to its `table` element. */
+/** Other props go to its `table` element. */
 export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "width"> & {
   /** Fixes the table at this many pixels wide, with each column at its `TableHead` width. */
   readonly width?: number | undefined;
-  /** Stretches the table to the width of its container. */
   readonly fullWidth?: boolean;
   /**
    * Whether the table draws its own frame. See {@linkcode TableVariant}.
@@ -185,7 +176,6 @@ export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "
   readonly variant?: TableVariant;
 };
 
-/** A table that keeps each column at a readable width and scrolls sideways when they don't fit. */
 export function Table({
   width,
   fullWidth = false,
@@ -215,12 +205,10 @@ export function Table({
   );
 }
 
-/** The header rows of a {@linkcode Table}. */
 export function TableHeader(rest: ComponentProps<"thead">): ReactElement {
   return <thead data-slot="table-header" {...rest} />;
 }
 
-/** The rows of data in a {@linkcode Table}. */
 export function TableBody(rest: ComponentProps<"tbody">): ReactElement {
   return (
     <Section value="body">
@@ -229,7 +217,6 @@ export function TableBody(rest: ComponentProps<"tbody">): ReactElement {
   );
 }
 
-/** Rows after the data, such as totals, set apart by a rule above. */
 export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
   return (
     <Section value="footer">
@@ -238,15 +225,12 @@ export function TableFooter(rest: ComponentProps<"tfoot">): ReactElement {
   );
 }
 
-/** How a {@linkcode TableRow} shows hover, focus and selection. */
 export type TableRowProps = ComponentProps<"tr"> & {
-  /** Fills the row on hover and focus, for a row that holds a button or link. */
   readonly interactive?: boolean;
-  /** Fills the row to show that it's selected. It changes only the look. */
+  /** It changes only the look. */
   readonly selected?: boolean;
 };
 
-/** One row of a {@linkcode Table}. */
 export function TableRow({
   interactive = false,
   selected = false,
@@ -269,18 +253,16 @@ export function TableRow({
   );
 }
 
-/** How a {@linkcode TableHead} aligns its content and how wide its column is. */
 export type TableHeadProps = Omit<
   ComponentProps<"th">,
   "align" | "className" | "style" | "width"
 > & {
-  /** Where the heading sits in its column. Defaults to `start`. */
+  /** Defaults to `start`. */
   readonly align?: Align;
   /** The column's width in pixels when the table is fixed. */
   readonly width?: number | undefined;
 };
 
-/** A column heading. Put a {@linkcode TableResizer} inside it to make the column resizable. */
 export function TableHead({
   align = "start",
   width,
@@ -311,18 +293,15 @@ export function TableHead({
   );
 }
 
-/** Whether a {@linkcode TableCell} uses primary or secondary text. */
 export type TableCellTone = "primary" | "secondary";
 
-/** How a {@linkcode TableCell} aligns and colours its content. */
 export type TableCellProps = Omit<ComponentProps<"td">, "align" | "className" | "style"> & {
-  /** Where the content sits in its column. Use `end` for numbers. Defaults to `start`. */
+  /** Defaults to `start`. */
   readonly align?: Align;
-  /** The colour of the cell's text. Defaults to `primary`. */
+  /** Defaults to `primary`. */
   readonly tone?: TableCellTone;
 };
 
-/** One cell of data. In a {@linkcode TableFooter} it takes the footer's rule and weight. */
 export function TableCell({
   align = "start",
   tone = "primary",
@@ -356,16 +335,10 @@ function alignment(align: Align) {
   return align === "center" ? styles.center : align === "end" && styles.end;
 }
 
-/** The path a {@linkcode TablePath} shows. */
 export interface TablePathProps {
-  /** The path as the user knows it, such as `packages/ui/src/table.tsx`. */
   readonly path: string;
 }
 
-/**
- * A file path in a {@linkcode TableCell} that wraps after a slash, so a narrow column breaks it
- * between names instead of inside one. Copying the cell still copies the path unchanged.
- */
 export function TablePath({ path }: TablePathProps): ReactElement {
   const names = path.split(/(?<=[/\\])/);
 
@@ -385,7 +358,6 @@ export function TablePath({ path }: TablePathProps): ReactElement {
   );
 }
 
-/** The slice of a TanStack header with `columnSizingFeature` and `columnResizingFeature` that a resizer drives. */
 export interface ResizableHeader {
   readonly column: { readonly id: string; getIsResizing(): boolean };
   readonly headerGroup: {
@@ -399,11 +371,6 @@ export interface ResizableHeader {
   };
 }
 
-/**
- * The edge of a header cell. Dragging resizes its column and double-clicking fits the column to
- * its content without wrapping. Either one first pins every column at its rendered width, so a
- * table that sized itself from its content holds still while one column changes.
- */
 export function TableResizer({ header }: { readonly header: ResizableHeader }): ReactElement {
   const start = (event: ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>): void => {
     pin(header, event.currentTarget);

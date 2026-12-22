@@ -15,41 +15,27 @@ import { proseStyles } from "./prose-styles.ts";
 import { MarkdownTable } from "./table.tsx";
 import type { MarkdownCell, MarkdownRow } from "./table.tsx";
 
-/** A place in a file or folder that a {@linkcode Markdown} citation opens. */
 export interface MarkdownFileTarget {
-  /** The path of the file or folder. */
   readonly path: string;
   /** The lines the citation points at, counted from 1 and inclusive. Absent for a whole file. */
   readonly lines?: { readonly start: number; readonly end: number };
 }
 
-/** A file or folder that a link or a code span in {@linkcode Markdown} names, as `citeFile` finds it. */
 export interface MarkdownFile extends MarkdownFileTarget {
-  /** Whether the citation shows a file's icon or a folder's. */
   readonly kind: "file" | "folder";
-  /** What the citation's tooltip says, such as the path and its lines. */
   readonly title: string;
 }
 
-/** The props of {@linkcode Markdown}. */
 export interface MarkdownProps {
-  /** The Markdown to draw. */
   readonly children: string;
-  /** Marks Markdown that is still arriving, so new text fades in and open code blocks keep highlighting. */
   readonly streaming?: boolean;
-  /**
-   * Finds the file or folder a link's target or a code span's text names. What it finds draws as
-   * a citation with the file's icon and opens through `onOpenFile`. When it changes, such as when a
-   * folder's files arrive, the drawn Markdown cites its paths again in place.
-   */
   readonly citeFile?: (target: string, from: "link" | "code") => MarkdownFile | undefined;
-  /** Opens a cited file or folder. */
   readonly onOpenFile?: (target: MarkdownFileTarget) => void;
   /** Opens an `http` or `https` link. Without it, a click on a link follows it as the browser does. */
   readonly onOpenUrl?: (url: string) => void;
   /**
-   * Link schemes the app draws itself, each with the function that draws one link. A link to
-   * `agent:abc` with `schemes={{ agent: draw }}` renders `draw({ target: "abc", label })` in place.
+   * A link to `agent:abc` with `schemes={{ agent: draw }}` renders `draw({ target: "abc", label })`
+   * in place.
    */
   readonly schemes?: Readonly<
     Record<string, (link: { readonly target: string; readonly label: string }) => ReactNode>
@@ -114,7 +100,7 @@ function fileCitations(initial: CiteFile, schemes: readonly string[]) {
 // WARNING: cite paths in the HTML Words writes. Words strips whatever is patched onto a streaming block.
 function proseComponents(cite: CiteFile, schemes: readonly string[]): Components {
   return {
-    p: styled("p", props(proseStyles.paragraph)),
+    p: styled("p", props(proseStyles.paragraph, proseStyles.rag)),
     h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
     h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
     h3: styled("h3", props(proseStyles.heading, proseStyles.h3)),
@@ -127,7 +113,7 @@ function proseComponents(cite: CiteFile, schemes: readonly string[]): Components
     inlineCode: (html: string) => codeHook(html, cite),
     ul: styled("ul", props(proseStyles.list, proseStyles.unorderedList)),
     ol: styled("ol", props(proseStyles.list, proseStyles.orderedList)),
-    li: styled("li", props(proseStyles.listItem)),
+    li: styled("li", props(proseStyles.listItem, proseStyles.rag)),
     input: styled("input", props(proseStyles.taskCheckbox)),
     blockquote: styled("blockquote", props(proseStyles.blockquote)),
     hr: styled("hr", props(proseStyles.rule)),
@@ -144,11 +130,6 @@ function filePath(url: string): string {
   return parsed === null ? "" : `${parsed.pathname}${parsed.hash}`;
 }
 
-/**
- * Draws Markdown as a message: headings, lists, quotes, links, highlighted code blocks, tables
- * and Mermaid diagrams. It can stream, and it can turn the paths a message names into citations
- * that open the file.
- */
 export function Markdown({
   children,
   streaming = false,

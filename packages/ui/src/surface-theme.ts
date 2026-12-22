@@ -28,10 +28,7 @@ export const surfaceTheme = {
 
 export type Tint = keyof typeof surfaceTheme;
 
-/**
- * The themes for each intent, to pass to `props` before a component's own styles. `primary`
- * follows the app's accent colour, and `danger` also makes secondary text red.
- */
+/** The themes for each intent, to pass to `props` before a component's own styles. */
 export const intent = {
   primary: [accentHue, accent],
   success: surfaceTheme.green,

@@ -54,10 +54,6 @@ const styles = create({
   detail: { color: role.contentSecondary, overflowWrap: "anywhere" },
 });
 
-/**
- * The floating surface for what a language server says about the code under the caret.
- * Its children are sections laid flush, each separated from the one before by a hairline.
- */
 export function EditorPopup({
   anchor,
   label,
@@ -100,22 +96,16 @@ export function EditorPopup({
   );
 }
 
-/** Body text, lists and metadata. */
 export function EditorPopupSection({ children }: { readonly children: ReactNode }): ReactElement {
   return <div {...props(text.base, styles.section, hairline.blockStartBetween)}>{children}</div>;
 }
 
-/** The symbol's declaration in the code font, set at the body size. */
 export function EditorPopupSignature({ children }: { readonly children: ReactNode }): ReactElement {
   return (
     <div {...props(styles.section, styles.signature, hairline.blockStartBetween)}>{children}</div>
   );
 }
 
-/**
- * One line from the caret: a lookup that is still running, found nothing, or failed.
- * It sits above the caret so the line being typed stays visible.
- */
 export function CaretMessage({
   anchor,
   message,

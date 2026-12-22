@@ -14,22 +14,18 @@ import {
 } from "../table.tsx";
 import type { ReactElement } from "react";
 
-/** One cell of a {@linkcode MarkdownTable}: its content as HTML and how it aligns. */
 export interface MarkdownCell {
   /** The cell's content, as HTML that Markdown has already drawn and styled. */
   readonly html: string;
-  /** How the cell's content lines up in its column. */
   readonly align: "start" | "center" | "end";
 }
 
-/** One row of a {@linkcode MarkdownTable}, a cell per column. */
 export type MarkdownRow = readonly MarkdownCell[];
 
 const features = tableFeatures({ columnSizingFeature, columnResizingFeature });
 
 const helper = createColumnHelper<typeof features, MarkdownRow>();
 
-/** A table from Markdown, with columns people can resize by dragging their edges. */
 export function MarkdownTable({
   head,
   rows,

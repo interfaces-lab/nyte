@@ -18,11 +18,9 @@ function escapeHtml(text: string): string {
   return text.replaceAll(/[&<>"]/gu, (character) => HTML_ESCAPES.get(character) ?? character);
 }
 
-/** One coloured run of a highlighted line, from {@linkcode highlightTokens}: its text and its inline style. */
 export interface HighlightToken {
   /** The run's text, not escaped. */
   readonly content: string;
-  /** The run's colours as an inline CSS declaration list, using the `--diffs-token-` variables. */
   readonly style: string;
 }
 
@@ -52,15 +50,13 @@ export function highlightCode(code: string, language: string): readonly string[]
 }
 
 /**
- * Code highlighted as it streams in, from {@linkcode openCodeStream}. Pass it to
- * {@linkcode streamCode} and {@linkcode finishCode}, which update it, and don't change it yourself.
+ * Pass it to {@linkcode streamCode} and {@linkcode finishCode}, which update it, and don't change
+ * it yourself.
  */
 export interface CodeStream {
-  /** The tokenizer the code goes to. Call its `dispose()` to drop a stream before it finishes. */
+  /** Call its `dispose()` to drop a stream before it finishes. */
   readonly tokenizer: StreamTokenizer;
-  /** The HTML of every line the tokenizer has finished so far. */
   lines: readonly string[];
-  /** All the code fed to the tokenizer so far. */
   fed: string;
 }
 

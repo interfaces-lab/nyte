@@ -109,10 +109,8 @@ const LoadContext = createContext<{
   readonly setLoaded: (loaded: boolean) => void;
 }>({ loaded: false, setLoaded: () => undefined });
 
-/** The props of {@linkcode Avatar}: an `html.div`'s props plus its size, shape, ring and tone. */
 export type AvatarProps = ComponentProps<typeof html.div> & AvatarOptions;
 
-/** A person or account as a photo, with initials in its place until the photo loads or if it fails. */
 export function Avatar({
   corners,
   variant = "outline",
@@ -143,10 +141,8 @@ export function Avatar({
   );
 }
 
-/** The props of {@linkcode AvatarGroup}: an `html.div`'s props and how it sizes and counts its avatars. */
 export type AvatarGroupProps = ComponentProps<typeof html.div> & AvatarGroupOptions;
 
-/** A row of overlapping avatars that shows the first `max` and counts the rest as +N. */
 export function AvatarGroup({
   children,
   corners = "circle",
@@ -191,13 +187,8 @@ export function AvatarGroup({
   );
 }
 
-/**
- * The props of {@linkcode AvatarImage}: an `html.img`'s props without `onLoad` and `onError`, which
- * the image uses to show itself once it loads.
- */
 export type AvatarImageProps = Omit<ComponentProps<typeof html.img>, "onLoad" | "onError">;
 
-/** The photo inside an {@linkcode Avatar}. It stays hidden until it loads. */
 export function AvatarImage({ style, ...rest }: AvatarImageProps): ReactElement {
   const { loaded, setLoaded } = use(LoadContext);
 
@@ -211,7 +202,6 @@ export function AvatarImage({ style, ...rest }: AvatarImageProps): ReactElement 
   );
 }
 
-/** What an {@linkcode Avatar} shows while its photo loads or when it fails, usually initials. */
 export function AvatarFallback(props: ComponentProps<typeof html.span>): ReactElement | null {
   return use(LoadContext).loaded ? null : <html.span {...props} />;
 }

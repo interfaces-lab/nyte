@@ -11,6 +11,8 @@ Import from `@nyte-ai/ui/alert-dialog`.
 - Set `pending` while the action runs and `error` if it fails, so the dialog stays open and says what went wrong.
 - Open it through a handle from `createConfirmHandle` when the text depends on the item, such as the file being deleted. The text stays put while the dialog animates out.
 - Pass `finalFocus` when the dialog opens from a menu item or a row that goes away, so focus lands somewhere sensible after it closes.
+- Pass `onDontAskAgain` when the action is recoverable and people repeat it, such as moving a file to the Trash. Give the choice a switch in Settings, so it can be turned back on.
+- Don't pass `onDontAskAgain` for an action that loses something for good.
 - Don't use it for an action that can be undone. Run the action and offer Undo in a toast instead.
 - Don't use it to collect input or show information. Build a `Dialog` for that.
 - Don't write "Are you sure?" as the title. Name the action, such as "Delete Chat", and repeat it as `confirmLabel`.
@@ -39,6 +41,7 @@ A modal dialog that asks before a destructive action. Control it with `open` and
 - `children` (`(payload: Payload) => { title, description, confirmLabel, onConfirm }`): With `handle`, a function that turns the payload into the dialog's `title`, `description`, `confirmLabel` and `onConfirm`.
 - `pending` (`boolean`, default `false`): Marks the action as running. The confirm button shows a spinner, Cancel is disabled, and Escape no longer closes the dialog. `handle.close()` still does.
 - `error` (`string`): A message shown in red above the buttons when the action failed.
+- `onDontAskAgain` (`() => void`): Shows a "Don't ask again" checkbox. Called just before `onConfirm` when the box is checked. Save the choice here and skip the dialog next time. Cancelling discards it.
 - `tint` (`"gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red" | "teal"`): Tints the dialog's background, borders and text with a hue.
   - `"gray"`: Grey.
   - `"brown"`: Brown.

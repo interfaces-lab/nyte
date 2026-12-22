@@ -361,7 +361,6 @@ const InputGroupContext = createContext<InputGroupValue | undefined>(undefined);
 
 type InputVariant = keyof typeof variants | "ghost" | "bare";
 
-/** A one-line text field. Inside an `InputGroup` it drops its own frame and fills the group. */
 export function Input({
   variant,
   size,
@@ -460,7 +459,6 @@ export function Input({
   );
 }
 
-/** One field frame that holds an `Input` beside icons, buttons or a shortcut hint. */
 export function InputGroup({
   variant = "raised",
   size = "md",
@@ -480,7 +478,6 @@ export function InputGroup({
   readonly size?: InputSize;
   readonly state?: ControlState;
   readonly focusRing?: boolean;
-  /** Fully rounded ends instead of the size's corner radius. */
   readonly pill?: boolean;
 }): ReactElement {
   return (
@@ -522,7 +519,7 @@ export function InputGroup({
   );
 }
 
-/** A text field for several lines. It grows with its content up to 12 lines, then scrolls. */
+/** It grows with its content up to 12 lines, then scrolls. */
 export function Textarea({
   variant = "raised",
   size = "md",

@@ -357,10 +357,6 @@ export interface ButtonAppearance {
   readonly xstyle?: ButtonLayout;
 }
 
-/**
- * The props of {@linkcode Button}: a Base UI button's props plus its size, look, icons and loading
- * state. An icon-only button requires an `aria-label`.
- */
 export type ButtonProps = Omit<
   StyledProps<ButtonPrimitive.Props>,
   "xstyle" | "children" | "aria-label"
@@ -368,7 +364,6 @@ export type ButtonProps = Omit<
   ButtonSizing &
   ButtonAppearance &
   Omit<ButtonOptions, "size" | "tone" | "disabled"> & {
-    /** Why the button is disabled. It shows on hover, and the button stays focusable to reach it. */
     readonly disabledReason?: string;
   };
 

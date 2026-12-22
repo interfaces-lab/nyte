@@ -33,5 +33,3 @@ Connects `toast` to the toasts on screen. Wrap the app in one. It shows at most 
 ## `ToastStack`
 
 Where the toasts show: stacked up from the bottom end corner of the window. Older toasts tuck behind the newest one and fan out while the pointer is over them. Swiping a toast down or right dismisses it.
-
-- `above` (`string`): The CSS anchor name of an element at the bottom of the window that the toasts stay clear of, such as a composer. Give that element the same `anchorName`.

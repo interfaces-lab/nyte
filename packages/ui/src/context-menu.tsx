@@ -24,13 +24,10 @@ const POINTER_COLLISION: NonNullable<MenuContentProps["collisionAvoidance"]> = {
   fallbackAxisSide: "none",
 };
 
-/** A menu of actions for the thing under the pointer, opened by right click or long press. */
 export const ContextMenu = ContextMenuPrimitive.Root;
 
-/** The area that opens the menu on right click or long press. */
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
-/** The menu, opened at the pointer. It flips to stay beside the pointer near the window edge. */
 export function ContextMenuContent({
   sideOffset = 0,
   alignOffset = 0,

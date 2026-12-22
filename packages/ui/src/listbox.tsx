@@ -124,13 +124,8 @@ const styles = create({
   itemIndicator: { display: "flex" },
 });
 
-/**
- * Holds a listbox's chosen value. It draws nothing itself: put a `ListboxLabel` and a `ListboxList`
- * inside it. Set `multiple` to let people choose more than one item.
- */
 export const Listbox = ListboxPrimitive.Root;
 
-/** A visible name for the list. Clicking it moves focus into the list. */
 export const ListboxLabel = styled(
   "ListboxLabel",
   ListboxPrimitive.Label,
@@ -138,10 +133,6 @@ export const ListboxLabel = styled(
   "listbox-label",
 );
 
-/**
- * The framed list that holds the items. It scrolls when they don't fit, and draws a focus ring while
- * an item in it has keyboard focus.
- */
 export function ListboxList({
   xstyle,
   className,
@@ -157,7 +148,6 @@ export function ListboxList({
   );
 }
 
-/** Groups related items under a `ListboxGroupLabel`. */
 export const ListboxGroup = styled(
   "ListboxGroup",
   ListboxPrimitive.Group,
@@ -165,7 +155,6 @@ export const ListboxGroup = styled(
   "listbox-group",
 );
 
-/** A small heading that names a `ListboxGroup`. */
 export const ListboxGroupLabel = styled(
   "ListboxGroupLabel",
   ListboxPrimitive.GroupLabel,
@@ -173,7 +162,6 @@ export const ListboxGroupLabel = styled(
   "listbox-group-label",
 );
 
-/** One option in a listbox, with a checkmark when chosen and an optional description. */
 export function ListboxItem({
   description,
   children,
@@ -182,7 +170,6 @@ export function ListboxItem({
   style,
   ...rest
 }: StyledProps<ListboxPrimitive.Item.Props, Restyle<"ListboxItem">> & {
-  /** A second line under the label that explains the option. Screen readers read it after the label. */
   readonly description?: ReactNode;
 }): ReactElement {
   const id = useId();

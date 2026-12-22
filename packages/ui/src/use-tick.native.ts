@@ -39,10 +39,6 @@ function clockFor(period: number): Clock {
   return clock;
 }
 
-/**
- * Counts up once every `period` milliseconds. Every caller with the same period shares one timer,
- * so the things it moves stay in step.
- */
 export function useTick(period: number): number {
   const clock = clockFor(period);
 

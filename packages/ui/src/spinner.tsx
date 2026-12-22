@@ -57,7 +57,6 @@ const sizeStyles = create({
 
 export type { SpinnerSize } from "./spinner.types.ts";
 
-/** A moon that cycles through its phases while an AI agent works. For other loading, use `Loader`. */
 export function Spinner({
   size = "md",
   label,

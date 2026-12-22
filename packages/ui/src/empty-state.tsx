@@ -29,23 +29,16 @@ const styles = create({
   },
 });
 
-/** The props of {@linkcode EmptyState}: a `div`'s props. */
 export type EmptyStateProps = StyledProps<ComponentProps<"div">, Restyle<"EmptyState">>;
 
-/**
- * What a pane shows when nothing is open in it: a centred column of places to start, such as a
- * search box and short lists of actions and recent items. Group the lists in `EmptyState.Section`.
- */
 export function EmptyState({ className, style, xstyle, ...rest }: EmptyStateProps): ReactElement {
   return <div {...rest} {...mergeStyleProps(props(styles.root, xstyle), className, style)} />;
 }
 
-/** The props of `EmptyState.Section`: a `section`'s props and its title. */
 export type EmptyStateSectionProps = Omit<
   ComponentProps<"section">,
   "className" | "style" | "title"
 > & {
-  /** The section's heading, rendered as an `h2` that names the section. */
   readonly title: ReactNode;
 };
 

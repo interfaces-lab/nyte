@@ -36,10 +36,8 @@ const justifies = css.create({
   between: { justifyContent: "space-between" },
 });
 
-/** The props of {@linkcode Stack}: an `html.div`'s props and how it lays out its children. */
 export type StackProps = ComponentProps<typeof html.div> & StackOptions;
 
-/** Lays out its children in a column or a row, with an even gap between them. */
 export function Stack({
   direction = "column",
   gap = 2,

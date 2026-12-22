@@ -14,6 +14,11 @@ const styles = create({
     width: glyph.md,
     height: glyph.md,
     color: "inherit",
+    contentVisibility: "auto",
+  },
+  // WARNING: Chromium turns a <span> on the compositor, but an <svg> on the main thread, at a style pass a frame.
+  ring: {
+    display: "block",
     animationName: { default: turn, "@media (prefers-reduced-motion: reduce)": "none" },
     animationDuration: "800ms",
     animationTimingFunction: "linear",
@@ -22,7 +27,6 @@ const styles = create({
   track: { opacity: 0.25 },
 });
 
-/** A turning ring for waiting on the app or the network. While an AI agent works, use `Spinner`. */
 export function Loader({
   className,
   style,
@@ -33,16 +37,13 @@ export function Loader({
   readonly xstyle?: Restyle<"Loader">;
 }): ReactElement {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      {...mergeStyleProps(props(styles.root, xstyle), className, style)}
-    >
-      <circle cx={8} cy={8} r={6.25} {...props(styles.track)} />
-      <path d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" strokeLinecap="round" />
-    </svg>
+    <span aria-hidden="true" {...mergeStyleProps(props(styles.root, xstyle), className, style)}>
+      <span {...props(styles.ring)}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5}>
+          <circle cx={8} cy={8} r={6.25} {...props(styles.track)} />
+          <path d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" strokeLinecap="round" />
+        </svg>
+      </span>
+    </span>
   );
 }

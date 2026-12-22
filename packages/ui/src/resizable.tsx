@@ -7,51 +7,35 @@ import type { Restyle } from "./styles/contracts.ts";
 import { layer, media } from "./styles/schema.stylex.ts";
 import { appearance, motion, role } from "./styles/vars.stylex.ts";
 
-/** A key press on a {@linkcode ResizeHandle}: a step toward the start or end, or all the way. */
 export type ResizeStep =
   | {
       readonly kind: "by";
       /** -1 toward the start, 1 toward the end, in the page's reading direction. */
       readonly direction: -1 | 1;
-      /** True while Shift is held, for a larger step. */
       readonly large: boolean;
     }
   | { readonly kind: "start" }
   | { readonly kind: "end" };
 
-/** The props of {@linkcode ResizeHandle}. */
 export interface ResizeHandleProps {
-  /** `vertical` sits between columns and changes widths. `horizontal` sits between rows. */
   readonly orientation: "vertical" | "horizontal";
-  /** The accessible name, such as "Resize sidebar". */
   readonly label: string;
-  /** The size the handle controls now and its limits, for screen readers. */
   readonly value: { readonly now: number; readonly min: number; readonly max: number };
-  /** The value as screen readers should read it, such as "40%". */
   readonly valueText?: string;
-  /** When the line along the handle's middle shows. Defaults to `hover`. */
+  /** Defaults to `hover`. */
   readonly rule?: "none" | "hover" | "always";
-  /** Runs when a drag starts. */
   readonly onDragStart?: () => void;
   /** Runs as the pointer moves, with its distance in pixels from where the drag started. */
   readonly onDrag: (delta: number) => void;
-  /** Runs when the drag ends. `commit` is false when Escape or the system cancelled it. */
+  /** `commit` is false when Escape or the system cancelled it. */
   readonly onDragEnd: (commit: boolean, delta: number) => void;
-  /** Runs on an arrow key, Home or End. */
   readonly onStep: (step: ResizeStep) => void;
-  /** Runs on a double-click, usually to go back to the default size. */
   readonly onReset?: () => void;
-  /** The tooltip, such as a hint that a double-click resets the size. */
   readonly title?: string;
-  /** A class name for the handle. */
   readonly className?: string;
-  /** Inline styles for the handle. */
   readonly style?: CSSProperties;
-  /** StyleX styles that place the handle along the edge it resizes. */
   readonly xstyle?: Restyle<"ResizeHandle">;
-  /** The handle's element. */
   readonly ref?: Ref<HTMLDivElement>;
-  /** Data attributes, passed to the handle's element. */
   readonly [data: `data-${string}`]: string | undefined;
 }
 
@@ -124,10 +108,8 @@ const styles = create({
 });
 
 /**
- * The handle between two panes that people drag, or move with the arrow keys, to resize them. It
- * reports the gesture and the keys, and you decide what they do to the sizes. A drag reports its
- * distance from where it started in the page's reading direction, so it follows the pointer in a
- * right-to-left layout too.
+ * A drag reports its distance from where it started in the page's reading direction, so it follows
+ * the pointer in a right-to-left layout too.
  */
 export function ResizeHandle({
   orientation,

@@ -5,10 +5,6 @@ import { appearance, motion, role, type } from "../styles/vars.stylex.ts";
 
 const BULLET_SIZE = "5px";
 
-/**
- * The styles `Markdown` gives each element it draws, for an editor that draws Markdown
- * as people type and should match it.
- */
 export const proseStyles = create({
   root: {
     "--_prose-citation-color": role.contentAccent,
@@ -34,6 +30,13 @@ export const proseStyles = create({
       ":last-child": 0,
     },
     whiteSpace: "normal",
+  },
+  // WARNING: the block being streamed must wrap plainly. `pretty` moves painted words to another line as text arrives.
+  rag: {
+    textWrap: {
+      default: "pretty",
+      ":is([data-streaming] > :last-child, [data-streaming] > :last-child *)": "wrap",
+    },
   },
   heading: {
     marginInline: 0,

@@ -61,10 +61,8 @@ const styles = css.create({
   disabled: { color: role.contentDisabled, opacity: 0.75 },
 });
 
-/** The keys a {@linkcode Kbd} shows and how it draws them, with an `html.div`'s props. */
 export type KbdProps = Omit<ComponentProps<typeof html.div>, "children"> & KbdOptions;
 
-/** A keyboard shortcut, drawn as a pill, a row of key caps or plain text. */
 export function Kbd({
   keys,
   size = "sm",

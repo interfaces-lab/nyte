@@ -49,14 +49,9 @@ function ToolbarButton(
   );
 }
 
-/** A row of controls that takes one tab stop, with arrow keys to move between them. */
 export const Toolbar = {
-  /** The toolbar. It lays its controls out in a row, or a column when vertical. */
   Root: styled("Toolbar.Root", ToolbarPrimitive.Root, styles.row),
-  /** A named set of related controls inside the toolbar. */
   Group: styled("Toolbar.Group", ToolbarPrimitive.Group, styles.row),
-  /** A thin line, as tall as an icon, between sets of controls. */
   Separator: styled("Toolbar.Separator", ToolbarPrimitive.Separator, styles.separator),
-  /** A `Button` in the arrow-key order, or the control given in `render`, such as a `Toggle`. */
   Button: ToolbarButton,
 };

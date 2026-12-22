@@ -70,11 +70,9 @@ const FRAMES = {
   floating: styles.floating,
 } as const satisfies Record<NonNullable<CardOptions["variant"]>, unknown>;
 
-/** The props of {@linkcode Card}: a `section`'s props, its look, its heading and how it spaces its content. */
 export type CardProps = Omit<StyledProps<ComponentProps<"section">, Restyle<"Card">>, "title"> &
   CardOptions;
 
-/** A framed box that holds one group of content, with an optional title, description and actions above it. */
 export function Card({
   variant = "raised",
   title,

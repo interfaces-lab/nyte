@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed `above` from ToastStack. Toasts always sit in the window's bottom end corner.
+
 ## 0.1.0
 
 The first published release of `@nyte-ai/ui`, NDS.

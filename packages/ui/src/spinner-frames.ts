@@ -6,7 +6,6 @@ const PITCH = 3;
 
 const INSET = 1;
 
-/** One frame's side in viewBox units. */
 export const SPINNER_SIZE = CELLS * PITCH + INSET;
 
 const DISC = Array.from({ length: CELLS * CELLS }, (_, index) => {
@@ -36,25 +35,18 @@ const lit = (frame: number) => {
 
 const LIT = FRAMES.map(lit);
 
-/**
- * Each cell of the moon: its top-left corner in viewBox units, and in which of the 16 frames it's
- * lit. Each cell is `SPINNER_CELL` units square.
- */
 export const SPINNER_CELLS = DISC.map((cell) => ({
   left: INSET + cell.x * PITCH,
   top: INSET + cell.y * PITCH,
   lit: LIT.map((cells) => cells.includes(cell)),
 }));
 
-/** One cell's side in viewBox units. */
 export const SPINNER_CELL = PITCH - 1;
 
-/** Every frame's disc side by side, for a sprite strip. */
 export const SPINNER_DISC_STRIP = FRAMES.flatMap((frame) =>
   DISC.map(square(frame * SPINNER_SIZE)),
 ).join("");
 
-/** Every frame's lit cells side by side, for a sprite strip. */
 export const SPINNER_LIT_STRIP = LIT.flatMap((cells, frame) =>
   cells.map(square(frame * SPINNER_SIZE)),
 ).join("");

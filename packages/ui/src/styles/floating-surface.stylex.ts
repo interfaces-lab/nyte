@@ -7,6 +7,7 @@ const surface = create({
   material: {
     backgroundColor: role.popupMaterial,
     backdropFilter: appearance.popupMaterialFilter,
+    WebkitAppRegion: "no-drag",
   },
   modalPopup: {
     "--nyte-hairline-elevation": shadow.shadowXl,
@@ -18,6 +19,7 @@ const surface = create({
     backgroundColor: role.popupMaterial,
     backdropFilter: appearance.popupMaterialFilter,
     "--nyte-hairline-elevation": shadow.shadowLg,
+    WebkitAppRegion: "no-drag",
   },
   positioner: { zIndex: layer.menu, outline: "none" },
 });

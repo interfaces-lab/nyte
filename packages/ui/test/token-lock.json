@@ -808,6 +808,7 @@
       "--nyte-image-viewer-footer-height",
       "--nyte-image-viewer-width",
       "--nyte-prose-paragraph-gap",
+      "--nyte-reading-measure",
       "--nyte-settings-card-gap",
       "--nyte-settings-content-gutter",
       "--nyte-settings-content-width",
@@ -1090,6 +1091,7 @@
       "letterSpacing",
       "measure",
       "paragraphGap",
+      "readingMeasure",
       "rowGap",
       "rowMinHeight",
       "turnGap"

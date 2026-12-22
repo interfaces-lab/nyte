@@ -49,10 +49,8 @@ const dots = css.create({
   danger: { backgroundColor: tint.redContentAccent },
 });
 
-/** The props of {@linkcode Badge}: an `html.div`'s props, its tone and whether it shows a dot. */
 export type BadgeProps = ComponentProps<typeof html.div> & BadgeOptions;
 
-/** A short status or count in a small tinted label, such as "Passing" or "3 new". */
 export function Badge({
   tone = "neutral",
   dot = false,

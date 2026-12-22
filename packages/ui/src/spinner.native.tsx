@@ -50,10 +50,6 @@ const sizes = css.create({
   "2xl": { width: space.s8, height: space.s8 },
 });
 
-/**
- * A moon that cycles through its phases while an AI agent works, in the secondary text colour.
- * Every spinner on screen runs in the same phase.
- */
 export function Spinner({ size = "md", label }: SpinnerOptions): ReactElement {
   const frame = useTick(LOOP_MS / FRAME_COUNT) % FRAME_COUNT;
   const a11y =

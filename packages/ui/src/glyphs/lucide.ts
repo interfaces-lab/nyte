@@ -200,10 +200,6 @@ const genericAgent = lucide(Bot);
 
 const genericModel = lucide(BrainCircuit);
 
-/**
- * Each icon name's outlined glyph from Lucide, with brand marks from Simple Icons. The published
- * package uses these, since Central Icons can't ship in it.
- */
 export const GLYPHS = {
   agent: lucide(Bot),
   "agent-amp": brand(siAmp),
@@ -375,7 +371,6 @@ export const GLYPHS = {
   x: lucide(X),
 } satisfies Readonly<Record<IconName, Glyph>>;
 
-/** The filled glyph from Lucide for each name that has one. */
 export const FILLED_GLYPHS = {
   "bubble-question": lucide(MessageCircleQuestionMark, true),
   "circle-info": lucide(Info),

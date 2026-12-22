@@ -236,8 +236,8 @@ const IconLangchain: Glyph = (iconProps) => (
 );
 
 /**
- * Each icon name's outlined glyph from Central Icons. Central Icons need a licence, so the
- * published package builds with `NYTE_ICONS=lucide` and uses `glyphs/lucide.ts` instead.
+ * Central Icons need a licence, so the published package builds with `NYTE_ICONS=lucide` and uses
+ * `glyphs/lucide.ts` instead.
  */
 export const GLYPHS = {
   agent: IconCursorAi,
@@ -410,7 +410,6 @@ export const GLYPHS = {
   x: IconCrossSmall,
 } satisfies Readonly<Record<IconName, Glyph>>;
 
-/** The filled glyph from Central Icons for each name that has one. */
 export const FILLED_GLYPHS = {
   "bubble-question": IconBubbleQuestionDefault,
   "circle-info": IconCircleInfoFilled,

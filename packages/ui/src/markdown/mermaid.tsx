@@ -51,11 +51,6 @@ const styles = create({
   },
 });
 
-/**
- * A Mermaid diagram drawn from its source, with a button that shows the source instead. The
- * renderer loads the first time a diagram mounts. A diagram it can't draw, or one too large to
- * draw quickly, shows as a code block.
- */
 export function MermaidDiagram({ source }: { readonly source: string }): ReactElement {
   const mermaid = useDeferred("mermaid");
 

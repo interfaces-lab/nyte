@@ -73,9 +73,14 @@
     font-feature-settings: normal;
   }
 
+  p {
+    text-wrap: pretty;
+  }
+
   input,
   textarea,
-  [contenteditable] {
+  [contenteditable],
+  [contenteditable] p {
     text-wrap: stable;
   }
 
