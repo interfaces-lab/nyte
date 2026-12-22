@@ -64,7 +64,7 @@ func (q *Queries) BumpSequence(ctx context.Context) (int64, error) {
 }
 
 const busyChildRows = `-- name: BusyChildRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
+SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NOT NULL
 	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
 ORDER BY sequence DESC, id DESC
@@ -83,6 +83,7 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 			&i.ID,
 			&i.Title,
 			&i.Folder,
+			&i.ProjectFolder,
 			&i.Parent,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -114,7 +115,7 @@ func (q *Queries) BusyChildRows(ctx context.Context) ([]ChatRow, error) {
 }
 
 const busyFolders = `-- name: BusyFolders :many
-SELECT DISTINCT chats.folder FROM runs JOIN chats ON chats.id = runs.chat
+SELECT DISTINCT CAST(iif(chats.project_folder != '', chats.project_folder, chats.folder) AS TEXT) AS project FROM runs JOIN chats ON chats.id = runs.chat
 WHERE runs.status IN ('queued', 'running', 'stopping') AND chats.folder != ''
 `
 
@@ -126,11 +127,11 @@ func (q *Queries) BusyFolders(ctx context.Context) ([]string, error) {
 	defer rows.Close()
 	var items []string
 	for rows.Next() {
-		var folder string
-		if err := rows.Scan(&folder); err != nil {
+		var project string
+		if err := rows.Scan(&project); err != nil {
 			return nil, err
 		}
-		items = append(items, folder)
+		items = append(items, project)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -142,7 +143,7 @@ func (q *Queries) BusyFolders(ctx context.Context) ([]string, error) {
 }
 
 const changedRows = `-- name: ChangedRows :many
-SELECT chat_rows.id, chat_rows.title, chat_rows.folder, chat_rows.parent, chat_rows.created_at, chat_rows.updated_at, chat_rows.pinned, chat_rows.sequence, chat_rows.status, chat_rows.waiting, chat_rows.archived, chat_rows.unread, chat_rows.side, chat_rows.tools, chat_rows.provider, chat_rows.model, chat_rows.run_created_at, chat_rows.error, chat_rows.failure
+SELECT chat_rows.id, chat_rows.title, chat_rows.folder, chat_rows.project_folder, chat_rows.parent, chat_rows.created_at, chat_rows.updated_at, chat_rows.pinned, chat_rows.sequence, chat_rows.status, chat_rows.waiting, chat_rows.archived, chat_rows.unread, chat_rows.side, chat_rows.tools, chat_rows.provider, chat_rows.model, chat_rows.run_created_at, chat_rows.error, chat_rows.failure
 FROM chats
 JOIN chat_rows ON chat_rows.id = chats.id
 WHERE chats.sequence > ?1 OR chats.marked_at > ?1
@@ -162,6 +163,7 @@ func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChatRow, erro
 			&i.ID,
 			&i.Title,
 			&i.Folder,
+			&i.ProjectFolder,
 			&i.Parent,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -304,12 +306,12 @@ func (q *Queries) ChatSequences(ctx context.Context) ([]ChatSequencesRow, error)
 }
 
 const chatsByFolder = `-- name: ChatsByFolder :many
-SELECT folder, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY folder
+SELECT CAST(iif(project_folder != '', project_folder, folder) AS TEXT) AS project, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY 1
 `
 
 type ChatsByFolderRow struct {
-	Folder string
-	Chats  int64
+	Project string
+	Chats   int64
 }
 
 func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error) {
@@ -321,7 +323,7 @@ func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error)
 	var items []ChatsByFolderRow
 	for rows.Next() {
 		var i ChatsByFolderRow
-		if err := rows.Scan(&i.Folder, &i.Chats); err != nil {
+		if err := rows.Scan(&i.Project, &i.Chats); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -336,7 +338,7 @@ func (q *Queries) ChatsByFolder(ctx context.Context) ([]ChatsByFolderRow, error)
 }
 
 const childRows = `-- name: ChildRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
+SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent = ?1 AND (side OR NOT CAST(?2 AS BOOLEAN)) AND (sequence < ?3 OR (sequence = ?3 AND id < CAST(?4 AS TEXT)))
   AND (CAST(?5 AS TEXT) = '' OR instr(lower(title), lower(CAST(?5 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
@@ -372,6 +374,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 			&i.ID,
 			&i.Title,
 			&i.Folder,
+			&i.ProjectFolder,
 			&i.Parent,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -403,7 +406,7 @@ func (q *Queries) ChildRows(ctx context.Context, arg ChildRowsParams) ([]ChatRow
 }
 
 const childrenOfRun = `-- name: ChildrenOfRun :many
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE parent_run = ?1 ORDER BY id
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools, project_folder FROM chats WHERE parent_run = ?1 ORDER BY id
 `
 
 func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error) {
@@ -439,6 +442,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 			&i.Pinned,
 			&i.Side,
 			&i.Tools,
+			&i.ProjectFolder,
 		); err != nil {
 			return nil, err
 		}
@@ -1106,7 +1110,7 @@ func (q *Queries) GetCanvasVersion(ctx context.Context, arg GetCanvasVersionPara
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools FROM chats WHERE chats.id = ?1 AND NOT EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id)
+SELECT id, title, folder, provider, model, thinking, head, held, parent, parent_run, parent_call, background, reported, created_at, updated_at, sequence, fork, archived, read_through, marked_at, pinned, side, tools, project_folder FROM chats WHERE chats.id = ?1 AND NOT EXISTS (SELECT 1 FROM deleted_chats WHERE deleted_chats.id = chats.id)
 `
 
 func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
@@ -1136,6 +1140,7 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 		&i.Pinned,
 		&i.Side,
 		&i.Tools,
+		&i.ProjectFolder,
 	)
 	return i, err
 }
@@ -1304,30 +1309,31 @@ func (q *Queries) InsertCanvasVersion(ctx context.Context, arg InsertCanvasVersi
 }
 
 const insertChat = `-- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
+INSERT INTO chats (id, title, folder, project_folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
 VALUES (
-	?1, ?2, ?3,
-	?4, ?5, ?6,
-	?7, ?8, ?9, ?10,
-	?11, ?12, ?13, ?14, ?14
+	?1, ?2, ?3, ?4,
+	?5, ?6, ?7,
+	?8, ?9, ?10, ?11,
+	?12, ?13, ?14, ?15, ?15
 )
 `
 
 type InsertChatParams struct {
-	ID         id.Chat
-	Title      string
-	Folder     string
-	Provider   string
-	Model      string
-	Thinking   string
-	Parent     *id.Chat
-	ParentRun  *id.Run
-	ParentCall string
-	Background bool
-	Fork       string
-	Side       string
-	Tools      string
-	CreatedAt  string
+	ID            id.Chat
+	Title         string
+	Folder        string
+	ProjectFolder string
+	Provider      string
+	Model         string
+	Thinking      string
+	Parent        *id.Chat
+	ParentRun     *id.Run
+	ParentCall    string
+	Background    bool
+	Fork          string
+	Side          string
+	Tools         string
+	CreatedAt     string
 }
 
 func (q *Queries) InsertChat(ctx context.Context, arg InsertChatParams) error {
@@ -1335,6 +1341,7 @@ func (q *Queries) InsertChat(ctx context.Context, arg InsertChatParams) error {
 		arg.ID,
 		arg.Title,
 		arg.Folder,
+		arg.ProjectFolder,
 		arg.Provider,
 		arg.Model,
 		arg.Thinking,
@@ -2120,7 +2127,7 @@ func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) error {
 }
 
 const pinnedRows = `-- name: PinnedRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
+SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NULL AND archived = 0 AND pinned = 1
 ORDER BY sequence DESC, id DESC
 LIMIT ?1
@@ -2139,6 +2146,7 @@ func (q *Queries) PinnedRows(ctx context.Context, count int64) ([]ChatRow, error
 			&i.ID,
 			&i.Title,
 			&i.Folder,
+			&i.ProjectFolder,
 			&i.Parent,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -2448,7 +2456,7 @@ func (q *Queries) ReviewFiles(ctx context.Context) ([]ReviewFile, error) {
 }
 
 const rootRows = `-- name: RootRows :many
-SELECT id, title, folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
+SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NULL AND archived = ?1 AND (sequence < ?2 OR (sequence = ?2 AND id < CAST(?3 AS TEXT)))
   AND (CAST(?4 AS TEXT) = '' OR instr(lower(title), lower(CAST(?4 AS TEXT))) > 0)
 ORDER BY sequence DESC, id DESC
@@ -2482,6 +2490,7 @@ func (q *Queries) RootRows(ctx context.Context, arg RootRowsParams) ([]ChatRow, 
 			&i.ID,
 			&i.Title,
 			&i.Folder,
+			&i.ProjectFolder,
 			&i.Parent,
 			&i.CreatedAt,
 			&i.UpdatedAt,

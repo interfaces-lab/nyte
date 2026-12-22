@@ -3498,7 +3498,7 @@
           "required": ["id", "path", "name", "exists", "git", "trusted", "chats"]
         }
       },
-      "description": "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.",
+      "description": "Add a folder to the workspaces under the ID given, by its absolute path. For a folder in a linked worktree, the matching folder in the repository's main checkout is added instead, or that checkout when it has no such folder. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3554,7 +3554,7 @@
         "events": { "$ref": "#/$defs/workspaces.WorkspaceList" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.",
+      "description": "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it, or its project's when its row in chats.list has one, as a chat in a linked worktree does. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4561,6 +4561,10 @@
         "id": { "$ref": "#/$defs/id.Chat" },
         "title": { "type": "string" },
         "folder": { "type": "string" },
+        "project": {
+          "type": "string",
+          "description": "on a chat in a linked work tree, the folder it belongs to instead of folder: the matching one in the repository's main checkout. It stays once the work tree is gone"
+        },
         "parent": { "$ref": "#/$defs/id.Chat" },
         "updated_at": { "type": "string" },
         "sequence": { "$ref": "#/$defs/store.Sequence" },
@@ -4777,7 +4781,11 @@
       "properties": {
         "id": { "$ref": "#/$defs/id.Chat" },
         "title": { "type": "string" },
-        "folder": { "type": "string" }
+        "folder": { "type": "string" },
+        "project": {
+          "type": "string",
+          "description": "the folder the chat belongs to instead of folder, as its row in chats.list says"
+        }
       },
       "required": ["id", "title"]
     },
@@ -6946,7 +6954,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "e12607205018",
+  "hash": "ae073aa6e4ff",
   "services": {
     "type": "object",
     "properties": {

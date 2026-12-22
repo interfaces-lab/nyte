@@ -142,6 +142,30 @@ func GitOf(ctx context.Context, folder string) (Git, error) {
 	return g, nil
 }
 
+// MainFolder returns the folder that matches folder in the main checkout of
+// its repository, or the top of that checkout when it has no such folder. It
+// returns folder itself when folder isn't in a linked work tree, or when the
+// repository is bare and has no main checkout.
+func MainFolder(ctx context.Context, folder string) (string, error) {
+	g, err := GitOf(ctx, folder)
+	if err != nil || g.Top == "" || g.Dir == g.Common || filepath.Base(g.Common) != ".git" {
+		return folder, err
+	}
+	main := filepath.Dir(g.Common)
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", err
+	}
+	inside, err := filepath.Rel(g.Top, resolved)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(filepath.Join(main, inside)); err != nil || !info.IsDir() {
+		return main, nil
+	}
+	return filepath.Join(main, inside), nil
+}
+
 type gitError struct {
 	code int
 	said string

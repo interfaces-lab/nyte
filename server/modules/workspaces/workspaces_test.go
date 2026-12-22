@@ -156,8 +156,10 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 	outside := folder(t) + "/side"
 	repo.Git("worktree", "add", "-q", "-b", "far", outside)
 
-	if err := os.MkdirAll(repo.Dir+"/packages/app", 0o755); err != nil {
-		t.Fatal(err)
+	for _, checkout := range []string{repo.Dir, outside} {
+		if err := os.MkdirAll(checkout+"/packages/app", 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	plain := folder(t)
@@ -224,7 +226,7 @@ func TestAWorkspaceSaysWhatGitTrustAndItsChatsSay(t *testing.T) {
 	until(next, func(got workspaceList) bool { return !got.Workspaces[2].Exists && !got.Workspaces[2].Git })
 }
 
-func TestALinkedWorktreesChatsFollowItWhenItMoves(t *testing.T) {
+func TestALinkedWorktreesChatsCountInItsProjectOnceItIsGone(t *testing.T) {
 	t.Parallel()
 
 	repo := gittest.New(t)
@@ -235,23 +237,51 @@ func TestALinkedWorktreesChatsFollowItWhenItMoves(t *testing.T) {
 	next := owner.Watch("workspaces.watch", nil)
 	defer stop(next)
 	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": repo.Dir}).AssertOK()
-	chats := func(n int) func(workspaceList) bool {
-		return func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Chats == n }
-	}
 
 	wt := filepath.Join(folder(t), "linked")
 	repo.Git("worktree", "add", "-q", "-b", "side", wt)
 	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": wt}).AssertOK()
-	until(next, chats(1))
+	repo.Git("worktree", "remove", wt)
+	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": repo.Dir}).AssertOK()
 
-	moved := filepath.Join(folder(t), "moved")
-	repo.Git("worktree", "move", wt, moved)
-	until(next, chats(0))
-	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": moved}).AssertOK()
-	until(next, chats(1))
+	until(next, func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Chats == 2 })
+}
 
-	repo.Git("worktree", "remove", moved)
-	until(next, chats(0))
+func TestAddingALinkedWorktreeAddsItsProject(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t)
+	repo.Write("app/main.go", "package main\n")
+	repo.Commit("start")
+	wt := filepath.Join(folder(t), "linked")
+	repo.Git("worktree", "add", "-q", "-b", "side", wt)
+	if err := os.Mkdir(filepath.Join(wt, "new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := nytetest.New(t).Owner()
+	add := func(id, path string) *nytetest.Result {
+		return owner.Call("workspaces.add", params{"id": id, "path": path})
+	}
+
+	app := nytetest.NewID("workspace")
+	for range 2 {
+		if got := add(app, filepath.Join(wt, "app")).Decode[workspace](""); got.Path != filepath.Join(repo.Dir, "app") {
+			t.Errorf("adding app in the worktree added %s, want app in the main checkout", got.Path)
+		}
+	}
+	if got := add(nytetest.NewID("workspace"), filepath.Join(wt, "new")).Decode[workspace](""); got.Path != repo.Dir {
+		t.Errorf("adding a folder only the worktree has added %s, want the main checkout %s", got.Path, repo.Dir)
+	}
+	add(nytetest.NewID("workspace"), wt).AssertCode(api.CodeConflict)
+
+	bare := filepath.Join(folder(t), "bare.git")
+	repo.Git("clone", "-q", "--bare", repo.Dir, bare)
+	only := filepath.Join(folder(t), "only")
+	gittest.At(t, bare).Git("worktree", "add", "-q", "-b", "third", only)
+	if got := add(nytetest.NewID("workspace"), only).Decode[workspace](""); got.Path != only {
+		t.Errorf("adding a bare repository's worktree added %s, want it as it is", got.Path)
+	}
 }
 
 func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {

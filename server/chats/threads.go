@@ -22,7 +22,11 @@ type Opening struct {
 // Open starts a top-level chat with prompt as its first message.
 func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.Chat, error) {
 	made := id.NewChat()
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
+	project, err := c.projectOf(ctx, cmp.Or(opening.Folder, call.Folder))
+	if err != nil {
+		return made, err
+	}
+	err = c.store.Write(ctx, func(tx *store.Tx) error {
 		own, err := requireChat(ctx, tx, call.run.Chat)
 		if err != nil {
 			return err
@@ -39,6 +43,7 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 			ID:        made,
 			Title:     cmp.Or(opening.Title, titleFrom(opening.Prompt)),
 			Folder:    cmp.Or(opening.Folder, own.Folder),
+			Project:   project,
 			Model:     cmp.Or(opening.Model, own.Model),
 			Thinking:  thinking,
 			Tools:     own.Tools,

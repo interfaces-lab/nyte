@@ -117,7 +117,7 @@ export function toSnapshot(
   const { list, window } = read;
   const where = (folder: string | undefined): string | null =>
     findWorkspace(folder, workspaces)?.path ?? null;
-  const folders = new Map(list.chats.map((chat) => [chat.id, where(chat.folder)]));
+  const folders = new Map(list.chats.map((chat) => [chat.id, where(chat.project ?? chat.folder)]));
   const previous = { cost: 0, tokens: 0 };
   const entries: UsageSnapshot["entries"][number][] = [];
 

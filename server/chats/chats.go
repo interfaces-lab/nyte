@@ -41,6 +41,9 @@ type Folders interface {
 	// returns the folder inside the work tree that matches folder. A work tree
 	// already made under name is returned as it is.
 	Worktree(ctx context.Context, folder, name, branch, from string) (string, error)
+	// MainFolder returns the folder that matches folder in the main checkout
+	// of its repository, or folder itself when it isn't in a linked work tree.
+	MainFolder(ctx context.Context, folder string) (string, error)
 }
 
 // Reviewer keeps what agents write until the owner reviews it.
@@ -177,6 +180,7 @@ type Row struct {
 	ID        id.Chat         `json:"id"`
 	Title     string          `json:"title"`
 	Folder    string          `json:"folder,omitzero"`
+	Project   string          `json:"project,omitzero" jsonschema:"on a chat in a linked work tree, the folder it belongs to instead of folder: the matching one in the repository's main checkout. It stays once the work tree is gone"`
 	Parent    *id.Chat        `json:"parent,omitzero"`
 	UpdatedAt time.Time       `json:"updated_at"`
 	Sequence  store.Sequence  `json:"sequence"`
@@ -274,7 +278,7 @@ func (c *Chats) rowsWith(rows []store.Row, retrying map[id.Chat]bool, now map[id
 		if status == store.RunCompleted {
 			status = ""
 		}
-		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Unread: row.Unread, Side: row.Side, Tools: recast[ToolKind](row.Tools)}
+		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Project: row.Project, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Unread: row.Unread, Side: row.Side, Tools: recast[ToolKind](row.Tools)}
 		shown[i].Retrying = retrying[row.ID] && row.Status.Live()
 		shown[i].Model, shown[i].New = row.Model, row.Status == ""
 		switch {
@@ -367,6 +371,10 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 	if size := jsonSize(p.Folder); size > folderLimit {
 		return api.None{}, apiErrf(api.CodeBadRequest, "chats.create: folder takes %d bytes written out; a folder takes at most %d", size, folderLimit)
 	}
+	project, err := c.projectOf(ctx, p.Folder)
+	if err != nil {
+		return api.None{}, err
+	}
 	if p.Worktree != nil {
 		branch := p.Worktree.Branch
 		if branch == "" {
@@ -375,6 +383,9 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 		folder, err := c.folders.Worktree(ctx, p.Folder, p.ID.String(), branch, p.Worktree.From)
 		if err != nil {
 			return api.None{}, err
+		}
+		if project == "" {
+			project = p.Folder
 		}
 		p.Folder = folder
 	}
@@ -394,8 +405,22 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 			return err
 		}
 		now := time.Now().UTC()
-		return store.InsertChat(ctx, tx, store.Chat{ID: p.ID, Title: p.Title, Folder: p.Folder, Model: p.Model, Thinking: p.Thinking, Tools: recast[string](p.Tools), CreatedAt: now, UpdatedAt: now})
+		return store.InsertChat(ctx, tx, store.Chat{ID: p.ID, Title: p.Title, Folder: p.Folder, Project: project, Model: p.Model, Thinking: p.Thinking, Tools: recast[string](p.Tools), CreatedAt: now, UpdatedAt: now})
 	})
+}
+
+// projectOf returns the project a chat made in folder keeps: the matching
+// folder in its repository's main checkout when folder is in a linked work
+// tree, and "" when the chat belongs to folder itself.
+func (c *Chats) projectOf(ctx context.Context, folder string) (string, error) {
+	if folder == "" {
+		return "", nil
+	}
+	main, err := c.folders.MainFolder(ctx, folder)
+	if main == folder {
+		main = ""
+	}
+	return main, err
 }
 
 func (c *Chats) update(ctx context.Context, _ api.Owner, p updateParams) (api.None, error) {
@@ -745,7 +770,7 @@ func patchList(last, next *builtList) (jsontext.Value, bool, error) {
 // sameRow reports whether a and b show the same, field by field, without
 // marshalling them.
 func sameRow(a, b Row) bool {
-	if a.ID != b.ID || a.Sequence != b.Sequence || !a.UpdatedAt.Equal(b.UpdatedAt) || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder ||
+	if a.ID != b.ID || a.Sequence != b.Sequence || !a.UpdatedAt.Equal(b.UpdatedAt) || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder || a.Project != b.Project ||
 		a.Status != b.Status || a.Waiting != b.Waiting ||
 		a.Archived != b.Archived || a.Unread != b.Unread || a.Side != b.Side ||
 		a.Retrying != b.Retrying || a.Error != b.Error || a.Failure != b.Failure || a.New != b.New {

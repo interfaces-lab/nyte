@@ -38,7 +38,6 @@ type gitProbe struct {
 	stamps []fileStamp
 	git    bool
 	main   string
-	linked []string
 }
 
 type fileStamp struct {
@@ -154,8 +153,8 @@ type removeParams struct {
 // Methods returns the API methods the service serves.
 func (w *Workspaces) Methods() []api.Method {
 	return []api.Method{
-		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
-		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.", w.addWorkspace, api.Repeatable),
+		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it, or its project's when its row in chats.list has one, as a chat in a linked worktree does. The first event is the whole list. The call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
+		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. For a folder in a linked worktree, the matching folder in the repository's main checkout is added instead, or that checkout when it has no such folder. It goes last among the workspaces not pinned. name is what to call it. Without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing. For another path, it is refused as a conflict.", w.addWorkspace, api.Repeatable),
 		api.Define("workspaces.update", "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given. A workspace pinned goes last among the pinned, and one unpinned first among the others, unless position is given: its place in the list as workspaces.watch sends it, counted from 0, kept among the pinned for a pinned workspace and among the others for the rest.", w.updateWorkspace, api.Repeatable),
 		api.Define("workspaces.remove", "Forget a workspace. Its folder and chats stay as they are. The answer is busy, and the workspace stays, while a chat that works in it still has a live run. Otherwise it is ok. Removing one that was already removed answers as the first removal did and changes nothing, so it is safe to send again.", w.removeWorkspace, api.Repeatable),
 	}
@@ -203,9 +202,7 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 	}
 
 	list := WorkspaceList{Workspaces: make([]Workspace, len(records))}
-	paths, reals := make([]string, len(records)), make([]string, len(records))
-
-	var linked, mains []string
+	paths := make([]string, len(records))
 
 	for i, r := range records {
 		row := Workspace{
@@ -224,28 +221,19 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 				realPath = resolved
 			}
 
-			isGit, main, worktrees, err := w.probeGit(ctx, realPath)
+			isGit, main, err := w.probeGit(ctx, realPath)
 			if err != nil {
 				return WorkspaceList{}, err
 			}
 
 			row.Git, row.Main = isGit, main
-			for _, wt := range worktrees {
-				linked, mains = append(linked, wt), append(mains, main)
-			}
 		}
 
-		list.Workspaces[i], paths[i], reals[i] = row, r.Path, realPath
+		list.Workspaces[i], paths[i] = row, r.Path
 	}
 
 	for folder, count := range folders {
-		at := nearest(folder, paths)
-
-		if worktree := nearest(folder, linked); at < 0 && worktree >= 0 {
-			at = nearest(filepath.Join(mains[worktree], strings.TrimPrefix(folder, linked[worktree])), reals)
-		}
-
-		if at >= 0 {
+		if at := nearest(folder, paths); at >= 0 {
 			list.Workspaces[at].Chats += count
 		}
 	}
@@ -253,23 +241,16 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 	return list, nil
 }
 
-// probeGit reports whether realPath is in a git repository, the path of the
-// repository's main checkout, and its linked worktrees. It runs git again
-// only when a file git reads for the answer has changed.
-func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, []string, error) {
+// probeGit reports whether realPath is in a git repository, and the path of
+// the repository's main checkout. It runs git again only when a file git reads
+// for the answer has changed.
+func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, error) {
 	g, err := workspace.GitOf(ctx, realPath)
 	if err != nil || g.Dir == "" {
-		return false, "", nil, err
+		return false, "", err
 	}
 
-	// Stamp what git reads to list the worktrees: the git directory, the
-	// config, the worktrees folder and each linked worktree's gitdir file.
-	paths := []string{g.Dir, filepath.Join(g.Common, "config"), filepath.Join(g.Common, "worktrees")}
-	if linked, err := os.ReadDir(paths[2]); err == nil {
-		for _, e := range linked {
-			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
-		}
-	}
+	paths := []string{g.Dir, filepath.Join(g.Common, "config")}
 	stamps := make([]fileStamp, len(paths))
 	for i, path := range paths {
 		if info, err := os.Stat(path); err == nil {
@@ -282,12 +263,12 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	w.gitMu.Unlock()
 
 	if ok && slices.Equal(cached.stamps, stamps) {
-		return cached.git, cached.main, cached.linked, nil
+		return cached.git, cached.main, nil
 	}
 
-	isGit, main, linked, err := runGitWorktrees(ctx, realPath)
+	isGit, main, err := mainCheckout(ctx, realPath)
 	if err != nil {
-		return false, "", nil, err
+		return false, "", err
 	}
 
 	w.gitMu.Lock()
@@ -295,52 +276,34 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 		clear(w.gitCache)
 	}
 
-	w.gitCache[realPath] = gitProbe{stamps: stamps, git: isGit, main: main, linked: linked}
+	w.gitCache[realPath] = gitProbe{stamps: stamps, git: isGit, main: main}
 	w.gitMu.Unlock()
 
-	return isGit, main, linked, nil
+	return isGit, main, nil
 }
 
-// runGitWorktrees runs git worktree list in dir. A git that fails says dir
-// is in no repository. The main checkout is empty for a bare repository,
-// which then lists no linked worktrees either.
-func runGitWorktrees(ctx context.Context, dir string) (bool, string, []string, error) {
+// mainCheckout asks git worktree list in dir for the repository's main
+// checkout, which it lists first. A git that fails says dir is in no
+// repository. The main checkout is empty for a bare repository.
+func mainCheckout(ctx context.Context, dir string) (bool, string, error) {
 	git := exec.CommandContext(ctx, "git", "worktree", "list", "--porcelain", "-z")
 	git.Dir = dir
 	git.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 
 	out, err := git.Output()
 	if ctx.Err() != nil {
-		return false, "", nil, ctx.Err()
+		return false, "", ctx.Err()
 	}
-
 	if err != nil {
-		return false, "", nil, nil
+		return false, "", nil
 	}
 
-	var (
-		main      string
-		linked    []string
-		worktrees int
-	)
-
-	for field := range strings.SplitSeq(string(out), "\x00") {
-		switch worktree, ok := strings.CutPrefix(field, "worktree "); {
-		case ok && worktrees == 0:
-			main = worktree
-			worktrees++
-		case ok:
-			if main != "" {
-				linked = append(linked, worktree)
-			}
-
-			worktrees++
-		case field == "bare" && worktrees == 1:
-			main = ""
-		}
+	first, _, _ := strings.Cut(string(out), "\x00\x00")
+	fields := strings.Split(first, "\x00")
+	if slices.Contains(fields, "bare") {
+		return true, "", nil
 	}
-
-	return true, main, linked, nil
+	return true, strings.TrimPrefix(fields[0], "worktree "), nil
 }
 
 // nearest returns the index of the deepest of folders that is folder or
@@ -362,9 +325,12 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.add: give a name"}
 	}
 
-	path := string(params.Path)
+	path, err := workspace.MainFolder(ctx, string(params.Path))
+	if err != nil {
+		return workspaceResult{}, err
+	}
 
-	err := w.write(ctx, func(tx *store.Tx) error {
+	err = w.write(ctx, func(tx *store.Tx) error {
 		records, err := store.Setting[[]workspaceRecord](ctx, tx, workspacesSetting)
 		if err != nil {
 			return err

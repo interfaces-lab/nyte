@@ -44,9 +44,13 @@ func (Thinking) JSONSchema() *jsonschema.Schema {
 // the chat shows. Held says its waiting messages are held, so none starts a
 // run until they are let go.
 type Chat struct {
-	ID        id.Chat   `json:"id"`
-	Title     string    `json:"title"`
-	Folder    string    `json:"folder,omitzero"`
+	ID     id.Chat `json:"id"`
+	Title  string  `json:"title"`
+	Folder string  `json:"folder,omitzero"`
+	// Project is the folder the chat belongs to when that isn't Folder: for
+	// a chat in a linked work tree, the matching folder in the repository's
+	// main checkout. It is empty otherwise.
+	Project   string    `json:"-"`
 	Model     *Model    `json:"model,omitzero"`
 	Thinking  Thinking  `json:"thinking,omitzero"`
 	Head      *id.Entry `json:"head,omitzero"`
@@ -100,7 +104,7 @@ type Parent struct {
 // InsertChat adds chat, with its model, parent, fork, side and tools when it
 // has them.
 func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
-	insert := db.InsertChatParams{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, Thinking: string(chat.Thinking), CreatedAt: timestamp(chat.CreatedAt)}
+	insert := db.InsertChatParams{ID: chat.ID, Title: chat.Title, Folder: chat.Folder, ProjectFolder: chat.Project, Thinking: string(chat.Thinking), CreatedAt: timestamp(chat.CreatedAt)}
 
 	if chat.Model != nil {
 		insert.Provider, insert.Model = chat.Model.Provider, chat.Model.ID
@@ -208,7 +212,8 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 }
 
 // ChatsByFolder counts the chats the owner started in each folder, archived
-// ones included. Subagents and side chats don't count.
+// ones included. A chat with a project counts in the project's folder.
+// Subagents and side chats don't count.
 func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
 	rows, err := from.queries().ChatsByFolder(ctx)
 	if err != nil {
@@ -217,7 +222,7 @@ func ChatsByFolder(ctx context.Context, from Reader) (map[string]int, error) {
 
 	counts := make(map[string]int, len(rows))
 	for _, row := range rows {
-		counts[row.Folder] = int(row.Chats)
+		counts[row.Project] = int(row.Chats)
 	}
 
 	return counts, nil
@@ -355,7 +360,7 @@ func chatFrom(row db.Chat) (Chat, error) {
 	}
 
 	chat := Chat{
-		ID: row.ID, Title: row.Title, Folder: row.Folder,
+		ID: row.ID, Title: row.Title, Folder: row.Folder, Project: row.ProjectFolder,
 		Thinking: Thinking(row.Thinking), Head: row.Head, Held: row.Held, Archived: row.Archived,
 		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough), Sequence: Sequence(row.Sequence), MarkedAt: Sequence(row.MarkedAt),
 	}
@@ -398,7 +403,8 @@ func timestamp(at time.Time) string {
 	return at.UTC().Format(time.RFC3339Nano)
 }
 
-// BusyFolders lists the folders of the chats with a run queued or going.
+// BusyFolders lists the folders of the chats with a run queued or going: a
+// chat's project's when it has one.
 func BusyFolders(ctx context.Context, from Reader) ([]string, error) {
 	return from.queries().BusyFolders(ctx)
 }

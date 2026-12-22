@@ -53,7 +53,7 @@ function newestChatProject(
   let newest: { project: WorkspacesWorkspace; at: number } | undefined;
 
   for (const row of rows) {
-    const project = findWorkspace(row.folder, available);
+    const project = findWorkspace(row.project ?? row.folder, available);
     const at = parseTimestampMs(row.updated_at);
 
     if (project !== undefined && (newest === undefined || at > newest.at)) {

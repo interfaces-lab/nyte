@@ -11,22 +11,30 @@ import (
 )
 
 type folderRow struct {
-	ID     string `json:"id"`
-	Folder string `json:"folder"`
+	ID      string `json:"id"`
+	Folder  string `json:"folder"`
+	Project string `json:"project"`
 }
 
 // folderOf returns the folder chats.list shows for chat.
 func (s *scene) folderOf(chat string) string {
 	s.t.Helper()
 
+	return s.placeOf(chat).Folder
+}
+
+// placeOf returns the row chats.list has for chat.
+func (s *scene) placeOf(chat string) folderRow {
+	s.t.Helper()
+
 	for _, row := range s.Owner().Call("chats.list", params{}).Decode[[]folderRow]("chats") {
 		if row.ID == chat {
-			return row.Folder
+			return row
 		}
 	}
 	s.t.Fatalf("chats.list has no %s", chat)
 
-	return ""
+	return folderRow{}
 }
 
 // committed returns a repository with app/main.go in one commit.
@@ -71,6 +79,34 @@ func TestWorktreeChats(t *testing.T) {
 		}
 		if listed := strings.Count(string(repo.Git("worktree", "list")), "\n"); listed != 2 {
 			t.Errorf("git worktree list has %d work trees; want the checkout and one copy", listed)
+		}
+	})
+
+	t.Run("a chat in a worktree keeps its project, and so do its fork and one started from its folder, once the worktree is gone", func(t *testing.T) {
+		t.Parallel()
+
+		repo := committed(t)
+		project := filepath.Join(repo.Dir, "app")
+		s := start(t)
+		first, within, plain, forked := newID("chat"), newID("chat"), newID("chat"), newID("chat")
+
+		s.Owner().Call("chats.create", params{"id": first, "folder": project, "worktree": params{}}).AssertOK()
+		folder := s.folderOf(first)
+		s.Owner().Call("chats.create", params{"id": within, "folder": folder, "worktree": params{}}).AssertOK()
+		s.Owner().Call("chats.create", params{"id": plain, "folder": project}).AssertOK()
+		s.send(first, "hi", "steer")
+		s.claims()
+		s.held.Finish()
+		s.Owner().Call("chats.fork", params{"chat": first, "id": forked}).AssertOK()
+		repo.Git("worktree", "remove", "--force", filepath.Dir(folder))
+
+		for name, chat := range map[string]string{"the chat": first, "one started from its folder": within, "its fork": forked} {
+			if got := s.placeOf(chat).Project; got != project {
+				t.Errorf("%s has the project %q; want %q", name, got, project)
+			}
+		}
+		if got := s.placeOf(plain).Project; got != "" {
+			t.Errorf("a chat in the main checkout has the project %q; want none, as it belongs to its folder", got)
 		}
 	})
 

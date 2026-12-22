@@ -28,9 +28,10 @@ type UsageEntry struct {
 
 // UsageChat names a chat an entry counts toward.
 type UsageChat struct {
-	ID     id.Chat `json:"id"`
-	Title  string  `json:"title"`
-	Folder string  `json:"folder,omitzero"`
+	ID      id.Chat `json:"id"`
+	Title   string  `json:"title"`
+	Folder  string  `json:"folder,omitzero"`
+	Project string  `json:"project,omitzero" jsonschema:"the folder the chat belongs to instead of folder, as its row in chats.list says"`
 }
 
 // UsageList is what usage.list answers with: what the runs spent, by day,
@@ -149,7 +150,7 @@ func (c *Chats) startedFrom(ctx context.Context, from store.Reader, chat id.Chat
 		}
 		roots[at] = at
 		title, _ := clip(found.Title, titleSize)
-		*named = append(*named, UsageChat{ID: at, Title: title, Folder: found.Folder})
+		*named = append(*named, UsageChat{ID: at, Title: title, Folder: found.Folder, Project: found.Project})
 		break
 	}
 	for _, p := range passed {

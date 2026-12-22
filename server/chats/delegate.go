@@ -53,6 +53,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 			ID:        id.NewChat(),
 			Title:     titleFrom(cmp.Or(task.Title, task.Task)),
 			Folder:    cmp.Or(task.Folder, parent.Folder),
+			Project:   parent.Project,
 			Model:     cmp.Or(task.Model, parent.Model),
 			Thinking:  parent.Thinking,
 			Parent:    &store.Parent{Chat: parent.ID, Run: call.run.ID, Call: call.ID, Background: task.Background},

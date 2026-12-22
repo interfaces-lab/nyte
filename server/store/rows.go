@@ -14,6 +14,7 @@ type Row struct {
 	ID        id.Chat
 	Title     string
 	Folder    string
+	Project   string
 	Parent    *id.Chat
 	CreatedAt time.Time
 	Pinned    bool
@@ -106,7 +107,7 @@ func rowsFrom(rows []db.ChatRow, err error) ([]Row, error) {
 		}
 		listed[i] = Row{
 			CreatedAt: created, Pinned: row.Pinned,
-			ID: row.ID, Title: row.Title, Folder: row.Folder, Parent: row.Parent,
+			ID: row.ID, Title: row.Title, Folder: row.Folder, Project: row.ProjectFolder, Parent: row.Parent,
 			UpdatedAt: updated, Sequence: Sequence(row.Sequence), Status: RunStatus(row.Status),
 			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread, Side: row.Side,
 		}

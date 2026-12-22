@@ -101,7 +101,7 @@ export function foldersByActivity(
 
   for (const row of rows) {
     if (row.archived === true || row.parent !== undefined) continue;
-    const id = findWorkspace(row.folder, folders)?.id;
+    const id = findWorkspace(row.project ?? row.folder, folders)?.id;
 
     if (id === undefined) continue;
     const count = counts.get(id) ?? { total: 0, waiting: 0, working: 0, failed: 0, latest: 0 };

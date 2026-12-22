@@ -90,16 +90,19 @@ export function useInbox(filter: InboxFilter) {
   const { status, copy } = useHostStatus(feeds.chats.status === "ready");
   const staleSince = useHostPresentation((shown) => shown.since);
   const now = useInboxClock();
-  const findChatWorkspace = (row: ChatsRow) => findWorkspace(row.folder, workspaces)?.id;
+  const findChatWorkspace = (row: ChatsRow) =>
+    findWorkspace(row.project ?? row.folder, workspaces)?.id;
   const nameProject = (workspace: IdWorkspace | null) => {
     const found = workspaces.find((candidate) => candidate.id === workspace);
 
     return found === undefined ? NO_FOLDER : projectName(found);
   };
   const folderName = (row: ChatsRow) => {
-    const found = findWorkspace(row.folder, workspaces);
+    const found = findWorkspace(row.project ?? row.folder, workspaces);
 
-    return found === undefined ? (folderBasename(row.folder) ?? NO_FOLDER) : projectName(found);
+    return found === undefined
+      ? (folderBasename(row.project ?? row.folder) ?? NO_FOLDER)
+      : projectName(found);
   };
 
   const needle = search.toLowerCase();

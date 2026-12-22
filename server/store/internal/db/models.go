@@ -30,51 +30,53 @@ type CanvasVersion struct {
 }
 
 type Chat struct {
-	ID          id.Chat
-	Title       string
-	Folder      string
-	Provider    string
-	Model       string
-	Thinking    string
-	Head        *id.Entry
-	Held        bool
-	Parent      *id.Chat
-	ParentRun   *id.Run
-	ParentCall  string
-	Background  bool
-	Reported    bool
-	CreatedAt   string
-	UpdatedAt   string
-	Sequence    int64
-	Fork        string
-	Archived    bool
-	ReadThrough int64
-	MarkedAt    int64
-	Pinned      bool
-	Side        string
-	Tools       string
+	ID            id.Chat
+	Title         string
+	Folder        string
+	Provider      string
+	Model         string
+	Thinking      string
+	Head          *id.Entry
+	Held          bool
+	Parent        *id.Chat
+	ParentRun     *id.Run
+	ParentCall    string
+	Background    bool
+	Reported      bool
+	CreatedAt     string
+	UpdatedAt     string
+	Sequence      int64
+	Fork          string
+	Archived      bool
+	ReadThrough   int64
+	MarkedAt      int64
+	Pinned        bool
+	Side          string
+	Tools         string
+	ProjectFolder string
 }
 
 type ChatRow struct {
-	ID           id.Chat
-	Title        string
-	Folder       string
-	Parent       *id.Chat
-	CreatedAt    string
-	UpdatedAt    string
-	Pinned       bool
-	Sequence     int64
-	Status       string
-	Waiting      int64
-	Archived     bool
-	Unread       bool
-	Side         bool
-	Tools        string
-	Provider     string
-	Model        string
-	RunCreatedAt string
-	Error        string
-	Failure      string
+	ID            id.Chat
+	Title         string
+	Folder        string
+	ProjectFolder string
+	Parent        *id.Chat
+	CreatedAt     string
+	UpdatedAt     string
+	Pinned        bool
+	Sequence      int64
+	Status        string
+	Waiting       int64
+	Archived      bool
+	Unread        bool
+	Side          bool
+	Tools         string
+	Provider      string
+	Model         string
+	RunCreatedAt  string
+	Error         string
+	Failure       string
 }
 
 type DeletedChat struct {

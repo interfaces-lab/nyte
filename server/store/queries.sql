@@ -11,9 +11,9 @@ UPDATE server SET sequence = sequence + 1 RETURNING sequence;
 SELECT sequence FROM server;
 
 -- name: InsertChat :exec
-INSERT INTO chats (id, title, folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
+INSERT INTO chats (id, title, folder, project_folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
 VALUES (
-	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder),
+	sqlc.arg(id), sqlc.arg(title), sqlc.arg(folder), sqlc.arg(project_folder),
 	sqlc.arg(provider), sqlc.arg(model), sqlc.arg(thinking),
 	sqlc.narg(parent), sqlc.narg(parent_run), sqlc.arg(parent_call), sqlc.arg(background),
 	sqlc.arg(fork), sqlc.arg(side), sqlc.arg(tools), sqlc.arg(created_at), sqlc.arg(created_at)
@@ -505,10 +505,10 @@ UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file 
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL;
 
 -- name: ChatsByFolder :many
-SELECT folder, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY folder;
+SELECT CAST(iif(project_folder != '', project_folder, folder) AS TEXT) AS project, count(*) AS chats FROM chats WHERE parent IS NULL AND folder != '' GROUP BY 1;
 
 -- name: BusyFolders :many
-SELECT DISTINCT chats.folder FROM runs JOIN chats ON chats.id = runs.chat
+SELECT DISTINCT CAST(iif(chats.project_folder != '', chats.project_folder, chats.folder) AS TEXT) AS project FROM runs JOIN chats ON chats.id = runs.chat
 WHERE runs.status IN ('queued', 'running', 'stopping') AND chats.folder != '';
 
 -- name: PinnedRows :many

@@ -93,4 +93,7 @@ test("a chat belongs to the workspace at its folder or the nearest one above it"
   );
   expect(localSessions(groups, "ws_repo")?.map((row) => row.id)).toEqual(["c_1"]);
   expect(localSessions(groups, null)?.map((row) => row.id)).toEqual(["c_2"]);
+
+  const worktree = chat("c_3", 1, { folder: "/data/worktrees/c_3/nyte", project: "/dev/nyte" });
+  expect(localSessions(groupByWorkspace([worktree], workspaces), "ws_repo")).toEqual([worktree]);
 });

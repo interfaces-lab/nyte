@@ -59,6 +59,7 @@ func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error
 			ID:        p.ID,
 			Title:     p.Title,
 			Folder:    beside.Folder,
+			Project:   beside.Project,
 			Model:     cmp.Or(p.Model, beside.Model),
 			Thinking:  cmp.Or(p.Thinking, beside.Thinking),
 			CreatedAt: now,

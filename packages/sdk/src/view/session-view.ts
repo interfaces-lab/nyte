@@ -371,7 +371,10 @@ export function findWorkspace<W extends Pick<WorkspacesWorkspace, "id" | "path">
   return found;
 }
 
-/** Groups chats by the workspace each works in; chats in none are Home's. */
+/**
+ * Groups chats by the workspace each belongs to; chats in none are Home's. A chat in a linked
+ * worktree belongs where its project does.
+ */
 export function groupByWorkspace(
   sessions: readonly SessionInfo[],
   workspaces: readonly Pick<WorkspacesWorkspace, "id" | "path">[],
@@ -379,7 +382,7 @@ export function groupByWorkspace(
   const groups = new Map<IdWorkspace | null, SessionInfo[]>();
 
   for (const session of sessions) {
-    const workspace = findWorkspace(session.folder, workspaces)?.id ?? null;
+    const workspace = findWorkspace(session.project ?? session.folder, workspaces)?.id ?? null;
     const group = groups.get(workspace) ?? [];
     group.push(session);
     groups.set(workspace, group);

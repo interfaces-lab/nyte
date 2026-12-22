@@ -408,6 +408,7 @@ export interface ChatsRow {
   id: IdChat;
   title: string;
   folder?: string;
+  project?: string;
   parent?: IdChat;
   updated_at: string;
   sequence: StoreSequence;
@@ -507,6 +508,7 @@ export interface ChatsUsageChat {
   id: IdChat;
   title: string;
   folder?: string;
+  project?: string;
 }
 export interface ChatsUsageEntry {
   day: string;
@@ -3332,4 +3334,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "e12607205018";
+export const schemaHash = "ae073aa6e4ff";

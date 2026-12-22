@@ -551,7 +551,9 @@ export function App({
               archivedChats={archivedChats}
               workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
               openFolder={
-                activeDraftId === undefined ? (workbenchFolder ?? draftFolder) : draftFolder
+                activeDraftId === undefined
+                  ? (activeChat?.project ?? workbenchFolder ?? draftFolder)
+                  : draftFolder
               }
               mac={mac}
               customizeActive={customize !== undefined}
