@@ -55,7 +55,13 @@ import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import { drifted, ensureServer, runServer, serverStatus } from "./server-process.ts";
+import {
+  drifted,
+  ensureServer,
+  runServer,
+  serverStatus,
+  stopServerIfSaved,
+} from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
@@ -710,7 +716,7 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
-async function stopForQuit(...options: readonly "--if-saved"[]): Promise<boolean> {
+async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): Promise<boolean> {
   if (process.platform === "darwin") app.hide();
   else for (const window of BrowserWindow.getAllWindows()) window.hide();
 
@@ -718,7 +724,7 @@ async function stopForQuit(...options: readonly "--if-saved"[]): Promise<boolean
     await startup;
     await serverWork;
 
-    return await runServer(await controlledServer(), "stop", ...options);
+    return await stop(await controlledServer());
   } catch (cause) {
     dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
 
@@ -730,11 +736,11 @@ const quitting = quitWithServer({
   stopServer: async () => {
     updates?.callOff();
     if (serverCommand === undefined) return true;
-    if (!relaunch.unsaved() && (await stopForQuit("--if-saved"))) return true;
+    if (!relaunch.unsaved() && (await stopForQuit(stopServerIfSaved))) return true;
     if (process.platform === "darwin") app.show();
     else for (const window of BrowserWindow.getAllWindows()) window.show();
 
-    return (await mayDropChanges("Quit")) && stopForQuit();
+    return (await mayDropChanges("Quit")) && stopForQuit((command) => runServer(command, "stop"));
   },
   installUpdate: async () => updates?.installOnQuit(),
   quit: () => app.quit(),

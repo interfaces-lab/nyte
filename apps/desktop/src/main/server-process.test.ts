@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { drifted, ensureServer, runServer } from "./server-process.ts";
+import { drifted, ensureServer, runServer, stopServerIfSaved } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 const folders: string[] = [];
@@ -24,6 +24,8 @@ async function fakeNyte(status: Record<string, string>) {
       "#!/bin/sh",
       'echo "$1 $2" >> "$NYTE_HOME/calls"',
       'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; exit; fi',
+      'if [ "$1" = api ]; then cat "$NYTE_HOME/work.json"; exit; fi',
+      'case "$*" in *--if-saved) [ -f "$NYTE_HOME/lacks-if-saved" ] && exit 2 ;; esac',
       'if [ -f "$NYTE_HOME/exit" ]; then echo "work would be lost" >&2; exit "$(cat "$NYTE_HOME/exit")"; fi',
       'echo "$*" > "$NYTE_HOME/last"',
       "",
@@ -109,4 +111,18 @@ test("a restart runs this app's build and Electron, and one that fails says why"
   expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
     `server stop --home ${command.nyteHome} --if-saved\n`,
   );
+});
+
+test("a nyte without --if-saved stops the server only when no document has unsaved text", async () => {
+  const { command, calls } = await fakeNyte({ state: "running", this_build: "aaa" });
+  const work = join(command.nyteHome, "work.json");
+  const asked = ["server stop", "server status", "api call"];
+
+  await writeFile(join(command.nyteHome, "lacks-if-saved"), "");
+  await writeFile(work, JSON.stringify({ documents: [{ path: "/a.ts" }] }));
+  await expect(stopServerIfSaved(command)).resolves.toBe(false);
+  expect(await calls()).toEqual(asked);
+  await writeFile(work, JSON.stringify({ documents: [] }));
+  await expect(stopServerIfSaved(command)).resolves.toBe(true);
+  expect(await calls()).toEqual([...asked, ...asked, "server stop"]);
 });

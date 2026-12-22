@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { AppWork } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { errorMessage } from "../shared/error-message.ts";
@@ -58,9 +59,11 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
+const UNKNOWN_OPTION = 2;
+
 const KEPT_RUNNING = 3;
 
-/** Resolves to false when an option kept the server from stopping. */
+/** Resolves to false when an option kept the server from stopping, or nyte is too old to have it. */
 export function runServer(
   command: ServerCommand,
   verb: "start" | "restart" | "stop",
@@ -76,10 +79,26 @@ export function runServer(
       { env: environment(command), timeout: 60_000 },
       (error, _stdout, stderr) => {
         if (error === null || error.code === KEPT_RUNNING) resolve(error === null);
+        else if (options.length > 0 && error.code === UNKNOWN_OPTION) resolve(false);
         else reject(new Error(stderr.trim() || error.message, { cause: error }));
       },
     );
   });
+}
+
+/** Asks for the unsaved documents when nyte lacks `--if-saved`: `install:desktop` keeps an older one. */
+export async function stopServerIfSaved(command: ServerCommand): Promise<boolean> {
+  if (await runServer(command, "stop", "--if-saved")) return true;
+  if ((await serverStatus(command)).state === "stopped") return true;
+
+  const { stdout } = await execute(
+    command.nyte,
+    ["api", "call", "server.work", "--home", command.nyteHome],
+    { env: environment(command), timeout: 15_000 },
+  );
+  const work: Pick<AppWork, "documents"> = JSON.parse(stdout);
+
+  return work.documents?.length === 0 && runServer(command, "stop");
 }
 
 export type ServerStart =
