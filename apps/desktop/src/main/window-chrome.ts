@@ -13,7 +13,7 @@ export function macOSWindowChrome(): Partial<BrowserWindowConstructorOptions> {
 
   if (!nativeTheme.shouldUseHighContrastColors) {
     options.vibrancy = "sidebar";
-    options.visualEffectState = "active";
+    options.visualEffectState = "followWindow";
   }
 
   return options;

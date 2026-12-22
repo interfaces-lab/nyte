@@ -349,19 +349,22 @@ function CompactRail({ folder }: { readonly folder: WorkbenchViewKey }): ReactEl
 }
 
 /**
- * What the open panel shows while its folder has no tab, the old workbench's launcher: a row per
- * thing to open.
+ * What the open panel shows while its folder has no tab: an outlined button per thing to open,
+ * stacked at the width of the widest and centred in the panel.
  */
 export function WorkbenchLauncher({ folder }: { readonly folder: WorkbenchViewKey }): ReactElement {
   return (
     <nav aria-label="Open in workbench" {...props(workbenchStyles.launcher)}>
       {LAUNCH_KINDS.map((kind) => (
-        <RailRow
+        <Button
           key={kind}
+          variant="outline"
           icon={WORKBENCH_KINDS[kind].icon}
-          label={WORKBENCH_KINDS[kind].label}
+          xstyle={workbenchStyles.launcherButton}
           onClick={() => launch(folder, kind)}
-        />
+        >
+          {WORKBENCH_KINDS[kind].label}
+        </Button>
       ))}
     </nav>
   );

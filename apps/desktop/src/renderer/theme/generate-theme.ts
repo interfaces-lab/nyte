@@ -495,16 +495,21 @@ export interface ThemeSwatches {
 const SURFACE_STEPS: Readonly<
   Record<ThemeMode, Readonly<Record<"chrome" | "base" | "fill" | "fillMuted", Step>>>
 > = {
-  light: { chrome: 5, base: 0, fill: 40, fillMuted: 20 },
+  light: { chrome: 20, base: 0, fill: 40, fillMuted: 20 },
   dark: { chrome: 150, base: 145, fill: 120, fillMuted: 130 },
 };
+
+const DARK_CHROME_SHADE = 0.92;
 
 /** Picks the preview colours out of a generated theme as CSS colour strings. */
 export function themeSwatches(theme: GeneratedTheme): ThemeSwatches {
   const steps = SURFACE_STEPS[theme.mode];
+  const chrome = theme.opaque[steps.chrome];
 
   return {
-    chrome: formatHex(theme.opaque[steps.chrome]),
+    chrome: formatHex(
+      theme.mode === "dark" ? { ...chrome, l: chrome.l * DARK_CHROME_SHADE } : chrome,
+    ),
     base: formatHex(theme.opaque[steps.base]),
     fill: translucentCss(theme.translucent[steps.fill]),
     fillMuted: translucentCss(theme.translucent[steps.fillMuted]),

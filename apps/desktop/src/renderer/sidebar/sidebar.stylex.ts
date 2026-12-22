@@ -33,10 +33,9 @@ export const sidebarStyles = create({
     fontWeight: type.weightRegular,
   },
   navLeading: { width: sidebar.iconSlot },
+  rowTitle: { marginBlockStart: space.px, letterSpacing: "0.005em" },
   chatTitle: {
-    marginBlockStart: space.px,
     marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (2 * ${target.min} + ${target.gap} + ${sidebar.rowGap}))`,
-    letterSpacing: "0.005em",
   },
   shortcutSlot: {
     display: "flex",
@@ -138,7 +137,7 @@ export const sidebarStyles = create({
     },
     cursor: appearance.cursorInteractive,
   },
-  draftLabel: {
+  draftTitle: {
     marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (${target.min} + ${sidebar.rowGap}))`,
   },
   chatRowAsk: {
@@ -168,11 +167,9 @@ export const sidebarStyles = create({
   rowSelection: { backgroundColor: role.fillSecondary },
   rowSelected: {
     "--_row-fill": "transparent",
+    "--_row-meta-color": role.contentTertiary,
     color: role.contentPrimary,
   },
-  chatRowSelected: { "--_row-meta-color": role.contentTertiary },
-  draftRow: { color: role.contentSecondary },
-  draftMeta: { marginBlockStart: space.px },
   rowIcon: {
     width: sidebar.iconSlot,
     height: sidebar.iconSlot,

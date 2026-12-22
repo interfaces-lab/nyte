@@ -13,8 +13,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useEffectEvent, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
 import { editorTabStyles } from "../editor/editor-tabs.stylex.ts";
+import { opensAsMarkdown } from "../editor/markdown-parse.ts";
 import { usePane, usePaneActions, usePaneFocusTarget } from "../layout/pane-layout.tsx";
 import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../shell/pane-chrome.tsx";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
@@ -22,7 +24,12 @@ import { cursorStore, documentSlotKey } from "./cursors.ts";
 import { DiffDocumentView } from "./diff-document.tsx";
 import type { DiffDocumentHandle } from "./diff-document.tsx";
 import { DocumentView } from "./document.tsx";
-import type { DocumentDiagnostics, DocumentHandle, DocumentState } from "./document.tsx";
+import type {
+  DocumentDiagnostics,
+  DocumentHandle,
+  DocumentState,
+  MarkdownView,
+} from "./document.tsx";
 import { FindBar } from "./find-bar.tsx";
 import { baseName } from "./format.ts";
 import type { DefinitionTarget } from "./lsp.ts";
@@ -162,6 +169,7 @@ export function EditorPane({
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
   const [reviews, setReviews] = useState<ReadonlyMap<string, number>>(new Map());
+  const [views, setViews] = useState<ReadonlyMap<string, MarkdownView>>(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
   const diffs = useRef(new Map<string, DiffDocumentHandle>());
   const ids = useId();
@@ -180,6 +188,18 @@ export function EditorPane({
   const shown =
     active !== undefined && active.kind === "file" ? (states.get(active.path) ?? CLEAN) : CLEAN;
 
+  const markdownView = (tab: Tab): MarkdownView | undefined =>
+    tab.kind !== "file" || !opensAsMarkdown(tab.path)
+      ? undefined
+      : (views.get(tab.path) ?? (tab.line === undefined ? "document" : "source"));
+
+  const activeView = active === undefined ? undefined : markdownView(active);
+
+  const showView = (path: string, view: MarkdownView): void => {
+    flushSync(() => setViews((before) => new Map(before).set(path, view)));
+    opened.current.get(path)?.focus();
+  };
+
   const save = (overwrite: boolean): void => {
     if (active !== undefined && active.kind === "file") {
       void opened.current.get(active.path)?.save(overwrite);
@@ -190,6 +210,7 @@ export function EditorPane({
     opened.current.delete(path);
     setStates((before) => pruneMapKey(before, path));
     setReviews((before) => pruneMapKey(before, path));
+    setViews((before) => pruneMapKey(before, path));
     onDocumentClosed?.(path);
   };
 
@@ -197,6 +218,21 @@ export function EditorPane({
 
   return (
     <div
+      onKeyDownCapture={(event) => {
+        if (
+          active?.kind !== "file" ||
+          activeView === undefined ||
+          event.key.toLowerCase() !== "v" ||
+          !event.shiftKey ||
+          event.altKey ||
+          !(event.metaKey || event.ctrlKey)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        showView(active.path, activeView === "document" ? "source" : "document");
+      }}
       onKeyDown={(event) => {
         if (event.key !== "s" || !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
@@ -345,6 +381,34 @@ export function EditorPane({
               />
             </div>
           )}
+          {active?.kind === "file" && activeView !== undefined && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <ToggleGroup
+                    aria-label="Markdown view"
+                    aria-keyshortcuts="Meta+Shift+V Control+Shift+V"
+                    value={[activeView]}
+                    onValueChange={(value) => {
+                      const next = value[0];
+
+                      if (next === "document" || next === "source") showView(active.path, next);
+                    }}
+                  >
+                    <Toggle value="document" size="sm">
+                      Document
+                    </Toggle>
+                    <Toggle value="source" size="sm">
+                      Source
+                    </Toggle>
+                  </ToggleGroup>
+                }
+              />
+              <TooltipContent shortcut={["⇧", "⌘", "V"]}>
+                {activeView === "document" ? "View Source" : "View Document"}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {active !== undefined && active.kind === "file" && changedPaths.has(active.path) && (
             <PaneAction
               label={`View Diff for ${baseName(active.path)}`}
@@ -362,7 +426,7 @@ export function EditorPane({
                 disabled={!actions.can(split.action)}
                 onClick={() => actions.dispatch(split.action)}
               >
-                <SplitPreviewIcon side={split.side} />
+                <SplitPreviewIcon side={split.side} size="sm" />
               </PaneAction>
             ))}
           {actions.can("pane.zoom") && (
@@ -383,6 +447,7 @@ export function EditorPane({
             <TooltipTrigger
               render={
                 <Toggle
+                  size="sm"
                   iconOnly
                   indicator="glyph"
                   aria-label={terminalOpen ? "Hide terminal" : "Show terminal"}
@@ -390,7 +455,7 @@ export function EditorPane({
                   pressed={terminalOpen}
                   onPressedChange={onToggleTerminal}
                 >
-                  <PanelToggleIcon side="bottom" visible={terminalOpen} />
+                  <PanelToggleIcon side="bottom" visible={terminalOpen} size="sm" />
                 </Toggle>
               }
             />
@@ -403,6 +468,7 @@ export function EditorPane({
               <TooltipTrigger
                 render={
                   <Toggle
+                    size="sm"
                     iconOnly
                     indicator="glyph"
                     aria-label={chat.open ? "Hide chat" : "Show chat"}
@@ -410,7 +476,7 @@ export function EditorPane({
                     pressed={chat.open}
                     onPressedChange={chat.onToggle}
                   >
-                    <PanelToggleIcon side="right" visible={chat.open} />
+                    <PanelToggleIcon side="right" visible={chat.open} size="sm" />
                   </Toggle>
                 }
               />
@@ -466,7 +532,7 @@ export function EditorPane({
         )}
 
         <div {...props(styles.body)}>
-          {active?.kind === "file" && focused && findOpen && (
+          {active?.kind === "file" && activeView !== "document" && focused && findOpen && (
             <FindBar
               key={active.path}
               editor={() => opened.current.get(active.path)?.editor()}
@@ -536,6 +602,11 @@ export function EditorPane({
                         onDocumentOpened?.(tab.path, document);
                       }}
                       onNavigate={onNavigate}
+                      view={markdownView(tab)}
+                      onViewChange={(view) =>
+                        setViews((before) => new Map(before).set(tab.path, view))
+                      }
+                      onOpenFile={onOpenFile}
                     />
                   ) : tab.kind === "terminal" ? (
                     <TerminalSlot host={terminalHost(tab.id)} />

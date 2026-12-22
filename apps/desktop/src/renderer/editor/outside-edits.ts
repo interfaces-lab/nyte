@@ -18,7 +18,8 @@ export function replaceContents(
   editor.applyEdits([...lineEdits(previous, contents)]);
 }
 
-function lineEdits(previous: string, next: string): readonly TextEdit[] {
+/** The edits, one per changed run of lines and in document order, that bring `previous` to `next`. */
+export function lineEdits(previous: string, next: string): readonly TextEdit[] {
   const diff = parseDiffFromFile({ name: "a", contents: previous }, { name: "a", contents: next });
   const rows = previous.split(/\r\n|\r|\n/u);
   const last = rows.length - 1;

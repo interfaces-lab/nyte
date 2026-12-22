@@ -1,6 +1,6 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { ChatsChange, ChatsRow } from "@nyte-ai/sdk/server";
+import type { ChatsChange, ChatsRow, ModelsView } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
@@ -739,6 +739,47 @@ const answered = [
     answer: { id: "entry_a", created_at: "2026-12-12T00:00:01Z", text: "To split the tests." },
   },
 ];
+
+test("switching a chat's model makes it the one the next New Chat starts on", async () => {
+  const modelsView: ModelsView = {
+    connected: true,
+    disabled: [],
+    default: { model: { provider: "acme", id: "one" } },
+    listings: [],
+    providers: [
+      {
+        id: "acme",
+        name: "Acme",
+        kind: "api",
+        configured: true,
+        sign_in: [],
+        accounts: [],
+        models: [
+          { id: "one", name: "One" },
+          { id: "two", name: "Two" },
+        ],
+      },
+    ],
+  };
+  const switched = { model: { provider: "acme", id: "two" }, thinking: "off" };
+
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { modelsView });
+  await act(async () =>
+    host.querySelector<HTMLElement>('button[aria-description^="Model:"]')?.click(),
+  );
+  await settle();
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent.trim().startsWith("Two"))
+      ?.click(),
+  );
+  await settle();
+
+  for (const method of ["chats.update", "models.set_default"]) {
+    expect(fake.calls.find((call) => call.method === method)?.params).toMatchObject(switched);
+  }
+});
 
 test("/sidechat with a question opens the Side Chat tab and starts a side chat of this chat that asks it", async () => {
   let made: string | undefined;

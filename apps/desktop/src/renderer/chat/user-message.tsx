@@ -31,7 +31,7 @@ import {
   messageStyles,
   turnStyles,
 } from "./user-message.stylex.ts";
-import { beginEdit, decideSave, dismissible, nextEdit } from "@nyte-ai/sdk/view";
+import { beginEdit, decideSave, dismissible, entryText, nextEdit } from "@nyte-ai/sdk/view";
 import type {
   BranchModelChoice,
   BranchModelPicker,
@@ -183,11 +183,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     const text =
       view.pending !== true && view.clipped && scope !== undefined
         ? await scope.readEntry(view.entry).then(
-            (read) =>
-              read.message.parts
-                .filter((part) => part.type === "text")
-                .map((part) => part.text ?? "")
-                .join("\n"),
+            (read) => entryText(read, undefined),
             () => undefined,
           )
         : content.text;

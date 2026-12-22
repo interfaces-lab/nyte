@@ -80,7 +80,7 @@ export type WorkbenchStripTab =
 export type LaunchKind = "editor" | "changes" | "terminal" | "browser";
 
 export const WORKBENCH_KINDS = {
-  editor: { label: "Editor", icon: "file" },
+  editor: { label: "Editor", icon: "file-text" },
   changes: { label: "Changes", icon: "git-branch" },
   terminal: { label: "Terminal", icon: "console" },
   browser: { label: "Browser", icon: "globe" },

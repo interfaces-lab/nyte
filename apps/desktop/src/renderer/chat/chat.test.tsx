@@ -16,7 +16,6 @@ import { ApprovalCard } from "./approval-card.tsx";
 import { ChatTranscript } from "./transcript.tsx";
 import { SubagentsContext } from "./tools/subagent-call.tsx";
 import type { Subagents } from "./tools/subagent-call.tsx";
-import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { useQuestionDock } from "@nyte-ai/sdk/react";
 import { SecretCard } from "./secret-card.tsx";
@@ -168,6 +167,7 @@ describe("ChatTranscript", () => {
     expect(html).toContain("Check the archive and search results too.");
     expect(html).toContain("rg archived src");
     expect(html).toContain("search results handle duplicate IDs.");
+    expect(html).toContain('data-row-key="changes"');
     expect(html).not.toContain("Copy reply");
     expect(html).not.toContain("Worked for");
   });
@@ -602,21 +602,6 @@ describe("ChatTranscript", () => {
 
     expect(shown("35")).not.toContain("data-unread-divider");
     expect(shown("0")).not.toContain("data-unread-divider");
-  });
-});
-
-describe("FilesChangedCard", () => {
-  it("lets each file open its diff when the chat's snapshots can be compared", () => {
-    const files = [{ path: "/repo/src/chat-pages.ts", added: 3, removed: 1 }];
-
-    const closed = renderToStaticMarkup(<FilesChangedCard files={files} />);
-    const open = renderToStaticMarkup(
-      <FilesChangedCard files={files} loadPatch={() => Promise.resolve("")} />,
-    );
-
-    expect(closed).toContain("disabled");
-    expect(open).toContain('aria-label="Show the diff of /repo/src/chat-pages.ts"');
-    expect(open).toContain('aria-expanded="false"');
   });
 });
 

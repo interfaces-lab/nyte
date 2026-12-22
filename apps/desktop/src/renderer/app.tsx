@@ -36,6 +36,8 @@ import { ConnectionBanner } from "./shell/connection-banner.tsx";
 import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
 import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
+import { openFile } from "./workbench/commands.ts";
+import { workspaceFile } from "./workbench/paths.ts";
 import { workbench } from "./workbench/store.ts";
 import { openCode } from "./shell/open-code.tsx";
 import { WindowSwitch } from "./shell/window-switch.tsx";
@@ -55,6 +57,7 @@ import {
 import type { WindowLayoutStore } from "./shell/window-layout.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
+import { ServerUpdateRow } from "./sidebar/server-update-row.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
 import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
@@ -278,7 +281,6 @@ export function App({
   const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
-  const codeChat = workbenchFolder === undefined ? undefined : selectedChatId;
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
@@ -392,17 +394,49 @@ export function App({
         openSettings();
         break;
       case "open-code":
-        fire(openCode(workbenchFolder ?? draftFolder, codeChat));
+        fire(openCode(workbenchFolder ?? draftFolder));
         break;
     }
   };
 
-  const openFolder = (folder: string): void => {
-    startNewChat();
-    setDraftFolder(folder);
-    fire(
-      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: folder }),
-    );
+  const openFolder = (folder: string, file?: string): void => {
+    const activeFolder = selectedChatId === undefined ? draftFolder : workbenchFolder;
+
+    if (
+      file !== undefined &&
+      activeFolder !== undefined &&
+      workspaceFile(file, [activeFolder]) !== undefined
+    ) {
+      showPanes();
+      openFile(activeFolder, file);
+
+      return;
+    }
+
+    const known =
+      file === undefined
+        ? undefined
+        : workspaceFile(
+            file,
+            workspaces.map((workspace) => workspace.path),
+          )?.view;
+    const target = known ?? folder;
+
+    if (file === undefined) {
+      startNewChat();
+    } else if (activeDraftId === undefined) {
+      dispatchLayout({ kind: "open", place: { kind: "blank" } });
+    } else {
+      showPanes();
+    }
+
+    setDraftFolder(target);
+    if (known === undefined) {
+      fire(
+        connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: target }),
+      );
+    }
+    if (file !== undefined) openFile(target, file);
   };
 
   useWindowCommands(
@@ -412,19 +446,13 @@ export function App({
 
   const draftPanes = shown === undefined ? [] : listDraftPanes(shown.layout);
   const drafts: readonly SidebarDraft[] = [
-    ...draftPanes.map((pane) => {
-      const listed = listedDrafts.get(pane.draft);
-
-      return {
-        id: pane.draft,
-        title: listed?.title,
-        updatedAt: listed?.updatedAt ?? pane.startedAt,
-      };
-    }),
+    ...draftPanes.map((pane) => ({
+      id: pane.draft,
+      updatedAt: pane.startedAt,
+      ...listedDrafts.get(pane.draft),
+    })),
     ...[...listedDrafts].flatMap(([id, listed]) =>
-      draftPanes.some((pane) => pane.draft === id)
-        ? []
-        : [{ id, title: listed.title, updatedAt: listed.updatedAt }],
+      draftPanes.some((pane) => pane.draft === id) ? [] : [{ id, ...listed }],
     ),
   ];
 
@@ -519,7 +547,7 @@ export function App({
             <WindowSwitch
               here="nyte"
               mac={mac}
-              onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder, codeChat))}
+              onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder))}
             />
           )
         }
@@ -605,6 +633,14 @@ export function App({
               onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
               account={identity.account}
               machineName={identity.machineName}
+              notice={
+                <ServerUpdateRow
+                  connection={connection}
+                  providerName={(provider) =>
+                    modelsView?.providers.find((entry) => entry.id === provider)?.name ?? provider
+                  }
+                />
+              }
             />
           </nav>
         }
@@ -626,7 +662,7 @@ export function App({
                 <ChatStage
                   connection={connection}
                   chatId={selectedChatId}
-                  fallbackFolder={activeChat?.folder}
+                  fallbackFolder={selectedChatId === undefined ? draftFolder : activeChat?.folder}
                   mac={mac}
                   chatMinWidth={shown === undefined ? undefined : chatLayoutMinWidth(shown.layout)}
                   screen={{

@@ -1,6 +1,6 @@
 import type { ModelsKind, ModelsProvider, ModelsView } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import { firstModel, modelsFor, nyteModel, providerAnswerer, readyAgents } from "./harness.ts";
+import { modelsFor, nyteModel, providerAnswerer, providerModel, readyAgents } from "./harness.ts";
 
 function provider(id: string, kind: ModelsKind | undefined, configured = true): ModelsProvider {
   return {
@@ -51,10 +51,38 @@ test("readyAgents keeps configured harnesses and ACP agents that have a model", 
     "codex-cli",
   ]);
   expect(readyAgents(undefined)).toEqual([]);
-  expect(firstModel(provider("claude-code", "harness"))).toEqual({
-    model: { provider: "claude-code", id: "claude-code-main" },
-    thinking: "high",
-  });
+});
+
+test("providerModel keeps the model last used while the provider offers it, else its first", () => {
+  const claude = provider("claude-code", "harness");
+  const first = { model: { provider: "claude-code", id: "claude-code-main" }, thinking: "high" };
+  const fast = {
+    model: { provider: "claude-code", id: "claude-code-main-fast" },
+    thinking: "low",
+  } as const;
+
+  expect(providerModel(claude, undefined)).toEqual(first);
+  expect(providerModel(claude, fast)).toEqual(fast);
+  expect(providerModel(claude, { model: { provider: "claude-code", id: "gone" } })).toEqual(first);
+});
+
+test("nyteModel goes back to the model Nyte last answered with when an agent is default", () => {
+  const view: ModelsView = {
+    ...VIEW,
+    default: { model: { provider: "claude-code", id: "claude-code-main" } },
+    providers: [
+      provider("openai", "api"),
+      provider("anthropic", "api"),
+      ...VIEW.providers.slice(1),
+    ],
+  };
+  const last = { model: { provider: "anthropic", id: "anthropic-main" }, thinking: "low" } as const;
+
+  expect(nyteModel(view, last)).toEqual(last);
+  expect(nyteModel(view)?.model.provider).toBe("openai");
+  expect(nyteModel(view, { model: { provider: "signed-out", id: "x" } })?.model.provider).toBe(
+    "openai",
+  );
 });
 
 test("nyteModel keeps a Nyte default, falls back to an API provider when an agent is default, or returns undefined", () => {

@@ -5,8 +5,6 @@ import { shell, sidebar } from "../theme/schema.stylex.ts";
 
 const START_PAST_TRAFFIC_LIGHTS = `max(${shell.trafficLightInset}, 10px)`;
 
-const HEAD_BLOCK_START = `calc(${shell.cardInset} - 1px)`;
-
 const START_BESIDE_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s1})`;
 
 const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
@@ -16,7 +14,7 @@ export const titlebarStyles = create({
   head: {
     position: "absolute",
     zIndex: layer.chrome,
-    insetBlockStart: HEAD_BLOCK_START,
+    insetBlockStart: shell.cardInset,
     insetInlineStart: START_PAST_TRAFFIC_LIGHTS,
     display: "flex",
     alignItems: "center",
@@ -58,7 +56,7 @@ export const titlebarStyles = create({
    */
   sidebarControls: (width: number) => ({
     position: "absolute",
-    insetBlockStart: HEAD_BLOCK_START,
+    insetBlockStart: shell.cardInset,
     insetInlineStart: 0,
     display: "flex",
     alignItems: "center",
@@ -77,6 +75,7 @@ export const titlebarStyles = create({
     transitionDuration: "0s",
     transitionDelay: sidebar.resizeDuration,
   },
+  /** The window's own controls and its sidebar, while another window is in front. */
   windowInactive: {
     "--nyte-content-primary": role.contentTertiary,
     "--nyte-content-secondary": role.contentTertiary,

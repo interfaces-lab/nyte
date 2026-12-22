@@ -3,55 +3,41 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { ChatsRetry } from "@nyte-ai/sdk/server";
 import { Marker, MarkerContent } from "@nyte-ai/ui/marker";
-import { conversation } from "../theme/schema.stylex.ts";
 import { activityStyles } from "./shimmer.stylex.ts";
-import { usePlanningTime } from "./planning-time.ts";
+import {
+  PLANNING_DELAY_MS,
+  QUIET_WRITING_MS,
+  SLOW_PLANNING_MS,
+  usePlanningTime,
+} from "./planning-time.ts";
 import { stepGroupStyles } from "./steps/group.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { MorphText } from "../shared/morph-text.tsx";
-import { PLANNING_LABEL, planningLabel, SLOW_PLANNING_MS } from "@nyte-ai/sdk/view";
+import { PLANNING_LABEL } from "@nyte-ai/sdk/view";
 import type { LiveRowFacts } from "@nyte-ai/sdk/view";
 
-export const liveTurnStyles = create({
-  root: {
-    display: "flex",
-    flexDirection: "column",
-    gap: conversation.rowGap,
-    width: "100%",
-    minWidth: 0,
-  },
-  waiting: { visibility: "hidden" },
-});
+export const liveTurnStyles = create({ waiting: { visibility: "hidden" } });
 
-export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement | null {
-  if (live.state === "idle") return null;
-
-  return <PlanningLine live={live} />;
-}
-
-function PlanningLine({ live }: { live: LiveRowFacts }): ReactElement {
+export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement {
   const planningMs = usePlanningTime(live.planning, live.newest);
-  const waiting = live.waiting;
-
-  const label =
-    live.thought ??
-    waiting ??
-    (live.planning && (live.state !== "grouped" || planningMs >= SLOW_PLANNING_MS)
-      ? planningLabel(planningMs)
-      : undefined);
+  const quietMs = live.grouped
+    ? SLOW_PLANNING_MS
+    : live.writing
+      ? QUIET_WRITING_MS
+      : PLANNING_DELAY_MS;
+  const planning = planningMs < SLOW_PLANNING_MS ? PLANNING_LABEL : "Taking longer than expected…";
+  const label = live.waiting ?? (planningMs < quietMs ? undefined : planning);
 
   return (
-    <div {...props(liveTurnStyles.root)}>
-      <div aria-busy {...props(stepGroupStyles.root, stepGroupStyles.status)}>
-        <span
-          {...props(
-            stepGroupStyles.verb,
-            label === undefined ? liveTurnStyles.waiting : activityStyles.shimmer,
-          )}
-        >
-          <MorphText text={label ?? PLANNING_LABEL} />
-        </span>
-      </div>
+    <div aria-busy {...props(stepGroupStyles.root, stepGroupStyles.status)}>
+      <span
+        {...props(
+          stepGroupStyles.verb,
+          label === undefined ? liveTurnStyles.waiting : activityStyles.shimmer,
+        )}
+      >
+        <MorphText text={label ?? PLANNING_LABEL} />
+      </span>
     </div>
   );
 }
@@ -65,7 +51,7 @@ export function RetryMarker({ retry }: { readonly retry: ChatsRetry }): ReactEle
 
   return (
     <Marker role="status" title={retry.reason} {...props(transcriptStyles.retryingMarker)}>
-      <MarkerContent {...props(transcriptStyles.shimmerText)}>
+      <MarkerContent {...props(activityStyles.shimmer, transcriptStyles.markerText)}>
         {left > 0
           ? `Retrying in ${String(left)} s · attempt ${String(retry.attempt + 1)}`
           : "Retrying…"}

@@ -25,9 +25,9 @@ interface Pending {
  * Opens the paths the OS hands the app, from Finder's Open With, a double-click, a drop on the Dock
  * icon or `open -a`. Each path goes to the app the person chose at the moment it arrived.
  *
- * In Nyte, a folder starts a new chat in it in the frontmost window, and a file starts one in its
- * folder. In Nyte Code, a folder opens in a Code window, and a file opens in the editor of a window
- * on its folder.
+ * In Nyte, a folder starts a new chat in it in the frontmost window, and a file opens in the
+ * Editor tab. In Nyte Code, a folder opens in a Code window, and a file opens in the editor of a
+ * window on its folder.
  *
  * Paths wait until a window can take them. Call `add` with each path, and `ready` whenever a window
  * becomes able to take one. `asked` reports whether any path has arrived, so a launch can skip
@@ -36,8 +36,8 @@ interface Pending {
 export function createOpenWith(options: {
   /** Returns the app that opened paths go to, as the General settings choose. */
   route: () => ShellApp;
-  /** Hands the folder to a Nyte window that is ready for it. Returns false when none is. */
-  send: (folder: string) => boolean;
+  /** Hands the opened folder or file to a ready Nyte window. Returns false when none is ready. */
+  send: (item: OpenedItem) => boolean;
   /** Opens a Nyte window when none is open. Call `ready` once that window can take a folder. */
   open: () => void;
   /** Shows the item in Nyte Code. Returns false while Code windows can't open yet. */
@@ -52,9 +52,7 @@ export function createOpenWith(options: {
   const flush = (): void => {
     const waiting = pending
       .splice(0)
-      .filter(
-        ({ app, item }) => !(app === "code" ? options.code(item) : options.send(item.folder)),
-      );
+      .filter(({ app, item }) => !(app === "code" ? options.code(item) : options.send(item)));
 
     pending.push(...waiting);
     if (waiting.some((entry) => entry.app === "nyte")) options.open();
@@ -77,10 +75,6 @@ export function createOpenWith(options: {
     ready: flush,
     asked: (): boolean => asked,
   };
-}
-
-export function openedFolder(opened: OpenedPath): string {
-  return opened.folder ? opened.path : dirname(opened.path);
 }
 
 /** Turns an opened path into what it shows: a folder as itself, a file in its folder. */

@@ -20,6 +20,8 @@ export interface OsVerbsOptions {
   readonly checkForUpdates: () => Promise<ShellUpdateStatus>;
   readonly getAppInfo: () => ShellAppInfo;
   readonly onWindowReady: (window: BrowserWindow) => void;
+  /** A window's Editor has text that isn't on disk, or no longer does. */
+  readonly onUnsaved: (window: BrowserWindow, unsaved: boolean) => void;
   /**
    * Saves the theme a window chose, so the next launch paints its first frame in it. A failed
    * save is ignored.
@@ -131,6 +133,12 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
     const owner = BrowserWindow.fromWebContents(event.sender);
 
     if (owner !== null && !owner.isDestroyed()) options.onWindowReady(owner);
+  });
+
+  listen(SHELL_CHANNELS.setUnsaved, (event, unsaved: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+
+    if (owner !== null && !owner.isDestroyed()) options.onUnsaved(owner, unsaved !== false);
   });
 
   listen(SHELL_CHANNELS.openSettings, (_event, page: unknown) => {

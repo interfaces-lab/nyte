@@ -4,13 +4,14 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { disclosureStyles } from "../shared/disclosure.stylex.ts";
 import { Prose } from "../shared/prose.tsx";
+import { activityStyles } from "./shimmer.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 
 /** The row a chat shows while its context is being summarized. */
 export function CompactingMarker(): ReactElement {
   return (
     <Marker role="status" {...props(transcriptStyles.retryingMarker)}>
-      <MarkerContent {...props(transcriptStyles.shimmerText)}>
+      <MarkerContent {...props(activityStyles.shimmer, transcriptStyles.markerText)}>
         Summarizing chat context…
       </MarkerContent>
     </Marker>

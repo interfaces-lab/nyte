@@ -5,7 +5,6 @@ import { askAsStrangers } from "../../test/untrusted-ipc.ts";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
-import { registerCanvasPreview } from "./canvas-preview.ts";
 import { startCodeWindows } from "./code-windows.ts";
 import { registerOsVerbs } from "./os-verbs.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
@@ -18,6 +17,7 @@ function everyVerb() {
   const asked = {
     createWindow: vi.fn(() => new BrowserWindow({ show: false })),
     onWindowReady: vi.fn(),
+    onUnsaved: vi.fn(),
     openSettings: vi.fn(),
     keepTheme: vi.fn(() => Promise.resolve()),
     createCode: vi.fn(() => new BrowserWindow({ show: false })),
@@ -36,11 +36,12 @@ function everyVerb() {
     }),
     keepTheme: asked.keepTheme,
     onWindowReady: asked.onWindowReady,
+    onUnsaved: asked.onUnsaved,
     onZoomUpdated: () => undefined,
     openSettings: asked.openSettings,
   };
   const codePorts = { create: asked.createCode, openNyte: asked.openNyte, home: "" };
-  const stops = [registerOsVerbs(verbs), registerCanvasPreview()];
+  const stops = [registerOsVerbs(verbs)];
   const host = startBrowserHost();
 
   startCodeWindows(codePorts);

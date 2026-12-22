@@ -64,13 +64,13 @@ export function useGroupOpen(
   return [stored, (next) => writeGroup(scope, key, next)];
 }
 
-export function useShownLive(thoughtKey: string | undefined, live: boolean): boolean {
+export function useShownLive(thoughtKey: string, live: boolean): boolean {
   const scope = useTranscriptScope();
-  const key = thoughtKey === undefined ? undefined : `${SHOWN_LIVE}${thoughtKey}`;
+  const key = `${SHOWN_LIVE}${thoughtKey}`;
   const [shown] = useState(() => live || readGroup(scope, key) === true);
 
   useMountEffect(() => {
-    if (live && scope !== undefined && key !== undefined) writeGroup(scope, key, true);
+    if (live && scope !== undefined) writeGroup(scope, key, true);
   });
 
   return shown;

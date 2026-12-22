@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 
 /**
  * NEW GLUE, standing in for the old app's `useReferenceOpener`: how a tool line opens a file the
- * agent touched. The screen supplies it; until the workbench exists it does nothing.
+ * agent touched. The screen supplies it, except in a chat with no folder.
  */
 export type OpenFile = (
   path: string,

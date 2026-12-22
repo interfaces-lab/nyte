@@ -1,6 +1,16 @@
 import { defineConsts } from "@stylexjs/stylex";
 import "./tokens.stylex.ts";
 
+const lit = (channels: string, alpha: number) =>
+  `rgb(${channels} / calc(${String(alpha)} * (1 - var(--nyte-reduce-transparency)) * var(--nyte-shell-edge-light)))`;
+
+const white = (alpha: number) => lit("255 255 255", alpha);
+
+const black = (alpha: number) => lit("0 0 0", alpha);
+
+const edge = (strength: number) =>
+  `inset 0 1px 0 light-dark(${white(0.8 * strength)}, ${white(0.12 * strength)}), inset 0 -1px 0 light-dark(transparent, ${white(0.09 * strength)}), inset 0 7px 6px -7px light-dark(transparent, ${white(0.102 * strength)})`;
+
 export const shell = defineConsts({
   /** A card's first row, its title and actions, level with the traffic lights on a top card. */
   headerHeight: "var(--nyte-shell-header-height)",
@@ -10,6 +20,13 @@ export const shell = defineConsts({
   leadClear: "var(--nyte-shell-lead-clear, 0px)",
   regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
   cardRadius: "var(--nyte-shell-card-radius)",
+  /** The light on a card's top and bottom edges. It fades with the glass, so Classic has none. */
+  cardEdge: edge(1),
+  /** The same light on a pane that isn't focused. */
+  cardEdgeRecessed: edge(0.7),
+  /** The dark line and shadow around a card, drawn within the gap between cards. */
+  cardShadow: `0 0 0 1px light-dark(${black(0.05)}, ${black(0.36)}), 0 2px 5px light-dark(${black(0.07)}, ${black(0.18)})`,
+  paneDim: "var(--nyte-shell-pane-dim)",
 });
 
 export const tab = defineConsts({

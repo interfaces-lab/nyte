@@ -5,6 +5,7 @@ import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
+import { fakeConnection, mounted, render, settle, snapshot } from "../screens/chat-screen-kit.tsx";
 import { ChatTranscript } from "./transcript.tsx";
 
 declare global {
@@ -152,4 +153,42 @@ test("a reply, a thought and a summary the server cut short are read whole, and 
   expect(host.textContent).toContain("Open: the iOS pager.");
 
   act(() => root.unmount());
+});
+
+test("editing a message the server cut short sends its parts apart by a blank line, as the server joins them", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const cut: ChatsTurn = {
+    id: "turn_cut",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: "Fix the",
+    clipped: 40,
+    work: {},
+    steps: [],
+  };
+  const parts = ["Fix the pager.", "Skip pinned chats."].map((text) => ({
+    type: "text" as const,
+    text,
+  }));
+  const fake = fakeConnection({
+    snapshot: snapshot([], [cut]),
+    answer: (method) =>
+      method === "entries.read" ? { entry: entry("turn_cut", parts) } : undefined,
+  });
+  const host = await render(fake);
+
+  act(() => host.querySelector<HTMLElement>('button[aria-keyshortcuts="F2"]')?.click());
+  await settle();
+  act(() => {
+    host
+      .querySelector("[data-sticky-user-message] form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+
+  expect(fake.calls.find((call) => call.method === "chats.edit")?.params).toMatchObject({
+    text: "Fix the pager.\n\nSkip pinned chats.",
+  });
+  for (const unmount of mounted.splice(0)) unmount();
 });

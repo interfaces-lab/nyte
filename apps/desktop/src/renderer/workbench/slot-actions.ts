@@ -10,21 +10,17 @@ import { readFrame } from "./workbench-frame.ts";
 import type { WorkbenchFrame } from "./workbench-frame.ts";
 import { groupSlots, primaryGroup, runLayout, WORKBENCH_METRICS } from "./workbench-layout.ts";
 
-/** A slot's name in a tab: the Editor, Changes, or a terminal's title when `terminal` names one. */
+/** A slot's name in a tab: the Editor for its files, else what `name` calls the slot's tab. */
 export function slotLabel(
   tabs: readonly WorkbenchTab[],
   slot: string,
-  terminal?: (id: string) => string | undefined,
+  name: (tab: WorkbenchTab) => string = workbenchTabLabel,
 ): string {
   const tab = tabs.find((candidate) => tabSlot(candidate) === slot);
 
   if (tab === undefined) return slot;
 
-  if (tab.kind === "terminal") return terminal?.(tab.id) ?? WORKBENCH_KINDS.terminal.label;
-
-  if (tab.kind === "canvas") return workbenchTabLabel(tab);
-
-  return WORKBENCH_KINDS[tab.kind === "file" ? "editor" : tab.kind].label;
+  return tab.kind === "file" ? WORKBENCH_KINDS.editor.label : name(tab);
 }
 
 /**

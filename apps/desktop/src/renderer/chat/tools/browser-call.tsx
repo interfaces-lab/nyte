@@ -171,6 +171,32 @@ function browserCopy({ tool, call }: BrowserStep): StepCopy {
         done: "Opened",
         subject: said("url")?.replace(/^https?:\/\//u, ""),
       };
+    case "browser_navigate": {
+      const to = said("to");
+
+      if (to === "reload") return { icon: "refresh", running: "Reloading", done: "Reloaded" };
+
+      if (to === "back" || to === "forward") {
+        return {
+          icon: to === "back" ? "arrow-left" : "arrow-right",
+          running: `Going ${to}`,
+          done: `Went ${to}`,
+        };
+      }
+
+      return {
+        icon: "globe",
+        running: "Navigating to",
+        done: "Navigated to",
+        subject: said("url")?.replace(/^https?:\/\//u, ""),
+      };
+    }
+    case "browser_close":
+      return args?.["all"] === true
+        ? { icon: "x", running: "Closing pages", done: "Closed pages" }
+        : { icon: "x", running: "Closing page", done: "Closed page", muted: said("page") };
+    case "browser_pages":
+      return { icon: "list", running: "Listing pages", done: "Listed pages" };
     case "browser_snapshot":
       return { icon: "eye", running: "Reading page", done: "Read page", muted: said("ref") };
     case "browser_click":
@@ -230,6 +256,15 @@ function browserCopy({ tool, call }: BrowserStep): StepCopy {
         running: "Running JS",
         done: "Ran JS",
         muted: said("expression"),
+      };
+    case "browser_dialog":
+      return { icon: "bubble", running: "Answering dialog", done: "Answered dialog" };
+    case "browser_steps":
+      return {
+        icon: "cursor-click",
+        running: "Using page",
+        done: "Used page",
+        muted: Array.isArray(args?.["steps"]) ? `${String(args["steps"].length)} steps` : undefined,
       };
     default: {
       const _exhaustive: never = tool;

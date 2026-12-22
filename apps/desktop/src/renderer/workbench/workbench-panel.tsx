@@ -47,11 +47,12 @@ import {
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import { TerminalPanel } from "../terminal/terminal-panel.tsx";
 import { BrowserPanel } from "../browser/browser-panel.tsx";
+import { closeBrowserTabs } from "../browser/browser-surfaces.ts";
 import { terminalHost } from "../terminal/terminal-host.ts";
 import { holdTerminalHost, restoreTerminalTabs } from "../terminal/terminal-tabs.ts";
-import { terminalLabel, useTerminalRuntime } from "../terminal/terminal-store.ts";
 import { closeGroup, slotLabel } from "./slot-actions.ts";
 import { SlotMenuItems } from "./slot-menu.tsx";
+import { useTabNames } from "./tab-names.ts";
 import { holdLayoutHandle, updateFrame, useWorkbenchFrame } from "./workbench-frame.ts";
 import { primaryGroup, WORKBENCH_METRICS } from "./workbench-layout.ts";
 import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
@@ -114,6 +115,7 @@ function PanelContent({
         visible={visible}
         url={tab.url}
         owner={viewKey}
+        onCloseAll={() => closeBrowserTabs(workbench, viewKey)}
         onUrlChange={(url) =>
           workbench.dispatch(viewKey, {
             kind: "patch",
@@ -170,14 +172,9 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
   const actions = usePaneActions();
   const layout = usePaneLayout();
   const tabs = useWorkbenchViewState(viewKey).tabs;
-  const terminals = useTerminalRuntime();
+  const name = useTabNames();
 
-  const label = (slot: string): string =>
-    slotLabel(tabs, slot, (id) => {
-      const terminal = terminals.get(id);
-
-      return terminal === undefined ? undefined : terminalLabel(terminal);
-    });
+  const label = (slot: string): string => slotLabel(tabs, slot, name);
 
   return (
     <PaneHeader rule>

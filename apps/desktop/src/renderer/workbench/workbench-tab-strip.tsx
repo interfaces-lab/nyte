@@ -1,4 +1,4 @@
-import { create, props } from "@stylexjs/stylex";
+import { create, keyframes, props } from "@stylexjs/stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { useRef, useState } from "react";
 import type { PointerEvent, ReactElement } from "react";
@@ -11,7 +11,7 @@ import {
   ContextMenuTrigger,
 } from "@nyte-ai/ui/context-menu";
 import { Loader } from "@nyte-ai/ui/loader";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -24,30 +24,24 @@ import type { IdChat } from "@nyte-ai/sdk/server";
 import { useSideChatMark } from "../side-chat/side-chats.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { TerminalCloseDialog } from "../terminal/terminal-close-dialog.tsx";
-import { terminalActions, terminalLabel, useTerminalRuntime } from "../terminal/terminal-store.ts";
+import { terminalActions, useTerminalRuntime } from "../terminal/terminal-store.ts";
 import type { ProgramRecord } from "../terminal/terminal-program-status.ts";
 import { dropAt } from "../layout/drop.ts";
 import { shownPane } from "../layout/tree.ts";
 import type { Place } from "../layout/tree.ts";
 import type { DropPreview } from "../layout/pane-layout.tsx";
-import { fittingTabs, pixels, useTabRoom } from "../shared/tab-fit.ts";
-import type { TabRoom } from "../shared/tab-fit.ts";
+import { displayAddress } from "../browser/browser-address.ts";
 import { closeTab } from "./close-tab.ts";
+import { keepSelectedShown, keepTabShown } from "./strip-scroll.ts";
 import { tabStripStyles as stripStyles } from "../shell/tab-strip.stylex.ts";
-import { tab as tabSize } from "../theme/schema.stylex.ts";
+import { workbench as workbenchSize } from "./tokens.stylex.ts";
 import { launch } from "./commands.ts";
-import {
-  activeEditorFile,
-  EDITOR_SLOT,
-  LAUNCH_KINDS,
-  tabSlot,
-  WORKBENCH_KINDS,
-  workbenchTabLabel,
-} from "./model.ts";
+import { activeEditorFile, EDITOR_SLOT, LAUNCH_KINDS, tabSlot, WORKBENCH_KINDS } from "./model.ts";
 import type { WorkbenchStripTab, WorkbenchViewKey, WorkbenchViewState } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 import { closeSlot, slotFits, slotLabel } from "./slot-actions.ts";
 import { SlotMenuItems } from "./slot-menu.tsx";
+import { useTabNames } from "./tab-names.ts";
 import {
   DRAG_THRESHOLD,
   LEAVE_DISTANCE,
@@ -68,6 +62,16 @@ import {
 } from "./workbench-frame.ts";
 import { foldedGroups, groupSlots, primaryGroup } from "./workbench-layout.ts";
 
+const EDGE_FADE = "24px";
+
+const edgeFades = keyframes({
+  "0%": { maskImage: `linear-gradient(to left, transparent, black ${EDGE_FADE})` },
+  "5%, 95%": {
+    maskImage: `linear-gradient(to right, transparent, black ${EDGE_FADE}, black calc(100% - ${EDGE_FADE}), transparent)`,
+  },
+  "100%": { maskImage: `linear-gradient(to right, transparent, black ${EDGE_FADE})` },
+});
+
 const TAB_CONTENT_FADE =
   "linear-gradient(to right, black calc(100% - 36px), transparent calc(100% - 12px))";
 
@@ -75,25 +79,35 @@ const styles = create({
   root: {
     display: "flex",
     alignItems: "center",
-    gap: space.px,
+    gap: space.s1,
     flex: 1,
     minWidth: 0,
     WebkitAppRegion: "drag",
   },
-  tabs: {
+  scroller: {
+    animationName: edgeFades,
+    animationTimeline: "scroll(self inline)",
+    animationFillMode: "both",
     display: "flex",
     minWidth: 0,
-    overflowX: "clip",
+    overflowX: "auto",
+    overflowY: "hidden",
+    overscrollBehaviorX: "contain",
+    scrollbarWidth: "none",
+    scrollPaddingInline: EDGE_FADE,
+    scrollBehavior: {
+      default: "smooth",
+      "@media (prefers-reduced-motion: reduce)": "auto",
+    },
     WebkitAppRegion: "no-drag",
   },
   list: {
     display: "flex",
     alignItems: "center",
-    gap: space.px,
-    minWidth: 0,
+    gap: space.s0_5,
+    flexShrink: 0,
   },
   slot: { display: "flex" },
-  kept: { flexShrink: 0 },
   item: {
     "--_tab-close-opacity": {
       default: "0",
@@ -116,9 +130,7 @@ const styles = create({
     position: "relative",
     display: "flex",
     alignItems: "center",
-    flexGrow: 1,
-    minWidth: tabSize.minWidth,
-    maxWidth: tabSize.width,
+    maxWidth: workbenchSize.tabWidthMax,
     height: control.heightSm,
     minHeight: target.min,
     borderRadius: radius.control,
@@ -134,14 +146,10 @@ const styles = create({
   tab: {
     display: "inline-flex",
     alignItems: "center",
-    justifyContent: "center",
-    flexGrow: 1,
-    flexShrink: 1,
     minWidth: 0,
     height: "100%",
     paddingBlock: space.s0_5,
-    paddingInlineStart: space.s1,
-    paddingInlineEnd: space.s1_5,
+    paddingInline: space.s1_5,
     borderRadius: radius.control,
     fontFamily: type.fontSans,
     fontSize: type.fontBase,
@@ -155,7 +163,6 @@ const styles = create({
     alignItems: "center",
     gap: space.s1_5,
     minWidth: 0,
-    WebkitMaskImage: "var(--_tab-content-mask)",
     maskImage: "var(--_tab-content-mask)",
   },
   agentTerminal: {
@@ -166,7 +173,7 @@ const styles = create({
     },
   },
   label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
-  rename: { width: tabSize.width, minWidth: tabSize.minWidth, flexShrink: 1 },
+  rename: { width: workbenchSize.tabWidthMax },
   tabIcon: { display: "inline-flex" },
   running: {
     display: "inline-flex",
@@ -177,13 +184,12 @@ const styles = create({
   actions: {
     display: "flex",
     alignItems: "center",
-    gap: space.px,
+    gap: space.s0_5,
     flexShrink: 0,
   },
   leading: {
     "--_tab-content-mask": "none",
     flexShrink: 0,
-    minWidth: "auto",
     WebkitAppRegion: "no-drag",
   },
   sorting: {
@@ -197,9 +203,10 @@ const styles = create({
   dragging: { position: "relative", zIndex: 1, transitionDuration: "0s" },
   shift: (x: number) => ({ transform: `translateX(${x}px)` }),
   close: {
+    "--_ghost-layer": "none",
     position: "absolute",
     insetBlock: 0,
-    insetInlineEnd: space.s1,
+    insetInlineEnd: 0,
     zIndex: 1,
     display: "flex",
     alignItems: "center",
@@ -261,27 +268,6 @@ export function workbenchStripTabs(view: WorkbenchViewState): readonly Workbench
   });
 }
 
-function measureStrip(root: HTMLElement): TabRoom | undefined {
-  const list = root.querySelector<HTMLElement>('[role="tablist"]');
-  const active = root.querySelector<HTMLElement>("[data-strip-active]");
-  const actions = root.querySelector<HTMLElement>("[data-strip-actions]");
-
-  if (list === null || active === null || actions === null) return undefined;
-  const gap = pixels(getComputedStyle(root).columnGap);
-  const more = root.querySelector<HTMLElement>("[data-strip-more]");
-  const fresh = root.querySelector<HTMLElement>("[data-strip-new]");
-  const leading = root.querySelector<HTMLElement>("[data-strip-leading]");
-  const moreWidth = more === null ? 0 : more.offsetWidth + gap;
-  const leadingWidth = leading === null ? 0 : leading.offsetWidth + gap;
-
-  return {
-    width: Math.floor(root.clientWidth - (actions.offsetWidth - moreWidth) - gap - leadingWidth),
-    active: active.offsetWidth,
-    tab: pixels(getComputedStyle(active).minWidth) + pixels(getComputedStyle(list).columnGap),
-    more: (fresh?.offsetWidth ?? 0) + gap,
-  };
-}
-
 interface Press {
   readonly pointerId: number;
   readonly x: number;
@@ -313,11 +299,12 @@ function dropPlace(
 
 /**
  * The open workbench's tabs in its panel's header: the main group's Editor, Changes and terminal
- * tabs, a More Tabs menu for the tabs that don't fit and the groups folded away, and a + menu that
- * opens new ones. While the workbench covers the chat, a Chat tab at the start brings it back. A
- * tab drags along the strip to reorder it, or onto the workbench's body to split it off. Closing
- * the Editor closes its files, and asks first about any with unsaved changes. Closing a shell that
- * is running a program asks first too.
+ * tabs, a More Tabs menu for the groups folded away, and a + menu that opens new ones. Tabs that
+ * don't fit scroll under a fade, and the selected one is always brought into view. While the
+ * workbench covers the chat, a Chat tab at the start brings it back. A tab drags along the strip to
+ * reorder it, or onto the workbench's body to split it off. Closing the Editor closes its files,
+ * and asks first about any with unsaved changes. Closing a shell that is running a program asks
+ * first too.
  */
 export function WorkbenchTabStrip({
   viewKey,
@@ -330,13 +317,13 @@ export function WorkbenchTabStrip({
   const view = useWorkbenchViewState(viewKey);
   const frame = useWorkbenchFrame(viewKey);
   const terminals = useTerminalRuntime();
+  const name = useTabNames();
   const stripRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const terminalCloseRef = useRef<HTMLButtonElement>(null);
   const press = useRef<Press | undefined>(undefined);
   const dragRef = useRef<StripDrag | undefined>(undefined);
   const [drag, setDrag] = useState<StripDrag>();
-  const [room, attachStrip, watchActive] = useTabRoom(measureStrip);
   const primary = view.layout === null ? undefined : primaryGroup(view.layout);
   const everyTab = workbenchStripTabs(view);
 
@@ -350,16 +337,8 @@ export function WorkbenchTabStrip({
   const activeValue =
     primary === undefined ? (shown === undefined ? null : tabSlot(shown)) : shownPane(primary).id;
 
-  const inactive = tabs.filter((tab) => tab.id !== activeValue).map((tab) => tab.id);
-  const overflow = new Set(inactive.slice(fittingTabs(room, inactive.length)));
   const folded = view.layout === null ? [] : foldedGroups(view.layout);
   const covered = coversChat(view, frame);
-
-  const terminalName = (id: string): string | undefined => {
-    const terminal = terminals.get(id);
-
-    return terminal === undefined ? undefined : terminalLabel(terminal);
-  };
 
   const activateTab = (id: string): void => {
     const tab = tabs.find((entry) => entry.id === id);
@@ -446,15 +425,16 @@ export function WorkbenchTabStrip({
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     const pressed = press.current;
+    const list = listRef.current;
+    const scroller = list?.parentElement;
 
-    if (pressed === undefined || pressed.pointerId !== event.pointerId) return;
+    if (pressed?.pointerId !== event.pointerId || !list || !scroller) return;
     let current = dragRef.current;
 
     if (current === undefined) {
       if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < DRAG_THRESHOLD) return;
-      const list = listRef.current;
 
-      current = list === null ? undefined : startStripDrag(list, pressed.slot, pressed.x);
+      current = startStripDrag(list, pressed.slot, pressed.x + scroller.scrollLeft);
 
       if (current === undefined) {
         press.current = undefined;
@@ -479,7 +459,12 @@ export function WorkbenchTabStrip({
     updateFrame(viewKey, {
       drop: target === undefined ? null : target.preview,
     });
-    settleDrag(moveStripDrag(current, event.clientX, out));
+
+    const { left, right } = scroller.getBoundingClientRect();
+    const past = Math.min(0, event.clientX - left) + Math.max(0, event.clientX - right);
+
+    if (!out && past !== 0) scroller.scrollBy({ left: past, behavior: "instant" });
+    settleDrag(moveStripDrag(current, event.clientX + scroller.scrollLeft, out));
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>): void => {
@@ -515,20 +500,9 @@ export function WorkbenchTabStrip({
   };
 
   return (
-    <div
-      ref={(element) => {
-        stripRef.current = element;
-        const stop = attachStrip(element);
-
-        return () => {
-          stop?.();
-          stripRef.current = null;
-        };
-      }}
-      {...props(styles.root)}
-    >
+    <div ref={stripRef} {...props(styles.root)}>
       {covered && (
-        <span data-strip-leading="" {...props(styles.item, styles.leading)}>
+        <span {...props(styles.item, styles.leading)}>
           <Tooltip>
             <TooltipTrigger
               {...props(focus.ring, styles.tab)}
@@ -549,13 +523,22 @@ export function WorkbenchTabStrip({
           </Tooltip>
         </span>
       )}
-      <Tabs.Root value={activeValue} xstyle={styles.tabs} onValueChange={activateTab}>
+      <Tabs.Root
+        ref={keepSelectedShown}
+        value={activeValue}
+        xstyle={styles.scroller}
+        onValueChange={activateTab}
+        onWheel={(event) => {
+          if (event.deltaX === 0) {
+            event.currentTarget.scrollBy({ left: event.deltaY, behavior: "instant" });
+          }
+        }}
+      >
         <Tabs.List ref={listRef} aria-label="Workbench tabs" xstyle={styles.list}>
           {tabs.map((tab) => {
-            if (overflow.has(tab.id)) return null;
             const selected = activeValue === tab.id;
             const terminal = tab.kind === "terminal" ? terminals.get(tab.id) : undefined;
-            const label = terminal === undefined ? workbenchTabLabel(tab) : terminalLabel(terminal);
+            const label = name(tab);
             const fresh = tab.kind === "terminal" || tab.kind === "browser" ? tab.kind : undefined;
             const shift = drag === undefined ? 0 : slideDistance(drag, tab.id);
 
@@ -570,7 +553,7 @@ export function WorkbenchTabStrip({
               };
 
               return (
-                <div key={tab.id} {...props(styles.slot, selected && styles.kept)}>
+                <div key={tab.id} {...props(styles.slot)}>
                   <Input
                     aria-label={`Rename ${label}`}
                     autoFocus
@@ -603,9 +586,8 @@ export function WorkbenchTabStrip({
 
             const trigger = (
               <div
-                ref={selected ? watchActive : undefined}
+                ref={selected ? keepTabShown : undefined}
                 role="presentation"
-                data-strip-active={selected ? "" : undefined}
                 {...props(
                   agentTerminal && surfaceTheme.purple,
                   styles.item,
@@ -625,7 +607,9 @@ export function WorkbenchTabStrip({
                   value={tab.id}
                   title={
                     terminal === undefined
-                      ? undefined
+                      ? tab.kind === "browser"
+                        ? `${label}\n${displayAddress(tab.url)}`
+                        : undefined
                       : [
                           agentTerminal ? `${label} · Agent command · read-only` : terminal.cwd,
                           program === undefined ? undefined : describeProgram(program),
@@ -694,7 +678,6 @@ export function WorkbenchTabStrip({
                 data-strip-slot={tab.id}
                 {...props(
                   styles.slot,
-                  selected && styles.kept,
                   drag !== undefined && styles.sorting,
                   drag?.slot === tab.id && styles.dragging,
                   shift !== 0 && styles.shift(shift),
@@ -735,9 +718,9 @@ export function WorkbenchTabStrip({
           })}
         </Tabs.List>
       </Tabs.Root>
-      <span data-strip-actions="" {...props(styles.actions)}>
-        {(overflow.size > 0 || folded.length > 0) && (
-          <span data-strip-more="" {...props(stripStyles.control)}>
+      <span {...props(styles.actions)}>
+        {folded.length > 0 && (
+          <span {...props(stripStyles.control)}>
             <Menu>
               <Tooltip>
                 <TooltipTrigger
@@ -745,6 +728,7 @@ export function WorkbenchTabStrip({
                     <MenuTrigger
                       render={
                         <Button
+                          size="sm"
                           iconOnly
                           icon="chevron-down"
                           aria-label="More tabs"
@@ -757,18 +741,6 @@ export function WorkbenchTabStrip({
                 <TooltipContent>More Tabs</TooltipContent>
               </Tooltip>
               <MenuContent align="end">
-                {tabs
-                  .filter((tab) => overflow.has(tab.id))
-                  .map((tab) => (
-                    <MenuItem
-                      key={tab.id}
-                      icon={WORKBENCH_KINDS[tab.kind].icon}
-                      onClick={() => activateTab(tab.id)}
-                    >
-                      {slotLabel(view.tabs, tab.id, terminalName)}
-                    </MenuItem>
-                  ))}
-                {overflow.size > 0 && folded.length > 0 && <MenuSeparator />}
                 {folded.map((group) => (
                   <MenuItem
                     key={group.id}
@@ -781,7 +753,7 @@ export function WorkbenchTabStrip({
                     }
                   >
                     {`Show ${groupSlots(group)
-                      .map((slot) => slotLabel(view.tabs, slot, terminalName))
+                      .map((slot) => slotLabel(view.tabs, slot, name))
                       .join(", ")}`}
                   </MenuItem>
                 ))}
@@ -789,7 +761,7 @@ export function WorkbenchTabStrip({
             </Menu>
           </span>
         )}
-        <span data-strip-new="" {...props(stripStyles.control)}>
+        <span {...props(stripStyles.control)}>
           <Menu>
             <Tooltip>
               <TooltipTrigger
@@ -797,6 +769,7 @@ export function WorkbenchTabStrip({
                   <MenuTrigger
                     render={
                       <Button
+                        size="sm"
                         iconOnly
                         icon="plus"
                         aria-label="New workbench tab"

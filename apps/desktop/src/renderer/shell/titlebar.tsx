@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { Children } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { useWindowFocused } from "../lib/use-window-focused.ts";
+import { useWindowActive } from "../lib/window-active.ts";
 import { titlebarStyles as styles } from "./titlebar.stylex.ts";
 
 /**
@@ -25,12 +25,12 @@ export function WindowHead({
   readonly onToggleSidebar: () => void;
   readonly attention?: boolean;
 }): ReactElement {
-  const focused = useWindowFocused();
+  const active = useWindowActive();
   const marked = attention && !sidebarOpen;
   const action = `${sidebarOpen ? "Hide" : "Show"} sidebar`;
 
   return (
-    <div {...props(styles.head, !focused && styles.windowInactive)}>
+    <div {...props(styles.head, !active && styles.windowInactive)}>
       <span {...props(styles.control)}>
         <Tooltip>
           <TooltipTrigger
@@ -73,17 +73,11 @@ export function SidebarHead({
   /** The sidebar's controls, each one kept clear of the window's drag region. */
   readonly children?: ReactNode;
 }): ReactElement {
-  const focused = useWindowFocused();
-
   return (
     <div {...props(styles.sidebarHead)}>
       <div
         inert={open ? undefined : true}
-        {...props(
-          styles.sidebarControls(width),
-          !open && styles.sidebarControlsHidden,
-          !focused && styles.windowInactive,
-        )}
+        {...props(styles.sidebarControls(width), !open && styles.sidebarControlsHidden)}
       >
         {Children.map(children, (child) => (
           <span {...props(styles.control)}>{child}</span>

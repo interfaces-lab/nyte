@@ -1,5 +1,6 @@
 import { layer } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
+import { shell } from "../theme/schema.stylex.ts";
 
 export const layoutStyles = create({
   root: {
@@ -9,6 +10,7 @@ export const layoutStyles = create({
     minWidth: 0,
     minHeight: 0,
     overflow: "clip",
+    overflowClipMargin: shell.cardInset,
     containerType: "size",
     contain: "style",
   },

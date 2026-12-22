@@ -5,7 +5,7 @@ import type {
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
-import { runsOwnLoop } from "@nyte-ai/sdk/view";
+import { findModel, runsOwnLoop } from "@nyte-ai/sdk/view";
 
 /**
  * Who answers a new chat: Nyte reading only, Nyte with every tool, a harness on this computer, or
@@ -34,7 +34,7 @@ export const READING_TOOLS: readonly ChatsToolKind[] = [
 
 export interface ModelChoice {
   readonly model: StoreModel;
-  readonly thinking: StoreThinking;
+  readonly thinking?: StoreThinking;
 }
 
 function hasSelectableModel(provider: ModelsProvider): boolean {
@@ -73,8 +73,15 @@ export function runsOwnModel(view: ModelsView | undefined, model: StoreModel | u
   return runsOwnLoop(view?.providers.find((entry) => entry.id === model?.provider)?.kind);
 }
 
-/** The model a provider starts with: its first, at its own thinking level. */
-export function firstModel(provider: ModelsProvider): ModelChoice | undefined {
+/**
+ * The model a provider starts with: `last`, the one last used with it, while it still offers that,
+ * else its first, at its own thinking level.
+ */
+export function providerModel(
+  provider: ModelsProvider,
+  last: ModelChoice | undefined,
+): ModelChoice | undefined {
+  if (findModel({ providers: [provider] }, last?.model) !== undefined) return last;
   const first = provider.models[0];
 
   if (first === undefined) return undefined;
@@ -87,9 +94,13 @@ export function firstModel(provider: ModelsProvider): ModelChoice | undefined {
 
 /**
  * The model Chat and Code start with: the server's default unless a harness or an ACP agent
- * answers with it, and then the first model of an API provider that is signed in.
+ * answers with it, then `last`, the model Nyte last answered with, while a provider signed in
+ * offers it, and then the first model of an API provider that is signed in.
  */
-export function nyteModel(view: ModelsView | undefined): ModelChoice | undefined {
+export function nyteModel(
+  view: ModelsView | undefined,
+  last?: ModelChoice,
+): ModelChoice | undefined {
   if (view === undefined) return undefined;
   const fallback = view.default.model;
 
@@ -97,11 +108,12 @@ export function nyteModel(view: ModelsView | undefined): ModelChoice | undefined
     return { model: fallback, thinking: view.default.thinking ?? "off" };
   }
 
-  const provider = view.providers.find(
+  const signedIn = view.providers.filter(
     (entry) => entry.kind === "api" && hasSelectableModel(entry),
   );
+  const provider = signedIn.find((entry) => entry.id === last?.model.provider) ?? signedIn[0];
 
-  return provider === undefined ? undefined : firstModel(provider);
+  return provider === undefined ? undefined : providerModel(provider, last);
 }
 
 /**

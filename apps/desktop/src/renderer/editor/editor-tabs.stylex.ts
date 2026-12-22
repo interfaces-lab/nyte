@@ -87,6 +87,7 @@ export const editorTabStyles = create({
     backgroundColor: role.contentAccent,
   },
   close: {
+    "--_ghost-layer": "none",
     display: "flex",
     flexShrink: 0,
     opacity: "var(--_file-close-opacity)",

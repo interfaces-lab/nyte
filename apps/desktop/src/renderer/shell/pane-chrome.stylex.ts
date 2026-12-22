@@ -1,20 +1,34 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { motion, role, strokeWidth, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, when } from "@stylexjs/stylex";
-import { shell, sidebar } from "../theme/schema.stylex.ts";
+import { conversation, shell, sidebar } from "../theme/schema.stylex.ts";
 import { paneHost } from "./pane-marker.stylex.ts";
 
 const UNFOCUSED = ":not([data-focused])";
 
 const AT_REST = ":not([data-focused]):not(:hover):not(:has(:focus-visible))";
 
+const RING = `inset 0 0 0 ${strokeWidth.hairline} ${role.strokeQuaternary}`;
+
 export const paneChromeStyles = create({
   card: {
     borderRadius: shell.cardRadius,
     backgroundColor: role.surfaceMaterial,
+    "--nyte-hairline-elevation": shell.cardShadow,
+    "--_card-edge": shell.cardEdge,
+    "::after": { boxShadow: `var(--_card-edge), ${RING}` },
   },
+  /** One of several cards: the focused one keeps the surface and the others recede behind it. */
+  cardRecedes: {
+    backgroundColor: {
+      default: role.surfaceMaterial,
+      [UNFOCUSED]: role.surfaceRecessedMaterial,
+    },
+    "--_card-edge": { default: shell.cardEdge, [UNFOCUSED]: shell.cardEdgeRecessed },
+  },
+  /** Its title starts, and its last button's glyph ends, on the conversation's gutter. */
   header: {
-    "--_pane-title-inset": space.s2,
+    "--_pane-title-inset": space.s2_5,
     position: "relative",
     display: "flex",
     alignItems: "center",
@@ -22,15 +36,16 @@ export const paneChromeStyles = create({
     flexShrink: 0,
     minWidth: 0,
     height: shell.headerHeight,
-    paddingInline: space.s1_5,
+    paddingInlineStart: space.s1_5,
+    paddingInlineEnd: `calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2)`,
   },
   headerTop: { WebkitAppRegion: "drag" },
   /**
-   * The title starts 14px in, or past the window's head when the sidebar is hidden. It moves
+   * The title starts 16px in, or past the window's head when the sidebar is hidden. It moves
    * between the two with the sidebar.
    */
   headerLead: {
-    "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2} - ${shell.leadClear}), ${space.s2})`,
+    "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2_5} - ${shell.leadClear}), ${space.s2_5})`,
     paddingInlineStart: `max(${space.s1_5}, ${shell.leadClear})`,
     transitionProperty: "padding-inline-start",
     transitionDuration: sidebar.resizeDuration,
@@ -81,7 +96,10 @@ export const paneChromeStyles = create({
   bodyDims: {
     opacity: {
       default: 1,
-      [when.ancestor(UNFOCUSED, paneHost)]: { default: 0.7, "@media (prefers-contrast: more)": 1 },
+      [when.ancestor(UNFOCUSED, paneHost)]: {
+        default: shell.paneDim,
+        "@media (prefers-contrast: more)": 1,
+      },
     },
     transitionProperty: "opacity",
     transitionDuration: {

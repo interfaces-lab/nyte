@@ -11,6 +11,11 @@ export const shellLayoutStyles = create({
     backgroundColor: role.windowWash,
     backgroundImage: `linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial})`,
   },
+  /** Another window is in front: less of the desktop shows through, and the cards' edges dim. */
+  shellInactive: {
+    "--nyte-shell-edge-light": "0.5",
+    backgroundImage: `linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial}), linear-gradient(${role.sidebarMaterial}, ${role.sidebarMaterial})`,
+  },
   /** The band above the cards: the window moves by it. */
   dragBand: {
     position: "absolute",

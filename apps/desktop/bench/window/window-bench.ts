@@ -4,6 +4,8 @@ import { cpus, release } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { serveRenderer } from "./bench-app.ts";
+import { browserSession } from "./browser-bench.ts";
+import type { BrowserReport } from "./browser-bench.ts";
 import { launch, memory, readyWindow } from "./bench-driver.ts";
 import type { BenchOptions, Context, MemoryRow, Section } from "./bench-driver.ts";
 import { nyteBinary, scratchFolder, seed, startServer } from "./bench-server.ts";
@@ -38,6 +40,9 @@ export interface Report {
   /** Each process's memory with one window open and idle. */
   readonly idle?: readonly MemoryRow[];
   readonly hidden?: readonly HiddenRun[];
+  readonly browser?: BrowserReport;
+  /** Whether the app quit by itself once the sections were done, rather than being killed. */
+  readonly quit: boolean;
 }
 
 const SEED = { short: 40, long: 3, longTurns: 30 };
@@ -81,6 +86,8 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
     const cold = wants("reveal") ? await coldLaunches(context) : undefined;
     const splash = wants("splash") ? await splashRuns(context) : undefined;
     const app = await launch(context, "session");
+    let done: Omit<Report, "quit">;
+    let quit = false;
 
     try {
       const { record } = await readyWindow(app, "session", ["sidebar", "transcript"]);
@@ -89,9 +96,10 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
       await sleep(3000);
       const idle = await memory(app, record.id);
       const hidden = wants("hidden") ? await hiddenRuns(context, app, record.id) : undefined;
+      const browser = wants("browser") ? await browserSession(context, app, record.id) : undefined;
       const session = wants("memory") ? await memorySession(context, app, record.id) : undefined;
 
-      return {
+      done = {
         label,
         at: new Date().toISOString(),
         machine: { os: `${process.platform} ${release()}`, cpu: cpus()[0]?.model ?? "unknown" },
@@ -110,10 +118,13 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
         ...(session === undefined ? {} : { memory: session }),
         idle,
         ...(hidden === undefined ? {} : { hidden }),
+        ...(browser === undefined ? {} : { browser }),
       };
     } finally {
-      await app.close();
+      quit = await app.close();
     }
+
+    return { ...done, quit };
   } finally {
     await renderer.close();
     await server.stop();

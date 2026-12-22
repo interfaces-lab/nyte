@@ -13,6 +13,7 @@ import { SPLASH_AFTER_MS } from "../shared/splash.ts";
 import { createRevealGate, GIVE_UP_MS, WindowReveal } from "./lib/window-reveal.tsx";
 import type { RevealGate } from "./lib/window-reveal.tsx";
 import { paneHost } from "./shell/pane-marker.stylex.ts";
+import { workbench } from "./workbench/store.ts";
 import { trackResources } from "../../test/resource-balance.ts";
 
 declare global {
@@ -832,6 +833,50 @@ async function workTheWindow(connection: Connection): Promise<void> {
   advance(IDLE_FEEDS_GO_AFTER_MS);
   await settle();
 }
+
+test("opening a file from the OS opens the workbench Editor tab on a draft or inside the focused chat", async () => {
+  let deliver: ((folder: string, file?: string) => void) | undefined;
+
+  Object.assign(window, {
+    nyteShell: {
+      ...window.nyteShell,
+      onOpenFolder: (listener: (folder: string, file?: string) => void) => {
+        deliver = listener;
+
+        return () => {
+          if (deliver === listener) deliver = undefined;
+        };
+      },
+    },
+  });
+
+  const row = folderChat();
+  const chatFolder = row.folder!;
+  const draftTarget = `/work/open-file-${String(++folders)}`;
+  const draftFile = `${draftTarget}/notes.md`;
+  const chatFile = `${chatFolder}/src/index.ts`;
+  const fake = fakeConnection(OPEN, [row]);
+
+  mounted.push(() => localStorage.removeItem("nyte:composer:folder:v1"));
+  render(fake.connection);
+  await settle();
+
+  act(() => deliver?.(draftTarget, draftFile));
+  await settle();
+
+  expect(stage()).toMatchObject({ focused: "New Chat", workbench: true });
+  expect(workbench.getView(draftTarget).tabs).toMatchObject([{ kind: "file", path: draftFile }]);
+  expect(document.querySelector("[data-editor-panel]")).not.toBeNull();
+
+  openChat(CHAT);
+  await settle();
+
+  act(() => deliver?.(`${chatFolder}/src`, chatFile));
+  await settle();
+
+  expect(stage()).toMatchObject({ focused: CHAT, workbench: true });
+  expect(workbench.getView(chatFolder).tabs).toMatchObject([{ kind: "file", path: chatFile }]);
+});
 
 test("a window that switches chats, splits, opens the workbench, closes a pane and goes gives back every timer, listener, observer and watch it took", async () => {
   const balance = trackResources();

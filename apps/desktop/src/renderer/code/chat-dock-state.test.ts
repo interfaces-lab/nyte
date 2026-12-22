@@ -34,7 +34,7 @@ test("the dock's width stays between its minimum and what leaves the editor its 
   expect(clampDockWidth(900, 500)).toBe(DOCK_MIN);
 });
 
-test("openingDock restores a folder's dock, defaults new folders, clamps narrow widths, and opens requested chats", () => {
+test("openingDock restores a folder's dock, closes new folders, and clamps narrow widths", () => {
   const empty = openingDock({}, FOLDER);
 
   expect(empty).toEqual({
@@ -80,19 +80,12 @@ test("openingDock restores a folder's dock, defaults new folders, clamps narrow 
     recent: ["chat_a"],
     drafts: ["d0"],
   });
-  expect(withDraft[FOLDER]).not.toHaveProperty("chat");
+  expect(withDraft[FOLDER]).not.toHaveProperty("docked");
 
-  expect(openingDock({ [FOLDER]: { open: true, width: 12, at: 1 } }, FOLDER).width).toBe(DOCK_MIN);
-  expect(openingDock(withDraft, FOLDER, "chat_b")).toEqual({
-    open: true,
-    width: 400,
-    shows: { kind: "chat", chat: "chat_b" },
-    recent: ["chat_b", "chat_a"],
-    drafts: ["d0"],
-  });
+  expect(openingDock({ [FOLDER]: { width: 12, at: 1 } }, FOLDER).width).toBe(DOCK_MIN);
 });
 
-test("a chat a switch brings replaces the dock's chat, and the replaced one is next in its menu", () => {
+test("a chat picked in the dock replaces the dock's chat, and the replaced one is next in its menu", () => {
   const dock: DockMemory = {
     open: true,
     width: 448,

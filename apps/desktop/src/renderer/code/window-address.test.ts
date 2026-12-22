@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { codeWindowUrl, keepCodeWindowPlace } from "./window-address.ts";
 
 const OPENED =
-  "http://127.0.0.1:4100/code.html?folder=%2Fwork%2Frepo&tab=%7B%22kind%22%3A%22file%22%2C%22path%22%3A%22a.ts%22%7D&chat=chat_1";
+  "http://127.0.0.1:4100/code.html?folder=%2Fwork%2Frepo&tab=%7B%22kind%22%3A%22file%22%2C%22path%22%3A%22a.ts%22%7D";
 
 function read(href: string) {
   const url = new URL(href);
@@ -11,7 +11,6 @@ function read(href: string) {
   return {
     folder: url.searchParams.get("folder"),
     tab: tab === null ? null : JSON.parse(tab),
-    chat: url.searchParams.get("chat"),
   };
 }
 
@@ -23,7 +22,7 @@ test("the address follows the tab in front, without the line it was opened at", 
         tab: { kind: "file", path: "src/b.ts", line: 12, preview: true },
       }),
     ),
-  ).toEqual({ folder: "/work/repo", tab: { kind: "file", path: "src/b.ts" }, chat: "chat_1" });
+  ).toEqual({ folder: "/work/repo", tab: { kind: "file", path: "src/b.ts" } });
   expect(
     read(
       codeWindowUrl(OPENED, {
@@ -35,11 +34,10 @@ test("the address follows the tab in front, without the line it was opened at", 
   expect(read(codeWindowUrl(OPENED, { folder: "/work/repo", tab: undefined })).tab).toBeNull();
 });
 
-test("a move to another folder leaves the first folder's tab and chat behind", () => {
+test("a move to another folder leaves the first folder's tab behind", () => {
   expect(read(codeWindowUrl(OPENED, { folder: "/work/other", tab: undefined }))).toEqual({
     folder: "/work/other",
     tab: null,
-    chat: null,
   });
 });
 

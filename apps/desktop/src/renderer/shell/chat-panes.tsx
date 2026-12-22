@@ -348,7 +348,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   const chat = pane.content.kind === "chat" ? pane.content.chat : undefined;
   const row = chat === undefined ? undefined : services.rowFor(chat);
   const stage = useChatStage(chat);
-  const folder = chat === undefined ? undefined : (stage?.folder ?? row?.folder);
+  const folder = chat === undefined ? services.draftFolder : (stage?.folder ?? row?.folder);
   const parent = chat === undefined ? undefined : services.findParent(chat);
   const title = paneTitle(pane.content, services.rowFor);
   const menu = paneMenu(row, services.blockedChatIds);
@@ -362,6 +362,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
       {parent !== undefined && (
         <span {...props(styles.control)}>
           <Button
+            size="sm"
             iconOnly
             icon="arrow-left"
             aria-label="Back to parent chat"
@@ -406,7 +407,7 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
                 disabled={!actions.can(split.action)}
                 onClick={() => actions.dispatch(split.action)}
               >
-                <SplitPreviewIcon side={split.side} />
+                <SplitPreviewIcon side={split.side} size="sm" />
               </PaneAction>
             ))}
             <PaneAction

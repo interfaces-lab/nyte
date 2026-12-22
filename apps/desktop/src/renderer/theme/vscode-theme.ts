@@ -61,6 +61,8 @@ const ROLES = {
   "--nyte-fill-secondary": () => wash(10),
   "--nyte-fill-tertiary": () => wash(6),
   "--nyte-scrollbar-thumb": () => wash(30),
+  "--nyte-conversation-user-shell-bg": () =>
+    "color-mix(in srgb, var(--nyte-bg-chrome) 60%, transparent)",
 } satisfies Record<`--nyte-${string}`, (theme: VscodeTheme) => string | undefined>;
 
 export type ColorScheme = "light" | "dark";

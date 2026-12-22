@@ -123,17 +123,13 @@ export async function sampleMemory(
 
     for (const contents of webContents.getAllWebContents()) {
       const type = contents.getType();
-      const window = BrowserWindow.fromWebContents(contents);
       const url = contents.getURL();
       const page =
         type === "webview"
           ? `guest ${new URL(url || "about:blank").pathname}`
-          : type === "offscreen" ||
-              (window !== null && !window.isVisible() && url.includes("canvas"))
-            ? "offscreen canvas preview"
-            : url.includes("code.html")
-              ? "window (code)"
-              : "window (app)";
+          : url.includes("code.html")
+            ? "window (code)"
+            : "window (app)";
 
       pages.set(contents.getOSProcessId(), page);
     }
@@ -393,15 +389,6 @@ async function agentWork(
       });
     }
     for (let index = 0; index < 3; index += 1) await drawCanvas(server, chat, id);
-    for (let index = 0; index < 2; index += 1) {
-      await server.engine
-        .call("canvas.preview", {
-          chat,
-          run: id,
-          source: `export default function P() { return <div style={{ height: 300 }}>Preview ${String(index)}</div>; }`,
-        })
-        .catch(() => undefined);
-    }
   });
 }
 

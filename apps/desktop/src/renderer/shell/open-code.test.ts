@@ -8,19 +8,19 @@ afterEach(() => {
   delete window.nyteCode;
 });
 
-test("the switch to Nyte Code brings the chat, and the file the workbench shows at its line", async () => {
+test("the switch to Nyte Code brings the file the workbench shows at its line", async () => {
   const open = vi.fn();
 
   Object.assign(window, { nyteCode: { open } });
-  await openCode("/work/switch", "chat_1");
+  await openCode("/work/switch");
   fileActions.open("/work/switch", {
     path: "/work/switch/src/app.ts",
     target: { kind: "position", line: 42 },
   });
-  await openCode("/work/switch", "chat_1");
+  await openCode("/work/switch");
 
   expect(open.mock.calls).toEqual([
-    ["/work/switch", { chat: "chat_1" }],
-    ["/work/switch", { chat: "chat_1", file: { path: "/work/switch/src/app.ts", line: 42 } }],
+    ["/work/switch", undefined],
+    ["/work/switch", { path: "/work/switch/src/app.ts", line: 42 }],
   ]);
 });

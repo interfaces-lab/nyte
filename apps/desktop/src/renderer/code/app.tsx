@@ -22,7 +22,9 @@ import { editorSettings, useEditorSetting } from "../editor/editor-settings.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
 import { titlebarStyles } from "../shell/titlebar.stylex.ts";
+import { cardSurface } from "../shell/pane-chrome.tsx";
 import { WindowHead } from "../shell/titlebar.tsx";
+import { WindowShell } from "../shell/window-shell.tsx";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { Sidebar } from "./sidebar.tsx";
 import {
@@ -108,8 +110,6 @@ export interface HostBridge {
   readonly onOpenFile?: (listener: (path: string, line?: number) => void) => () => void;
   /** Shows the chat window, on `chat` when given. */
   readonly openNyte?: (chat?: IdChat) => void;
-  /** A chat the Nyte app asked this window to dock. */
-  readonly onShowChat?: (listener: (chat: IdChat) => void) => () => void;
   readonly windows?: WindowDragBridge;
 }
 
@@ -124,7 +124,6 @@ export function App({
   host,
   initialTab,
   initialSidebarOpen,
-  initialChat,
   onTabShown,
 }: {
   readonly connection: Connection;
@@ -133,8 +132,6 @@ export function App({
   readonly host?: HostBridge;
   readonly initialTab?: DocumentTab;
   readonly initialSidebarOpen?: boolean;
-  /** The chat to dock, as the Nyte app opened this window from it. */
-  readonly initialChat?: IdChat;
   /** The file or diff in front changed, for the window to open it again after a reload. */
   readonly onTabShown?: (tab: DocumentTab | undefined) => void;
 }): ReactElement {
@@ -154,12 +151,7 @@ export function App({
   });
   const mac = getShellBridge().platform === "darwin";
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen ?? true);
-  const chatDock = useChatDock({
-    docks: settings.chatDocks,
-    folder,
-    initialChat,
-    onShowChat: host?.onShowChat,
-  });
+  const chatDock = useChatDock({ docks: settings.chatDocks, folder });
   const [section, setSection] = useState<SidebarSection>("files");
   const outlineOpen = useEditorSetting(editorSettings.outline);
   const [paletteQuery, setPaletteQuery] = useState<string | undefined>(undefined);
@@ -568,7 +560,7 @@ export function App({
 
   return (
     <ToastProvider>
-      <div {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
+      <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
         <FileTypeIconSprite />
         <div {...props(styles.body)}>
           <Sidebar
@@ -774,7 +766,7 @@ export function App({
               </ReviewProvider>
             </EditProvider>
             {problemsOpen && (
-              <div {...props(styles.problemsDock)}>
+              <div {...props(cardSurface, styles.problemsDock)}>
                 <ProblemsPanel
                   diagnostics={allDiagnostics}
                   onSelect={(path, line) => openFile(path, { line })}
@@ -856,7 +848,7 @@ export function App({
           mac={mac}
           onToggleSidebar={() => setSidebarOpen((open) => !open)}
         />
-      </div>
+      </WindowShell>
     </ToastProvider>
   );
 }
@@ -952,14 +944,13 @@ const styles = create({
     paddingInlineStart: shell.cardInset,
   },
   problemsDock: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     height: 220,
     flexShrink: 0,
     minWidth: 0,
     minHeight: 0,
-    borderRadius: shell.cardRadius,
-    boxShadow: `0 0 0 1px ${role.strokeQuaternary}`,
     overflow: "clip",
   },
   srStatus: {

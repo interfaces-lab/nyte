@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
 import { READING_TOOLS } from "../composer/harness.ts";
+import { lastUsed } from "../composer/last-used.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { NewChatScreen } from "./new-chat-screen.tsx";
 
@@ -132,6 +133,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   composerDrafts.forget(`tab:${TAB}`);
+  lastUsed.set({ answers: "code", agents: {} });
   document.body.innerHTML = "";
 });
 
@@ -196,7 +198,7 @@ async function press(host: HTMLElement, name: string): Promise<void> {
   await settle();
 }
 
-async function send(host: HTMLElement, text: string): Promise<void> {
+async function type(host: HTMLElement, text: string): Promise<void> {
   const paragraph = host.querySelector('form[data-composer-frame="new-chat"] p');
 
   if (paragraph === null) throw new Error("no composer paragraph");
@@ -204,6 +206,10 @@ async function send(host: HTMLElement, text: string): Promise<void> {
     paragraph.textContent = text;
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
+}
+
+async function send(host: HTMLElement, text: string): Promise<void> {
+  await type(host, text);
   const submit = host.querySelector<HTMLButtonElement>('[data-testid="send-button"]');
 
   if (submit === null) throw new Error("no send button");
@@ -465,7 +471,87 @@ test("a chat starts on the server's default as its own model, so a later default
     model: { provider: "anthropic", id: "anthropic-main" },
     thinking: "high",
   });
-  expect(calls.some((call) => call.method === "models.set_default")).toBe(false);
+});
+
+function remembered(calls: readonly Call[]): Record<string, unknown> | undefined {
+  return calls.findLast((call) => call.method === "models.set_default")?.params;
+}
+
+test("starting a chat makes its model the one the next New Chat starts on", async () => {
+  const calls: Call[] = [];
+  const picked = {
+    model: { provider: "anthropic", id: "anthropic-5.6" },
+    thinking: "low",
+  } as const;
+  composerDrafts.choose(`tab:${TAB}`, picked);
+  const host = await render(calls);
+
+  expect(remembered(calls)).toBeUndefined();
+  await send(host, "make it");
+
+  expect(created(calls)).toMatchObject(picked);
+  expect(remembered(calls)).toEqual(picked);
+});
+
+test("a chat that couldn't start leaves what the next New Chat starts on alone", async () => {
+  const calls: Call[] = [];
+  const host = await render(calls, new Map([["chats.create", "The server is offline."]]));
+
+  await send(host, "make it");
+
+  expect(remembered(calls)).toBeUndefined();
+});
+
+test("New Chat opens in Chat after a chat started in Chat", async () => {
+  const first = await render([]);
+  await press(first, "Chat");
+  await send(first, "what does this do?");
+  mounted.splice(0).forEach((unmount) => unmount());
+
+  const calls: Call[] = [];
+  const next = await render(calls);
+
+  expect(row(next).filter((entry) => entry.pressed)).toEqual([{ name: "Chat", pressed: true }]);
+  await send(next, "and this?");
+  expect(created(calls)).toMatchObject({ tools: [...READING_TOOLS] });
+});
+
+test("New Chat opens on the harness used last, and Code goes back to Nyte's last model", async () => {
+  lastUsed.set({
+    answers: "code",
+    nyte: { model: { provider: "openai", id: "openai-main" }, thinking: "low" },
+    agents: {},
+  });
+  const calls: Call[] = [];
+  const host = await render(calls, undefined, {
+    ...VIEW,
+    default: { model: { provider: "claude-code", id: "claude-code-main" } },
+    providers: [...VIEW.providers, provider("openai", "OpenAI", "api")],
+  });
+
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Claude Code", pressed: true },
+  ]);
+  await press(host, "Workgyver");
+  await send(host, "make it");
+
+  expect(created(calls)).toMatchObject({
+    model: { provider: "openai", id: "openai-main" },
+    thinking: "low",
+  });
+});
+
+test("a typed draft keeps its model and answerer when another chat uses others", async () => {
+  const calls: Call[] = [];
+  const host = await render(calls);
+  await press(host, "Chat");
+  await type(host, "what does");
+
+  expect(composerDrafts.start(`tab:${TAB}`)).toMatchObject({
+    answers: "chat",
+    model: { provider: "anthropic", id: "anthropic-main" },
+    thinking: "high",
+  });
 });
 
 test("a chat picked to start in a new worktree asks the server for one from the branch picked", async () => {

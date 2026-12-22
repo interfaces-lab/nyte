@@ -5,6 +5,8 @@ import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { NO_DESIGN, NO_EMULATION } from "../../shared/browser-contract.ts";
+import { applyBrowserEvent } from "../browser/browser-surfaces.ts";
 import { resetTerminalStore, terminalActions } from "../terminal/terminal-store.ts";
 import type { TerminalHost } from "../terminal/terminal-host.ts";
 import { workbench } from "./store.ts";
@@ -27,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  workbench.dispatch(currentView(), { kind: "close", id: "page" });
   document.body.replaceChildren();
   act(() => resetTerminalStore());
 });
@@ -257,6 +260,39 @@ test("Split Right moves a tab out of the titlebar into a group of its own, and A
   });
   await settle();
   expect(stripLabels()).toEqual(["Changes", "Terminal", "Side Chat"]);
+});
+
+test.each([
+  ["Docs", "Docs"],
+  ["", "a.test"],
+  ["a.test/a b", "a.test"],
+])("a Browser tab whose page is titled %j is called %s", async (title, label) => {
+  await renderStrip(fakeServer().host);
+
+  act(() =>
+    applyBrowserEvent({
+      kind: "browser_changed",
+      surface: "page",
+      state: {
+        url: "https://www.a.test/a%20b",
+        title,
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        secure: "https",
+        blocking: "on",
+        blocked: 0,
+        error: undefined,
+        agentHolders: 0,
+        shared: false,
+        emulation: NO_EMULATION,
+        fullscreen: false,
+        deniedPermissions: [],
+        design: NO_DESIGN,
+      },
+    }),
+  );
+  expect(stripLabels()).toEqual(["Terminal", label, "Changes", "Side Chat"]);
 });
 
 test("a folded group shows again from the More Tabs menu", async () => {

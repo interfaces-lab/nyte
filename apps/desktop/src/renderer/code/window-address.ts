@@ -8,14 +8,10 @@ export interface CodeWindowPlace {
   readonly tab: DocumentTab | undefined;
 }
 
-/**
- * The Code window's address showing `place`. The chat it was opened to dock belongs to the
- * folder it was opened on, so a move to another folder leaves it behind.
- */
+/** The Code window's address showing `place`. */
 export function codeWindowUrl(href: string, place: CodeWindowPlace): string {
   const url = new URL(href);
 
-  if (url.searchParams.get("folder") !== place.folder) url.searchParams.delete("chat");
   url.searchParams.set("folder", place.folder);
 
   if (place.tab === undefined) {

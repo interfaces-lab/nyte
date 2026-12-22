@@ -28,7 +28,6 @@ export interface MarkdownAnswerProps {
   readonly workedMs?: number;
   /** Reads the reply whole for Copy, when `markdown` can be cut short. */
   readonly readWhole?: () => Promise<string>;
-  readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly onFork?: () => void;
   readonly onOpenFile?: (target: ProseFileTarget) => void;

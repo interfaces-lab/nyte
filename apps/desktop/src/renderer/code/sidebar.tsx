@@ -2,6 +2,8 @@ import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { useWindowActive } from "../lib/window-active.ts";
+import { titlebarStyles } from "../shell/titlebar.stylex.ts";
 import { SidebarHead } from "../shell/titlebar.tsx";
 import { sidebar } from "../theme/schema.stylex.ts";
 
@@ -31,6 +33,7 @@ export function Sidebar({
   const [width, setWidth] = useState(SIDEBAR_DEFAULT);
   const [drag, setDrag] = useState<number | undefined>();
   const shown = drag ?? width;
+  const active = useWindowActive();
 
   return (
     <div
@@ -38,6 +41,7 @@ export function Sidebar({
         styles.seat,
         open ? styles.sized(shown) : styles.seatHidden,
         drag !== undefined && styles.seatDragging,
+        !active && titlebarStyles.windowInactive,
       )}
     >
       <div {...props(styles.clip)}>

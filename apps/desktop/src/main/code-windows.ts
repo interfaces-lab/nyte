@@ -8,7 +8,7 @@ import type {
   CodeCommitDropResult,
   CodeDragHover,
   CodeDragMove,
-  CodeLanding,
+  CodeFile,
   CodeMenuCommand,
   CodeTab,
 } from "../shared/code-contract.ts";
@@ -41,22 +41,22 @@ export interface CodeWindowsPorts {
 export interface CodeWindows {
   /**
    * Shows `folder` in Nyte Code, in the window already on it or a new one over `from`. That window
-   * docks the landing's chat and shows its file at its line, when the file lies inside `folder`.
+   * shows `file`, an absolute path, at its line, when it lies inside `folder`.
    */
-  open(folder: string, from?: BrowserWindow, landing?: CodeLanding): void;
+  open(folder: string, from?: BrowserWindow, file?: CodeFile): void;
   /**
    * Opens `file`, an absolute path, in the most recently focused window whose folder contains it.
    * When no window contains it, a new window opens on the file's folder.
    */
   openFile(file: string): void;
   /**
-   * Tells Code windows that the window's page has drawn. It then receives the files and the chat
-   * asked for while it loaded.
+   * Tells Code windows that the window's page has drawn. It then receives the files asked for
+   * while it loaded.
    */
   ready(window: BrowserWindow): void;
   /**
-   * Tells Code windows that the window's renderer is gone. Files and chats asked for until its next
-   * page calls {@link CodeWindows.ready} wait for that page.
+   * Tells Code windows that the window's renderer is gone. Files asked for until its next page
+   * calls {@link CodeWindows.ready} wait for that page.
    */
   lost(window: BrowserWindow): void;
   /** Reports whether `window` is a Nyte Code window. */
@@ -67,17 +67,11 @@ export interface CodeWindows {
   newWindow(): void;
 }
 
-interface ShownFile {
-  readonly path: string;
-  readonly line?: number;
-}
-
 interface Entry {
   readonly window: BrowserWindow;
   folder: string;
   ready: boolean;
-  readonly waiting: ShownFile[];
-  chat: string | undefined;
+  readonly waiting: CodeFile[];
   closing: boolean;
 }
 
@@ -122,17 +116,13 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     if (window.isVisible() || window.isMinimized()) reveal(window);
   };
 
-  const create = (
-    folder: string,
-    options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect; chat?: string },
-  ) => {
+  const create = (folder: string, options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect }) => {
     const window = ports.create({
       title: codeWindowTitle(folder),
       query: {
         folder,
         ...(options.tab === undefined ? {} : { tab: JSON.stringify(options.tab) }),
         ...(options.sidebar === false ? { sidebar: "0" } : {}),
-        ...(options.chat === undefined ? {} : { chat: options.chat }),
       },
       ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
     });
@@ -142,7 +132,6 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       folder,
       ready: false,
       waiting: [],
-      chat: undefined,
       closing: false,
     };
 
@@ -194,33 +183,25 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     return undefined;
   };
 
-  const showChat = (entry: Entry, chat: string): void => {
-    if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.showChat, chat);
-    else entry.chat = chat;
-  };
-
-  const open = (folder: string, from?: BrowserWindow, landing: CodeLanding = {}): void => {
-    const { chat } = landing;
-    const path = landing.file === undefined ? undefined : pathInside(folder, landing.file.path);
-    const file = path === undefined ? undefined : { path, line: landing.file?.line };
+  const open = (folder: string, from?: BrowserWindow, asked?: CodeFile): void => {
+    const path = asked === undefined ? undefined : pathInside(folder, asked.path);
+    const file = path === undefined ? undefined : { path, line: asked?.line };
     const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
 
     if (shown !== undefined) {
       bringForward(shown.window);
-      if (chat !== undefined) showChat(shown, chat);
       if (file !== undefined) showFile(shown, file);
 
       return;
     }
 
     create(folder, {
-      chat,
       tab: file === undefined ? undefined : { kind: "file", ...file },
       bounds: from === undefined || from.isFullScreen() ? undefined : from.getBounds(),
     });
   };
 
-  const showFile = (entry: Entry, file: ShownFile): void => {
+  const showFile = (entry: Entry, file: CodeFile): void => {
     if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.openFile, file.path, file.line);
     else entry.waiting.push(file);
   };
@@ -247,8 +228,6 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     if (entry === undefined || entry.ready) return;
     entry.ready = true;
     for (const file of entry.waiting.splice(0)) showFile(entry, file);
-    if (entry.chat !== undefined) showChat(entry, entry.chat);
-    entry.chat = undefined;
   };
 
   const newWindow = (source = front()): void => {
@@ -262,8 +241,8 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   ipcMain.on(
     CODE_CHANNELS.open,
-    ignoreUntrusted((event, folder: string, landing?: CodeLanding) =>
-      open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, landing),
+    ignoreUntrusted((event, folder: string, file?: CodeFile) =>
+      open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, file),
     ),
   );
   ipcMain.on(
@@ -318,7 +297,6 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
       if (chosen === undefined) return null;
       entry.folder = chosen;
       entry.waiting.length = 0;
-      entry.chat = undefined;
       entry.window.setTitle(codeWindowTitle(chosen));
       ports.onFolder?.(chosen);
 

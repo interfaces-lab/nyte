@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FilesChangedCard } from "./files-changed-card.tsx";
-import type { ChangesRowView } from "@nyte-ai/sdk/view";
+import type { ChatsCard } from "@nyte-ai/sdk/server";
 
 const CHANGES_VISIBLE_FILES = 5;
 
@@ -24,23 +24,17 @@ const turnStyles = create({
 });
 
 export function FilesChangedSlot({
-  view,
+  card,
   onOpenChanges,
-  loadPatch,
 }: {
-  readonly view: ChangesRowView;
+  /** Absent while the turn works, when the slot only holds the card's room. */
+  readonly card: ChatsCard | undefined;
   readonly onOpenChanges?: (path: string | null) => void;
-  readonly loadPatch?: (path: string) => Promise<string>;
 }): ReactElement {
   return (
     <div {...props(turnStyles.changesFooter(CHANGES_VISIBLE_FILES))}>
-      {view.kind === "card" && (
-        <FilesChangedCard
-          files={view.files}
-          more={view.more}
-          onOpenChanges={onOpenChanges}
-          loadPatch={loadPatch}
-        />
+      {card !== undefined && (
+        <FilesChangedCard files={card.files} more={card.more} onOpenChanges={onOpenChanges} />
       )}
     </div>
   );

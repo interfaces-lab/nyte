@@ -1,12 +1,7 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { create, keyframes } from "@stylexjs/stylex";
+import { create } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
-
-const workPulse = keyframes({
-  "0%, 100%": { color: role.contentSecondary },
-  "50%": { color: role.contentTertiary },
-});
 
 export const transcriptStyles = create({
   frame: {
@@ -97,17 +92,7 @@ export const transcriptStyles = create({
     gap: space.s2,
     color: role.contentSecondary,
   },
-  shimmerText: {
-    minWidth: 0,
-    color: role.contentSecondary,
-    animationName: {
-      default: workPulse,
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    animationDuration: "1.6s",
-    animationTimingFunction: "ease-in-out",
-    animationIterationCount: "infinite",
-  },
+  markerText: { minWidth: 0 },
   emptyState: {
     paddingBlock: space.s8,
     textAlign: "center",

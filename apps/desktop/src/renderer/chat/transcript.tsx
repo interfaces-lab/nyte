@@ -28,13 +28,13 @@ import { flushSync } from "react-dom";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import {
-  changesRowView,
   firstUnread,
   messageSource,
   parseTimestampMs,
   promptSpans,
   runFailure,
   stepRowView,
+  transcriptTurns,
   turnGroupKey,
   visitBoundary,
 } from "@nyte-ai/sdk/view";
@@ -79,7 +79,6 @@ import { TurnFailure } from "./turn-failure.tsx";
 import { useWholeText } from "./use-whole-text.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
 import { LiveTurn, RetryMarker } from "./live-turn.tsx";
-import { turnViews } from "./turn-views.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
 
 const STOPPED: Failure = { class: "aborted", message: "" };
@@ -117,7 +116,6 @@ export interface ChatTranscriptProps {
   readonly onOpenChanges?: (path: string | null) => void;
   readonly onOpenFile?: OpenFile;
   readonly onOpenUrl?: (url: string) => void;
-  readonly loadPatch?: (path: string) => Promise<string>;
 }
 
 function TurnGroupView({
@@ -178,7 +176,6 @@ function TurnGroupView({
           atMs={answer?.atMs}
           workedMs={answer?.workedMs}
           readWhole={answer?.readWhole}
-          cwd={cwd}
           files={files}
           onOpenFile={
             openFile === undefined ? undefined : (target) => openFile(target.path, target.lines)
@@ -310,7 +307,7 @@ function TurnRows({
                 running={
                   working &&
                   index === groups.length - 1 &&
-                  (retry === undefined || shown.live.state === "grouped")
+                  (retry === undefined || shown.live.grouped)
                 }
                 answer={
                   group === reply && answer !== undefined && shown.state !== "running"
@@ -372,7 +369,6 @@ export function ChatTranscript({
   onOpenChanges,
   onOpenFile,
   onOpenUrl,
-  loadPatch,
 }: ChatTranscriptProps): ReactElement {
   const [mountedAll, setMountedAll] = useState(false);
   useRevealHold(loading);
@@ -417,7 +413,7 @@ export function ChatTranscript({
   const readReply = whole.reply;
   const compacting = live?.items.some((item) => item.kind === "compaction") === true;
 
-  const shownTurns = turnViews({
+  const shownTurns = transcriptTurns({
     turns,
     runs,
     work,
@@ -430,14 +426,7 @@ export function ChatTranscript({
   const everySpan = promptSpans(shownTurns);
   const spans = mountedAll || !openedAtEnd ? everySpan : lastScreens(everySpan);
   const latestTurn = shownTurns.at(-1);
-  const changes =
-    latestTurn === undefined
-      ? null
-      : changesRowView({
-          state: latestTurn.working ? "pending" : "ready",
-          files: latestTurn.run?.changes?.files ?? [],
-          more: latestTurn.run?.changes?.more ?? 0,
-        });
+  const changes = latestTurn?.run?.changes;
 
   const [visit, setVisit] = useState<number | null>();
   const looking = useWindowFocused();
@@ -600,15 +589,15 @@ export function ChatTranscript({
                   </div>
                 )}
 
-                {changes !== null && (
+                {(latestTurn?.working === true ||
+                  (changes !== undefined && changes.files.length > 0)) && (
                   <div
                     data-row-key="changes"
                     {...props(transcriptStyles.row, transcriptStyles.tailRow)}
                   >
                     <FilesChangedSlot
-                      view={changes}
+                      card={latestTurn?.working === true ? undefined : changes}
                       onOpenChanges={onOpenChanges}
-                      loadPatch={loadPatch}
                     />
                   </div>
                 )}

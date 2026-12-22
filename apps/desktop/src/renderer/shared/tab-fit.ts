@@ -2,14 +2,12 @@ import { useRef, useState } from "react";
 
 /** What a tab strip measures to decide how many of its tabs show; the rest go into its overflow menu. */
 export interface TabRoom {
-  /** The width the tabs may take, with the overflow button's. */
+  /** The width the tabs may take. */
   readonly width: number;
   /** The active tab's width. It keeps its label, so it never shrinks. */
   readonly active: number;
   /** An inactive tab's narrowest width, with the gap after it. */
   readonly tab: number;
-  /** What the overflow button takes once it shows, with its gap: 0 when it always shows. */
-  readonly more: number;
 }
 
 type Attach = (element: HTMLElement | null) => (() => void) | undefined;
@@ -18,7 +16,7 @@ type Attach = (element: HTMLElement | null) => (() => void) | undefined;
 export function fittingTabs(room: TabRoom | undefined, inactive: number): number {
   if (room === undefined || room.active + inactive * room.tab <= room.width) return inactive;
 
-  return Math.max(0, Math.floor((room.width - room.more - room.active) / room.tab));
+  return Math.max(0, Math.floor((room.width - room.active) / room.tab));
 }
 
 /** Measures a tab strip with `measure`, which reads the strip it is given and so must not close over render state. */
@@ -37,8 +35,7 @@ export function useTabRoom(
         next !== undefined &&
         current.width === next.width &&
         current.active === next.active &&
-        current.tab === next.tab &&
-        current.more === next.more
+        current.tab === next.tab
           ? current
           : next,
       );

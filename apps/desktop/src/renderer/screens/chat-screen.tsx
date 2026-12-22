@@ -67,6 +67,7 @@ import type { MessageEditing } from "../chat/user-message.tsx";
 import { Composer } from "../composer/composer.tsx";
 import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
 import { attachmentUploader } from "@nyte-ai/sdk/connect";
+import { recordUse } from "../composer/last-used.ts";
 import { bindComposerFileDrop } from "../composer/file-drop.ts";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
@@ -350,24 +351,6 @@ export function ChatScreen({
     if (going !== undefined) await connection.call("runs.stop", { chat: child, run: going.id });
   };
 
-  const snapshots = shown.runs.toSorted((a, b) => a.created_at.localeCompare(b.created_at));
-  const firstBefore = snapshots.find((run) => run.before !== undefined)?.before;
-  const lastAfter = snapshots.findLast((run) => run.after !== undefined)?.after;
-  const loadPatch =
-    folder === undefined || firstBefore === undefined || lastAfter === undefined
-      ? undefined
-      : async (path: string): Promise<string> => {
-          const root = repository?.root ?? folder;
-          const relative = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
-          const { patches } = await connection.call("git.patches", {
-            folder,
-            old: firstBefore,
-            new: lastAfter,
-            paths: [relative],
-          });
-          return patches[0]?.patch ?? "";
-        };
-
   const handleAct = async (params: Params<"activity.act">): Promise<void> => {
     await connection.call("activity.act", params);
   };
@@ -511,6 +494,7 @@ export function ChatScreen({
 
   const handleSelectModel = (model: StoreModel, thinking: StoreThinking): void => {
     fire(connection.call("chats.update", { chat: chatId, model, thinking }));
+    recordUse(connection, modelsView, { model, thinking });
   };
 
   const handleStarModel = (model: StoreModel, starred: boolean): void => {
@@ -559,6 +543,12 @@ export function ChatScreen({
           model: choice.model,
           ...(choice.thinkingLevel === undefined ? {} : { thinking: choice.thinkingLevel }),
         });
+        if (sideOf === undefined) {
+          recordUse(connection, modelsView, {
+            model: choice.model,
+            ...(choice.thinkingLevel === undefined ? {} : { thinking: choice.thinkingLevel }),
+          });
+        }
       }
       await connection.call("chats.edit", {
         chat: chatId,
@@ -592,7 +582,6 @@ export function ChatScreen({
           loadEarlier={shown.loadEarlier}
           loadEarlierSteps={loadEarlierSteps}
           onRetry={() => setAttempt((tried) => tried + 1)}
-          loadPatch={loadPatch}
           onOpenChanges={
             folder === undefined
               ? undefined
@@ -610,7 +599,7 @@ export function ChatScreen({
             canvases: {
               chat: chatId,
               byCall: canvasesByCall(
-                canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : [],
+                canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : undefined,
               ),
               drafts: draftsByCall(
                 canvasesFeed.status === "ready" ? canvasesFeed.data.drafts : undefined,

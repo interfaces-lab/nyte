@@ -33,7 +33,7 @@ const CLASS_ICONS = {
   script: "script",
   mcp: "mcp",
   custom: "bolt",
-} as const satisfies Readonly<Record<ToolClass["kind"], IconName>>;
+} as const satisfies Readonly<Record<Exclude<ToolClass["kind"], "pending">, IconName>>;
 
 /**
  * A script the agent ran as a card that counts the tool calls it made and the MCP servers they
@@ -104,7 +104,7 @@ function ScriptCallRow({ call }: { readonly call: ToolPart }): ReactElement {
       <div {...props(toolCardStyles.line)}>
         <ToolMark
           brand={called.kind === "mcp" ? called.server : undefined}
-          icon={CLASS_ICONS[called.kind]}
+          icon={CLASS_ICONS[called.kind === "pending" ? called.tool : called.kind]}
           running={running}
         />
         <span {...props(toolCardStyles.subject)}>

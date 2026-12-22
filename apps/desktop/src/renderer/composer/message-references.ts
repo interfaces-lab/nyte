@@ -157,6 +157,28 @@ function areaLabel(region: { readonly width: number; readonly height: number }):
   return `Area ${String(Math.round(region.width))} × ${String(Math.round(region.height))}`;
 }
 
+type BrowserSource = Extract<ExcerptSource, { readonly kind: "browser" }>;
+
+function browserPlace({ part, region, selector }: BrowserSource): string {
+  if (part === "console") return "Console";
+
+  if (part === "page") return "Page";
+
+  return region === undefined
+    ? (selector.split(/\s*>\s*|\s+/u).at(-1) ?? selector)
+    : areaLabel(region);
+}
+
+function browserTitle({ part, region, selector, url }: BrowserSource): string {
+  if (part === "console") return `Console of ${url}`;
+
+  if (part === "page") return url;
+
+  return region === undefined
+    ? `${selector} on ${url}`
+    : `${areaLabel(region)} at ${selector} on ${url}`;
+}
+
 function excerptLabel(reference: ExcerptReference): string {
   const { source } = reference;
 
@@ -166,9 +188,7 @@ function excerptLabel(reference: ExcerptReference): string {
     case "terminal":
       return source.command ?? `Terminal (${lineCount(reference.text)})`;
     case "browser":
-      return source.region === undefined
-        ? (source.selector.split(/\s*>\s*|\s+/u).at(-1) ?? source.selector)
-        : areaLabel(source.region);
+      return `${source.comment === undefined ? "" : "Comment · "}${browserPlace(source)}`;
     case "chat":
       return source.title;
     case "design":
@@ -190,9 +210,7 @@ function excerptTitle(reference: ExcerptReference): string {
     case "terminal":
       return source.command === undefined ? "Terminal output" : `Output of ${source.command}`;
     case "browser":
-      return source.region === undefined
-        ? `${source.selector} on ${source.url}`
-        : `${areaLabel(source.region)} at ${source.selector} on ${source.url}`;
+      return `${source.comment === undefined ? "" : "Comment on "}${browserTitle(source)}`;
     case "chat":
       return `Side chat: ${source.title}`;
     case "design":

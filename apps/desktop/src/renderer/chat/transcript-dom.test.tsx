@@ -11,10 +11,12 @@ import type {
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import type { FeedState } from "@nyte-ai/sdk/react";
+import { props } from "@stylexjs/stylex";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { liveTurnStyles } from "./live-turn.tsx";
 import { SubagentsContext } from "./tools/subagent-call.tsx";
 import type { Subagents } from "./tools/subagent-call.tsx";
 import { ChatTranscript } from "./transcript.tsx";
@@ -40,6 +42,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function mount(element: ReactElement): {
@@ -211,6 +215,40 @@ test("the reply that streamed is the node that holds the answer once the turn en
   expect(reply?.querySelector('[aria-label="Copy reply"]')).not.toBeNull();
 });
 
+test("the live row speaks up when a reply goes quiet, hides as text streams again, and says when it runs long", () => {
+  vi.useFakeTimers();
+  vi.spyOn(Element.prototype, "animate").mockImplementation(() => new Animation());
+  const streamed = (text: string): ReactElement => (
+    <ChatTranscript
+      turns={[asked]}
+      runs={[{ id: "run_1", status: "running", created_at: AT }]}
+      work={ready("turn_1", [])}
+      live={{ run: "run_1", items: [{ id: "text_x", kind: "text", text }] }}
+      scope={scope}
+    />
+  );
+  const { host, show } = mount(streamed("Now the"));
+  const hidden = props(liveTurnStyles.waiting).className ?? "";
+  const row = (): string | undefined => {
+    const line = host.querySelector('[data-row-key="live"] [aria-busy] > span');
+
+    return line?.classList.contains(hidden) === true ? undefined : (line?.textContent ?? "");
+  };
+  const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms));
+
+  wait(900);
+  expect(row()).toBe(undefined);
+  show(streamed("Now the edit"));
+  wait(900);
+  expect(row()).toBe(undefined);
+  wait(100);
+  expect(row()).toContain("Planning next moves");
+  show(streamed("Now the edit:"));
+  expect(row()).toBe(undefined);
+  wait(15_000);
+  expect(row()).toContain("Taking longer than expected…");
+});
+
 test("a live group opened while it thinks is the same group, still open, once the thought is saved", () => {
   const running: readonly ChatsRunView[] = [{ id: "run_1", status: "running", created_at: AT }];
   const thinking: ChatsLive = {
@@ -253,6 +291,30 @@ test("a live group opened while it thinks is the same group, still open, once th
   expect(host.querySelector('[data-row-key^="step:"]')).toBe(group);
   expect(group?.querySelector("button[aria-expanded]")).toBe(toggle);
   expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("a finished thought's title heads its group and isn't repeated in its text", () => {
+  const { host } = mount(
+    <ChatTranscript
+      turns={[asked]}
+      runs={[{ id: "run_1", status: "completed", created_at: AT, ended_at: AT }]}
+      work={ready("turn_1", [
+        {
+          key: "entry_2:0",
+          entry: "entry_2",
+          created_at: AT,
+          kind: "thinking",
+          text: "**Reading the pager**\n\nIt drops pinned rows.",
+        },
+      ])}
+      scope={{ ...scope, chatId: "chat_titled" }}
+    />,
+  );
+  const group = host.querySelector('[data-row-key^="step:"]');
+
+  act(() => group?.querySelector<HTMLElement>("button[aria-expanded]")?.click());
+  expect(group?.textContent).toContain("It drops pinned rows.");
+  expect(group?.textContent.split("Reading the pager")).toHaveLength(2);
 });
 
 test("a group opened in an earlier session is open when its chat is read again", () => {

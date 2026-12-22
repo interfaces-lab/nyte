@@ -10,7 +10,7 @@ import type {
 } from "../shared/code-contract.ts";
 
 const code: CodeBridge = {
-  open: (folder, landing) => ipcRenderer.send(CODE_CHANNELS.open, folder, landing),
+  open: (folder, file) => ipcRenderer.send(CODE_CHANNELS.open, folder, file),
   openNyte: (chat) => ipcRenderer.send(CODE_CHANNELS.openNyte, chat),
   openSettings: (page) => ipcRenderer.send(SHELL_CHANNELS.openSettings, page),
   openFolder: () => ipcRenderer.invoke(CODE_CHANNELS.openFolder),
@@ -28,13 +28,6 @@ const code: CodeBridge = {
     ipcRenderer.on(CODE_CHANNELS.openFile, forward);
 
     return () => ipcRenderer.off(CODE_CHANNELS.openFile, forward);
-  },
-  onShowChat: (listener) => {
-    const forward = (_event: IpcRendererEvent, chat: string): void => listener(chat);
-
-    ipcRenderer.on(CODE_CHANNELS.showChat, forward);
-
-    return () => ipcRenderer.off(CODE_CHANNELS.showChat, forward);
   },
   closing: () => ipcRenderer.sendSync(CODE_CHANNELS.closing) === true,
   windows: {

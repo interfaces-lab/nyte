@@ -5,10 +5,10 @@ import type {
   ShellBridge,
   ShellGeneralSettings,
   ShellMenuCommand,
+  ShellServerUpdate,
   ShellUpdates,
 } from "../shared/bridge-contract.ts";
 import "./browser-bridge.ts";
-import "./canvas-preview.ts";
 import "./code-bridge.ts";
 
 const shell: ShellBridge = {
@@ -21,12 +21,20 @@ const shell: ShellBridge = {
   newWindow: (url) => ipcRenderer.invoke(SHELL_CHANNELS.newWindow, url),
   setWindowTitle: (title) => ipcRenderer.send(SHELL_CHANNELS.setWindowTitle, title),
   windowReady: () => ipcRenderer.send(SHELL_CHANNELS.windowReady),
+  setUnsaved: (unsaved) => ipcRenderer.send(SHELL_CHANNELS.setUnsaved, unsaved),
   onFullscreenChange: (listener) => {
     const forward = (_event: IpcRendererEvent, fullscreen: boolean): void => listener(fullscreen);
 
     ipcRenderer.on(SHELL_CHANNELS.onFullscreenChange, forward);
 
     return () => ipcRenderer.off(SHELL_CHANNELS.onFullscreenChange, forward);
+  },
+  onActiveChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, active: boolean): void => listener(active);
+
+    ipcRenderer.on(SHELL_CHANNELS.onActiveChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onActiveChange, forward);
   },
   getZoom: () => ipcRenderer.invoke(SHELL_CHANNELS.getZoom),
   setZoom: (factor) => ipcRenderer.invoke(SHELL_CHANNELS.setZoom, factor),
@@ -55,7 +63,8 @@ const shell: ShellBridge = {
     return () => ipcRenderer.off(SHELL_CHANNELS.onMenuCommand, forward);
   },
   onOpenFolder: (listener) => {
-    const forward = (_event: IpcRendererEvent, folder: string): void => listener(folder);
+    const forward = (_event: IpcRendererEvent, folder: string, file?: string): void =>
+      listener(folder, file);
 
     ipcRenderer.on(SHELL_CHANNELS.onOpenFolder, forward);
 
@@ -105,6 +114,14 @@ const shell: ShellBridge = {
   },
   writeClipboardText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.writeClipboardText, text),
   getServerDrift: () => ipcRenderer.invoke(SHELL_CHANNELS.getServerDrift),
+  getServerUpdate: () => ipcRenderer.invoke(SHELL_CHANNELS.getServerUpdate),
+  onServerUpdateChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, update: ShellServerUpdate): void => listener(update);
+
+    ipcRenderer.on(SHELL_CHANNELS.onServerUpdateChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onServerUpdateChange, forward);
+  },
   restartServer: () => ipcRenderer.invoke(SHELL_CHANNELS.restartServer),
   stopServer: () => ipcRenderer.invoke(SHELL_CHANNELS.stopServer),
   startServer: () => ipcRenderer.invoke(SHELL_CHANNELS.startServer),

@@ -133,7 +133,8 @@ export interface BenchApp {
   ): Promise<Awaited<R>>;
   /** Runs `expression` in the page of webContents `id`, and answers with its value. */
   inPage<R>(id: number, expression: string): Promise<R>;
-  close(): Promise<void>;
+  /** Quits the app. False when it didn't exit in 15 seconds and had to be killed. */
+  close(): Promise<boolean>;
 }
 
 const answered = Compile(
@@ -149,8 +150,7 @@ async function electronBinary(): Promise<string> {
 /**
  * Starts the built app under Electron with `electron-main.mjs` as its entry, and waits up to a
  * minute for its control port. Every call to the app carries a random token, so no other process
- * can drive it. Close the returned app when done. It quits the app and kills it after 15 seconds
- * if it hasn't exited.
+ * can drive it. Close the returned app when done.
  */
 export async function launchApp(options: LaunchOptions): Promise<BenchApp> {
   const {
@@ -237,6 +237,8 @@ export async function launchApp(options: LaunchOptions): Promise<BenchApp> {
 
       await exited;
       clearTimeout(killed);
+
+      return child.signalCode === null;
     },
   };
 }

@@ -33,7 +33,7 @@ export function ChatStage({
   readonly children: ReactNode;
 }): ReactElement {
   const stage = useChatStage(chatId);
-  const folder = chatId === undefined ? undefined : (stage?.folder ?? fallbackFolder);
+  const folder = stage?.folder ?? fallbackFolder;
 
   const host: SideChatHost | undefined =
     chatId === undefined || folder === undefined

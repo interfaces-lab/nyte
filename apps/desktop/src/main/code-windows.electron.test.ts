@@ -47,7 +47,7 @@ test("a Code window asked for again before its page has shown it stays hidden, a
   window.close();
 });
 
-test("a chat asked for after a Code window's renderer crashed waits for the page that loads again", () => {
+test("a file asked for after a Code window's renderer crashed waits for the page that loads again", () => {
   const { windows, made } = codeWindows();
 
   windows.open("/work/repo");
@@ -58,15 +58,15 @@ test("a chat asked for after a Code window's renderer crashed waits for the page
   windows.lost(window);
   const sent = vi.spyOn(window.webContents, "send");
 
-  windows.open("/work/repo", undefined, { chat: "chat_1" });
+  windows.open("/work/repo", undefined, { path: "/work/repo/a.ts", line: 7 });
   expect(sent).not.toHaveBeenCalled();
 
   windows.ready(window);
-  expect(sent.mock.calls).toEqual([[CODE_CHANNELS.showChat, "chat_1"]]);
+  expect(sent.mock.calls).toEqual([[CODE_CHANNELS.openFile, "a.ts", 7]]);
   window.close();
 });
 
-test("a switch to a Code window already up docks its chat and shows its file at the line", () => {
+test("a switch to a Code window already up shows its file at the line", () => {
   const { windows, made } = codeWindows();
 
   windows.open("/work/repo");
@@ -76,24 +76,18 @@ test("a switch to a Code window already up docks its chat and shows its file at 
   windows.ready(window);
   const sent = vi.spyOn(window.webContents, "send");
 
-  windows.open("/work/repo", undefined, {
-    chat: "chat_1",
-    file: { path: "/work/repo/src/app.ts", line: 42 },
-  });
-  windows.open("/work/repo", undefined, { file: { path: "/elsewhere/notes.md", line: 3 } });
+  windows.open("/work/repo", undefined, { path: "/work/repo/src/app.ts", line: 42 });
+  windows.open("/work/repo", undefined, { path: "/elsewhere/notes.md", line: 3 });
 
-  expect(sent.mock.calls).toEqual([
-    [CODE_CHANNELS.showChat, "chat_1"],
-    [CODE_CHANNELS.openFile, "src/app.ts", 42],
-  ]);
+  expect(sent.mock.calls).toEqual([[CODE_CHANNELS.openFile, "src/app.ts", 42]]);
   window.close();
 });
 
-test("a switch opens a new Code window over the window it came from, on the landing's chat and file", () => {
+test("a switch opens a new Code window over the window it came from, on the file it brings", () => {
   const { windows, made, starts } = codeWindows();
   const from = new BrowserWindow({ x: 120, y: 80, width: 1280, height: 820 });
 
-  windows.open("/work/repo", from, { chat: "chat_1", file: { path: "/work/repo/a.ts", line: 7 } });
+  windows.open("/work/repo", from, { path: "/work/repo/a.ts", line: 7 });
 
   expect(starts).toEqual([
     {
@@ -101,7 +95,6 @@ test("a switch opens a new Code window over the window it came from, on the land
       query: {
         folder: "/work/repo",
         tab: JSON.stringify({ kind: "file", path: "a.ts", line: 7 }),
-        chat: "chat_1",
       },
       bounds: { x: 120, y: 80, width: 1280, height: 820 },
     },

@@ -626,6 +626,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
   return {
     getView,
     holdDocument,
+    unsaved: (): boolean => [...files.values()].some((file) => file.dirty || file.saving),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
 
@@ -645,6 +646,12 @@ const fileStore = createFileTabStore();
 export const fileActions = fileStore.actions;
 
 export const holdDocument = fileStore.holdDocument;
+
+/** Whether any open file has text that isn't on disk, or is being saved. */
+export const hasUnsavedFiles = fileStore.unsaved;
+
+/** Calls the listener after every change to the open files. Returns a function that unsubscribes. */
+export const subscribeFiles = fileStore.subscribe;
 
 export function useFileTabs(viewKey: WorkbenchViewKey): FileTabs {
   const view = (): FileTabs => fileStore.getView(viewKey);

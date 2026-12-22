@@ -15,7 +15,7 @@ export const CARD_GAP = 8;
 export const cardSurface = [hairline.ringAfter, styles.card];
 
 /** The `paneStyle` of a layout whose panes are cards. */
-export const cardPane = [paneHost, cardSurface];
+export const cardPane = [paneHost, cardSurface, styles.cardRecedes];
 
 /** The `paneStyle` of a layout whose panes share one card, parted by hairlines. */
 export const groupPane = paneHost;
@@ -120,6 +120,7 @@ export function PaneAction({
       <TooltipTrigger
         render={
           <Button
+            size="sm"
             iconOnly
             icon={icon}
             aria-label={label}

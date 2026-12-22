@@ -11,7 +11,6 @@ export const CODE_CHANNELS = {
   newWindow: "nyte-code:new-window",
   closeWindow: "nyte-code:close-window",
   openFile: "nyte-code:open-file",
-  showChat: "nyte-code:show-chat",
   closing: "nyte-code:closing",
 } as const;
 
@@ -97,19 +96,19 @@ export interface CodeCommitDropResult {
   readonly shouldCloseSource?: boolean;
 }
 
-/** What a switch to Nyte Code brings: the chat to dock, and the file to show by its absolute path. */
-export interface CodeLanding {
-  readonly chat?: string;
-  readonly file?: { readonly path: string; readonly line?: number };
+/** A file to show in Nyte Code, and the line to show it at. */
+export interface CodeFile {
+  readonly path: string;
+  readonly line?: number;
 }
 
 /** `window.nyteCode`: how a window opens Nyte Code, and what a Nyte Code window asks of the app. */
 export interface CodeBridge {
   /**
    * Shows the folder in Nyte Code: the window already on it, or a new one over this window. That
-   * window docks the landing's chat and shows its file, when the file lies inside the folder.
+   * window shows `file`, an absolute path, when it lies inside the folder.
    */
-  readonly open: (folder: string, landing?: CodeLanding) => void;
+  readonly open: (folder: string, file?: CodeFile) => void;
   /** Shows the chat window, opening one when none is left; with `chat`, on that chat. */
   readonly openNyte: (chat?: string) => void;
   /** Opens the Settings window both apps share, on `page` or the page it last showed. */
@@ -119,8 +118,6 @@ export interface CodeBridge {
   readonly onCommand: (listener: (command: CodeMenuCommand) => void) => () => void;
   /** A file opened from Finder, the Dock or a switch, by its path inside this window's folder. */
   readonly onOpenFile: (listener: (path: string, line?: number) => void) => () => void;
-  /** A chat the Nyte app asked this window to dock, as it opened Nyte Code on this folder. */
-  readonly onShowChat: (listener: (chat: string) => void) => () => void;
   /**
    * Whether this window is closing, asked as its page unloads: a close stops its terminals, a
    * reload leaves them running for the page that loads next.

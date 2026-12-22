@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import type { ShellApp } from "../shared/bridge-contract.ts";
-import { createOpenWith, openedFolder, openedItem, pathInside } from "./open-with.ts";
+import { createOpenWith, openedItem, pathInside } from "./open-with.ts";
 import type { OpenedItem } from "./open-with.ts";
 
 const folders: string[] = [];
@@ -21,13 +21,6 @@ async function temporary(prefix: string): Promise<string> {
   return folder;
 }
 
-test.each([
-  { name: "a folder opens itself", path: "/work/app/src", folder: true, opened: "/work/app/src" },
-  { name: "a file opens its folder", path: "/notes/today.md", folder: false, opened: "/notes" },
-])("$name", ({ path, folder, opened }) => {
-  expect(openedFolder({ path, folder })).toBe(opened);
-});
-
 test("a folder handed over before any window is ready waits for one, and opens one", async () => {
   const root = await temporary("nyte-open-with-");
   const folder = join(root, "project");
@@ -35,7 +28,7 @@ test("a folder handed over before any window is ready waits for one, and opens o
   await writeFile(join(folder, "readme.md"), "hi");
 
   let ready = false;
-  const sent: string[] = [];
+  const sent: OpenedItem[] = [];
   const opened = Promise.withResolvers<void>();
   const refused = Promise.withResolvers<string>();
   const both = Promise.withResolvers<void>();
@@ -44,9 +37,9 @@ test("a folder handed over before any window is ready waits for one, and opens o
     code: () => {
       throw new Error("Nyte Code was never chosen");
     },
-    send: (path) => {
+    send: (item) => {
       if (!ready) return false;
-      sent.push(path);
+      sent.push(item);
       if (sent.length === 2) both.resolve();
 
       return true;
@@ -65,9 +58,10 @@ test("a folder handed over before any window is ready waits for one, and opens o
 
   ready = true;
   openWith.ready();
-  openWith.add(join(folder, "readme.md"));
+  const readme = join(folder, "readme.md");
+  openWith.add(readme);
   await both.promise;
-  expect(sent).toEqual([folder, folder]);
+  expect(sent).toEqual([{ folder }, { folder, file: readme }]);
 });
 
 test.each([
@@ -109,7 +103,7 @@ test("each path goes to the app chosen when it arrives, and Nyte Code's wait for
   let refused = 0;
   const bothWaiting = Promise.withResolvers<void>();
   const coded: OpenedItem[] = [];
-  const sent: string[] = [];
+  const sent: OpenedItem[] = [];
   const settled = Promise.withResolvers<void>();
   const openWith = createOpenWith({
     route: () => app,
@@ -124,8 +118,8 @@ test("each path goes to the app chosen when it arrives, and Nyte Code's wait for
 
       return true;
     },
-    send: (path) => {
-      sent.push(path);
+    send: (item) => {
+      sent.push(item);
       settled.resolve();
 
       return true;
@@ -150,6 +144,6 @@ test("each path goes to the app chosen when it arrives, and Nyte Code's wait for
   app = "nyte";
   openWith.add(file);
   await settled.promise;
-  expect(sent).toEqual([folder]);
+  expect(sent).toEqual([{ folder, file }]);
   expect(coded).toHaveLength(2);
 });

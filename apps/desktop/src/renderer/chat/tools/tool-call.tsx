@@ -42,6 +42,7 @@ export function ToolCallView({
       return <McpCallView call={call} server={toolClass.server} title={toolClass.title} />;
     case "custom":
       return <CustomCallView call={call} toolClass={toolClass} cwd={cwd} />;
+    case "pending":
     case "read":
     case "list":
     case "search":

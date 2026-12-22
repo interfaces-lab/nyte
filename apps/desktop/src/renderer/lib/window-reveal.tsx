@@ -256,11 +256,6 @@ export function pageRevealGate(): RevealGate {
   });
 }
 
-/** Takes the splash down at once, for a page that is no window of the app's. */
-export function dropSplash(): void {
-  setSplash("gone");
-}
-
 const RevealContext = createContext<RevealGate | undefined>(undefined);
 
 /**

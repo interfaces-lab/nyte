@@ -78,22 +78,15 @@ const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
 
-/**
- * The window's docked chat. It opens as the folder left it, or on `initialChat`; a chat the Nyte
- * app asks for later shows in it.
- */
+/** The window's docked chat. It opens as the folder left it, and closed in a new folder. */
 export function useChatDock({
   docks,
   folder,
-  initialChat,
-  onShowChat,
 }: {
   readonly docks: Persisted<KeptDocks>;
   readonly folder: string;
-  readonly initialChat: IdChat | undefined;
-  readonly onShowChat: ((listener: (chat: IdChat) => void) => () => void) | undefined;
 }) {
-  const [dock, setDock] = useState(() => openingDock(docks.get(), folder, initialChat));
+  const [dock, setDock] = useState(() => openingDock(docks.get(), folder));
   const inputRef = useRef<ComposerFocus>(null);
 
   const keep = (next: DockMemory): void => {
@@ -105,14 +98,6 @@ export function useChatDock({
     keep(shows === undefined ? { ...dock, open: true } : showInDock(dock, shows));
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
-
-  const showChat = useEffectEvent((chat: IdChat) => show({ kind: "chat", chat }));
-
-  useMountEffect(() => {
-    if (initialChat !== undefined) docks.set(rememberDock(docks.get(), folder, dock, Date.now()));
-
-    return onShowChat?.((chat) => showChat(chat));
-  });
 
   return {
     dock,
@@ -442,7 +427,9 @@ function ChatSwitcher({
 }): ReactElement {
   return (
     <Menu>
-      <MenuTrigger render={<Button iconOnly icon="chevron-up-down" aria-label="Switch Chat" />} />
+      <MenuTrigger
+        render={<Button size="sm" iconOnly icon="chevron-up-down" aria-label="Switch Chat" />}
+      />
       <MenuContent align="end">
         <MenuItem icon="new-chat" onClick={onNewChat}>
           New Chat

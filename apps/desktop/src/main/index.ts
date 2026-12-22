@@ -19,10 +19,10 @@ import { surviveClosedPipe } from "./broken-pipe.ts";
 import { guardAppSession } from "./app-permissions.ts";
 import { agentBrowserPages } from "./browser/agent-pages.ts";
 import type { BrowserPages } from "./browser/agent-pages.ts";
-import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
 import { codeMenuTemplate } from "./code-menu.ts";
 import { startCodeWindows } from "./code-windows.ts";
 import type { CodeWindows, CodeWindowStart } from "./code-windows.ts";
+import type { Rect } from "./code-window-layout.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
 import { createDefaultApp } from "./default-app.ts";
@@ -43,7 +43,13 @@ import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import { readServerDrift, restartServer, startServer, stopServer } from "./server-control.ts";
+import {
+  readServerDrift,
+  restartIfSafe,
+  restartServer,
+  startServer,
+  stopServer,
+} from "./server-control.ts";
 import type { ServerControl } from "./server-control.ts";
 import { drifted, ensureServer, retireServer } from "./server-process.ts";
 import type { ServerStart } from "./server-process.ts";
@@ -55,6 +61,9 @@ import type { SettingsWindow, SettingsWindowStart } from "./settings-window.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
+import { takeQuietLaunch } from "./updates/quiet-relaunch.ts";
+import { relaunchWatch } from "./updates/relaunch-watch.ts";
+import { readServerWaits, serverUpdate } from "./updates/server-update.ts";
 import { restartToUpdate, shellUpdates as updatesView } from "./updates/shell-updates.ts";
 import { installStagedBuild, readStagedBuild, watchStagedBuild } from "./updates/staged-build.ts";
 import type { StagedBuild } from "./updates/staged-build.ts";
@@ -96,12 +105,12 @@ const CODE_MIN_WIDTH = 720;
 const ZOOM_STEP = 0.1;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
+const quietLaunchPath = join(app.getPath("userData"), "quiet-launch.json");
 
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 const windowsInFront = frontOrder();
 
 let unregisterOsVerbs: (() => void) | undefined;
-let unregisterCanvasPreview: (() => void) | undefined;
 let unregisterSettingsVerbs: (() => void) | undefined;
 let browserPages: BrowserPages | undefined;
 let browserHost: BrowserHost | undefined;
@@ -153,6 +162,11 @@ function sendFullscreen(window: BrowserWindow): void {
   window.webContents.send(SHELL_CHANNELS.onFullscreenChange, window.isFullScreen());
 }
 
+function sendActive(window: BrowserWindow, active: boolean): void {
+  if (window.isDestroyed()) return;
+  window.webContents.send(SHELL_CHANNELS.onActiveChange, active);
+}
+
 function sendZoom(window: BrowserWindow, factor: number): void {
   if (window.isDestroyed()) return;
   window.webContents.send(SHELL_CHANNELS.onZoomChange, factor);
@@ -195,6 +209,7 @@ function createWindow(
   parent?: BrowserWindow,
   url?: string,
   code?: CodeWindowStart | SettingsWindowStart,
+  bounds?: Rect,
 ): BrowserWindow {
   const parentBounds =
     parent !== undefined && !parent.isDestroyed() ? parent.getBounds() : undefined;
@@ -202,7 +217,7 @@ function createWindow(
     width: parentBounds?.width ?? 1280,
     height: parentBounds?.height ?? 820,
     ...(parentBounds === undefined ? {} : { x: parentBounds.x + 24, y: parentBounds.y + 24 }),
-    ...code?.bounds,
+    ...(code?.bounds ?? bounds),
     minWidth: code === undefined ? MIN_WIDTH : "html" in code ? code.minWidth : CODE_MIN_WIDTH,
     minHeight: code !== undefined && "html" in code ? code.minHeight : MIN_HEIGHT,
     show: false,
@@ -232,7 +247,9 @@ function createWindow(
     }
     if (shown || window.isDestroyed()) return;
     shown = true;
-    window.show();
+    // WARNING: `show` unhides the app, which has to stay hidden after an update it installed on its own.
+    if (appHidden()) window.showInactive();
+    else window.show();
   };
 
   windowPresenters.set(window, present);
@@ -274,8 +291,14 @@ function createWindow(
   window.webContents.on("did-finish-load", () => {
     fullscreenChanged();
     sendZoom(window, window.webContents.getZoomFactor());
+    sendActive(window, !window.isVisible() || window.isFocused());
   });
+  window.on("focus", () => sendActive(window, true));
+  window.on("blur", () => sendActive(window, false));
   window.webContents.on("zoom-changed", zoomChanged);
+  window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) relaunch.forget(window);
+  });
   window.on("move", placeButtons);
   window.on("resize", placeButtons);
   window.on("enter-full-screen", fullscreenChanged);
@@ -300,12 +323,20 @@ function createWindow(
   return window;
 }
 
-function shownWindows(): BrowserWindow[] {
-  return withoutPreviews(BrowserWindow.getAllWindows());
+async function chatFolder(chat: string): Promise<string | undefined> {
+  const row = serverLink?.snapshot().rows.find(({ id }) => id === chat);
+
+  if (row !== undefined) return row.folder;
+
+  return (await serverLink?.connection.call("chats.read", { chat, brief: true }))?.chat.folder;
+}
+
+function appHidden(): boolean {
+  return process.platform === "darwin" && app.isHidden();
 }
 
 function appWindows(): BrowserWindow[] {
-  return shownWindows().filter(
+  return BrowserWindow.getAllWindows().filter(
     (window) => codeWindows?.has(window) !== true && settingsWindow?.has(window) !== true,
   );
 }
@@ -372,8 +403,53 @@ function getAppInfo(): ShellAppInfo {
   };
 }
 
+function installStaged(staged: StagedBuild, openOptions?: readonly string[]): void {
+  if (installingStaged) return;
+  installingStaged = true;
+  installStagedBuild({
+    staged,
+    bundle: appBundle,
+    stagedJson,
+    quit: () => app.quit(),
+    ...(openOptions === undefined ? {} : { openOptions }),
+  });
+}
+
+const relaunch = relaunchWatch({
+  notePath: quietLaunchPath,
+  bundle: appBundle,
+  enabled: () => general.get().installUpdates === true,
+  windows: () => BrowserWindow.getAllWindows(),
+  chatWindows: appWindows,
+  isCodeWindow: (window) => codeWindows?.has(window) === true,
+  browsing: () => browserPages?.chats() ?? [],
+  downloading: () => browserHost?.surfaces.downloading() === true,
+  server: () => serverLink?.snapshot(),
+  staged: () => readStagedBuild(stagedJson),
+  installStaged,
+  updates: () => updates,
+});
+
 async function checkForUpdates(): Promise<ShellUpdateStatus> {
   await updatesReady.promise;
+  const staged = readStagedBuild(stagedJson);
+
+  if (staged !== undefined) {
+    const commit = `${staged.source.commit.slice(0, 7)}${staged.source.dirty ? " with changes" : ""}`;
+    const { response } = await dialog.showMessageBox({
+      type: "info",
+      message: `Nyte ${staged.version} is ready to install`,
+      detail: `Built from ${commit}. The server keeps running.`,
+      buttons: ["Restart to Update", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+
+    if (response === 0) installStaged(staged);
+
+    return { status: "available", version: staged.version };
+  }
   await updates?.click();
 
   if (!app.isPackaged || updates === undefined) return { status: "unavailable" };
@@ -407,13 +483,9 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     updates: shellUpdates,
     check: async () => updates?.check(),
     restart: async () => {
-      if (installingStaged) return;
       await restartToUpdate({
         staged: () => readStagedBuild(stagedJson),
-        installStaged: (staged) => {
-          installingStaged = true;
-          installStagedBuild({ staged, bundle: appBundle, stagedJson, quit: () => app.quit() });
-        },
+        installStaged,
         feedReady: () => updates?.state().kind === "ready",
         restartIntoFeed: async () => updates?.click(),
       });
@@ -439,14 +511,32 @@ function controlledServer(): Promise<ServerControl> {
   );
 }
 
+const finishing = serverUpdate({
+  running: () => serverLink?.snapshot().build,
+  work: async () => (serverLink === undefined ? undefined : readServerWaits(serverLink.connection)),
+  restartIfSafe: async () => restartIfSafe(await controlledServer()),
+  restart: async () => restartServer(await controlledServer()),
+  windows: (launching) => [
+    ...(relaunch.unsaved(!launching) ? [{ kind: "file", name: "" } as const] : []),
+    ...(relaunch.agentBrowsing() ? [{ kind: "chats", count: 1 } as const] : []),
+  ],
+  inFront: () =>
+    process.platform === "darwin" ? app.isActive() : BrowserWindow.getFocusedWindow() !== null,
+  changed: (update) => {
+    broadcast(SHELL_CHANNELS.onServerUpdateChange, update);
+    hostTray?.refresh();
+  },
+});
+
 const settingsServer: SettingsServer = {
   drift: async () => {
     const { running, installed } = await readServerDrift(await controlledServer());
 
     return running === undefined ? { installed } : { running, installed };
   },
+  update: () => finishing.state(),
   restart: async () => {
-    await restartServer(await controlledServer());
+    await finishing.restart();
     hostTray?.refresh();
   },
   stop: async () => {
@@ -460,7 +550,7 @@ const settingsServer: SettingsServer = {
 };
 
 function reloadWindows(): void {
-  for (const window of shownWindows()) window.webContents.reload();
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();
 }
 
 let serverWork: Promise<ServerStart> | undefined;
@@ -483,12 +573,13 @@ function keepServer(): Promise<ServerStart> | undefined {
     }
     // WARNING: a window's page comes from the server, so a page loaded before this build's server started is another build's.
     if (started.kind === "started") reloadWindows();
+    serverProcess = { starting: false, failed: started.kind === "failed" };
     if (started.kind === "running" && drifted(started.status)) {
       console.info(
-        `The Nyte server runs ${started.status.version ?? "another version"} (build ${started.status.build ?? "unknown"}); this app's is build ${started.status.thisBuild}. It keeps running until it is restarted.`,
+        `The Nyte server runs ${started.status.version ?? "another version"} (build ${started.status.build ?? "unknown"}); this app's is build ${started.status.thisBuild}.`,
       );
+      await finishing.begin(started.status, await bundledVersion(process.resourcesPath));
     }
-    serverProcess = { starting: false, failed: started.kind === "failed" };
 
     return started;
   })().finally(() => {
@@ -563,7 +654,8 @@ function frontmostReadyWindow(): BrowserWindow | undefined {
 }
 
 function comeForward(): void {
-  const front = BrowserWindow.getFocusedWindow() ?? windowsInFront.front(shownWindows());
+  const front =
+    BrowserWindow.getFocusedWindow() ?? windowsInFront.front(BrowserWindow.getAllWindows());
 
   if (front === undefined) {
     if (launched) openStartWindow();
@@ -594,12 +686,12 @@ function openChat(id: string): void {
 
 const openWith = createOpenWith({
   route: () => general.get().openIn,
-  send: (folder) => {
+  send: (item) => {
     const target = frontmostReadyWindow();
 
     if (target === undefined) return false;
     revealWindow(target);
-    target.webContents.send(SHELL_CHANNELS.onOpenFolder, folder);
+    target.webContents.send(SHELL_CHANNELS.onOpenFolder, item.folder, item.file);
 
     return true;
   },
@@ -622,6 +714,11 @@ app.on("open-file", (event, path) => {
 });
 
 app.on("before-quit", (event) => {
+  if (relaunch.staysOpen()) {
+    event.preventDefault();
+
+    return;
+  }
   if (!installingStaged && updates?.installOnQuit() === true) event.preventDefault();
 });
 
@@ -653,6 +750,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       }
       chatToOpen = undefined;
     },
+    onUnsaved: (window, unsaved) => relaunch.setUnsaved(window, unsaved),
     onZoomUpdated: (window, factor) => {
       placeWindowButtons(window);
       sendZoom(window, factor);
@@ -670,6 +768,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   stagedBuild = readStagedBuild(stagedJson);
   stopWatchingStaged = watchStagedBuild(stagedJson, (staged) => {
     stagedBuild = staged;
+    updates?.relabel();
     broadcast(SHELL_CHANNELS.onUpdatesChange, shellUpdates());
   });
 
@@ -693,11 +792,10 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });
   browserHost = startBrowserHost();
-  unregisterCanvasPreview = registerCanvasPreview();
   browserPages =
     process.env["NYTE_DISABLE_BROWSER_SERVICE"] === "1"
       ? undefined
-      : agentBrowserPages({ nyteHome, surfaces: browserHost.surfaces });
+      : agentBrowserPages({ nyteHome, surfaces: browserHost.surfaces, folder: chatFolder });
 
   const link = followServer(
     socketPath,
@@ -730,8 +828,14 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));
 
   launched = true;
+  const quiet = takeQuietLaunch(quietLaunchPath, {
+    hidden: appHidden(),
+    workAreas: screen.getAllDisplays().map((display) => display.workArea),
+  });
+
   if (openWith.asked()) openWith.ready();
-  else openStartWindow();
+  else if (quiet === undefined) openStartWindow();
+  else if (quiet.window !== undefined) createWindow(undefined, undefined, undefined, quiet.window);
 
   const menu = buildApplicationMenu({
     name: app.getName(),
@@ -754,6 +858,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     if (updateItem !== null) {
       updates = await registerUpdates({
         item: updateItem,
+        staged: () => stagedBuild !== undefined,
         activity: () => serverActivity(link),
         confirmQuit: () => true,
         beforeRelaunch: async () => undefined,
@@ -768,6 +873,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     }
 
     updatesReady.resolve();
+    relaunch.start();
   })();
 
   const codeMenu = Menu.buildFromTemplate(
@@ -803,10 +909,15 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   if (process.platform === "darwin") {
     hostTray = createHostTray({
       link,
-      process: () => ({ ...serverProcess, stale: false }),
+      process: () => ({
+        ...serverProcess,
+        starting: serverProcess.starting || finishing.state().kind === "restarting",
+        stale: finishing.state().kind === "waiting",
+      }),
       ...(serverControl === undefined ? {} : { start: () => void keepServer() }),
       checkForUpdates: () => void checkForUpdates(),
       updateState: () => updates?.state() ?? { kind: "idle" },
+      staged: () => stagedBuild !== undefined,
       openApp: () => {
         app.focus({ steal: true });
         const window = windowsInFront.front(appWindows());
@@ -824,6 +935,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 });
 
 app.on("will-quit", () => {
+  relaunch.stop();
+  finishing.stop();
   if (app.isReady()) session.defaultSession.flushStorageData();
   serverLink?.stop();
   serverLink = undefined;
@@ -835,8 +948,6 @@ app.on("will-quit", () => {
   localProxy = undefined;
   unregisterOsVerbs?.();
   unregisterOsVerbs = undefined;
-  unregisterCanvasPreview?.();
-  unregisterCanvasPreview = undefined;
   unregisterSettingsVerbs?.();
   unregisterSettingsVerbs = undefined;
   stopWatchingStaged?.();
@@ -849,7 +960,7 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (shownWindows().every((window) => settingsWindow?.has(window) === true)) {
+    if (BrowserWindow.getAllWindows().every((window) => settingsWindow?.has(window) === true)) {
       openStartWindow();
     }
   });

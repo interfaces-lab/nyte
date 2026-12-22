@@ -1,6 +1,10 @@
 import { BrowserWindow, ipcMain } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
-import type { ShellServerDrift, ShellUpdates } from "../shared/bridge-contract.ts";
+import type {
+  ShellServerDrift,
+  ShellServerUpdate,
+  ShellUpdates,
+} from "../shared/bridge-contract.ts";
 import type { UpdateChannel } from "../shared/update-state.ts";
 import type { DefaultApp } from "./default-app.ts";
 import { Value } from "typebox/value";
@@ -8,9 +12,9 @@ import { GeneralChange } from "./general-settings.ts";
 import type { GeneralSettingsStore } from "./general-settings.ts";
 import { refuseUntrusted } from "./trusted-sender.ts";
 
-/** The update controls the Updates page uses. */
+/** The update controls the update card in General uses. */
 export interface SettingsUpdates {
-  /** Returns what the Updates page shows: versions, channel, state and any staged build. */
+  /** Returns what the update card shows: versions, channel, state and any staged build. */
   updates(): ShellUpdates;
   /** Checks the feed for an update now. */
   check(): Promise<void>;
@@ -24,6 +28,8 @@ export interface SettingsUpdates {
 export interface SettingsServer {
   /** Reads which server build runs and which one this app would start. */
   drift(): Promise<ShellServerDrift>;
+  /** Returns whether the server still has to restart to finish an update, and what for. */
+  update(): ShellServerUpdate;
   /** Restarts the server on this app's build. */
   restart(): Promise<void>;
   /** Stops the server. */
@@ -64,7 +70,7 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
     [SHELL_CHANNELS.getGeneralSettings]: () => options.general.get(),
     [SHELL_CHANNELS.setGeneralSettings]: (_event, change: unknown) => {
       if (!Value.Check(GeneralChange, change)) {
-        throw new TypeError("Settings must name Nyte or Nyte Code");
+        throw new TypeError("Settings must name Nyte or Nyte Code, and turn updates on or off");
       }
 
       return options.general.set(change);
@@ -81,6 +87,7 @@ export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void
       await (await options.updates()).setChannel(channel);
     },
     [SHELL_CHANNELS.getServerDrift]: () => options.server.drift(),
+    [SHELL_CHANNELS.getServerUpdate]: () => options.server.update(),
     [SHELL_CHANNELS.restartServer]: () => options.server.restart(),
     [SHELL_CHANNELS.stopServer]: () => options.server.stop(),
     [SHELL_CHANNELS.startServer]: () => options.server.start(),

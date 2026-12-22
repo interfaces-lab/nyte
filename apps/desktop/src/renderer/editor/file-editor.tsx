@@ -13,7 +13,10 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { diffStyles } from "../shared/diff.stylex.ts";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { useAppearance } from "../theme/appearance-store.ts";
+import { browserBridge } from "../browser/browser-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { openExternal } from "../lib/open-external.ts";
+import { openUrl } from "../workbench/commands.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { selectedLines } from "./editor-selection.ts";
@@ -63,6 +66,7 @@ import { opensAsMarkdown } from "./markdown-parse.ts";
 import { editorSettings, useEditorSetting } from "./editor-settings.ts";
 import { editorViewOptions } from "./editor-view-options.ts";
 import { opensUnwrapped } from "./long-line.ts";
+import { workbenchReferenceOpener } from "./reference-opener.ts";
 import type { FileTab } from "./file-store.ts";
 import { useEditorSession } from "./use-editor-session.ts";
 import { useFileBuffer } from "./use-file-buffer.ts";
@@ -328,7 +332,14 @@ function TextFileEditor({
           buffer={buffer}
           path={file.path}
           label={file.displayPath}
-          viewKey={viewKey}
+          folder={viewKey}
+          onOpenFile={(target) =>
+            workbenchReferenceOpener(viewKey)({ kind: "file", file: target })?.()
+          }
+          onOpenUrl={(url) => {
+            if (browserBridge() === undefined) openExternal(url);
+            else openUrl(viewKey, url);
+          }}
         />
       ) : (
         <LanguageBar path={file.path} api={project?.api} />

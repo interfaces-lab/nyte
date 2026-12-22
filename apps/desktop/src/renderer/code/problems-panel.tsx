@@ -189,7 +189,6 @@ const styles = create({
     flexDirection: "column",
     minHeight: 0,
     flex: 1,
-    backgroundColor: role.surfaceMaterial,
     color: role.contentPrimary,
   },
   header: {

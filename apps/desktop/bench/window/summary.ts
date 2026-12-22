@@ -80,5 +80,12 @@ export function summary(report: Report): string {
     ...(report.hidden === undefined
       ? []
       : ["streaming while not in sight:", ...report.hidden.map(hiddenLine)]),
+    ...(report.browser === undefined
+      ? []
+      : [
+          `agent browser: ${String(report.browser.checks - report.browser.failures.length)} of ${String(report.browser.checks)} checks; ten clicks ${String(report.browser.tenCallsMs)} ms in ten calls, ${String(report.browser.tenStepsMs)} ms in one`,
+          ...report.browser.failures,
+        ]),
+    ...(report.quit ? [] : ["the app didn't quit in 15 s and was killed"]),
   ].join("\n");
 }

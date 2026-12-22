@@ -29,15 +29,17 @@ import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { HarnessBar } from "../composer/harness-bar.tsx";
 import { useHostName } from "../composer/host-name.ts";
 import {
-  firstModel,
   modelsFor,
   nyteModel,
   providerAnswerer,
+  providerModel,
   READING_TOOLS,
   readyAgents,
   runsOwnModel,
 } from "../composer/harness.ts";
 import type { Answerer } from "../composer/harness.ts";
+import { lastUsed, recordUse } from "../composer/last-used.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
@@ -101,9 +103,11 @@ export interface NewChatScreenProps {
 }
 
 /**
- * A New Chat: a composer with the folder, branch or worktree, and the agent that answers. Sending
- * creates the chat and sends the first message, then calls `onCreatedChat`. What the person typed
- * while it sent moves to the new chat's draft. A failed send stays here with Try Again.
+ * A New Chat: a composer with the folder, branch or worktree, and the agent that answers. It opens
+ * on the model, thinking level and answerer used last, and keeps them once something is typed, so
+ * using another in a chat elsewhere doesn't change a draft. Sending creates the chat and sends the
+ * first message, then calls `onCreatedChat`. What the person typed while it sent moves to the new
+ * chat's draft. A failed send stays here with Try Again.
  */
 export function NewChatScreen({
   draftId,
@@ -134,14 +138,15 @@ export function NewChatScreen({
 
   const host = useHostName(connection);
   const start = useDraftStart(owner);
+  const last = usePersisted(lastUsed);
   const localPick = start.answers;
   const chosen = start.model ?? modelsView?.default.model;
   const chosenThinking = start.thinking ?? modelsView?.default.thinking;
   const pickModel = (model: StoreModel, thinking: StoreThinking): void =>
     composerDrafts.choose(owner, { model, thinking });
   const external = localPick === undefined ? providerAnswerer(modelsView, chosen) : undefined;
-  const answerer: Answerer = external ?? { kind: localPick ?? "code" };
-  const localModel = nyteModel(modelsView);
+  const answerer: Answerer = external ?? { kind: localPick ?? last.answers };
+  const localModel = nyteModel(modelsView, last.nyte);
   const sendsLocal = external === undefined && runsOwnModel(modelsView, chosen);
   const sentModel = sendsLocal ? localModel?.model : chosen;
   const sentThinking = sendsLocal ? localModel?.thinking : chosenThinking;
@@ -159,7 +164,19 @@ export function NewChatScreen({
 
       return;
     }
-    composerDrafts.choose(owner, { answers: undefined, ...firstModel(next.provider) });
+    composerDrafts.choose(owner, {
+      answers: undefined,
+      ...providerModel(next.provider, last.agents[next.provider.id]),
+    });
+  };
+
+  const keepStart = (): void => {
+    if (sentModel === undefined) return;
+    composerDrafts.choose(owner, {
+      ...(answerer.kind === "chat" || answerer.kind === "code" ? { answers: answerer.kind } : {}),
+      model: sentModel,
+      ...(sentThinking === undefined ? {} : { thinking: sentThinking }),
+    });
   };
 
   const worktree = repository === undefined ? undefined : start.worktree;
@@ -186,6 +203,14 @@ export function NewChatScreen({
     } as const;
     try {
       await connection.call("chats.create", chat);
+      if (sentModel !== undefined) {
+        recordUse(
+          connection,
+          modelsView,
+          { model: sentModel, ...(sentThinking === undefined ? {} : { thinking: sentThinking }) },
+          answerer.kind === "chat" || answerer.kind === "code" ? answerer.kind : undefined,
+        );
+      }
       await connection.call("chats.send", entry);
       const typed = typedSince(sent, composerDrafts.get(owner).composer);
       if (typed !== undefined) {
@@ -230,6 +255,7 @@ export function NewChatScreen({
           document={draft.document}
           onDocumentChange={(document) => {
             if (document.text !== draft.document.text) setFailure(undefined);
+            if (draft.document.text === "" && document.text !== "") keepStart();
             patchDraft({ kind: "typed", document });
           }}
           onSubmit={(payload) => {

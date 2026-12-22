@@ -125,7 +125,7 @@ export function ComposerChipView({
           <div {...props(text.xs, composerStyles.clipboardText)}>
             {reference.kind === "clipboard"
               ? reference.body
-              : reference.source.kind === "diff" && reference.source.comment !== undefined
+              : "comment" in reference.source && reference.source.comment !== undefined
                 ? `${reference.source.comment}\n\n${reference.text}`
                 : reference.text}
           </div>

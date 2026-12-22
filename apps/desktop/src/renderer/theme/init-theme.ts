@@ -1,5 +1,6 @@
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { setWindowActive } from "../lib/window-active.ts";
 import { applyPointerCursors, applyTransparency, withoutTransitions } from "./appearance.ts";
 import { appearance, systemAccent } from "./appearance-store.ts";
 import type { Appearance } from "./appearance-store.ts";
@@ -36,7 +37,7 @@ function keepSystemAccent(color: string | null): void {
 
 /**
  * Applies the stored appearance to the window and keeps it applied as settings, the system accent,
- * full screen and zoom change. Call it once, before the first render.
+ * full screen, zoom and the active window change. Call it once, before the first render.
  */
 export function initTheme(): void {
   const shell = getShellBridge();
@@ -53,5 +54,6 @@ export function initTheme(): void {
   appearance.subscribe(() => withoutTransitions(() => apply(appearance.get())));
 
   shell.onFullscreenChange((fullscreen) => root.toggleAttribute("data-fullscreen", fullscreen));
+  shell.onActiveChange(setWindowActive);
   shell.onZoomChange((factor) => root.style.setProperty("--nyte-window-zoom", String(factor)));
 }

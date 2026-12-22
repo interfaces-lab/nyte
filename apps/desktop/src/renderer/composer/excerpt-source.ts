@@ -15,6 +15,8 @@ export const ExcerptSourceType = Type.Union([
     kind: Type.Literal("browser"),
     url: Type.String(),
     selector: Type.String(),
+    part: Type.Optional(Type.Enum(["page", "console"])),
+    comment: Type.Optional(Type.String()),
     region: Type.Optional(
       Type.Object({
         x: Type.Number(),
@@ -42,7 +44,9 @@ export const ExcerptSourceType = Type.Union([
  * command line its output followed, when one is known. A `browser` element
  * names the page `url` and a CSS `selector` that finds it there; a `region` is an
  * area of that page in CSS pixels from its top-left corner, and its `selector`
- * names the element at the area's centre. A `chat` is a side chat brought
+ * names the element at the area's centre. A `part` says it is the whole page instead: `page` is
+ * what it showed, its title as the text, and `console` is the end of its console. A `comment` is
+ * what the owner wrote about it, for the agent to act on. A `chat` is a side chat brought
  * back into its parent: the side chat's `session` and `title`, its conversation as the text.
  */
 export type ExcerptSource = Static<typeof ExcerptSourceType>;

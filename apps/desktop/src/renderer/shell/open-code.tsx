@@ -1,12 +1,11 @@
-import type { IdChat } from "@nyte-ai/sdk/server";
 import { fileActions } from "../editor/file-store.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 
 /**
- * Shows `folder` in Nyte Code, over this window, with `chat` docked and the workbench's shown file
- * open at its caret line. With no folder yet, asks for one, and brings nothing.
+ * Shows `folder` in Nyte Code, over this window, with the workbench's shown file open at its caret
+ * line. With no folder yet, asks for one, and brings nothing.
  */
-export async function openCode(folder: string | undefined, chat?: IdChat): Promise<void> {
+export async function openCode(folder: string | undefined): Promise<void> {
   if (folder === undefined) {
     const picked = await getShellBridge().pickFolder();
 
@@ -14,5 +13,5 @@ export async function openCode(folder: string | undefined, chat?: IdChat): Promi
 
     return;
   }
-  window.nyteCode?.open(folder, { chat, file: fileActions.shownPlace(folder) });
+  window.nyteCode?.open(folder, fileActions.shownPlace(folder));
 }

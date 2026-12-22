@@ -21,7 +21,7 @@ export const HIDDEN_MODES = ["visible", "hidden", "minimized", "covered"] as con
 export type HiddenMode = (typeof HIDDEN_MODES)[number];
 
 /** The parts of the window bench, in the order they run. */
-export const SECTIONS = ["reveal", "splash", "hidden", "memory"] as const;
+export const SECTIONS = ["reveal", "splash", "hidden", "browser", "memory"] as const;
 
 /** One of {@link SECTIONS}. */
 export type Section = (typeof SECTIONS)[number];

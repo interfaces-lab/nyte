@@ -9,8 +9,8 @@ import type { ChatLayoutAction } from "./chat-layout.ts";
 export interface WindowCommands {
   readonly onMenuCommand: (command: ShellMenuCommand) => void;
   readonly onLayoutAction: (action: ChatLayoutAction) => void;
-  /** A folder opened in Nyte from Finder or the Dock. */
-  readonly onOpenFolder: (folder: string) => void;
+  /** A folder or file opened in Nyte from Finder, the Dock, or `open`. */
+  readonly onOpenFolder: (folder: string, file?: string) => void;
 }
 
 const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
@@ -32,7 +32,7 @@ export function useWindowCommands(commands: WindowCommands, mac: boolean): void 
 
   useMountEffect(() => {
     const offMenu = getShellBridge().onMenuCommand((command) => runMenuCommand(command));
-    const offOpenFolder = getShellBridge().onOpenFolder((folder) => openFolder(folder));
+    const offOpenFolder = getShellBridge().onOpenFolder((folder, file) => openFolder(folder, file));
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.isComposing) return;

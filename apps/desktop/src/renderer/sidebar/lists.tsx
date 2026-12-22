@@ -46,17 +46,6 @@ type SessionInfo = ChatsRow;
 
 const SETTLED_LIMIT = 10;
 
-function withoutDrafted<T>(
-  rows: readonly T[],
-  drafts: readonly SidebarDraft[],
-  id: (row: T) => string,
-): readonly T[] {
-  if (drafts.length === 0) return rows;
-  const drafted = new Set(drafts.map((draft) => draft.id));
-
-  return rows.filter((row) => !drafted.has(id(row)));
-}
-
 function groupsWithin(
   groups: readonly SessionViewGroup[],
   limit: number,
@@ -173,7 +162,7 @@ export function ChatsList({ listId }: { readonly listId: string }): ReactElement
 
   useFill(wanted + SESSION_PAGE_SIZE >= listed.length);
 
-  const rows = withoutDrafted(listed, drafts, (row) => row.session.id);
+  const rows = listed.filter(({ session }) => !drafts.some((draft) => draft.chat === session.id));
 
   const page = sessionPage(
     rows.length,
@@ -217,7 +206,7 @@ export function StatusList({ listId }: { readonly listId: string }): ReactElemen
   const { listed, marks, drafts: openDrafts, activeDraftId } = useChatListContext();
   const rowStatus = useListedStatus();
   const drafts = useShowDrafts() ? openDrafts : [];
-  const rows = withoutDrafted(listed, drafts, (row) => row.session.id);
+  const rows = listed.filter(({ session }) => !drafts.some((draft) => draft.chat === session.id));
 
   useFill(true);
 
@@ -354,7 +343,7 @@ export function FolderList({
     sessions === undefined
       ? []
       : folderView(
-          withoutDrafted(sessions, drafts, (session) => session.id),
+          sessions.filter((session) => !drafts.some((draft) => draft.chat === session.id)),
           view,
           settling,
           chats,

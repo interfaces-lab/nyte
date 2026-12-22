@@ -1,12 +1,13 @@
 import type { ChatsEntry, ChatsReply, ChatsTurn, IdEntry } from "@nyte-ai/sdk/server";
-import { entryText } from "@nyte-ai/sdk/view";
+import { clippedTexts, entryText } from "@nyte-ai/sdk/view";
 import type { TurnSteps } from "@nyte-ai/sdk/view";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { turnClippedTexts } from "./turn-views.ts";
 
 type ReadEntry = (entry: IdEntry) => Promise<ChatsEntry>;
 
 const KEPT_TEXTS = 200;
+
+const NONE_READ: ReadonlyMap<string, string> = new Map();
 
 const kept = new Map<string, string>();
 
@@ -37,7 +38,7 @@ export function useWholeText(
   turns: readonly ChatsTurn[],
   work: ReadonlyMap<IdEntry, TurnSteps>,
 ): WholeText {
-  const [texts, setTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [texts, setTexts] = useState(NONE_READ);
   const reads = useRef(new Map<IdEntry, Promise<ChatsEntry>>());
 
   const entry = (reader: ReadEntry, id: IdEntry): Promise<ChatsEntry> => {
@@ -52,7 +53,7 @@ export function useWholeText(
     return reading;
   };
 
-  const clipped = turnClippedTexts(turns, work);
+  const clipped = clippedTexts(turns, work);
   const known = clipped.flatMap((text) => {
     const whole = texts.has(text.key) ? undefined : kept.get(text.key);
 

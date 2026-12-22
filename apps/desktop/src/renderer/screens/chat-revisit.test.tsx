@@ -6,8 +6,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { warmTurnsFeed } from "@nyte-ai/sdk/react";
-import { canvasesByCall } from "../canvas/canvas-context.ts";
-import { turnViews } from "../chat/turn-views.ts";
 import { ChatScreen } from "./chat-screen.tsx";
 import { ChatStage } from "./chat-stage.tsx";
 import { FOLDER, never, once, settle } from "./chat-screen-kit.tsx";
@@ -151,23 +149,6 @@ function screens(connection: Connection) {
 
   return { host, show, firstFrames };
 }
-
-test("a remount's turn views keep every turn, though its empty maps are new ones", () => {
-  for (const count of [20, 100]) {
-    const sample = chat(`chat_views_${String(count)}`, count);
-    const work = new Map(
-      sample.turns.map((each) => [
-        each.id,
-        { status: "ready" as const, data: { steps: each.steps ?? [] } },
-      ]),
-    );
-    const input = { turns: sample.turns, runs: sample.runs, work, live: undefined };
-    const first = turnViews({ ...input, canvases: canvasesByCall([]), whole: new Map() });
-    const again = turnViews({ ...input, canvases: canvasesByCall([]), whole: new Map() });
-
-    expect(again.filter((view, index) => view === first[index])).toHaveLength(count);
-  }
-});
 
 test("a revisit asks for the commands no more and draws a clipped reply whole in its first frame", async () => {
   const a = chat("chat_a", 3);

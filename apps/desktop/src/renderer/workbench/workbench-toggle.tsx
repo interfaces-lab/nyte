@@ -28,6 +28,7 @@ export function WorkbenchToggle({
         render={
           <Toggle
             id={primary ? "workbench-toggle" : undefined}
+            size="sm"
             iconOnly
             indicator="glyph"
             aria-label={open ? "Close workbench panel" : "Open workbench panel"}
@@ -35,7 +36,7 @@ export function WorkbenchToggle({
             pressed={open}
             onPressedChange={() => toggleWorkbench(folder)}
           >
-            <PanelToggleIcon side="right" visible={open} />
+            <PanelToggleIcon side="right" visible={open} size="sm" />
           </Toggle>
         }
       />
@@ -57,6 +58,7 @@ export function WorkbenchPanelActions({ folder }: { readonly folder: string }): 
           <TooltipTrigger
             render={
               <Button
+                size="sm"
                 iconOnly
                 icon={view.maximized ? "minimize" : "expand"}
                 aria-label={view.maximized ? "Restore workbench" : "Maximize workbench"}
@@ -75,6 +77,7 @@ export function WorkbenchPanelActions({ folder }: { readonly folder: string }): 
         <TooltipTrigger
           render={
             <Button
+              size="sm"
               iconOnly
               icon="x"
               aria-label="Close workbench"

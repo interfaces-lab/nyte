@@ -171,6 +171,5 @@ function measureFiles(row: HTMLElement): TabRoom | undefined {
     ),
     active: active.offsetWidth,
     tab: pixels(getComputedStyle(active).minWidth) + pixels(getComputedStyle(list).columnGap),
-    more: 0,
   };
 }

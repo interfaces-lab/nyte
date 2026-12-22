@@ -11,6 +11,8 @@ export const workbench = defineConsts({
   editorWidthMin: 480,
   widthDefault: 588,
   railWidth: "var(--nyte-workbench-rail-width, 214px)",
+  launcherWidth: "var(--nyte-workbench-launcher-width, 168px)",
+  tabWidthMax: 160,
   railGap: "var(--nyte-workbench-rail-gap, 16px)",
   rowGap: "var(--nyte-workbench-row-gap, var(--nyte-row-gap))",
   rowPaddingInline: "var(--nyte-workbench-row-padding-inline, 6px)",

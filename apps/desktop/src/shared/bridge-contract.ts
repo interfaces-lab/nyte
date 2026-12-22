@@ -46,6 +46,8 @@ export interface ShellGeneralSettings {
   readonly openIn: ShellApp;
   /** The window a launch or a Dock click with nothing to open shows. */
   readonly startWith: ShellApp;
+  /** Restarts into a waiting update once Nyte is out of sight. Absent from an app that can't. */
+  readonly installUpdates?: boolean;
 }
 
 /** What opens code and text files from Finder: Nyte, another app, or nothing Nyte can change here. */
@@ -90,6 +92,25 @@ export interface ShellServerDrift {
   readonly installed: ShellServerBuild;
 }
 
+/** One thing the server is held up by before it can restart on this app's build. */
+export type ShellServerWait =
+  /** Chats a restart would stop. `provider` is the ID of the agent that runs them, such as `claude-code`; absent for chats in the middle of a tool call. */
+  | { readonly kind: "chats"; readonly count: number; readonly provider?: string }
+  /** A terminal whose command would end. `name` is empty when it can't be read. */
+  | { readonly kind: "terminal"; readonly name: string }
+  /** An open file with unsaved text, by its name. */
+  | { readonly kind: "file"; readonly name: string }
+  /** Nothing would be lost, but the windows reload with the server and Nyte is in front. */
+  | { readonly kind: "in_front" }
+  /** The server is too old to say what a restart would lose. */
+  | { readonly kind: "unknown" };
+
+/** Where the server stands after the app updated. It restarts on this app's build by itself once nothing would be lost. */
+export type ShellServerUpdate =
+  | { readonly kind: "current" }
+  | { readonly kind: "waiting"; readonly on: readonly ShellServerWait[] }
+  | { readonly kind: "restarting" };
+
 /** The font families installed on this computer, by whether their glyphs share one width. */
 export interface ShellFontCatalog {
   readonly sans: readonly string[];
@@ -113,7 +134,11 @@ export interface ShellBridge {
   newWindow(url?: string): Promise<void>;
   setWindowTitle(title: string): void;
   windowReady(): void;
+  /** Whether this window's Editor holds text that isn't on disk. Absent from an app that doesn't ask. */
+  setUnsaved?(unsaved: boolean): void;
   onFullscreenChange(listener: (fullscreen: boolean) => void): () => void;
+  /** Whether this window is the active one. The page's own focus isn't enough: a browser page inside the window takes it. */
+  onActiveChange(listener: (active: boolean) => void): () => void;
   getZoom(): Promise<number>;
   setZoom(factor: number): Promise<void>;
   resetZoom(): Promise<void>;
@@ -127,8 +152,8 @@ export interface ShellBridge {
   /** A clicked notification or a chat picked in the menu bar hands this window the chat to open. */
   onNotificationClick(listener: (chatId: string) => void): () => void;
   onMenuCommand(listener: (command: ShellMenuCommand) => void): () => void;
-  /** A folder opened in Nyte from Finder or the Dock: this window starts a new chat in it. */
-  onOpenFolder(listener: (folder: string) => void): () => void;
+  /** A folder or file opened in Nyte from Finder, the Dock, or `open`. */
+  onOpenFolder(listener: (folder: string, file?: string) => void): () => void;
   /**
    * Opens the Settings window, the one both apps share, or brings it to the front. With `page`, it
    * shows that page; without, the page it last showed.
@@ -162,6 +187,10 @@ export interface ShellBridge {
   writeClipboardText(text: string): Promise<void>;
   /** Which server build runs, and which one this app would start. */
   getServerDrift(): Promise<ShellServerDrift>;
+  /** Whether the server still has to restart to finish an update. Absent from an app that doesn't finish updates by itself. */
+  getServerUpdate?(): Promise<ShellServerUpdate>;
+  /** Hands this window the state of the server's update whenever it changes. */
+  onServerUpdateChange?(listener: (update: ShellServerUpdate) => void): () => void;
   /** Restarts the server on this app's build, then reloads the windows. */
   restartServer(): Promise<void>;
   /** Stops the server and waits until it has exited. */
@@ -178,7 +207,9 @@ export const SHELL_CHANNELS = {
   newWindow: "nyte-shell:new-window",
   setWindowTitle: "nyte-shell:set-window-title",
   windowReady: "nyte-shell:window-ready",
+  setUnsaved: "nyte-shell:set-unsaved",
   onFullscreenChange: "nyte-shell:fullscreen-changed",
+  onActiveChange: "nyte-shell:active-changed",
   getZoom: "nyte-shell:get-zoom",
   setZoom: "nyte-shell:set-zoom",
   resetZoom: "nyte-shell:reset-zoom",
@@ -206,6 +237,8 @@ export const SHELL_CHANNELS = {
   onAccentColorChange: "nyte-shell:accent-color-changed",
   writeClipboardText: "nyte-shell:write-clipboard-text",
   getServerDrift: "nyte-shell:get-server-drift",
+  getServerUpdate: "nyte-shell:get-server-update",
+  onServerUpdateChange: "nyte-shell:server-update-changed",
   restartServer: "nyte-shell:restart-server",
   stopServer: "nyte-shell:stop-server",
   startServer: "nyte-shell:start-server",

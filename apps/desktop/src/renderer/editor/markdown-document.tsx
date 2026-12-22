@@ -20,18 +20,14 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { browserBridge } from "../browser/browser-bridge.ts";
 import { fileFromUrl } from "../composer/message-references.ts";
-import { openExternal } from "../lib/open-external.ts";
+import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { HighlightToken } from "@nyte-ai/ui/highlights";
 import { codeBlockStyles, MermaidDiagram, proseStyles } from "@nyte-ai/ui/markdown";
 import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { loadDeferred } from "../markdown/lazy-modules.tsx";
 import { conversation } from "../theme/schema.stylex.ts";
-import { openUrl } from "../workbench/commands.ts";
 import { fileUrl } from "./file-reads.ts";
-import { workbenchReferenceOpener } from "./reference-opener.ts";
-import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { parseMarkdown, readFrontmatter } from "./markdown-parse.ts";
 import {
   MarkdownCodeBlock,
@@ -50,9 +46,17 @@ interface MarkdownBuffer {
 
 interface MarkdownDocumentProps {
   readonly buffer: MarkdownBuffer;
+  /** The file's absolute path, which relative links and images resolve against. */
   readonly path: string;
   readonly label: string;
-  readonly viewKey: WorkbenchViewKey;
+  /** The workspace folder, whose `GET /api/files` serves the images the document shows. */
+  readonly folder: string;
+  /** Puts the caret in the document once it mounts. */
+  readonly autoFocus?: boolean;
+  /** Follows a link to a file or folder, by its absolute path. */
+  readonly onOpenFile: (file: MentionFile) => void;
+  /** Follows a link to a web page. */
+  readonly onOpenUrl: (url: string) => void;
 }
 
 type HighlightLines = readonly (readonly HighlightToken[])[];
@@ -142,9 +146,10 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
   base.pathname = input.path;
 
   const editor = new Editor({
-    extensions: documentExtensions(base.href, input.viewKey),
+    extensions: documentExtensions(base.href, input.folder),
     content: parsed.content,
     injectCSS: false,
+    autofocus: input.autoFocus === true ? "start" : false,
     editorProps: {
       attributes: {
         "aria-label": input.label,
@@ -171,7 +176,6 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
     origin = markdownOrigin(doc, next.layout);
   };
 
-  const opener = workbenchReferenceOpener(input.viewKey);
   const unsubscribe = input.buffer.subscribe(reload);
 
   return {
@@ -194,16 +198,14 @@ function createMarkdownSession(input: MarkdownDocumentProps) {
         const url = URL.parse(href);
 
         if (url?.protocol !== "http:" && url?.protocol !== "https:") return;
-
-        if (browserBridge() === undefined) openExternal(url.href);
-        else openUrl(input.viewKey, url.href);
+        input.onOpenUrl(url.href);
 
         return;
       }
 
       const file = workspaceFile(href, base.href);
 
-      if (file !== undefined) opener({ kind: "file", file })?.();
+      if (file !== undefined) input.onOpenFile(file);
     },
   };
 }
@@ -218,7 +220,7 @@ function workspaceFile(href: string, base: string) {
   return fileFromUrl(url.href);
 }
 
-function documentExtensions(base: string, viewKey: WorkbenchViewKey): Extensions {
+function documentExtensions(base: string, folder: string): Extensions {
   const views: Extensions = [
     MarkdownCodeBlock.extend({
       addNodeView: () => ReactNodeViewRenderer(CodeBlockView, { as: "div" }),
@@ -226,7 +228,7 @@ function documentExtensions(base: string, viewKey: WorkbenchViewKey): Extensions
     MarkdownImage.extend({
       addNodeView: () =>
         ReactNodeViewRenderer(
-          (view: ReactNodeViewProps) => <ImageView {...view} base={base} viewKey={viewKey} />,
+          (view: ReactNodeViewProps) => <ImageView {...view} base={base} folder={folder} />,
           { as: "span" },
         ),
     }),
@@ -297,7 +299,7 @@ function CodeBlockView(view: ReactNodeViewProps): ReactElement {
 }
 
 function ImageView(
-  view: ReactNodeViewProps & { readonly base: string; readonly viewKey: WorkbenchViewKey },
+  view: ReactNodeViewProps & { readonly base: string; readonly folder: string },
 ): ReactElement {
   const source = String(view.node.attrs["src"] ?? "");
   const alt = String(view.node.attrs["alt"] ?? "");
@@ -310,7 +312,7 @@ function ImageView(
       ) : local === undefined ? (
         <span {...props(styles.imageLabel)}>{alt || source}</span>
       ) : (
-        <WorkspaceImage path={local.path} alt={alt} viewKey={view.viewKey} />
+        <WorkspaceImage path={local.path} alt={alt} folder={view.folder} />
       )}
     </NodeViewWrapper>
   );
@@ -319,7 +321,7 @@ function ImageView(
 function WorkspaceImage(input: {
   readonly path: string;
   readonly alt: string;
-  readonly viewKey: WorkbenchViewKey;
+  readonly folder: string;
 }): ReactElement {
   const path = input.path;
   const [broken, setBroken] = useState(false);
@@ -330,7 +332,7 @@ function WorkspaceImage(input: {
 
   return (
     <img
-      src={fileUrl(path, input.viewKey)}
+      src={fileUrl(path, input.folder)}
       alt={input.alt}
       onError={() => setBroken(true)}
       {...props(styles.image)}

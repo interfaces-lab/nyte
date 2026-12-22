@@ -12,7 +12,7 @@ import { BrowserCallsView } from "../tools/browser-call.tsx";
 import { ToolCallView } from "../tools/tool-call.tsx";
 import { Prose } from "../../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
-import { thoughtProse } from "@nyte-ai/sdk/view";
+import { thinkingHeading } from "@nyte-ai/sdk/view";
 import { nextPin, PINNED } from "./live-preview-pin.ts";
 import type { StepGroupPinEvent } from "./live-preview-pin.ts";
 import { useGroupOpen } from "./use-group-open.ts";
@@ -41,12 +41,17 @@ export function StepEntryView({
       return <BrowserCallsView steps={entry.steps} />;
     case "thinking": {
       if (thinkingOnly) {
-        const thought = thoughtProse(entry.part, entry.markdown, titled);
+        const streaming = entry.part.live;
 
         return (
           <div {...props(stepGroupStyles.thinking)}>
             <span {...props(srOnly)}>Reasoning</span>
-            <Prose markdown={thought.markdown} streaming={thought.streaming} />
+            <Prose
+              markdown={
+                titled && !streaming ? thinkingHeading(entry.markdown).body : entry.markdown
+              }
+              streaming={streaming}
+            />
           </div>
         );
       }

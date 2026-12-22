@@ -81,6 +81,8 @@ describe.skipIf(label === "")(
           `${breaches.join("\n") || "within every budget"}\n`,
         );
         expect(breaches, `memory over budget:\n${breaches.join("\n")}`).toEqual([]);
+        expect(report.browser?.failures ?? []).toEqual([]);
+        expect(report.quit, "the app hung when it quit").toBe(true);
         expect(report.idle?.length).toBeGreaterThan(0);
       },
     );

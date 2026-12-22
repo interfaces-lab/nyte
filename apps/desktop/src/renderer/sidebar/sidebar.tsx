@@ -9,10 +9,9 @@ import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import type { Restyle } from "@nyte-ai/ui/styles/contracts";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
-import type { MouseEvent, ReactElement } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 import {
   backgroundAsk,
   backgroundByParent,
@@ -54,6 +53,8 @@ export interface SidebarDraft {
   readonly id: string;
   readonly title?: string;
   readonly updatedAt: number;
+  /** The chat this draft starts. Its own row stays hidden while the draft is listed. */
+  readonly chat?: IdChat;
 }
 
 export interface SidebarProps {
@@ -80,6 +81,8 @@ export interface SidebarProps {
   /** Who the footer names: the GitHub account when one is signed in, else the machine. */
   readonly account?: ProfileAccount;
   readonly machineName?: string;
+  /** A row over the footer, such as the update the server has still to finish. */
+  readonly notice?: ReactNode;
   readonly customizeActive?: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
@@ -194,17 +197,9 @@ function PrimaryActions({
   );
 }
 
-function RowAge({
-  at,
-  now,
-  xstyle,
-}: {
-  readonly at: number;
-  readonly now: number;
-  readonly xstyle?: Restyle<"Row.Meta">;
-}): ReactElement {
+function RowAge({ at, now }: { readonly at: number; readonly now: number }): ReactElement {
   return (
-    <Row.Meta xstyle={[styles.rowMeta, xstyle]}>
+    <Row.Meta xstyle={styles.rowMeta}>
       <span {...props(styles.ageText)}>{formatTimeAgo(at, now)}</span>
     </Row.Meta>
   );
@@ -234,7 +229,7 @@ function DraftRow({
       revealActions
       data-testid="draft-row"
       data-draft-id={draft.id}
-      xstyle={[styles.rowSurface, styles.chatRow, styles.draftRow, selected && styles.rowSelected]}
+      xstyle={[styles.rowSurface, styles.chatRow, selected && styles.rowSelected]}
     >
       {selected && <Row.Backdrop xstyle={styles.rowSelection} />}
       <Row.Primary
@@ -245,8 +240,8 @@ function DraftRow({
         <Row.Leading xstyle={styles.rowIcon}>
           <span role="img" aria-label="Draft" {...props(styles.draftDot)} />
         </Row.Leading>
-        <Row.Label xstyle={styles.draftLabel}>{title}</Row.Label>
-        <RowAge at={draft.updatedAt} now={now} xstyle={styles.draftMeta} />
+        <Row.Label xstyle={[styles.rowTitle, styles.draftTitle]}>{title}</Row.Label>
+        <RowAge at={draft.updatedAt} now={now} />
       </Row.Primary>
       <Row.Actions
         placement="overlay"
@@ -409,7 +404,7 @@ function ChatRow({
 
   const titleLine = (
     <>
-      <Row.Label xstyle={styles.chatTitle}>{title}</Row.Label>
+      <Row.Label xstyle={[styles.rowTitle, styles.chatTitle]}>{title}</Row.Label>
       {showUpdated && <RowAge at={updatedAt} now={now} />}
     </>
   );
@@ -423,7 +418,7 @@ function ChatRow({
       xstyle={[
         styles.rowSurface,
         styles.chatRow,
-        selected && [styles.rowSelected, styles.chatRowSelected],
+        selected && styles.rowSelected,
         detail !== undefined && styles.chatRowAsk,
       ]}
     >
@@ -582,6 +577,7 @@ export function Sidebar({
   mac,
   account,
   machineName,
+  notice,
   customizeActive = false,
   onNewChat,
   onOpenSearch,
@@ -725,6 +721,7 @@ export function Sidebar({
           <ChatsSection onOpenFolder={onOpenFolder} />
         </ScrollArea>
         {byStatus && <SettledSection />}
+        {notice}
 
         <ProfileFooter
           account={account}

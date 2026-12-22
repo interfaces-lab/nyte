@@ -247,7 +247,11 @@ test("the rail collapses to the icon rail and back, and the toggle opens the pan
   act(() => toggleWorkbench(folder));
   expect(document.querySelector('nav[aria-label="Workbench navigation"]')).toBeNull();
   expect(document.querySelector("[data-nyte-workbench]")).not.toBeNull();
-  expect(rows()).toEqual(["Editor", "Changes", "Terminal"]);
+  expect(
+    [...document.querySelectorAll('nav[aria-label="Open in workbench"] button')].map(
+      (button) => button.textContent,
+    ),
+  ).toEqual(["Editor", "Changes", "Terminal"]);
 
   act(() => document.querySelector<HTMLElement>('[aria-label="Close workbench"]')?.click());
   await settle();

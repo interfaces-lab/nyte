@@ -26,7 +26,7 @@ import { MorphText } from "../../shared/morph-text.tsx";
 
 type LineToolClass = Extract<
   ToolClass,
-  { readonly kind: "read" | "list" | "search" | "custom" | "delegate" }
+  { readonly kind: "pending" | "read" | "list" | "search" | "custom" | "delegate" }
 >;
 
 const COLOR_TRANSITION = {
@@ -156,6 +156,8 @@ interface LineCopy {
 
 function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: ToolTense): LineCopy {
   switch (toolClass.kind) {
+    case "pending":
+      return tense === "none" ? { detail: toolClass.tool } : {};
     case "read":
     case "list": {
       const place = placeName(toolClass.path, cwd);

@@ -8,12 +8,14 @@ import { AboutDialog } from "./about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { persisted } from "../lib/persisted.ts";
+import { useWindowActive } from "../lib/window-active.ts";
 import { COMPOSER_ANCHOR } from "../screens/chat-dock.stylex.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
 import { cardSurface } from "./pane-chrome.tsx";
 import { titlebarStyles } from "./titlebar.stylex.ts";
 import { SidebarHead, WindowHead } from "./titlebar.tsx";
+import { WindowShell } from "./window-shell.tsx";
 
 export const SIDEBAR_DEFAULT_WIDTH = 250;
 const SIDEBAR_MIN_WIDTH = 200;
@@ -84,17 +86,19 @@ export function ShellLayout({
 }: ShellLayoutProps): ReactElement {
   const [dragWidth, setDragWidth] = useState<number | undefined>();
   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
+  const active = useWindowActive();
 
   return (
     <TooltipProvider>
       <ToastProvider>
-        <div data-nyte-shell {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
+        <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
           <div aria-hidden {...props(styles.dragBand)} />
           <div
             {...props(
               styles.sidebarSeat,
               sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
               dragWidth !== undefined && styles.sidebarSeatDragging,
+              !active && titlebarStyles.windowInactive,
             )}
           >
             <SidebarHead open={sidebarOpen} width={width}>
@@ -155,7 +159,7 @@ export function ShellLayout({
           />
           <ToastStack above={COMPOSER_ANCHOR} />
           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
-        </div>
+        </WindowShell>
       </ToastProvider>
     </TooltipProvider>
   );

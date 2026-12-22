@@ -52,6 +52,8 @@ export interface KeptDraft {
 export interface ListedDraft {
   readonly title: string;
   readonly updatedAt: number;
+  /** The chat its first send creates, once claimed. */
+  readonly chat?: IdChat;
 }
 
 type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -296,6 +298,7 @@ export class ComposerDrafts {
     this.kept.set(owner, { draft: EMPTY_DRAFT, updatedAt: Date.now(), ...previous, chat });
     this.pending.add(owner);
     this.schedule();
+    this.emit();
 
     return chat;
   }
@@ -327,6 +330,7 @@ export class ComposerDrafts {
     this.kept.delete(owner);
     this.changed(owner, persistedDraft(previous.draft), EMPTY_DRAFT.composer);
     this.release(previous.draft, EMPTY_DRAFT);
+    this.emit();
   }
 
   private release(before: ComposerDraft, after: ComposerDraft): void {
@@ -366,7 +370,12 @@ export class ComposerDrafts {
     this.listed ??= new Map(
       [...this.kept].flatMap(([owner, kept]) =>
         owner.startsWith("tab:") && draftHasContent(kept.draft)
-          ? [[owner.slice(4), { title: draftTitle(kept.draft), updatedAt: kept.updatedAt }]]
+          ? [
+              [
+                owner.slice(4),
+                { title: draftTitle(kept.draft), updatedAt: kept.updatedAt, chat: kept.chat },
+              ],
+            ]
           : [],
       ),
     );

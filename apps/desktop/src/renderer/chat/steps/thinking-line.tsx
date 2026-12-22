@@ -19,13 +19,13 @@ import { MorphText } from "../../shared/morph-text.tsx";
 export function ThinkingLine({
   thought: part,
   text: reasoning,
-  live = false,
+  live,
   thoughtKey,
 }: {
   thought: ThinkingPart;
   text: string;
-  live?: boolean;
-  thoughtKey?: string;
+  live: boolean;
+  thoughtKey: string;
 }): ReactElement | null {
   const [open, setOpen] = useState<boolean | undefined>();
   const unfolded = useShownLive(thoughtKey, live);

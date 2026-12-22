@@ -41,6 +41,7 @@ function createBrowserFallback(): ShellBridge {
     setTheme: () => Promise.resolve(),
     windowReady: () => undefined,
     onFullscreenChange: () => () => undefined,
+    onActiveChange: () => () => undefined,
     onZoomChange: (listener) => {
       zoomListeners.add(listener);
 

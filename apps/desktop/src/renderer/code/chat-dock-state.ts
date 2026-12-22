@@ -48,9 +48,9 @@ export interface DockMemory {
 }
 
 const Kept = Type.Object({
-  open: Type.Boolean(),
+  shown: Type.Optional(Type.Boolean()),
   width: Type.Number(),
-  chat: Type.Optional(Type.String()),
+  docked: Type.Optional(Type.String()),
   draft: Type.Optional(Type.String()),
   recent: Type.Optional(Type.Array(Type.String())),
   drafts: Type.Optional(Type.Array(Type.String())),
@@ -64,25 +64,26 @@ type KeptDock = Static<typeof Kept>;
 /** The docks kept on this computer, by folder path, as {@linkcode chatDocks} stores them. */
 export type KeptDocks = Readonly<Record<string, KeptDock>>;
 
-/** Each folder's dock, by folder. */
+/**
+ * Each folder's dock, by folder. Older records have `open` and `chat`, which a switch from Nyte
+ * set, in place of `shown` and `docked`. They are ignored, so those docks start closed.
+ */
 export const chatDocks = persisted("nyte.code.chat-docks.v1", KeptDocks, {});
 
-/** The dock a window opens with: as the folder left it, or open on `chat` when one was asked for. */
-export function openingDock(docks: KeptDocks, folder: string, chat?: IdChat): DockMemory {
+/** The dock a window opens with: as the folder left it, or closed when the folder kept none. */
+export function openingDock(docks: KeptDocks, folder: string): DockMemory {
   const kept = Object.hasOwn(docks, folder) ? docks[folder] : undefined;
   const shows: DockShows =
-    chat !== undefined
-      ? { kind: "chat", chat }
-      : kept?.chat !== undefined
-        ? { kind: "chat", chat: kept.chat }
-        : kept?.draft !== undefined
-          ? { kind: "draft", draft: kept.draft }
-          : { kind: "list" };
+    kept?.docked !== undefined
+      ? { kind: "chat", chat: kept.docked }
+      : kept?.draft !== undefined
+        ? { kind: "draft", draft: kept.draft }
+        : { kind: "list" };
 
   const recent = kept?.recent ?? [];
 
   return {
-    open: chat !== undefined || (kept?.open ?? false),
+    open: kept?.shown ?? false,
     width: kept === undefined ? DOCK_DEFAULT : clampDockWidth(kept.width),
     shows,
     recent:
@@ -126,10 +127,10 @@ export function rememberDock(
   now: number,
 ): KeptDocks {
   const kept: KeptDock = {
-    open: dock.open,
+    shown: dock.open,
     width: dock.width,
     at: now,
-    ...(dock.shows.kind === "chat" ? { chat: dock.shows.chat } : {}),
+    ...(dock.shows.kind === "chat" ? { docked: dock.shows.chat } : {}),
     ...(dock.shows.kind === "draft" ? { draft: dock.shows.draft } : {}),
     recent: [...dock.recent],
     drafts: [...dock.drafts],

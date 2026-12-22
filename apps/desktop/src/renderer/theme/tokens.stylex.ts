@@ -32,7 +32,7 @@ export const settingsDensity = defineVars({
 });
 
 export const layout = defineVars({
-  "--nyte-shell-header-height": "36px",
+  "--nyte-shell-header-height": "34px",
   /**
    * Where the window's title row starts, 15px past the traffic lights. `macOSTrafficLightPosition`
    * places the lights so they end 78px in.
@@ -43,6 +43,10 @@ export const layout = defineVars({
   "--nyte-shell-region-padding-block-start": "6px",
   /** With the 8px inset, a card at a window corner stays inside the window's own 16px curve. */
   "--nyte-shell-card-radius": { default: "10px", "@media (pointer: coarse)": "14px" },
+  /** How strongly the cards' lit edges and shadows show, on top of the window's transparency. */
+  "--nyte-shell-edge-light": "1",
+  /** What an unfocused pane's content dims to. Dark ink on white loses contrast sooner. */
+  "--nyte-shell-pane-dim": { default: "0.92", "@media (prefers-color-scheme: dark)": "0.8" },
   "--nyte-tab-min-width": "72px",
   "--nyte-tab-width": "200px",
   "--nyte-sidebar-width": "240px",
