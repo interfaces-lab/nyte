@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.3 — 2026-12-22
+
+Nyte 0.4.3 fixes quitting the app when its server is older than the app.
+
+### Desktop
+
+- Quitting Nyte stops a server too old for `nyte server stop --if-saved`, instead of failing with "unknown option: --if-saved". It still asks first when a file has unsaved text.
+- Folding a folder in the sidebar leaves the open chat's row in place.
+
 ## v0.4.2 — 2026-12-22
 
 Nyte 0.4.2 gives Settings its own window, lets agents draw interactive canvases in a reply, and adds language features to Nyte Code.
