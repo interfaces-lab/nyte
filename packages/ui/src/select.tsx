@@ -5,7 +5,7 @@ import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "rea
 import { hairline } from "./styles/hairline.stylex.ts";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
-import { control, glyph, media, menu, row, space } from "./styles/schema.stylex.ts";
+import { control, glyph, layer, media, menu, row, space } from "./styles/schema.stylex.ts";
 import { selectGroup, selectItem, selectTrigger } from "./styles/select.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
@@ -19,6 +19,9 @@ import type { PickerTriggerProps } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { titleWhenCut } from "./overflow-title.ts";
 import { MENU_COLLISION } from "./menu.tsx";
+
+const SCROLL_ARROW_HEIGHT = `calc(${glyph.xs} + 2 * ${space.s1})`;
+const SCROLL_ARROW_RADIUS = `calc(${menu.radius} - ${strokeWidth.hairline})`;
 
 const triggerWidths = create({
   standard: { maxWidth: 180 },
@@ -161,16 +164,22 @@ const styles = create({
     overscrollBehavior: "contain",
     outline: "none",
   },
+  listUnderArrows: { scrollPaddingBlock: SCROLL_ARROW_HEIGHT },
   scrollArrow: {
+    zIndex: layer.stickyContent,
+    insetInline: strokeWidth.hairline,
+    height: SCROLL_ARROW_HEIGHT,
+    borderEndStartRadius: SCROLL_ARROW_RADIUS,
+    borderEndEndRadius: SCROLL_ARROW_RADIUS,
+    backgroundColor: role.popupMaterial,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
-    paddingBlock: space.s1,
     color: role.contentSecondary,
     cursor: "default",
   },
-  scrollUpIcon: { transform: "rotate(180deg)" },
+  scrollUpArrow: { insetBlockStart: strokeWidth.hairline, transform: "rotate(180deg)" },
+  scrollDownArrow: { insetBlockEnd: strokeWidth.hairline },
   groupLabel: {
     display: "block",
     paddingInline: menu.itemPaddingInline,
@@ -396,18 +405,21 @@ export function SelectContent({
           {search === undefined && (
             <SelectPrimitive.ScrollUpArrow
               data-slot="select-scroll-up-arrow"
-              {...props(styles.scrollArrow, styles.scrollUpIcon)}
+              {...props(styles.scrollArrow, styles.scrollUpArrow)}
             >
               <Icon name="chevron-down" size="xs" />
             </SelectPrimitive.ScrollUpArrow>
           )}
-          <SelectPrimitive.List data-slot="select-list" {...props(styles.list)}>
+          <SelectPrimitive.List
+            data-slot="select-list"
+            {...props(styles.list, search === undefined && styles.listUnderArrows)}
+          >
             {children}
           </SelectPrimitive.List>
           {search === undefined && (
             <SelectPrimitive.ScrollDownArrow
               data-slot="select-scroll-down-arrow"
-              {...props(styles.scrollArrow)}
+              {...props(styles.scrollArrow, styles.scrollDownArrow)}
             >
               <Icon name="chevron-down" size="xs" />
             </SelectPrimitive.ScrollDownArrow>

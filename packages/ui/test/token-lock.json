@@ -625,6 +625,7 @@
       "--nyte-stroke-secondary",
       "--nyte-stroke-tertiary",
       "--nyte-surface-material",
+      "--nyte-surface-recessed-material",
       "--nyte-window-wash"
     ],
     "ui/src/styles/roles.stylex.ts tinted": [
@@ -817,8 +818,10 @@
       "--nyte-settings-section-gap",
       "--nyte-shell-card-inset",
       "--nyte-shell-card-radius",
+      "--nyte-shell-edge-light",
       "--nyte-shell-header-height",
       "--nyte-shell-lead-clear",
+      "--nyte-shell-pane-dim",
       "--nyte-shell-region-padding-block-start",
       "--nyte-sidebar-ask-row-height",
       "--nyte-sidebar-gutter",
@@ -918,6 +921,7 @@
       "strokeSecondary",
       "strokeTertiary",
       "surfaceMaterial",
+      "surfaceRecessedMaterial",
       "windowWash"
     ],
     "ui/src/styles/vars.stylex.ts shadow": [
@@ -1116,10 +1120,14 @@
       "sectionTitleLeading"
     ],
     "desktop/src/renderer/theme/schema.stylex.ts shell": [
+      "cardEdge",
+      "cardEdgeRecessed",
       "cardInset",
       "cardRadius",
+      "cardShadow",
       "headerHeight",
       "leadClear",
+      "paneDim",
       "regionPaddingBlockStart",
       "trafficLightInset"
     ],

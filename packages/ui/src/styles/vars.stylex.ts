@@ -35,6 +35,7 @@ export const role = defineConsts({
   windowWash: "var(--nyte-window-wash)",
   sidebarMaterial: "var(--nyte-sidebar-material)",
   surfaceMaterial: "var(--nyte-surface-material)",
+  surfaceRecessedMaterial: "var(--nyte-surface-recessed-material)",
   popupMaterial: "var(--nyte-popup-material)",
   layerHover: "var(--nyte-layer-hover)",
   layerPressed: "var(--nyte-layer-pressed)",

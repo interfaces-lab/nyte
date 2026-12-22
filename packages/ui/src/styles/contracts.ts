@@ -133,7 +133,7 @@ const button = {
   file: "packages/ui/src/button.tsx",
   options: ["variant", "size", "tone", "iconOnly", "pill"],
   allow: ["layout", "width", "inset"],
-  also: ["borderRadius"],
+  also: ["borderRadius", "justifyContent"],
 } as const;
 
 const dialog = "packages/ui/src/dialog.tsx";

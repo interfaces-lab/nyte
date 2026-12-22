@@ -44,7 +44,8 @@ export const roles = defineVars({
   "--nyte-stroke-accent": "var(--nyte-theme-80)",
 
   "--nyte-bg-base": step(0, 145),
-  "--nyte-bg-chrome": step(5, 150),
+  "--nyte-bg-chrome":
+    "light-dark(var(--nyte-theme-20), oklab(from var(--nyte-theme-150) calc(l * 0.92) a b))",
   "--nyte-bg-muted": step(10, 140),
   "--nyte-bg-elevated": step(0, 140),
   "--nyte-bg-muted-translucent": glass(10, 140),
@@ -72,14 +73,16 @@ export const roles = defineVars({
   "--nyte-window-wash":
     "color-mix(in srgb, var(--nyte-bg-chrome) calc(100% * var(--nyte-reduce-transparency)), light-dark(#ffffff29, #0000006b))",
   "--nyte-sidebar-material":
-    "light-dark(color-mix(in srgb, var(--nyte-bg-chrome) calc(42% + 58% * var(--nyte-reduce-transparency)), transparent), color-mix(in srgb, var(--nyte-bg-chrome) calc(36% + 64% * var(--nyte-reduce-transparency)), transparent))",
+    "color-mix(in srgb, var(--nyte-bg-chrome) calc(64% + 36% * var(--nyte-reduce-transparency)), transparent)",
   "--nyte-surface-material":
-    "light-dark(color-mix(in srgb, var(--nyte-bg-base) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent), color-mix(in srgb, var(--nyte-bg-base) calc(72% + 28% * var(--nyte-reduce-transparency)), transparent))",
+    "color-mix(in srgb, var(--nyte-bg-base) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent)",
+  "--nyte-surface-recessed-material":
+    "light-dark(color-mix(in srgb, var(--nyte-bg-muted) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent), oklab(from var(--nyte-surface-material) calc(l * 0.94) a b))",
   "--nyte-popup-material": "var(--nyte-bg-elevated)",
   "--nyte-layer-hover": "linear-gradient(var(--nyte-fill-tertiary), var(--nyte-fill-tertiary))",
   "--nyte-layer-pressed": "linear-gradient(var(--nyte-fill-secondary), var(--nyte-fill-secondary))",
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(70, 90)} 50%, transparent)`,
-  "--nyte-conversation-user-shell-bg": "color-mix(in srgb, var(--nyte-bg-chrome) 60%, transparent)",
+  "--nyte-conversation-user-shell-bg": `color-mix(in srgb, ${step(5, 150)} 60%, transparent)`,
   "--nyte-shadow-lifted": "0 1px 2px light-dark(#00000014, #00000040)",
   "--nyte-shadow-md-outline":
     "0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-stroke-tertiary), transparent), 0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-bg-elevated), transparent), 0 3px 9px light-dark(#0000000a, #0000001f), 0 1px 1px light-dark(#0000000a, #0000001f), inset 0 0 0 var(--nyte-hairline-width) light-dark(transparent, var(--nyte-stroke-tertiary))",
