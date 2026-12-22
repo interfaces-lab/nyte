@@ -271,12 +271,25 @@ export const sidebarStyles = create({
   },
   workspaceChevronOpen: { transform: "rotate(0deg)" },
   workspaceUnavailable: { color: role.contentSecondary },
-  sessionList: {
-    display: { default: "flex", "[hidden]": "none" },
+  folder: { display: "flex", flexDirection: "column", flexShrink: 0, minWidth: 0 },
+  fold: {
+    display: "flex",
     flexDirection: "column",
     gap: sidebar.listGap,
     flexShrink: 0,
+    minWidth: 0,
+    height: "auto",
+    paddingBlockStart: sidebar.listGap,
+    overflow: "hidden",
+    transitionProperty: "height, padding-block-start, opacity, content-visibility",
+    transitionBehavior: "allow-discrete",
+    transitionDuration: {
+      default: motion.durationNormal,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
+  folded: { height: 0, paddingBlockStart: 0, opacity: 0, contentVisibility: "hidden" },
   sessionGroupLabel: {
     minHeight: sidebar.rowHeight,
     paddingInlineStart: `calc(${sidebar.rowPaddingInline} + ${sidebar.iconSlot} + ${sidebar.rowGap})`,

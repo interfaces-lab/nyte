@@ -36,7 +36,8 @@ test("with no listed chat open, stepping starts at the near end", () => {
 
 test("stepping passes over the chats of a folded folder, and never comes back to where it was", () => {
   document.body.innerHTML = `<div data-chat-id="chat_a"></div>
-    <div hidden="until-found"><div data-chat-id="chat_b"></div><div data-chat-id="chat_d"></div></div>
+    <div data-folded=""><div data-chat-id="chat_b"></div></div>
+    <div hidden="until-found"><div data-chat-id="chat_d"></div></div>
     <div data-chat-id="chat_c"></div>`;
 
   expect(chatBeside("chat_c", -1)).toBe("chat_a");

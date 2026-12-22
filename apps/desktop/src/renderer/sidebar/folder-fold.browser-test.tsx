@@ -1,0 +1,117 @@
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import { TooltipProvider } from "@nyte-ai/ui/tooltip";
+import { createRoot } from "react-dom/client";
+import "../theme/tokens.stylex.ts";
+import { Sidebar } from "./sidebar.tsx";
+import { preferences } from "./sidebar-view.ts";
+
+const FOLDER = "/dev/nyte";
+
+const chat = (id: IdChat, hour: number): ChatsRow => ({
+  id,
+  title: id,
+  folder: FOLDER,
+  project: FOLDER,
+  created_at: `2026-12-11T0${String(hour)}:00:00.000Z`,
+  updated_at: `2026-12-11T0${String(hour)}:00:00.000Z`,
+  sequence: "1",
+});
+
+const CHATS = [chat("chat_first", 3), chat("chat_open", 2), chat("chat_last", 1)];
+
+const ignore = (): void => undefined;
+
+const nextFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+
+function row(id: string): Element {
+  const found = document.querySelector(`[data-chat-id="${id}"]`);
+
+  if (found === null) throw new Error(`No row for ${id}`);
+
+  return found;
+}
+
+const shown = (): readonly (string | undefined)[] =>
+  [...document.querySelectorAll<HTMLElement>("[data-chat-id]")]
+    .filter((found) => found.checkVisibility())
+    .map((found) => found.dataset.chatId);
+
+async function toggle() {
+  const open = row("chat_open");
+  const tops = [open.getBoundingClientRect().top];
+  let whole = true;
+
+  document.querySelector<HTMLElement>('[title="/dev/nyte"]')?.click();
+
+  for (let frame = 0; frame < 40; frame += 1) {
+    await nextFrame();
+    tops.push(open.getBoundingClientRect().top);
+    whole &&=
+      open.isConnected &&
+      open.parentElement?.clientHeight === open.parentElement?.scrollHeight &&
+      !document.body.textContent.includes("No chats yet");
+  }
+
+  return { tops, whole, shown: shown() };
+}
+
+async function foldAndUnfold(chats: readonly ChatsRow[]) {
+  const host = document.createElement("div");
+  host.style.cssText = "width:240px;height:600px;display:flex;";
+  document.body.append(host);
+  const root = createRoot(host);
+
+  try {
+    root.render(
+      <TooltipProvider>
+        <Sidebar
+          chats={chats}
+          selectedChatId="chat_open"
+          workspaces={[
+            {
+              id: "ws_nyte",
+              path: FOLDER,
+              name: "nyte",
+              exists: true,
+              git: true,
+              trusted: true,
+              chats: chats.length,
+            },
+          ]}
+          mac
+          onNewChat={ignore}
+          onOpenSearch={ignore}
+          onOpenFolder={ignore}
+          onSelectChat={ignore}
+          onSelectDraft={ignore}
+          onDeleteDraft={ignore}
+          onPinChat={ignore}
+          onArchiveChat={ignore}
+          onDeleteChat={ignore}
+          onRenameChat={ignore}
+          onCheckForUpdates={ignore}
+          onOpenExternal={ignore}
+        />
+      </TooltipProvider>,
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    });
+
+    return { fold: await toggle(), unfold: await toggle() };
+  } finally {
+    root.unmount();
+    host.remove();
+    preferences.sidebarFolded.set([]);
+  }
+}
+
+export async function run(): Promise<string> {
+  return JSON.stringify({
+    alone: await foldAndUnfold(CHATS.filter(({ id }) => id === "chat_open")),
+    among: await foldAndUnfold(CHATS),
+  });
+}

@@ -13,8 +13,8 @@ import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
 import { useChatListContext, useFlatList } from "./hooks.ts";
-import { ChatsList, FolderList, ListedRows, StatusList, WorkspaceRow } from "./lists.tsx";
-import { folderView, localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
+import { ChatsList, FolderList, StatusList, WorkspaceRow } from "./lists.tsx";
+import { localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
 import type { SessionPlace } from "@nyte-ai/sdk/view";
 import { errorMessage } from "../../shared/error-message.ts";
 
@@ -88,10 +88,8 @@ const FOLDER_BUSY = "A chat in this folder is still working. Stop it, then try a
 
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const list = useChatListContext();
-  const { entries, groups, openWorkspace, selectedChatId, settling } = list;
+  const { entries, groups, openWorkspace } = list;
   const folded = usePersisted(preferences.sidebarFolded);
-  const view = usePersisted(preferences.sidebarView);
-  const chats = list.marks;
   const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
   const folders = entries.filter((entry) => entry.kind === "workspace");
@@ -144,13 +142,6 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
         const name = entry.kind === "home" ? "Home" : entry.name;
         const expanded = !folded.includes(place.workspace);
 
-        const kept =
-          expanded || sessions === undefined
-            ? undefined
-            : folderView(sessions, view, settling, chats)
-                .flatMap((group) => group.sessions)
-                .find((session) => session.id === selectedChatId);
-
         const unreadHere = sessionsForNavigation(sessions ?? []).flatMap((session) =>
           session.unread === true ? [session.id] : [],
         );
@@ -201,15 +192,13 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
                     onMoveDown: neighbour(1),
                   }
             }
-            retained={kept && <ListedRows rows={[{ place, session: kept }]} />}
           >
             <FolderList
               listId={`${listId}-${encodeURIComponent(`local:${place.workspace ?? "home"}`)}`}
               place={place}
-              sessions={
-                kept === undefined ? sessions : sessions?.filter((session) => session !== kept)
-              }
+              sessions={sessions}
               open={place.workspace === openWorkspace}
+              expanded={expanded}
               stored={entry.kind === "home" ? undefined : entry.chats}
             />
           </WorkspaceRow>

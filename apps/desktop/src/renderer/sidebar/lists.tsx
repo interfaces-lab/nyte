@@ -300,17 +300,33 @@ export function SettledSection(): ReactElement | null {
   );
 }
 
+function Fold({
+  folded,
+  children,
+}: {
+  readonly folded: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div data-folded={folded ? "" : undefined} {...props(styles.fold, folded && styles.folded)}>
+      {children}
+    </div>
+  );
+}
+
 export function FolderList({
   listId,
   place,
   sessions,
   open,
+  expanded,
   stored,
 }: {
   readonly listId: string;
   readonly place: SessionPlace;
   readonly sessions: readonly SessionInfo[] | undefined;
   readonly open: boolean;
+  readonly expanded: boolean;
   readonly stored?: number;
 }): ReactElement | null {
   const view = usePersisted(preferences.sidebarView);
@@ -359,32 +375,42 @@ export function FolderList({
   const visibleGroups = groupsWithin(groups, page.visible - visibleDrafts.length);
 
   return (
-    <div id={listId} {...props(styles.section)}>
+    <div id={listId} {...props(styles.folder)}>
       {visibleDrafts.length > 0 && (
-        <div {...props(styles.section)}>
+        <Fold folded={!expanded}>
           <Drafts drafts={visibleDrafts} activeDraftId={activeDraftId} />
-        </div>
+        </Fold>
       )}
       {sessions !== undefined && drafts.length + listed.length === 0 && (
-        <EmptyList filtered={hasSessionFilters(view)} />
+        <Fold folded={!expanded}>
+          <EmptyList filtered={hasSessionFilters(view)} />
+        </Fold>
       )}
       {visibleGroups.map((group) => (
-        <div key={group.key} {...props(styles.section)}>
+        <div key={group.key} {...props(styles.folder)}>
           {group.label !== undefined && (
-            <div {...props(text.xs, styles.sessionGroupLabel)}>{group.label}</div>
+            <Fold folded={!expanded}>
+              <div {...props(text.xs, styles.sessionGroupLabel)}>{group.label}</div>
+            </Fold>
           )}
-          <ListedRows rows={group.sessions.map((session) => ({ place, session }))} />
+          {group.sessions.map((session) => (
+            <Fold key={session.id} folded={!expanded && session.id !== selectedChatId}>
+              <ListedRows rows={[{ place, session }]} />
+            </Fold>
+          ))}
         </div>
       ))}
       {(page.next > 0 || more) && (
-        <ShowMore
-          listId={listId}
-          count={pageNext(page.next, more)}
-          onClick={() => {
-            if (page.next === 0) loadMore();
-            reveal.reveal(key, page.revealed, listId, page.visible);
-          }}
-        />
+        <Fold folded={!expanded}>
+          <ShowMore
+            listId={listId}
+            count={pageNext(page.next, more)}
+            onClick={() => {
+              if (page.next === 0) loadMore();
+              reveal.reveal(key, page.revealed, listId, page.visible);
+            }}
+          />
+        </Fold>
       )}
     </div>
   );
@@ -428,7 +454,6 @@ export function WorkspaceRow({
   onArchiveAll,
   onRemove,
   arrange,
-  retained,
   children,
 }: {
   readonly name: string;
@@ -443,11 +468,11 @@ export function WorkspaceRow({
   readonly onArchiveAll: (() => void) | undefined;
   readonly onRemove: () => void;
   readonly arrange?: WorkspaceArrange;
-  readonly retained?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement {
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
   const returnFocusRef = useRef<HTMLButtonElement>(null);
+  const contentId = useId();
 
   const commitRename = (): void => {
     if (draftName === undefined) return;
@@ -545,6 +570,7 @@ export function WorkspaceRow({
             <Collapsible.Trigger
               variant="plain"
               data-list-header=""
+              aria-controls={contentId}
               title={available ? path : `${path} (${unavailableDetail})`}
               aria-current={active ? "location" : undefined}
             />
@@ -585,14 +611,15 @@ export function WorkspaceRow({
       open={expanded}
       onOpenChange={onExpandedChange}
       data-list-group=""
-      {...props(styles.section)}
+      {...props(styles.folder)}
     >
       <ContextMenu>
         <ContextMenuTrigger render={row} />
         <ContextMenuContent aria-label={`Options for ${name}`}>{menuItems}</ContextMenuContent>
       </ContextMenu>
-      <Collapsible.Panel {...props(styles.sessionList)}>{children}</Collapsible.Panel>
-      {retained}
+      <div id={contentId} {...props(styles.folder)}>
+        {children}
+      </div>
     </Collapsible.Root>
   );
 }

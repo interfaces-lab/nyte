@@ -2,7 +2,7 @@ import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 
 export function chatBeside(from: IdChat | undefined, step: 1 | -1): IdChat | undefined {
   const listed = [...document.querySelectorAll<HTMLElement>("[data-chat-id]")]
-    .filter((row) => row.closest("[hidden]") === null)
+    .filter((row) => row.closest("[hidden], [data-folded]") === null)
     .map((row) => row.dataset.chatId);
   const at = listed.indexOf(from);
   const onward =
