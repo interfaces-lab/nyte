@@ -1,3 +1,4 @@
+import compositedLoops from "./rules/composited-loops.js";
 import controlSize from "./rules/control-size.js";
 import disabledInk from "./rules/disabled-ink.js";
 import guardedHover from "./rules/guarded-hover.js";
@@ -24,6 +25,7 @@ export default {
     "no-raw-colors": noRawColors,
     "no-raw-font-weight": noRawFontWeight,
     "no-light-dark-outside-tokens": noLightDarkOutsideTokens,
+    "composited-loops": compositedLoops,
     "control-size": controlSize,
     "touch-in-tokens": touchInTokens,
     "guarded-hover": guardedHover,

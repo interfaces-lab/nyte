@@ -56,8 +56,6 @@ __pycache__/
 
 /design/
 
-# Embedded web UI bundle copied at build time
-!/server/internal/webui/dist/
-/server/internal/webui/dist/*
-!/server/internal/webui/dist/.gitkeep
 .zig-cache/
+
+/apps/ios/modules/nyte-tailscale/go/go

@@ -26,11 +26,6 @@ const uiLibraryImports = [
   },
 ];
 
-const conceptFolderImports = ["chats", "window"].map((folder) => ({
-  group: [`**/${folder}/*`, `!**/${folder}/index.ts`],
-  message: `Import ${folder}/ through ${folder}/index.ts. Its other files are internal; export what you need from the index.`,
-}));
-
 const desktopProcessImports = (...folders: readonly string[]) =>
   folders.map((folder) => ({
     regex: `^(\\.\\./)+${folder}/`,
@@ -38,11 +33,9 @@ const desktopProcessImports = (...folders: readonly string[]) =>
   }));
 
 const desktopProcessFolders = [
-  { folder: "main", forbidden: ["workers", "preload", "renderer"] },
-  { folder: "host", forbidden: ["main", "preload", "renderer"] },
-  { folder: "workers", forbidden: ["main", "host", "preload", "renderer"] },
-  { folder: "preload", forbidden: ["main", "host", "workers", "renderer"] },
-  { folder: "shared", forbidden: ["main", "host", "workers", "preload", "renderer"] },
+  { folder: "main", forbidden: ["preload", "renderer"] },
+  { folder: "preload", forbidden: ["main", "renderer"] },
+  { folder: "shared", forbidden: ["main", "preload", "renderer"] },
 ];
 
 const buttonLibraryMessage =
@@ -161,7 +154,13 @@ const fixedPageWait = {
 };
 
 export default defineConfig({
-  ignorePatterns: [".agents/**", "scripts/oxlint/*/fixtures/**", "**/*.gen.*", "**/.local/**"],
+  ignorePatterns: [
+    ".agents/**",
+    "scripts/oxlint/*/fixtures/**",
+    "**/*.gen.*",
+    "**/.local/**",
+    "apps/web/public/**",
+  ],
   plugins: [
     "react",
     "eslint",
@@ -364,6 +363,13 @@ export default defineConfig({
     },
     {
       files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*test.{ts,tsx}"],
+      rules: {
+        "nyte-code/folder-order": "error",
+      },
+    },
+    {
+      files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
       rules: {
         "react/forbid-elements": [
           "error",
@@ -371,10 +377,7 @@ export default defineConfig({
         ],
         "eslint/no-restricted-imports": restrictedImports({
           paths: [compilerMemoImport],
-          patterns: [
-            ...conceptFolderImports,
-            ...desktopProcessImports("main", "host", "workers", "preload"),
-          ],
+          patterns: [...desktopProcessImports("main", "preload")],
         }),
       },
     },
@@ -633,6 +636,7 @@ export default defineConfig({
       ],
       rules: {
         "nyte-design/no-important": "error",
+        "nyte-design/composited-loops": "error",
         "nyte-design/no-all-caps": "error",
         "nyte-design/material-blur": "error",
         "nyte-copy/plain-punctuation": "error",
@@ -659,7 +663,7 @@ export default defineConfig({
                 "browser-policy.ts holds the browser's pure rules and is tested without Electron. Call Electron from browser.ts or browser-surface-events.ts and pass plain values here.",
             },
           ],
-          patterns: desktopProcessImports("workers", "preload", "renderer"),
+          patterns: desktopProcessImports("preload", "renderer"),
         }),
       },
     },

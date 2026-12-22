@@ -220,7 +220,7 @@ catalogs:
 
 packageExtensionsChecksum: sha256-aMfdQQD4L/dF7G396NCYWwrmDjnFPntpdPloPFtbcvM=
 
-pnpmfileChecksum: sha256-NQXlFNyzujhphIB6wz8vZDik3gY5zJ+grBfM2bDNMRc=
+pnpmfileChecksum: sha256-P5RxeJmvQNArlnBGEIcW4hHrFKj+1YysftH5i+wucmE=
 
 patchedDependencies:
   '@pierre/diffs@1.7.3': 4ee2a67207fdf41137806120079c56498649b794f5a80f5660b3a24e0e814c7d

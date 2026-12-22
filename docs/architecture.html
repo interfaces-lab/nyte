@@ -3413,7 +3413,7 @@
           col: 0,
           cls: "client",
           t: "Mac app (Electron)",
-          s: "web UI + browser service + loopback proxy",
+          s: "its own UI + browser service + loopback proxy",
           owns: [
             "Windows, which desk each shows, focus, active tab",
             "Composer draft text, widths, sidebar, bookmarks",
@@ -3423,7 +3423,7 @@
           ],
           more: ["#layout", "How the layout engine works"],
           reach:
-            "Owner socket through a per-launch loopback proxy; serves the browser and canvas services.",
+            "Windows load from Contents/Resources/ui through a loopback proxy that sends only /api to the owner socket, so a server restart reloads nothing. Serves the browser and canvas services.",
           files: "apps/desktop",
         },
         {
@@ -3431,9 +3431,10 @@
           col: 0,
           cls: "client",
           t: "Browser on the tailnet",
-          s: "the server's embedded web UI",
+          s: "the UI the server ships with",
           owns: ["Same UI as the Mac app, minus native capabilities"],
-          reach: "Loads GET / from the server it talks to; identity checked like the API.",
+          reach:
+            "Loads GET / from the server it talks to, which reads the ui folder beside its binary; identity checked like the API.",
           files: "server/internal/webui",
         },
         {
@@ -4479,7 +4480,7 @@
           "layout/strip-drag.ts, strip-order.ts",
           "Reordering a tab strip by pointer and by Alt+Shift with an arrow.",
         ],
-        ["shell/desk-store.ts", "One desk kept for a window, with its pending batches."],
+        ["layout/desk-store.ts", "One desk kept for a window, with its pending batches."],
         [
           "shell/tab-ops.ts",
           "The planner that turns a window action into desk ops and local presentation.",
@@ -5467,7 +5468,7 @@ block-size: <span class="n">${css.blockSize}</span>;
           "The pane tree twice, in Go and in TypeScript, with the fixtures both run.",
         ],
         [
-          "apps/desktop/src/renderer/shell/desk-store.ts, shell/tab-ops.ts",
+          "apps/desktop/src/renderer/layout/desk-store.ts, shell/tab-ops.ts",
           "How a window turns an action into desk ops and keeps its own focus.",
         ],
       ]

@@ -15,6 +15,21 @@ const pluginPath = fileURLToPath(new URL("./index.ts", import.meta.url));
 
 const cases = [
   {
+    rule: "nyte-code/folder-order",
+    directory: "src/renderer/workbench",
+    rejected: `import { openUrl } from "../browser/open-url.ts";
+import type { Page } from "../browser/page.ts";
+export * from "../browser/index.ts";
+const later = await import("../browser/panel.tsx");
+import { stray } from "../stray/new-folder.ts";`,
+    rejectedLines: [1, 2, 3, 4, 5],
+    accepted: `import { persisted } from "../lib/persisted.ts";
+import { tab } from "./tab.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { app } from "../app.tsx";
+import { Button } from "@nyte-ai/ui/button";`,
+  },
+  {
     rule: "nyte-code/no-film-stills",
     rejected: `import arrow from "./arrow@5x.png";
 import { TextureLoader } from "three";

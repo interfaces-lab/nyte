@@ -7,5 +7,6 @@ export default defineConfig({
     "packages/sdk/src/server/api.gen.ts",
     "**/*-snapshots/**",
     "**/.local/**",
+    "apps/web/public/**",
   ],
 });

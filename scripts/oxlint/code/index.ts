@@ -1,5 +1,6 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import { folderOrderRule } from "./rules/folder-order.ts";
 import { noAppIdentityRule } from "./rules/no-app-identity.ts";
 import { noComments } from "./rules/no-comments.ts";
 import { noCrossPackageRelativeImportsRule } from "./rules/no-cross-package-relative-imports.ts";
@@ -16,6 +17,7 @@ import { requireSuppressionReasonRule } from "./rules/require-suppression-reason
 const nyteCodePlugin = eslintCompatPlugin({
   meta: { name: "nyte-code" },
   rules: {
+    "folder-order": folderOrderRule,
     "no-app-identity": noAppIdentityRule,
     "no-comments": noComments,
     "no-cross-package-relative-imports": noCrossPackageRelativeImportsRule,

@@ -9,6 +9,7 @@
 
 - Use `pnpm`. Never start dev servers.
 - Test a single package with `pnpm --dir <package> test`.
+- One Electron runs at a time on a machine. Tests use `testRenderer` and measurements are sections of `apps/desktop/bench/window`; both queue on `~/.nyte-electron.lock`. Never spawn Electron from a scratch script, and run only the test files your change covers.
 - `pnpm check` runs formatting, linting, and typechecking. While iterating, lint modified files with `pnpm exec oxlint --type-check <files>`.
 - Run `pnpm guidance` to list the nested `AGENTS.md` files that cover your changed files, and read them before finishing.
 - Enforce mechanical rules in code, not prose: add a check whose error message states the fix in `oxlint.config.ts` and `scripts/oxlint/`, or `server/.golangci.yml`. Reserve `AGENTS.md` and skills for judgment and architecture.

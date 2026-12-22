@@ -16,6 +16,21 @@ export const styles = stylex.create({`;
 
 const cases = [
   {
+    rule: "nyte-design/composited-loops",
+    files: {
+      "a.ts": `import { create, keyframes } from "@stylexjs/stylex";
+const pulse = keyframes({ "0%, 100%": { color: "red" }, "50%": { opacity: 0.5 } });
+const turn = keyframes({ to: { rotate: "360deg" } });
+const flash = keyframes({ from: { backgroundColor: "red" } });
+export const styles = create({
+  pulse: { animationName: { default: pulse, ":hover": "none" }, animationIterationCount: "infinite" },
+  turn: { animationName: turn, animationIterationCount: "infinite" },
+  flash: { animationName: flash, animationIterationCount: 1 },
+});`,
+    },
+    rejected: { "a.ts": [2] },
+  },
+  {
     rule: "nyte-design/no-important",
     files: {
       "a.ts": `${stylex}

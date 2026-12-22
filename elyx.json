@@ -3,8 +3,6 @@
     "flow": "relaxed"
   },
   "files": {
-    "include": [
-      "."
-    ]
+    "include": ["."]
   }
 }
