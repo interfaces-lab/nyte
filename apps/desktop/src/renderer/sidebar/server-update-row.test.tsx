@@ -196,7 +196,9 @@ test("a server too old to count its work is asked about in general terms", async
 
   await press("Finish Now…");
 
-  expect(question()?.textContent).toContain("Chats that can pause pick up where they left off.");
+  expect(question()?.textContent).toContain(
+    "Chats pick up where they left off once it starts again.",
+  );
 });
 
 test("the question closes when the update stops waiting, and doesn't come back with the next wait", async () => {

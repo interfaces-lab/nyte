@@ -1,4 +1,9 @@
 import { execFile } from "node:child_process";
+import { rmSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { retireServer } from "./server-process.ts";
+import type { ServerCommand } from "./server-process.ts";
 
 /** The old app's background host: a launchd job its bundle registered through SMAppService. */
 export const LEGACY_HOST_LABEL = "ai.nyte.desktop.go.host";
@@ -8,7 +13,7 @@ export type Launchctl = (
   args: readonly string[],
 ) => Promise<{ readonly ok: boolean; readonly stdout: string; readonly stderr: string }>;
 
-export const launchctl: Launchctl = (args) =>
+const launchctl: Launchctl = (args) =>
   new Promise((resolve) => {
     execFile("/bin/launchctl", args, { timeout: 15_000 }, (error, stdout, stderr) => {
       resolve({ ok: error === null, stdout, stderr });
@@ -46,4 +51,20 @@ export async function retireLegacyHost(run: Launchctl, uid: number): Promise<Leg
   }
 
   return "retired";
+}
+
+/** Turns off what earlier versions left to start a server without the app. */
+export async function retireOldInstalls(command: Promise<ServerCommand>): Promise<void> {
+  const { uid, homedir } = userInfo();
+
+  try {
+    rmSync(join(homedir, "Library/LaunchAgents/ai.nyte.server.plist"), { force: true });
+    if ((await retireLegacyHost(launchctl, uid)) !== "retired") return;
+    console.info(
+      `Turned off the old Nyte app's host. To undo it: launchctl enable gui/${String(uid)}/${LEGACY_HOST_LABEL}`,
+    );
+    await retireServer(await command);
+  } catch (cause) {
+    console.error("Couldn't turn off what an older Nyte left running", cause);
+  }
 }

@@ -95,7 +95,7 @@ Running `nyte` with no subcommand opens the terminal client. Press Enter to stee
 
 ## Install
 
-Nyte 0.4 supports Apple silicon Macs. [Download the disk image](https://github.com/interfaces-lab/nyte/releases/latest) and drag Nyte to Applications. The app starts the local server at login.
+Nyte 0.4 supports Apple silicon Macs. [Download the disk image](https://github.com/interfaces-lab/nyte/releases/latest) and drag Nyte to Applications. The app starts the local server when it opens and stops it when you quit, and paused chats go on when you open Nyte again.
 
 To install the `nyte` CLI on your `PATH`, choose **Nyte › Install Command-Line Tool…** in the menu bar.
 

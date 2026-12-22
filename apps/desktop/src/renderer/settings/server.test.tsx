@@ -449,7 +449,7 @@ test("a server that can't count its work is asked about in general terms", async
   await press("Restart…");
 
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "Chats that can pause pick up where they left off.",
+    "Chats pick up where they left off once it starts again.",
   );
 });
 

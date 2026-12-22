@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { homedir, release, userInfo } from "node:os";
+import { homedir, release } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
@@ -33,13 +33,13 @@ import { followDockIcon } from "./dock-icon.ts";
 import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
-import { installLaunchAgent, LAUNCH_AGENT_LABEL, launchAgentNyte } from "./launchd.ts";
-import { launchctl, LEGACY_HOST_LABEL, retireLegacyHost } from "./legacy-host.ts";
+import { retireOldInstalls } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
+import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
@@ -51,7 +51,7 @@ import {
   stopServer,
 } from "./server-control.ts";
 import type { ServerControl } from "./server-control.ts";
-import { drifted, ensureServer, retireServer } from "./server-process.ts";
+import { drifted, ensureServer } from "./server-process.ts";
 import type { ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
@@ -554,6 +554,7 @@ function reloadWindows(): void {
 }
 
 let serverWork: Promise<ServerStart> | undefined;
+let startup: Promise<void> | undefined;
 
 function keepServer(): Promise<ServerStart> | undefined {
   const control = serverControl;
@@ -590,33 +591,8 @@ function keepServer(): Promise<ServerStart> | undefined {
   return serverWork;
 }
 
-const startsAtLogin =
+const replacesOldInstalls =
   stagesCli && process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome;
-
-// WARNING: the old app's host serves the same socket; while it runs, the new server can't start.
-async function retireOldHost(): Promise<void> {
-  if (!startsAtLogin || serverControl === undefined) return;
-
-  const { uid } = userInfo();
-  const retired = await retireLegacyHost(launchctl, uid);
-
-  if (retired !== "retired") return;
-  console.info(
-    `Turned off the old Nyte app's host. To undo it: launchctl enable gui/${String(uid)}/${LEGACY_HOST_LABEL}`,
-  );
-  await retireServer((await serverControl).command);
-}
-
-// WARNING: an app run from a disk image or a translocated copy would point the login agent at an Electron that goes away.
-async function startServerAtLogin(): Promise<void> {
-  if (!startsAtLogin || serverControl === undefined || !app.isInApplicationsFolder()) return;
-
-  await installLaunchAgent({
-    ...(await serverControl).command,
-    version: await bundledVersion(process.resourcesPath),
-    logPath: join(homedir(), "Library", "Logs", `${LAUNCH_AGENT_LABEL}.log`),
-  });
-}
 
 async function settleCli(started: ServerStart | undefined): Promise<void> {
   if (serverControl === undefined || started === undefined || started.kind === "failed") return;
@@ -627,15 +603,9 @@ async function settleCli(started: ServerStart | undefined): Promise<void> {
       : started.status.version === undefined
         ? undefined
         : stagedNyte(stages, started.status.version);
-  const agent = launchAgentNyte();
 
   if (running === undefined) return;
-  await adoptStagedCli(
-    nyteHome,
-    staged,
-    await bundledVersion(process.resourcesPath),
-    agent === undefined ? [running] : [running, agent],
-  );
+  await adoptStagedCli(nyteHome, staged, await bundledVersion(process.resourcesPath), [running]);
 }
 
 function followSnapshot(link: ServerLink): void {
@@ -713,8 +683,51 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
+async function mayDropChanges(): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: "Quit Nyte without saving?",
+    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
+    buttons: ["Quit Nyte", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+
+  return response === 0;
+}
+
+const holdsQuit = quitWithServer({
+  keepsServer: () =>
+    serverControl === undefined || installingStaged || updates?.state().kind === "installing",
+  mayQuit: async () => {
+    const work = await serverLink
+      ?.server()
+      ?.call("server.work", {}, { signal: AbortSignal.timeout(3000) })
+      .catch(() => undefined);
+
+    const unsaved =
+      work === undefined ? relaunch.unsaved(false) : (work.documents ?? []).length > 0;
+
+    return !unsaved || mayDropChanges();
+  },
+  stopServer: async () => {
+    if (process.platform === "darwin") app.hide();
+    else for (const window of BrowserWindow.getAllWindows()) window.hide();
+
+    try {
+      await startup;
+      await serverWork;
+      await stopServer(await controlledServer());
+    } catch (cause) {
+      dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
+    }
+  },
+  quit: () => app.quit(),
+});
+
 app.on("before-quit", (event) => {
-  if (relaunch.staysOpen()) {
+  if (relaunch.staysOpen() || holdsQuit()) {
     event.preventDefault();
 
     return;
@@ -817,12 +830,12 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     reload: reloadWindows,
   }));
 
-  void retireOldHost()
-    .catch((cause: unknown) => console.error("Couldn't turn off the old Nyte app's host", cause))
-    .then(startServerAtLogin)
-    .catch((cause: unknown) =>
-      console.error("Couldn't set Nyte to start its server at login", cause),
-    )
+  // WARNING: the old app's host serves the same socket; while it runs, the new server can't start.
+  startup = (
+    replacesOldInstalls && serverControl !== undefined
+      ? retireOldInstalls(serverControl.then(({ command }) => command))
+      : Promise.resolve()
+  )
     .then(keepServer)
     .then(settleCli)
     .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));

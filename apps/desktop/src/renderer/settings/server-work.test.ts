@@ -76,7 +76,7 @@ test("nothing is lost when every run resumes or waits and every terminal comes b
 
 test("a server that can't count its work gets the general sentence", () => {
   expect(workSentence(undefined, name)).toBe(
-    "Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.",
+    "Chats pick up where they left off once it starts again. Commands running in terminals stop.",
   );
 });
 
@@ -161,7 +161,7 @@ test("Finish Now adds what only the app knows: text in an Editor and chats it in
     "This stops 1 Codex chat. It also interrupts 2 working chats. Other chats pick up where they left off.",
   );
   expect(finishSentence(undefined, [{ kind: "file", name: "a.txt" }], name)).toBe(
-    "Your unsaved changes in a.txt will be lost. Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.",
+    "Your unsaved changes in a.txt will be lost. Chats pick up where they left off once it starts again. Commands running in terminals stop.",
   );
   expect(finishSentence(idle, [{ kind: "unknown" }], name)).toBe(workSentence(undefined, name));
 });

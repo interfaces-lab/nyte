@@ -122,7 +122,7 @@ function countChats(runs: readonly WorkRun[]): number {
 }
 
 const GENERIC =
-  "Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.";
+  "Chats pick up where they left off once it starts again. Commands running in terminals stop.";
 
 function fileNames(documents: readonly WorkDocument[]): readonly string[] {
   const named = documents.map(({ path }) => ({ path, name: path.split(/[\\/]/u).at(-1) ?? path }));
