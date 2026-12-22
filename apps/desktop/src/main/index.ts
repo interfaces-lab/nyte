@@ -37,7 +37,7 @@ import type { Rect } from "./code-window-layout.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
 import { createDefaultApp } from "./default-app.ts";
-import { installStagedCli } from "./dialogs.ts";
+import { installStagedCli, mayDropChanges } from "./dialogs.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { frontOrder } from "./front-order.ts";
 import { followDockIcon } from "./dock-icon.ts";
@@ -55,7 +55,13 @@ import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import { drifted, ensureServer, runServer, serverStatus } from "./server-process.ts";
+import {
+  drifted,
+  ensureServer,
+  runServer,
+  serverStatus,
+  stopServerIfSaved,
+} from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
@@ -503,20 +509,6 @@ function shellUpdates(): ShellUpdates {
   });
 }
 
-async function mayDropChanges(verb: "Quit" | "Restart"): Promise<boolean> {
-  const { response } = await dialog.showMessageBox({
-    type: "warning",
-    message: `${verb} Nyte without saving?`,
-    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
-    buttons: [`${verb} Nyte`, "Cancel"],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-
-  return response === 0;
-}
-
 async function settingsUpdates(): Promise<SettingsUpdates> {
   await updatesReady.promise;
 
@@ -724,30 +716,34 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
+async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): Promise<boolean> {
+  if (process.platform === "darwin") app.hide();
+  else for (const window of BrowserWindow.getAllWindows()) window.hide();
+
+  try {
+    await startup;
+    await serverWork;
+
+    return await stop(await controlledServer());
+  } catch (cause) {
+    dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
+
+    return true;
+  }
+}
+
 const holdsQuit = quitWithServer({
   keepsServer: () =>
     serverCommand === undefined || installingStaged || updates?.state().kind === "installing",
-  mayQuit: async () => {
-    const work = await serverLink
-      ?.server()
-      ?.call("server.work", {}, { signal: AbortSignal.timeout(3000) })
-      .catch(() => undefined);
+  stopIfSaved: async () => !relaunch.unsaved() && stopForQuit(stopServerIfSaved),
+  mayDropChanges: () => {
+    if (process.platform === "darwin") app.show();
+    else for (const window of BrowserWindow.getAllWindows()) window.show();
 
-    const unsaved = work === undefined ? relaunch.unsaved() : (work.documents ?? []).length > 0;
-
-    return !unsaved || mayDropChanges("Quit");
+    return mayDropChanges("Quit");
   },
   stopServer: async () => {
-    if (process.platform === "darwin") app.hide();
-    else for (const window of BrowserWindow.getAllWindows()) window.hide();
-
-    try {
-      await startup;
-      await serverWork;
-      await runServer(await controlledServer(), "stop");
-    } catch (cause) {
-      dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
-    }
+    await stopForQuit((command) => runServer(command, "stop").then(() => true));
   },
   quit: () => app.quit(),
 });

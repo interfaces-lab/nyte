@@ -100,7 +100,7 @@ func (*logLevel) Type() string     { return "level" }
 
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
-	ifSafe := false
+	ifSafe, ifSaved := false, false
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the server is running, and where",
@@ -136,10 +136,19 @@ func serverCommand(e *env) *cobra.Command {
 			"call still going after 10 s, and a Claude Code, Codex or ACP chat, which\n" +
 			"can't pause, are cut off first, and their runs go on from there. Terminal\n" +
 			"commands end, except agents the server can resume, such as claude. Unsaved\n" +
-			"text in open documents is lost.",
+			"text in open documents is lost.\n\n" +
+			"With --if-saved, a server with unsaved text in an open document keeps\n" +
+			"running. The command then names the document and exits 3. It also exits 3\n" +
+			"when the server is too old to tell. No other failure exits 3.",
 		Args: noArgs,
-		RunE: func(*cobra.Command, []string) error { return e.stop() },
+		RunE: func(*cobra.Command, []string) error {
+			if ifSaved {
+				return e.stop(stopServerIfSaved)
+			}
+			return e.stop(stopServer)
+		},
 	}
+	stop.Flags().BoolVar(&ifSaved, "if-saved", false, "stop only when no open document has unsaved text; otherwise leave the server running and exit 3")
 
 	return group("server", "Run, start, stop and inspect this machine's Nyte server",
 		opts.flags(&cobra.Command{
@@ -445,12 +454,12 @@ func (e *env) start(opts *runOptions) error {
 	return nil
 }
 
-func (e *env) stop() error {
+func (e *env) stop(stop func(paths) error) error {
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-	if err = stopServer(p); notRunning(err) {
+	if err = stop(p); notRunning(err) {
 		e.note("The Nyte server isn't running")
 		return nil
 	}
@@ -672,7 +681,21 @@ func stopServer(p paths) error {
 }
 
 func stopServerIfSafe(p paths) error {
-	_, err := call(context.Background(), p, "server.stop", map[string]bool{"if_safe": true}, answerWithin, nil)
+	return stopServerUnless(p, "if_safe", failure{
+		headline: "Can't restart the Nyte server without losing work, so it keeps running",
+		next:     []step{{label: "To restart it anyway", argv: []string{"nyte", "server", "restart"}}},
+	})
+}
+
+func stopServerIfSaved(p paths) error {
+	return stopServerUnless(p, "if_saved", failure{
+		headline: "Can't stop the Nyte server without losing unsaved text, so it keeps running",
+		next:     []step{{label: "To stop it anyway", argv: []string{"nyte", "server", "stop"}}},
+	})
+}
+
+func stopServerUnless(p paths, condition string, kept failure) error {
+	_, err := call(context.Background(), p, "server.stop", map[string]bool{condition: true}, answerWithin, nil)
 	if err == nil {
 		return awaitStopped(p)
 	}
@@ -680,12 +703,19 @@ func stopServerIfSafe(p paths) error {
 	if !ok {
 		return err
 	}
-	anyway := []step{{label: "To restart it anyway", argv: []string{"nyte", "server", "restart"}}}
+	kept.reason = reasonKept
 	switch failed.reason {
 	case string(api.CodeConflict):
-		return &failure{reason: reasonKept, headline: "Can't restart the Nyte server without losing work, so it keeps running", rows: failed.rows, next: anyway}
+		kept.rows = failed.rows
+		return &kept
 	case string(api.CodeBadRequest):
-		return &failure{reason: reasonKept, headline: "Can't tell what a restart would lose: the Nyte server is too old to say, so it keeps running", next: anyway}
+		// WARNING: an updated app quits beside an older server until that server restarts, so ask it the way it knows before giving up.
+		var work app.Work
+		if result, err := call(context.Background(), p, "server.work", nil, probeWithin, nil); condition == "if_saved" && err == nil && json.Unmarshal(result, &work) == nil && work.Documents != nil && len(work.Documents) == 0 {
+			return stopServer(p)
+		}
+		kept.headline = "Can't tell what would be lost: the Nyte server is too old to say, so it keeps running"
+		return &kept
 	case reasonUnknown:
 		return awaitStopped(p)
 	}

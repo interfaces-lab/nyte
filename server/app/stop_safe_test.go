@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
@@ -108,6 +109,36 @@ func TestServerWorkListsTheDocumentsWithUnsavedText(t *testing.T) {
 	if got := documents(); len(got) != 0 {
 		t.Errorf("with one saved and the other's changes dropped, server.work lists the documents %v, want none", got)
 	}
+}
+
+func TestAStopIfSavedIsRefusedOnlyForUnsavedTextAndAStoppingServerTakesNone(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	folder := t.TempDir()
+
+	sendTo(t, r, newChat(r))
+	held := claims.take()
+	openCall(t, r.Engine(), held.Run.ID, "call_push")
+
+	path := unsaved(t, r, folder, "notes.txt")
+	assertRefused(t, r.Owner().Call("server.stop", params{"if_saved": true}), path+" has unsaved text")
+	r.Owner().Call("documents.save", params{"folder": folder, "path": "notes.txt"}).AssertOK()
+
+	waiting := newChat(r)
+	sendTo(t, r, waiting)
+	paused := claims.take()
+
+	stopping := r.Owner().Watch("server.stop", params{"if_saved": true})
+	paused.claim.End()
+
+	r.Owner().Call("documents.change", params{"folder": folder, "path": "late.txt", "version": 1, "changes": []params{{"text": "late"}}}).AssertCode(api.CodeCanceled)
+	if stopping.Answered() {
+		t.Error("the server stopped without waiting for the open tool call")
+	}
+	r.Clock().Pass(10 * time.Second)
+	stopping.End().AssertOK()
 }
 
 func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {

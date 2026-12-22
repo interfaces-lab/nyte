@@ -13,7 +13,26 @@ import (
 type stopParams struct {
 	api.Object
 
-	IfSafe bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
+	IfSafe  bool `json:"if_safe,omitzero" jsonschema:"stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"`
+	IfSaved bool `json:"if_saved,omitzero" jsonschema:"stop only when no open document has unsaved text; otherwise the call fails with conflict and the server carries on"`
+}
+
+func (s *services) stop(ctx context.Context, p stopParams, opts Options) error {
+	// WARNING: documents take no more changes before the wait for the runs, or text typed in those seconds would be taken and then lost.
+	if err := s.files.Stopping(func(unsaved []string) error {
+		if !p.IfSaved {
+			return nil
+		}
+		return refuse(nil, nil, unsaved)
+	}); err != nil {
+		return err
+	}
+	if err := s.chats.Drain(context.WithoutCancel(ctx), pauseWithin); err != nil && opts.Log != nil {
+		opts.Log.Error("couldn't pause every run before stopping; those still holding are cut off and resume", "error", err)
+	}
+	opts.Stop()
+
+	return nil
 }
 
 var checked = func(context.Context, *services) {}

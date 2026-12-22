@@ -1,14 +1,19 @@
 import { expect, test } from "vitest";
 import { quitWithServer } from "./quit-with-server.ts";
 
-test("quitting stops the server once and then quits, and Cancel keeps both", async () => {
+test("quitting stops the server once, and asks first only when the server says text is unsaved", async () => {
   const log: string[] = [];
   const quitted = Promise.withResolvers<void>();
-  let mayQuit = false;
+  let mayDrop = false;
   const holdsQuit = quitWithServer({
     keepsServer: () => false,
-    mayQuit: async () => mayQuit,
-    stopServer: async () => void log.push("stop"),
+    stopIfSaved: async () => {
+      log.push("refused");
+
+      return false;
+    },
+    mayDropChanges: async () => mayDrop,
+    stopServer: async () => void log.push("stopped"),
     quit: () => {
       log.push(holdsQuit() ? "held" : "quit");
       quitted.resolve();
@@ -17,11 +22,11 @@ test("quitting stops the server once and then quits, and Cancel keeps both", asy
 
   expect(holdsQuit()).toBe(true);
   await new Promise(setImmediate);
-  expect(log).toEqual([]);
+  expect(log).toEqual(["refused"]);
 
-  mayQuit = true;
+  mayDrop = true;
   expect(holdsQuit()).toBe(true);
   expect(holdsQuit()).toBe(true);
   await quitted.promise;
-  expect(log).toEqual(["stop", "quit"]);
+  expect(log).toEqual(["refused", "refused", "stopped", "quit"]);
 });

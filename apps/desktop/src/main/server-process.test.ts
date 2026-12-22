@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { drifted, ensureServer, runServer } from "./server-process.ts";
+import { drifted, ensureServer, runServer, stopServerIfSaved } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 const folders: string[] = [];
@@ -106,4 +106,18 @@ test("a restart runs this app's build and Electron, and one that fails says why"
   expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
     `server stop --home ${command.nyteHome}\n`,
   );
+});
+
+test("a server that would lose unsaved text is left running, and any other failure to stop rejects", async () => {
+  const { command } = await fakeNyte({});
+  const exit = join(command.nyteHome, "exit");
+
+  await expect(stopServerIfSaved(command)).resolves.toBe(true);
+  expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
+    `server stop --home ${command.nyteHome} --if-saved\n`,
+  );
+  await writeFile(exit, "3");
+  await expect(stopServerIfSaved(command)).resolves.toBe(false);
+  await writeFile(exit, "1");
+  await expect(stopServerIfSaved(command)).rejects.toThrow("work would be lost");
 });

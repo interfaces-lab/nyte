@@ -1,5 +1,5 @@
 {
-  "revision": 7,
+  "revision": 8,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -24,6 +24,7 @@
     "server.rename.result.oldest_client": 2,
     "server.rename.result.revision": 2,
     "server.stop.params.if_safe": 1,
+    "server.stop.params.if_saved": 8,
     "server.version.result.oldest_client": 2,
     "server.version.result.revision": 2,
     "server.watch.events.oldest_client": 2,

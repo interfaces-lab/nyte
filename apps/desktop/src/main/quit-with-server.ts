@@ -1,7 +1,9 @@
 export interface QuitPorts {
   /** Whether the server outlives this quit: it isn't the app's, or the app comes back updated. */
   readonly keepsServer: () => boolean;
-  readonly mayQuit: () => Promise<boolean>;
+  /** Stops the server unless that loses unsaved text. Resolves to whether it stopped. */
+  readonly stopIfSaved: () => Promise<boolean>;
+  readonly mayDropChanges: () => Promise<boolean>;
   readonly stopServer: () => Promise<void>;
   readonly quit: () => void;
 }
@@ -14,12 +16,14 @@ export function quitWithServer(ports: QuitPorts): () => boolean {
   let stage: "open" | "stopping" | "stopped" = "open";
 
   const leave = async (): Promise<void> => {
-    if (!(await ports.mayQuit())) {
-      stage = "open";
+    if (!(await ports.stopIfSaved())) {
+      if (!(await ports.mayDropChanges())) {
+        stage = "open";
 
-      return;
+        return;
+      }
+      await ports.stopServer();
     }
-    await ports.stopServer();
     stage = "stopped";
     ports.quit();
   };

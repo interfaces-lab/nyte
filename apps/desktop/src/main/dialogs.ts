@@ -14,3 +14,17 @@ export async function installStagedCli(
     dialog.showErrorBox("Couldn't install the nyte command", errorMessage(cause));
   }
 }
+
+export async function mayDropChanges(verb: "Quit" | "Restart"): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: `${verb} Nyte without saving?`,
+    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
+    buttons: [`${verb} Nyte`, "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+
+  return response === 0;
+}

@@ -2467,6 +2467,7 @@ export interface Methods {
   "server.stop": {
     params: {
       if_safe?: boolean;
+      if_saved?: boolean;
     };
     result: {};
   };
@@ -3244,7 +3245,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.rename": {},
   "server.stop": {
     "params": {
-      "if_safe": 1
+      "if_safe": 1,
+      "if_saved": 8
     },
     "local": true
   },
@@ -3332,4 +3334,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":7,"oldestServer":0} as const;
+export const api = {"revision":8,"oldestServer":0} as const;
