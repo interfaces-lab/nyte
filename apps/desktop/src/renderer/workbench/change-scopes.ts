@@ -37,11 +37,9 @@ export interface TurnChangeOption {
   readonly run: IdRun | null;
   readonly label: string;
   readonly files: readonly string[];
-  /** The run's snapshots, which `git.changes` compares. */
   readonly comparison: GitComparison | undefined;
 }
 
-/** One option per run of the chat, newest first: the new server records changes per run, not per turn. */
 export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnChangeOption[] {
   const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
 
@@ -68,7 +66,6 @@ export function visibleTurnOptions(
   );
 }
 
-/** The two states a working-tree or commit scope compares, the old `GitScope` request. */
 export function vcsRequestForScope(
   scope: WorkbenchChangesScope,
   snapshot: GitStatus | undefined,
@@ -78,6 +75,8 @@ export function vcsRequestForScope(
     case "staged":
     case "unstaged":
       return worktreeComparison(snapshot, scope.kind);
+    case "branch":
+      return { old: `${scope.base}...`, new: "worktree" };
     case "commit":
       return { old: scope.base, new: scope.oid };
     case "thread":
@@ -124,6 +123,21 @@ export function workingTreeScopeOptions(
   ];
 }
 
+export function branchScopeOption(
+  base: string | undefined,
+  branch: string | undefined,
+): ChangesScopeOption | undefined {
+  if (base === undefined || base === branch) return undefined;
+  const scope: WorkbenchChangesScope = { kind: "branch", base };
+
+  return {
+    scope,
+    label: changesScopeLabel(scope, []),
+    detail: undefined,
+    read: { kind: "pending" },
+  };
+}
+
 export function commitScopeOptions(
   commits: readonly WorkspaceCommit[],
   readByOid: ReadonlyMap<string, ChangeScopeRead>,
@@ -160,6 +174,8 @@ export function changesScopeLabel(
       return "This Chat";
     case "turn":
       return turnOptions.find((option) => option.scope.turnId === scope.turnId)?.label ?? "Turn";
+    case "branch":
+      return `Since ${scope.base}`;
     case "commit":
       return scope.oid.slice(0, 7);
     default: {

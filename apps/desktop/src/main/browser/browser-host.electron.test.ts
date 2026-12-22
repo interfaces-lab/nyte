@@ -44,7 +44,7 @@ function reload(browser: BrowserHost, window: BrowserWindow, tabs: readonly stri
 
 test("a reloaded window's page gets its Browser tabs back on new guests, and a tab it doesn't open again goes", async () => {
   vi.useFakeTimers();
-  const browser = startBrowserHost();
+  const browser = startBrowserHost(undefined);
   const window = hostWindow(browser);
 
   await openTab(browser, window, "kept");
@@ -80,7 +80,7 @@ test("a reloaded window's page gets its Browser tabs back on new guests, and a t
 });
 
 test("a page an agent holds stays on a reloaded window for its next page", async () => {
-  const browser = startBrowserHost();
+  const browser = startBrowserHost(undefined);
   const window = hostWindow(browser);
   const page = browser.surfaces.retain("agent", { kind: "session", session: "chat_1" });
 
@@ -101,7 +101,7 @@ test("a page an agent holds stays on a reloaded window for its next page", async
 
 test("a window that closes while its page reloads lets its tabs go at once", async () => {
   vi.useFakeTimers();
-  const browser = startBrowserHost();
+  const browser = startBrowserHost(undefined);
   const window = hostWindow(browser);
 
   await openTab(browser, window, "kept");
@@ -114,7 +114,7 @@ test("a window that closes while its page reloads lets its tabs go at once", asy
 });
 
 test("a shared tab reaches only its folder's agents, under a new name each time it is shared", async () => {
-  const browser = startBrowserHost();
+  const browser = startBrowserHost(undefined);
   const window = hostWindow(browser);
   const share = (shared: boolean) =>
     ipcMain.invoke(BROWSER_CHANNELS.share, window.webContents, { surface: "tab", shared });

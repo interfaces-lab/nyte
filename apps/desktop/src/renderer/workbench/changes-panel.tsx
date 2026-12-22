@@ -513,6 +513,7 @@ function ChangesPanelView({
           )}
           <ChangesStack
             ref={stack}
+            root={root ?? folder}
             visible={visible}
             items={sections}
             collapsedPaths={collapsedPaths}
@@ -566,10 +567,6 @@ function ChangesPanelView({
   );
 }
 
-/**
- * The Changes tab of a chat's folder. `runs` are the chat's runs, whose snapshots give This Chat and
- * each turn; the old panel read them from the pane's session.
- */
 export function ChangesPanel(
   props: ChangesPanelProps & { readonly runs: readonly ChatsRunView[] | undefined },
 ): ReactElement | null {

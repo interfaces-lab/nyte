@@ -1,5 +1,4 @@
 import type { BrowserWindow, Session, WebContents } from "electron";
-import { webUrl } from "../../shared/browser-contract.ts";
 import type {
   BrowserDesign,
   BrowserEmulation,
@@ -9,6 +8,7 @@ import type {
   BrowserKey,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
+import { pageUrl } from "../../shared/file-preview.ts";
 import type { BrowserHistoryStore } from "./browser-history.ts";
 import type { BrowserShieldStore } from "./browser-shield.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
@@ -29,6 +29,7 @@ export interface BrowserSurfacesDependencies {
   readonly shield: BrowserShieldStore;
   readonly history: BrowserHistoryStore;
   readonly pagePreload: string;
+  readonly preview: (request: Request) => Promise<Response>;
   readonly forwardKey: (input: {
     readonly surface: string;
     readonly window: HostWindow;
@@ -45,15 +46,9 @@ interface HostingWindow {
 export interface Surface {
   readonly id: string;
   readonly holders: Map<string, BrowserHolder>;
-  /**
-   * The page's latest 500 console messages, oldest first, each as `[level] message`. The agent's
-   * console step reads them.
-   */
   readonly consoleLines: string[];
   readonly dialogs: PageDialogs;
-  /** Does the toolbar's last navigation again, for a page that asked to keep unsaved changes. */
   leave: (() => void) | undefined;
-  /** The person said to leave the page and lose its unsaved changes. */
   leaving: boolean;
   readonly guestSession: GuestSession;
   guest: WebContents | undefined;
@@ -70,7 +65,6 @@ export interface Surface {
   lastUse: number;
   error: BrowserSurfaceState["error"];
   blocked: number;
-  /** The folder whose Browser tabs opened the page; its visits go to that folder's history. */
   owner: BrowserOwner;
   fullscreen: boolean;
   windowWasWindowed: boolean;
@@ -88,9 +82,7 @@ export interface Surface {
   visited: string | undefined;
   design: BrowserDesign;
   emulation: BrowserEmulation;
-  /** The name agents know the Browser tab by while the person shares it with their folder. */
   shared: string | undefined;
-  /** A page the person shares kept their unsaved changes instead of leaving for an agent. */
   stayed: boolean;
   published:
     | { readonly state: BrowserSurfaceState; readonly window: HostWindow | undefined }
@@ -116,7 +108,6 @@ export function countHolders(
   return [...surface.holders.values()].filter((holder) => holder.kind === kind).length;
 }
 
-/** Whether an agent is at work in the page now, its own or one the person shares. */
 export function agentWorks(surface: Surface): boolean {
   return (
     surface.operations > 0 && (surface.shared !== undefined || countHolders(surface, "session") > 0)
@@ -171,7 +162,7 @@ export function liveGuest(surface: Pick<Surface, "guest"> | undefined): WebConte
 function guestAddress(surface: Surface): string | undefined {
   const url = liveGuest(surface)?.getURL();
 
-  return url === undefined ? undefined : webUrl(url);
+  return url === undefined ? undefined : pageUrl(url);
 }
 
 export function pageAddress(surface: Surface): string | undefined {

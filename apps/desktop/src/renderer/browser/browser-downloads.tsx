@@ -7,7 +7,7 @@ import { Loader } from "@nyte-ai/ui/loader";
 import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { formatBytes } from "../editor/file-viewers.tsx";
+import { formatBytes } from "../lib/format-bytes.ts";
 import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { browserBridge } from "./browser-bridge.ts";
 import { dismissDownload } from "./browser-surfaces.ts";

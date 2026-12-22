@@ -1,4 +1,5 @@
 import { webUrl } from "../../shared/browser-contract.ts";
+import { pageUrl, previewFile } from "../../shared/file-preview.ts";
 
 const SEARCH_URL = "https://duckduckgo.com/?q=";
 
@@ -13,16 +14,11 @@ function looksLikeHost(value: string): boolean {
   return /^[\w-]+(\.[\w-]+)+(:\d+)?$/.test(host);
 }
 
-/**
- * Turns what the user typed in the address field into the URL to load. A web URL loads as typed,
- * a bare host gets `https://` (`http://` for localhost and IP addresses), and anything else
- * becomes a DuckDuckGo search. Returns undefined for blank input.
- */
 export function resolveBrowserAddress(input: string): string | undefined {
   const value = input.trim();
 
   if (value === "") return undefined;
-  const direct = webUrl(value);
+  const direct = pageUrl(value);
 
   if (direct !== undefined) return direct;
 
@@ -42,7 +38,7 @@ export function searchAddress(query: string): string {
 export function displayAddress(url: string): string {
   const parsed = URL.parse(url);
 
-  if (parsed?.protocol !== "https:") return url;
+  if (parsed?.protocol !== "https:") return previewFile(url)?.path ?? url;
 
   return parsed.pathname === "/" && parsed.search === "" && parsed.hash === ""
     ? parsed.host

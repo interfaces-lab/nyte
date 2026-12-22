@@ -1,6 +1,7 @@
 import { dialog } from "electron";
 import type { IpcMainEvent, WebContents } from "electron";
 import { webUrl } from "../../shared/browser-contract.ts";
+import { mayLoad } from "../../shared/file-preview.ts";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
 import { BROWSER_PAGE_KEY_CHANNEL } from "../../shared/browser-page.ts";
 import {
@@ -12,7 +13,6 @@ import {
   takePressedKey,
 } from "./browser-policy.ts";
 import { wireDesign } from "./browser-design.ts";
-import { applyEmulation, emulates } from "./browser-emulation.ts";
 import { followsTabPolicy } from "./browser-surface.ts";
 import { wireDialogs } from "./page-dialogs.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
@@ -22,16 +22,18 @@ const CONSOLE_LINES = 500;
 
 export function guardGuest(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
-  contents.on("will-navigate", (event, url) => {
-    if (webUrl(url) === undefined) event.preventDefault();
-  });
+
+  const guard = (event: { readonly url: string; preventDefault(): void }): void => {
+    if (!mayLoad(event.url, contents.getURL())) event.preventDefault();
+  };
+
+  contents.on("will-navigate", guard);
+  contents.on("will-redirect", guard);
 }
 
 function wirePopups(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   contents.setWindowOpenHandler(({ url, disposition }) => {
-    const target = webUrl(url);
-
-    if (target === undefined) return { action: "deny" };
+    if (!mayLoad(url, contents.getURL())) return { action: "deny" };
 
     const held = followsTabPolicy(surface);
     const wantsTab = disposition === "foreground-tab" || disposition === "background-tab";
@@ -40,7 +42,7 @@ function wirePopups(registry: SurfaceRegistry, surface: Surface, contents: WebCo
       registry.notify(surface, {
         kind: "browser_open_tab",
         surface: surface.id,
-        url: target,
+        url,
         background: disposition === "background-tab",
       });
 
@@ -71,7 +73,7 @@ function wirePopups(registry: SurfaceRegistry, surface: Surface, contents: WebCo
       };
     }
 
-    registry.load(surface, target);
+    registry.load(surface, url);
 
     return { action: "deny" };
   });
@@ -163,10 +165,6 @@ function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebCont
   });
   contents.debugger.on("detach", () => {
     surface.paused = false;
-
-    if (!contents.isDestroyed() && emulates(surface.emulation)) {
-      void applyEmulation(contents, surface.emulation).catch(() => undefined);
-    }
   });
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;

@@ -12,6 +12,7 @@ import type {
   BrowserNavigationAction,
 } from "../../shared/browser-contract.ts";
 import { NO_DESIGN, NO_EMULATION, webUrl } from "../../shared/browser-contract.ts";
+import { pageUrl } from "../../shared/file-preview.ts";
 import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { Banner } from "@nyte-ai/ui/banner";
@@ -292,16 +293,10 @@ interface BrowserPanelProps {
   readonly visible: boolean;
   readonly url: string;
   readonly onUrlChange: (url: string) => void;
-  /** Closes every Browser tab of the folder. */
   readonly onCloseAll: () => void;
-  /** The folder whose Browser tabs share a visit history. */
   readonly owner: string | null;
 }
 
-/**
- * A Browser tab: its toolbar, and the page in a `<webview>` guest placed over the tab's slot. An
- * agent's page shows here too, marked while the agent is at work. Clicking into it takes it over.
- */
 export function BrowserPanel({
   surface,
   visible,
@@ -322,9 +317,10 @@ export function BrowserPanel({
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const stateUrl = state?.url;
-  const blank = webUrl(url) === undefined;
+  const blank = pageUrl(url) === undefined;
   const currentUrl = stateUrl ?? (blank ? "" : url);
   const hasPage = state !== undefined && state.url !== "";
+  const onWeb = hasPage && webUrl(state.url) !== undefined;
   const design = state?.design ?? NO_DESIGN;
   const showSurface = visible && hasPage && state.error === undefined;
 
@@ -352,7 +348,7 @@ export function BrowserPanel({
   useEffect(() => {
     const hold = holdRef.current;
 
-    if (hold === undefined || webUrl(url) === undefined) return;
+    if (hold === undefined || pageUrl(url) === undefined) return;
 
     if (hold.opened && (url === stateUrl || url === hold.url)) {
       hold.url = url;
@@ -485,7 +481,7 @@ export function BrowserPanel({
 
         return true;
       case "bookmark":
-        if (!hasPage) return false;
+        if (!onWeb) return false;
         toggleBookmark({ url: currentUrl, title: state.title || currentUrl });
 
         return true;
@@ -662,7 +658,7 @@ export function BrowserPanel({
         {hasPage && (
           <ShieldMenu surface={surface} state={state} onChanged={() => navigate("reload")} />
         )}
-        {hasPage ? (
+        {onWeb ? (
           <ButtonLink
             href={currentUrl}
             target="_blank"
@@ -732,7 +728,7 @@ export function BrowserPanel({
         <div aria-label="Bookmark bar" {...props(styles.bookmarks)}>
           <Button
             variant="outline"
-            disabled={!hasPage}
+            disabled={!onWeb}
             onClick={() => toggleBookmark({ url: currentUrl, title: state?.title || currentUrl })}
           >
             {bookmarks.items.some((item) => item.url === currentUrl)

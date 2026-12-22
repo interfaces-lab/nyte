@@ -84,7 +84,7 @@ function shared(): Record<string, Record<string, number>> {
 
 test("windows that hosted Browser tabs leave no page, guest or listener behind once they close", async () => {
   const before = { ipcMain: listenerCounts(ipcMain), handlers: ipcMain.handlers.size };
-  const host = startBrowserHost();
+  const host = startBrowserHost(undefined);
   await openAndClose(host, ["warm"]);
   const settled = shared();
   const refs: Record<string, WeakRef<object>> = {};
@@ -105,7 +105,7 @@ test("windows that hosted Browser tabs leave no page, guest or listener behind o
 });
 
 test("a guest that goes while its window stays is let go, and its page waits for another", async () => {
-  const host = startBrowserHost();
+  const host = startBrowserHost(undefined);
   const { guest, window } = await guestGoes(host, "tab-1");
 
   await expectCollected({ guest });
@@ -114,7 +114,7 @@ test("a guest that goes while its window stays is let go, and its page waits for
 });
 
 async function stoppedHost(tab: string): Promise<WeakRef<object>> {
-  const host = startBrowserHost();
+  const host = startBrowserHost(undefined);
   const hosted = await windowWithTabs(host, [tab]);
 
   hosted.window.close();

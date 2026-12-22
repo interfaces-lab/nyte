@@ -1,5 +1,6 @@
 import { app, session } from "electron";
 import type { BrowserSurfaceState } from "../../shared/browser-contract.ts";
+import { mayLoad, PREVIEW_SCHEME } from "../../shared/file-preview.ts";
 import { loadBlocker, shieldPaused } from "./adblock.ts";
 import type { Blocker } from "./adblock.ts";
 import type { BrowserDownloads } from "./browser-downloads.ts";
@@ -64,15 +65,10 @@ export class GuestSessions {
     return this.blocking(url) === "on" ? (this.blocker?.stylesFor(url) ?? "") : "";
   }
 
-  /** Reports whether a guest may attach with `partition`. Only the shared session's partition may. */
   hosts(partition: string): boolean {
     return this.guest?.partition === partition;
   }
 
-  /**
-   * Returns the `persist:nyte-agent` session that every page shares, Browser tabs and agent pages
-   * alike. The first call sets up its user agent, permissions, ad blocker and downloads.
-   */
   shared(): GuestSession {
     if (this.guest !== undefined) return this.guest;
     void this.ensureBlocker();
@@ -86,11 +82,6 @@ export class GuestSessions {
     return this.guest;
   }
 
-  /**
-   * Removes the download, permission and request handlers that the first `shared` call put on the
-   * shared session. The session lives as long as the app, so without this its handlers would keep
-   * reaching pages after the host stops. The next `shared` call sets it up again.
-   */
   release(): void {
     const guest = this.guest?.session;
 
@@ -99,6 +90,7 @@ export class GuestSessions {
     guest.off("will-download", this.download);
     guest.setPermissionRequestHandler(null);
     guest.setPermissionCheckHandler(null);
+    guest.protocol.unhandle(PREVIEW_SCHEME);
     guest.webRequest.onBeforeRequest(null);
     guest.webRequest.onBeforeSendHeaders(null);
   }
@@ -148,9 +140,18 @@ export class GuestSessions {
     });
     guest.setPermissionCheckHandler((_contents, permission) => permissionAllowed(permission));
 
+    guest.protocol.handle(PREVIEW_SCHEME, dependencies.preview);
     guest.on("will-download", this.download);
 
     guest.webRequest.onBeforeRequest((details, callback) => {
+      if (details.url.startsWith(`${PREVIEW_SCHEME}:`)) {
+        const from = details.initiatorOrigin;
+
+        callback({ cancel: from !== undefined && !mayLoad(details.url, from) });
+
+        return;
+      }
+
       const surface =
         details.webContentsId === undefined ? undefined : surfaceFor(details.webContentsId);
 

@@ -39,7 +39,6 @@ function fakeBrowser(): FakeBrowser {
     forgetHistory: answer,
     shield: answer,
     focusWindow: () => undefined,
-    setFocus: () => undefined,
     guests: () => Promise.resolve([]),
     attach: () => Promise.resolve(),
     setShown: () => undefined,

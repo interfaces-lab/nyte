@@ -12,7 +12,7 @@ test("the warm pool keeps six agent pages; changing it is a decision, not a refa
 });
 
 test("agent pages out of sight past the warm pool are closed, oldest first", () => {
-  const host = startBrowserHost();
+  const host = startBrowserHost(undefined);
   const { surfaces } = host;
   const ids = Array.from(
     { length: WARM_POOL_LIMIT + 3 },

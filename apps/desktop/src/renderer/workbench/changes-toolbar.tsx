@@ -18,7 +18,7 @@ import {
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { useVcsChanges, useVcsLog } from "./git.ts";
+import { useDefaultBranch, useVcsChanges, useVcsLog } from "./git.ts";
 import type { GitStatus } from "./git.ts";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -31,6 +31,7 @@ import { ChangesCommitBar, readsWorkingTree } from "./changes-commit-bar.tsx";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import { changeRows, changeTotals } from "./changes-model.ts";
 import {
+  branchScopeOption,
   commitScopeOptions,
   visibleTurnOptions,
   workingTreeScopeOptions,
@@ -165,6 +166,7 @@ function scopeIcon(scope: WorkbenchChangesScope): IconName {
   switch (scope.kind) {
     case "thread":
     case "turn":
+    case "branch":
       return "git-branch";
     case "commit":
       return "git";
@@ -378,7 +380,6 @@ interface ChangesToolbarProps {
   readonly repository: ChangesRepository | undefined;
   readonly branch: BranchReadout | undefined;
   readonly sessionOption: ChangesScopeOption | undefined;
-  /** The run snapshots This Chat compares. */
   readonly threadComparison: GitComparison | undefined;
   readonly turnOptions: readonly TurnChangeOption[];
   readonly viewOptions: ChangesViewOptions;
@@ -425,6 +426,18 @@ export function ChangesToolbar({
   const visibleTurns = visibleTurnOptions(turnOptions, showAllTurns, selectedTurnId);
   const hasEmptyTurns = turnOptions.some((option) => option.files.length === 0);
 
+  const checkedOut = snapshot?.repository?.branch;
+  const defaultBranch = useDefaultBranch(
+    browsed.kind === "ready" ? browsed.connection : undefined,
+    browsed.kind === "ready" ? browsed.workspace.path : undefined,
+    checkedOut,
+    snapshot?.repository?.head !== undefined,
+  );
+  const branchOption = branchScopeOption(
+    scope.kind === "branch" ? scope.base : defaultBranch,
+    checkedOut,
+  );
+
   const commitReads: ReadonlyMap<string, ChangeScopeRead> =
     scope.kind === "commit" && scopeStats !== undefined
       ? new Map([
@@ -435,6 +448,7 @@ export function ChangesToolbar({
   const selectScope = (value: string): void => {
     for (const candidate of [
       ...workingTreeScopeOptions(snapshot).map((option) => option.scope),
+      ...(branchOption === undefined ? [] : [branchOption.scope]),
       ...(sessionOption === undefined ? [] : [sessionOption.scope]),
       ...turnOptions.map((option) => option.scope),
     ]) {
@@ -490,6 +504,7 @@ export function ChangesToolbar({
               {workingTreeScopeOptions(snapshot).map((option) => (
                 <ScopeRadioItem key={changesScopeValue(option.scope)} option={option} />
               ))}
+              {branchOption !== undefined && <ScopeRadioItem option={branchOption} />}
               {repository !== undefined && (
                 <MenuSub>
                   <MenuSubTrigger

@@ -10,14 +10,12 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGitFeed } from "@nyte-ai/sdk/react";
 import { listenerSet } from "../lib/listener-set.ts";
 
-/** A folder's repository as `git.watch` sends it: the old SDK's `GitStatus`. */
 export type GitStatus = WorkspaceChange;
 
 const refreshes = new Map<string, number>();
 
 const refreshListeners = listenerSet();
 
-/** Reads a folder's changes again, the old `refreshVcs`: every read keyed on the folder starts over. */
 export function refreshVcs(folder: string | undefined): void {
   if (folder === undefined) return;
   refreshes.set(folder, (refreshes.get(folder) ?? 0) + 1);
@@ -138,6 +136,25 @@ export function useVcsChanges(
   );
 }
 
+export function useDefaultBranch(
+  connection: Connection | undefined,
+  folder: string | undefined,
+  branch: string | undefined,
+  enabled: boolean,
+): string | undefined {
+  const key =
+    !enabled || connection === undefined || folder === undefined
+      ? undefined
+      : `${folder}\u0000${branch ?? ""}`;
+
+  const { data } = useRead(key, async () => ({
+    folder,
+    refs: await connected(connection).call("git.refs", { folder: folder ?? "" }),
+  }));
+
+  return data?.folder === folder ? data?.refs.default : undefined;
+}
+
 export interface LogPage {
   readonly items: readonly WorkspaceCommit[];
   readonly next: number | null;
@@ -187,7 +204,6 @@ export async function readGitPatches(
   return answer.patches;
 }
 
-/** Every dirty path of the folder's repository, past the 500 `git.watch` sends. */
 export async function dirtyPaths(connection: Connection, folder: string): Promise<string[]> {
   const status = await connection.call("git.status", { folder });
 

@@ -86,7 +86,7 @@ test("a link opens in the Browser tab already on that address, else in a new one
   store.dispatch(FOLDER, {
     kind: "patch",
     id: "t1",
-    change: { kind: "browser", patch: { url: "https://a.test/next" } },
+    change: (tab) => (tab.kind === "browser" ? { ...tab, url: "https://a.test/next" } : tab),
   });
 
   expect(store.getView(FOLDER).tabs[0]).toMatchObject({ url: "https://a.test/next" });

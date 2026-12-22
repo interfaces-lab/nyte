@@ -4,7 +4,7 @@ import type { createPatchLoader, PatchEntry } from "./changes-patches.ts";
 import { changedStat, changedStatus, scopeFiles } from "@nyte-ai/sdk/view";
 import type { FileStatus, GitComparison, LineStat } from "@nyte-ai/sdk/view";
 import type { GitStatus } from "./git.ts";
-import { patchDigest } from "../shared/diff-view.tsx";
+import { patchDigest } from "../shared/patch-digest.ts";
 import type { ViewedState } from "./changes-viewed.ts";
 import { EMPTY_PATCH, patchStackSection } from "./stacked-diff.ts";
 import { changesScopeValue } from "./model.ts";
@@ -28,7 +28,6 @@ interface RecordedChangeRow {
 
 export type ChangeRow = VcsChangeRow | RecordedChangeRow;
 
-/** What `git.changes` answers, the old SDK's `ChangeSet`. */
 type ChangeSet = Result<"git.changes">;
 
 export type PatchSnapshot = ReturnType<ReturnType<typeof createPatchLoader>["getSnapshot"]>;
@@ -43,7 +42,6 @@ interface ResolvedChangesScope {
   readonly scope: WorkbenchChangesScope;
   readonly value: string;
   readonly rows: ChangeRow["source"];
-  /** The run snapshots a chat or turn scope compares; the old `ChangeSource`. */
   readonly recorded: GitComparison | undefined;
 }
 
@@ -72,7 +70,7 @@ export function resolveChangesScope(
     rows:
       active.kind === "thread" || active.kind === "turn"
         ? "recorded"
-        : active.kind === "commit"
+        : active.kind === "commit" || active.kind === "branch"
           ? "commit"
           : "working",
     recorded,
@@ -354,6 +352,8 @@ function emptyScopeText(scope: WorkbenchChangesScope): string {
       return "This chat made no file changes";
     case "turn":
       return "This turn made no file changes";
+    case "branch":
+      return `No changes since ${scope.base}`;
     case "commit":
       return "This commit changed no files";
     default: {

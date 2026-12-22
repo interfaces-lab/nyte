@@ -1,14 +1,20 @@
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import type { LineStat } from "@nyte-ai/sdk/view";
-import { patchDigest } from "../shared/diff-view.tsx";
+import { patchDigest } from "../shared/patch-digest.ts";
+import { diffSide, placeComment } from "./diff-comment.ts";
+import type { DiffComment } from "./diff-comment.ts";
 import type { ChangeStackSection } from "./stacked-diff.ts";
 
 export type ChangesStackItem = ChangeStackSection & { readonly stat: LineStat };
 
+export type StackNote =
+  | { readonly kind: "notice"; readonly text: string }
+  | { readonly kind: "comment"; readonly comment: DiffComment };
+
 interface CachedItem {
   readonly payload: string;
-  readonly item: CodeViewItem<string>;
+  readonly item: CodeViewItem<StackNote>;
 }
 
 function placeholderDiff(path: string): FileDiffMetadata {
@@ -32,8 +38,8 @@ export function createChangesCodeViewItems() {
   const cachedItem = (
     id: string,
     payload: string,
-    make: (cached: CodeViewItem<string> | undefined) => CodeViewItem<string>,
-  ): CodeViewItem<string> => {
+    make: (cached: CodeViewItem<StackNote> | undefined) => CodeViewItem<StackNote>,
+  ): CodeViewItem<StackNote> => {
     const cached = cachedById.get(id);
 
     if (cached?.payload === payload) return cached.item;
@@ -43,9 +49,13 @@ export function createChangesCodeViewItems() {
     return item;
   };
 
-  return (sources: readonly ChangesStackItem[], collapsedPaths: readonly string[]) => {
+  return (
+    sources: readonly ChangesStackItem[],
+    collapsedPaths: readonly string[],
+    comment: DiffComment | undefined,
+  ) => {
     const collapsed = new Set(collapsedPaths);
-    const nextItems: CodeViewItem<string>[] = [];
+    const nextItems: CodeViewItem<StackNote>[] = [];
     const sourceById = new Map<string, ChangesStackItem>();
 
     for (const source of sources) {
@@ -56,12 +66,33 @@ export function createChangesCodeViewItems() {
       if (source.kind === "diff" && source.files.length > 0) {
         source.files.forEach((fileDiff, index) => {
           const id = index === 0 ? path : `${path}\u0000${String(index)}`;
-          const payload = `diff\u0000${source.digest}\u0000${folded}`;
+          const placed =
+            comment === undefined || comment.id !== id
+              ? undefined
+              : placeComment(fileDiff, comment);
+          const note =
+            placed === undefined
+              ? ""
+              : `${placed.lines.side}${String(placed.lines.start)}-${String(placed.lines.end)}@${String(placed.anchor)}`;
+          const payload = `diff\u0000${source.digest}\u0000${folded}\u0000${note}`;
           nextItems.push(
             cachedItem(id, payload, () => ({
               id,
               type: "diff",
               fileDiff,
+              annotations:
+                comment === undefined || placed === undefined
+                  ? undefined
+                  : [
+                      {
+                        side: diffSide(comment.lines.side),
+                        lineNumber: placed.anchor,
+                        metadata: {
+                          kind: "comment",
+                          comment: { ...comment, lines: placed.lines },
+                        },
+                      },
+                    ],
               collapsed: pathCollapsed,
             })),
           );
@@ -103,7 +134,10 @@ export function createChangesCodeViewItems() {
               cached?.type === "file" && cached.file.cacheKey === cacheKey
                 ? cached.file
                 : { name: path, contents, lang: "text", cacheKey },
-            annotations: notice === undefined ? undefined : [{ lineNumber: 0, metadata: notice }],
+            annotations:
+              notice === undefined
+                ? undefined
+                : [{ lineNumber: 0, metadata: { kind: "notice", text: notice } }],
             collapsed: pathCollapsed,
           };
         }),

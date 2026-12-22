@@ -9,31 +9,18 @@ import { resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { BrowserSurfaces, readOwner } from "./browser.ts";
 import { BrowserHistoryStore } from "./browser-history.ts";
 import { BrowserShieldStore } from "./browser-shield.ts";
+import { servePreview } from "./file-preview.ts";
+import type { LocalProxyHandle } from "../local-proxy.ts";
 import { trustedSender } from "../trusted-sender.ts";
 import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys.ts";
 
-/** The integrated browser's main-process side, as {@link startBrowserHost} returns it. */
 export interface BrowserHost {
-  /** Every page the app windows host, Browser tabs and agent pages alike. */
   readonly surfaces: BrowserSurfaces;
-  /**
-   * Lets the window host page guests and use the browser's IPC calls. Its pages are released when
-   * it closes or crashes. A reload keeps them for the renderer that loads next.
-   */
   hostWindow(window: BrowserWindow): void;
-  /**
-   * Removes the IPC handlers, closes every guest, takes the handlers off the shared session and
-   * saves the history.
-   */
   stop(): void;
 }
 
-/**
- * Starts the integrated browser's main-process side. The app windows host every page as a
- * `<webview>` guest, and this answers their renderers' browser calls. It refuses a call unless it
- * comes from the main frame of a window passed to {@link BrowserHost.hostWindow}.
- */
-export function startBrowserHost(): BrowserHost {
+export function startBrowserHost(proxy: LocalProxyHandle | undefined): BrowserHost {
   const windows = new Map<HostWindow, BrowserWindow>();
 
   const appWindow = (id: HostWindow | undefined): BrowserWindow | undefined => {
@@ -72,6 +59,7 @@ export function startBrowserHost(): BrowserHost {
 
       if (window !== undefined) send(window, event);
     },
+    preview: (request) => servePreview(proxy, request),
     pagePreload: join(import.meta.dirname, "../preload/browser-page.cjs"),
     forwardKey: ({ surface, window: id, contents, key }) => {
       const window = windows.get(id);

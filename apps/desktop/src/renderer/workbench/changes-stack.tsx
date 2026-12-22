@@ -42,13 +42,16 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ReviewCheckbox } from "./changes-sidebar.tsx";
 import { changesShortcutAction } from "./changes-toolbar.tsx";
-import { useCodeViewFind } from "../editor/code-view-find.ts";
-import type { CodeViewFind } from "../editor/code-view-find.ts";
+import { useCodeViewFind } from "./code-view-find.ts";
+import type { CodeViewFind } from "./code-view-find.ts";
 import { FindWidget } from "./find-widget.tsx";
 import type { FindWidgetHandle } from "./find-widget.tsx";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { createChangesCodeViewItems } from "./changes-stack-code-view.ts";
-import type { ChangesStackItem } from "./changes-stack-code-view.ts";
+import type { ChangesStackItem, StackNote } from "./changes-stack-code-view.ts";
+import { commentAt, commentOnFirstChange } from "./diff-comment.ts";
+import type { DiffComment } from "./diff-comment.ts";
+import { addCommentToChat, CommentBox } from "../shared/comment-box.tsx";
 import type { ChangesLayout } from "./changes-view-options.ts";
 import type { ViewedState } from "./changes-viewed.ts";
 import { ChangeStats } from "../shared/change-stats.tsx";
@@ -160,17 +163,13 @@ function stackMetrics(codeFontSize: number) {
   return made;
 }
 
-const onPostRender: CodeViewReactOptions<string, undefined>["onPostRender"] = (
+const onPostRender: CodeViewReactOptions<StackNote, undefined>["onPostRender"] = (
   node,
   _instance,
   phase,
 ) => {
   if (phase !== "unmount") adaptDiffExpanders(node);
 };
-
-function renderNotice(...[annotation]: CodeViewAnnotationArgs<string>): ReactElement {
-  return <div {...props(text.sm, styles.notice)}>{annotation.metadata}</div>;
-}
 
 interface ScrollReport {
   top: number;
@@ -192,6 +191,7 @@ interface HeaderInputs {
   readonly onViewedChange: (path: string, viewed: boolean) => void;
   readonly onRevertPath: ((path: string) => void) | undefined;
   readonly onExpand: (path: string) => void;
+  readonly onComment: (id: string) => void;
 }
 
 interface HeaderView {
@@ -202,6 +202,7 @@ interface HeaderView {
   readonly viewed: ViewedState;
   readonly demand: ((path: string) => () => void) | undefined;
   readonly revertable: boolean;
+  readonly commentable: boolean;
 }
 
 function createHeaderStore() {
@@ -236,12 +237,12 @@ function createHeaderStore() {
 type HeaderStore = ReturnType<typeof createHeaderStore>;
 
 /**
- * The stacked diffs of one Changes scope. A scroll restore or focus reveal waits until `visible`:
- * Pierre's `CodeView` drops a scroll request on a root with no layout, so one made while the
- * panel is hidden would be lost.
+ * Pierre's `CodeView` drops a scroll request on a root with no layout, so one made while the panel
+ * is hidden would be lost.
  */
 export function ChangesStack({
   ref,
+  root: repositoryRoot,
   visible,
   items,
   collapsedPaths,
@@ -262,6 +263,7 @@ export function ChangesStack({
   onDemandPatch,
 }: {
   readonly ref?: Ref<ChangesStackHandle>;
+  readonly root: string;
   readonly visible: boolean;
   readonly items: readonly ChangesStackItem[];
   readonly collapsedPaths: readonly string[];
@@ -283,11 +285,13 @@ export function ChangesStack({
 }): ReactElement {
   const shown = useAppearance();
   const root = useRef<HTMLDivElement>(null);
-  const viewer = useRef<CodeViewHandle<string, undefined>>(null);
+  const viewer = useRef<CodeViewHandle<StackNote, undefined>>(null);
   const restore = useRef<number | undefined>(scrollTop);
   const appliedFocusRevision = useRef(0);
   const [codeItems] = useState(createChangesCodeViewItems);
-  const model = codeItems(items, collapsedPaths);
+  const [comment, setComment] = useState<DiffComment | undefined>(undefined);
+  const commentWords = useRef("");
+  const model = codeItems(items, collapsedPaths, comment);
   const collapsed = new Set(collapsedPaths);
 
   const scrollReport = useRef<ScrollReport>({
@@ -316,13 +320,23 @@ export function ChangesStack({
     unsafeCSS: STACK_CSS,
     onPostRender,
     searchOptions: { disableShortcuts: true, renderSearchPanel },
+    enableGutterUtility: true,
+    onGutterUtilityClick: (range, { item, instance }) => {
+      const path = model.sourceById.get(item.id)?.path;
+
+      if (item.type !== "diff" || path === undefined) return;
+      const diff = "fileDiff" in instance ? (instance.fileDiff ?? item.fileDiff) : item.fileDiff;
+      const picked = commentAt(diff, range);
+
+      if (picked !== undefined) setComment({ id: item.id, path, ...picked });
+    },
     onItemCollapsedChange: (item, next) => {
       const latest = headers.get();
       const source = latest?.sources.get(item.id);
 
       if (source !== undefined && next.collapsed !== true) latest?.onExpand(source.path);
     },
-  } satisfies CodeViewReactOptions<string, undefined>;
+  } satisfies CodeViewReactOptions<StackNote, undefined>;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- restores the imperative viewer's scroll before paint
   useLayoutEffect(() => {
@@ -364,6 +378,15 @@ export function ChangesStack({
     onViewedChange,
     onRevertPath,
     onExpand,
+    onComment: (id) => {
+      const path = model.sourceById.get(id)?.path;
+      const item = viewer.current?.getItem(id);
+
+      if (item?.type !== "diff" || path === undefined) return;
+      const picked = commentOnFirstChange(item.fileDiff);
+
+      if (picked !== undefined) setComment({ id, path, ...picked });
+    },
   };
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the latest inputs to the headers Pierre renders, which subscribe to their own slice
@@ -374,9 +397,38 @@ export function ChangesStack({
     if (root.current !== null) applyDiffScopes(root.current);
   }, [shown]);
 
-  const renderHeader = (codeItem: CodeViewItem<string>): ReactElement => (
+  const renderHeader = (codeItem: CodeViewItem<StackNote>): ReactElement => (
     <StackHeader id={codeItem.id} headers={headers} />
   );
+
+  const closeComment = (): void => {
+    commentWords.current = "";
+    setComment(undefined);
+    viewer.current?.clearSelectedLines();
+  };
+
+  const renderNote = (...[{ metadata }]: CodeViewAnnotationArgs<StackNote>): ReactElement => {
+    if (metadata.kind === "notice") {
+      return <div {...props(text.sm, styles.notice)}>{metadata.text}</div>;
+    }
+    const { path, lines, code } = metadata.comment;
+
+    return (
+      <CommentBox
+        lines={lines}
+        initialWords={commentWords.current}
+        onWords={(words) => {
+          commentWords.current = words;
+        }}
+        onCancel={closeComment}
+        onSend={(words) => {
+          const absolute = `${repositoryRoot.replace(/\/+$/u, "")}/${path}`;
+
+          if (addCommentToChat({ path: absolute, lines, code, words })) closeComment();
+        }}
+      />
+    );
+  };
 
   const settleLater = (): void => {
     const report = scrollReport.current;
@@ -438,7 +490,7 @@ export function ChangesStack({
             node.dataset.changesStack = "";
           }}
           renderCustomHeader={renderHeader}
-          renderAnnotation={renderNotice}
+          renderAnnotation={renderNote}
           onScroll={(top, instance) => {
             const report = scrollReport.current;
             report.top = top;
@@ -531,6 +583,14 @@ function StackHeader({
           </span>
         )}
       </Collapsible.Trigger>
+      {view.commentable && !collapsed && (
+        <Button
+          iconOnly
+          icon="bubble"
+          aria-label={`Comment on ${path}`}
+          onClick={() => headers.get()?.onComment(id)}
+        />
+      )}
       {view.revertable && (
         <Button
           iconOnly
@@ -570,6 +630,7 @@ function headerView(inputs: HeaderInputs | undefined, id: string): HeaderView | 
     viewed: inputs.viewedState(source.path),
     demand: inputs.demand,
     revertable: inputs.onRevertPath !== undefined,
+    commentable: source.kind === "diff",
   };
 }
 
@@ -583,7 +644,8 @@ function sameHeaderView(left: HeaderView | undefined, right: HeaderView | undefi
     left.collapsed === right.collapsed &&
     left.viewed === right.viewed &&
     left.demand === right.demand &&
-    left.revertable === right.revertable
+    left.revertable === right.revertable &&
+    left.commentable === right.commentable
   );
 }
 

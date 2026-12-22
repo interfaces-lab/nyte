@@ -6,8 +6,7 @@ import type {
   BrowserKey,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
-import { openUrl } from "../workbench/commands.ts";
-import { browserSurface } from "../workbench/model.ts";
+import { browserSurface, openUrl } from "./browser-kind.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import type { WorkbenchStore } from "../workbench/store.ts";
@@ -121,7 +120,7 @@ export function applyBrowserEvent(
     workbench.dispatch(tab.view, {
       kind: "patch",
       id: tab.id,
-      change: { kind: "browser", patch: { url: state.url } },
+      change: (open) => (open.kind === "browser" ? { ...open, url: state.url } : open),
     });
   }
 }
@@ -163,10 +162,6 @@ export function claimBrowserSurface(surface: string): void {
   if (!views.has(surface)) set(surface, EMPTY);
 }
 
-/**
- * Opens a Browser tab on a page a chat's agent opened, the old `browser_agent_opened`. It opens
- * in the background beside the tab shown; a closed workbench, which shows no tabs, opens on it.
- */
 export function applyBrowserAgentOpened(
   store: Pick<WorkbenchStore, "dispatch" | "getView">,
   view: WorkbenchViewKey,
@@ -179,7 +174,6 @@ export function applyBrowserAgentOpened(
   });
 }
 
-/** Closes the Browser tab on a page its agent closed, in whichever folder's workbench has it. */
 export function applyBrowserAgentClosed(
   store: Pick<WorkbenchStore, "dispatch" | "getSnapshot">,
   surface: string,
@@ -189,7 +183,6 @@ export function applyBrowserAgentClosed(
   if (tab !== undefined) store.dispatch(tab.view, { kind: "close", id: tab.id });
 }
 
-/** Closes every Browser tab of a folder's workbench, the agents' included. */
 export function closeBrowserTabs(
   store: Pick<WorkbenchStore, "dispatch" | "getView">,
   view: WorkbenchViewKey,
@@ -206,15 +199,12 @@ export function forgetBrowserSurface(surface: string): void {
   publish(next);
 }
 
-export function useBrowserSurfaces(): ReadonlyMap<string, BrowserSurfaceView> {
-  return useSyncExternalStore(
-    listeners.subscribe,
-    () => views,
-    () => views,
-  );
+export const subscribeBrowserSurfaces = listeners.subscribe;
+
+export function readBrowserSurface(surface: string): BrowserSurfaceView {
+  return views.get(surface) ?? EMPTY;
 }
 
-/** The page state, downloads, find bar and sign-in request of one Browser tab's surface. */
 export function useBrowserSurface(surface: string): BrowserSurfaceView {
   return useSyncExternalStore(
     listeners.subscribe,
