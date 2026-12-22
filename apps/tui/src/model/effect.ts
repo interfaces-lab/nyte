@@ -39,6 +39,7 @@ export type RepliedCall =
   | CallWith<"files.watch">
   | CallWith<"git.changes", { readonly run: IdRun }>
   | CallWith<"git.refs">
+  | CallWith<"models.refresh">
   | CallWith<"runs.stop">;
 
 /**

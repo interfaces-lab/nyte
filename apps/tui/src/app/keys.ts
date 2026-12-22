@@ -37,7 +37,6 @@ export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Sto
       priority: 31,
       enabled: () => dialog()?.kind === "list",
       messageByKey: {
-        "ctrl+d": { kind: "key", key: "^d" },
         "ctrl+s": { kind: "key", key: "^s" },
         "ctrl+u": { kind: "key", key: "^u" },
         "ctrl+x": { kind: "key", key: "^x" },

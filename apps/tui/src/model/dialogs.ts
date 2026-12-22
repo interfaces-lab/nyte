@@ -795,7 +795,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
       return {
         title: "Model for new chats",
         status: catalogStatus(state.models),
-        hint: "enter choose · ctrl+d make it the default · ctrl+s star · ctrl+x hide · esc close",
+        hint: "enter choose · ctrl+s star · ctrl+x hide · esc close",
       };
     case "thinking":
       return {
@@ -806,7 +806,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
             : thinkingItems(state).length === 0
               ? "The model in effect has no thinking levels."
               : null,
-        hint: "enter choose · ctrl+d make it the default · esc close",
+        hint: "enter choose · esc close",
       };
     case "settings":
       return {

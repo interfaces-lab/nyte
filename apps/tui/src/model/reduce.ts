@@ -4,6 +4,7 @@ import type {
   ChatsRunView,
   ChatsTree,
   ModelsStep,
+  Result,
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
 import {
@@ -364,12 +365,35 @@ function replied(state: State, msg: ReplyFact): Step {
             : dialog,
         ),
       );
+    case "models.refresh":
+      return stay({ ...state, notice: { tone: "ok", text: refreshedModels(msg.result) } });
     default: {
       const _exhaustive: never = msg;
 
       return _exhaustive;
     }
   }
+}
+
+const NAMED_MODELS = 3;
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+function changedModels(verb: string, models: readonly { readonly name: string }[]): string[] {
+  const names = [...new Set(models.map((model) => model.name))];
+  if (names.length === 0) return [];
+  const shown = names.slice(0, NAMED_MODELS);
+  const rest = names.length - shown.length;
+
+  return [`${verb} ${LIST.format(rest > 0 ? [...shown, `${rest} more`] : shown)}.`];
+}
+
+function refreshedModels(result: Result<"models.refresh">): string {
+  const parts = [
+    ...changedModels("Added", result.added),
+    ...changedModels("Removed", result.removed),
+  ];
+
+  return parts.length === 0 ? "No models were added or removed." : parts.join(" ");
 }
 
 function loginStepped(state: State, id: string, step: ModelsStep): Step {
@@ -904,6 +928,14 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
       text: sent,
       delivery,
     },
+    ...(state.chat.created || choice.model === undefined
+      ? []
+      : [
+          call("models.set_default", {
+            model: choice.model,
+            ...(choice.thinking === undefined ? {} : { thinking: choice.thinking }),
+          }),
+        ]),
     { kind: "scroll", to: "latest" },
   );
 }

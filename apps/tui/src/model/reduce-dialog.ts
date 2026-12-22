@@ -680,7 +680,11 @@ function runCommand(state: State, id: string): Step {
     case "quit":
       return stay(state, { kind: "exit", code: 0 });
     case "refresh-models":
-      return stay(state, call("models.refresh", {}, "Downloaded the model catalog."), FOCUS);
+      return stay(
+        state,
+        { kind: "call", method: "models.refresh", params: {}, reply: null },
+        FOCUS,
+      );
     case "chats":
     case "models":
     case "thinking":
@@ -716,13 +720,6 @@ export function listKey(state: State, dialog: List, key: string): Step {
       (candidate) => candidate.model.provider === base.provider && candidate.model.id === base.id,
     );
 
-    if (key === "^d") {
-      return stay(
-        state,
-        call("models.set_default", { model }, `${model.id} is the default for new chats.`),
-      );
-    }
-
     if (key === "^s") {
       return stay(
         state,
@@ -733,15 +730,6 @@ export function listKey(state: State, dialog: List, key: string): Step {
     return key === "^x"
       ? stay(state, call("models.set_listing", { model: base, hidden: true }))
       : stay(state);
-  }
-
-  const level = purpose.kind === "thinking" && key === "^d" ? readThinking(selected) : undefined;
-
-  if (level !== undefined) {
-    return stay(
-      state,
-      call("models.set_default", { thinking: level }, `New chats think at ${level} by default.`),
-    );
   }
 
   if (purpose.kind === "tree" && key === "^u") {
