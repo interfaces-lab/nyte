@@ -100,7 +100,6 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ws.CloseNow() })
 
-	// The client reads nothing yet, so it answers no ping: it is asleep too.
 	for range 3 {
 		select {
 		case <-slept:
@@ -126,8 +125,6 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 	}
 }
 
-// pacedConn is a connection whose writes each wait for a tick, as a slow
-// network does.
 type pacedConn struct {
 	net.Conn
 	tick *time.Ticker
@@ -138,7 +135,6 @@ func (c *pacedConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// pacedListener accepts connections as pacedConns that share tick.
 type pacedListener struct {
 	net.Listener
 	tick *time.Ticker
@@ -155,9 +151,6 @@ func (l *pacedListener) Accept() (net.Conn, error) {
 func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
 	t.Parallel()
 
-	// Each 16 KiB piece takes one 25ms tick, so a 32 KiB fragment holds the
-	// frame lock for about 50ms, longer than Answer (40ms). The write still
-	// makes progress well inside Stall (500ms).
 	tick := time.NewTicker(25 * time.Millisecond)
 	t.Cleanup(tick.Stop)
 

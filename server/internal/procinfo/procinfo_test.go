@@ -1,6 +1,7 @@
 package procinfo_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,8 +50,16 @@ func TestAProcessArgumentsAndFolderAreRead(t *testing.T) {
 	if own, err := procinfo.Own(); err != nil || !slices.Contains(own, cmd.Process.Pid) {
 		t.Errorf("Own missing child pid %d: err=%v", cmd.Process.Pid, err)
 	}
-	if env, err := procinfo.Environ(os.Getpid()); err != nil || !slices.Contains(env, "PATH="+os.Getenv("PATH")) {
-		t.Errorf("Environ missing PATH: %q, %v", env, err)
+	var env procinfo.EnvReader
+	path := []byte("PATH=" + os.Getenv("PATH"))
+	if matched, readable := env.Any(os.Getpid(), func(entry []byte) bool { return bytes.Equal(entry, path) }); !matched || !readable {
+		t.Errorf("Any said PATH matched %t and the environment is readable %t, want both", matched, readable)
+	}
+	if matched, _ := env.Any(cmd.Process.Pid, func(entry []byte) bool { return bytes.Equal(entry, []byte("sleep")) }); matched {
+		t.Error("Any matched an argument, want only the environment")
+	}
+	if _, readable := env.Any(1<<30, func([]byte) bool { return true }); readable {
+		t.Error("Any on nonexistent PID read an environment, want none")
 	}
 	if _, err := procinfo.Argv(1 << 30); err == nil {
 		t.Error("Argv on nonexistent PID succeeded, want error")

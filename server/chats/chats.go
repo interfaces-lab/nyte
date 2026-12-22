@@ -1,115 +1,85 @@
-// Package chats keeps the chats: their entries and the runs that write them,
-// the engines that claim those runs, the tools the server runs for them, and
-// the watches that follow it all.
 package chats
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json/jsontext"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/required"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// Folders reaches the folders runs work in: it snapshots their repositories,
-// stores the files runs write, reads text as editors share it, and makes work
-// trees for new chats.
 type Folders interface {
-	// Snapshot records the files of folder's repository as they are now and
-	// returns the ID of the git tree that holds them, or "" when it can't.
 	Snapshot(ctx context.Context, folder string) string
-	// Keep stores content, the text of path, as a blob in the snapshots of
-	// folder's repository and returns its ID, or "" when it can't.
 	Keep(ctx context.Context, folder, path string, content []byte) string
-	// Tree stores a git tree of files, each path mapped to a blob Keep
-	// stored, and returns its ID, or "" when it can't.
 	Tree(ctx context.Context, folder string, files map[string]string) string
-	// ReadText returns the text of path in folder, with the unsaved changes
-	// an editor shares.
 	ReadText(folder, path string) (string, error)
-	// Worktree makes a linked work tree of folder's repository, named name,
-	// on a new branch that starts at from, or at HEAD when from is empty. It
-	// returns the folder inside the work tree that matches folder. A work tree
-	// already made under name is returned as it is.
 	Worktree(ctx context.Context, folder, name, branch, from string) (string, error)
-	// MainFolder returns the folder that matches folder in the main checkout
-	// of its repository, or folder itself when it isn't in a linked work tree.
 	MainFolder(ctx context.Context, folder string) (string, error)
 }
 
-// Reviewer keeps what agents write until the owner reviews it.
 type Reviewer interface {
-	// Written is told that an agent of chat wrote path, an absolute path.
-	// oldText is what the file held before and newText what it holds now;
-	// either is nil when the file was absent.
 	Written(ctx context.Context, chat id.Chat, path string, oldText, newText *string)
 }
 
-// Resources reads the instructions a folder gives its runs.
 type Resources interface {
 	Instructions(ctx context.Context, folder string) (resources.Instructions, error)
 }
 
-// Catalog checks the models a chat may answer with, and picks the model for a
-// chat that names none.
 type Catalog interface {
-	// Check returns an error when model isn't one a provider offers.
 	Check(model store.Model) error
-	// Starting returns the model a run of a chat that names none answers
-	// with, given the default the owner chose, the models the providers list
-	// and the providers that are disabled.
 	Starting(chosen store.Default, listings []store.Listing, disabled []string) store.Default
 }
 
-// Chats serves the chats, their entries and inboxes, and the runs that write
-// them. Make one with [New] and set its exported fields before it serves a
-// method. Its methods are safe for concurrent use.
-type Chats struct {
-	// Trees records the process trees runs.hold names and the commands the
-	// broker runs, so a server that crashed ends them when it starts again.
-	Trees *tree.Ledger
-	// After times how long Stop waits for an engine to confirm; time.After
-	// when nil.
-	After func(time.Duration) <-chan time.Time
-	// Outputs is the folder of attachments, where runs.result keeps a tool's
-	// whole output when it is longer than a result holds.
-	Outputs string
-	// Asking says whether a run is waiting on the owner's answer to something
-	// it asked; nothing is when nil. Wake the chat's watchers when it changes.
-	Asking func(run id.Run) bool
-	// Review is told of every file an agent writes, in the order they were
-	// written; nothing is when nil.
-	Review Reviewer
-	// ToolInput hears the input of each call to a tool that streams it,
-	// whole so far, each time more arrives; nothing does when nil. It is
-	// called outside any lock, and may hear a shorter input after a longer
-	// one when progress arrives at once.
+type Options struct {
+	Store     *store.Store
+	Folders   Folders
+	Version   string
+	Catalog   Catalog
+	Resources Resources
+	Trees     *tree.Ledger
+	Outputs   string
+	Review    Reviewer
+	Asking    func(run id.Run) bool
 	ToolInput func(ToolInput)
-	// ReplyText hears the text of each reply a run streams, whole so far,
-	// each time more arrives while it holds a code fence, and the text of
-	// each message the run saves; nothing does when nil. It is called
-	// outside any lock, and may hear a shorter text after a longer one when
-	// progress arrives at once.
 	ReplyText func(ReplyText)
+	Present   func(tool string) (ToolView, bool)
 
+	Optional Optional
+}
+
+type Optional struct {
+	After func(time.Duration) <-chan time.Time
+}
+
+type Chats struct {
 	store     *store.Store
 	folders   Folders
 	version   string
 	catalog   Catalog
 	resources Resources
-	tools     Presenter
+	trees     *tree.Ledger
+	outputs   string
+	reviewer  Reviewer
+	asking    func(run id.Run) bool
+	toolInput func(ToolInput)
+	replyText func(ReplyText)
+	toolView  func(tool string) (ToolView, bool)
+	after     func(time.Duration) <-chan time.Time
 
-	mu             sync.Mutex
-	working        map[id.Run]*working
+	mu      sync.Mutex
+	working map[id.Run]*working
+	// settling are the runs being saved as ended, which Close waits for: a
+	// stopped one is saved before the snapshot of what it left.
+	settling       sync.WaitGroup
+	views          map[viewKey]*view
+	lists          map[int]*listView
 	workingChanged chan struct{}
 	sleep          sleep
 }
@@ -146,163 +116,38 @@ type updateParams struct {
 	Thinking store.Thinking `json:"thinking,omitzero"`
 }
 
-type listParams struct {
-	Query string `json:"query,omitzero"`
-	api.Object
-	Before   *Mark    `json:"before,omitzero"`
-	Parent   *id.Chat `json:"parent,omitzero"`
-	Archived bool     `json:"archived,omitzero"`
-	Side     bool     `json:"side,omitzero" jsonschema:"with parent, list only its side chats"`
-}
-
-type watchListParams struct {
-	api.Object
-	Limit int `json:"limit,omitzero"`
-}
-
 type helloParams struct {
 	api.Object
 	Version string `json:"version"`
 }
 
-// Mark is where a page of the list of chats ends: the last row's sequence and
-// chat. Pass it as before to read the next page.
-type Mark struct {
-	Sequence store.Sequence `json:"sequence"`
-	Chat     id.Chat        `json:"chat"`
-}
-
-// Row is one chat in the list of chats: what names it, where it is and what
-// its newest run is doing.
-type Row struct {
-	CreatedAt time.Time       `json:"created_at"`
-	Pinned    bool            `json:"pinned,omitzero"`
-	ID        id.Chat         `json:"id"`
-	Title     string          `json:"title"`
-	Folder    string          `json:"folder,omitzero"`
-	Project   string          `json:"project,omitzero" jsonschema:"on a chat in a linked work tree, the folder it belongs to instead of folder: the matching one in the repository's main checkout. It stays once the work tree is gone"`
-	Parent    *id.Chat        `json:"parent,omitzero"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	Sequence  store.Sequence  `json:"sequence"`
-	Status    store.RunStatus `json:"status,omitzero"`
-	Waiting   int             `json:"waiting,omitzero"`
-	Archived  bool            `json:"archived,omitzero"`
-	Settled   bool            `json:"settled,omitzero" jsonschema:"the owner settled the chat with chats.settle, and no run has started since"`
-	Unread    bool            `json:"unread,omitzero"`
-	Side      bool            `json:"side,omitzero" jsonschema:"the chat is a side chat of parent"`
-	Retrying  bool            `json:"retrying,omitzero" jsonschema:"the chat's run is going and waiting out a provider error before it tries again"`
-	Tools     []ToolKind      `json:"tools,omitzero" jsonschema:"the tool kinds the chat's runs may use, absent when they may use every kind"`
-	Model     *store.Model    `json:"model,omitzero" jsonschema:"the model the chat's next run answers with, absent when it follows the server's default"`
-	StartedAt time.Time       `json:"started_at,omitzero" jsonschema:"when the chat's going run started, while it goes"`
-	Error     string          `json:"error,omitzero" jsonschema:"with status failed, the error that ended the run, at most 512 bytes"`
-	Failure   store.Failure   `json:"failure,omitzero" jsonschema:"with status failed, the class of error that ended the run, when its engine gave one"`
-	New       bool            `json:"new,omitzero" jsonschema:"the chat has never run"`
-	Activity  *Activity       `json:"activity,omitzero" jsonschema:"on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"`
-}
-
-// ListChange is one event of chats.watch: the newest chats, the pinned ones,
-// and whether older chats are left.
-type ListChange struct {
-	api.Object
-	Pinned []Row `json:"pinned,omitzero"`
-	Chats  []Row `json:"chats"`
-	More   bool  `json:"more,omitzero"`
-}
-
-// ListPage is a page of the list of chats as chats.list reads it. It leaves
-// Pinned empty.
-type ListPage = ListChange
-
-const (
-	listRows  = 50
-	busyRows  = 50
-	titleSize = 200
-	errorSize = 512
-	listBytes = 48 << 10
-	listLimit = 1000
-)
-
-// New returns a Chats that keeps its chats in s. Its runs reach their folders
-// through folders, check models with catalog and read a folder's instructions
-// from folderResources. version is the server's, which engine.hello requires
-// an engine to match.
-func New(s *store.Store, folders Folders, version string, catalog Catalog, folderResources Resources) *Chats {
+func New(opts Options) (*Chats, error) {
+	if err := required.Check(opts); err != nil {
+		return nil, err
+	}
+	after := opts.Optional.After
+	if after == nil {
+		after = time.After
+	}
 	return &Chats{
-		store:          s,
-		folders:        folders,
-		version:        version,
-		catalog:        catalog,
-		resources:      folderResources,
+		store:          opts.Store,
+		folders:        opts.Folders,
+		version:        opts.Version,
+		catalog:        opts.Catalog,
+		resources:      opts.Resources,
+		trees:          opts.Trees,
+		outputs:        opts.Outputs,
+		reviewer:       opts.Review,
+		asking:         opts.Asking,
+		toolInput:      opts.ToolInput,
+		replyText:      opts.ReplyText,
+		toolView:       opts.Present,
+		after:          after,
 		working:        map[id.Run]*working{},
+		views:          map[viewKey]*view{},
+		lists:          map[int]*listView{},
 		workingChanged: make(chan struct{}),
-	}
-}
-
-func fit(rows []Row, budget *int) []Row {
-	for i := range rows {
-		size := rowJSONSize(&rows[i])
-		if size > *budget {
-			return rows[:i]
-		}
-		*budget -= size
-	}
-	return rows
-}
-
-// snapshotListLive reads, under c.mu, which chats' going runs are retrying and
-// what each is doing, for the rows built next. Both maps are nil while no run
-// is going.
-func (c *Chats) snapshotListLive() (retrying map[id.Chat]bool, now map[id.Chat]doing) {
-	c.mu.Lock()
-	if len(c.working) > 0 {
-		retrying = make(map[id.Chat]bool, len(c.working))
-		now = make(map[id.Chat]doing, len(c.working))
-		for _, work := range c.working {
-			if work.retry() != nil {
-				retrying[work.chat] = true
-			}
-			now[work.chat] = work.doing()
-		}
-	}
-	c.mu.Unlock()
-	return retrying, now
-}
-
-func (c *Chats) rowsWith(rows []store.Row, retrying map[id.Chat]bool, now map[id.Chat]doing) []Row {
-	if len(rows) == 0 {
-		return []Row{}
-	}
-	shown := make([]Row, len(rows))
-	for i, row := range rows {
-		title, _ := clip(row.Title, titleSize)
-		status := row.Status
-		if status == store.RunCompleted {
-			status = ""
-		}
-		shown[i] = Row{ID: row.ID, Pinned: row.Pinned, CreatedAt: row.CreatedAt, Title: title, Folder: row.Folder, Project: row.Project, Parent: row.Parent, UpdatedAt: row.UpdatedAt, Sequence: row.Sequence, Status: status, Waiting: row.Waiting, Archived: row.Archived, Settled: row.Settled, Unread: row.Unread, Side: row.Side, Tools: recast[ToolKind](row.Tools)}
-		shown[i].Retrying = retrying[row.ID] && row.Status.Live()
-		shown[i].Model, shown[i].New = row.Model, row.Status == ""
-		switch {
-		case row.Status.Live():
-			shown[i].StartedAt = row.RunCreatedAt
-			if row.Parent != nil {
-				shown[i].Activity = c.activityOf(now[row.ID])
-			}
-		case row.Status == store.RunFailed:
-			shown[i].Error, _ = clip(row.Error, errorSize)
-			shown[i].Failure = row.Failure
-		}
-	}
-	return shown
-}
-
-func (c *Chats) fitPage(rows []store.Row, count int, budget *int, retrying map[id.Chat]bool, now map[id.Chat]doing) ([]Row, bool) {
-	page := c.rowsWith(rows[:min(len(rows), count)], retrying, now)
-	shown := fit(page, budget)
-	if len(shown) == 0 && len(page) > 0 {
-		shown = page[:1]
-	}
-	return shown, len(shown) < len(rows)
+	}, nil
 }
 
 func (c *Chats) offered(model *store.Model) error {
@@ -312,8 +157,6 @@ func (c *Chats) offered(model *store.Model) error {
 	return c.catalog.Check(*model)
 }
 
-// Methods returns the API methods c serves: chats.*, turns.*, work.*,
-// entries.*, inbox.* and runs.*, engine.hello and usage.list.
 func (c *Chats) Methods() []api.Method {
 	const ids = " The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing."
 
@@ -347,7 +190,7 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("engine.hello", "Say that this engine is the server's own, once after connecting. version is the engine's and must be the server's, which server.version reports: the two ship together, and an engine of another version is refused as denied. What the engine offers it says with engine.publish.", c.hello),
 		api.Stream("runs.claim", "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the default models.list names, and absent when neither names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting. untitled says the chat still has the title its first message gave it, which chats.title can replace.", c.claimRun),
 		api.Stream("runs.continue", "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message. Refused as a conflict if the chat moved past after, is held, or already has a live run. Continuation runs are marked external and never requeued after a restart.", c.continueRun),
-		api.Stream("runs.hold", "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. When runs.stop ends the run's claim and runs.claim answers, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.", c.holdRun),
+		api.Stream("runs.hold", "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external, so a stopping server cuts it off instead of pausing it, and emits ready. When the run is claimed again, its claim has cut_off. When runs.stop ends the run's claim and runs.claim answers, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.", c.holdRun),
 		api.Define("runs.read", "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files. line is 1-based and limit caps the number of lines returned.", c.readFile, api.Repeatable),
 		api.Define("runs.progress", "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, a compaction, or the output of a tool the engine is running. A compaction's item says the run is summarizing the chat before it goes on; its text can be empty, and it is gone once runs.compact saves the summary. A retry notice replaces any earlier notice; give it attempt, the attempt that failed, and until, when the next starts, and its text says why, so the run shows it is retrying. A tool the engine runs before it saves the call, as an external harness does, is shown from the start by giving its item name, the tool's name, and input: text can then be empty, and turns.watch and work.watch carry the item with its name, label and tool, as a step has them, until its result is recorded. The first text or thinking after it replaces the notice and the previous draft. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.", c.progress),
 		api.Define("runs.append", "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them. A tool_call part carries the model's id for the call, the tool's name and its input. signature holds whatever the provider needs back with a part; the server keeps it as it is. usage is what the response took: its tokens and its cost, kept with the message and added to the run's. Every call needs a result before the next message, so appending with a call still open is refused."+ids, c.appendRun),
@@ -378,10 +221,7 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 		return api.None{}, err
 	}
 	if p.Worktree != nil {
-		branch := p.Worktree.Branch
-		if branch == "" {
-			branch = "nyte/" + p.ID.String()[len(p.ID.String())-8:]
-		}
+		branch := cmp.Or(p.Worktree.Branch, worktreeBranch(p.ID))
 		folder, err := c.folders.Worktree(ctx, p.Folder, p.ID.String(), branch, p.Worktree.From)
 		if err != nil {
 			return api.None{}, err
@@ -411,9 +251,11 @@ func (c *Chats) create(ctx context.Context, _ api.Owner, p createParams) (api.No
 	})
 }
 
-// projectOf returns the project a chat made in folder keeps: the matching
-// folder in its repository's main checkout when folder is in a linked work
-// tree, and "" when the chat belongs to folder itself.
+func worktreeBranch(chat id.Chat) string {
+	name := chat.String()
+	return "nyte/" + name[len(name)-8:]
+}
+
 func (c *Chats) projectOf(ctx context.Context, folder string) (string, error) {
 	if folder == "" {
 		return "", nil
@@ -456,348 +298,6 @@ func (c *Chats) update(ctx context.Context, _ api.Owner, p updateParams) (api.No
 		}
 		return store.SetChatThinking(ctx, tx, p.Chat, p.Thinking)
 	})
-}
-
-func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, error) {
-	if p.Parent != nil && p.Archived {
-		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: give parent or archived, not both; the chats an agent started are listed whether or not they are archived")
-	}
-	if p.Side && p.Parent == nil {
-		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: side lists a chat's side chats; give the chat as parent")
-	}
-	after := store.Top
-	if p.Before != nil {
-		after = store.Mark{Sequence: p.Before.Sequence, Chat: p.Before.Chat}
-	}
-	after.Query = p.Query
-	var listed []store.Row
-	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		var err error
-		switch {
-		case p.Side:
-			listed, err = store.SideRows(ctx, from, *p.Parent, after, listRows+1)
-		case p.Parent != nil:
-			listed, err = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
-		case p.Archived:
-			listed, err = store.ArchivedRows(ctx, from, after, listRows+1)
-		default:
-			listed, err = store.RootRows(ctx, from, after, listRows+1)
-		}
-		return err
-	}); err != nil {
-		return ListPage{}, err
-	}
-	left := listBytes
-	retrying, now := c.snapshotListLive()
-	shown, more := c.fitPage(listed, listRows, &left, retrying, now)
-	return ListPage{Chats: shown, More: more}, nil
-}
-
-// builtList is one event of chats.watch and the rows it was built from. A
-// watch keeps the last one so the next event can reuse what didn't change.
-type builtList struct {
-	// seq is the store's position the rows were read at.
-	seq    store.Sequence
-	roots  []store.Row
-	pinned []store.Row
-	busy   []store.Row
-	// busyDoing is what each busy row shown was doing, in the order of
-	// change.Chats after the roots.
-	busyDoing []doing
-	// rootsUsed is how many bytes of their budget the roots shown take.
-	rootsUsed int
-	// shownRoots is how many rows of change.Chats are roots; the rest are
-	// busy rows.
-	shownRoots int
-	change     ListChange
-	// unchanged says change is the event sent last, so nothing is sent.
-	unchanged bool
-	// hasPrevRow0 says only the newest root changed, in place, and prevRow0
-	// is that row as the event before had it, for patchList to diff against.
-	hasPrevRow0 bool
-	prevRow0    Row
-}
-
-// buildListChange fits next's rows into the byte budgets of a watch of rows
-// roots and sets next.change to the event they make.
-func (c *Chats) buildListChange(next *builtList, rows int, retrying map[id.Chat]bool, now map[id.Chat]doing) {
-	budget := listBytes * ((rows + listRows - 1) / listRows)
-	left := budget
-	shown, more := c.fitPage(next.roots, rows, &left, retrying, now)
-	next.shownRoots = len(shown)
-	next.rootsUsed = budget - left
-	beside := listBytes
-	var pins []Row
-	if len(next.pinned) > 0 {
-		pins = fit(c.rowsWith(next.pinned, retrying, now), &beside)
-	}
-	var working []Row
-	var busyDoing []doing
-	if len(next.busy) > 0 {
-		working = fit(c.rowsWith(next.busy[:min(len(next.busy), busyRows)], retrying, now), &beside)
-		if len(working) > 0 {
-			busyDoing = make([]doing, len(working))
-			for i, row := range working {
-				busyDoing[i] = now[row.ID]
-			}
-		}
-	}
-	next.busyDoing = busyDoing
-	listed := slices.Concat(shown, working)
-	if listed == nil {
-		listed = []Row{}
-	}
-	next.change = ListChange{Chats: listed, Pinned: pins, More: more}
-	next.unchanged = false
-}
-
-// listLiveChanged reports whether a going run of a chat last shows, other than
-// skip, has started or stopped retrying or doing something else since last was
-// built.
-func listLiveChanged(last *builtList, skip id.Chat, retrying map[id.Chat]bool, now map[id.Chat]doing) bool {
-	if len(last.busy) > len(last.busyDoing) {
-		return true
-	}
-	for _, rows := range [...][]Row{last.change.Chats, last.change.Pinned} {
-		for i := range rows {
-			if row := &rows[i]; row.ID != skip && row.Status.Live() && row.Retrying != retrying[row.ID] {
-				return true
-			}
-		}
-	}
-	for i, row := range last.change.Chats[last.shownRoots:] {
-		if row.ID == skip {
-			continue
-		}
-		if !last.busyDoing[i].same(now[row.ID]) {
-			return true
-		}
-	}
-	return false
-}
-
-// listSnapshot builds the next event of a watch of rows roots. Given the last
-// event, it avoids reading the store where it can: when nothing was written,
-// when only the newest chat's own going run wrote, or when only rows already
-// listed changed in place. Otherwise it reads every row again.
-func (c *Chats) listSnapshot(ctx context.Context, rows int, last *builtList) (builtList, error) {
-	if last != nil {
-		seq := c.store.Seq()
-		if seq == last.seq {
-			retrying, now := c.snapshotListLive()
-			next := *last
-			next.hasPrevRow0 = false
-			next.unchanged = !listLiveChanged(last, id.Chat{}, retrying, now)
-			if !next.unchanged {
-				c.buildListChange(&next, rows, retrying, now)
-			}
-			return next, nil
-		}
-		// The newest chat's going run wrote all that moved, which it holds.
-		if last.shownRoots > 0 && !last.change.More && c.store.LastDeleteSeq() <= last.seq &&
-			last.roots[0].Parent == nil && !last.roots[0].Archived && !last.roots[0].Pinned && last.roots[0].Status.Live() {
-			root := &last.roots[0]
-			retrying, now := c.snapshotListLive()
-			var at time.Time
-			hit := false
-			c.mu.Lock()
-			for _, w := range c.working {
-				if w.chat == root.ID {
-					at, hit = w.committedGlobal(last.seq, seq)
-					break
-				}
-			}
-			c.mu.Unlock()
-			if hit && !listLiveChanged(last, root.ID, retrying, now) {
-				row := last.change.Chats[0]
-				row.Sequence, row.UpdatedAt, row.Unread, row.Retrying = seq, at, true, retrying[root.ID]
-				budget := listBytes * ((rows + listRows - 1) / listRows)
-				if used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&row); used <= budget {
-					next := *last
-					next.seq, next.rootsUsed = seq, used
-					next.prevRow0, next.hasPrevRow0 = last.change.Chats[0], true
-					next.roots[0].Sequence, next.roots[0].UpdatedAt, next.roots[0].Unread = seq, at, true
-					next.change.Chats[0] = row
-					next.unchanged = false
-					return next, nil
-				}
-			}
-		}
-	}
-
-	var next builtList
-	unchanged := false
-	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		pos, err := from.Position(ctx)
-		if err != nil {
-			return err
-		}
-		if last != nil {
-			var deleted []id.Chat
-			if pos > c.store.Seq() || c.store.LastDeleteSeq() > last.seq {
-				if deleted, err = store.DeletedAfter(ctx, from, last.seq); err != nil {
-					return err
-				}
-			}
-			changed, err := store.ChangedRows(ctx, from, last.seq)
-			if err != nil {
-				return err
-			}
-			listed := func(row store.Row) bool {
-				return row.Parent == nil && !row.Archived && !row.Pinned &&
-					!slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == row.ID }) &&
-					slices.ContainsFunc(last.roots, func(r store.Row) bool { return r.ID == row.ID })
-			}
-			switch {
-			case len(deleted) > 0:
-			case len(changed) == 0:
-				next = *last
-				next.seq, next.hasPrevRow0, unchanged = pos, false, true
-				return nil
-			case !slices.ContainsFunc(changed, func(row store.Row) bool { return !listed(row) }):
-				roots := slices.Clone(last.roots)
-				for _, row := range changed {
-					roots[slices.IndexFunc(roots, func(r store.Row) bool { return r.ID == row.ID })] = row
-				}
-				slices.SortFunc(roots, func(a, b store.Row) int {
-					return cmp.Or(cmp.Compare(b.Sequence, a.Sequence), b.ID.Compare(a.ID))
-				})
-				next = builtList{seq: pos, roots: roots, pinned: last.pinned, busy: last.busy}
-				return nil
-			}
-		}
-
-		roots, err := store.RootRows(ctx, from, store.Top, rows+1)
-		if err != nil {
-			return err
-		}
-		pinned, err := store.PinnedRows(ctx, from, listRows)
-		if err != nil {
-			return err
-		}
-		busy, err := store.BusyChildRows(ctx, from)
-		if err != nil {
-			return err
-		}
-		next = builtList{seq: pos, roots: roots, pinned: pinned, busy: busy}
-		return nil
-	})
-	if err != nil {
-		return builtList{}, err
-	}
-
-	retrying, now := c.snapshotListLive()
-	if unchanged && !listLiveChanged(last, id.Chat{}, retrying, now) {
-		next.unchanged = true
-		return next, nil
-	}
-	c.buildListChange(&next, rows, retrying, now)
-	return next, nil
-}
-
-func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, snap *api.Snapshotter[ListChange]) (api.None, error) {
-	if p.Limit < 0 || p.Limit > listLimit {
-		return api.None{}, apiErrf(api.CodeBadRequest, "chats.watch: limit is %d; give from 1 to %d", p.Limit, listLimit)
-	}
-	rows := cmp.Or(p.Limit, listRows)
-	changed, forget := c.store.WatchList()
-	defer forget()
-
-	var last *builtList
-	for {
-		next, err := c.listSnapshot(ctx, rows, last)
-		if err != nil {
-			return api.None{}, err
-		}
-		var patch jsontext.Value
-		sent := next.unchanged
-		if !sent && last != nil && snap.TakesPatch() {
-			if patch, sent, err = patchList(last, &next); err != nil {
-				return api.None{}, err
-			}
-		}
-		switch {
-		case patch != nil:
-			err = snap.SendPatch(patch)
-		case !sent:
-			err = snap.Send(next.change)
-		}
-		if err != nil {
-			return api.None{}, err
-		}
-
-		last = &next
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
-}
-
-// patchList returns the patch that turns last's event into next's, and false
-// when it can't make one. It makes one only when at most 4 rows changed in
-// place and no row moved, joined or left.
-func patchList(last, next *builtList) (jsontext.Value, bool, error) {
-	was, now := last.change.Chats, next.change.Chats
-	if !next.hasPrevRow0 && (last.change.More != next.change.More || len(was) != len(now) || !slices.EqualFunc(last.change.Pinned, next.change.Pinned, sameRow)) {
-		return nil, false, nil
-	}
-	p := newObjPatch()
-	var mods []indexedPatch
-	for i := range now {
-		before := &was[i]
-		if i == 0 && next.hasPrevRow0 {
-			before = &next.prevRow0
-		} else if next.hasPrevRow0 {
-			break
-		}
-		if sameRow(*before, now[i]) {
-			continue
-		}
-		if before.ID != now[i].ID || len(mods) == 4 {
-			return nil, false, nil
-		}
-		if b, a := p.marshal(before), p.marshal(&now[i]); !bytes.Equal(b, a) {
-			mods = append(mods, indexedPatch{i, api.DiffJSON(b, a)})
-		}
-	}
-	if len(mods) > 0 {
-		p.array("chats", len(now), mods, nil)
-	}
-	patch, err := p.finish(nil)
-	return patch, true, err
-}
-
-// sameRow reports whether a and b show the same, field by field, without
-// marshalling them.
-func sameRow(a, b Row) bool {
-	if a.ID != b.ID || a.Sequence != b.Sequence || !a.UpdatedAt.Equal(b.UpdatedAt) || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder || a.Project != b.Project ||
-		a.Status != b.Status || a.Waiting != b.Waiting ||
-		a.Archived != b.Archived || a.Settled != b.Settled || a.Unread != b.Unread || a.Side != b.Side ||
-		a.Retrying != b.Retrying || a.Error != b.Error || a.Failure != b.Failure || a.New != b.New {
-		return false
-	}
-	if !a.CreatedAt.Equal(b.CreatedAt) || !a.StartedAt.Equal(b.StartedAt) {
-		return false
-	}
-	if (a.Parent == nil) != (b.Parent == nil) || (a.Parent != nil && *a.Parent != *b.Parent) {
-		return false
-	}
-	if (a.Model == nil) != (b.Model == nil) || (a.Model != nil && *a.Model != *b.Model) {
-		return false
-	}
-	if (a.Tools == nil) != (b.Tools == nil) || !slices.Equal(a.Tools, b.Tools) {
-		return false
-	}
-	if a.Activity == nil || b.Activity == nil {
-		return a.Activity == b.Activity
-	}
-	aa, ba := a.Activity, b.Activity
-	if aa.Kind != ba.Kind || aa.Name != ba.Name || aa.Label != ba.Label || !bytes.Equal(aa.Input, ba.Input) {
-		return false
-	}
-	return (aa.Tool == nil) == (ba.Tool == nil) && (aa.Tool == nil || *aa.Tool == *ba.Tool)
 }
 
 func (c *Chats) hello(_ context.Context, _ api.Engine, p helloParams) (api.None, error) {

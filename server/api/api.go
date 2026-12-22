@@ -1,6 +1,3 @@
-// Package api defines the server's methods and the services clients serve to
-// it, checks their params against schemas made from Go types, and describes
-// them all in one manifest.
 package api
 
 import (
@@ -21,8 +18,6 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// OwnerSocket and EngineSocket are the names of the sockets the owner and the
-// engine call on, in the server's folder.
 const (
 	OwnerSocket  = "nyte.sock"
 	EngineSocket = "engine.sock"
@@ -36,38 +31,30 @@ const (
 
 var emptyObject = jsontext.Value("{}")
 
-// Caller is who makes a call: an Owner, an Engine or a Stranger.
 type Caller interface {
 	schema() CallerSchema
 }
 
-// CallerSchema describes a caller in the manifest.
 type CallerSchema struct {
 	Name        string `json:"name"`
 	Socket      string `json:"socket"`
 	Description string `json:"description"`
 }
 
-// Owner is the server's owner, on their own machine or, with Device, on a
-// device paired with the server.
 type Owner struct {
 	Device *Device
 }
 
-// Stranger is a device on the tailnet that isn't paired with the server.
 type Stranger struct {
 	Device *Device
 }
 
-// Device is a device on the tailnet: its node key, its name and the login it
-// signed in with.
 type Device struct {
 	Key   string
 	Name  string
 	Login string
 }
 
-// Engine is the agent engine, as the connection it calls on.
 type Engine struct {
 	Connection uint64
 }
@@ -84,8 +71,6 @@ func (Stranger) schema() CallerSchema {
 	return CallerSchema{Name: "stranger", Socket: "the tailnet", Description: "a device on the tailnet that isn't paired with the server"}
 }
 
-// callersFor lists who may call a method that takes t: the caller it names,
-// or the owner and the engine for any Caller.
 func callersFor(t reflect.Type) (schemas []CallerSchema, names []string) {
 	schemas = []CallerSchema{Owner{}.schema(), Engine{}.schema()}
 	if t.Kind() != reflect.Interface {
@@ -97,11 +82,8 @@ func callersFor(t reflect.Type) (schemas []CallerSchema, names []string) {
 	return schemas, names
 }
 
-// Code says why a call was refused. The manifest's errors describe what each
-// code means and what a caller can do about it.
 type Code string
 
-// The codes a refused call answers with.
 const (
 	CodeBadRequest Code = "bad_request"
 	CodeDenied     Code = "denied"
@@ -118,8 +100,6 @@ const (
 	CodeInternal   Code = "internal"
 )
 
-// Wire is the code's byte on the binary wire: its place in codes, from 1. A
-// code not there is internal's, the last.
 func (c Code) Wire() uint8 {
 	var wire uint8
 	for _, s := range codes {
@@ -131,8 +111,6 @@ func (c Code) Wire() uint8 {
 	return wire
 }
 
-// CodeFromWire returns the code whose [Code.Wire] byte is b, or
-// [CodeInternal] when b names no code.
 func CodeFromWire(b uint8) Code {
 	if b < 1 || int(b) > len(codes) {
 		return CodeInternal
@@ -140,29 +118,20 @@ func CodeFromWire(b uint8) Code {
 	return codes[b-1].Code
 }
 
-// ErrStopping is why the server ends a connection when it stops.
 var ErrStopping = errors.New("the server is stopping")
 
-// ListenerClosedError is why the server ends a connection when the listener
-// it came in on closed.
 type ListenerClosedError string
 
-// Error returns the reason e holds.
 func (e ListenerClosedError) Error() string { return string(e) }
 
-// ErrListenerClosed is a ListenerClosedError that names no other reason.
 const ErrListenerClosed ListenerClosedError = "the server stopped listening where this connection came in"
 
 type connectionKey struct{}
 
-// WithConnection returns ctx carrying connection, the context that lives as
-// long as the caller's connection does.
 func WithConnection(ctx, connection context.Context) context.Context {
 	return context.WithValue(ctx, connectionKey{}, connection)
 }
 
-// Connection returns the context of the connection ctx's call came in on, or
-// ctx when there is none.
 func Connection(ctx context.Context) context.Context {
 	if connection, ok := ctx.Value(connectionKey{}).(context.Context); ok {
 		return connection
@@ -172,15 +141,10 @@ func Connection(ctx context.Context) context.Context {
 
 type patchEmitterKey struct{}
 
-// WithPatchEmitter returns ctx carrying emitPatch, which sends the caller a
-// patch frame. A [SnapshotStream] call made with the returned context may send
-// patches through [Snapshotter.SendPatch]. Leave it out for a client that
-// doesn't take patches.
 func WithPatchEmitter(ctx context.Context, emitPatch func(jsontext.Value) error) context.Context {
 	return context.WithValue(ctx, patchEmitterKey{}, emitPatch)
 }
 
-// ErrorSchema describes a Code in the manifest.
 type ErrorSchema struct {
 	Code        Code   `json:"code"`
 	Description string `json:"description"`
@@ -202,16 +166,13 @@ var codes = []ErrorSchema{
 	{CodeInternal, "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."},
 }
 
-// Error is a refused call's answer: why, and what to do about it.
 type Error struct {
 	Code    Code   `json:"code" jsonschema:"Why the call failed, one of the codes in errors."`
 	Message string `json:"message" jsonschema:"What went wrong, for a person to read."`
 }
 
-// Error returns e's message.
 func (e *Error) Error() string { return e.Message }
 
-// JSONSchema returns the schema of a Code: one of the codes in codes.
 func (Code) JSONSchema() *jsonschema.Schema {
 	known := make([]any, len(codes))
 	for i, s := range codes {
@@ -220,8 +181,6 @@ func (Code) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: known}
 }
 
-// Object marks a struct a method takes or answers with as a JSON object.
-// Params, events and results embed it.
 type Object struct{}
 
 func (Object) object() {}
@@ -230,13 +189,10 @@ type object interface {
 	object()
 }
 
-// None is the params or result of a method that takes or answers with
-// nothing.
 type None struct {
 	Object
 }
 
-// MethodSchema describes a method in the manifest.
 type MethodSchema struct {
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
@@ -249,28 +205,14 @@ type MethodSchema struct {
 	Local       bool               `json:"local,omitzero"`
 }
 
-// Option sets a fact about a method as [Define], [Stream] or [SnapshotStream]
-// defines it.
 type Option func(*methodCore)
 
-// The options a method can be defined with.
-//
-// Repeatable marks a method that changes nothing more when called again with
-// the same params, so a caller may retry it safely.
-//
-// Ordered marks a method whose calls on one connection apply in the order they
-// arrive. A stream can't be Ordered.
-//
-// Local keeps a method to the server's own machine: an [Owner] calling from a
-// paired device is denied.
 var (
 	Repeatable Option = func(m *methodCore) { m.meta.Repeatable = true }
 	Ordered    Option = func(m *methodCore) { m.meta.Ordered = true }
 	Local      Option = func(m *methodCore) { m.meta.Local = true }
 )
 
-// snapshots says every event of a stream is a whole snapshot, so a client may
-// be sent patches between them.
 var snapshots Option = func(m *methodCore) { m.snapshots = true }
 
 type methodCore struct {
@@ -283,7 +225,6 @@ type methodCore struct {
 	params     validator
 	invoke     func(context.Context, Caller, *methodCore, jsontext.Value, func(jsontext.Value) error) (any, error)
 
-	// running counts the calls of the method in progress.
 	running atomic.Int64
 }
 
@@ -291,16 +232,11 @@ func (mc *methodCore) decode(raw jsontext.Value, dst any) error {
 	return decodeParams(mc.meta.Name, &mc.params, raw, dst)
 }
 
-// Method is a method or a service a Registry serves.
 type Method struct {
 	core    *methodCore
 	service *Service
 }
 
-// Define defines the method name for callers of type C, or for the owner and
-// the engine when C is [Caller]. handle answers each call with its result or
-// an error, and description is what the manifest says the method does. Define
-// panics when the name, description or types can't be described.
 func Define[C Caller, P, R object](name, description string, handle func(context.Context, C, P) (R, error), options ...Option) Method {
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), nil, reflect.TypeFor[R](), options,
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, _ func(jsontext.Value) error) (any, error) {
@@ -312,8 +248,6 @@ func Define[C Caller, P, R object](name, description string, handle func(context
 		})
 }
 
-// Stream defines a method as [Define] does, whose handle may send any number
-// of events through emit before it returns.
 func Stream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, func(E) error) (R, error), options ...Option) Method {
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), options,
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, emit func(jsontext.Value) error) (any, error) {
@@ -331,58 +265,35 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 		})
 }
 
-// Snapshotter sends the events of a [SnapshotStream] call. Each event is the
-// whole state, and a client that takes patches can be sent a patch on the
-// state it holds instead. A Snapshotter is not safe for concurrent use.
+// Snapshotter sends a watch's snapshots, each as a patch to the last where that
+// is smaller. It keeps the last one to compare with, so what a snapshot holds
+// never changes once it is sent.
 type Snapshotter[E any] struct {
 	emit      func(jsontext.Value) error
 	emitPatch func(jsontext.Value) error
-	// last is the hash of the event sent last, which a watch keeps instead
-	// of the event: an idle watch holds no copy of what it sent.
-	last [sha256.Size]byte
-	sent bool
+	last      *E
+	size      int
 }
 
-// TakesPatch reports whether [Snapshotter.SendPatch] may be called: the client
-// takes patches, and it has been sent a whole event to patch.
-func (s *Snapshotter[E]) TakesPatch() bool {
-	return s.emitPatch != nil && s.sent
-}
-
-// Send sends event whole. It sends nothing when event marshals to the same
-// JSON as the event sent last.
 func (s *Snapshotter[E]) Send(event E) error {
-	encoded, err := json.Marshal(event)
+	if s.last != nil {
+		patch, changed, err := diffValues(s.last, &event)
+		if err != nil || !changed {
+			return err
+		}
+		if s.emitPatch != nil && s.size >= patchFrom && len(patch) < s.size/2 {
+			s.last = &event
+			return s.emitPatch(patch)
+		}
+	}
+	encoded, err := json.Marshal(event, json.Deterministic(true))
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(encoded)
-	if s.sent && sum == s.last {
-		return nil
-	}
-	if err := s.emit(encoded); err != nil {
-		return err
-	}
-	s.last = sum
-	s.sent = true
-	return nil
+	s.last, s.size = &event, len(encoded)
+	return s.emit(encoded)
 }
 
-// SendPatch sends patch, made by [DiffJSON] from the state the client holds.
-// Call it only when [Snapshotter.TakesPatch] reports true. The next
-// [Snapshotter.Send] after it always sends its event whole.
-func (s *Snapshotter[E]) SendPatch(patch jsontext.Value) error {
-	if err := s.emitPatch(patch); err != nil {
-		return err
-	}
-	s.last = [sha256.Size]byte{}
-	return nil
-}
-
-// SnapshotStream defines a stream as [Stream] does, whose every event is the
-// whole state. handle sends the events through a [Snapshotter], which skips an
-// event that repeats the last and may send patches to a client that takes
-// them.
 func SnapshotStream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, *Snapshotter[E]) (R, error), options ...Option) Method {
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), append(slices.Clip(options), snapshots),
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, emit func(jsontext.Value) error) (any, error) {
@@ -443,7 +354,6 @@ func defineMethod(
 	return Method{core: core}
 }
 
-// checkTypes panics when a method or callback's name, description or types can't be described.
 func checkTypes(kind, name, description string, paramsType, eventsType, resultType reflect.Type) {
 	checkName(kind, name, description)
 	for part, t := range map[string]reflect.Type{"params": paramsType, "events": eventsType, "result": resultType} {
@@ -456,7 +366,6 @@ func checkTypes(kind, name, description string, paramsType, eventsType, resultTy
 	}
 }
 
-// describeTypes fills in the schemas of a method or callback, adding the types they name to defs.
 func describeTypes(schema MethodSchema, params func(reflect.Type, map[string]*jsonschema.Schema) (*jsonschema.Schema, error), paramsType, eventsType, resultType reflect.Type, defs map[string]*jsonschema.Schema) MethodSchema {
 	var err error
 	if schema.Params, err = params(paramsType, defs); err == nil {
@@ -471,8 +380,6 @@ func describeTypes(schema MethodSchema, params func(reflect.Type, map[string]*js
 	return schema
 }
 
-// call runs the method for caller, counting it in running from when it is
-// allowed until it returns, however it returns.
 func (mc *methodCore) call(ctx context.Context, caller Caller, raw jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
 	if !mc.allows(caller) {
 		first := mc.callers[0]
@@ -499,26 +406,16 @@ func (mc *methodCore) allows(caller Caller) bool {
 	return reflect.TypeOf(caller) == mc.callerType
 }
 
-// Manifest describes every method and service a Registry serves. It marshals
-// as one JSON Schema, the server's schema.json.
 type Manifest struct {
-	// Control explains how to call methods over GET /api/control.
-	Control string
-	// Frames holds a schema for each kind of frame on that connection.
-	Frames []*jsonschema.Schema
-	// Callers lists who may call a method.
-	Callers []CallerSchema
-	// Errors lists the codes a refused call answers with.
-	Errors []ErrorSchema
-	// Methods lists the methods, sorted by name.
-	Methods []MethodSchema
-	// Services lists the services clients serve, sorted by name.
+	Control  string
+	Frames   []*jsonschema.Schema
+	Callers  []CallerSchema
+	Errors   []ErrorSchema
+	Methods  []MethodSchema
 	Services []ServiceSchema
-	// Defs holds the named types the other schemas refer to.
-	Defs map[string]*jsonschema.Schema
+	Defs     map[string]*jsonschema.Schema
 }
 
-// Hash returns a short hash of m, which changes whenever the API does.
 func (m Manifest) Hash() string {
 	unhashed, err := m.schema().MarshalJSON()
 	if err != nil {
@@ -528,7 +425,6 @@ func (m Manifest) Hash() string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// MarshalJSON encodes m as one JSON Schema, with its hash.
 func (m Manifest) MarshalJSON() ([]byte, error) {
 	root := m.schema()
 	root.Extra["hash"] = m.Hash()
@@ -604,8 +500,6 @@ func describe(method MethodSchema) *jsonschema.Schema {
 	return described
 }
 
-// Registry routes calls to the methods it was made with. It is safe for
-// concurrent use.
 type Registry struct {
 	methods  map[string]*methodCore
 	services map[string]*Service
@@ -614,8 +508,6 @@ type Registry struct {
 	manifest     Manifest
 }
 
-// NewRegistry returns a Registry of methods. It panics on a method or service
-// defined twice.
 func NewRegistry(methods ...Method) *Registry {
 	r := &Registry{
 		methods:  make(map[string]*methodCore, len(methods)),
@@ -639,8 +531,6 @@ func NewRegistry(methods ...Method) *Registry {
 	return r
 }
 
-// Manifest returns the manifest that describes r. It is built on the first
-// call and reused after.
 func (r *Registry) Manifest() Manifest {
 	r.manifestOnce.Do(func() {
 		m := Manifest{
@@ -667,35 +557,27 @@ func (r *Registry) Manifest() Manifest {
 	return r.manifest
 }
 
-// Ordered reports whether the method name was defined Ordered.
 func (r *Registry) Ordered(name string) bool {
 	m := r.methods[name]
 	return m != nil && m.meta.Ordered
 }
 
-// Repeatable reports whether the method name was defined Repeatable.
 func (r *Registry) Repeatable(name string) bool {
 	m := r.methods[name]
 	return m != nil && m.meta.Repeatable
 }
 
-// Snapshots reports whether the method name was defined with
-// [SnapshotStream].
 func (r *Registry) Snapshots(name string) bool {
 	m := r.methods[name]
 	return m != nil && m.snapshots
 }
 
-// Described is one method as GET /api/help describes it, with the definitions
-// its schemas refer to.
 type Described struct {
 	MethodSchema
 
 	Defs map[string]*jsonschema.Schema `json:"$defs,omitzero"`
 }
 
-// Describe returns the method name with the definitions its schemas refer to.
-// It reports false when m has no such method.
 func (m Manifest) Describe(name string) (Described, bool) {
 	at := slices.IndexFunc(m.Methods, func(method MethodSchema) bool { return method.Name == name })
 	if at < 0 {
@@ -721,8 +603,6 @@ func (m Manifest) Describe(name string) (Described, bool) {
 	return described, true
 }
 
-// Running returns how many calls of each method are in progress, open
-// watches included. A method with none is left out.
 func (r *Registry) Running() map[string]int {
 	running := map[string]int{}
 	for name, m := range r.methods {
@@ -733,9 +613,6 @@ func (r *Registry) Running() map[string]int {
 	return running
 }
 
-// Call runs the method name for caller with params and sends its events to
-// emit. It returns the method's result, or an [*Error] that says why the call
-// failed.
 func (r *Registry) Call(ctx context.Context, caller Caller, name string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, *Error) {
 	m, ok := r.methods[name]
 	if !ok {

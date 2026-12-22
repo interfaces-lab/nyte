@@ -14,7 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-// parsed reads text into into, and fails the test when it can't.
 func parsed(t *testing.T, into encoding.TextUnmarshaler, text string) {
 	t.Helper()
 
@@ -23,9 +22,6 @@ func parsed(t *testing.T, into encoding.TextUnmarshaler, text string) {
 	}
 }
 
-// A stop reaches the runs its run delegated to, so a tool call the stop
-// hasn't ended yet can't start an agent or give one more work once the run
-// is stopping: that agent would go on after the stop answered.
 func TestAStoppingRunStartsNoAgentsTheStopMisses(t *testing.T) {
 	t.Parallel()
 

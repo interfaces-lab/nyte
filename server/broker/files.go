@@ -30,9 +30,9 @@ const (
 )
 
 type readInput struct {
-	Path   string `json:"path" jsonschema:"the file: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~"`
-	Offset count  `json:"offset,omitzero" jsonschema:"the first line to read, counting from 1; 1 when left out"`
-	Limit  count  `json:"limit,omitzero" jsonschema:"how many lines to read; 2000 when left out"`
+	Path   string `json:"path" jsonschema:"absolute, relative to the chat's folder, or under ~"`
+	Offset count  `json:"offset,omitzero" jsonschema:"the first line to read, from 1"`
+	Limit  count  `json:"limit,omitzero"`
 }
 
 func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInput) (string, chats.Outcome) {
@@ -63,7 +63,7 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	}
 	defer file.Close()
 
-	lines := bufio.NewReaderSize(file, 64<<10)
+	lines := bufio.NewReaderSize(file, 16<<10)
 	head, _ := lines.Peek(binaryWithin)
 	if mime := chats.ImageType(head); mime != "" {
 		if info.Size() > chats.ImageBytes {
@@ -151,9 +151,6 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	return fmt.Sprintf("%s\n… %d more %s; continue with offset %d.", shown.String(), rest, noun(rest, "line", "lines"), number+1), chats.OutcomeOK
 }
 
-// nextLine reads the next line without its line ending, keeping at most keep
-// bytes of it and counting the bytes it cut. It answers io.EOF only when no
-// line is left.
 func nextLine(r *bufio.Reader, keep int) ([]byte, int, error) {
 	var line []byte
 	cut, read := 0, 0
@@ -178,8 +175,8 @@ func nextLine(r *bufio.Reader, keep int) ([]byte, int, error) {
 }
 
 type listInput struct {
-	Path  string `json:"path,omitzero" jsonschema:"the folder: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~; the chat's folder when left out"`
-	Limit count  `json:"limit,omitzero" jsonschema:"how many entries to show; 500 when left out"`
+	Path  string `json:"path,omitzero" jsonschema:"the chat's folder when left out"`
+	Limit count  `json:"limit,omitzero"`
 }
 
 func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input listInput) (string, chats.Outcome) {
@@ -255,9 +252,6 @@ func noun(n int, one, many string) string {
 	return many
 }
 
-// resolve answers path as an absolute path, or says why it can't. ~ is the
-// owner's home, and a relative path starts from the chat's folder, or from the
-// home in a chat with none, as shell's commands do.
 func (b *Broker) resolve(call *chats.ToolCall, path string) (string, string) {
 	path = cmp.Or(path, ".")
 	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {

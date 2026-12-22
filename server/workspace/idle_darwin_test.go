@@ -25,7 +25,7 @@ func eventually(t *testing.T, what string, done func() bool) {
 
 func TestAFolderNobodyFollowsIsLetGoOnceItHasBeenIdle(t *testing.T) {
 	t.Parallel()
-	files := workspace.NewIdle(workspace.Options{Dir: realTempDir(t)}, 50*time.Millisecond)
+	files := workspace.NewIdle(realTempDir(t), unreviewed{}, 50*time.Millisecond)
 	t.Cleanup(func() {
 		if err := files.Close(); err != nil {
 			t.Error(err)
@@ -81,7 +81,7 @@ func TestAFolderNobodyFollowsIsLetGoOnceItHasBeenIdle(t *testing.T) {
 
 func TestAWatchThatEndsLetsGoOfItsUseAtOnceWhileTheFolderStaysKeptIdle(t *testing.T) {
 	t.Parallel()
-	files := workspace.NewIdle(workspace.Options{Dir: realTempDir(t)}, time.Hour)
+	files := workspace.NewIdle(realTempDir(t), unreviewed{}, time.Hour)
 	t.Cleanup(func() {
 		if err := files.Close(); err != nil {
 			t.Error(err)
@@ -102,3 +102,31 @@ func TestAWatchThatEndsLetsGoOfItsUseAtOnceWhileTheFolderStaysKeptIdle(t *testin
 		t.Errorf("the folder was let go as its watch ended; want it kept idle for an hour, as idle says: %v", trees)
 	}
 }
+
+func TestAWatchShowsWhatTheOwnerStagedWithoutWaitingOutItsRest(t *testing.T) {
+	t.Parallel()
+	files := workspace.NewIdle(realTempDir(t), unreviewed{}, time.Hour)
+	t.Cleanup(func() {
+		if err := files.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	r := nytetest.NewRegistry(t, api.NewRegistry(files.Methods()...)).Owner()
+	repo := gittest.New(t)
+	repo.Write("a.txt", "a\n")
+	repo.Commit("base")
+
+	watched := r.Watch("git.watch", params{"folder": repo.Dir})
+	watched.Next()
+	files.RestFor(time.Hour)
+	repo.Write("a.txt", "a changed\n")
+	r.Call("git.stage", params{"folder": repo.Dir, "paths": []string{"a.txt"}}).AssertOK()
+	await(watched, func(event workspace.Change) bool {
+		file, ok := listed(event, "a.txt")
+		return ok && file.Index != ""
+	})
+}
+
+type unreviewed struct{ workspace.Reviewer }
+
+func (unreviewed) Reviewing(string) bool { return false }

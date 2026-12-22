@@ -19,7 +19,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 )
 
-// viewer is a client attached to a terminal over /api/data, as the phone is.
 type viewer struct {
 	t      *testing.T
 	conn   *data.Messages
@@ -66,7 +65,6 @@ func connect(t *testing.T, owner *nytetest.Client, term, client, name string, ep
 	return &viewer{t: t, conn: conn, client: client, epoch: epoch, at: after, acked: after}
 }
 
-// next applies one frame and fails the test when output skips or repeats.
 func (v *viewer) next() byte {
 	v.t.Helper()
 
@@ -128,7 +126,6 @@ func (v *viewer) until(what string, done func() bool) {
 	}
 }
 
-// ask sends a SIZE.
 func (v *viewer) ask(columns, rows uint16, mode byte) {
 	v.t.Helper()
 
@@ -139,7 +136,6 @@ func (v *viewer) ask(columns, rows uint16, mode byte) {
 	}
 }
 
-// want sends a SIZE and waits for the SIZE that answers it.
 func (v *viewer) want(columns, rows uint16, mode byte) sized {
 	v.t.Helper()
 
@@ -150,7 +146,6 @@ func (v *viewer) want(columns, rows uint16, mode byte) sized {
 	return v.size
 }
 
-// sized waits for the SIZE every lane starts with.
 func (v *viewer) sized() {
 	v.t.Helper()
 	v.until("its first SIZE", func() bool { return v.sizes > 0 })

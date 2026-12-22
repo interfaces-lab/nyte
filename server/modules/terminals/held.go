@@ -1,10 +1,27 @@
 package terminals
 
-// Held returns how many terminals the server holds, each with its output and
-// its screen: the running ones, and the exited ones until they are removed.
-func (t *Terminals) Held() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+type Held struct {
+	Terminals int
+	Screens   int64
+	Logs      int64
+}
 
-	return len(t.terminals)
+func (t *Terminals) Held() Held {
+	t.mu.Lock()
+	open := make([]*terminal, 0, len(t.terminals))
+	for _, term := range t.terminals {
+		open = append(open, term)
+	}
+	t.mu.Unlock()
+
+	held := Held{Terminals: len(open)}
+
+	for _, term := range open {
+		term.mu.Lock()
+		held.Screens += term.screenBytes()
+		held.Logs += int64(term.logBytes())
+		term.mu.Unlock()
+	}
+
+	return held
 }

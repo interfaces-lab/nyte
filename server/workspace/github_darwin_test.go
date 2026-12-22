@@ -14,11 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// fakeGH is a gh on PATH that answers from files in state and logs every
-// call to state/calls, so no test reaches GitHub. state/auth says how it is
-// signed in: ready, signed_out, invalid, or old for a gh without --json.
-// state/pulls holds gh pr view's answer per head, with / and : as _, and
-// state/refuse, when there, is what gh pr create says as it fails.
 const fakeGH = `#!/bin/sh
 state=STATE
 printf '%s\n' "$*" >>"$state/calls"
@@ -72,8 +67,6 @@ esac
 
 type ghState string
 
-// installGH writes the fake gh, signed in as ada, and answers the PATH
-// that has it first.
 func installGH(t *testing.T) (ghState, string) {
 	t.Helper()
 
@@ -241,6 +234,21 @@ func TestGitHubStatusSaysWhyGHCannotAnswer(t *testing.T) {
 
 	if refused := owner.Call("github.create_pull_request", params{"folder": r.Dir}).AssertCode(api.CodeConflict).Err(); !strings.Contains(refused.Message, "gh") {
 		t.Errorf("without gh on PATH github.create_pull_request said %q, want it to name gh", refused.Message)
+	}
+}
+
+func TestGHNeverRunsARepositorysFSMonitor(t *testing.T) {
+	r := gitHubRepo(t)
+	bin, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	hook(t, filepath.Join(bin, "gh"), "git status --porcelain >/dev/null\necho asked >> '"+ran+".gh'\n")
+	monitor := filepath.Join(r.Dir, ".git", "monitor")
+	hook(t, monitor, "echo ran >> '"+ran+"'\n")
+	r.Git("config", "core.fsmonitor", monitor)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	nytetest.New(t).Owner().Call("github.status", params{"folder": r.Dir}).AssertOK()
+	if asked, got := lines(t, ran+".gh"), lines(t, ran); asked == 0 || got != 0 {
+		t.Errorf("gh ran %d times and core.fsmonitor from the repository's config %d times, want at least once and never", asked, got)
 	}
 }
 

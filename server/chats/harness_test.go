@@ -20,7 +20,7 @@ func called(id, name string) params {
 	return enginetest.ToolCall(id, name, params{"path": "a.txt"})
 }
 
-const unknown = "No result was saved for this call before its run ended. The tool may or may not have run."
+const unknown = "No result was saved for this call. The tool may or may not have run."
 
 type part struct {
 	Type string `json:"type"`
@@ -134,8 +134,6 @@ type row struct {
 	Settled  bool   `json:"settled"`
 }
 
-// A scene is a server, an engine to claim its runs and, for most tests, a chat
-// to play them in.
 type scene struct {
 	*nytetest.App
 
@@ -253,7 +251,6 @@ func (s *scene) takes() []string {
 	return steered
 }
 
-// path reads the chat's path whole, from its first entry to its head.
 func (s *scene) path(chat string) []entry {
 	s.t.Helper()
 
@@ -283,8 +280,6 @@ func (s *scene) transcript(chat string) []string {
 	return lines
 }
 
-// entries reads every entry a client can reach: the path, and the branches
-// the tree offers beside it.
 func (s *scene) entries(chat string) []entry {
 	s.t.Helper()
 
@@ -334,8 +329,6 @@ func (s *scene) call(ids ...string) {
 	s.held.Append(parts...).AssertOK()
 }
 
-// runs has the server run call, which the run made as a call of wait, a tool
-// of an extension that runs until the test answers it.
 func (s *scene) runs(call string) (*extensiontest.Call, *nytetest.Stream) {
 	s.t.Helper()
 
@@ -410,7 +403,6 @@ func find(t *testing.T, entries []entry, text string) entry {
 	return entries[at]
 }
 
-// delegated reads the subagent's chat from what the delegate tool answered.
 func delegated(t *testing.T, answered *nytetest.Result) string {
 	t.Helper()
 
@@ -434,8 +426,6 @@ func history(held *enginetest.Run) []string {
 	return lines
 }
 
-// turns describes each run on the chat's path by its status, or partial when
-// the path was moved back into it, and the messages it answered.
 func turns(seen change) []string {
 	described := make([]string, len(seen.Runs))
 

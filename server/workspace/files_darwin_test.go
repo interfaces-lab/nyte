@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -277,6 +279,14 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 
 	if read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt", "base64": true}).Decode[workspace.Content](""); read.Base64 != base64.StdEncoding.EncodeToString(bytes) {
 		t.Errorf("files.read with base64 answered %+v, want the bytes", read)
+	}
+
+	if err := syscall.Mkfifo(filepath.Join(r.Dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server.Call("files.read", params{"folder": r.Dir, "path": "pipe"}).AssertCode(api.CodeBadRequest)
+	if err := os.Remove(filepath.Join(r.Dir, "pipe")); err != nil {
+		t.Fatal(err)
 	}
 
 	server.Call("files.move", params{"folder": r.Dir, "from": "src/new.txt", "to": "kept.txt"}).AssertCode(api.CodeConflict)
@@ -557,6 +567,10 @@ func TestFileBytesAreServedOverHTTP(t *testing.T) {
 	}
 }
 
+func wholeLines(from, to int) params {
+	return params{"start": params{"line": from, "character": 0}, "end": params{"line": to, "character": 0}}
+}
+
 func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	t.Parallel()
 
@@ -611,7 +625,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	followed := second.Next().Equals("origin", "disk").Equals("edits", []params{{"text": edited + "four\n"}}).Missing("dirty").Decode[workspace.Opened]("")
+	followed := second.Next().Equals("origin", "disk").Equals("edits", []params{{"range": wholeLines(3, 3), "text": "four\n"}}).Missing("dirty").Decode[workspace.Opened]("")
 
 	server.Call("documents.change", with(params{
 		"version": followed.Version,
@@ -630,7 +644,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 
 	const merged = "ONE\ntwo 😀 grin\nthree\nFOUR\n"
 
-	if got := second.Next().Equals("origin", "merge").Equals("edits", []params{{"text": merged}}).Decode[workspace.Opened](""); got.Conflict || !got.Dirty {
+	if got := second.Next().Equals("origin", "merge").Equals("edits", []params{{"range": wholeLines(3, 4), "text": "FOUR\n"}}).Decode[workspace.Opened](""); got.Conflict || !got.Dirty {
 		t.Errorf("after a merge a follower holds %+v, want %q, unsaved and without a conflict", got, merged)
 	}
 
@@ -646,6 +660,50 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	whole := strings.Repeat("a long line\n", 1<<17)
 	server.Call("documents.change", with(params{"version": server.Call("documents.read", at).Decode[int]("version"), "changes": []params{{"text": whole}}})).AssertOK()
 	late.Next().Equals("text", whole).Missing("from").Missing("edits")
+}
+
+func TestUnsavedTextMovesWithItsFile(t *testing.T) {
+	server := nytetest.New(t).Owner()
+	folder := t.TempDir()
+	at := func(path string) params { return params{"folder": folder, "path": path} }
+	server.Call("files.write", params{"folder": folder, "path": "src/a.txt", "text": "saved\n"}).AssertOK()
+	server.Call("documents.change", params{"folder": folder, "path": "src/a.txt", "version": 1, "changes": []params{{"text": "unsaved\n"}}}).AssertOK()
+
+	server.Call("files.move", params{"folder": folder, "from": "src/a.txt", "to": "src/b.txt"}).AssertOK()
+	server.Call("files.move", params{"folder": folder, "from": "src", "to": "lib"}).AssertOK()
+
+	if moved := server.Call("documents.read", at("lib/b.txt")).Decode[workspace.Revision](""); moved.Text != "unsaved\n" || !moved.Dirty {
+		t.Errorf("after its file moved, documents.read answers %+v, want the unsaved text", moved)
+	}
+	server.Call("documents.save", at("lib/b.txt")).AssertOK()
+	if saved, err := os.ReadFile(filepath.Join(folder, "lib/b.txt")); err != nil || string(saved) != "unsaved\n" {
+		t.Errorf("the saved file holds %q, %v", saved, err)
+	}
+}
+
+func TestAFileThatLeavesAndComesBackIsNoConflict(t *testing.T) {
+	server := nytetest.New(t).Owner()
+	folder := t.TempDir()
+	file := filepath.Join(folder, "a.txt")
+	write := func(text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one\n")
+	opened := server.Watch("documents.open", params{"folder": folder, "path": "a.txt"})
+	opened.Next()
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if gone := opened.Next().Decode[workspace.Opened](""); gone.Disk != workspace.Absent || gone.Dirty {
+		t.Errorf("a file nobody edited left the disk as %+v, want it absent with nothing unsaved", gone)
+	}
+	write("two\n")
+	if back := opened.Next().Decode[workspace.Opened](""); back.Dirty || back.Conflict || back.Disk == workspace.Absent {
+		t.Errorf("the file came back as %+v, want its text with no conflict", back)
+	}
 }
 
 func TestAnEditPastTheEndOfALineReachesFollowersWhereItLanded(t *testing.T) {
@@ -925,4 +983,49 @@ func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 		t.Errorf("a new files.watch began with %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
 	}
 	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
+}
+
+func TestAHomeFolderListsItsLibraryWithoutReadingIt(t *testing.T) {
+	home := realTempDir(t)
+	t.Setenv("HOME", home)
+	for path, text := range map[string]string{"notes.txt": "needle\n", "work/a.txt": "needle\n", "Library/Caches/app/cache.txt": "needle\n", ".Trash/old.txt": "needle\n"} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(home, path)), 0o700), os.WriteFile(filepath.Join(home, path), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := nytetest.New(t).Owner()
+
+	tree := server.Watch("files.watch", params{"folder": home})
+	tree.Next().Equals("files", []string{"notes.txt", "work/", "work/a.txt"}).Equals("ignored", []string{".Trash/", "Library/"})
+
+	searches := func(t *testing.T) {
+		t.Helper()
+
+		search := server.Watch("files.search", params{"folder": home, "query": "needle"})
+		found := []string{search.Next().Decode[string]("path"), search.Next().Decode[string]("path")}
+		search.End().AssertOK()
+		slices.Sort(found)
+		if !slices.Equal(found, []string{"notes.txt", "work/a.txt"}) {
+			t.Errorf("a search of the home folder found %q, want only the owner's files", found)
+		}
+	}
+	t.Run("ripgrep", func(t *testing.T) { //nolint:paralleltest // Its parent sets HOME with t.Setenv.
+		if _, err := exec.LookPath("rg"); err != nil {
+			t.Skip("this machine has no ripgrep")
+		}
+		searches(t)
+	})
+	t.Run("git grep", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		searches(t)
+	})
+
+	library := server.Watch("files.watch", params{"folder": filepath.Join(home, "Library")})
+	library.Next().Equals("files", []string{"Caches/", "Caches/app/", "Caches/app/cache.txt"}).Missing("ignored")
+
+	tree.Cancel()
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", home).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	nytetest.New(t).Owner().Watch("files.watch", params{"folder": home}).Next().Equals("files", []string{"notes.txt", "work/", "work/a.txt"}).Equals("ignored", []string{".Trash/", "Library/"})
 }

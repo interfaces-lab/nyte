@@ -20,8 +20,6 @@ type markReadParams struct {
 	Sequence *store.Sequence `json:"sequence,omitzero" jsonschema:"a row's sequence from chats.list or chats.watch: what the chat did after it stays unread"`
 }
 
-// settleChat marks a chat the owner is done with, at its newest run. A chat with a
-// run going has more to come, so it is refused.
 func (c *Chats) settleChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
@@ -34,17 +32,10 @@ func (c *Chats) settleChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 		if run.Status.Live() {
 			return apiErrf(api.CodeConflict, "chat %s has run %s going; stop it with runs.stop, or settle the chat once it ends", p.Chat, run.ID)
 		}
-		through, err := tx.Position(ctx)
-		if err != nil {
-			return err
-		}
-		return store.Settle(ctx, tx, p.Chat, run.ID, through)
+		return store.Settle(ctx, tx, p.Chat, run.ID, tx.Position())
 	})
 }
 
-// Resurface brings the chat the owner started that chat belongs to back from
-// the archive, so what it asks is seen. It changes nothing when that chat
-// isn't archived.
 func (c *Chats) Resurface(ctx context.Context, chat id.Chat) error {
 	return c.store.Write(ctx, func(tx *store.Tx) error {
 		for {
@@ -75,13 +66,6 @@ func (c *Chats) archive(ctx context.Context, _ api.Owner, p archiveParams) (api.
 	})
 }
 
-// deleteChat deletes the chat and the chats its agents started. A small tree
-// goes in one write. A big one is first marked deleted for everyone in one
-// write, which refuses the whole tree while a run of it goes on. Its entries
-// and runs are then removed in writes of their own, deepest chats first, so
-// no write holds the store long. Nothing can write to the tree once the first
-// write commits, so the removal always finishes, and Recover finishes one a
-// stopped server left.
 func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
 	done := false
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
@@ -121,8 +105,6 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 	return api.None{}, c.removeDeleted(ctx, p.Chat)
 }
 
-// removeDeleted removes what is left of the tree under chat, which
-// MarkDeleted deleted, a write at a time.
 func (c *Chats) removeDeleted(ctx context.Context, chat id.Chat) error {
 	for last := false; !last; {
 		if err := c.store.Write(ctx, func(tx *store.Tx) error {
@@ -145,10 +127,7 @@ func (c *Chats) markRead(ctx context.Context, _ api.Owner, p markReadParams) (ap
 		if err != nil {
 			return err
 		}
-		through, err := tx.Position(ctx)
-		if err != nil {
-			return err
-		}
+		through := tx.Position()
 		if p.Sequence != nil {
 			through = min(through, *p.Sequence)
 		}

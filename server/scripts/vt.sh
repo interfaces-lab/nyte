@@ -119,8 +119,6 @@ ensure_built() {
   trap - EXIT INT TERM
 }
 
-# use_slice <name> <zig triple> picks the build ensure_built makes and where
-# the cache keeps it.
 use_slice() {
   SLICE="$1"
   TRIPLE="$2"

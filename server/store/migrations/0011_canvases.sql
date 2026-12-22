@@ -1,5 +1,3 @@
--- A canvas an agent drew, compiled, shown at the tool call that first drew it.
--- Drawing it again by its ID replaces it there and counts a revision.
 CREATE TABLE canvases (
 	chat TEXT NOT NULL REFERENCES chats (id),
 	id TEXT NOT NULL,

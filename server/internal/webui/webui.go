@@ -1,9 +1,6 @@
-// Package webui serves the web app built into the server, the page a browser
-// gets from the server's address.
 package webui
 
 import (
-	"embed"
 	"encoding/json/v2"
 	"io"
 	"io/fs"
@@ -16,36 +13,18 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-//go:embed all:dist
-var dist embed.FS
-
 const fallbackHTML = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <title>Nyte</title>
-<p>The Nyte web UI is not embedded in this build. Build it into server/internal/webui/dist and rebuild the server.</p>
+<p>This server has no web UI. Nyte ships it as the ui folder beside the nyte binary.</p>
 </html>
 `
 
-// Handler serves the web app built into the server, as [NewHandler] does. A
-// server built without the web app serves a page that says so.
-func Handler() http.Handler {
-	sub, _ := fs.Sub(dist, "dist")
-	return NewHandler(sub)
-}
-
-// NewHandler serves a web app's built files from fsys: a file it holds, or
-// index.html for any other path, so the app's own routes load. A missing
-// file under assets/ or with an extension, a path under /api and a hidden
-// file get 404. A request from another origin is refused with a JSON
-// [api.Error].
-func NewHandler(fsys fs.FS) http.Handler {
+func Handler(fsys fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 
-		// The tailnet gate checks Origin strictly. This check keeps a
-		// handler served without the gate from answering another site's
-		// page.
 		if origin := r.Header.Get("Origin"); origin != "" {
 			if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
 				w.Header().Set("Content-Type", "application/json")
@@ -56,7 +35,7 @@ func NewHandler(fsys fs.FS) http.Handler {
 		}
 
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if name == "api" || strings.HasPrefix(name, "api/") || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+		if name == "api" || strings.HasPrefix(name, "api/") {
 			http.NotFound(w, r)
 			return
 		}
@@ -78,17 +57,13 @@ func NewHandler(fsys fs.FS) http.Handler {
 	})
 }
 
-// serve writes the file name from fsys and reports whether there was one.
-// Files under assets/ carry a hash in their names and never change, so
-// browsers cache them for good. Anything else is checked again each time.
 func serve(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) bool {
 	f, err := fsys.Open(name)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.IsDir() {
+	if info, err := f.Stat(); err != nil || info.IsDir() {
 		return false
 	}
 	if strings.HasPrefix(name, "assets/") {
@@ -96,6 +71,7 @@ func serve(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) bool
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
-	http.ServeContent(w, r, path.Base(name), info.ModTime(), f.(io.ReadSeeker)) //nolint:forcetypeassert // Embedded files seek.
+	// WARNING: an older build's files can carry newer dates, so a browser that revalidated by date would keep the wrong page.
+	http.ServeContent(w, r, path.Base(name), time.Time{}, f.(io.ReadSeeker)) //nolint:forcetypeassert // Files on disk seek.
 	return true
 }

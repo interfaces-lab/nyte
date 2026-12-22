@@ -1,5 +1,3 @@
-// Package client is a Go client of the Nyte server's control socket. The CLI
-// and the server's tests talk to the server through it.
 package client
 
 import (
@@ -17,15 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 )
 
-// ErrClosed reports that the connection to the Nyte server closed.
 var ErrClosed = errors.New("the connection to the Nyte server closed")
 
-// Answer handles a call the server makes to a service the connection serves.
-// It sends the call's events with emit and returns its result.
 type Answer func(ctx context.Context, method string, params jsontext.Value, emit func(event any) error) (result any, err error)
 
-// Client is one connection to a Nyte server. It carries any number of calls
-// at once and is safe for concurrent use.
 type Client struct {
 	conn   *websocket.Conn
 	done   chan struct{}
@@ -38,21 +31,16 @@ type Client struct {
 	err       error
 }
 
-// call holds the frames that arrived for one call and haven't been read.
 type call struct {
 	mu      sync.Mutex
 	frames  []connections.BinaryFrame
 	arrived chan struct{}
 }
 
-// Dial connects to the Nyte server listening at socket. The caller closes
-// the Client with [Client.Close].
 func Dial(ctx context.Context, socket string) (*Client, error) {
 	return DialServing(ctx, socket, nil)
 }
 
-// DialServing connects to socket as [Dial] does and serves the named
-// services. answer handles each call the server makes to them.
 func DialServing(ctx context.Context, socket string, answer Answer, services ...string) (*Client, error) {
 	conn, err := connections.Dial(ctx, socket, services...)
 	if err != nil {
@@ -69,7 +57,6 @@ func DialServing(ctx context.Context, socket string, answer Answer, services ...
 	return c, nil
 }
 
-// Close closes the connection and waits for its reader to stop.
 func (c *Client) Close() error {
 	select {
 	case <-c.done:
@@ -81,17 +68,12 @@ func (c *Client) Close() error {
 	return err
 }
 
-// Call calls method with params and decodes its result into result.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
 	return c.Stream(ctx, method, params, nil, result)
 }
 
-// errRead ends a call once First has its event.
 var errRead = errors.New("read the first event")
 
-// First calls method, a stream, decodes its first event into event, and
-// cancels the call. It reads a watch once, as a list. It returns an error
-// when the call answers before it sends an event.
 func (c *Client) First(ctx context.Context, method string, params, event any) error {
 	err := c.Stream(ctx, method, params, func(first jsontext.Value) error {
 		if err := json.Unmarshal(first, event); err != nil {
@@ -108,13 +90,6 @@ func (c *Client) First(ctx context.Context, method string, params, event any) er
 	return err
 }
 
-// Stream calls method with params, passes each event it sends to onEvent, and
-// decodes its result into result. A nil onEvent skips the events, and a nil
-// result skips the result. When onEvent returns an error, Stream cancels the
-// call and returns that error. Canceling ctx cancels the call and returns
-// ctx's error. A refused call returns an
-// [*api.Error], and a connection that closes first returns an error that
-// wraps [ErrClosed].
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
@@ -143,7 +118,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 		return c.lost(ctx, method, err)
 	}
 
-	// last is the call's latest event, which a TagPatch frame patches.
 	var last jsontext.Value
 	for {
 		waiting.mu.Lock()
@@ -185,7 +159,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 			c.cancel(id)
 			return ctx.Err()
 		case <-c.done:
-			// The reader may have queued frames just before it stopped.
 			waiting.mu.Lock()
 			left := len(waiting.frames)
 			waiting.mu.Unlock()
@@ -196,7 +169,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 	}
 }
 
-// closed is why the connection closed, or nil while it is open.
 func (c *Client) closed() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

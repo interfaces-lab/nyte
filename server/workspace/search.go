@@ -34,15 +34,12 @@ type searchParams struct {
 	Limit         uint     `json:"limit,omitzero"`
 }
 
-// Found is a file with the lines files.search matched in it.
 type Found struct {
 	api.Object
 	Path    string  `json:"path"`
 	Matches []Match `json:"matches"`
 }
 
-// Match is a match of files.search: where it starts, how long it is, and the
-// line it is on.
 type Match struct {
 	Line   int    `json:"line"`
 	Column int    `json:"column"`
@@ -90,6 +87,9 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		for _, glob := range p.Include {
 			args = append(args, "--glob="+glob)
 		}
+		for dir := range systemDirs(string(p.Folder)) {
+			args = append(args, "--glob=!/"+dir)
+		}
 		for _, glob := range p.Exclude {
 			args = append(args, "--glob=!"+glob)
 		}
@@ -118,6 +118,9 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		}
 		for _, glob := range p.Exclude {
 			args = append(args, ":(glob,exclude)"+anywhere(glob))
+		}
+		for dir := range systemDirs(string(p.Folder)) {
+			args = append(args, ":(top,exclude)"+dir)
 		}
 		queryLen := 0
 		if !p.Regex {

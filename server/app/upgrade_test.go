@@ -12,9 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// atVersion8 builds a store the way a server at migration 0008 left it, before
-// stores were made with auto_vacuum, with a chat, a blob and pages a removed
-// blob left free.
 func atVersion8(t *testing.T, path, server, chat string) {
 	t.Helper()
 

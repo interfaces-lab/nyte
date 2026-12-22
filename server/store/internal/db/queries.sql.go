@@ -52,17 +52,6 @@ func (q *Queries) AttachedFile(ctx context.Context, arg AttachedFileParams) (Att
 	return i, err
 }
 
-const bumpSequence = `-- name: BumpSequence :one
-UPDATE server SET sequence = sequence + 1 RETURNING sequence
-`
-
-func (q *Queries) BumpSequence(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, bumpSequence)
-	var sequence int64
-	err := row.Scan(&sequence)
-	return sequence, err
-}
-
 const busyChildRows = `-- name: BusyChildRows :many
 SELECT id, title, folder, project_folder, parent, created_at, updated_at, pinned, sequence, status, waiting, archived, settled, unread, side, tools, provider, model, run_created_at, error, failure FROM chat_rows
 WHERE parent IS NOT NULL
@@ -133,59 +122,6 @@ func (q *Queries) BusyFolders(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, project)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const changedRows = `-- name: ChangedRows :many
-SELECT chat_rows.id, chat_rows.title, chat_rows.folder, chat_rows.project_folder, chat_rows.parent, chat_rows.created_at, chat_rows.updated_at, chat_rows.pinned, chat_rows.sequence, chat_rows.status, chat_rows.waiting, chat_rows.archived, chat_rows.settled, chat_rows.unread, chat_rows.side, chat_rows.tools, chat_rows.provider, chat_rows.model, chat_rows.run_created_at, chat_rows.error, chat_rows.failure
-FROM chats
-JOIN chat_rows ON chat_rows.id = chats.id
-WHERE chats.sequence > ?1 OR chats.marked_at > ?1
-ORDER BY chat_rows.sequence DESC, chat_rows.id DESC
-`
-
-func (q *Queries) ChangedRows(ctx context.Context, after int64) ([]ChatRow, error) {
-	rows, err := q.db.QueryContext(ctx, changedRows, after)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ChatRow
-	for rows.Next() {
-		var i ChatRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Folder,
-			&i.ProjectFolder,
-			&i.Parent,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Pinned,
-			&i.Sequence,
-			&i.Status,
-			&i.Waiting,
-			&i.Archived,
-			&i.Settled,
-			&i.Unread,
-			&i.Side,
-			&i.Tools,
-			&i.Provider,
-			&i.Model,
-			&i.RunCreatedAt,
-			&i.Error,
-			&i.Failure,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -605,15 +541,6 @@ func (q *Queries) DeleteChats(ctx context.Context, chats []id.Chat) error {
 	return err
 }
 
-const deleteDesk = `-- name: DeleteDesk :exec
-DELETE FROM desks WHERE id = ?1
-`
-
-func (q *Queries) DeleteDesk(ctx context.Context, argID string) error {
-	_, err := q.db.ExecContext(ctx, deleteDesk, argID)
-	return err
-}
-
 const deleteEntries = `-- name: DeleteEntries :exec
 DELETE FROM entries WHERE chat IN (/*SLICE:chats*/?)
 `
@@ -783,33 +710,6 @@ func (q *Queries) Deleted(ctx context.Context, argID id.Chat) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const deletedAfter = `-- name: DeletedAfter :many
-SELECT id FROM deleted_chats WHERE sequence > ?1
-`
-
-func (q *Queries) DeletedAfter(ctx context.Context, after int64) ([]id.Chat, error) {
-	rows, err := q.db.QueryContext(ctx, deletedAfter, after)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []id.Chat
-	for rows.Next() {
-		var id id.Chat
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const deleting = `-- name: Deleting :many
@@ -1376,7 +1276,7 @@ func (q *Queries) InsertDeleted(ctx context.Context, arg InsertDeletedParams) er
 	return err
 }
 
-const insertEntry = `-- name: InsertEntry :one
+const insertEntry = `-- name: InsertEntry :exec
 INSERT INTO entries (id, chat, parent, at, body, number, sequence, run)
 VALUES (
 	?1,
@@ -1384,11 +1284,10 @@ VALUES (
 	?3,
 	?4,
 	?5,
-	(SELECT coalesce(max(earlier.number), 0) + 1 FROM entries AS earlier WHERE earlier.chat = ?2),
 	?6,
-	?7
+	?7,
+	?8
 )
-RETURNING number
 `
 
 type InsertEntryParams struct {
@@ -1397,23 +1296,24 @@ type InsertEntryParams struct {
 	Parent   *id.Entry
 	At       string
 	Body     string
+	Number   int64
 	Sequence int64
 	Run      id.Run
 }
 
-func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, insertEntry,
+// RETURNING would make SQLite keep a copy of every page the insert changes.
+func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error {
+	_, err := q.db.ExecContext(ctx, insertEntry,
 		arg.ID,
 		arg.Chat,
 		arg.Parent,
 		arg.At,
 		arg.Body,
+		arg.Number,
 		arg.Sequence,
 		arg.Run,
 	)
-	var number int64
-	err := row.Scan(&number)
-	return number, err
+	return err
 }
 
 const insertRun = `-- name: InsertRun :exec
@@ -1584,7 +1484,11 @@ func (q *Queries) LatestRun(ctx context.Context, chat id.Chat) (Run, error) {
 }
 
 const latestSequence = `-- name: LatestSequence :one
-SELECT sequence FROM server
+SELECT CAST(max(
+	server.sequence,
+	(SELECT coalesce(max(max(chats.sequence, chats.marked_at)), 0) FROM chats),
+	(SELECT coalesce(max(deleted_chats.sequence), 0) FROM deleted_chats)
+) AS INTEGER) AS sequence FROM server
 `
 
 func (q *Queries) LatestSequence(ctx context.Context) (int64, error) {
@@ -1802,6 +1706,17 @@ func (q *Queries) NewestEntries(ctx context.Context, arg NewestEntriesParams) (N
 	return i, err
 }
 
+const nextNumber = `-- name: NextNumber :one
+SELECT CAST(coalesce(max(number), 0) + 1 AS INTEGER) FROM entries WHERE chat = ?1
+`
+
+func (q *Queries) NextNumber(ctx context.Context, chat id.Chat) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextNumber, chat)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const oldestQueuedRun = `-- name: OldestQueuedRun :one
 SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1
 `
@@ -1872,56 +1787,6 @@ func (q *Queries) Outcomes(ctx context.Context, arg OutcomesParams) ([]OutcomesR
 	return items, nil
 }
 
-const outline = `-- name: Outline :many
-WITH RECURSIVE path (id, parent) AS (
-	SELECT entries.id, entries.parent
-	FROM entries
-	WHERE entries.chat = ?1 AND entries.id = ?2
-	UNION ALL
-	SELECT entries.id, entries.parent
-	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
-)
-SELECT entry_outlines.id, entry_outlines.chat, entry_outlines.parent, entry_outlines.run, entry_outlines.number, entry_outlines.role
-FROM path
-CROSS JOIN entry_outlines ON entry_outlines.id = path.id AND entry_outlines.chat = ?1
-`
-
-type OutlineParams struct {
-	Chat id.Chat
-	Tip  id.Entry
-}
-
-func (q *Queries) Outline(ctx context.Context, arg OutlineParams) ([]EntryOutline, error) {
-	rows, err := q.db.QueryContext(ctx, outline, arg.Chat, arg.Tip)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EntryOutline
-	for rows.Next() {
-		var i EntryOutline
-		if err := rows.Scan(
-			&i.ID,
-			&i.Chat,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const outlineBefore = `-- name: OutlineBefore :many
 SELECT
 	CAST(entry_outlines.id AS TEXT) AS id,
@@ -1966,81 +1831,6 @@ func (q *Queries) OutlineBefore(ctx context.Context, arg OutlineBeforeParams) ([
 			&i.Run,
 			&i.Number,
 			&i.Role,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const outlineTail = `-- name: OutlineTail :many
-WITH RECURSIVE path (id, parent, run, number, role, turns) AS (
-	SELECT
-		entries.id,
-		entries.parent,
-		entries.run,
-		entries.number,
-		coalesce(entries.body ->> '$.role', ''),
-		0
-	FROM entries
-	WHERE entries.chat = ?1 AND entries.id = ?2
-	UNION ALL
-	SELECT
-		entries.id,
-		entries.parent,
-		entries.run,
-		entries.number,
-		coalesce(entries.body ->> '$.role', ''),
-		path.turns + CASE
-			WHEN path.role = 'user' THEN 1
-			WHEN path.role = 'compaction' AND entries.run != path.run THEN 1
-			ELSE 0
-		END
-	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
-	WHERE path.turns < CAST(?3 AS INTEGER)
-)
-SELECT id, parent, run, number, CAST(role AS TEXT) AS role, CAST(turns AS INTEGER) AS turns FROM path
-`
-
-type OutlineTailParams struct {
-	Chat     id.Chat
-	Tip      id.Entry
-	MaxTurns int64
-}
-
-type OutlineTailRow struct {
-	ID     string
-	Parent sql.NullString
-	Run    string
-	Number int64
-	Role   string
-	Turns  int64
-}
-
-func (q *Queries) OutlineTail(ctx context.Context, arg OutlineTailParams) ([]OutlineTailRow, error) {
-	rows, err := q.db.QueryContext(ctx, outlineTail, arg.Chat, arg.Tip, arg.MaxTurns)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []OutlineTailRow
-	for rows.Next() {
-		var i OutlineTailRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
-			&i.Turns,
 		); err != nil {
 			return nil, err
 		}
@@ -2549,6 +2339,57 @@ func (q *Queries) RootUserSiblings(ctx context.Context, chat id.Chat) ([]EntryOu
 			&i.Run,
 			&i.Number,
 			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rowsByID = `-- name: RowsByID :many
+SELECT chat_rows.id, chat_rows.title, chat_rows.folder, chat_rows.project_folder, chat_rows.parent, chat_rows.created_at, chat_rows.updated_at, chat_rows.pinned, chat_rows.sequence, chat_rows.status, chat_rows.waiting, chat_rows.archived, chat_rows.settled, chat_rows.unread, chat_rows.side, chat_rows.tools, chat_rows.provider, chat_rows.model, chat_rows.run_created_at, chat_rows.error, chat_rows.failure
+FROM json_each(CAST(?1 AS TEXT)) AS wanted
+CROSS JOIN chat_rows ON chat_rows.id = wanted.value
+`
+
+func (q *Queries) RowsByID(ctx context.Context, ids string) ([]ChatRow, error) {
+	rows, err := q.db.QueryContext(ctx, rowsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatRow
+	for rows.Next() {
+		var i ChatRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Folder,
+			&i.ProjectFolder,
+			&i.Parent,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Pinned,
+			&i.Sequence,
+			&i.Status,
+			&i.Waiting,
+			&i.Archived,
+			&i.Settled,
+			&i.Unread,
+			&i.Side,
+			&i.Tools,
+			&i.Provider,
+			&i.Model,
+			&i.RunCreatedAt,
+			&i.Error,
+			&i.Failure,
 		); err != nil {
 			return nil, err
 		}
@@ -3301,40 +3142,6 @@ func (q *Queries) UnlinkChats(ctx context.Context, chats []id.Chat) error {
 	}
 	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
-}
-
-const userOutline = `-- name: UserOutline :many
-SELECT id, chat, parent, run, number, role FROM entry_outlines WHERE chat = ?1 AND role = 'user' ORDER BY number
-`
-
-func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]EntryOutline, error) {
-	rows, err := q.db.QueryContext(ctx, userOutline, chat)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EntryOutline
-	for rows.Next() {
-		var i EntryOutline
-		if err := rows.Scan(
-			&i.ID,
-			&i.Chat,
-			&i.Parent,
-			&i.Run,
-			&i.Number,
-			&i.Role,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const userSiblings = `-- name: UserSiblings :many

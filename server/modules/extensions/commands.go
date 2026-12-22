@@ -9,7 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
-// Listed is a command as commands.list lists it, with where it comes from.
 type Listed struct {
 	Command
 	Completes bool   `json:"completes,omitzero" jsonschema:"the command offers argument suggestions in options"`
@@ -37,7 +36,6 @@ type ranResult struct {
 	Notice string       `json:"notice,omitzero" jsonschema:"a line to show the owner"`
 }
 
-// compact is the server's own command, which compacts the chat.
 var compact = Command{Name: "compact", TakesText: true, Description: "Summarize the chat so far, so a chat filling its model's context window can go on.", Hint: "[what the summary should keep]"}
 
 func (e *Extensions) commands(context.Context, api.Owner, api.None) (commandsResult, error) {

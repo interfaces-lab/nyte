@@ -12,16 +12,12 @@ import (
 	"runtime/cgo"
 )
 
-// watcher holds the functions Watch calls. C reaches it through a cgo handle.
 type watcher struct {
 	sleep, wake func()
 }
 
-// Watch calls sleep when the Mac is about to sleep and wake once it has woken,
-// until ctx ends, and then returns nil. The Mac waits for sleep to return
-// before it sleeps, for up to 30 seconds. sleep and wake run one at a time on
-// a system queue. Watch returns an error at once when macOS won't send it
-// power notifications.
+// The Mac waits for sleep to return
+// before it sleeps, for up to 30 seconds.
 func Watch(ctx context.Context, sleep, wake func()) error {
 	handle := cgo.NewHandle(&watcher{sleep: sleep, wake: wake})
 	defer handle.Delete()
@@ -37,9 +33,6 @@ func Watch(ctx context.Context, sleep, wake func()) error {
 	return nil
 }
 
-// powerChanged is called from C when the Mac is about to sleep, with sleeping
-// set, or has woken.
-//
 //export powerChanged
 func powerChanged(handle C.uintptr_t, sleeping C.int) {
 	w := cgo.Handle(handle).Value().(*watcher) //nolint:forcetypeassert // Watch makes the only handles.

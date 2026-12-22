@@ -11,12 +11,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-// entryCeiling is the most a tool result's entry may hold: its text, cut at
-// 64 KiB, and 256 edits of up to about 450 bytes, paths of 250 included.
-// The owner's paths average 60 bytes.
 const entryCeiling = 192 << 10
 
-// rows reads every entry's body from the server's database, by ID.
 func rows(t *testing.T, s *scene) map[string]string {
 	t.Helper()
 
@@ -79,8 +75,6 @@ func TestAToolResultThatRewroteATreeKeepsItsEntrySmall(t *testing.T) {
 	turn := s.say("format everything", "steer")
 	s.claims()
 
-	// Each file kept is a git hash-object, so the result writes new files,
-	// one blob each, and not many more than the entry keeps.
 	const wrote = 280
 	edits := make([]params, wrote)
 	for i := range edits {

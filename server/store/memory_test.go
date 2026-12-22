@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
-	"path/filepath"
 	"runtime"
 	"runtime/metrics"
 	"strconv"
@@ -17,16 +16,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// goHeapBudget is the most of the Go heap the budget test may have in use.
-// The test's reads and writes keep about 5 MiB in it.
 const goHeapBudget = 32 << 20
 
-// sqlitePeakBudget is the most SQLite may hold during the budget test: its
-// budget, with a quarter more for what it can't give back at once, such as
-// statements running. Readers keeping 32 MB caches each held 280 MiB here.
 const sqlitePeakBudget = store.SQLiteBudget * 5 / 4
 
 type budgetBody struct {
@@ -34,9 +30,6 @@ type budgetBody struct {
 	Text string `json:"text"`
 }
 
-// seedTranscripts writes chats of long transcripts after a blob as big as
-// the part of the file readers map, so that reading the transcripts goes
-// through the readers' page caches, as it does in a big database.
 func seedTranscripts(ctx context.Context, t *testing.T, s *store.Store, chats, entries int) {
 	t.Helper()
 
@@ -78,8 +71,6 @@ func seedTranscripts(ctx context.Context, t *testing.T, s *store.Store, chats, e
 	}
 }
 
-// heapInUse is what the Go heap's spans in use hold, as MemStats.HeapInuse
-// says, without stopping the world.
 func heapInUse() int64 {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/heap/unused:bytes"}}
 	metrics.Read(sample)
@@ -88,7 +79,7 @@ func heapInUse() int64 {
 
 func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T) { //nolint:paralleltest // SQLite's peak is the whole process's, so no other test's store may read beside it.
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +87,6 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
 
 	seedTranscripts(ctx, t, s, 20, 100)
 
-	// What seeding left in the heap isn't the reads'.
 	runtime.GC()
 	store.ResetSQLitePeak()
 	var heapPeak atomic.Int64
@@ -116,8 +106,6 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
 		}
 	}()
 
-	// Twice as many readers as the pool keeps, each reading every transcript,
-	// while transcripts go on growing.
 	var reading sync.WaitGroup
 	var read atomic.Int64
 	for range 2 * s.ReadersKept() {
@@ -130,12 +118,11 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
 			read.Add(n)
 		})
 	}
-	// Maintenance runs beside them, on the writer.
 	writing := make(chan struct{})
 	go func() {
 		defer close(writing)
 		seedGrowth(ctx, t, s)
-		if err := s.WithSentFiles(ctx, func([]string) error { return nil }); err != nil {
+		if _, err := store.SentFiles(ctx, s); err != nil {
 			t.Error(err)
 		}
 		if err := s.Checkpoint(ctx); err != nil {
@@ -164,8 +151,6 @@ func TestSQLiteAndTheGoHeapKeepToTheirBudgetsWhileEveryReaderReads(t *testing.T)
 	}
 }
 
-// seedGrowth appends to a transcript of its own while the readers read, so
-// they read across commits.
 func seedGrowth(ctx context.Context, t *testing.T, s *store.Store) {
 	t.Helper()
 
@@ -200,7 +185,7 @@ func TestEveryConnectionHasTheCacheAndTheProcessTheBudgetTheyAreGiven(t *testing
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,8 +196,6 @@ func TestEveryConnectionHasTheCacheAndTheProcessTheBudgetTheyAreGiven(t *testing
 		t.Fatal(err)
 	}
 
-	// A burst of reads opens a reader for each; once it's over, the pool
-	// keeps the readers it says it keeps.
 	var burst sync.WaitGroup
 	for range 3 * s.ReadersKept() {
 		burst.Go(func() {
@@ -249,7 +232,7 @@ func TestTheWriterSyncsItsCheckpointsAndBoundsItsLog(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +247,12 @@ func TestTheWriterSyncsItsCheckpointsAndBoundsItsLog(t *testing.T) {
 
 func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:paralleltest // SQLite's peak is the whole process's, so no other test's store may read beside it.
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	// Tool results as big as the owner's biggest, 300 KB each.
 	chat, run := id.NewChat(), id.NewRun()
 	var head *id.Entry
 	if err := s.Write(ctx, func(tx *store.Tx) error {
@@ -316,16 +298,6 @@ func TestReadingABigChatInOrderSortsOnlyItsIDs(t *testing.T) { //nolint:parallel
 	}
 }
 
-// readTools presents every tool as a read, so a test needs no real tools.
-type readTools struct{}
-
-func (readTools) Present(string) (chats.ToolView, bool) {
-	return chats.ToolView{Kind: chats.ToolRead, Title: "Read", Subject: "path"}, true
-}
-
-// seedToolTurns writes a chat of turns turns, each a message, results
-// tool calls whose results are cut at 64 KiB, as reads of big files are,
-// and an answer.
 func seedToolTurns(ctx context.Context, t *testing.T, s *store.Store, turns, results int) id.Chat {
 	t.Helper()
 
@@ -378,27 +350,27 @@ func seedToolTurns(ctx context.Context, t *testing.T, s *store.Store, turns, res
 	return chat
 }
 
-// idleWatches is how many watches of open chats a client keeps while they
-// aren't shown: the desktop's warm set keeps up to 16.
 const idleWatches = 16
 
-// idleWatchBudget is the most of the Go heap an idle turns.watch may hold:
-// the page it sent and the state it patches the next from. A page of a
-// chat whose turns each read 20 files of 64 KiB holds about 500 KiB.
 const idleWatchBudget = 1 << 20
 
 func TestIdleWatchesOfChatsThatReadBigFilesKeepToTheirBudget(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	// Two chats, each read 10 MiB of files in eight turns.
 	read := []id.Chat{seedToolTurns(ctx, t, s, 8, 20), seedToolTurns(ctx, t, s, 8, 20)}
-	service := chats.New(s, nil, "", nil, nil)
-	service.Present(readTools{})
+	opts := nytetest.ChatsOptions(s)
+	opts.Present = func(string) (chats.ToolView, bool) {
+		return chats.ToolView{Kind: chats.ToolRead, Title: "Read", Subject: "path"}, true
+	}
+	service, err := chats.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	registry := api.NewRegistry(service.Methods()...)
 
 	runtime.GC()

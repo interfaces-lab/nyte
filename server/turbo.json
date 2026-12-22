@@ -3,16 +3,10 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "command": ["sh", "-c", "sh scripts/embed-webui.sh && sh scripts/build.sh"],
-      "dependsOn": ["^build", "@nyte-ai/desktop#build"],
+      "command": ["sh", "scripts/build.sh"],
+      "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/desktop/out/renderer/**",
-        "!internal/webui/dist/**",
-        "internal/webui/dist/.gitkeep",
-        "!nyte"
-      ],
+      "inputs": ["$TURBO_DEFAULT$", "!nyte"],
       "outputs": ["nyte"]
     },
     "test": {

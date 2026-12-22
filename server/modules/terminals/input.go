@@ -20,41 +20,31 @@ const inputDescription = "Type into a terminal, one part after another in a sing
 
 var errRemoved = errors.New("the terminal was removed")
 
-// Mod is a modifier key held with a key press.
 type Mod string
 
 const (
-	// ModShift is the Shift key.
 	ModShift Mod = "shift"
-	// ModCtrl is the Control key.
-	ModCtrl Mod = "ctrl"
-	// ModAlt is the Option key on a Mac, Alt elsewhere.
-	ModAlt Mod = "alt"
-	// ModSuper is the Command key on a Mac, Super elsewhere.
+	ModCtrl  Mod = "ctrl"
+	ModAlt   Mod = "alt"
 	ModSuper Mod = "super"
 )
 
-// JSONSchema returns the JSON Schema the API checks a Mod against.
 func (Mod) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ModShift, ModCtrl, ModAlt, ModSuper}}
 }
 
-// Key is a key press, as terminals.input takes it.
 type Key struct {
 	Name string `json:"name" jsonschema:"libghostty's name for the key, such as enter, arrow_up or key_c"`
 	Mods []Mod  `json:"mods,omitzero" jsonschema:"the modifiers held"`
 	Text string `json:"text,omitzero" jsonschema:"what the key types with those modifiers, if anything"`
 }
 
-// Wheel is a scroll over the screen, as terminals.input takes it.
 type Wheel struct {
 	Lines  int    `json:"lines" jsonschema:"how far, negative up and positive down"`
 	Column uint16 `json:"column,omitzero" jsonschema:"the column scrolled over, from 0"`
 	Row    uint16 `json:"row,omitzero" jsonschema:"the row scrolled over, from 0"`
 }
 
-// InputPart is one part of what terminals.input types: text, a paste, a key
-// or a scroll.
 type InputPart struct {
 	Text  string `json:"text,omitzero" jsonschema:"typed as it is"`
 	Paste string `json:"paste,omitzero" jsonschema:"pasted, as the program asked for pastes"`
@@ -69,7 +59,6 @@ type inputParams struct {
 	Parts []InputPart `json:"parts"`
 }
 
-// Typed is the answer to terminals.input.
 type Typed struct {
 	api.Object
 
@@ -108,9 +97,6 @@ func (t *Terminals) input(_ context.Context, _ api.Owner, p inputParams) (Typed,
 	return Typed{Bytes: n}, nil
 }
 
-// ensureKeyEncoder returns the terminal's key encoder and key event, made on
-// first use and kept so a key press allocates nothing in libghostty. It sets
-// the encoder to the modes the screen is in now. The caller holds term.mu.
 func (term *terminal) ensureKeyEncoder() (*libghostty.KeyEncoder, *libghostty.KeyEvent, error) {
 	if term.keyEncoder == nil {
 		enc, err := libghostty.NewKeyEncoder()
@@ -130,9 +116,6 @@ func (term *terminal) ensureKeyEncoder() (*libghostty.KeyEncoder, *libghostty.Ke
 	return term.keyEncoder, term.keyEvent, nil
 }
 
-// ensureMouseEncoder returns the terminal's mouse encoder and mouse event,
-// made on first use and kept. It sets the encoder to the modes the screen is
-// in now. The caller holds term.mu.
 func (term *terminal) ensureMouseEncoder() (*libghostty.MouseEncoder, *libghostty.MouseEvent, error) {
 	if term.mouseEncoder == nil {
 		enc, err := libghostty.NewMouseEncoder()
@@ -152,8 +135,6 @@ func (term *terminal) ensureMouseEncoder() (*libghostty.MouseEncoder, *libghostt
 	return term.mouseEncoder, term.mouseEvent, nil
 }
 
-// encode turns parts into what the program reads, in the modes its screen is
-// in now. The caller holds term.mu.
 func (term *terminal) encode(parts []InputPart) ([]byte, error) {
 	if term.screen == nil {
 		return nil, errRemoved
@@ -225,8 +206,6 @@ func (term *terminal) encode(parts []InputPart) ([]byte, error) {
 	return out, nil
 }
 
-// pressKey encodes a press of key with encoder, using event to describe it.
-// It fails for a key name or modifier libghostty doesn't know.
 func pressKey(encoder *libghostty.KeyEncoder, event *libghostty.KeyEvent, key Key) ([]byte, error) {
 	name, err := libghostty.ParseKey(key.Name)
 	if err != nil {
@@ -282,9 +261,6 @@ func pressKey(encoder *libghostty.KeyEncoder, event *libghostty.KeyEvent, key Ke
 	return encoder.Encode(event)
 }
 
-// wheel encodes a scroll as the program on the screen asked for one: wheel
-// events for a program that tracks the mouse, arrow keys on the alternate
-// screen, and nothing otherwise.
 func (term *terminal) wheel(w Wheel) ([]byte, error) {
 	if w.Lines == 0 {
 		return nil, nil
@@ -322,15 +298,12 @@ func (term *terminal) wheel(w Wheel) ([]byte, error) {
 	return bytes.Repeat(arrow, max(w.Lines, -w.Lines)), nil
 }
 
-// wheelEvents encodes a scroll as one mouse wheel press per line, over the
-// cell w names.
 func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 	encoder, event, err := term.ensureMouseEncoder()
 	if err != nil {
 		return nil, err
 	}
 
-	// The server has no pixels: each cell counts as one.
 	err = encoder.SetSize(libghostty.MouseEncoderSize{ScreenWidth: uint32(term.Columns), ScreenHeight: uint32(term.Rows), CellWidth: 1, CellHeight: 1})
 	if err != nil {
 		return nil, err

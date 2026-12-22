@@ -20,8 +20,6 @@ import (
 
 type params = nytetest.Params
 
-// drawing is a server with a run going in a chat, where the engine draws
-// canvases for that run.
 type drawing struct {
 	app     *nytetest.App
 	claimed *enginetest.Run
@@ -46,8 +44,6 @@ func newDrawing(t *testing.T) drawing {
 	return d
 }
 
-// client serves canvas, answering every draw with answer, and hands over what
-// it was asked to draw.
 func (d drawing) client(answer canvas.ClientRenderResult) <-chan canvas.ClientRenderParams {
 	asked := make(chan canvas.ClientRenderParams, 4)
 	client := d.app.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
@@ -119,7 +115,7 @@ export default function Dashboard() {
 	}
 }
 
-func TestDrawingAgainByIDReplacesTheCanvasWhereItWasFirstDrawn(t *testing.T) {
+func TestDrawingAgainByIDAddsAVersionWithItsOwnCall(t *testing.T) {
 	t.Parallel()
 	d := newDrawing(t)
 	d.client(canvas.ClientRenderResult{})
@@ -129,13 +125,14 @@ func TestDrawingAgainByIDReplacesTheCanvasWhereItWasFirstDrawn(t *testing.T) {
 	watch.Next().Count("canvases", 0)
 
 	first := d.render("call_1", view, nil, "")
-	watch.Next().Equals("canvases.0.revision", 1)
+	watch.Next().Equals("canvases.0.latest", 1)
 
 	again := d.render("call_2", `export default function View() { return <div>replaced</div>; }`, nil, first.Canvas)
 	if again.Canvas != first.Canvas || len(again.Errors) != 0 {
 		t.Fatalf("replacing answered %+v, want canvas %s without errors", again, first.Canvas)
 	}
-	watch.Next().Count("canvases", 1).Equals("canvases.0.canvas", first.Canvas).Equals("canvases.0.call", "call_1").Equals("canvases.0.revision", 2)
+	watch.Next().Count("canvases", 2).Equals("canvases.0.call", "call_1").Equals("canvases.0.version", 1).Equals("canvases.0.latest", 2).
+		Equals("canvases.1.canvas", first.Canvas).Equals("canvases.1.call", "call_2").Equals("canvases.1.version", 2)
 	if read := d.read(first.Canvas); !strings.Contains(read.Code, "replaced") {
 		t.Errorf("canvas.read after replacing = %s, want the new code", read.Code)
 	}
@@ -144,8 +141,8 @@ func TestDrawingAgainByIDReplacesTheCanvasWhereItWasFirstDrawn(t *testing.T) {
 	if len(missing.Errors) != 1 || !strings.Contains(missing.Errors[0], "no canvas cv_gone") {
 		t.Errorf("replacing a canvas the chat doesn't have answered %+v, want an error naming it", missing)
 	}
-	if kept := d.kept(); len(kept) != 1 {
-		t.Errorf("canvas.watch = %+v, want only the first canvas", kept)
+	if kept := d.kept(); len(kept) != 2 {
+		t.Errorf("canvas.watch = %+v, want only the first canvas's two versions", kept)
 	}
 }
 

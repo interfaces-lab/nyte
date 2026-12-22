@@ -15,7 +15,6 @@ func TestAMethodThatPanicsIsntCountedRunningAfter(t *testing.T) {
 	}))
 	for range 2 {
 		func() {
-			// The connection recovers a call's panic, as this does.
 			defer func() { _ = recover() }()
 			_, _ = registry.Call(t.Context(), api.Owner{}, "test.panic", nil, nil)
 		}()

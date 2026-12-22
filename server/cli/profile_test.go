@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// servesHeap asks the Unix socket at socket for the heap profile, and
-// answers whether it served it.
 func servesHeap(t *testing.T, socket string) bool {
 	t.Helper()
 
@@ -50,14 +48,11 @@ func TestProfilesAreServedOnlyOnTheDebugSocketAndOnlyWhenNYTE_PPROFAsks(t *testi
 	} {
 		server := filepath.Join(serve(t, tc.env...), "server")
 
-		// The desktop app forwards the owner's socket to its windows' web
-		// origin, so it never serves the profiles.
 		if servesHeap(t, filepath.Join(server, "nyte.sock")) {
 			t.Errorf("with %q the owner's socket served the heap profile; profiles go on debug.sock alone, in cli/profile.go", tc.env)
 		}
 		debug := filepath.Join(server, "debug.sock")
 		if tc.served {
-			// The server opens debug.sock beside its others, a moment after.
 			for deadline := time.Now().Add(10 * time.Second); !servesHeap(t, debug); {
 				if time.Now().After(deadline) {
 					t.Fatalf("with %q debug.sock never served the heap profile", tc.env)

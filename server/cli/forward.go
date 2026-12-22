@@ -159,7 +159,6 @@ func (e *env) forward(target string, localPort int) error {
 		}
 		conn := accepted.(*net.TCPConn)
 		wg.Go(func() {
-			// Stopping resets the connections still carried.
 			defer context.AfterFunc(ctx, func() {
 				_ = conn.SetLinger(0)
 				_ = conn.Close()

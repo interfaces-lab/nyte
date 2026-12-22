@@ -1,23 +1,19 @@
 package canvas
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 )
 
-// partialInput is what has streamed in of canvas_render's input.
 type partialInput struct {
-	source string
-	files  map[string]string
-	// started says the source string has started.
+	source  string
+	files   map[string]string
 	started bool
-	// title is as far as it has come.
-	title string
-	// canvas is the canvas the call adds a version to, once its string
-	// has ended.
-	canvas string
+	title   string
+	canvas  string
 }
 
 func readPartialInput(argsJSON string) (in partialInput) {
@@ -66,7 +62,6 @@ func readPartialInput(argsJSON string) (in partialInput) {
 	}
 }
 
-// jsonReader reads a JSON text that may end anywhere.
 type jsonReader struct {
 	s string
 	i int
@@ -90,8 +85,6 @@ func (r *jsonReader) space() {
 	}
 }
 
-// files reads an object of file names to contents into files, and reports
-// whether it ended.
 func (r *jsonReader) files(files *map[string]string) bool {
 	r.i++
 	for {
@@ -133,8 +126,6 @@ func (r *jsonReader) files(files *map[string]string) bool {
 	}
 }
 
-// string decodes the string at r.i, or as much of it as has arrived, and
-// reports whether its closing quote was read.
 func (r *jsonReader) string() (string, bool) {
 	if r.done() || r.peek() != '"' {
 		return "", false
@@ -164,8 +155,6 @@ func (r *jsonReader) string() (string, bool) {
 	return trimPartialRune(b.String()), false
 }
 
-// decodeEscape writes the escape at the start of s to b and answers with its
-// length, or reports false when s ends before the escape does.
 func decodeEscape(s string, b *strings.Builder) (int, bool) {
 	if len(s) < 2 {
 		return 0, false
@@ -197,7 +186,7 @@ func decodeEscape(s string, b *strings.Builder) (int, bool) {
 		}
 		if r < 0xdc00 {
 			rest := s[6:]
-			if len(rest) < 6 && strings.HasPrefix(`\u`, rest[:min(len(rest), 2)]) {
+			if len(rest) < 6 && cutShort(rest[:min(len(rest), 2)], `\u`) {
 				return 0, false
 			}
 			if strings.HasPrefix(rest, `\u`) {
@@ -217,7 +206,6 @@ func decodeEscape(s string, b *strings.Builder) (int, bool) {
 	return 2, true
 }
 
-// skip passes over the value at r.i and reports whether it ended.
 func (r *jsonReader) skip() bool {
 	if r.done() {
 		return false
@@ -254,7 +242,6 @@ func (r *jsonReader) skip() bool {
 	return !r.done()
 }
 
-// trimPartialRune drops a UTF-8 sequence cut short at the end of s.
 func trimPartialRune(s string) string {
 	for back := 1; back <= utf8.UTFMax && back <= len(s); back++ {
 		if start := len(s) - back; utf8.RuneStart(s[start]) {
@@ -267,16 +254,6 @@ func trimPartialRune(s string) string {
 	return s
 }
 
-// closePartialTSX turns TSX cut short by a stream into a module esbuild can
-// compile. It lexes src while keeping the stack of what is open (brackets,
-// strings, template literals, JSX tags, elements, fragments and expression
-// containers), cuts back to the last point where the code before it is whole
-// once those are closed, and closes them. A point is whole at the end of a
-// JSX child, an element, an attribute or a tag's name, after a statement's
-// ; or a list's comma, after a complete string, and after a brace or square bracket that
-// opens, and after any bracket that closes. A module that hasn't
-// reached its default export gets one: its last top-level component function
-// that takes no props, or a component that draws nothing. A whole module comes back as it is.
 func closePartialTSX(src string) string {
 	l := lexTSX(src)
 	if l.clean {
@@ -286,9 +263,6 @@ func closePartialTSX(src string) string {
 	return withDefaultExport(last.close(src), last.exported, last.component)
 }
 
-// CompileDraft compiles source and files, the parts of a canvas_render call
-// that have streamed in so far, to draw it before the call ends. It closes
-// each with closePartialTSX and compiles them, and answers as compile does.
 func CompileDraft(source string, files map[string]string) (code string, runtime int, errs []string) {
 	closed := make(map[string]string, len(files))
 	for name, file := range files {
@@ -302,8 +276,6 @@ func CompileDraft(source string, files map[string]string) (code string, runtime 
 	return compile(closePartialTSX(source), closed)
 }
 
-// withDefaultExport adds a default export to src when it has none: name, or
-// a component that draws nothing.
 func withDefaultExport(src string, exported bool, name string) string {
 	switch {
 	case exported:
@@ -329,33 +301,25 @@ const (
 	frameChildren
 )
 
-// frame is one construct open at a point in the source. Frames are never
-// changed once made, so a cut keeps the stack it was taken with.
 type frame struct {
-	kind   frameKind
-	name   string
-	parent *frame
-	// inTemplate counts the template literals open at or below this frame;
-	// no cut is taken inside one.
+	kind       frameKind
+	name       string
+	parent     *frame
 	inTemplate int
-	// cuts is how many cuts were taken before a paren opened, to drop the
-	// ones inside it once it turns out to be an arrow function's parameters.
-	cuts int
+	cuts       int
 }
 
 func (f *frame) is(kinds ...frameKind) bool {
 	if f == nil {
 		return false
 	}
-	for _, kind := range kinds {
-		if f.kind == kind {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(kinds, f.kind)
 }
 
-// cut is a point where the source before it is whole once open is closed.
+func cutShort(text, whole string) bool {
+	return strings.HasPrefix(whole, text)
+}
+
 type cut struct {
 	at        int
 	open      *frame
@@ -363,7 +327,6 @@ type cut struct {
 	component string
 }
 
-// close answers with src up to the cut and the closers of what is open.
 func (c cut) close(src string) string {
 	var b strings.Builder
 	b.WriteString(src[:c.at])
@@ -387,24 +350,16 @@ func (c cut) close(src string) string {
 }
 
 type tsxLexer struct {
-	src string
-	i   int
-	top *frame
-	// expr says an expression may start at i, so < opens JSX and / a regex.
-	expr bool
-	dot  bool
-	// arrowCuts is the cut count when the paren that just closed opened, or
-	// -1; a => right after it drops the cuts taken inside it.
-	arrowCuts int
-	// inImport says a top-level import hasn't reached its module's name, so
-	// no cut is taken in it.
-	inImport bool
-	// afterParen is the cut after a paren that just closed, taken only once
-	// the next token shows the paren isn't an arrow function's parameters.
+	src        string
+	i          int
+	top        *frame
+	expr       bool
+	dot        bool
+	arrowCuts  int
+	inImport   bool
 	afterParen *cut
 	cuts       []cut
-	// clean says the source ended outside any construct or unfinished token.
-	clean bool
+	clean      bool
 
 	exported, afterExport, afterFunction bool
 	component                            string
@@ -449,7 +404,6 @@ func (l *tsxLexer) pop() *frame {
 	return f
 }
 
-// safe takes a cut at i.
 func (l *tsxLexer) safe() { l.safeAt(l.i) }
 
 func (l *tsxLexer) safeAt(at int) {
@@ -464,8 +418,6 @@ func (l *tsxLexer) safeAt(at int) {
 	l.cuts = append(l.cuts, c)
 }
 
-// code reads one token of code, and reports false when the source ends inside
-// it.
 func (l *tsxLexer) code() bool {
 	s, i := l.src, l.i
 	c := s[i]
@@ -586,7 +538,6 @@ func (l *tsxLexer) code() bool {
 	return true
 }
 
-// closeBracket ends the frame c closes, which i is already past.
 func (l *tsxLexer) closeBracket(c byte) {
 	want := []frameKind{frameBrace, frameTemplateExpr, frameAttrExpr, frameChildExpr}
 	switch c {
@@ -633,7 +584,6 @@ func (l *tsxLexer) value() {
 	l.afterExport, l.afterFunction = false, false
 }
 
-// exprKeywords are the words after which an expression may start.
 var exprKeywords = map[string]bool{
 	"return": true, "typeof": true, "case": true, "do": true, "else": true, "in": true,
 	"of": true, "new": true, "delete": true, "void": true, "throw": true, "yield": true,
@@ -644,8 +594,6 @@ var exprKeywords = map[string]bool{
 	"continue": true, "type": true, "interface": true, "enum": true, "declare": true,
 }
 
-// word reads an identifier or keyword, and follows the top level's export
-// default and component functions.
 func (l *tsxLexer) word(w string) {
 	afterExport, afterFunction := l.afterExport, l.afterFunction
 	property := l.dot
@@ -669,8 +617,6 @@ func (l *tsxLexer) word(w string) {
 	case w == "function":
 		l.afterFunction = true
 	case afterFunction && w[0] >= 'A' && w[0] <= 'Z':
-		// Only a component that takes no props can stand in as the default
-		// export.
 		i := skipSpace(l.src, l.i)
 		if i < len(l.src) && l.src[i] == '(' {
 			if i = skipSpace(l.src, i+1); i < len(l.src) && l.src[i] == ')' {
@@ -680,7 +626,6 @@ func (l *tsxLexer) word(w string) {
 	}
 }
 
-// openTag reads the < and name that open a JSX element or fragment.
 func (l *tsxLexer) openTag() bool {
 	s := l.src
 	if s[l.i+1] == '>' {
@@ -701,7 +646,6 @@ func (l *tsxLexer) openTag() bool {
 	return true
 }
 
-// endElement follows an element that just closed.
 func (l *tsxLexer) endElement() {
 	if !l.top.is(frameTemplate, frameTag, frameChildren) {
 		l.value()
@@ -709,7 +653,6 @@ func (l *tsxLexer) endElement() {
 	l.safe()
 }
 
-// tag reads one piece of an open tag: an attribute, a spread, or its end.
 func (l *tsxLexer) tag() bool {
 	s, i := l.src, l.i
 	switch c := s[i]; {
@@ -758,7 +701,6 @@ func (l *tsxLexer) tag() bool {
 	return true
 }
 
-// children reads an element's text up to its next child or its closing tag.
 func (l *tsxLexer) children() bool {
 	s, i := l.src, l.i
 	switch s[i] {
@@ -794,7 +736,6 @@ func (l *tsxLexer) children() bool {
 		if amp := strings.LastIndexByte(s[i:], '&'); amp >= 0 {
 			entity := s[i+amp+1:]
 			if strings.TrimLeft(entity, "#0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
-				// An entity cut short would show as text.
 				at = i + amp
 			}
 		}
@@ -803,7 +744,6 @@ func (l *tsxLexer) children() bool {
 	return true
 }
 
-// template reads a template literal's text up to its end or its next ${.
 func (l *tsxLexer) template() bool {
 	s := l.src
 	for l.i < len(s) {
@@ -834,8 +774,6 @@ func (l *tsxLexer) template() bool {
 	return false
 }
 
-// scanQuoted answers with the end of the string literal whose text starts at
-// i, or -1 when s ends inside it.
 func scanQuoted(s string, i int, quote byte) int {
 	for ; i < len(s); i++ {
 		switch s[i] {
@@ -848,9 +786,6 @@ func scanQuoted(s string, i int, quote byte) int {
 	return -1
 }
 
-// scanRegex answers with the end of the regex literal whose body starts at i,
-// -1 when s ends inside it, or -2 when a line ends first, so the / was
-// division after all.
 func scanRegex(s string, i int) int {
 	class := false
 	for ; i < len(s); i++ {

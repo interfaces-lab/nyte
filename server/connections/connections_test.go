@@ -65,11 +65,16 @@ func serve(tb testing.TB, methods ...api.Method) (string, func()) {
 
 func serveAdmitting(t *testing.T, admit connections.Admit, log *slog.Logger, methods ...api.Method) string {
 	t.Helper()
+	return serveRoutes(t, admit, log, nil, methods...)
+}
+
+func serveRoutes(t *testing.T, admit connections.Admit, log *slog.Logger, routes map[string]http.Handler, methods ...api.Method) string {
+	t.Helper()
 	socket := tempSocket(t)
 	serving, stop := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- connections.Serve(serving, api.NewRegistry(methods...), log, connections.Socket{Path: socket, Admit: admit})
+		served <- connections.Serve(serving, api.NewRegistry(methods...), log, connections.Socket{Path: socket, Admit: admit, Routes: routes})
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -705,9 +710,6 @@ func TestACallPastTheLimitInFlightIsRefused(t *testing.T) {
 	}
 }
 
-// slotted encodes a request as the iPhone app builds before December 17, 2026
-// send one: TagRequestDef, which defines slot as method, or TagRequestRef,
-// which names the method by its slot when method is empty.
 func slotted(id, slot uint64, method string, params []byte) []byte {
 	frame := []byte{connections.TagRequestRef}
 	if method != "" {

@@ -1,5 +1,3 @@
--- A chat in a linked work tree keeps the matching folder in the repository's
--- main checkout, so it stays with its project once the work tree is gone.
 ALTER TABLE chats ADD COLUMN project_folder TEXT NOT NULL DEFAULT '';
 
 DROP VIEW chat_rows;

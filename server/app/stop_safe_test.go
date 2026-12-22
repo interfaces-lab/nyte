@@ -120,6 +120,8 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 		lose func(*testing.T, *nytetest.App, *claims) (names string, kept func())
 	}{
 		{"an external run", func(t *testing.T, r *nytetest.App, claims *claims) (string, func()) {
+			t.Helper()
+
 			sendTo(t, r, namedChat(t, r, "Fix the tests"))
 			held := claims.take()
 			hold := r.Engine().Watch("runs.hold", params{"run": held.Run.ID})
@@ -134,6 +136,8 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 			}
 		}},
 		{"a tool call", func(t *testing.T, r *nytetest.App, claims *claims) (string, func()) {
+			t.Helper()
+
 			sendTo(t, r, namedChat(t, r, "Push it"))
 			held := claims.take()
 			openCall(t, r.Engine(), held.Run.ID, "call_push")
@@ -147,6 +151,8 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 			}
 		}},
 		{"a terminal's command", func(t *testing.T, r *nytetest.App, _ *claims) (string, func()) {
+			t.Helper()
+
 			term := startSleep(t, r)
 
 			return `"exec sleep 600" would end`, func() {
@@ -156,6 +162,8 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 			}
 		}},
 		{"a document's unsaved text", func(t *testing.T, r *nytetest.App, _ *claims) (string, func()) {
+			t.Helper()
+
 			folder := t.TempDir()
 			path := unsaved(t, r, folder, "notes.txt")
 
@@ -239,16 +247,22 @@ func TestWorkThatStartsWhileASafeStopLooksRefusesIt(t *testing.T) {
 		start func(t *testing.T, r *nytetest.App, run string) (names string, letsGo bool)
 	}{
 		{"a tool call", func(t *testing.T, r *nytetest.App, run string) (string, bool) {
+			t.Helper()
+
 			openCall(t, r.Engine(), run, "call_push")
 
 			return "has a tool call open", false
 		}},
 		{"a terminal's command", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
+			t.Helper()
+
 			startSleep(t, r)
 
 			return "would end", true
 		}},
 		{"a document's change", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
+			t.Helper()
+
 			return unsaved(t, r, t.TempDir(), "notes.txt"), true
 		}},
 	}
@@ -329,58 +343,6 @@ func TestACallerThatGoesAwayDuringASafeStopLeavesTheRunsGoing(t *testing.T) {
 	<-gone
 
 	assertClaims(t, r, claims, waiting.Run.ID)
-}
-
-func TestARefusedStopLeavesASleepingMachinesRunsPaused(t *testing.T) {
-	t.Parallel()
-
-	r := nytetest.New(t)
-	folder := t.TempDir()
-	sendTo(t, r, newChat(r))
-	waiting := r.Engine().Watch("runs.claim", params{"wait": true})
-	waiting.Next()
-
-	// The machine goes to sleep while the stop is under way.
-	slept := make(chan error, 1)
-	r.Server().DuringStop(func(context.Context) {
-		unsaved(t, r, folder, "first.txt")
-		go func() { slept <- r.Server().Pause(context.Background()) }()
-	})
-	assertRefused(t, r.Owner().Call("server.stop", ifSafe), "first.txt")
-	if err := <-slept; err != nil {
-		t.Fatal(err)
-	}
-	waiting.End()
-
-	assertPaused := func(when string) {
-		t.Helper()
-
-		sendTo(t, r, newChat(r))
-		none := r.Engine().Call("runs.claim", params{}).Decode[struct {
-			Run *struct {
-				ID string `json:"id"`
-			} `json:"run"`
-		}]("")
-		if none.Run != nil {
-			t.Errorf("%s the engine claimed run %s, want none until the machine wakes", when, none.Run.ID)
-		}
-	}
-	assertPaused("asleep since a stop that was refused,")
-
-	// Asleep already, the stop finds the runs paused and leaves them so.
-	r.Owner().Call("documents.save", params{"folder": folder, "path": "first.txt"}).AssertOK()
-	r.Server().DuringStop(func(context.Context) { unsaved(t, r, folder, "second.txt") })
-	assertRefused(t, r.Owner().Call("server.stop", ifSafe), "second.txt")
-	assertPaused("after a stop refused during sleep,")
-
-	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
-		t.Fatal(err)
-	}
-	claims := holding(r.Engine())
-	for range 3 {
-		r.Engine().Call("runs.finish", params{"run": claims.take().Run.ID}).AssertOK()
-	}
-	assertClaims(t, r, claims)
 }
 
 func TestASafeStopDoesNotCountATerminalWhoseProgramResumes(t *testing.T) {

@@ -1,10 +1,5 @@
 //go:build memload
 
-// Command memload drives a running Nyte server as a heavy owner does and
-// prints what server.memory says it holds after: a desktop following the
-// lists and browsing long chats, phones connecting and leaving, an engine
-// writing runs into chats being watched, and terminals printing. Run it
-// against a server of its own, as README.md shows.
 package main
 
 import (
@@ -37,7 +32,8 @@ var (
 	outline  = flag.Bool("outline", true, "read each browsed chat's outline")
 	runs     = flag.Int("runs", 40, "runs the fake engine writes; 0 for none")
 	steps    = flag.Int("steps", 60, "tool calls in each run")
-	terms    = flag.Int("terminals", 10, "terminals started, each printing 40,000 lines")
+	terms    = flag.Int("terminals", 10, "terminals started, each printing -lines lines")
+	lines    = flag.Int("lines", 40000, "lines each terminal prints")
 	phones   = flag.Int("phones", 40, "phones that connect, follow for a second and leave")
 	hold     = flag.Duration("hold", 0, "how long the desktop stays connected after the load")
 )
@@ -116,13 +112,13 @@ func readChats(path string) ([]string, error) {
 	}
 	defer file.Close()
 	var ids []string
-	lines := bufio.NewScanner(file)
-	for lines.Scan() {
-		if line := strings.TrimSpace(lines.Text()); line != "" {
+	listed := bufio.NewScanner(file)
+	for listed.Scan() {
+		if line := strings.TrimSpace(listed.Text()); line != "" {
 			ids = append(ids, line)
 		}
 	}
-	return ids, lines.Err()
+	return ids, listed.Err()
 }
 
 func printMemory(ctx context.Context, c *client.Client, when string) error {
@@ -134,12 +130,15 @@ func printMemory(ctx context.Context, c *client.Client, when string) error {
 		SQLitePeak  int64 `json:"sqlite_peak"`
 		SQLiteLimit int64 `json:"sqlite_limit"`
 		Connections int   `json:"connections"`
+		Terminals   int   `json:"terminals"`
+		Screens     int64 `json:"screens"`
+		Logs        int64 `json:"logs"`
 	}
 	if err := c.Call(ctx, "server.memory", nil, &m); err != nil {
 		return err
 	}
-	fmt.Printf("%s: footprint %d MiB, Go heap %d MiB of %d MiB held, SQLite %d MiB (peak %d MiB, limit %d MiB), %d connections\n",
-		when, m.Footprint>>20, m.GoHeap>>20, m.GoHeld>>20, m.SQLite>>20, m.SQLitePeak>>20, m.SQLiteLimit>>20, m.Connections)
+	fmt.Printf("%s: footprint %d MiB, Go heap %d MiB of %d MiB held, SQLite %d MiB (peak %d MiB, limit %d MiB), %d connections, %d terminals with %d MiB of screens and %d MiB of logs\n",
+		when, m.Footprint>>20, m.GoHeap>>20, m.GoHeld>>20, m.SQLite>>20, m.SQLitePeak>>20, m.SQLiteLimit>>20, m.Connections, m.Terminals, m.Screens>>20, m.Logs>>20)
 	return nil
 }
 
@@ -158,8 +157,6 @@ type page struct {
 	Earlier *string `json:"earlier"`
 }
 
-// browseChats opens chats one after another as tabs, scrolling back through
-// each and reading the work of each turn it passes.
 func browseChats(ctx context.Context, c *client.Client, ids []string) error {
 	var open []context.CancelFunc
 	defer func() {
@@ -220,8 +217,6 @@ func browseChats(ctx context.Context, c *client.Client, ids []string) error {
 	return nil
 }
 
-// connectPhones connects a phone each second that follows the lists and a
-// chat, then leaves.
 func connectPhones(ctx context.Context, owner string, ids []string) error {
 	for i := range *phones {
 		phone, err := client.Dial(ctx, owner)
@@ -247,7 +242,7 @@ func startTerminals(ctx context.Context, c *client.Client) error {
 		return err
 	}
 	for i := range *terms {
-		command := fmt.Sprintf("i=0; while [ $i -lt 40000 ]; do echo \"terminal %d line $i: lorem ipsum dolor sit amet consectetur adipiscing elit\"; i=$((i+1)); done", i)
+		command := fmt.Sprintf("i=0; while [ $i -lt %d ]; do echo \"terminal %d line $i: lorem ipsum dolor sit amet consectetur adipiscing elit\"; i=$((i+1)); done", *lines, i)
 		var started jsontext.Value
 		if err := c.Call(ctx, "terminals.start", map[string]any{"id": newID("term"), "folder": folder, "command": command, "columns": 160, "rows": 50}, &started); err != nil {
 			return err
@@ -265,8 +260,6 @@ func filler(n int) string {
 	return b.String()[:n]
 }
 
-// writeRuns plays the engine: it writes runs of tool calls with results of
-// 3 to 23 KB into six chats the owner watches, streaming each step first.
 func writeRuns(ctx context.Context, owner, engine string) error {
 	if *runs == 0 {
 		return nil

@@ -8,24 +8,18 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// ActivityKind is what a subagent's going run is doing.
 type ActivityKind string
 
-// The activities: thinking, writing the reply, or running a tool.
 const (
 	ActivityThinking ActivityKind = "thinking"
 	ActivityWriting  ActivityKind = "writing"
 	ActivityTool     ActivityKind = "tool"
 )
 
-// JSONSchema describes an ActivityKind as a string that takes one of the
-// activities.
 func (ActivityKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActivityThinking, ActivityWriting, ActivityTool}}
 }
 
-// Activity is what a subagent's going run is doing now, as its chat's row says
-// it, so its parent can follow it.
 type Activity struct {
 	Kind  ActivityKind   `json:"kind"`
 	Name  string         `json:"name,omitzero" jsonschema:"with kind tool, the tool the run's latest open call calls"`
@@ -36,8 +30,6 @@ type Activity struct {
 
 const activityInput = 512
 
-// doing is what a run's row says of it: its latest open call, else what it is
-// writing.
 type doing struct {
 	kind ActivityKind
 	call Part
@@ -45,9 +37,8 @@ type doing struct {
 
 func (d doing) same(as doing) bool { return d.kind == as.kind && d.call.ID == as.call.ID }
 
-// doing reads what the run is doing now. The caller holds c.mu.
 func (w *working) doing() doing {
-	if w.synced && len(w.open) > 0 {
+	if len(w.open) > 0 {
 		return doing{kind: ActivityTool, call: w.open[len(w.open)-1]}
 	}
 	for _, v := range slices.Backward(w.draft.tools) {

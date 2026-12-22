@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	_ "image/gif" // Decodes GIF images a tool returns.
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -17,29 +17,22 @@ import (
 	"uuid"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // Decodes WebP images a tool returns.
+	_ "golang.org/x/image/webp"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 const (
-	// ResultImages is how many images one tool result carries.
 	ResultImages = 8
-	// ImageBytes is the most bytes of an image a tool may return.
-	ImageBytes = 20 << 20
+	ImageBytes   = 20 << 20
 
-	// An image a model is sent fits imageSide pixels a side and imageSent
-	// bytes, which are 4.5 MB in base64, as the old host prepared them.
-	imageSide = 2000
-	imageSent = (4608 << 10) / 4 * 3
-	// imagePixels is the most pixels an image may have to be scaled.
+	imageSide   = 2000
+	imageSent   = (4608 << 10) / 4 * 3
 	imagePixels = 100_000_000
 )
 
 var imageExtensions = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
-// ImageType is the media type of the image data starts with, when it is one
-// a model takes: PNG, JPEG, GIF or WebP. It is empty for anything else.
 func ImageType(data []byte) string {
 	sniffed := http.DetectContentType(data)
 	if _, ok := imageExtensions[sniffed]; ok {
@@ -48,10 +41,6 @@ func ImageType(data []byte) string {
 	return ""
 }
 
-// Image keeps an image the call returned for its result, where the model sees
-// it and a client shows it. A call made inside another gives its images to
-// that call's result, and said is then a line for its text saying so. The
-// error says why the image was left out.
 func (t *ToolCall) Image(data []byte, name string) (said string, err error) {
 	holder := t
 	if t.parent != nil {
@@ -71,7 +60,7 @@ func (t *ToolCall) Image(data []byte, name string) (said string, err error) {
 		return "", fmt.Errorf("a result carries at most %d images", ResultImages)
 	}
 
-	kept, err := t.chats.keepImage(t.run.Chat, data, name)
+	kept, err := t.chats.keepImage(t.work.chat, data, name)
 	t.chats.mu.Lock()
 	defer t.chats.mu.Unlock()
 	if err != nil {
@@ -85,12 +74,7 @@ func (t *ToolCall) Image(data []byte, name string) (said string, err error) {
 	return "", nil
 }
 
-// keepImage saves an image under Outputs as a file part, fitted to what a
-// model takes. A part whose image was scaled says so in its text.
 func (c *Chats) keepImage(chat id.Chat, data []byte, name string) (Part, error) {
-	if c.Outputs == "" {
-		return Part{}, errors.New("the server has no folder to keep images in")
-	}
 	if len(data) > ImageBytes {
 		return Part{}, fmt.Errorf("it is %.1f MB, and a tool may return images of up to %d MB", float64(len(data))/(1<<20), ImageBytes>>20)
 	}
@@ -104,7 +88,7 @@ func (c *Chats) keepImage(chat id.Chat, data []byte, name string) (Part, error) 
 		stem = "image"
 	}
 	named := stem + imageExtensions[mime]
-	folder := filepath.Join(c.Outputs, chat.String(), uuid.NewV7().String())
+	folder := filepath.Join(c.outputs, chat.String(), uuid.NewV7().String())
 	if made := os.MkdirAll(folder, 0o700); made != nil {
 		return Part{}, made
 	}
@@ -123,9 +107,6 @@ func (c *Chats) keepImage(chat id.Chat, data []byte, name string) (Part, error) 
 	return Part{Type: PartFile, Path: path, Name: named, Mime: mime, Size: int64(len(fitted)), Text: note}, nil
 }
 
-// FitImage is the image data fitted to what a model takes, for a file a
-// client uploads. It is data itself when that fits already, or isn't an image
-// that can be scaled.
 func FitImage(data []byte) []byte {
 	fitted, _, _, err := fitImage(data)
 	if err != nil {
@@ -134,11 +115,6 @@ func FitImage(data []byte) []byte {
 	return fitted
 }
 
-// fitImage is data as an image a model takes: as it is when it fits, or
-// scaled to fit imageSide a side and encoded as PNG or JPEG within imageSent,
-// with a note giving the scale to map its coordinates back. A JPEG it encodes
-// again is turned the way its EXIF orientation says, which the new file
-// doesn't carry.
 func fitImage(data []byte) (fitted []byte, mime, note string, err error) {
 	mime = ImageType(data)
 	if mime == "" {
@@ -192,7 +168,6 @@ func encodeWithin(decoded image.Image, to image.Point, orientation int, jpegFirs
 		scaled = oriented(canvas, orientation)
 	}
 
-	// A quality of 0 is PNG.
 	qualities := []int{0, 80, 70, 55, 40}
 	if jpegFirst {
 		qualities = []int{80, 70, 55, 40, 0}
@@ -213,8 +188,6 @@ func encodeWithin(decoded image.Image, to image.Point, orientation int, jpegFirs
 	return nil, "", false
 }
 
-// oriented is from turned the way an EXIF orientation of 2 to 8 says to show
-// it, and from itself for any other.
 func oriented(from *image.RGBA, orientation int) *image.RGBA {
 	if orientation < 2 || orientation > 8 {
 		return from
@@ -251,8 +224,6 @@ func oriented(from *image.RGBA, orientation int) *image.RGBA {
 	return turned
 }
 
-// jpegOrientation is the EXIF orientation of a JPEG, 1 to 8, and 1 when it
-// has none.
 func jpegOrientation(data []byte) int {
 	for at := 2; at+4 <= len(data) && data[at] == 0xFF; {
 		marker := data[at+1]
@@ -261,7 +232,6 @@ func jpegOrientation(data []byte) int {
 			continue
 		}
 		size := int(binary.BigEndian.Uint16(data[at+2:]))
-		// The image itself starts at SOS, and nothing after it is metadata.
 		if marker == 0xDA || size < 2 || at+2+size > len(data) {
 			break
 		}

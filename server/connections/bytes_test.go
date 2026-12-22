@@ -23,7 +23,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-// counted counts the bytes a client reads off its socket.
 type counted struct {
 	net.Conn
 	read *atomic.Int64
@@ -35,19 +34,15 @@ func (c counted) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// tally is what one watch sent one client.
 type tally struct {
-	events  []jsontext.Value // as the client rebuilt them
-	full    int              // TagEvent frames
+	events  []jsontext.Value
+	full    int
 	patches int
-	json    int // bytes of the events' JSON
-	frames  int // bytes of the messages that carried them
-	// alone is what the messages would take if each frame were deflated by
-	// itself from 1 KB up, rather than in the connection's stream.
-	alone int
+	json    int
+	frames  int
+	alone   int
 }
 
-// watcher is a phone's connection watching a chat, with the frames it takes.
 type watcher struct {
 	name   string
 	conn   *websocket.Conn
@@ -84,7 +79,6 @@ func watch(t *testing.T, socket, name, query string, chat string) *watcher {
 	return w
 }
 
-// deflatedAlone is how long frame would be deflated by itself.
 func deflatedAlone(frame []byte) int {
 	if len(frame) < 1024 {
 		return len(frame)
@@ -144,8 +138,6 @@ func (w *watcher) fail(err error) {
 	w.mu.Unlock()
 }
 
-// await waits until the watch id has sent more than seen events, and answers
-// with how many it has sent.
 func (w *watcher) await(t *testing.T, id uint64, seen int) int {
 	t.Helper()
 	timeout := time.NewTimer(nytetest.Patience)
@@ -175,27 +167,16 @@ func (w *watcher) latest(id uint64) jsontext.Value {
 	return events[len(events)-1]
 }
 
-// opened waits for the watch's first event and answers with the bytes read
-// until then.
 func (w *watcher) opened(t *testing.T) int64 {
 	t.Helper()
 	w.await(t, watchTurns, 0)
 	return w.read.Load()
 }
 
-// budget is the most a phone may read, in bytes on its socket: opening a chat
-// of 24 turns, every turn's steps included, each second of a run streaming at
-// runs.progress's 40 ms, and opening it again once the run of 30 tool calls has
-// ended. Each is about 20% over what it measured; raise one only for a change
-// that has to send more.
 type budget struct {
 	open, perSecond, reopen int64
 }
 
-// TestAPhoneReadsWithinItsWireBudget follows a run streaming in a long chat,
-// as a phone watching turns.watch with brief does, with deflate and without,
-// and holds the bytes each phone reads to its budget. Run it with -v for the
-// numbers.
 func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 	if testing.Short() {
 		t.Skip("a wire budget measurement: it paces 421 snapshots at 40 ms, and how many turns.watch coalesces depends on the machine's speed")
@@ -268,9 +249,6 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		seen[i] = 1
 	}
 
-	// settle waits for every phone's turns.watch to show the step just taken,
-	// as a run paced at 40 ms lets each snapshot go out, and checks they all
-	// rebuilt the same snapshot.
 	steps := 0
 	settle := func() {
 		t.Helper()
@@ -405,9 +383,6 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 	}
 }
 
-// TestALongReplyPatchesAsItSnapshots streams a reply past what live shows of
-// it, so its tail slides on, and checks a phone rebuilds from patches the
-// snapshot chats.read reads.
 func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 	t.Parallel()
 
@@ -461,7 +436,6 @@ func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	// Each patch carries the chunk it added, not the 16 KB shown.
 	if read := phone.read.Load() - opened; read > 3*int64(sent.Len()) {
 		t.Errorf("the phone read %d bytes for %d streamed", read, sent.Len())
 	}

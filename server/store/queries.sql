@@ -4,11 +4,12 @@ SELECT id FROM server;
 -- name: InsertServer :exec
 INSERT INTO server (one, id, sequence) VALUES (1, sqlc.arg(id), 0);
 
--- name: BumpSequence :one
-UPDATE server SET sequence = sequence + 1 RETURNING sequence;
-
 -- name: LatestSequence :one
-SELECT sequence FROM server;
+SELECT CAST(max(
+	server.sequence,
+	(SELECT coalesce(max(max(chats.sequence, chats.marked_at)), 0) FROM chats),
+	(SELECT coalesce(max(deleted_chats.sequence), 0) FROM deleted_chats)
+) AS INTEGER) AS sequence FROM server;
 
 -- name: InsertChat :exec
 INSERT INTO chats (id, title, folder, project_folder, provider, model, thinking, parent, parent_run, parent_call, background, fork, side, tools, created_at, updated_at)
@@ -117,9 +118,6 @@ INSERT INTO deleted_chats (id, sequence) VALUES (sqlc.arg(id), sqlc.arg(sequence
 -- name: Deleted :one
 SELECT count(*) FROM deleted_chats WHERE id = sqlc.arg(id);
 
--- name: DeletedAfter :many
-SELECT id FROM deleted_chats WHERE sequence > sqlc.arg(after);
-
 -- name: UnlinkChats :exec
 UPDATE chats SET head = NULL, parent_run = NULL WHERE id IN (sqlc.slice(chats));
 
@@ -162,7 +160,11 @@ DELETE FROM chats WHERE id IN (sqlc.slice(chats));
 -- name: SetHeld :exec
 UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 
--- name: InsertEntry :one
+-- name: NextNumber :one
+SELECT CAST(coalesce(max(number), 0) + 1 AS INTEGER) FROM entries WHERE chat = sqlc.arg(chat);
+
+-- name: InsertEntry :exec
+-- RETURNING would make SQLite keep a copy of every page the insert changes.
 INSERT INTO entries (id, chat, parent, at, body, number, sequence, run)
 VALUES (
 	sqlc.arg(id),
@@ -170,11 +172,10 @@ VALUES (
 	sqlc.narg(parent),
 	sqlc.arg(at),
 	sqlc.arg(body),
-	(SELECT coalesce(max(earlier.number), 0) + 1 FROM entries AS earlier WHERE earlier.chat = sqlc.arg(chat)),
+	sqlc.arg(number),
 	sqlc.arg(sequence),
 	sqlc.arg(run)
-)
-RETURNING number;
+);
 
 -- name: LookupEntry :one
 SELECT * FROM entries WHERE id = sqlc.arg(id);
@@ -336,20 +337,6 @@ DELETE FROM runs WHERE id = sqlc.arg(id);
 -- name: DeleteRunEntries :exec
 DELETE FROM entries WHERE run = sqlc.arg(run);
 
--- name: Outline :many
-WITH RECURSIVE path (id, parent) AS (
-	SELECT entries.id, entries.parent
-	FROM entries
-	WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(tip)
-	UNION ALL
-	SELECT entries.id, entries.parent
-	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
-)
-SELECT entry_outlines.*
-FROM path
-CROSS JOIN entry_outlines ON entry_outlines.id = path.id AND entry_outlines.chat = sqlc.arg(chat);
-
 -- name: OutlineBefore :many
 SELECT
 	CAST(entry_outlines.id AS TEXT) AS id,
@@ -364,35 +351,6 @@ WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number <= (
 ORDER BY entry_outlines.number DESC
 LIMIT sqlc.arg(count);
 
--- name: OutlineTail :many
-WITH RECURSIVE path (id, parent, run, number, role, turns) AS (
-	SELECT
-		entries.id,
-		entries.parent,
-		entries.run,
-		entries.number,
-		coalesce(entries.body ->> '$.role', ''),
-		0
-	FROM entries
-	WHERE entries.chat = sqlc.arg(chat) AND entries.id = sqlc.arg(tip)
-	UNION ALL
-	SELECT
-		entries.id,
-		entries.parent,
-		entries.run,
-		entries.number,
-		coalesce(entries.body ->> '$.role', ''),
-		path.turns + CASE
-			WHEN path.role = 'user' THEN 1
-			WHEN path.role = 'compaction' AND entries.run != path.run THEN 1
-			ELSE 0
-		END
-	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
-	WHERE path.turns < CAST(sqlc.arg(max_turns) AS INTEGER)
-)
-SELECT id, parent, run, number, CAST(role AS TEXT) AS role, CAST(turns AS INTEGER) AS turns FROM path;
-
 -- name: EntriesByID :many
 SELECT entries.*
 FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted
@@ -400,9 +358,6 @@ CROSS JOIN entries ON entries.id = wanted.value AND +entries.chat = sqlc.arg(cha
 
 -- name: ChatOutline :many
 SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) ORDER BY number;
-
--- name: UserOutline :many
-SELECT * FROM entry_outlines WHERE chat = sqlc.arg(chat) AND role = 'user' ORDER BY number;
 
 -- name: UserSiblings :many
 SELECT entry_outlines.*
@@ -447,12 +402,10 @@ WHERE parent IS NOT NULL
 	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
 ORDER BY sequence DESC, id DESC;
 
--- name: ChangedRows :many
+-- name: RowsByID :many
 SELECT chat_rows.*
-FROM chats
-JOIN chat_rows ON chat_rows.id = chats.id
-WHERE chats.sequence > sqlc.arg(after) OR chats.marked_at > sqlc.arg(after)
-ORDER BY chat_rows.sequence DESC, chat_rows.id DESC;
+FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted
+CROSS JOIN chat_rows ON chat_rows.id = wanted.value;
 
 -- name: RunTips :many
 SELECT entries.run, CAST(max(entries.number) AS INTEGER) AS number
@@ -559,9 +512,6 @@ SELECT id, label, position, revision, body FROM desks ORDER BY position, id;
 INSERT INTO desks (id, label, position, revision, body)
 VALUES (sqlc.arg(id), sqlc.arg(label), sqlc.arg(position), sqlc.arg(revision), sqlc.arg(body))
 ON CONFLICT (id) DO UPDATE SET label = excluded.label, position = excluded.position, revision = excluded.revision, body = excluded.body;
-
--- name: DeleteDesk :exec
-DELETE FROM desks WHERE id = sqlc.arg(id);
 
 -- name: ReviewFiles :many
 SELECT * FROM review_files ORDER BY path;

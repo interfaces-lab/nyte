@@ -17,12 +17,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// sharedPrefix is the one prefix two migrations share. Both shipped before
-// the store recorded migrations by name, and builds applied them in either
-// order, so they keep their names; the ledger tells them apart.
-const sharedPrefix = 17
+var sharedPrefixes = []int{17, 22}
 
-// migrationFiles lists the names of the migration files, sorted.
 func migrationFiles(t *testing.T) []string {
 	t.Helper()
 
@@ -58,14 +54,12 @@ func TestMigrationsAreNumberedOnceAndInTurn(t *testing.T) {
 		switch {
 		case len(files) == 0:
 			t.Errorf("no migration is numbered %04d, between %04d and %04d: number them in turn", n, n-1, n+1)
-		case len(files) > 1 && n != sharedPrefix:
+		case len(files) > 1 && !slices.Contains(sharedPrefixes, n):
 			t.Errorf("migrations %s share the number %04d. Give the one that isn't committed yet the next free number, %04d: the store applies migrations by name in the order of their names, and two of a number apply in an order nobody chose", strings.Join(files, " and "), n, last+1)
 		}
 	}
 }
 
-// orderings are the migrations each released build applied, in its order,
-// before the store recorded them by name: it counted them in user_version.
 func orderings(t *testing.T) map[string][]string {
 	t.Helper()
 
@@ -82,8 +76,6 @@ func orderings(t *testing.T) map[string][]string {
 	}
 }
 
-// oldDatabase writes a database as a build that applied applied, counting
-// them in user_version, left it.
 func oldDatabase(ctx context.Context, t *testing.T, path string, applied []string) {
 	t.Helper()
 
@@ -114,8 +106,6 @@ func oldDatabase(ctx context.Context, t *testing.T, path string, applied []strin
 	}
 }
 
-// schemaOf reads what a database is made of: every table, index, view and
-// trigger as SQLite keeps it, and the migrations its ledger names.
 func schemaOf(ctx context.Context, t *testing.T, path string) (schema, ledger string) {
 	t.Helper()
 
@@ -217,9 +207,7 @@ func TestADatabaseANewerServerMigratedIsRefusedUntouched(t *testing.T) {
 	if _, err := newer.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {
 		t.Fatal(err)
 	}
-	// A server before the ledger knows the newer one only by its version.
 	_, _ = newer.ExecContext(ctx, "INSERT INTO schema_migrations (name, applied_at) VALUES ('9999_from_the_future.sql', '2027-01-01')")
-	// What the newer server left in its write-ahead log stays there.
 	if err := newer.Close(); err != nil {
 		t.Fatal(err)
 	}

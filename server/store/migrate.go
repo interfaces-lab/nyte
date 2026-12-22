@@ -14,18 +14,8 @@ import (
 	"time"
 )
 
-// The store records each migration it applies by its file's name, in
-// schema_migrations. Builds before the ledger counted them in user_version
-// and applied steps[user_version:], so a migration file added before the
-// last one moved every later one: 0018 and 0019 shipped before 0017_desks,
-// and 0017_dead_columns after it. A database without the ledger is read for
-// what it has (see applied). user_version still counts the migrations
-// applied, so a build that predates the ledger refuses a database a newer
-// one migrated.
 const ledger = `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT`
 
-// migrationNames returns the file names of the migrations this build has, in
-// the order they apply.
 func migrationNames() []string {
 	steps, _ := fs.Glob(migrations, "migrations/*.sql")
 	for i, step := range steps {
@@ -35,10 +25,6 @@ func migrationNames() []string {
 	return steps
 }
 
-// refuseNewer reads the database at file, if there is one, on a read-only
-// handle, and refuses one this build can't open: one another program made,
-// or one a newer build migrated. It writes nothing, so a refused database
-// stays as it was, its write-ahead log included.
 func refuseNewer(ctx context.Context, file string, names []string) error {
 	info, err := os.Stat(file)
 	if errors.Is(err, os.ErrNotExist) || err == nil && info.Size() == 0 {
@@ -101,14 +87,9 @@ func refuseNewer(ctx context.Context, file string, names []string) error {
 	return nil
 }
 
-// positionalLimit is the most migrations a build counted in user_version
-// before the ledger: 73d040bb18's 21.
 const positionalLimit = 21
 
-// migrate applies the migrations the database lacks, each in a transaction
-// of its own with its record in the ledger, in the order of their names.
 func migrate(ctx context.Context, conn *sql.Conn, names []string) error {
-	// A migration that rebuilds a table sorts it on disk, not in memory.
 	if _, err := conn.ExecContext(ctx, "PRAGMA temp_store = FILE"); err != nil {
 		return err
 	}
@@ -141,8 +122,6 @@ func migrate(ctx context.Context, conn *sql.Conn, names []string) error {
 	return nil
 }
 
-// inTx runs work in a transaction on conn, and rolls it back when work
-// fails.
 func inTx(ctx context.Context, conn *sql.Conn, work func() error) error {
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return err
@@ -155,8 +134,6 @@ func inTx(ctx context.Context, conn *sql.Conn, work func() error) error {
 	return err
 }
 
-// applied answers the migrations the database has, from its ledger, which
-// it makes and fills first from what a database without one has.
 func applied(ctx context.Context, conn *sql.Conn, names []string) (map[string]bool, error) {
 	done := map[string]bool{}
 	err := inTx(ctx, conn, func() error {
@@ -196,10 +173,6 @@ func applied(ctx context.Context, conn *sql.Conn, names []string) (map[string]bo
 	return done, err
 }
 
-// positional reads which migrations a database without the ledger has. Its
-// user_version counted them. Every build applied 0001 to 0016 first, in
-// order, so a count up to 16 names them. Past 16 the builds disagree on the
-// order, so the schema says which of the five after 0016 it has.
 func positional(ctx context.Context, conn *sql.Conn, names []string) ([]string, error) {
 	var version int
 	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {

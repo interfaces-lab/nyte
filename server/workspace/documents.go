@@ -42,26 +42,21 @@ type reloadParams struct {
 	Merge  bool     `json:"merge,omitzero"`
 }
 
-// Position is a place in a document's text: a line and a character on it,
-// both from 0, with characters counted in UTF-16 units as LSP counts them.
 type Position struct {
 	Line      int `json:"line"`
 	Character int `json:"character"`
 }
 
-// Span is the text from Start up to End, not including End.
 type Span struct {
 	Start Position `json:"start"`
 	End   Position `json:"end"`
 }
 
-// Edit replaces Range with Text, or the whole text when Range is nil.
 type Edit struct {
 	Range *Span  `json:"range,omitzero"`
 	Text  string `json:"text"`
 }
 
-// Revision is a document's whole text at a version, as documents.read answers.
 type Revision struct {
 	api.Object
 	Version int    `json:"version"`
@@ -69,9 +64,6 @@ type Revision struct {
 	docState
 }
 
-// Opened is an event of documents.open. It holds either the whole text, or,
-// when From is set, the edits that turn the text at version From into the
-// text at Version.
 type Opened struct {
 	api.Object
 	Version int    `json:"version"`
@@ -81,7 +73,6 @@ type Opened struct {
 	docState
 }
 
-// docState is what a document's events say besides its text.
 type docState struct {
 	Origin   string `json:"origin,omitzero"`
 	Disk     string `json:"disk"`
@@ -89,8 +80,6 @@ type docState struct {
 	Conflict bool   `json:"conflict,omitzero"`
 }
 
-// step is one version's edits, kept so a follower one or more versions
-// behind gets the edits instead of the whole text.
 type step struct {
 	version int
 	origin  string
@@ -99,8 +88,6 @@ type step struct {
 }
 
 const (
-	// keptSteps and keptBytes bound the edits a document keeps for followers
-	// that are behind. A follower further behind gets the whole text.
 	keptSteps = 256
 	keptBytes = 1 << 20
 )
@@ -110,8 +97,6 @@ type revised struct {
 	Version int `json:"version"`
 }
 
-// documentIDs numbers the documents a server opens, so a version of one is
-// never taken for the same version of another that held the same file.
 var documentIDs atomic.Uint64
 
 type document struct {
@@ -138,8 +123,6 @@ func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), 
 	w.mu.Lock()
 	doc := w.documents[file]
 	if doc == nil || !filepath.IsLocal(path) {
-		// Read the file outside the lock, which every folder shares. onDisk
-		// refuses a path that leads out of the folder.
 		w.mu.Unlock()
 		text, ver, seen, err := onDisk(root, path)
 		if err != nil {
@@ -240,13 +223,16 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 					switch {
 					case ver == doc.disk:
 					case ver == absent:
-						doc.setBase("", absent, nil)
+						if doc.dirty {
+							doc.base = ""
+						}
+						doc.disk, doc.seen = absent, nil
 						doc.wake()
 					case doc.dirty:
 						doc.conflict = true
 						doc.wake()
 					default:
-						if err = doc.apply([]Edit{{Text: text}}, "disk"); err == nil {
+						if err = doc.apply(replacing(doc.text, text), "disk"); err == nil {
 							doc.base, doc.disk, doc.dirty = text, ver, false
 						}
 					}
@@ -343,7 +329,7 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 			}
 			text, origin = string(merged), "merge"
 		}
-		if err := doc.apply([]Edit{{Text: text}}, origin); err != nil {
+		if err := doc.apply(replacing(doc.text, text), origin); err != nil {
 			return revised{}, err
 		}
 		doc.conflict = false
@@ -396,9 +382,34 @@ func (d *document) apply(edits []Edit, origin string) error {
 	return nil
 }
 
-// splice applies edits to text in order, as documents.change applies changes,
-// and returns the text they make and the edits with their positions as they
-// fall in the text. name names the text in an error.
+// replacing returns the edit that turns text into next, of only the lines from
+// the first that differs to the last, or none when they are the same.
+func replacing(text, next string) []Edit {
+	if text == next {
+		return nil
+	}
+	short := min(len(text), len(next))
+	same := 0
+	for same < short && text[same] == next[same] {
+		same++
+	}
+	start := strings.LastIndexByte(text[:same], '\n') + 1
+	tail := 0
+	for tail < short-start && text[len(text)-1-tail] == next[len(next)-1-tail] {
+		tail++
+	}
+	end := len(text)
+	if line := strings.IndexByte(text[len(text)-tail:], '\n'); line >= 0 {
+		end += line + 1 - tail
+	}
+	from := Position{Line: strings.Count(text[:start], "\n")}
+	to := Position{Line: from.Line + strings.Count(text[start:end], "\n")}
+	if end == len(text) {
+		to.Character = end - strings.LastIndexByte(text, '\n') - 1
+	}
+	return []Edit{{Range: &Span{Start: from, End: to}, Text: next[start : len(next)-len(text)+end]}}
+}
+
 func splice(name, text string, edits []Edit) (string, []Edit, error) {
 	applied := make([]Edit, len(edits))
 	for i, edit := range edits {
@@ -421,12 +432,6 @@ func splice(name, text string, edits []Edit) (string, []Edit, error) {
 	return text, applied, nil
 }
 
-// since returns the events that bring a follower that was sent last up to
-// date, and a channel closed on the next change. The first event is the whole
-// text. After it come the edits of each version since last, one event for
-// each run of versions with the same origin, or the whole text again when
-// those edits are no longer kept. A change of disk, dirty or conflict alone
-// is an event with no edits.
 func (d *document) since(last Opened) ([]Opened, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -458,8 +463,6 @@ func (d *document) since(last Opened) ([]Opened, <-chan struct{}) {
 	return events, d.woken
 }
 
-// stepsAfter returns the kept steps after version, and false when the step
-// right after it is no longer kept.
 func (d *document) stepsAfter(version int) ([]step, bool) {
 	first := slices.IndexFunc(d.steps, func(s step) bool { return s.version > version })
 	if first < 0 || d.steps[first].version != version+1 {
@@ -468,10 +471,6 @@ func (d *document) stepsAfter(version int) ([]step, bool) {
 	return d.steps[first:], true
 }
 
-// offset is where a position falls in text, and the position it is: a line
-// counted from 0 and a character counted in UTF-16 units, held to the end of
-// its line, before a line break of \r\n. A position on no line of text, or at
-// a negative character, is at -1.
 func offset(text string, at Position) (int, Position) {
 	if at.Line < 0 || at.Character < 0 {
 		return -1, at
@@ -508,7 +507,6 @@ func (d *document) wake() {
 	d.woken = make(chan struct{})
 }
 
-// Open returns the paths, relative to folder, of the documents open under it.
 func (w *Workspace) Open(folder string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -521,9 +519,31 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-// Unsaved returns the absolute paths of the open documents whose text differs
-// from their file, sorted. That text is only in memory, and goes with the
-// server when it stops.
+// movedUnsaved keeps unsaved text with a file that moved, or with one in a
+// folder that did. A document with nothing unsaved is read again at its new
+// path.
+func (w *Workspace) movedUnsaved(from, to string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, doc := range slices.Collect(maps.Values(w.documents)) {
+		inside, err := filepath.Rel(from, doc.key)
+		if err != nil || !filepath.IsLocal(inside) {
+			continue
+		}
+		key := filepath.Join(to, inside)
+		path, err := filepath.Rel(doc.tree.root, key)
+		if err != nil || !filepath.IsLocal(path) || w.documents[key] != nil {
+			continue
+		}
+		doc.mu.Lock()
+		if doc.dirty {
+			delete(w.documents, doc.key)
+			doc.key, doc.path, w.documents[key] = key, path, doc
+		}
+		doc.mu.Unlock()
+	}
+}
+
 func (w *Workspace) Unsaved() []string {
 	w.mu.Lock()
 	open := slices.Collect(maps.Values(w.documents))
@@ -540,11 +560,6 @@ func (w *Workspace) Unsaved() []string {
 	return unsaved
 }
 
-// Stopping calls stop with what Unsaved returns, while every change to a
-// document waits. When stop returns nil the server is stopping, and the
-// changes that waited and any after them are refused as canceled, so no
-// client is told that text was taken which then goes with the server. When
-// stop returns an error, Stopping returns it and the changes go on.
 func (w *Workspace) Stopping(stop func(unsaved []string) error) error {
 	w.changing.Lock()
 	defer w.changing.Unlock()
@@ -553,8 +568,6 @@ func (w *Workspace) Stopping(stop func(unsaved []string) error) error {
 	return err
 }
 
-// startChange waits out a call to Stopping, and holds the next one off until
-// the caller calls changed. It fails once the server is stopping.
 func (w *Workspace) startChange() (changed func(), err error) {
 	w.changing.RLock()
 	if w.stopping {
@@ -564,26 +577,13 @@ func (w *Workspace) startChange() (changed func(), err error) {
 	return w.changing.RUnlock, nil
 }
 
-// Shared is a file's text as its editors share it, as [Workspace.Text]
-// answers it.
 type Shared struct {
-	Text string
-	// Version names the text. It is a version of the file's open document,
-	// or the file's version on disk, which is [Absent] for a missing file.
+	Text    string
 	Version string
-	// Edits turn the text at the version Text was asked about into Text,
-	// applied in order as documents.change applies changes. It is set only
-	// when that version is an earlier one of the same open document whose
-	// edits are still kept, and is nil otherwise.
-	Edits []Edit
-	// Changed is closed when the text may have changed.
+	Edits   []Edit
 	Changed <-chan struct{}
 }
 
-// Text returns the text of path in folder as its editors share it, unsaved
-// changes included. since is a Version that Text answered before, or "".
-// When the text has moved on from since within the same open document,
-// [Shared.Edits] holds the edits made since then.
 func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	t, root, done, err := w.opened(folder)
 	if err != nil {
@@ -609,9 +609,6 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	return Shared{Text: text, Version: ver, Changed: changed}, err
 }
 
-// ReadText returns the text of path in folder as it is on disk, without the
-// unsaved changes of an open document. A binary file, or one over
-// [ContentLimit], is a bad_request error.
 func (w *Workspace) ReadText(folder, path string) (string, error) {
 	root, err := rooted(folder)
 	if err != nil {

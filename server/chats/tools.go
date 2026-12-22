@@ -15,10 +15,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// ToolKind is a kind of tool. A chat can limit its runs to some kinds.
 type ToolKind string
 
-// The tool kinds. ToolOther is any tool that fits none of the rest.
 const (
 	ToolRead     ToolKind = "read"
 	ToolList     ToolKind = "list"
@@ -34,33 +32,23 @@ const (
 	ToolOther    ToolKind = "other"
 )
 
-// JSONSchema describes a ToolKind as a string that takes one of the kinds.
 func (ToolKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolScript, ToolOther}}
 }
 
-// Allows reports whether a run allowed tools may use a tool of kind. Nil
-// tools allow every kind.
 func Allows(tools []ToolKind, kind ToolKind) bool {
 	return tools == nil || slices.Contains(tools, kind)
 }
 
-// Reach is what a run's chat lets it call: Kinds, the tool kinds it allows,
-// nil for every kind, and Agents, whether it may start agents and other chats
-// and work with them.
 type Reach struct {
 	Kinds  []ToolKind
 	Agents bool
 }
 
-// startsAgents reports whether chat's runs may start agents and other chats:
-// only a chat the owner started may, not a subagent or a side chat, so agents
-// never nest.
 func startsAgents(chat store.Chat) bool {
 	return chat.Parent == nil && chat.Side == nil
 }
 
-// Reach reads what run's chat lets it call.
 func (c *Chats) Reach(ctx context.Context, run id.Run) (Reach, error) {
 	var reach Reach
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -75,11 +63,8 @@ func (c *Chats) Reach(ctx context.Context, run id.Run) (Reach, error) {
 	return reach, err
 }
 
-// Reach reports what the call's run may call.
 func (t *ToolCall) Reach() Reach { return t.work.reach }
 
-// recast converts each of from, keeping nil apart from empty: a chat's tools
-// are nil when it may use every kind.
 func recast[To, From ~string](from []From) []To {
 	if from == nil {
 		return nil
@@ -91,9 +76,6 @@ func recast[To, From ~string](from []From) []To {
 	return to
 }
 
-// ToolView is how a tool presents itself in a step: its kind and title, and
-// the extension that serves it. Subject, which isn't sent, names the input
-// field a step's label shows after the tool's name.
 type ToolView struct {
 	Kind      ToolKind `json:"kind"`
 	Title     string   `json:"title,omitzero"`
@@ -101,19 +83,8 @@ type ToolView struct {
 	Subject   string   `json:"-"`
 }
 
-// Presenter knows how each tool presents itself.
-type Presenter interface {
-	// Present returns how the tool name presents itself, and false for a
-	// tool it doesn't know.
-	Present(name string) (ToolView, bool)
-}
-
-// Present sets the Presenter c asks how tools present themselves. Call it
-// before c serves a method.
-func (c *Chats) Present(presenter Presenter) { c.tools = presenter }
-
 func (c *Chats) present(name string, input []byte) (*ToolView, string) {
-	if view, ok := c.tools.Present(name); ok {
+	if view, ok := c.toolView(name); ok {
 		return &view, label(name, view.Subject, input)
 	}
 	return nil, label(name, "", input)
@@ -121,9 +92,6 @@ func (c *Chats) present(name string, input []byte) (*ToolView, string) {
 
 var delegateKeys = map[string]string{"prompt": "task", "description": "title", "run_in_background": "background"}
 
-// harnessTools maps the names agent harnesses gave their own tools in calls
-// saved before the agent wrote such calls as Nyte's to the Nyte tool each
-// stands for, with the input keys that tool names differently.
 var harnessTools = map[string]struct {
 	name string
 	keys map[string]string
@@ -146,12 +114,6 @@ var harnessTools = map[string]struct {
 	"TodoWrite":    {"update_plan", nil},
 }
 
-// harnessCall reads a call that an agent harness saved under its own tool's
-// name, such as Claude Code's Bash or Codex's apply_patch, as the Nyte tool it
-// stands for, so an older chat reads as a newer one does. An apply_patch edits
-// the path of its first change, and a TodoWrite's todos become an
-// update_plan's plan. A Nyte tool a harness called as mcp__nyte__<tool> loses
-// the prefix. Any other call comes back as it is.
 func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
 	name = strings.TrimPrefix(name, "mcp__nyte__")
 	tool, ok := harnessTools[name]
@@ -193,16 +155,11 @@ func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
 	return tool.name, out
 }
 
-// Send sends text to chat as the owner, as chats.send does. entry is the
-// message's ID, which makes a resend safe.
 func (c *Chats) Send(ctx context.Context, chat id.Chat, entry id.Entry, text string) error {
 	_, err := c.send(ctx, api.Owner{}, sendParams{Chat: chat, ID: entry, Text: text})
 	return err
 }
 
-// Compact has the engine summarize chat for the owner, as chats.compact does,
-// and returns the compaction once it lands. entry is the compaction's ID, and
-// instructions say what the summary should keep.
 func (c *Chats) Compact(ctx context.Context, chat id.Chat, entry id.Entry, instructions string) (Entry, error) {
 	compacted, err := c.compactChat(ctx, api.Owner{}, compactionParams{Chat: chat, ID: entry, Instructions: instructions})
 	return compacted.Entry, err

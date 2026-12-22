@@ -2,18 +2,18 @@ package store_test
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 func TestAppendingAnEntryIDTwiceSaysTheEntryExists(t *testing.T) {
 	t.Parallel()
 
-	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}

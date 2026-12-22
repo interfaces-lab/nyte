@@ -40,7 +40,6 @@ type readParams struct {
 	Base64 bool     `json:"base64,omitzero"`
 }
 
-// Content is a file's content, as files.read answers.
 type Content struct {
 	api.Object
 	Absent  bool   `json:"absent,omitzero"`
@@ -52,8 +51,6 @@ type Content struct {
 	Limit   int    `json:"limit,omitzero"`
 }
 
-// followParams lists readParams' fields again: the API builds a schema only
-// from exported fields, and an unexported embedded struct's aren't.
 type followParams struct {
 	api.Object
 	Folder  abs.Path `json:"folder"`
@@ -153,6 +150,9 @@ func (p readParams) read(root *os.Root) (Content, fs.FileInfo, error) {
 	if err != nil {
 		return Content{}, nil, refusal(err, p.Path)
 	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return Content{}, nil, &api.Error{Code: api.CodeBadRequest, Message: p.Path + " is not a file"}
+	}
 	if info.Size() > contentLimit {
 		return Content{Size: info.Size(), Limit: contentLimit}, info, nil
 	}
@@ -251,7 +251,7 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	reviewed := filepath.Join(t.root, path)
 	var prev []byte
 	folding := false
-	if w.Review != nil && w.Review.Reviewing(reviewed) {
+	if w.review.Reviewing(reviewed) {
 		prev, folding = readWithin(root, path)
 	}
 	linfo, lerr := root.Lstat(path)
@@ -276,7 +276,7 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	}
 	if folding {
 		if next, read := readWithin(root, path); read {
-			w.Review.Saved(ctx, reviewed, prev, next)
+			w.review.Saved(ctx, reviewed, prev, next)
 		}
 	}
 	cursor, err := t.settle(ctx)
@@ -319,9 +319,8 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		if err := root.Rename(p.From, p.To); err != nil {
 			return refusal(err, p.To)
 		}
-		if w.Review != nil {
-			w.Review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
-		}
+		w.movedUnsaved(filepath.Join(dir, p.From), filepath.Join(dir, p.To))
+		w.review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
 		return nil
 	})
 }
@@ -410,10 +409,8 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 		if out, err := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); err != nil { //nolint:gosec // G204: the paths were each found inside the folder.
 			return &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
 		}
-		if w.Review != nil {
-			for _, path := range gone {
-				w.Review.Removed(ctx, path)
-			}
+		for _, path := range gone {
+			w.review.Removed(ctx, path)
 		}
 		return nil
 	})
@@ -442,8 +439,6 @@ func refusal(err error, path string) error {
 	return err
 }
 
-// ServeFile serves /api/files: GET downloads the file that the folder and
-// path query parameters name, and PUT writes it.
 func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	folder, path := q.Get("folder"), q.Get("path")

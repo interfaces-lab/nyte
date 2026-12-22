@@ -500,9 +500,6 @@ func TestAQuotaFailureSaysWhenItResets(t *testing.T) {
 	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Equals("runs.1.failure", "quota").Missing("runs.1.resets_at")
 }
 
-// busyTurn plays a turn that reads, runs and edits as a coding run does:
-// thirty rounds of thinking and calls whose results are mostly long, one
-// edit that records the files it wrote, and one call that fails.
 func busyTurn(t *testing.T) (*scene, string) {
 	t.Helper()
 
@@ -711,8 +708,7 @@ func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
 	working := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
 	working.Next()
 
-	// Stream 24 KB of UTF-8 tool output in chunks so the draft must trim its head.
-	chunk := strings.Repeat("a", 4093) + "é" // 4095 bytes (multi-byte UTF-8 at end)
+	chunk := strings.Repeat("a", 4093) + "é"
 	var all strings.Builder
 	for range 6 {
 		all.WriteString(chunk)
@@ -720,7 +716,6 @@ func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
 	}
 	whole := all.String()
 	wantText := whole[len(whole)-(16<<10):]
-	// Adjust expected start if landing inside the 2-byte UTF-8 rune.
 	for len(wantText) > 0 && (wantText[0]&0xc0) == 0x80 {
 		wantText = wantText[1:]
 	}
@@ -790,5 +785,162 @@ func TestAWatchedTurnThatOutgrowsItsPageShowsWhatAFreshReadDoes(t *testing.T) {
 	}
 	if earlier == "" {
 		t.Error("every step still fits one page, so the test shows nothing about a page that outgrows it")
+	}
+}
+
+func TestEveryWatchShowsWhatAFreshReadDoesWhateverTheChatDoes(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	other := s.create()
+
+	type follower struct {
+		name   string
+		stream *nytetest.Stream
+		read   func() *nytetest.JSON
+		last   []byte
+	}
+	var following []*follower
+	follow := func(name, method string, watched params, read string) {
+		following = append(following, &follower{name: name, stream: s.Owner().Watch(method, watched), read: func() *nytetest.JSON { return s.Owner().Call(read, watched).JSON() }})
+	}
+	follow("the list", "chats.watch", params{}, "chats.list")
+	follow("the chat", "turns.watch", params{"chat": s.chat}, "chats.read")
+	follow("the chat, brief", "turns.watch", params{"chat": s.chat, "brief": true}, "chats.read")
+
+	var first, second string
+	do := func(what string, change func()) {
+		t.Helper()
+		change()
+		for _, f := range following {
+			want := f.read().Raw("")
+			for !bytes.Equal(f.last, want) {
+				t.Logf("after %s, waiting for %s to show\n%s\nit shows\n%s", what, f.name, want, f.last)
+				f.last = f.stream.Next().Raw("")
+			}
+		}
+	}
+	uses := func(call string) {
+		s.held.Call("runs.append", params{"id": newID("entry"), "parts": []params{enginetest.Text("Looking."), called(call, "read")}, "usage": params{"input": 900, "output": 30}}).AssertOK()
+	}
+
+	do("a message", func() { first = s.say("first", "") })
+	do("a claim", func() { s.claims() })
+	do("text on its way", func() { s.held.Progress("said", "text", "Loo") })
+	do("a call", func() { uses("c1") })
+	do("a watch of its work", func() { follow("its work", "work.watch", params{"chat": s.chat, "turn": first}, "work.list") })
+	do("a failed result", func() {
+		s.held.Call("runs.result", params{"call": "c1", "text": "no such file", "outcome": "error"}).AssertOK()
+	})
+	do("another call", func() { uses("c2") })
+	do("a result that wrote a file", func() {
+		s.held.Call("runs.result", params{"call": "c2", "text": "wrote it", "edits": []params{{"path": "/tmp/a.txt", "new_text": "one\ntwo\n"}}}).AssertOK()
+	})
+	do("a steer that waits", func() { second = s.say("and this", "steer") })
+	do("the steer landing", func() { s.held.Call("runs.take", params{"after": first}).AssertOK() })
+	do("a message queued", func() { s.say("later", "queue") })
+	do("another chat moving", func() { s.send(other, "elsewhere", "") })
+	do("three steps", func() {
+		for _, call := range []string{"c3", "c4", "c5"} {
+			uses(call)
+			s.held.Respond(call, strings.Repeat("output\n", 900))
+		}
+	})
+	do("a compaction", func() { s.held.Call("runs.compact", params{"id": newID("entry"), "text": "So far."}).AssertOK() })
+	do("a response that took no tokens", func() {
+		s.held.Call("runs.append", params{"id": newID("entry"), "parts": []params{enginetest.Text("More.")}, "usage": params{"input": 0, "output": 0}}).AssertOK()
+	})
+	do("an answer", func() { s.held.Reply("Done.") })
+	do("the run ending, which starts the queued message", func() { s.held.Finish() })
+	do("a stop", func() {
+		s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.read(s.chat).Runs[len(s.read(s.chat).Runs)-1].ID}).AssertOK()
+	})
+	do("a new title", func() { s.Owner().Call("chats.update", params{"chat": s.chat, "title": "Renamed"}).AssertOK() })
+	do("a run that goes on and adds nothing", func() {
+		s.engine.Continue(s.chat, s.read(s.chat).Head).Finish()
+	})
+	do("reading it", func() { s.Owner().Call("chats.mark_read", params{"chat": s.chat}).AssertOK() })
+	following = following[:3]
+	do("an edit", func() {
+		s.Owner().Call("chats.edit", params{"chat": s.chat, "id": newID("entry"), "entry": second, "text": "instead"}).AssertOK()
+	})
+	do("archiving the other chat", func() { s.Owner().Call("chats.archive", params{"chat": other, "archived": true}).AssertOK() })
+}
+
+func TestTheContextIsForgottenAsFarBackInAWatchAsInARead(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	watch := s.Owner().Watch("turns.watch", params{"chat": s.chat, "brief": true})
+	s.held.Call("runs.append", params{"id": newID("entry"), "parts": []params{enginetest.Text("One.")}, "usage": params{"input": 900, "output": 30}}).AssertOK()
+
+	for i := range 66 {
+		s.held.Reply(fmt.Sprintf("step %d", i))
+		read := s.Owner().Call("chats.read", params{"chat": s.chat, "brief": true}).JSON()
+		watched := watch.Until(func(shown *nytetest.JSON) bool { return shown.String("head") == read.String("head") })
+		if got, want := watched.Raw("chat"), read.Raw("chat"); !bytes.Equal(got, want) {
+			t.Fatalf("%d entries after the response that gave the context, the watch shows %s, want %s", i+1, got, want)
+		}
+	}
+}
+
+func TestEachWatchOfAChatKeepsTheTurnItBeganAt(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	var turns []string
+	add := func(count int) {
+		for range count {
+			turns = append(turns, s.say("go", ""))
+			s.claims()
+			s.held.Finish()
+		}
+	}
+	last := func(watch *nytetest.Stream) change {
+		return watch.Until(func(shown *nytetest.JSON) bool {
+			now := shown.Decode[change]("")
+			return now.Turns[len(now.Turns)-1].ID == turns[len(turns)-1]
+		}).Decode[change]("")
+	}
+
+	add(1)
+	first := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	last(first)
+	add(24)
+	second := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	if got := last(second).Turns[0].ID; got != turns[5] {
+		t.Fatalf("the second watch began at %s, want the 20th turn from the end, %s", got, turns[5])
+	}
+	add(16)
+
+	if got := last(first).Turns; len(got) != 20 {
+		t.Errorf("past 40 turns the first watch shows %d, want a new page of 20", len(got))
+	}
+	if got := last(second).Turns; got[0].ID != turns[5] || len(got) != 36 {
+		t.Errorf("the second watch shows %d turns from %s, want 36 from where it began, %s", len(got), got[0].ID, turns[5])
+	}
+}
+
+func TestAPinnedChatPastThePageComesToItWhenItsAgentGoesOn(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	oldest := s.create()
+	s.send(oldest, "go", "")
+	held := s.engine.Claim()
+	s.Owner().Call("chats.update", params{"chat": oldest, "pinned": true}).AssertOK()
+	for range 50 {
+		s.Owner().Call("chats.update", params{"chat": s.create(), "pinned": true, "title": "Newer"}).AssertOK()
+	}
+
+	watch := s.Owner().Watch("chats.watch", params{})
+	watch.Next()
+	held.Reply("Going on.")
+	shown := watch.Until(func(list *nytetest.JSON) bool { return list.Decode[[]row]("chats")[0].ID == oldest })
+
+	if pinned := shown.Decode[[]row]("pinned"); pinned[0].ID != oldest {
+		t.Errorf("the chat that moved is first in the list, and the first of the pinned is %s, want %s", pinned[0].ID, oldest)
 	}
 }

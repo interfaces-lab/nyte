@@ -4,6 +4,7 @@ package terminals_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"os"
@@ -14,7 +15,9 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/data"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -22,15 +25,26 @@ import (
 
 const thisServer = "server_01a28665-ee7b-796c-acb0-2fc5bcb06818"
 
-// serveAlerting serves the terminals on recorded with the activity records
-// their programs' reports become.
+func newActivity(tb testing.TB) *activity.Activity {
+	tb.Helper()
+
+	records, err := activity.New(activity.Options{
+		Steer:   func(context.Context, id.Chat, string, string) error { return nil },
+		Wake:    func(id.Chat) {},
+		Blocked: func(id.Chat) {},
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return records
+}
+
 func serveAlerting(tb testing.TB, recorded *store.Store) (*nytetest.Client, *terminals.Terminals) {
 	tb.Helper()
 
 	lanes := data.New(tb.Context(), data.TicketTTL)
-	terms := terminals.New(recorded, lanes, nil)
-	records := activity.New(nil)
-	terms.Alert(records, thisServer)
+	records := newActivity(tb)
+	terms := terminals.New(recorded, lanes, records, thisServer, nil)
 	if err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
@@ -45,7 +59,6 @@ func serveAlerting(tb testing.TB, recorded *store.Store) (*nytetest.Client, *ter
 	return nytetest.NewRoutes(tb, registry, map[string]http.Handler{"GET " + data.Path: lanes}).Owner(), terms
 }
 
-// script writes a shell script to run in a terminal and says how to run it.
 func script(t *testing.T, text string) string {
 	t.Helper()
 
@@ -149,8 +162,6 @@ func TestAWaitEndsWithItsProgram(t *testing.T) {
 	list.until(t, func(listed map[string]activity.Record) bool { _, shown := listed[root]; return !shown })
 }
 
-// resumeWrap is the spec's wrapper that makes any program resumable,
-// without its own name in the command.
 const resumeWrap = `args=$(for a in "$@"; do printf '%s' "$a" | base64 | tr -d '\n'; echo; done | paste -sd, -)
 body=$(printf 'pid=%s:time=%s:argv=%s' "$$" "$(date +%s)" "$args")
 mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
@@ -172,7 +183,7 @@ func TestAProgramThatSaysHowToResumeItIsResumed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	first, terms := serveAlerting(t, recordsAt(t, path))
 	term := newID()
 	want := []string{"codex", "--reported", "it's $HOME"}
@@ -195,6 +206,16 @@ func TestAProgramThatSaysHowToResumeItIsResumed(t *testing.T) {
 	resuming := []byte("agent in " + folder + ": codex --reported it's $HOME")
 	resumed := connect(t, second, term, "phone", "iPhone", listed[0].Epoch, 0)
 	resumed.until("the program resumed, each argument as it was", func() bool { return bytes.Contains(resumed.out, resuming) })
+
+	list := watch(second)
+	list.seen(t, "the program running again", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
+		if !slices.Equal(listed.Resume, want) {
+			t.Fatalf("the resumed program hasn't said yet how to resume it, and the terminal lists %q; want the command that resumed it, %q", listed.Resume, want)
+		}
+		return listed.Busy
+	})
+	second.Call("terminals.write", params{"id": term, "data": "\x04"}).AssertOK()
+	list.seen(t, "the command gone with its program", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return !listed.Busy && listed.Resume == nil })
 }
 
 func TestAResumeCommandGoesWithItsProgram(t *testing.T) {

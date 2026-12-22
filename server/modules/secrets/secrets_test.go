@@ -24,7 +24,6 @@ func TestTemporarySecretsExpireAcrossRestarts(t *testing.T) {
 	if err := os.Chtimes(path, then, then); err != nil {
 		t.Fatal(err)
 	}
-	// Recreate the old file as if the server exited between rename and cleanup.
 	if err := os.WriteFile(old, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}

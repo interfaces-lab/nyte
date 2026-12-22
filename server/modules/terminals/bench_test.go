@@ -21,7 +21,6 @@ func newBenchTerminal(b *testing.B) *terminal {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() {
-		// screen closed by closeResources below
 	})
 
 	term := &terminal{
@@ -43,7 +42,7 @@ func newBenchTerminal(b *testing.B) *terminal {
 
 func BenchmarkRecordFlood(b *testing.B) {
 	term := newBenchTerminal(b)
-	chunk := bytes.Repeat([]byte("0123456789abcdef0123456789abcdef\r\n"), 120) // ~4 KiB per PTY read
+	chunk := bytes.Repeat([]byte("0123456789abcdef0123456789abcdef\r\n"), 120)
 
 	b.SetBytes(int64(len(chunk)))
 	b.ReportAllocs()
@@ -55,12 +54,12 @@ func BenchmarkRecordFlood(b *testing.B) {
 
 func BenchmarkParallelTerminalsRecord(b *testing.B) {
 	const numTerms = 4
-	mgr := New(nil, nil, nil)
+	mgr := New(nil, nil, nil, "", nil)
 	terms := make([]*terminal, numTerms)
 	for i := range terms {
 		terms[i] = newBenchTerminal(b)
 	}
-	chunk := bytes.Repeat([]byte("line output from parallel build worker\r\n"), 200) // 8 KiB
+	chunk := bytes.Repeat([]byte("line output from parallel build worker\r\n"), 200)
 
 	b.SetBytes(int64(len(chunk)) * numTerms)
 	b.ReportAllocs()

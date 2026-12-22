@@ -1,7 +1,3 @@
-// Package settings keeps the owner's settings: the server's own, and those
-// the connected extensions declare. A client shows each with its type,
-// default and value, and the owner changes it with settings.set. An extension
-// is sent the values of its settings as they change.
 package settings
 
 import (
@@ -25,45 +21,29 @@ import (
 )
 
 const (
-	// Server is the source of the server's own settings.
 	Server = "server"
 
 	kept = "settings"
 )
 
-// Type is the kind of value a setting takes, which also says how a client
-// shows it.
 type Type string
 
 const (
-	// TypeSwitch takes a boolean.
-	TypeSwitch Type = "switch"
-	// TypeText takes a string.
-	TypeText Type = "text"
-	// TypeNumber takes a number.
-	TypeNumber Type = "number"
-	// TypeInteger takes a whole number.
-	TypeInteger Type = "integer"
-	// TypeChoice takes one of the setting's choices.
-	TypeChoice Type = "choice"
-	// TypeMultiple takes any of the setting's choices: a list of their
-	// values, each once, in the order of the choices.
+	TypeSwitch   Type = "switch"
+	TypeText     Type = "text"
+	TypeNumber   Type = "number"
+	TypeInteger  Type = "integer"
+	TypeChoice   Type = "choice"
 	TypeMultiple Type = "multiple"
-	// TypeSecret takes a string that only the extension that declared it is
-	// given.
-	TypeSecret Type = "secret"
+	TypeSecret   Type = "secret"
 )
 
-// JSONSchema returns the JSON Schema the API checks a Type against.
 func (Type) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TypeSwitch, TypeText, TypeNumber, TypeInteger, TypeChoice, TypeMultiple, TypeSecret}}
 }
 
-// Page is the page of a client's settings a setting goes on.
 type Page string
 
-// The pages of a client's settings. PageServer holds the settings of the
-// server the client is connected to.
 const (
 	PageGeneral       Page = "general"
 	PageAppearance    Page = "appearance"
@@ -72,20 +52,15 @@ const (
 	PageServer        Page = "server"
 )
 
-// JSONSchema returns the JSON Schema the API checks a Page against.
 func (Page) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PageGeneral, PageAppearance, PageModels, PageNotifications, PageServer}}
 }
 
-// Choice is a value a choice or multiple setting can take, with the title a
-// client shows.
 type Choice struct {
 	Value string `json:"value" jsonschema:"what the setting holds when this choice is picked"`
 	Title string `json:"title" jsonschema:"what a client shows for this choice"`
 }
 
-// Declaration describes a setting: its ID, how a client shows it, its type
-// and its default. Min and Max bound a number or an integer.
 type Declaration struct {
 	ID          string   `json:"id" jsonschema:"lowercase words joined by dots. An extension's start with its name and a dot"`
 	Title       string   `json:"title" jsonschema:"the setting's name, as a client shows it"`
@@ -99,14 +74,11 @@ type Declaration struct {
 	Max         *float64 `json:"max,omitzero" jsonschema:"the greatest value a number or integer takes"`
 }
 
-// Section is how clients show the settings that name Title as their
-// section: the icon beside the page or heading.
 type Section struct {
 	Title string `json:"title" jsonschema:"the section its settings name"`
 	Icon  Icon   `json:"icon"`
 }
 
-// Icon names an icon every Nyte client draws.
 type Icon string
 
 var icons = []any{
@@ -120,13 +92,10 @@ var icons = []any{
 	"website", "window-app", "writing",
 }
 
-// JSONSchema returns the JSON Schema the API checks an Icon against: one of
-// the icons clients draw.
 func (Icon) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: icons}
 }
 
-// Setting is a declared setting with its value, as settings.watch sends it.
 type Setting struct {
 	Declaration
 
@@ -135,30 +104,24 @@ type Setting struct {
 	Set    bool     `json:"set,omitzero" jsonschema:"the owner chose the value. Without it, the value is the default"`
 }
 
-// declared is what one source declares. generation tells one call to
-// Declare from the next, so a withdraw from an earlier call takes nothing.
 type declared struct {
 	generation uint64
 	items      []Declaration
 	sections   []Section
 }
 
-// Settings is the service that keeps the settings. It is safe for
-// concurrent use.
 type Settings struct {
 	store *store.Store
 
 	mu       sync.Mutex
 	nextGen  uint64
 	declared map[string]declared
-	sources  map[string]string // setting ID to the source declaring it
+	sources  map[string]string
 	values   map[string]jsontext.Value
 	loaded   bool
 	changed  chan struct{}
 }
 
-// New returns the service. It keeps the values in s, and declares builtIn and
-// sections as the server's.
 func New(s *store.Store, builtIn []Declaration, sections []Section) *Settings {
 	sources := map[string]string{}
 	for _, d := range builtIn {
@@ -186,7 +149,6 @@ type setParams struct {
 	Value api.JSON `json:"value"`
 }
 
-// Methods returns the API methods the service serves.
 func (s *Settings) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("settings.watch", "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes: replace what you hold. Cancel the request to stop.", s.watch, api.Repeatable),
@@ -194,11 +156,6 @@ func (s *Settings) Methods() []api.Method {
 	}
 }
 
-// Declare replaces the settings and sections source declares, which [Check]
-// has passed. It fails, and changes nothing, when another source declares one
-// of the settings. A section another source declares keeps the icon the
-// first gave it. withdraw takes these away again, unless source has declared
-// others since. Values the owner set are kept either way.
 func (s *Settings) Declare(source string, given []Declaration, sections []Section) (withdraw func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -234,10 +191,6 @@ func (s *Settings) Declare(source string, given []Declaration, sections []Sectio
 	}, nil
 }
 
-// Values returns the values of the settings source declares, defaults
-// included, by setting ID. A secret the owner hasn't set is left out. The
-// channel closes when any value or any source's declarations change: call
-// Values again then.
 func (s *Settings) Values(ctx context.Context, source string) (map[string]api.JSON, <-chan struct{}, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -257,8 +210,6 @@ func (s *Settings) Values(ctx context.Context, source string) (map[string]api.JS
 	return values, s.changed, nil
 }
 
-// load reads the values from the store the first time it is called. The
-// caller holds s.mu.
 func (s *Settings) load(ctx context.Context) error {
 	if s.loaded {
 		return nil
@@ -278,8 +229,6 @@ func (s *Settings) load(ctx context.Context) error {
 	return nil
 }
 
-// wake tells everyone waiting on s.changed that something changed. The
-// caller holds s.mu.
 func (s *Settings) wake() {
 	close(s.changed)
 	s.changed = make(chan struct{})
@@ -289,7 +238,6 @@ func (s *Settings) watch(ctx context.Context, _ api.Owner, _ api.None, emit func
 	for {
 		s.mu.Lock()
 		err := s.load(ctx)
-		// The server's settings come first, then each extension's by name.
 		extensions := slices.DeleteFunc(slices.Sorted(maps.Keys(s.declared)), func(source string) bool { return source == Server })
 		var listed []Setting
 		sections := []Section{}
@@ -340,7 +288,7 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	d := items[slices.IndexFunc(items, func(d Declaration) bool { return d.ID == p.ID })]
 
 	value := jsontext.Value(p.Value)
-	_ = value.Compact() // The API took p.Value only as JSON, which compacts.
+	_ = value.Compact()
 	unset := value.Kind() == 'n'
 	if !unset {
 		var err error
@@ -371,9 +319,6 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	return api.None{}, nil
 }
 
-// Check returns why source may not declare settings, or nil when it may. An
-// extension's settings must start with its name and a dot, a choice needs a
-// choice to default to, and a multiple needs choices to pick from.
 func Check(source string, settings []Declaration) error {
 	for _, d := range settings {
 		switch {
@@ -388,8 +333,6 @@ func Check(source string, settings []Declaration) error {
 	return nil
 }
 
-// withDefaults gives each setting declared without a default the zero of
-// its type, and puts a multiple's default in the form settings.set keeps.
 func withDefaults(given []Declaration) []Declaration {
 	filled := slices.Clone(given)
 	for i, d := range filled {
@@ -417,9 +360,6 @@ func withDefaults(given []Declaration) []Declaration {
 	return filled
 }
 
-// fit checks that value fits d and returns the value to keep: a multiple's
-// values once each, in the order of its choices, and any other value as it
-// is. The error says why value doesn't fit, after the setting's ID.
 func fit(d Declaration, value jsontext.Value) (jsontext.Value, error) {
 	switch d.Type {
 	case TypeSwitch:

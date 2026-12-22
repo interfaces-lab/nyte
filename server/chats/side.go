@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	// sideBudget is how much of its parent's path a side chat reads, from
-	// the newest entry back.
 	sideBudget = 24_000
 
 	sideFraming = "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace. " +
@@ -24,8 +22,6 @@ const (
 		"The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since."
 )
 
-// reading are the tool kinds that only read, which a side chat may use. Every
-// other kind may change something, and a side chat starts no agents.
 var reading = []ToolKind{ToolFetch, ToolList, ToolRead, ToolRender, ToolScript, ToolSearch}
 
 func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error) {
@@ -70,9 +66,6 @@ func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error
 	})
 }
 
-// sideSection is what a side chat's runs are told of the chat it sits beside:
-// that chat's path up to the entry it had reached when the side chat opened,
-// its newest lines within sideBudget.
 func (c *Chats) sideSection(ctx context.Context, side store.Side) (resources.Section, error) {
 	var lines []string
 	if side.Entry != nil {
@@ -114,8 +107,6 @@ func sideLines(message Message) []string {
 	return lines
 }
 
-// newestLines joins the newest of lines that fit in budget bytes, a blank
-// line apart. A newest line longer than budget keeps its tail.
 func newestLines(lines []string, budget int) string {
 	var kept []string
 	used := 0

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
@@ -15,7 +16,6 @@ type heldRun struct {
 	claim *nytetest.Stream
 }
 
-// Keep a claim waiting across sleep so it competes with Pause and Resume.
 type claims struct {
 	engine  *nytetest.Client
 	pending *nytetest.Stream
@@ -401,8 +401,8 @@ func TestClosingServerWhilePausedStopsPauseWatchersCleanly(t *testing.T) {
 	first.Restart()
 	after := first.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
-	if len(after.Runs) != 1 || after.Runs[0].Status != "failed" {
-		t.Errorf("after restarting from a paused close the chat's runs are %+v, want the open-call run failed", after.Runs)
+	if len(after.Runs) != 1 || after.Runs[0].Status != "queued" {
+		t.Errorf("after restarting from a paused close the chat's runs are %+v, want the open-call run queued again", after.Runs)
 	}
 }
 
@@ -449,26 +449,32 @@ func TestTheServerWantsTheMacAwakeWhileARunWorksUnlessLetSleep(t *testing.T) {
 	r := nytetest.New(t)
 	chat := newChat(r)
 
-	if r.Server().AwakeWanted(t.Context()) {
+	if r.Server().AwakeWanted(t.Context(), time.Time{}) {
 		t.Fatal("wants the Mac awake with nothing working and nothing connected")
+	}
+	if !r.Server().AwakeWanted(t.Context(), time.Now().Add(-9*time.Minute)) {
+		t.Fatal("lets the Mac sleep 9 minutes after work ended")
+	}
+	if r.Server().AwakeWanted(t.Context(), time.Now().Add(-10*time.Minute)) {
+		t.Fatal("wants the Mac awake 10 minutes after work ended")
 	}
 
 	sendTo(t, r, chat)
 	claim(r)
 
-	if !r.Server().AwakeWanted(t.Context()) {
+	if !r.Server().AwakeWanted(t.Context(), time.Time{}) {
 		t.Fatal("doesn't want the Mac awake while a run works")
 	}
 
 	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "pause"}).AssertOK()
 
-	if r.Server().AwakeWanted(t.Context()) {
+	if r.Server().AwakeWanted(t.Context(), time.Time{}) {
 		t.Fatal("wants the Mac awake with agents.sleep set to pause")
 	}
 
 	r.Owner().Call("settings.set", params{"id": "agents.sleep", "value": "keep_awake"}).AssertOK()
 
-	if !r.Server().AwakeWanted(t.Context()) {
+	if !r.Server().AwakeWanted(t.Context(), time.Time{}) {
 		t.Fatal("doesn't want the Mac awake with agents.sleep set back to keep_awake")
 	}
 }

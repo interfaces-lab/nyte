@@ -8,8 +8,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// failures is a testing.TB that records a fatal failure instead of failing
-// the test.
 type failures struct {
 	testing.TB
 
@@ -23,7 +21,6 @@ func (f *failures) Fatalf(format string, args ...any) {
 	runtime.Goexit()
 }
 
-// answerAgain answers call on a failures and returns what it failed with.
 func answerAgain(t *testing.T, call *Call) string {
 	t.Helper()
 

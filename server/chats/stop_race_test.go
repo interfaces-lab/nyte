@@ -8,11 +8,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/extensiontest"
 )
 
-// The owner's Stop that lands while the run is already ending, because its
-// engine finished, failed or let go, is still the owner's Stop: the run reads
-// stopped, as a stop wins over an end asked first, and what runs.stop
-// promises the owner happens. A tool the engine runs itself keeps the run
-// ending until the test answers it.
 func TestTheOwnersStopThatLandsWhileTheRunEndsIsStillTheOwners(t *testing.T) {
 	t.Parallel()
 
@@ -60,7 +55,6 @@ func TestTheOwnersStopThatLandsWhileTheRunEndsIsStillTheOwners(t *testing.T) {
 
 		s, finished, stopped := ending(t, false, params{"error": "the model refused"})
 		taken := stopped.End().Decode[[]withdrawn]("withdrawn")
-		// The run it ended left the chat, as any run taken back does.
 		finished.End().AssertCode(api.CodeNotFound)
 
 		if len(taken) != 2 || taken[0].Text != "go" || taken[1].Text != "more" {
@@ -72,8 +66,6 @@ func TestTheOwnersStopThatLandsWhileTheRunEndsIsStillTheOwners(t *testing.T) {
 	})
 }
 
-// stopsAfter sends a steer to the ending run, has the owner stop it, and
-// once the run reads stopping lets tool, which kept it ending, answer.
 func (s *scene) stopsAfter(tool *extensiontest.Call) *nytetest.Stream {
 	s.t.Helper()
 

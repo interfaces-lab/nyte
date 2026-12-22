@@ -8,44 +8,22 @@ import (
 	"slices"
 	"strconv"
 	"unicode/utf8"
+	"unsafe"
 )
 
 const (
-	// patchDepth is how deep a patch descends before it replaces a value whole.
-	patchDepth = 32
-	// patchString is the shortest string, quotes included, a patch slices
-	// rather than replaces.
+	patchDepth  = 32
+	patchFrom   = 256
 	patchString = 64
-	// alignWithin is how many elements of the base an array patch searches for
-	// the next array's first element.
 	alignWithin = 4096
-	// probeSize and probeTries bound the search for where a string's new text
-	// starts in the old.
-	probeSize  = 32
-	probeTries = 8
+	probeSize   = 32
+	probeTries  = 8
 )
 
-// DiffJSON returns a patch that turns base into next. A patch is a JSON array
-// whose first element says what it does:
-//
-//	[0, V]             Replace the value with V.
-//	[1, M, R?, O?]     Patch an object. M maps each changed or added key to
-//	                   its patch, R lists the keys removed, and O lists every
-//	                   key in order when the order changed.
-//	[2, F, K, M?, T?]  Patch an array. Keep base[F:F+K], patch the kept
-//	                   elements by index with M, and append the elements T.
-//	[3, F, K, S]       Patch a string. Keep base[F:F+K] and append S,
-//	                   counting in UTF-16 code units.
-//
-// Both inputs must be JSON the server marshaled. DiffJSON descends only into
-// members, elements and strings whose bytes differ, and replaces a value
-// whole when that is shorter. [ApplyPatch] turns base and the patch back into
-// next.
 func DiffJSON(base, next jsontext.Value) jsontext.Value {
 	return AppendDiff(make([]byte, 0, 256), base, next)
 }
 
-// AppendDiff appends the patch DiffJSON returns to dst.
 func AppendDiff(dst []byte, base, next jsontext.Value) []byte {
 	d := differ{out: dst}
 	d.diff(base, next, 0)
@@ -55,13 +33,11 @@ func AppendDiff(dst []byte, base, next jsontext.Value) []byte {
 type differ struct{ out []byte }
 
 type member struct {
-	key   []byte // the key as written, quotes included
-	name  []byte // the key unquoted
+	key   []byte
+	name  []byte
 	value []byte
 }
 
-// diff appends the patch that turns base into next: a structural one when it
-// is shorter than replacing next whole.
 func (d *differ) diff(base, next []byte, depth int) {
 	start := len(d.out)
 	var ok bool
@@ -72,7 +48,9 @@ func (d *differ) diff(base, next []byte, depth int) {
 		case base[0] == '[' && next[0] == '[':
 			ok = d.array(base, next, depth)
 		case base[0] == '"' && next[0] == '"' && len(next) >= patchString:
-			ok = d.text(base, next)
+			was, read := unquote(base)
+			now, readable := unquote(next)
+			ok = read && readable && d.text(was, now)
 		}
 	}
 	if ok && len(d.out)-start < len(next)+len("[0,]") {
@@ -130,7 +108,6 @@ func (d *differ) object(base, next []byte, depth int) bool {
 		if k {
 			continue
 		}
-		// A base that names a member twice is one this patch can't remove from.
 		if named(was[:i], was[i].name) >= 0 || named(was[i+1:], was[i].name) >= 0 {
 			return false
 		}
@@ -175,91 +152,105 @@ func (d *differ) array(base, next []byte, depth int) bool {
 	if !ok {
 		return false
 	}
-	from := 0
-	n := 0
-	var diffBuf [8]int
-	diffs := diffBuf[:0]
-	if len(now) > 0 && len(was) > 0 {
-		if bytes.Equal(was[0], now[0]) {
-			n = 1
-		} else {
-			key := identity(now[0])
-			matched := false
-			for j := range min(len(was), alignWithin) {
-				if key != nil && bytes.Equal(identity(was[j]), key) || key == nil && bytes.Equal(was[j], now[0]) {
-					from = j
-					matched = true
-					break
-				}
-			}
-			switch {
-			case matched:
-				if key != nil && !bytes.Equal(was[from], now[0]) {
-					diffs = append(diffs, 0)
-				}
-				n = 1
-			case key == nil && identity(was[0]) == nil:
-				diffs = append(diffs, 0)
-				n = 1
-			}
+	from, kept := align(len(was), len(now), func(i, j int) match {
+		if bytes.Equal(was[i], now[j]) {
+			return alike
+		}
+		switch before, after := identity(was[i]), identity(now[j]); {
+		case !bytes.Equal(before, after):
+			return different
+		case after == nil:
+			return unnamed
+		}
+		return alike
+	})
+	return d.elements(from, kept, len(was), len(now), func(i int) bool {
+		if bytes.Equal(was[from+i], now[i]) {
+			return false
+		}
+		d.diff(was[from+i], now[i], depth+1)
+		return true
+	}, func(i int) { d.out = append(d.out, now[i]...) })
+}
+
+// match says whether an element of an array is one of the array before: the
+// same, or alike by name while its contents may differ. Unnamed elements that
+// differ can only be told to be the same by their place.
+type match int
+
+const (
+	different match = iota
+	unnamed
+	alike
+)
+
+// align finds the elements the next array keeps: those from from on, count of
+// them, which it starts with. It can have lost some before them and gained some
+// after.
+func align(was, now int, compare func(i, j int) match) (from, count int) {
+	if was == 0 || now == 0 {
+		return 0, 0
+	}
+	for from < min(was, alignWithin) && compare(from, 0) != alike {
+		from++
+	}
+	if from == min(was, alignWithin) {
+		if from = 0; compare(0, 0) == different {
+			return 0, 0
 		}
 	}
-	if n > 0 {
-		for n < len(now) && from+n < len(was) {
-			if bytes.Equal(was[from+n], now[n]) {
-				n++
-				continue
-			}
-			if !bytes.Equal(identity(was[from+n]), identity(now[n])) {
-				break
-			}
-			diffs = append(diffs, n)
-			n++
-		}
+	for count = 1; count < now && from+count < was && compare(from+count, count) != different; count++ {
 	}
+	return from, count
+}
+
+func (d *differ) elements(from, kept, was, now int, diff func(i int) bool, whole func(i int)) (changed bool) {
+	start := len(d.out)
 	d.out = strconv.AppendInt(append(d.out, "[2,"...), int64(from), 10)
-	d.out = strconv.AppendInt(append(d.out, ','), int64(n), 10)
-	if len(diffs) > 0 {
-		d.out = append(d.out, ",{"...)
-		for k, i := range diffs {
-			if k > 0 {
-				d.out = append(d.out, ',')
-			}
-			d.out = append(strconv.AppendInt(append(d.out, '"'), int64(i), 10), '"', ':')
-			d.diff(was[from+i], now[i], depth+1)
+	d.out = strconv.AppendInt(append(d.out, ','), int64(kept), 10)
+	for i := range kept {
+		mark := len(d.out)
+		d.out = append(d.out, ',')
+		if !changed {
+			d.out = append(d.out, '{')
 		}
+		d.out = append(strconv.AppendInt(append(d.out, '"'), int64(i), 10), '"', ':')
+		if !diff(i) {
+			d.out = d.out[:mark]
+			continue
+		}
+		changed = true
+	}
+	if changed {
 		d.out = append(d.out, '}')
 	}
-	if n < len(now) {
-		if len(diffs) == 0 {
+	if kept < now {
+		if !changed {
 			d.out = append(d.out, ",{}"...)
 		}
-		d.out = append(d.out, ",["...)
-		for i, element := range now[n:] {
-			if i > 0 {
-				d.out = append(d.out, ',')
+		for i := kept; i < now; i++ {
+			d.out = append(d.out, ',')
+			if i == kept {
+				d.out = append(d.out, '[')
 			}
-			d.out = append(d.out, element...)
+			whole(i)
 		}
 		d.out = append(d.out, ']')
 	}
 	d.out = append(d.out, ']')
+	if !changed && kept == was && kept == now {
+		d.out = d.out[:start]
+		return false
+	}
 	return true
 }
 
-// text slices the longest run of base that next starts with, and appends the
-// rest of next: text that grew, or a tail that slid.
-func (d *differ) text(base, next []byte) bool {
-	was, ok := unquote(base)
-	if !ok {
-		return false
+func (d *differ) text(was, now []byte) bool {
+	from, n := overlap(was, now)
+	if n == 0 {
+		n = commonPrefix(was, now)
 	}
-	now, ok := unquote(next)
-	if !ok {
-		return false
-	}
-	from, n := 0, commonPrefix(was, now)
-	if n < len(was) && n < len(now) {
+	if from == 0 && n < len(was) && n < len(now) {
 		probe := now[:min(len(now), probeSize)]
 		for at, tries := 1, 0; len(was)-at > n && tries < probeTries; tries++ {
 			found := bytes.Index(was[at:], probe)
@@ -294,9 +285,6 @@ func (d *differ) text(base, next []byte) bool {
 	return true
 }
 
-// ApplyPatch applies patch, made by [DiffJSON], to base and returns the
-// result. A client that takes patches rebuilds a stream's events this way. It
-// returns an error when the patch doesn't fit base.
 func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
 	out, ok := appendPatched(nil, base, patch)
 	if !ok {
@@ -305,7 +293,6 @@ func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
 	return out, nil
 }
 
-// appendPatched appends base with patch applied to dst.
 func appendPatched(dst, base, patch []byte) ([]byte, bool) {
 	var buf [5][]byte
 	p, ok := splitArray(patch, buf[:0])
@@ -329,7 +316,6 @@ func appendPatched(dst, base, patch []byte) ([]byte, bool) {
 	return nil, false
 }
 
-// appendObject applies [1, M, R?, O?] to base.
 func appendObject(dst, base []byte, p [][]byte) ([]byte, bool) {
 	var wasBuf, changesBuf [16]member
 	was, ok := splitObject(base, wasBuf[:0])
@@ -387,7 +373,6 @@ func appendObject(dst, base []byte, p [][]byte) ([]byte, bool) {
 	return append(dst, '}'), true
 }
 
-// names reads an array of strings.
 func names(raw []byte) ([][]byte, bool) {
 	quoted, ok := splitArray(raw, nil)
 	if !ok {
@@ -402,7 +387,6 @@ func names(raw []byte) ([][]byte, bool) {
 	return out, true
 }
 
-// appendArray applies [2, F, K, M?, T?] to base.
 func appendArray(dst, base []byte, p [][]byte) ([]byte, bool) {
 	was, ok := splitArray(base, nil)
 	from, fromErr := strconv.Atoi(string(p[1]))
@@ -448,7 +432,6 @@ func appendArray(dst, base []byte, p [][]byte) ([]byte, bool) {
 	return append(dst, ']'), true
 }
 
-// appendText applies [3, F, K, S] to base, counting in UTF-16 code units.
 func appendText(dst, base []byte, p [][]byte) ([]byte, bool) {
 	was, ok := unquote(base)
 	from, fromErr := strconv.Atoi(string(p[1]))
@@ -467,9 +450,6 @@ func appendText(dst, base []byte, p [][]byte) ([]byte, bool) {
 	return dst, err == nil
 }
 
-// utf16Offset returns the byte offset in text, which is valid UTF-8, where the
-// first units UTF-16 code units end. It reports false when that offset falls
-// inside a character or past the end of text.
 func utf16Offset(text []byte, units int) (int, bool) {
 	at := 0
 	for units > 0 && at < len(text) {
@@ -483,8 +463,6 @@ func utf16Offset(text []byte, units int) (int, bool) {
 	return at, units == 0
 }
 
-// identity is what an array patch aligns an element by: an object's id or key
-// string member as written, or nil.
 func identity(element []byte) []byte {
 	if len(element) == 0 || element[0] != '{' {
 		return nil
@@ -516,12 +494,10 @@ func identity(element []byte) []byte {
 	return nil
 }
 
-// named is the index of the member of members named name, or -1.
 func named(members []member, name []byte) int {
 	return slices.IndexFunc(members, func(m member) bool { return bytes.Equal(m.name, name) })
 }
 
-// splitObject appends raw's members to members.
 func splitObject(raw []byte, members []member) ([]member, bool) {
 	i := skipSpace(raw, 1)
 	if i < len(raw) && raw[i] == '}' {
@@ -561,7 +537,6 @@ func splitObject(raw []byte, members []member) ([]member, bool) {
 	return nil, false
 }
 
-// splitArray appends raw's elements to elements.
 func splitArray(raw []byte, elements [][]byte) ([][]byte, bool) {
 	i := skipSpace(raw, 1)
 	if i < len(raw) && raw[i] == ']' {
@@ -588,8 +563,6 @@ func splitArray(raw []byte, elements [][]byte) ([][]byte, bool) {
 	return nil, false
 }
 
-// skipValue returns where the value that starts at raw[i] ends. It trusts raw
-// to be JSON, checking only enough to stay within it.
 func skipValue(raw []byte, i int) (int, bool) {
 	if i >= len(raw) {
 		return 0, false
@@ -650,8 +623,6 @@ func skipSpace(raw []byte, i int) int {
 	return i
 }
 
-// unquote is the text of a JSON string, refused when it isn't valid UTF-8,
-// which a client's decoder wouldn't read the same.
 func unquote(quoted []byte) ([]byte, bool) {
 	if len(quoted) < 2 {
 		return nil, false
@@ -661,6 +632,20 @@ func unquote(quoted []byte) ([]byte, bool) {
 	}
 	text, err := jsontext.AppendUnquote(nil, quoted)
 	return text, err == nil
+}
+
+// overlap finds the start of now inside was by where they are in memory: text
+// that streams in is written to the end of one buffer.
+func overlap(was, now []byte) (from, n int) {
+	if len(was) == 0 || len(now) == 0 {
+		return 0, 0
+	}
+	first, start := uintptr(unsafe.Pointer(&was[0])), uintptr(unsafe.Pointer(&now[0])) //nolint:gosec // G103: the addresses are only compared.
+	if start < first || start >= first+uintptr(len(was)) {
+		return 0, 0
+	}
+	from = int(start - first)
+	return from, min(len(was)-from, len(now))
 }
 
 func commonPrefix(a, b []byte) int {
@@ -675,8 +660,6 @@ func commonPrefix(a, b []byte) int {
 	return i
 }
 
-// UTF16Len returns the length of text, which is valid UTF-8, in UTF-16 code
-// units. It matches the length of the same text as a JavaScript string.
 func UTF16Len(text []byte) int {
 	i := 0
 	for i+8 <= len(text) {

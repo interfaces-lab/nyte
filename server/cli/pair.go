@@ -184,10 +184,6 @@ func (e *env) pair() error {
 	return nil
 }
 
-// confirmOne asks on the terminal about each device that asks to pair while
-// the pairing code that expires at until is open, and answers with the one
-// confirmed. Unless the code expired or was replaced, it calls withdraw when
-// it fails.
 func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw func()) (pairingRequest, error) {
 	events := make(chan pairing, 1)
 	watching, stopWatching := context.WithCancel(ctx)
@@ -200,7 +196,6 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 			if err := json.Unmarshal(raw, &seen); err != nil {
 				return err
 			}
-			// Coalesce snapshots so the watcher never blocks while waiting on stdin.
 			select {
 			case <-events:
 			default:
@@ -246,7 +241,6 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 		return nil
 	}
 
-	// A prompt left unanswered ends its line before anything else is said.
 	defer func() {
 		if prompted != nil {
 			_, _ = fmt.Fprintln(e.stderr)
@@ -288,7 +282,6 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw
 				return fail(stopped("Withdrew the pairing code: there was no answer"))
 			}
 			if prompted == nil {
-				// Ignore stray Enter presses typed while no prompt is active.
 				continue
 			}
 

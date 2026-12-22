@@ -56,9 +56,6 @@ func folderChat(t *testing.T, r *nytetest.App) (chat, folder string) {
 	return chat, folder
 }
 
-// gated starts a shell call in run that waits for a line on a FIFO in folder,
-// and answers with the call, once its command is running, and the FIFO's
-// writing end.
 func gated(t *testing.T, r *nytetest.App, run, folder string) (*nytetest.Stream, *os.File) {
 	t.Helper()
 
@@ -166,7 +163,6 @@ func TestStoppingTheServerLetsARunningToolFinishFirst(t *testing.T) {
 
 	stopping := r.Owner().Watch("server.stop", nil)
 
-	// The run waiting on the model lets go at once: the stop has begun.
 	waitingRun.claim.End()
 
 	if running.Answered() || callingRun.claim.Answered() || stopping.Answered() {
@@ -200,7 +196,7 @@ func TestStoppingTheServerLetsARunningToolFinishFirst(t *testing.T) {
 	}
 }
 
-func TestAToolStillRunningWhenTheStopStopsWaitingFailsItsRun(t *testing.T) {
+func TestAToolStillRunningWhenTheStopStopsWaitingIsCutOffAndItsRunResumes(t *testing.T) {
 	t.Parallel()
 
 	r := nytetest.New(t)
@@ -221,22 +217,18 @@ func TestAToolStillRunningWhenTheStopStopsWaitingFailsItsRun(t *testing.T) {
 
 	r.Restart()
 
-	after := readRuns(r, chat)
-	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "failed" || !strings.HasPrefix(after.Runs[0].Error, "interrupted") {
-		t.Fatalf("after the restart the chat's runs are %+v, want run %s failed as interrupted, since its command was cut off", after.Runs, held.Run.ID)
+	if after := readRuns(r, chat); len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "queued" {
+		t.Fatalf("after the restart the chat's runs are %+v, want run %s queued again", after.Runs, held.Run.ID)
 	}
 
-	none := r.Engine().Call("runs.claim", params{}).Decode[struct {
-		Run *struct {
-			ID string `json:"id"`
-		} `json:"run"`
-	}]("")
-	if none.Run != nil {
-		t.Errorf("the engine could claim run %s after the restart, want nothing queued", none.Run.ID)
+	again := r.Engine().Watch("runs.claim", params{"wait": true}).Next().Decode[claimedAgain]("")
+	last := again.History[len(again.History)-1].Message
+	if again.Run.ID != held.Run.ID || last.Role != "tool" || last.Outcome != "stopped" || !strings.Contains(last.Parts[0].Text, "The Nyte server stopped before this finished") {
+		t.Errorf("run %s was claimed again ending with %+v, want run %s ending with the call, saying the server cut it off", again.Run.ID, last, held.Run.ID)
 	}
 }
 
-func TestAnExternalRunIsCountedAsLostAndFailsWhenTheServerStops(t *testing.T) {
+func TestAnExternalRunResumesUnderTheSameIDAfterAStop(t *testing.T) {
 	t.Parallel()
 
 	r := nytetest.New(t)
@@ -251,16 +243,16 @@ func TestAnExternalRunIsCountedAsLostAndFailsWhenTheServerStops(t *testing.T) {
 	r.Owner().Call("chats.send", params{"chat": chat, "id": queued, "text": "and then?", "delivery": "queue"}).AssertOK()
 
 	work := r.Owner().Call("server.work", nil).Decode[workRead]("")
-	if len(work.Runs) != 1 || work.Runs[0].ID != held.Run.ID || !work.Runs[0].External || work.Runs[0].Fate != "fails" || !work.Runs[0].Waiting {
-		t.Fatalf("server.work says %+v, want run %s external, with fate fails and a message waiting", work.Runs, held.Run.ID)
+	if len(work.Runs) != 1 || work.Runs[0].ID != held.Run.ID || !work.Runs[0].External || work.Runs[0].Fate != "waits" || !work.Runs[0].Waiting {
+		t.Fatalf("server.work says %+v, want run %s external, with fate waits and a message waiting", work.Runs, held.Run.ID)
 	}
 
 	r.Owner().Call("server.stop", nil).AssertOK()
 	r.Restart()
 
 	after := readRuns(r, chat)
-	if len(after.Runs) != 2 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "failed" || !strings.HasPrefix(after.Runs[0].Error, "interrupted") || after.Runs[1].Status != "queued" {
-		t.Errorf("after the restart the chat's runs are %+v, want run %s failed as interrupted and the waiting message's run queued", after.Runs, held.Run.ID)
+	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "queued" {
+		t.Errorf("after the restart the chat's runs are %+v, want run %s queued again, ahead of the waiting message", after.Runs, held.Run.ID)
 	}
 }
 

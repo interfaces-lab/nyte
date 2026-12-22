@@ -1,11 +1,15 @@
 package broker_test
 
 import (
+	"database/sql"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
@@ -177,7 +181,6 @@ func TestAwaitMovesTheChildToTheForegroundOnItsOpenWatch(t *testing.T) {
 	following := parent.owner.Watch("turns.watch", params{"chat": child})
 	following.Next().Equals("chat.parent.background", true)
 
-	// Keep the child running so only the parent link changes.
 	awaited := parent.uses("await", params{"chat": child, "timeout": 60})
 	following.Until(func(j *nytetest.JSON) bool { return !j.Decode[link]("chat.parent").Background }).Equals("chat.parent.chat", parent.Chat)
 	busy.Reply("done")
@@ -194,8 +197,6 @@ type awaitedRun struct {
 	} `json:"waiting"`
 }
 
-// waitingOn is the subagent the run is waiting on in a turns.watch event, or
-// "" while it waits on none.
 func waitingOn(j *nytetest.JSON, run string) string {
 	for _, shown := range j.Decode[[]awaitedRun]("runs") {
 		if shown.ID == run && shown.Waiting != nil && shown.Waiting.On == "subagent" {
@@ -344,8 +345,6 @@ func TestAWorkingSubagentsRowSaysWhatItIsDoing(t *testing.T) {
 	r.owner.Call("chats.list", params{"parent": parent.Chat}).JSON().Equals("chats.0.id", child).Missing("chats.0.activity")
 }
 
-// reachingChats are the tools that start other chats or work with them, which
-// only a chat the owner started is offered.
 var reachingChats = []string{"delegate", "send", "await", "read_agent", "stop", "thread_start", "thread_list"}
 
 func TestASubagentStartsNoAgents(t *testing.T) {
@@ -371,4 +370,103 @@ func TestASubagentStartsNoAgents(t *testing.T) {
 			t.Errorf("subagent %s's %s call answered %q (%s), want an error naming it", child, name, refused.text(), refused.Outcome)
 		}
 	}
+}
+
+func TestASubagentInItsOwnWorktreeLeavesTheSharedFolderAlone(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t)
+	repo.Write("a.txt", "shared\n")
+	repo.Commit("first")
+	parent := connect(t).start("go", params{"folder": repo.Dir})
+
+	started := parent.used("delegate", params{"task": "change a.txt", "background": true, "worktree": true})
+	child := startedIn.FindString(started.text())
+	branch := "nyte/" + child[len(child)-8:]
+	if started.Outcome != "ok" || !strings.Contains(started.text(), "on the branch "+branch) {
+		t.Fatalf("delegate answered %q (%s), want the subagent's branch %s", started.text(), started.Outcome, branch)
+	}
+
+	agent := parent.next()
+	if edited := agent.used("edit", params{"path": "a.txt", "old": "shared", "new": "changed"}); edited.Outcome != "ok" {
+		t.Fatalf("the subagent's edit answered %q (%s)", edited.text(), edited.Outcome)
+	}
+	if held, err := os.ReadFile(filepath.Join(repo.Dir, "a.txt")); err != nil || string(held) != "shared\n" {
+		t.Errorf("the shared folder's a.txt holds %q (%v), want it untouched", held, err)
+	}
+	listed := string(repo.Git("worktree", "list", "--porcelain"))
+	_, folder, _ := strings.Cut(listed[strings.LastIndex(listed, "worktree "):], " ")
+	folder, _, _ = strings.Cut(folder, "\n")
+	if held, err := os.ReadFile(filepath.Join(folder, "a.txt")); err != nil || string(held) != "changed\n" || !strings.Contains(listed, "refs/heads/"+branch) {
+		t.Errorf("the worktree %s holds %q (%v) in\n%s", folder, held, err, listed)
+	}
+}
+
+func TestARefusedModelLeavesNoWorktreeBehind(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t)
+	repo.Write("a.txt", "shared\n")
+	repo.Commit("first")
+	s := connect(t)
+	s.publishCatalog()
+	parent := s.start("go", params{"folder": repo.Dir})
+	if refused := parent.used("delegate", params{"task": "change a.txt", "worktree": true, "model": params{"provider": "antigravity", "id": "nothing"}}); refused.Outcome != "error" {
+		t.Fatalf("delegate answered %q (%s), want an error", refused.text(), refused.Outcome)
+	}
+	if branches := strings.TrimSpace(string(repo.Git("branch", "--list", "nyte/*"))); branches != "" {
+		t.Errorf("the refused call left %q behind", branches)
+	}
+}
+
+func TestAWorktreeOutsideARepositoryIsRefused(t *testing.T) {
+	t.Parallel()
+
+	parent := connect(t).start("go", params{"folder": realTempDir(t)})
+	if refused := parent.used("delegate", params{"task": "look around", "worktree": true}); refused.Outcome != "error" {
+		t.Errorf("delegate answered %q (%s), want an error", refused.text(), refused.Outcome)
+	}
+}
+
+func TestASubagentItsParentWaitsForGoesOnAfterARestart(t *testing.T) {
+	t.Parallel()
+
+	_, _, child := delegating(t, nil, params{"task": "look around"})
+	child.app.Restart()
+
+	seen := child.owner.Call("chats.read", params{"chat": child.Chat}).JSON()
+	seen.Equals("runs.0.status", "queued")
+}
+
+func TestACrashSendsTheReportOfASubagentItsParentWaitedForAsAMessage(t *testing.T) {
+	t.Parallel()
+
+	parent, _, child := delegating(t, nil, params{"task": "look around"})
+
+	// The store as a crash leaves it: nothing saved that the wait was cut off.
+	path := filepath.Join(parent.app.Home(), "nyte.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "VACUUM INTO ?", path+".crashed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	parent.app.Close()
+	if err := os.Rename(path+".crashed", path); err != nil {
+		t.Fatal(err)
+	}
+	parent.app.Restart()
+
+	engine := enginetest.New(parent.app)
+	engine.Claim().Equals("run.id", parent.ID)
+	again := engine.Claim()
+	again.Equals("run.id", child.ID)
+	again.Reply("found it")
+	again.Finish()
+
+	parent.owner.Call("chats.read", params{"chat": parent.Chat}).JSON().Count("inbox", 1).Equals("inbox.0.from", child.Chat).Equals("inbox.0.text", "found it")
 }

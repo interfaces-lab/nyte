@@ -1,8 +1,13 @@
 package desks
 
 import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -14,154 +19,63 @@ import (
 )
 
 const (
-	// EditorSlot is the slot the Editor and the files share in a bench.
-	EditorSlot = "editor"
-
 	chatGroups  = 6
 	benchGroups = 4
+
+	stateLimit = 16 << 10
 )
 
-// Desk is a named set of chat tabs, each with its pane layout, and the bench
-// of each folder the desk has worked in.
+var kindName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
 type Desk struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Revision int64  `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
-	// Tabs are the chat tabs, in the order they show.
-	Tabs []Tab `json:"tabs"`
-	// Benches holds one bench for each folder the desk's workbench has
-	// shown.
-	Benches []Bench `json:"benches"`
+	ID       string  `json:"id"`
+	Label    string  `json:"label"`
+	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
+	Tabs     []Tab   `json:"tabs"`
+	Benches  []Bench `json:"benches"`
 }
 
-// Tab is a chat tab: a layout of chat and draft panes.
 type Tab struct {
-	ID string `json:"id"`
-	// Preview marks a preview tab, which the next tab opened as a preview
-	// replaces.
+	ID      string `json:"id"`
 	Preview bool   `json:"preview"`
 	Layout  Layout `json:"layout"`
 }
 
-// Bench is a folder's workbench in a desk: its tabs, and a layout of their
-// slots.
 type Bench struct {
-	// Folder is the folder's absolute path.
 	Folder string     `json:"folder"`
 	Tabs   []BenchTab `json:"tabs"`
-	// Layout lays out the slots of Tabs. It is nil when the bench has no
-	// tabs.
-	Layout *Layout `json:"layout,omitzero"`
+	Layout *Layout    `json:"layout,omitzero"`
 }
 
-// BenchKind says what a bench tab shows.
-type BenchKind string
-
-// The kinds of bench tab: a terminal, the changes of a scope, the Editor, a
-// file, a browser page, a side chat, and one version of a chat's canvas.
-const (
-	BenchTerminal BenchKind = "terminal"
-	BenchChanges  BenchKind = "changes"
-	BenchEditor   BenchKind = "editor"
-	BenchFile     BenchKind = "file"
-	BenchBrowser  BenchKind = "browser"
-	BenchSide     BenchKind = "side"
-	BenchCanvas   BenchKind = "canvas"
-)
-
-// JSONSchema returns the JSON Schema the API checks a BenchKind against.
-func (BenchKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{BenchTerminal, BenchChanges, BenchEditor, BenchFile, BenchBrowser, BenchSide, BenchCanvas}}
+type Refs struct {
+	Chat     id.Chat     `json:"chat,omitzero" jsonschema:"a chat the tab shows; the tab closes when the chat is deleted or archived"`
+	Terminal id.Terminal `json:"terminal,omitzero" jsonschema:"a terminal the tab shows; the tab closes when the terminal is removed"`
 }
 
-// Owner says who opened a terminal tab.
-type Owner string
-
-// The owners of a terminal tab: the person, whose shell they type into, or an
-// agent's job, shown read-only.
-const (
-	OwnerUser Owner = "user"
-	OwnerJob  Owner = "job"
-)
-
-// JSONSchema returns the JSON Schema the API checks an Owner against.
-func (Owner) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{OwnerUser, OwnerJob}}
-}
-
-// ScopeKind says what a Changes tab compares.
-type ScopeKind string
-
-// The scopes a Changes tab compares: everything not committed, the staged or
-// the unstaged changes, a chat's changes, one run's, or one commit's.
-const (
-	ScopeUncommitted ScopeKind = "uncommitted"
-	ScopeStaged      ScopeKind = "staged"
-	ScopeUnstaged    ScopeKind = "unstaged"
-	ScopeThread      ScopeKind = "thread"
-	ScopeTurn        ScopeKind = "turn"
-	ScopeCommit      ScopeKind = "commit"
-)
-
-// JSONSchema returns the JSON Schema the API checks a ScopeKind against.
-func (ScopeKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUncommitted, ScopeStaged, ScopeUnstaged, ScopeThread, ScopeTurn, ScopeCommit}}
-}
-
-// Scope is what a Changes tab compares.
-type Scope struct {
-	Kind   ScopeKind `json:"kind"`
-	TurnID id.Run    `json:"turn_id,omitzero" jsonschema:"turn: the run whose changes show"`
-	OID    string    `json:"oid,omitzero" jsonschema:"commit: the commit whose changes show"`
-	Base   string    `json:"base,omitzero" jsonschema:"commit: what it is compared against, its first parent or the empty tree"`
-}
-
-// BenchTab is a workbench tab, with the fields of its kind.
 type BenchTab struct {
-	ID       string      `json:"id"`
-	Kind     BenchKind   `json:"kind"`
-	Terminal id.Terminal `json:"terminal,omitzero" jsonschema:"terminal: the server terminal it shows"`
-	Owner    Owner       `json:"owner,omitzero" jsonschema:"terminal: a shell the person opened, or a job an agent started, shown read-only"`
-	Scope    Scope       `json:"scope,omitzero" jsonschema:"changes: what it compares"`
-	Path     string      `json:"path,omitzero" jsonschema:"file: the file's absolute path"`
-	Preview  bool        `json:"preview,omitzero" jsonschema:"file: shown until another file takes its place"`
-	URL      string      `json:"url,omitzero" jsonschema:"browser: the page's address"`
-	Surface  string      `json:"surface,omitzero" jsonschema:"browser: the surface an agent's page is named by; absent for a page the person opened"`
-	Chat     id.Chat     `json:"chat,omitzero" jsonschema:"canvas: the chat that drew it"`
-	Canvas   string      `json:"canvas,omitzero" jsonschema:"canvas: the canvas's ID"`
-	Version  int         `json:"version,omitzero" jsonschema:"canvas: the version it shows, which stays when the canvas gets newer ones"`
+	ID    string         `json:"id"`
+	Kind  string         `json:"kind" jsonschema:"what the tab is, by a name the clients agree on, such as terminal or browser: lowercase letters, digits and hyphens, up to 32. The server knows no kinds; a client draws one it doesn't know as unsupported and keeps the tab"`
+	Slot  string         `json:"slot,omitzero" jsonschema:"tabs of a bench that name the same slot share one pane; without it a tab has a pane of its own, under its ID"`
+	Refs  Refs           `json:"refs,omitzero" jsonschema:"what the tab shows that the server can remove"`
+	State api.JSONObject `json:"state,omitzero" jsonschema:"what the kind keeps for the tab, up to 16 KiB; the server stores it and never reads it"`
 }
 
-// Patch changes a bench tab: only the fields of its kind.
 type Patch struct {
-	Scope   Scope  `json:"scope,omitzero" jsonschema:"changes"`
-	Path    string `json:"path,omitzero" jsonschema:"file"`
-	Preview *bool  `json:"preview,omitzero" jsonschema:"file"`
-	URL     string `json:"url,omitzero" jsonschema:"browser"`
+	State api.JSONObject `json:"state" jsonschema:"the members to set in the tab's state; null removes one, and the others stay"`
 }
 
-// Target names a layout: a chat tab's, or a folder's bench's. Exactly one of
-// its fields is set.
 type Target struct {
-	// Tab is the ID of the chat tab.
 	Tab   string `json:"tab,omitzero"`
 	Bench string `json:"bench,omitzero" jsonschema:"the bench's folder"`
 }
 
-// NewPane is a pane pane.open adds.
 type NewPane struct {
-	// ID is the pane's ID, which the caller makes. It must not be in use
-	// in the desk.
 	ID      string  `json:"id"`
 	Content Content `json:"content"`
 }
 
-// OpKind says what an Op does. The description of desks.change says what each
-// kind does.
 type OpKind string
 
-// The ops desks.change applies, named for what they change: a chat tab, a
-// pane of a layout, or a bench.
 const (
 	TabOpen      OpKind = "tab.open"
 	TabClose     OpKind = "tab.close"
@@ -182,13 +96,10 @@ const (
 	BenchSet     OpKind = "bench.set"
 )
 
-// JSONSchema returns the JSON Schema the API checks an OpKind against.
 func (OpKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TabOpen, TabClose, TabMove, TabSet, PaneOpen, PaneMove, PaneClose, PaneReplace, PaneReorder, PaneActivate, PaneResize, PaneZoom, PaneCollapse, BenchOpen, BenchAdd, BenchClose, BenchSet}}
 }
 
-// Op is one change to a desk. Its kind says which change, and which fields it
-// takes.
 type Op struct {
 	Kind      OpKind    `json:"kind"`
 	Tab       string    `json:"tab,omitzero" jsonschema:"tab.close, tab.move, tab.set: the chat tab; bench.close, bench.set: the bench tab"`
@@ -210,14 +121,10 @@ type Op struct {
 	Patch     *Patch    `json:"patch,omitzero" jsonschema:"bench.set"`
 }
 
-// fail returns an *api.Error with code and a message formatted as
-// [fmt.Sprintf] does.
 func fail(code api.Code, format string, args ...any) error {
 	return &api.Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-// apply runs op on d. When it fails it may leave d half changed, so the
-// caller then throws d away.
 func apply(d *Desk, op Op) error {
 	switch op.Kind {
 	case TabOpen:
@@ -282,8 +189,6 @@ func findBench(d *Desk, folder string) (*Bench, error) {
 	return &d.Benches[at], nil
 }
 
-// idsInUse is every ID in the desk: its tabs, every node of every layout,
-// and its bench tabs.
 func idsInUse(d *Desk) map[string]bool {
 	ids := map[string]bool{}
 	var walk func(Node)
@@ -311,7 +216,6 @@ func idsInUse(d *Desk) map[string]bool {
 	return ids
 }
 
-// freeID is base, or the first of base-2, base-3 and on that isn't in use.
 func freeID(base string, inUse map[string]bool) string {
 	free := base
 	for n := 2; inUse[free]; n++ {
@@ -320,7 +224,6 @@ func freeID(base string, inUse map[string]bool) string {
 	return free
 }
 
-// openChats lists where each chat is open in the desk's tabs.
 func openChats(d *Desk) map[id.Chat]bool {
 	open := map[id.Chat]bool{}
 	for _, tab := range d.Tabs {
@@ -333,7 +236,6 @@ func openChats(d *Desk) map[id.Chat]bool {
 	return open
 }
 
-// rule is a layout's kind: what its panes show and which places it takes.
 type rule struct {
 	what   string
 	groups int
@@ -359,8 +261,6 @@ func (r rule) checkContent(c Content) error {
 	return fail(api.CodeInvalid, "a chat tab's pane shows a chat, with chat, or a draft, with draft; not %s", c)
 }
 
-// canPlace is the one place rule. A chat tab takes panes only beside others,
-// up to six groups. A bench also takes them into stacks, up to four groups.
 func (r rule) canPlace(root Node, source string, place Place) bool {
 	if place.Kind == Into {
 		return r.into
@@ -373,7 +273,6 @@ func (r rule) canPlace(root Node, source string, place Place) bool {
 	return len(listGroups(root))+added <= r.groups
 }
 
-// layoutOf finds the layout t names in d, and the rule it follows.
 func layoutOf(d *Desk, t Target) (*Layout, rule, error) {
 	switch {
 	case t.Tab != "" && t.Bench == "":
@@ -395,7 +294,6 @@ func layoutOf(d *Desk, t Target) (*Layout, rule, error) {
 	return nil, rule{}, fail(api.CodeInvalid, "layout names a tab or a bench, one of them")
 }
 
-// changeLayout applies a pane op to the layout it names.
 func changeLayout(d *Desk, op Op) error {
 	l, r, err := layoutOf(d, op.Layout)
 	if err != nil {
@@ -485,8 +383,6 @@ func resize(l *Layout, split string, sizes []Size) error {
 	return nil
 }
 
-// placeIDs fills in the IDs of the split and stack a place may make for a
-// pane: as given, unless in use, or made from the pane's ID.
 func placeIDs(place Place, pane string, inUse map[string]bool) (Place, error) {
 	for _, given := range []string{place.Split, place.Stack} {
 		if given != "" && (inUse[given] || given == pane) {
@@ -502,8 +398,6 @@ func placeIDs(place Place, pane string, inUse map[string]bool) (Place, error) {
 	return place, nil
 }
 
-// checkPlace answers whether pane, which is in l when moving, can go at
-// place, as tree.ts's canPlaceIn and the place rule decide.
 func checkPlace(l Layout, r rule, pane string, place Place, moving bool) (Node, error) {
 	target, ok := findNode(l.Root, place.Target)
 	if !ok {
@@ -551,7 +445,6 @@ func openPane(d *Desk, l *Layout, r rule, op Op) error {
 	return placePane(l, r, pane, *op.Place, inUse)
 }
 
-// placePane puts a new pane in l at place.
 func placePane(l *Layout, r rule, pane Node, place Place, inUse map[string]bool) error {
 	target, err := checkPlace(*l, r, pane.ID, place, false)
 	if err != nil {
@@ -604,7 +497,6 @@ func checkNewID(given string, inUse map[string]bool) error {
 	return nil
 }
 
-// checkLayout checks a layout given whole, by its rule, and marks its IDs in use.
 func checkLayout(l Layout, r rule, inUse map[string]bool) error {
 	var walk func(Node) error
 	walk = func(node Node) error {
@@ -693,65 +585,37 @@ func openTab(d *Desk, op Op) error {
 	return nil
 }
 
-// slotOf is the slot tab shows in: EditorSlot for the Editor and files, and
-// its own ID for any other tab.
 func slotOf(tab BenchTab) string {
-	if tab.Kind == BenchEditor || tab.Kind == BenchFile {
-		return EditorSlot
-	}
-	return tab.ID
+	return cmp.Or(tab.Slot, tab.ID)
 }
 
-// slotKind is the kind a slot shows: the files show in the Editor.
-func slotKind(tabs []BenchTab, slot string) BenchKind {
-	if slot == EditorSlot {
-		return BenchEditor
-	}
-	at := slices.IndexFunc(tabs, func(t BenchTab) bool { return t.ID == slot })
-	return tabs[at].Kind
+func slotKind(tabs []BenchTab, slot string) string {
+	return tabs[slices.IndexFunc(tabs, func(t BenchTab) bool { return slotOf(t) == slot })].Kind
 }
 
-// checkBenchTab checks that tab sets the fields of its kind, and only those.
 func checkBenchTab(tab BenchTab) error {
-	if tab.ID == EditorSlot {
-		return fail(api.CodeInvalid, "%q is the Editor's slot, not a tab's ID", EditorSlot)
+	if !kindName.MatchString(tab.Kind) {
+		return fail(api.CodeInvalid, "a bench tab's kind is up to 32 lowercase letters, digits and hyphens, not %q", tab.Kind)
 	}
-	fields := BenchTab{ID: tab.ID, Kind: tab.Kind}
-	ok := true
-	switch tab.Kind {
-	case BenchTerminal:
-		fields.Terminal, fields.Owner = tab.Terminal, tab.Owner
-		ok = tab.Terminal != id.Terminal{} && (tab.Owner == OwnerUser || tab.Owner == OwnerJob)
-	case BenchChanges:
-		fields.Scope = tab.Scope
-		switch scope := tab.Scope; scope.Kind {
-		case ScopeUncommitted, ScopeStaged, ScopeUnstaged, ScopeThread:
-			ok = scope == Scope{Kind: scope.Kind}
-		case ScopeTurn:
-			ok = scope.TurnID != id.Run{} && scope.OID == "" && scope.Base == ""
-		case ScopeCommit:
-			ok = scope.TurnID == id.Run{} && scope.OID != "" && scope.Base != ""
-		default:
-			ok = false
-		}
-	case BenchFile:
-		fields.Path, fields.Preview = tab.Path, tab.Preview
-		ok = filepath.IsAbs(tab.Path)
-	case BenchBrowser:
-		fields.URL, fields.Surface = tab.URL, tab.Surface
-		ok = tab.URL != ""
-	case BenchCanvas:
-		fields.Chat, fields.Canvas, fields.Version = tab.Chat, tab.Canvas, tab.Version
-		ok = tab.Chat != id.Chat{} && tab.Canvas != "" && tab.Version > 0
-	}
-	if !ok || fields != tab {
-		return fail(api.CodeInvalid, "bench tab %s has the fields of a %s tab, and only those: terminal and owner for a terminal, scope for changes, an absolute path for a file, url for a browser, chat, canvas and version for a canvas", tab.ID, tab.Kind)
+	return checkState(tab)
+}
+
+func checkState(tab BenchTab) error {
+	if len(tab.State) > stateLimit {
+		return fail(api.CodeInvalid, "bench tab %s keeps up to %d bytes of state, not %d", tab.ID, stateLimit, len(tab.State))
 	}
 	return nil
 }
 
-// openBench opens a whole bench given in op, in place of an empty bench for
-// the same folder.
+func checkSlots(tabs []BenchTab) error {
+	for _, tab := range tabs {
+		if slices.ContainsFunc(tabs, func(other BenchTab) bool { return other.Slot == tab.ID }) {
+			return fail(api.CodeInvalid, "%q is a slot of the bench, not a tab's ID", tab.ID)
+		}
+	}
+	return nil
+}
+
 func openBench(d *Desk, op Op) error {
 	if op.Bench == nil {
 		return fail(api.CodeInvalid, "bench.open needs a bench")
@@ -778,6 +642,9 @@ func openBench(d *Desk, op Op) error {
 		}
 		inUse[tab.ID], slots[slotOf(tab)] = true, true
 	}
+	if err := checkSlots(b.Tabs); err != nil {
+		return err
+	}
 	if (b.Layout == nil) != (len(b.Tabs) == 0) {
 		return fail(api.CodeInvalid, "a bench has a layout when it has tabs, and only then")
 	}
@@ -802,9 +669,6 @@ func openBench(d *Desk, op Op) error {
 	return nil
 }
 
-// addBenchTab adds a tab to a folder's bench. When the tab's slot has no pane,
-// it adds one at the place given, or else into the first group that holds a
-// slot of the same kind, or else into the first group that shows.
 func addBenchTab(d *Desk, op Op) error {
 	if op.BenchTab == nil {
 		return fail(api.CodeInvalid, "bench.add needs bench_tab")
@@ -835,6 +699,9 @@ func addBenchTab(d *Desk, op Op) error {
 	b := &d.Benches[at]
 	slot := slotOf(tab)
 	b.Tabs = append(b.Tabs, tab)
+	if err := checkSlots(b.Tabs); err != nil {
+		return err
+	}
 	if b.Layout != nil && slices.ContainsFunc(listPanes(b.Layout.Root), func(p Node) bool { return p.Content.Slot == slot }) {
 		return nil
 	}
@@ -860,8 +727,6 @@ func addBenchTab(d *Desk, op Op) error {
 	return placePane(b.Layout, benchRule, pane, Place{Kind: Into, Target: group.ID}, inUse)
 }
 
-// closeBenchTab takes a tab out of its bench, and its slot's pane when no
-// tab is left in the slot.
 func closeBenchTab(b *Bench, tab string) error {
 	at := slices.IndexFunc(b.Tabs, func(t BenchTab) bool { return t.ID == tab })
 	if at < 0 {
@@ -893,32 +758,38 @@ func setBenchTab(d *Desk, op Op) error {
 	if at < 0 {
 		return fail(api.CodeNotFound, "the bench for %q has no tab %q", op.Folder, op.Tab)
 	}
-	if op.Patch == nil || *op.Patch == (Patch{}) {
+	if op.Patch == nil {
 		return fail(api.CodeInvalid, "bench.set needs a patch")
 	}
-	tab, patch := b.Tabs[at], *op.Patch
-	if patch.Scope != (Scope{}) {
-		tab.Scope = patch.Scope
+	tab := b.Tabs[at]
+	if tab.State, err = merge(tab.State, op.Patch.State); err != nil {
+		return err
 	}
-	if patch.Path != "" {
-		tab.Path = patch.Path
-	}
-	if patch.Preview != nil {
-		tab.Preview = *patch.Preview
-	}
-	if patch.URL != "" {
-		tab.URL = patch.URL
-	}
-	if err := checkBenchTab(tab); err != nil {
-		return fail(api.CodeInvalid, "bench.set changes only the fields of the tab's kind: scope for changes, path and preview for a file, url for a browser")
+	if err := checkState(tab); err != nil {
+		return err
 	}
 	b.Tabs[at] = tab
 	return nil
 }
 
-// forget closes in d what gone names: the panes of its chats, any tab those
-// leave empty, and the bench tabs of its terminals. It reports whether
-// anything changed.
+func merge(state, patch api.JSONObject) (api.JSONObject, error) {
+	members := map[string]jsontext.Value{}
+	for _, object := range []api.JSONObject{state, patch} {
+		if len(object) == 0 {
+			continue
+		}
+		if err := json.Unmarshal(jsontext.Value(object), &members); err != nil {
+			return nil, err
+		}
+	}
+	maps.DeleteFunc(members, func(_ string, value jsontext.Value) bool { return value.Kind() == 'n' })
+	if len(members) == 0 {
+		return nil, nil
+	}
+	merged, err := json.Marshal(members, json.Deterministic(true))
+	return api.JSONObject(merged), err
+}
+
 func forget(d *Desk, gone store.Gone) bool {
 	changed := false
 	tabs := d.Tabs[:0]
@@ -943,7 +814,7 @@ func forget(d *Desk, gone store.Gone) bool {
 	for i := range d.Benches {
 		b := &d.Benches[i]
 		for _, tab := range slices.Clone(b.Tabs) {
-			if tab.Kind == BenchTerminal && slices.Contains(gone.Terminals, tab.Terminal) {
+			if slices.Contains(gone.Terminals, tab.Refs.Terminal) || slices.Contains(gone.Chats, tab.Refs.Chat) {
 				changed = true
 				_ = closeBenchTab(b, tab.ID)
 			}

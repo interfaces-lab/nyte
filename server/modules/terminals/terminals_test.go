@@ -30,6 +30,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -151,7 +152,7 @@ func start(tb testing.TB) *nytetest.Client {
 func records(tb testing.TB) *store.Store {
 	tb.Helper()
 
-	return recordsAt(tb, filepath.Join(tb.TempDir(), "nyte.db"))
+	return recordsAt(tb, storetest.Database(tb))
 }
 
 func recordsAt(tb testing.TB, path string) *store.Store {
@@ -177,13 +178,11 @@ func serve(tb testing.TB, recorded *store.Store) *nytetest.Client {
 	return r
 }
 
-// serveTerms serves the terminals on recorded with their lanes on /api/data,
-// and a chats service to delete chats with.
 func serveTerms(tb testing.TB, recorded *store.Store) (*nytetest.Client, *terminals.Terminals) {
 	tb.Helper()
 
 	lanes := data.New(tb.Context(), data.TicketTTL)
-	terms := terminals.New(recorded, lanes, nil)
+	terms := terminals.New(recorded, lanes, newActivity(tb), thisServer, nil)
 	if err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
@@ -193,7 +192,10 @@ func serveTerms(tb testing.TB, recorded *store.Store) (*nytetest.Client, *termin
 			tb.Error(err)
 		}
 	})
-	conversations := chats.New(recorded, nil, "test", nil, nil)
+	conversations, err := chats.New(nytetest.ChatsOptions(recorded))
+	if err != nil {
+		tb.Fatal(err)
+	}
 	registry := api.NewRegistry(slices.Concat(terms.Methods(), conversations.Methods())...)
 
 	return nytetest.NewRoutes(tb, registry, map[string]http.Handler{"GET " + data.Path: lanes}).Owner(), terms
@@ -304,7 +306,7 @@ func TestATerminalsLife(t *testing.T) {
 func TestARenameLastsAndEveryWatcherSeesIt(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	r := serve(t, recordsAt(t, path))
 	first, second := watch(r), watch(r)
 	term := newID()
@@ -387,8 +389,6 @@ func TestATerminalStartedWithACommandIsBusyWhileItRuns(t *testing.T) {
 	list := watch(r)
 	term := newID()
 
-	// sh runs an exec'ed command as itself, so no other process group ever
-	// has the terminal's foreground.
 	started := r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "exec sleep 600", "columns": 80, "rows": 24}).Decode[written]("")
 	list.seen(t, "the command busy", term, started.Cursor, func(listed terminals.Terminal, ok bool) bool { return ok && listed.Busy })
 
@@ -398,8 +398,8 @@ func TestATerminalStartedWithACommandIsBusyWhileItRuns(t *testing.T) {
 
 func TestAFloodNeverWaitsForASlowViewer(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
 	const (
-		seconds = 5
-		growth  = 64 << 20
+		looks  = 5
+		growth = 16 << 20
 	)
 
 	r := start(t)
@@ -442,20 +442,20 @@ func TestAFloodNeverWaitsForASlowViewer(t *testing.T) { //nolint:paralleltest //
 		}
 	}()
 
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 
 	began, since := reached.Load(), time.Now()
 	last, peak := began, uint64(0)
 
-	for second := range seconds {
+	for look := range looks {
 		<-tick.C
 
 		slow.next()
 
 		at := reached.Load()
 		if at <= last {
-			t.Errorf("in second %d the fast viewer stayed at %d", second+1, at)
+			t.Errorf("at look %d the fast viewer had stayed at %d", look+1, at)
 		}
 
 		last, peak = at, max(peak, heap())
@@ -580,7 +580,7 @@ func TestDeletingAChatReleasesLiveTerminals(t *testing.T) {
 func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	first := serve(t, recordsAt(t, path))
 	exited, running := newID(), newID()
 
@@ -671,7 +671,7 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	first := serve(t, recordsAt(t, path))
 	agent, plain := newID(), newID()
 
@@ -701,6 +701,14 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 	if got := listed[plain]; got.Exit == nil || got.Exit.Code != nil {
 		t.Errorf("the terminal whose agent named no session is %+v after the restart; want it lost", got.Exit)
 	}
+
+	second.Call("terminals.write", params{"id": agent, "data": "typed while the shell starts"}).AssertOK()
+	watch(second).seen(t, "the agent resumed", agent, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
+		if listed.Resume == nil {
+			t.Fatal("the terminal forgot its agent's session before its shell had started the agent; a crash then would lose it")
+		}
+		return listed.Busy
+	})
 
 	resuming := []byte("agent in " + folder + ": claude --resume " + session)
 	resumed := connect(t, second, agent, "phone", "iPhone", listed[agent].Epoch, 0)
@@ -1083,7 +1091,7 @@ func TestEverythingATerminalStartedEndsWhenItStops(t *testing.T) {
 func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	first := serve(t, recordsAt(t, path))
 	term := newID()
 	made := pipes(t, "daemon")
@@ -1096,4 +1104,32 @@ func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	serve(t, crash(t, path))
 
 	released(t, left, "a process the lost terminal left in a session of its own")
+}
+
+func TestAStoppingServerSaysWhichShellsItHungUp(t *testing.T) {
+	t.Parallel()
+
+	recorded := records(t)
+	r, terms := serveTerms(t, recorded)
+	shell, command, quit := newID(), newID(), newID()
+
+	r.Call("terminals.start", params{"id": shell, "folder": t.TempDir(), "columns": 80, "rows": 24}).AssertOK()
+	r.Call("terminals.start", params{"id": command, "folder": t.TempDir(), "command": "sleep 60", "columns": 80, "rows": 24}).AssertOK()
+	r.Call("terminals.start", params{"id": quit, "folder": t.TempDir(), "columns": 80, "rows": 24}).AssertOK()
+	r.Call("terminals.write", params{"id": quit, "data": "exit\r"}).AssertOK()
+	watch(r).seen(t, "the shell that quit", quit, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
+
+	if err := terms.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := recovered(t, recorded)
+	if got := listed[shell].Exit; got == nil || got.Code != nil {
+		t.Errorf("the shell the server hung up has exit %+v after a restart, want one with no code", got)
+	}
+	for _, term := range []string{command, quit} {
+		if got := listed[term].Exit; got == nil || got.Code == nil {
+			t.Errorf("terminal %s, a command or a shell that quit, has exit %+v after a restart, want its code", term, got)
+		}
+	}
 }

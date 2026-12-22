@@ -15,8 +15,6 @@ const (
 	readBatch = 500
 )
 
-// Node is one entry of a chat's tree as entries.list outlines it: a message
-// labelled by its first line, under the nearest earlier message.
 type Node struct {
 	ID     id.Entry  `json:"id"`
 	Parent *id.Entry `json:"parent,omitzero"`
@@ -25,8 +23,6 @@ type Node struct {
 	OnPath bool      `json:"on_path,omitzero"`
 }
 
-// Tree is the outline of a chat's tree that entries.list answers with, oldest
-// node first, and the entry the chat's path ends at.
 type Tree struct {
 	api.Object
 	Head  *id.Entry `json:"head,omitzero"`

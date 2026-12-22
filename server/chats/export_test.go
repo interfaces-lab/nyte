@@ -6,7 +6,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
-var heldHalts sync.Map // id.Run -> *heldHalt
+var heldHalts sync.Map
 
 type heldHalt struct {
 	at      chan *Chats
@@ -23,9 +23,6 @@ func init() {
 	}
 }
 
-// HoldHalt holds the next stop of run once it has interrupted the runs run
-// delegated to, before it ends run's own claim. held sends the server's chats
-// once the stop is there, and the stop goes on when release is called.
 func HoldHalt(run id.Run) (held <-chan *Chats, release func()) {
 	h := &heldHalt{at: make(chan *Chats, 1), release: make(chan struct{})}
 	heldHalts.Store(run, h)
@@ -35,7 +32,6 @@ func HoldHalt(run id.Run) (held <-chan *Chats, release func()) {
 	})
 }
 
-// Running is the tool call the server is running as call for run.
 func (c *Chats) Running(run id.Run, call string) *ToolCall {
 	c.mu.Lock()
 	defer c.mu.Unlock()

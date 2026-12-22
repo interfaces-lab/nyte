@@ -11,8 +11,6 @@ import (
 
 const nameKept = "server.name"
 
-// name is what the owner calls the server: the name they gave it, kept with
-// its store, else the one it starts with.
 type name struct {
 	store *store.Store
 	first string
@@ -38,7 +36,6 @@ func loadName(ctx context.Context, s *store.Store, first string) (*name, error) 
 	return n, err
 }
 
-// now answers with the server's name and a channel closed when it changes.
 func (n *name) now() (string, <-chan struct{}) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

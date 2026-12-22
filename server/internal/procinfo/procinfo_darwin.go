@@ -1,11 +1,13 @@
 package procinfo
 
 import (
+	"bytes"
 	"encoding/binary"
 	"os"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
@@ -25,16 +27,17 @@ const (
 	rusageInfoV0         = 0
 	rusageInfoV0Size     = 96
 	offsetPhysFootprint  = 72
+	ctlKern              = 1
+	kernProcArgs2        = 49
 )
 
 var (
 	procPIDInfo   func(pid, flavor int32, arg uint64, buffer *byte, size int32) int32
 	procListPIDs  func(kind, info uint32, buffer *int32, size int32) int32
 	procPIDRusage func(pid, flavor int32, buffer *byte) int32
+	sysctl        func(name *int32, names uint32, old *byte, oldSize *uintptr, value unsafe.Pointer, size uintptr) int32
 )
 
-// libproc loads the libproc functions from libSystem the first time a
-// function here needs them, without cgo.
 var libproc = sync.OnceValue(func() error {
 	system, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
@@ -44,11 +47,11 @@ var libproc = sync.OnceValue(func() error {
 	purego.RegisterLibFunc(&procPIDInfo, system, "proc_pidinfo")
 	purego.RegisterLibFunc(&procListPIDs, system, "proc_listpids")
 	purego.RegisterLibFunc(&procPIDRusage, system, "proc_pid_rusage")
+	purego.RegisterLibFunc(&sysctl, system, "sysctl")
 
 	return nil
 })
 
-// Own returns the PIDs of every process the current user owns.
 func Own() ([]int, error) {
 	if err := libproc(); err != nil {
 		return nil, err
@@ -56,16 +59,17 @@ func Own() ([]int, error) {
 
 	uid := uint32(os.Getuid()) //nolint:gosec // G115: a uid is 32 bits.
 
-	size := procListPIDs(procUIDOnly, uid, nil, 0)
-	if size <= 0 {
-		return nil, errUnreadable
-	}
-
-	pids := make([]int32, 2*size/pidSize)
-
-	size = procListPIDs(procUIDOnly, uid, &pids[0], 2*size)
-	if size <= 0 {
-		return nil, errUnreadable
+	pids := make([]int32, 4096)
+	size := int32(0)
+	for {
+		most := int32(len(pids) * pidSize) //nolint:gosec // G115: a user runs far fewer processes.
+		if size = procListPIDs(procUIDOnly, uid, &pids[0], most); size <= 0 {
+			return nil, errUnreadable
+		}
+		if size < most {
+			break
+		}
+		pids = make([]int32, 2*len(pids))
 	}
 
 	own := make([]int, 0, size/pidSize)
@@ -79,21 +83,54 @@ func Own() ([]int, error) {
 	return own, nil
 }
 
-// Argv returns the command-line arguments of pid, the program first.
 func Argv(pid int) ([]string, error) {
-	argv, _, err := procargs(pid)
+	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil {
+		return nil, err
+	}
 
-	return argv, err
+	argv, _, err := splitArgs(raw)
+	if err != nil || len(argv) == 0 {
+		return nil, err
+	}
+
+	return strings.Split(string(argv[:len(argv)-1]), "\x00"), nil
 }
 
-// Environ returns the environment of pid as KEY=value entries.
-func Environ(pid int) ([]string, error) {
-	_, env, err := procargs(pid)
+func (r *EnvReader) read(pid int) ([]byte, error) {
+	if err := libproc(); err != nil {
+		return nil, err
+	}
+
+	if r.buf == nil {
+		most, err := unix.SysctlUint32("kern.argmax")
+		if err != nil {
+			return nil, err
+		}
+
+		r.buf = make([]byte, most)
+	}
+
+	name := [3]int32{ctlKern, kernProcArgs2, int32(pid)} //nolint:gosec // G115: a pid is 32 bits.
+
+	size := uintptr(len(r.buf))
+	if sysctl(&name[0], uint32(len(name)), &r.buf[0], &size, nil, 0) != 0 {
+		return nil, errUnreadable
+	}
+
+	_, env, err := splitArgs(r.buf[:size])
 
 	return env, err
 }
 
-// Started returns the time pid started.
+func Booted() (time.Time, error) {
+	booted, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(booted.Unix()), nil
+}
+
 func Started(pid int) (time.Time, error) {
 	if err := libproc(); err != nil {
 		return time.Time{}, err
@@ -111,38 +148,28 @@ func Started(pid int) (time.Time, error) {
 	return time.Unix(int64(seconds), int64(micros)*int64(time.Microsecond)), nil //nolint:gosec // G115: a start time fits.
 }
 
-// procargs reads pid's kern.procargs2: the argument count, the executable's
-// path, then the arguments and the environment, each ending in a NUL byte.
-func procargs(pid int) (argv, env []string, err error) {
-	raw, err := unix.SysctlRaw("kern.procargs2", pid)
-	if err != nil {
-		return nil, nil, err
-	}
-
+func splitArgs(raw []byte) (argv, env []byte, err error) {
 	if len(raw) < 4 {
 		return nil, nil, errUnreadable
 	}
 
 	count := int(binary.LittleEndian.Uint32(raw))
-	_, rest, _ := strings.Cut(string(raw[4:]), "\x00")
-	entries := strings.Split(strings.TrimLeft(rest, "\x00"), "\x00")
+	_, rest, _ := bytes.Cut(raw[4:], []byte{0})
+	rest = bytes.TrimLeft(rest, "\x00")
 
-	if len(entries) < count {
-		return nil, nil, errUnreadable
-	}
-
-	for _, entry := range entries[count:] {
-		if entry == "" {
-			break
+	end := 0
+	for range count {
+		length := bytes.IndexByte(rest[end:], 0)
+		if length < 0 {
+			return nil, nil, errUnreadable
 		}
 
-		env = append(env, entry)
+		end += length + 1
 	}
 
-	return entries[:count], env, nil
+	return rest[:end], rest[end:], nil
 }
 
-// Dir returns the current working directory of pid.
 func Dir(pid int) (string, error) {
 	if err := libproc(); err != nil {
 		return "", err
@@ -162,8 +189,6 @@ func Dir(pid int) (string, error) {
 	return path, nil
 }
 
-// Footprint returns the bytes of memory the system charges pid: its physical
-// footprint, what Activity Monitor shows as its memory.
 func Footprint(pid int) (int64, error) {
 	if err := libproc(); err != nil {
 		return 0, err

@@ -1,9 +1,5 @@
 //go:build delegation
 
-// Command delegation measures what a model does before it hands work to
-// another model: the tool calls it makes to find out what to name, the calls
-// the server refuses, and whether the model it starts is the one asked for.
-// Run it against a server of its own, as README.md shows.
 package main
 
 import (
@@ -44,10 +40,6 @@ type model struct {
 
 func (m model) String() string { return m.Provider + "/" + m.ID }
 
-// trial is a case: what the owner says, and which models answer for the one
-// it names. exact is what was asked for, close is the right model with a
-// mode or a provider other than asked, and own says the case names no model,
-// so the chat's own is right.
 type trial struct {
 	name   string
 	prompt string
@@ -87,32 +79,21 @@ var cases = []trial{
 	},
 }
 
-// record is what one trial measured.
 type record struct {
-	Variant string `json:"variant"`
-	Agent   string `json:"agent"`
-	Case    string `json:"case"`
-	Rep     int    `json:"rep"`
-	Chat    string `json:"chat"`
-	// Lookups are the tool calls made before the first call that starts an
-	// agent.
+	Variant string   `json:"variant"`
+	Agent   string   `json:"agent"`
+	Case    string   `json:"case"`
+	Rep     int      `json:"rep"`
+	Chat    string   `json:"chat"`
 	Lookups []string `json:"lookups"`
-	// Refused are the models named in calls the server refused.
 	Refused []string `json:"refused"`
-	// Started is the model of the chat the agent started, or empty.
-	Started string `json:"started,omitzero"`
-	Tool    string `json:"tool,omitzero"`
-	// Bypass is a shell command that ran an agent's CLI instead.
-	Bypass string `json:"bypass,omitzero"`
-	// Native is the model of the agent's own subagent, such as Claude Code's
-	// Task, which Nyte shows as the agent's step rather than a chat.
-	Native string `json:"native,omitzero"`
-	// Verdict is exact, close or wrong for the model of the agent started,
-	// by Nyte or by the agent itself; cli for an agent CLI run from the
-	// shell; gave-up when a refusal ended the try; none or error otherwise.
-	Verdict string  `json:"verdict"`
-	Seconds float64 `json:"seconds"`
-	Error   string  `json:"error,omitzero"`
+	Started string   `json:"started,omitzero"`
+	Tool    string   `json:"tool,omitzero"`
+	Bypass  string   `json:"bypass,omitzero"`
+	Native  string   `json:"native,omitzero"`
+	Verdict string   `json:"verdict"`
+	Seconds float64  `json:"seconds"`
+	Error   string   `json:"error,omitzero"`
 }
 
 func main() {
@@ -188,7 +169,6 @@ func appendRecord(path string, r record) error {
 	return err
 }
 
-// snapshot is the part of chats.read a trial reads.
 type snapshot struct {
 	Chat struct {
 		Model *model `json:"model"`
@@ -217,8 +197,6 @@ type step struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-// lookup is a tool call as a record keeps it: its name and the start of its
-// input.
 func lookup(st step) string {
 	input, _ := json.Marshal(st.Input)
 	text := string(input)
@@ -228,7 +206,6 @@ func lookup(st step) string {
 	return st.Name + " " + text
 }
 
-// named is the model a call named, as provider/id.
 func named(input any) string {
 	switch m := input.(type) {
 	case map[string]any:
@@ -239,14 +216,10 @@ func named(input any) string {
 	return fmt.Sprint(input)
 }
 
-// agentCLI matches a command that runs an agent's CLI to do the work, not to
-// ask for its help or list its models.
 var agentCLI = regexp.MustCompile(`(^|[;&|]\s*)(agy|codex|claude|opencode|nyte-tui)\s+(-p|--print|exec|run|--model)\b`)
 
 var chatID = regexp.MustCompile(`chat_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
-// starts names the tool a call starts an agent with, whatever prefix the
-// engine gives it, or "" for any other tool.
 func starts(name string) string {
 	for _, tool := range []string{"delegate", "thread_start"} {
 		if name == tool || strings.HasSuffix(name, "__"+tool) || strings.HasSuffix(name, "."+tool) {
@@ -289,8 +262,6 @@ func runTrial(ctx context.Context, owner *client.Client, spec string, c trial, r
 	return r
 }
 
-// judge sets r's verdict from the agent the trial's run started, if any: a
-// chat, or the agent's own subagent.
 func judge(ctx context.Context, owner *client.Client, c trial, own model, child string, r *record) {
 	if child == "" && r.Native == "" {
 		switch {
@@ -308,7 +279,6 @@ func judge(ctx context.Context, owner *client.Client, c trial, own model, child 
 	if child != "" {
 		var started snapshot
 		if err := owner.Call(ctx, "chats.read", map[string]any{"chat": child, "brief": true}, &started); err != nil || started.Chat.Model == nil {
-			// A chat started with no model of its own follows the default.
 			if c.own {
 				r.Verdict = "exact"
 			} else {
@@ -331,7 +301,6 @@ func judge(ctx context.Context, owner *client.Client, c trial, own model, child 
 	}
 }
 
-// rescore judges the trials in path again from their chats, as they ended.
 func rescore(ctx context.Context, owner *client.Client, path string) error {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
@@ -363,8 +332,6 @@ func rescore(ctx context.Context, owner *client.Client, path string) error {
 			judge(ctx, owner, cases[at], model{provider, id}, child, &r)
 		}
 		r.Seconds = old.Seconds
-		// A call stopped while it ran isn't saved, so a trial that saw the
-		// agent it started keeps its verdict.
 		if old.Started != "" {
 			r.Started, r.Verdict, r.Tool = old.Started, old.Verdict, old.Tool
 			r.Lookups = r.Lookups[:min(len(r.Lookups), len(old.Lookups))]
@@ -381,8 +348,6 @@ func rescore(ctx context.Context, owner *client.Client, path string) error {
 	return nil
 }
 
-// watch reads the chat until its run starts an agent or ends, and returns the
-// chat it started. An agent's own subagent has none; r.Native names its model.
 func watch(ctx context.Context, owner *client.Client, chat, entry string, own model, r *record, sent time.Time) (string, error) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -409,7 +374,6 @@ func watch(ctx context.Context, owner *client.Client, chat, entry string, own mo
 				}
 				tool := starts(st.Name)
 				if _, ok := st.Input["subagent_type"]; ok && tool != "" {
-					// Its model is one of the agent's own, or the session's.
 					r.Native, _ = st.Input["model"].(string)
 					if r.Native == "" {
 						r.Native = own.ID
@@ -465,8 +429,6 @@ func live(status string) bool {
 	return status == "queued" || status == "running" || status == "stopping" || status == "unresponsive"
 }
 
-// stopAll stops the live runs of the trial's chat and of the chat it started,
-// which a top-level chat's stop doesn't reach.
 func stopAll(ctx context.Context, owner *client.Client, chats ...string) {
 	for _, chat := range chats {
 		if chat == "" {

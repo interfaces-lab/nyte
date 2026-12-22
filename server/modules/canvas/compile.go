@@ -19,10 +19,6 @@ const (
 	nsExternal = "canvas-external"
 )
 
-// compile bundles source, the entry module, with the modules in files into
-// one ES module that takes its libraries from globalThis.__nyteCanvas. It
-// answers with the code and the canvas shell runtime it needs, or with what
-// failed, for the model to fix.
 func compile(source string, files map[string]string) (code string, runtime int, errs []string) {
 	modules := maps.Clone(files)
 	if modules == nil {
@@ -122,9 +118,6 @@ func compile(source string, files map[string]string) (code string, runtime int, 
 	if needs2.Load() {
 		runtime = 2
 	}
-	// The kit gained useCanvasState in runtime 3. Each kit export the bundle
-	// keeps reads it by name, and tree shaking drops the rest, so the name
-	// is in the code only when the canvas uses it.
 	if strings.Contains(code, `"useCanvasState"`) {
 		runtime = 3
 	}

@@ -31,13 +31,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale"
-	"tailscale.com/client/tailscale/apitype"
+	"github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet"
+	"github.com/interfaces-lab/nyte/server/modules/tailscale/tsnode"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 )
 
@@ -114,7 +114,7 @@ func serve(t *testing.T, controlURL string) (*nytetest.Client, *tailscale.Node, 
 	dir := t.TempDir()
 	trusted := certificate(t, dir)
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Hostname: "nyte-test", Name: func() string { return "Studio" }, Log: log})
+	remote := tailscale.New(tailscale.Options{Dir: dir, Join: tsnode.Join, ControlURL: controlURL, ServerID: "server_test", Hostname: "nyte-test", Name: func() string { return "Studio" }, Log: log})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
@@ -186,7 +186,7 @@ func connect(t *testing.T, through *http.Client, status tailscale.Status) *apiSe
 	if err != nil {
 		t.Fatalf("connect %s: %v", status.Address, err)
 	}
-	t.Cleanup(func() { _ = conn.CloseNow() })
+	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 	return &apiSession{t: t, conn: conn}
 }
 
@@ -209,6 +209,9 @@ func (s *apiSession) read() (frame, error) {
 	err = json.Unmarshal(raw, &got)
 	return got, err
 }
+
+// WARNING: a server that hangs up waits 5 s for the answer, which only a client that is reading gives.
+func (s *apiSession) listen() { s.conn.CloseRead(s.t.Context()) }
 
 func (s *apiSession) call(method, params string) (jsontext.Value, *api.Error) {
 	s.t.Helper()
@@ -280,6 +283,7 @@ func pair(t *testing.T, local *nytetest.Client, through *http.Client, status tai
 		t.Fatalf("after confirm got %+v, want paired", paired)
 	}
 	dev.ended()
+	dev.listen()
 }
 
 func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
@@ -323,7 +327,6 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolin
 		t.Errorf("test.who answered %s (%v), want phone signed in as %s", raw, apiErr, status.LoginName)
 	}
 
-	// Open a pairing window before disabling to verify disable closes both sessions and windows.
 	openLink(t, local)
 
 	ended := make(chan error, 1)
@@ -422,6 +425,7 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:para
 		t.Errorf("test.who after refusals answered %v", refused)
 	}
 
+	session.listen()
 	closed := make(chan struct{})
 	go func() {
 		_ = remote.Close()
@@ -434,13 +438,13 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:para
 	}
 }
 
-func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*apitype.WhoIsResponse, error)) string {
+func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*tailnet.Device, error)) string {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := tailscale.Gate(whois, host, []string{phoneKey.String()}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gate := tailscale.Gate(whois, host, []string{phone.Key}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := tailscale.Admit(r, 1)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
@@ -456,13 +460,7 @@ func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*
 	return listener.Addr().String()
 }
 
-var (
-	phoneKey = key.NewNode().Public()
-	phone    = &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{User: 1, Key: phoneKey, Name: "phone.tail-scale.ts.net.", ComputedName: "phone"},
-		UserProfile: &tailcfg.UserProfile{LoginName: "ada@example.com"},
-	}
-)
+var phone = &tailnet.Device{Key: "nodekey:phone", Name: "phone", Login: "ada@example.com"}
 
 func ask(t *testing.T, httpClient *http.Client, address, origin string) (int, string, error) {
 	t.Helper()
@@ -488,7 +486,7 @@ func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
 
 	looking, release := make(chan struct{}), make(chan struct{})
 	var first sync.Once
-	address := gatedHost(t, "nyte.test", func(context.Context, string) (*apitype.WhoIsResponse, error) {
+	address := gatedHost(t, "nyte.test", func(context.Context, string) (*tailnet.Device, error) {
 		slow := false
 		first.Do(func() { slow = true })
 		if slow {
@@ -514,7 +512,7 @@ func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
 	t.Parallel()
 
 	giveUp := make(chan struct{})
-	address := gatedHost(t, "nyte.test", func(ctx context.Context, _ string) (*apitype.WhoIsResponse, error) {
+	address := gatedHost(t, "nyte.test", func(ctx context.Context, _ string) (*tailnet.Device, error) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -533,7 +531,7 @@ func TestALookupThatNeverAnswersRefusesTheDevice(t *testing.T) {
 func TestCrossOriginAndUnreadyHostAreRefused(t *testing.T) {
 	t.Parallel()
 
-	okWho := func(context.Context, string) (*apitype.WhoIsResponse, error) { return phone, nil }
+	okWho := func(context.Context, string) (*tailnet.Device, error) { return phone, nil }
 	address := gatedHost(t, "nyte.test", okWho)
 	httpClient := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
 
@@ -579,6 +577,7 @@ func TestRenamingTheServerRenamesItsDeviceAndKeepsTheDevicesConnected(t *testing
 		t.Errorf("the connection open before the rename answered %v, want it kept", err)
 	}
 
+	session.listen()
 	off := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
 	if off.Hostname != "studio-nyte" {
 		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", off.Hostname)
@@ -602,7 +601,7 @@ func TestEnableRestartsAStoppedNode(t *testing.T) {
 	}
 
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ServerID: "server_test", Log: log})
+	remote := tailscale.New(tailscale.Options{Dir: dir, Join: tsnode.Join, ServerID: "server_test", Log: log})
 	registry := api.NewRegistry(remote.Methods()...)
 
 	serving, stop := context.WithCancel(context.Background())
@@ -634,7 +633,7 @@ func TestAStoppedNodeStartsAgainOnItsOwn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	remote := tailscale.New(tailscale.Options{Dir: dir, ServerID: "server_test", Log: slog.New(slog.DiscardHandler)})
+	remote := tailscale.New(tailscale.Options{Dir: dir, Join: tsnode.Join, ServerID: "server_test", Log: slog.New(slog.DiscardHandler)})
 	serving, stop := context.WithCancel(context.Background())
 	if err := remote.Serve(serving, http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
@@ -657,7 +656,7 @@ func TestOnlyAControlSessionCountsAsAConnectedDevice(t *testing.T) {
 	t.Parallel()
 
 	inside, release := make(chan string), make(chan struct{})
-	gate := tailscale.Gate(func(context.Context, string) (*apitype.WhoIsResponse, error) { return phone, nil }, "nyte.test", []string{phoneKey.String()},
+	gate := tailscale.Gate(func(context.Context, string) (*tailnet.Device, error) { return phone, nil }, "nyte.test", []string{phone.Key},
 		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			inside <- r.URL.Path
 			<-release

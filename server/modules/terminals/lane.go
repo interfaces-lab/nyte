@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
-// The frames of the nyte.data.terminal.v1 subprotocol on /api/data. Each is
-// one binary message that starts with its tag. Numbers are little-endian.
 const (
 	frameAck      byte = 0x03
 	frameSnapshot byte = 0x10
@@ -33,8 +31,6 @@ const (
 
 const connectDescription = "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO. It holds the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects. name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it. An after of -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). It then sends frames, each one binary message starting with its type. 0x10 SNAPSHOT holds the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran. On a SNAPSHOT, drop what you hold, restore it into a new emulator and apply output from offset on. 0x11 DATA holds the 64-bit offset of its first byte and then up to 64 KiB of the bytes the program printed, raw. 0x12 SIZE holds the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for. A SIZE comes before any output printed at that size, and in answer to each SIZE you send. Flag 1 says this client owns the size, and flag 2 says the SIZE answers one you sent. 0x13 EXIT holds a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw. It comes after all the output, and the server then closes the stream with 1000. terminals.rerun starts the terminal again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to. The server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so. The program never waits for you. Send 0x12 SIZE with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner, and the terminal takes your size. request makes you the owner only when no client has claimed the size, and otherwise changes nothing. give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write."
 
-// Ticket answers terminals.connect: a ticket for the terminal's lane on
-// /api/data, and when it expires.
 type Ticket struct {
 	api.Object
 
@@ -42,29 +38,19 @@ type Ticket struct {
 	Expires time.Time `json:"expires" jsonschema:"when the ticket can no longer be redeemed"`
 }
 
-// lane is one client attached over /api/data. Its terminal's mu guards its
-// fields.
 type lane struct {
 	client string
 	name   string
 
-	// The size it wants; zero until it says.
 	columns, rows uint16
 
-	// at is the offset after the last byte sent, and acked the offset the
-	// client has applied up to.
 	at, acked int64
 
-	// heard is set once a SIZE it sent has been handled, so that it is
-	// answered with a SIZE even when nothing changed.
 	heard bool
 
-	// acknowledged wakes the lane when the client acknowledges output or
-	// sends a SIZE.
 	acknowledged chan struct{}
 }
 
-// shown is what a lane has sent besides output.
 type shown struct {
 	columns, rows uint16
 	yours         bool
@@ -72,7 +58,6 @@ type shown struct {
 	sized         bool
 }
 
-// hello is what a client says in the first message on its lane.
 type hello struct {
 	terminal id.Terminal
 	client   string
@@ -91,8 +76,6 @@ func (t *Terminals) connect(ctx context.Context, _ api.Owner, _ api.None) (Ticke
 	return Ticket{Ticket: ticket.String(), Expires: expires}, nil
 }
 
-// parseHello reads a HELLO after its tag and ticket, as terminals.connect
-// describes it.
 func parseHello(raw []byte) (hello, error) {
 	const fixed = 8 + 8 + 1
 
@@ -122,9 +105,6 @@ func parseHello(raw []byte) (hello, error) {
 	return h, nil
 }
 
-// serveLane serves one client's lane, from its HELLO in raw until the
-// stream ends: it sends the terminal's output, size and exit, and hears the
-// client's acknowledgements and sizes.
 func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messages) {
 	hello, err := parseHello(raw)
 	if err != nil {
@@ -194,11 +174,8 @@ func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messag
 	}
 }
 
-// laneFrame appends to frame what l should be sent next, or nothing when it
-// has to wait for output, an acknowledgement or the end of a long escape
-// sequence. The caller holds term.mu.
 func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine string) ([]byte, error) {
-	keptLen := term.ring.len()
+	keptLen := term.logLen()
 	first := term.end - int64(keptLen)
 
 	if l.at < first || l.at > term.end {
@@ -207,7 +184,15 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(term.Epoch)) //nolint:gosec // Epochs are positive.
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(at))         //nolint:gosec // Offsets are positive.
 
-		if term.screen != nil {
+		switch {
+		case term.finished != nil:
+			var err error
+
+			frame, err = term.finished.appendSnapshot(frame)
+			if err != nil {
+				return frame[:0], err
+			}
+		case term.screen != nil:
 			var err error
 
 			frame, err = term.snapshotInto(frame)
@@ -254,7 +239,11 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 
 		frame = append(frame, frameData)
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(l.at)) //nolint:gosec // Offsets are positive.
-		frame = term.ring.appendRange(frame, int(l.at-first), int(upTo-first))
+		frame, err := term.appendLog(frame, int(l.at-first), int(upTo-first))
+		if err != nil {
+			return frame[:0], err
+		}
+
 		l.at = upTo
 
 		return frame, nil
@@ -267,7 +256,7 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 			code = *term.Exit.Code
 		}
 		frame = append(frame, frameExit, boolByte(coded))
-		frame = binary.LittleEndian.AppendUint32(frame, uint32(code)) // A negative code travels as two's complement.
+		frame = binary.LittleEndian.AppendUint32(frame, uint32(code))
 
 		var at int64
 		if !term.exitedAt.IsZero() {
@@ -280,7 +269,6 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 	return frame, nil
 }
 
-// hear reads what the client sends on its lane until the stream ends.
 func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 	for {
 		frame, err := conn.Read()
@@ -346,9 +334,6 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 	}
 }
 
-// owner is the attached lane whose size the terminal takes: the latest
-// claimer that is attached and has said a size. With none, the terminal has
-// its base size. The caller holds term.mu.
 func (term *terminal) owner() *lane {
 	for _, claim := range slices.Backward(term.claims) {
 		for _, l := range term.lanes {
@@ -361,8 +346,6 @@ func (term *terminal) owner() *lane {
 	return nil
 }
 
-// fit gives a running terminal its owner's size, or its base size when no
-// one owns it, and tells the lanes when the owner has changed.
 func (t *Terminals) fit(term *terminal) {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()

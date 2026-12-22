@@ -11,8 +11,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 )
 
-// listRead and listShown are how many chats thread_list reads before keeping
-// those in the folder asked about, and how many of them it shows.
 const (
 	listRead  = 200
 	listShown = 20
@@ -26,7 +24,6 @@ type threadStartInput struct {
 }
 
 func (b *Broker) threadStart(ctx context.Context, call *chats.ToolCall, input threadStartInput) (string, chats.Outcome) {
-	// An empty workspace is a left-out one, as a model sends it.
 	opening := chats.Opening{Prompt: string(input.Prompt), Title: strings.TrimSpace(input.Title)}
 	if input.Workspace != "" {
 		if info, err := os.Stat(input.Workspace); !filepath.IsAbs(input.Workspace) || err != nil || !info.IsDir() {

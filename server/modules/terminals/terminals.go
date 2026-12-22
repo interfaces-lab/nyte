@@ -1,13 +1,3 @@
-// Package terminals runs the terminals of the owner's machine: a shell or a
-// command on a pseudo-terminal, whose screen libghostty keeps. Clients start
-// terminals, type into them, resize them and follow their output over the
-// data lane or the control socket. A terminal outlives the clients that
-// follow it. When the server starts, it lists the terminals a server before
-// it left, and starts the programs that ran in them again in new shells:
-// those that said how with OSC 7577, the Program Resume Protocol, and the
-// agents whose arguments name their session. A program that says what it is
-// doing with OSC 7501, the Program Status Protocol, shows in activity.watch.
-// The broker runs background jobs as terminals.
 package terminals
 
 import (
@@ -44,27 +34,17 @@ import (
 )
 
 const (
-	// settleFor is how soon after a terminal prints or is typed into the
-	// server looks at what runs in its foreground.
 	settleFor = 100 * time.Millisecond
 
 	continuationLimit = logLimit
 
-	// followEvery is how often the server looks at what runs in a
-	// terminal's foreground while nothing else makes it look.
 	followEvery = time.Second
 
-	// killAfter is how long a process has to exit after SIGHUP before it
-	// gets SIGKILL.
 	killAfter = 2 * time.Second
 
-	// drainFor is how long the server keeps reading a terminal's output
-	// after its process has exited.
 	drainFor = 250 * time.Millisecond
 )
 
-// Terminals is the service that runs the terminals. It is safe for
-// concurrent use.
 type Terminals struct {
 	store   *store.Store
 	data    *data.Server
@@ -72,35 +52,22 @@ type Terminals struct {
 	machine string
 	unwatch func()
 
-	// mutation keeps the changes that write to the store in order, so the
-	// store and the list agree. Take it before mu, never while holding mu.
-	mutation sync.Mutex
-	// mu guards the list, the cursor and the listed fields of each
-	// terminal.
-	mu sync.Mutex
-	// starting is the terminal terminals.start is recording, so a chat
-	// deleted meanwhile is let go of there too.
+	mutation  sync.Mutex
+	mu        sync.Mutex
 	starting  *terminal
 	terminals map[id.Terminal]*terminal
 
-	// cursor marks the list's latest change, and woken closes on the next.
 	cursor Cursor
 	woken  chan struct{}
 
-	// activity and server are what Alert set.
 	activity *activity.Activity
 	server   string
 
-	// closing says the server is going down, so the commands that resume
-	// its terminals' programs are kept for the next one.
 	closing atomic.Bool
 
-	// running counts the terminals whose processes Close waits for.
 	running sync.WaitGroup
 }
 
-// Terminal is a terminal as terminals.watch lists it. The method's
-// description says what each field means.
 type Terminal struct {
 	ID        id.Terminal `json:"id"`
 	Folder    string      `json:"folder"`
@@ -117,17 +84,12 @@ type Terminal struct {
 	Exit      *Exit       `json:"exit,omitzero"`
 }
 
-// Exit is how a terminal's process ended. Code is -1 when a signal ended
-// it, and nil when nobody saw it end, as for a terminal a server before this
-// one ran.
 type Exit struct {
 	Code *int `json:"code,omitzero"`
 }
 
-// Cursor marks a version of the list of terminals.
 type Cursor = api.Cursor
 
-// Listed is the list of terminals, as terminals.watch sends it.
 type Listed struct {
 	api.Object
 
@@ -178,16 +140,12 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
-// New returns the service. It keeps the terminals in s, serves their lanes on
-// data and logs to log, which may be nil. Before it serves, call
-// [Terminals.Alert] to show what programs report, then [Terminals.Recover].
-// Call [Terminals.Close] when it stops.
-func New(s *store.Store, data *data.Server, log *slog.Logger) *Terminals {
+func New(s *store.Store, data *data.Server, records *activity.Activity, server string, log *slog.Logger) *Terminals {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	t := &Terminals{store: s, data: data, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	t := &Terminals{store: s, data: data, activity: records, server: server, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
 	if s != nil {
 		t.unwatch = s.OnDelete(t.releaseChats)
 	}
@@ -195,9 +153,6 @@ func New(s *store.Store, data *data.Server, log *slog.Logger) *Terminals {
 	return t
 }
 
-// Recover lists the terminals a server before this one left. It ends what
-// they left running, and starts each agent that was working in one again,
-// resuming its session in a new shell.
 func (t *Terminals) Recover(ctx context.Context) error {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
@@ -254,6 +209,7 @@ func (t *Terminals) Recover(ctx context.Context) error {
 			changed:  t.cursor,
 			ring:     newRingBuf(logLimit),
 			done:     true,
+			restored: true,
 			wrote:    make(chan struct{}),
 			alerts:   newAlerts(),
 		}
@@ -263,8 +219,6 @@ func (t *Terminals) Recover(ctx context.Context) error {
 	return nil
 }
 
-// Close hangs up every terminal and waits for their processes to exit. It
-// always returns nil.
 func (t *Terminals) Close() error {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
@@ -287,8 +241,6 @@ func (t *Terminals) Close() error {
 	return nil
 }
 
-// releaseChats lets go of chats, which the store deleted: their terminals
-// run on, tied to no chat.
 func (t *Terminals) releaseChats(chats []id.Chat) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -316,12 +268,11 @@ func (t *Terminals) releaseChats(chats []id.Chat) {
 	}
 }
 
-// Methods returns the API methods the service serves.
 func (t *Terminals) Methods() []api.Method {
 	const changed = " The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change."
 
 	return []api.Method{
-		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a command runs in the terminal: the command it was started with, until it exits, or a program other than the shell in its foreground, as when the owner runs one at the prompt. resume is how the program in it continues: the command a program reported with OSC 7577, the Program Resume Protocol, or else, for claude, codex or opencode in the foreground, the session their arguments name. When the server crashes or stops, the next one starts the terminal again in that program's folder: the user's login shell reads its startup files, runs resume with each argument as it was, and then stays. A program that reports with OSC 7501, the Program Status Protocol, shows in activity.watch as a record with the app terminal, tied to the terminal's chat: a program waiting on the owner is blocked there, and text the owner answers it with is typed into the terminal with Enter after it. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
+		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a command runs in the terminal: the command it was started with, until it exits, or a program other than the shell in its foreground, as when the owner runs one at the prompt. resume is how the program in it continues: the command a program reported with OSC 7577, the Program Resume Protocol, or else, for claude, codex or opencode in the foreground, the session their arguments name. When the server crashes or stops, the next one starts the terminal again in that program's folder: the user's login shell reads its startup files, runs resume with each argument as it was, and then stays. A program that reports with OSC 7501, the Program Status Protocol, shows in activity.watch as a record with the app terminal, tied to the terminal's chat: a program waiting on the owner is blocked there, and text the owner answers it with is typed into the terminal with Enter after it. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server ended while the process ran: it crashed, or it stopped and hung up the login shell. A client can start such a shell again with terminals.rerun. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
 		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell. A command is run by /bin/sh -c, and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it. A chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor, TERM_PROGRAM to Nyte and OSC7577_TOKEN to a token of this process's own, which a program proves it knows to report how to resume it. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
 		api.Define("terminals.read", "Read up to 64 KiB of a terminal's output as text. Offsets count every byte the terminal's process has printed since it started, and epoch names that process: it changes when the server starts the terminal's agent again after a restart. Pass the offset of the last output you read as after, with the epoch it came from, to read what follows it. after without epoch is a bad request. Without after, or when after is from another epoch or older than the last 2 MiB the server keeps, the read starts at the oldest byte kept and says reset. offset is the one after the last byte read: read again from it for more. Output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD. terminals.connect follows the output as it comes, as raw bytes on /api/data.", t.read, api.Repeatable),
 		api.Define("terminals.connect", connectDescription, t.connect),
@@ -349,8 +300,6 @@ func (t *Terminals) watch(ctx context.Context, _ api.Owner, p listParams, emit f
 	}
 }
 
-// snapshot returns the list, or with chat only that chat's terminals, sorted
-// by ID, and a channel that closes when the list next changes.
 func (t *Terminals) snapshot(chat *id.Chat) (Listed, <-chan struct{}) {
 	t.mu.Lock()
 	listed := Listed{Cursor: t.cursor}
@@ -366,8 +315,6 @@ func (t *Terminals) snapshot(chat *id.Chat) (Listed, <-chan struct{}) {
 	return listed, wake
 }
 
-// advance moves the cursor on, wakes the watchers and returns the new
-// cursor. The caller holds t.mu.
 func (t *Terminals) advance() Cursor {
 	t.cursor++
 
@@ -443,9 +390,6 @@ func loginShell() string {
 	return "/bin/zsh"
 }
 
-// newScreen makes the emulator that follows a terminal's output and draws the screen a reset
-// sends. It clusters graphemes, as the clients' emulators do, so a screen restored from its
-// snapshot lays out an emoji with a modifier as the bytes draw it there.
 func newScreen(columns, rows uint16) (*libghostty.Terminal, error) {
 	return libghostty.NewTerminal(
 		libghostty.WithSize(columns, rows),
@@ -455,10 +399,6 @@ func newScreen(columns, rows uint16) (*libghostty.Terminal, error) {
 	)
 }
 
-// launch starts program with args on a new pseudo-terminal in dir, for the
-// terminal listed describes. It gives the process a new epoch, its own
-// Program Resume token, and an emulator to follow its output. The terminal
-// isn't listed until [Terminals.listen].
 func launch(ctx context.Context, listed Terminal, dir, program string, args []string) (*terminal, error) {
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...) //nolint:gosec // Running the owner's shell and commands is what a terminal is for.
 	cmd.Dir = dir
@@ -466,8 +406,6 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 	// Epochs travel through JavaScript numbers on the way back to attach.
 	listed.StartedAt, listed.Epoch = now.Unix(), now.UnixMicro()
 	started := tree.Tree{Tag: listed.ID.String() + "/" + strconv.FormatInt(listed.Epoch, 10)}
-	// Each process gets a token of its own. The server dropped the one it
-	// was started with. A server running as root takes no reports.
 	token := ""
 	if os.Geteuid() != 0 {
 		token = rand.Text()
@@ -509,8 +447,6 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 	}, nil
 }
 
-// abandon kills a terminal launch started that couldn't be recorded, and
-// frees what it holds.
 func (t *Terminals) abandon(term *terminal) {
 	_ = syscall.Kill(-term.PID, syscall.SIGKILL)
 	_ = term.master.Close()
@@ -521,8 +457,6 @@ func (t *Terminals) abandon(term *terminal) {
 	t.running.Go(func() { _ = term.cmd.Wait() })
 }
 
-// listen lists term and starts following its output and its process. The
-// caller holds t.mu.
 func (t *Terminals) listen(term *terminal) {
 	term.settleArmed.Store(true)
 	term.settle = time.AfterFunc(settleFor, func() {
@@ -535,8 +469,6 @@ func (t *Terminals) listen(term *terminal) {
 	t.running.Go(func() { t.run(term) })
 }
 
-// open starts cmd in a new session on a new pseudo-terminal of size, and
-// returns the terminal's master side, which doesn't block on reads.
 func open(cmd *exec.Cmd, size *pty.Winsize) (*os.File, error) {
 	ptmx, tty, err := pty.Open()
 	if err != nil {
@@ -601,8 +533,6 @@ type size struct {
 	columns, rows uint16
 }
 
-// setSize resizes term's pseudo-terminal and screen, records the size, and
-// marks where in the output the change fell. The caller holds t.mutation.
 func (t *Terminals) setSize(ctx context.Context, term *terminal, columns, rows uint16) (written, error) {
 	err := term.control(func(fd int) error {
 		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: columns, Row: rows})
@@ -769,17 +699,12 @@ func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (writte
 	return written{Cursor: t.advance()}, nil
 }
 
-// Start starts a terminal as terminals.start does: listed's ID, folder,
-// command, chat and size.
 func (t *Terminals) Start(ctx context.Context, listed Terminal) error {
 	_, err := t.start(ctx, api.Owner{}, startParams{ID: listed.ID, Folder: abs.Path(listed.Folder), Command: listed.Command, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows})
 
 	return err
 }
 
-// Exited returns two channels for the terminal: returned closes when its
-// process exits, and exited once the server has ended what the process left
-// running and recorded how it ended.
 func (t *Terminals) Exited(termID id.Terminal) (returned, exited <-chan struct{}, err error) {
 	term, err := t.find(termID)
 	if err != nil {
@@ -789,8 +714,6 @@ func (t *Terminals) Exited(termID id.Terminal) (returned, exited <-chan struct{}
 	return term.returned, term.exited, nil
 }
 
-// Text returns the terminal's screen and scrollback as plain text, and how it
-// ended, or nil while it runs.
 func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 	term, err := t.find(termID)
 	if err != nil {
@@ -798,56 +721,51 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 	}
 
 	term.mu.Lock()
-	ex := term.Exit
-	if term.screen == nil {
-		term.mu.Unlock()
-		return "", ex, nil
-	}
+	defer term.mu.Unlock()
 
-	plain, err := libghostty.NewFormatter(term.screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterUnwrap(true), libghostty.WithFormatterTrim(true))
-	if err != nil {
-		term.mu.Unlock()
-		return "", nil, err
-	}
+	text, err := term.text()
 
-	text, err := plain.FormatString()
-	plain.Close()
-	term.mu.Unlock()
-
-	return text, ex, err
+	return text, term.Exit, err
 }
 
-// Stop ends the terminal's process as terminals.stop does, and returns once
-// it has exited.
 func (t *Terminals) Stop(ctx context.Context, termID id.Terminal) error {
 	_, err := t.stop(ctx, api.Owner{}, idParams{ID: termID})
 
 	return err
 }
 
-// BusyTerminal is a terminal a command runs in, as [Terminals.Busy] lists it.
+// Job is a command an agent left running in a terminal of its chat.
+type Job struct {
+	Chat id.Chat
+	// Restored says an earlier server ran it, so it has ended and what it
+	// printed is gone.
+	Restored bool
+}
+
+func (t *Terminals) Job(termID id.Terminal) (Job, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	term, ok := t.terminals[termID]
+	if !ok || term.Chat == nil || term.Command == "" {
+		return Job{}, false
+	}
+
+	return Job{Chat: *term.Chat, Restored: term.restored}, true
+}
+
 type BusyTerminal struct {
 	ID id.Terminal
 
-	// Chat is the chat the terminal was started in, or nil.
 	Chat *id.Chat
 
-	// Name is what the owner knows the terminal by: the title
-	// terminals.rename gave it, else the command it was started with, else
-	// the command line of the program in its foreground, such as pnpm dev.
 	Name string
 
-	// Resumes says the next server starts the terminal's program again, as
-	// terminals.watch's resume says.
 	Resumes bool
 }
 
-// interpreters are the programs whose first argument, the script they run,
-// names the program in a terminal better than they do.
 var interpreters = []string{"node", "bun", "deno", "python", "python3", "ruby", "perl", "sh", "bash", "zsh"}
 
-// Busy looks at what runs in each terminal and lists those a command runs in
-// now, sorted by ID.
 func (t *Terminals) Busy() []BusyTerminal {
 	t.mu.Lock()
 	var open []*terminal
@@ -899,7 +817,6 @@ func (t *Terminals) Busy() []BusyTerminal {
 	return busy
 }
 
-// find returns the terminal with termID, or a not_found error.
 func (t *Terminals) find(termID id.Terminal) (*terminal, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -912,8 +829,6 @@ func (t *Terminals) find(termID id.Terminal) (*terminal, error) {
 	return term, nil
 }
 
-// findRunning returns the terminal with termID, or a not_found error, or a
-// conflict when it has exited.
 func (t *Terminals) findRunning(termID id.Terminal) (*terminal, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -942,11 +857,15 @@ func notFound(termID id.Terminal) error {
 	return &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("terminal %s doesn't exist", termID)}
 }
 
-// readBusy looks at the process group in term's foreground, and records
-// whether a command runs and how to resume it. settled says the look comes
-// after output or input rather than on the regular tick, so the command's
-// arguments are read again even when the group hasn't changed.
 func (t *Terminals) readBusy(term *terminal, settled bool) {
+	// WARNING: until the shell's startup files finish, no agent runs, and a look would erase the session it is to resume.
+	t.mu.Lock()
+	saved := term.resuming
+	t.mu.Unlock()
+	if _, err := os.Stat(saved); err == nil {
+		return
+	}
+
 	group, err := foreground(term)
 	if err != nil {
 		return
@@ -967,26 +886,26 @@ func (t *Terminals) readBusy(term *terminal, settled bool) {
 
 	t.mu.Lock()
 	wasBusy, reported, guess := term.Busy, len(term.owners) > 0, term.guess
+	if !busy {
+		term.resuming = ""
+	}
+	resumed := term.resuming != ""
 	t.mu.Unlock()
 
 	t.changeStatus(term, func(s *statusSet) { s.front(group, term.PID) })
 
-	// Read the foreground program's arguments only when they can matter.
-	// An idle login shell at its prompt has none worth reading, and a
-	// program that reported how to resume it needs no guess. On the regular
-	// tick, a group that hasn't changed keeps its guess.
 	switch {
 	case reported || !busy && term.Command == "":
 		guess = nil
 	case !sameGroup || settled || busy != wasBusy:
-		guess = resumeOf(group)
+		if found := resumeOf(group); found != nil || !resumed {
+			guess = found
+		}
 	}
 
 	t.settle(term, &busy, guess)
 }
 
-// settle records whether term is busy, unless busy is nil, and the command
-// that resumes its program: the one a process in it reported, else guess.
 func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 	t.mu.Lock()
 	term.guess = guess
@@ -1011,7 +930,6 @@ func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
 
-	// Read it again under mutation, so the last to write writes the latest.
 	t.mu.Lock()
 	resume = term.resume()
 	t.mu.Unlock()
@@ -1034,14 +952,9 @@ func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 	term.changed = t.advance()
 }
 
-// relaunch starts a terminal a server before this one lost again, as a new
-// login shell in resume's folder that runs resume first and then stays.
 func (t *Terminals) relaunch(ctx context.Context, listed Terminal, resume store.Resume) error {
 	listed.Command, listed.Resume = "", resume.Argv
 
-	// The shell's startup files run first, as they would before the owner
-	// typed the command, and the server's executable then becomes the
-	// command, so no argument ever passes through the shell's parser.
 	self, err := procinfo.Executable()
 	if err != nil {
 		return err
@@ -1070,7 +983,7 @@ func (t *Terminals) relaunch(ctx context.Context, listed Terminal, resume store.
 		return err
 	}
 
-	term.resumeDir = resume.Dir
+	term.resumeDir, term.resuming, term.guess = resume.Dir, saved, &resume
 
 	if err = t.store.Write(ctx, func(tx *store.Tx) error { return store.RelaunchTerminal(ctx, tx, term.ID, term.PID, term.StartedAt) }); err != nil {
 		t.abandon(term)
@@ -1085,8 +998,6 @@ func (t *Terminals) relaunch(ctx context.Context, listed Terminal, resume store.
 	return nil
 }
 
-// resumeOf guesses, from the arguments of the process that leads group, the
-// command that resumes it in its folder. It returns nil when there is none.
 func resumeOf(group int) *store.Resume {
 	argv, err := procinfo.Argv(group)
 	if err != nil {

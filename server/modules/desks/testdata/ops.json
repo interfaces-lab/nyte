@@ -3735,14 +3735,22 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -3792,14 +3800,22 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -3844,20 +3860,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -3913,20 +3941,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -3983,14 +4023,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -4047,14 +4093,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -4094,20 +4146,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -4167,14 +4231,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -4231,14 +4301,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -4278,20 +4354,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -4342,20 +4430,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -4399,20 +4499,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -4462,20 +4574,32 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -5937,8 +6061,12 @@
         "bench_tab": {
           "id": "x1",
           "kind": "terminal",
-          "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-          "owner": "user"
+          "refs": {
+            "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+          },
+          "state": {
+            "owner": "user"
+          }
         }
       }
     ],
@@ -5969,8 +6097,12 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -5997,14 +6129,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6043,8 +6181,12 @@
         "bench_tab": {
           "id": "x2",
           "kind": "terminal",
-          "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-          "owner": "user"
+          "refs": {
+            "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+          },
+          "state": {
+            "owner": "user"
+          }
         }
       }
     ],
@@ -6059,21 +6201,31 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -6130,14 +6282,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6175,7 +6333,8 @@
         "folder": "/work/app",
         "bench_tab": {
           "id": "e1",
-          "kind": "editor"
+          "kind": "editor",
+          "slot": "editor"
         },
         "pane": "pe"
       }
@@ -6191,19 +6350,26 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "e1",
-              "kind": "editor"
+              "kind": "editor",
+              "slot": "editor"
             }
           ],
           "layout": {
@@ -6260,19 +6426,29 @@
             {
               "id": "f1",
               "kind": "file",
-              "path": "/work/app/a.go"
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/a.go"
+              }
             },
             {
               "id": "f2",
               "kind": "file",
-              "path": "/work/app/b.go",
-              "preview": true
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/b.go",
+                "preview": true
+              }
             },
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -6312,7 +6488,10 @@
         "bench_tab": {
           "id": "f3",
           "kind": "file",
-          "path": "/work/app/c.go"
+          "slot": "editor",
+          "state": {
+            "path": "/work/app/c.go"
+          }
         }
       }
     ],
@@ -6327,24 +6506,37 @@
             {
               "id": "f1",
               "kind": "file",
-              "path": "/work/app/a.go"
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/a.go"
+              }
             },
             {
               "id": "f2",
               "kind": "file",
-              "path": "/work/app/b.go",
-              "preview": true
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/b.go",
+                "preview": true
+              }
             },
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "f3",
               "kind": "file",
-              "path": "/work/app/c.go"
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/c.go"
+              }
             }
           ],
           "layout": {
@@ -6391,14 +6583,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6437,7 +6635,9 @@
         "bench_tab": {
           "id": "w1",
           "kind": "browser",
-          "url": "http://localhost:3000"
+          "state": {
+            "url": "http://localhost:3000"
+          }
         },
         "place": {
           "kind": "beside",
@@ -6458,20 +6658,28 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "w1",
               "kind": "browser",
-              "url": "http://localhost:3000"
+              "state": {
+                "url": "http://localhost:3000"
+              }
             }
           ],
           "layout": {
@@ -6534,26 +6742,40 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6608,8 +6830,12 @@
         "bench_tab": {
           "id": "x4",
           "kind": "terminal",
-          "terminal": "term_01890a5d-ac96-774b-bcce-000000000004",
-          "owner": "user"
+          "refs": {
+            "terminal": "term_01890a5d-ac96-774b-bcce-000000000004"
+          },
+          "state": {
+            "owner": "user"
+          }
         },
         "place": {
           "kind": "beside",
@@ -6635,26 +6861,40 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6709,8 +6949,12 @@
         "bench_tab": {
           "id": "x4",
           "kind": "terminal",
-          "terminal": "term_01890a5d-ac96-774b-bcce-000000000004",
-          "owner": "user"
+          "refs": {
+            "terminal": "term_01890a5d-ac96-774b-bcce-000000000004"
+          },
+          "state": {
+            "owner": "user"
+          }
         },
         "place": {
           "kind": "into",
@@ -6729,33 +6973,51 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x3",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000003",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000003"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "x4",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000004",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000004"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -6828,14 +7090,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6874,8 +7142,12 @@
         "bench_tab": {
           "id": "pa",
           "kind": "terminal",
-          "terminal": "term_01890a5d-ac96-774b-bcce-000000000009",
-          "owner": "user"
+          "refs": {
+            "terminal": "term_01890a5d-ac96-774b-bcce-000000000009"
+          },
+          "state": {
+            "owner": "user"
+          }
         }
       }
     ],
@@ -6884,7 +7156,7 @@
     }
   },
   {
-    "name": "bench.add of a file with a relative path is invalid",
+    "name": "bench.add keeps a kind the server doesn't know, with its state unread",
     "desk": {
       "id": "desk",
       "label": "Desk",
@@ -6896,14 +7168,178 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
+              }
+            }
+          ],
+          "layout": {
+            "root": {
+              "kind": "split",
+              "id": "s1",
+              "direction": "row",
+              "children": [
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pa",
+                    "content": "x1"
+                  },
+                  "size": 1
+                },
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pc",
+                    "content": "c1"
+                  },
+                  "size": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ops": [
+      {
+        "kind": "bench.add",
+        "folder": "/work/app",
+        "bench_tab": {
+          "id": "e1",
+          "kind": "notebook",
+          "state": {
+            "cells": [
+              1,
+              {
+                "a": null
+              }
+            ]
+          }
+        },
+        "pane": "pe"
+      }
+    ],
+    "want": {
+      "id": "desk",
+      "label": "Desk",
+      "tabs": [],
+      "benches": [
+        {
+          "folder": "/work/app",
+          "tabs": [
+            {
+              "id": "x1",
+              "kind": "terminal",
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
+            },
+            {
+              "id": "c1",
+              "kind": "changes",
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
+              }
+            },
+            {
+              "id": "e1",
+              "kind": "notebook",
+              "state": {
+                "cells": [
+                  1,
+                  {
+                    "a": null
+                  }
+                ]
+              }
+            }
+          ],
+          "layout": {
+            "root": {
+              "kind": "split",
+              "id": "s1",
+              "direction": "row",
+              "children": [
+                {
+                  "node": {
+                    "kind": "stack",
+                    "id": "stack-pe",
+                    "panes": [
+                      {
+                        "kind": "pane",
+                        "id": "pa",
+                        "content": "x1"
+                      },
+                      {
+                        "kind": "pane",
+                        "id": "pe",
+                        "content": "e1"
+                      }
+                    ],
+                    "active": "pe"
+                  },
+                  "size": 1
+                },
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pc",
+                    "content": "c1"
+                  },
+                  "size": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "bench.add of a kind that isn't a name is invalid",
+    "desk": {
+      "id": "desk",
+      "label": "Desk",
+      "tabs": [],
+      "benches": [
+        {
+          "folder": "/work/app",
+          "tabs": [
+            {
+              "id": "x1",
+              "kind": "terminal",
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
+            },
+            {
+              "id": "c1",
+              "kind": "changes",
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -6941,8 +7377,88 @@
         "folder": "/work/app",
         "bench_tab": {
           "id": "f9",
-          "kind": "file",
-          "path": "a.go"
+          "kind": "Not a kind"
+        }
+      }
+    ],
+    "want": {
+      "error": "invalid"
+    }
+  },
+  {
+    "name": "bench.add of a tab whose ID is a slot is invalid",
+    "desk": {
+      "id": "desk",
+      "label": "Desk",
+      "tabs": [],
+      "benches": [
+        {
+          "folder": "/work/app",
+          "tabs": [
+            {
+              "id": "x1",
+              "kind": "terminal",
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
+            },
+            {
+              "id": "c1",
+              "kind": "changes",
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
+              }
+            }
+          ],
+          "layout": {
+            "root": {
+              "kind": "split",
+              "id": "s1",
+              "direction": "row",
+              "children": [
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pa",
+                    "content": "x1"
+                  },
+                  "size": 1
+                },
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pc",
+                    "content": "c1"
+                  },
+                  "size": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ops": [
+      {
+        "kind": "bench.add",
+        "folder": "/work/app",
+        "bench_tab": {
+          "id": "f8",
+          "kind": "notebook",
+          "slot": "shared"
+        }
+      },
+      {
+        "kind": "bench.add",
+        "folder": "/work/app",
+        "bench_tab": {
+          "id": "shared",
+          "kind": "notebook"
         }
       }
     ],
@@ -6963,14 +7479,22 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "x2",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000002",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000002"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7013,8 +7537,12 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7041,19 +7569,29 @@
             {
               "id": "f1",
               "kind": "file",
-              "path": "/work/app/a.go"
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/a.go"
+              }
             },
             {
               "id": "f2",
               "kind": "file",
-              "path": "/work/app/b.go",
-              "preview": true
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/b.go",
+                "preview": true
+              }
             },
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7104,14 +7642,21 @@
             {
               "id": "f2",
               "kind": "file",
-              "path": "/work/app/b.go",
-              "preview": true
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/b.go",
+                "preview": true
+              }
             },
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7158,19 +7703,29 @@
             {
               "id": "f1",
               "kind": "file",
-              "path": "/work/app/a.go"
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/a.go"
+              }
             },
             {
               "id": "f2",
               "kind": "file",
-              "path": "/work/app/b.go",
-              "preview": true
+              "slot": "editor",
+              "state": {
+                "path": "/work/app/b.go",
+                "preview": true
+              }
             },
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7226,8 +7781,12 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7254,8 +7813,12 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             }
           ],
           "layout": {
@@ -7300,14 +7863,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -7351,7 +7920,7 @@
     }
   },
   {
-    "name": "bench.set patches a field of the tab's kind",
+    "name": "bench.set sets a member of the tab's state and keeps the others",
     "desk": {
       "id": "desk",
       "label": "Desk",
@@ -7363,7 +7932,9 @@
             {
               "id": "w1",
               "kind": "browser",
-              "url": "http://a"
+              "state": {
+                "url": "http://a"
+              }
             }
           ],
           "layout": {
@@ -7382,7 +7953,9 @@
         "folder": "/work/app",
         "tab": "w1",
         "patch": {
-          "url": "http://b"
+          "state": {
+            "url": "http://b"
+          }
         }
       }
     ],
@@ -7397,7 +7970,9 @@
             {
               "id": "w1",
               "kind": "browser",
-              "url": "http://b"
+              "state": {
+                "url": "http://b"
+              }
             }
           ],
           "layout": {
@@ -7412,7 +7987,7 @@
     }
   },
   {
-    "name": "bench.set of a field of another kind is invalid",
+    "name": "bench.set of null removes a member of the state, and state left empty goes",
     "desk": {
       "id": "desk",
       "label": "Desk",
@@ -7424,14 +7999,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -7469,12 +8050,64 @@
         "folder": "/work/app",
         "tab": "x1",
         "patch": {
-          "path": "/work/app/a.go"
+          "state": {
+            "owner": null
+          }
         }
       }
     ],
     "want": {
-      "error": "invalid"
+      "id": "desk",
+      "label": "Desk",
+      "tabs": [],
+      "benches": [
+        {
+          "folder": "/work/app",
+          "tabs": [
+            {
+              "id": "x1",
+              "kind": "terminal",
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              }
+            },
+            {
+              "id": "c1",
+              "kind": "changes",
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
+              }
+            }
+          ],
+          "layout": {
+            "root": {
+              "kind": "split",
+              "id": "s1",
+              "direction": "row",
+              "children": [
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pa",
+                    "content": "x1"
+                  },
+                  "size": 1
+                },
+                {
+                  "node": {
+                    "kind": "pane",
+                    "id": "pc",
+                    "content": "c1"
+                  },
+                  "size": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   },
   {
@@ -7510,13 +8143,16 @@
             {
               "id": "c9",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "e9",
-              "kind": "editor"
+              "kind": "editor",
+              "slot": "editor"
             }
           ],
           "layout": {
@@ -7574,13 +8210,16 @@
             {
               "id": "c9",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             },
             {
               "id": "e9",
-              "kind": "editor"
+              "kind": "editor",
+              "slot": "editor"
             }
           ],
           "layout": {
@@ -7625,14 +8264,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -7673,8 +8318,10 @@
             {
               "id": "c9",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],
@@ -7705,14 +8352,20 @@
             {
               "id": "x1",
               "kind": "terminal",
-              "terminal": "term_01890a5d-ac96-774b-bcce-000000000001",
-              "owner": "user"
+              "refs": {
+                "terminal": "term_01890a5d-ac96-774b-bcce-000000000001"
+              },
+              "state": {
+                "owner": "user"
+              }
             },
             {
               "id": "c1",
               "kind": "changes",
-              "scope": {
-                "kind": "uncommitted"
+              "state": {
+                "scope": {
+                  "kind": "uncommitted"
+                }
               }
             }
           ],

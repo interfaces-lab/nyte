@@ -9,9 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// Opening is a top-level chat a tool call starts: not a subagent, so it
-// reports to no one. Folder and Model are the calling chat's when left out,
-// and so is its thinking level when Model is.
 type Opening struct {
 	Prompt string
 	Title  string
@@ -19,7 +16,6 @@ type Opening struct {
 	Model  *Model
 }
 
-// Open starts a top-level chat with prompt as its first message.
 func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.Chat, error) {
 	made := id.NewChat()
 	project, err := c.projectOf(ctx, cmp.Or(opening.Folder, call.Folder))
@@ -27,7 +23,7 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 		return made, err
 	}
 	err = c.store.Write(ctx, func(tx *store.Tx) error {
-		own, err := requireChat(ctx, tx, call.run.Chat)
+		own, err := requireChat(ctx, tx, call.work.chat)
 		if err != nil {
 			return err
 		}
@@ -58,9 +54,6 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 	return made, err
 }
 
-// Roots reads the newest top-level chats other than the calling one, up to
-// count of them, matching query in their titles when it is given. Archived
-// chats are left out.
 func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count int) ([]Row, error) {
 	var rows []store.Row
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -71,10 +64,10 @@ func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count i
 	if err != nil {
 		return nil, err
 	}
-	retrying, now := c.snapshotListLive()
+	retrying, now := c.listLive()
 	listed := c.rowsWith(rows, retrying, now)
 	for i, row := range listed {
-		if row.ID == call.run.Chat {
+		if row.ID == call.work.chat {
 			return append(listed[:i], listed[i+1:]...), nil
 		}
 	}

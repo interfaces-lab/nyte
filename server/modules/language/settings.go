@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// goplsSettings are gopls's settings, given at initialize and answered for
-// the gopls section. It colours only the names an editor can't tell apart by
-// syntax, and shows every inlay hint it has. The editor picks what to show.
 const goplsSettings = `{
 	"semanticTokens": true,
 	"semanticTokenTypes": {"keyword": false, "comment": false, "string": false, "number": false, "operator": false},
@@ -24,9 +21,6 @@ const goplsSettings = `{
 	}
 }`
 
-// typescriptOptions are typescript-language-server's initializationOptions:
-// tsserver's preferences, by tsserver's names, as VS Code sets them, with
-// every inlay hint and completion snippet on.
 const typescriptOptions = `{
 	"preferences": {
 		"includeCompletionsForModuleExports": true,
@@ -61,12 +55,8 @@ const typescriptOptions = `{
 	}
 }`
 
-// typescriptSettings are the sections the TypeScript servers read. tsc
-// --lsp asks for js/ts, typescript, javascript and editor. js/ts holds the
-// same preferences as typescriptOptions, under the names VS Code's settings
-// give them. typescript-language-server reads completions from the
-// settings pushed to it, and completeFunctionCalls makes a function's
-// completion add its call's parentheses and arguments as a snippet.
+// tsc --lsp asks for js/ts, typescript, javascript and editor.
+// typescript-language-server reads completions from the settings pushed to it.
 const typescriptSettings = `{
 	"completions": {"completeFunctionCalls": true},
 	"js/ts": {
@@ -98,10 +88,6 @@ const typescriptSettings = `{
 	}
 }`
 
-// section answers workspace/configuration for one section of the server's
-// settings: the whole settings when name is empty, or else the value at its
-// dotted path, such as js/ts or python.analysis, and null when the settings
-// have none.
 func (s *server) section(name string) jsontext.Value {
 	if name == "" && s.settings != nil {
 		return s.settings

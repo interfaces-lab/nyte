@@ -14,13 +14,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// islandTitle is the title an island's canvas is kept under.
 const islandTitle = "Inline UI"
 
-// IslandView is a ui island in a reply that is still streaming, as
-// canvas.watch lists it. While its fence is open its code is compiled from
-// the source so far and replaced as more arrives; once the fence closes it is
-// the island whole, or what failed to compile it.
 type IslandView struct {
 	Run      id.Run   `json:"run"`
 	Item     string   `json:"item" jsonschema:"the live text item of the reply the island is in"`
@@ -30,38 +25,25 @@ type IslandView struct {
 	Runtime  int      `json:"runtime,omitzero" jsonschema:"minimum canvas shell runtime version required"`
 	Errors   []string `json:"errors,omitzero" jsonschema:"with complete, what failed to compile; there is no code"`
 
-	// source is the island's source it was compiled from.
 	source string
 }
 
-// IslandCall is the call a reply's island is kept at: the message's entry
-// and the island's place among the ui islands of its text, from 0.
 func IslandCall(entry id.Entry, index int) string {
 	return entry.String() + "#" + strconv.Itoa(index)
 }
 
-// islandCanvas is the ID of the canvas an island at call is kept as.
 func islandCanvas(call string) string {
 	sum := sha256.Sum256([]byte(call))
 	return "ui_" + hex.EncodeToString(sum[:6])
 }
 
-// replyDraft is the islands of one streaming text item of a reply.
 type replyDraft struct {
 	stream
 	item string
 
-	// views are the item's islands that compiled, by index. A complete
-	// island's view doesn't change, and is reused while its source doesn't.
 	views []*IslandView
 }
 
-// ReplyText takes a reply's text so far, and compiles drafts of the ui
-// islands in it at most every 200 ms, the last one after the text stops
-// growing. An island whose fence has closed is compiled whole once. When the
-// reply's message is saved, each of its islands is kept as version 1 of a
-// canvas at the call IslandCall names, and the item's drafts are dropped.
-// They are dropped too when the run ends.
 func (s *Service) ReplyText(in chats.ReplyText) {
 	d := &s.drafts
 	if in.Item == "" {
@@ -116,7 +98,6 @@ func (d *drafts) compileReply(reply *replyDraft) {
 		case island.Complete:
 			view.Errors = errs
 		case held != nil && !held.Complete:
-			// A draft that doesn't compile keeps the last one that did.
 			next[i] = held
 			continue
 		default:
@@ -137,8 +118,6 @@ func (d *drafts) compileReply(reply *replyDraft) {
 	reply.schedule(func() { d.compileReply(reply) })
 }
 
-// takeReplies drops the drafts of items, and answers with the complete
-// islands they compiled, by source.
 func (d *drafts) takeReplies(items []string) map[string]*IslandView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -158,7 +137,6 @@ func (d *drafts) takeReplies(items []string) map[string]*IslandView {
 	return finals
 }
 
-// forgetReply drops reply. The caller holds d.mu.
 func (d *drafts) forgetReply(reply *replyDraft) {
 	if !reply.stop() {
 		return
@@ -169,11 +147,6 @@ func (d *drafts) forgetReply(reply *replyDraft) {
 	}
 }
 
-// keepIslands keeps each ui island of a saved message's text as version 1 of
-// a canvas, at the call IslandCall names, with what failed to compile it. An
-// island whose fence never closed is compiled as CommonMark reads it, running
-// to the end of the text. finals are islands compiled whole while the reply
-// streamed, by source. An island kept already is left as it is.
 func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals map[string]*IslandView) {
 	islands := ExtractIslands(text)
 	if len(islands) == 0 {
@@ -211,8 +184,6 @@ func (s *Service) keepIslands(chat id.Chat, entry id.Entry, text string, finals 
 	})
 }
 
-// readIslands answers with the islands of chat's streaming replies, oldest
-// item first and by index within each. The caller holds d.mu.
 func (d *drafts) readIslands(chat id.Chat) []*IslandView {
 	var shown []*replyDraft
 	for _, reply := range d.replies {

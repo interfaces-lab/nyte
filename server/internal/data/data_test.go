@@ -28,10 +28,6 @@ const (
 	within  = 10 * time.Second
 )
 
-// serve starts a data server on a Unix socket of its own, with tickets that
-// expire after ttl. It returns the server, a client for its socket, and a
-// function that stops the HTTP server listening, as a server shutting down
-// does.
 func serve(tb testing.TB, ttl time.Duration) (*data.Server, *http.Client, context.CancelFunc) {
 	tb.Helper()
 
@@ -70,8 +66,6 @@ func serve(tb testing.TB, ttl time.Duration) (*data.Server, *http.Client, contex
 	return server, connections.Client(path), stopListening
 }
 
-// waitForReset issues a ticket whose handler waits for its stream to end,
-// then writes to it and sends what the write returned on the channel.
 func waitForReset(t *testing.T, server *data.Server) (data.Ticket, <-chan error) {
 	t.Helper()
 	ended := make(chan error, 1)
@@ -199,8 +193,6 @@ func TestASideThatSendsPastTheWindowIsReset(t *testing.T) {
 	}
 }
 
-// phone is a connection that goes silent while asleep, as a phone's does: it
-// drops what is written and what it reads.
 type phone struct {
 	net.Conn
 	asleep atomic.Bool
@@ -222,8 +214,6 @@ func (p *phone) Write(b []byte) (int, error) {
 	return p.Conn.Write(b)
 }
 
-// expectReset fails the test unless a ResetError arrives on ended before the
-// time in within has passed. label names the case in the failure.
 func expectReset(t *testing.T, ended <-chan error, label string) {
 	t.Helper()
 	select {
@@ -280,8 +270,6 @@ func TestAStreamEndsWithItsListener(t *testing.T) {
 	expectReset(t, ended, "stopped listener")
 }
 
-// held blocks each write until release is closed, telling started when the
-// first one comes.
 type held struct {
 	started, release chan struct{}
 	once             sync.Once
@@ -322,10 +310,6 @@ func TestClosingAStreamWhileItIsReadEndsTheRead(t *testing.T) {
 	}
 }
 
-// TestStreamRingWrapsUnderRandomChunks sends two streams' worth of bytes each
-// way at once, in writes of 1 to 3 chunks, read back in reads of 1 to 3
-// chunks and WriteTo calls cut short at random, with each side ending its
-// writing while the other is still sending, and checks every byte arrives.
 func TestStreamRingWrapsUnderRandomChunks(t *testing.T) {
 	t.Parallel()
 
@@ -374,7 +358,6 @@ func randomBytes(rng *rand.Rand) []byte {
 
 var errSpent = errors.New("the budget is spent")
 
-// budget passes writes to w until left bytes have gone, then cuts them short.
 type budget struct {
 	w    io.Writer
 	left int
@@ -390,9 +373,6 @@ func (b *budget) Write(p []byte) (int, error) {
 	return n, errSpent
 }
 
-// exchange sends payload on stream in random writes and ends its writing,
-// while reading what the other side sends in random reads, and answers with
-// the hash of what it read.
 func exchange(t *testing.T, stream *data.Stream, payload []byte, rng *rand.Rand) [sha256.Size]byte {
 	t.Helper()
 	type write struct {
@@ -454,13 +434,6 @@ func exchange(t *testing.T, stream *data.Stream, payload []byte, rng *rand.Rand)
 	return [sha256.Size]byte(heard.Sum(nil))
 }
 
-// FuzzStreamReceive sends arbitrary messages to a stream that was handed a
-// ticket, and holds what its reader sees to the protocol: only the bytes of
-// well-formed DATA frames, in order, never more; a clean end only after END
-// with nothing wrong; and a reset when a frame breaks the protocol first.
-//
-// The input is a list of messages, each a 2-byte little-endian length whose
-// top bit sends it as text, then that many bytes.
 func FuzzStreamReceive(f *testing.F) {
 	server, client, _ := serve(f, data.TicketTTL)
 
@@ -489,10 +462,6 @@ func FuzzStreamReceive(f *testing.F) {
 	})
 }
 
-// receiveFrames sends the server the messages input encodes, each a
-// little-endian length whose top bit marks a text message, then its payload.
-// It checks that the server reads what a valid sequence carries and resets on
-// one that breaks the protocol.
 func receiveFrames(t *testing.T, server *data.Server, client *http.Client, input []byte) {
 	t.Helper()
 	const dataFrame, ackFrame, endFrame = 0x04, 0x03, 0x05
@@ -593,5 +562,30 @@ func receiveFrames(t *testing.T, server *data.Server, client *http.Client, input
 		t.Fatalf("after a clean END the reader got %q, %v; want %q, nil", got.read, got.err, accepted)
 	case !ended && !reset:
 		t.Fatalf("a stream that broke or never ended read to %v, want a reset", got.err)
+	}
+}
+
+func TestAResetReachesTheClientWhenTheHandlerHasAlreadyGone(t *testing.T) {
+	t.Parallel()
+
+	for want, reset := range map[string]func(*data.Server, *data.Messages){
+		"no such size":                func(_ *data.Server, m *data.Messages) { m.Reset("no such size") },
+		"the Nyte server is stopping": func(s *data.Server, _ *data.Messages) { s.Close() },
+	} {
+		for range 20 {
+			server, client, _ := serve(t, data.TicketTTL)
+			ticket, _ := server.IssueMessages(t.Context(), data.Terminal, func(ctx context.Context, _ []byte, m *data.Messages) {
+				go reset(server, m)
+				<-ctx.Done()
+			})
+			messages, err := data.DialMessages(t.Context(), client, address, data.Terminal, ticket.String(), nil, 1<<10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = messages.Read()
+			if ended, ok := errors.AsType[*data.ResetError](err); !ok || ended.Reason != want {
+				t.Fatalf("the stream ended with %v, want it reset because %s", err, want)
+			}
+		}
 	}
 }

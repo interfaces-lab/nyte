@@ -519,8 +519,6 @@ func TestAnUploadedImageIsScaledToWhatAModelTakes(t *testing.T) {
 	r := start(t)
 	chat := r.chat(t, "")
 
-	// A photo held sideways: its pixels are 2400x1200 with the top of the
-	// scene, red, in the left half, and EXIF orientation 6 says to turn it.
 	sideways := image.NewRGBA(image.Rect(0, 0, 2400, 1200))
 	for y := range 1200 {
 		for x := range 2400 {

@@ -26,38 +26,25 @@ import (
 )
 
 // The terminal side of the Program Resume Protocol, OSC 7577, revision 0.6:
-// https://www.superlogical.com/rex/docs/build/program-resume. A program that
-// knows the token the terminal gave it says how to start it again. After a
-// crash the server runs that command in place of the guess it would have
-// made from the program's arguments.
+// https://www.superlogical.com/rex/docs/build/program-resume.
 
-// TokenVariable is the environment variable that gives a terminal's first
-// process the token its reports prove they know.
 const TokenVariable = "OSC7577_TOKEN" //nolint:gosec // The variable's name, not a token.
 
-// resumeWindow is how far a report's time may be from the server's.
 const resumeWindow = 60 * time.Second
 
-// resumePair matches one key=value pair of a report.
 var resumePair = regexp.MustCompile(`^([a-z]+)=([A-Za-z0-9_.,+/=-]*)$`)
 
-// resumeKeys are the keys this terminal implements, which need may name.
 var resumeKeys = []string{"pid", "time", "mac", "argv", "cwd", "clear", "need"}
 
-// resumeReport is a report whose mac and time held.
 type resumeReport struct {
-	pid  int
-	time int64
-	// rejected says why the report is refused. Its owner's record goes.
+	pid      int
+	time     int64
 	rejected string
 	clear    bool
 	argv     []string
 	cwd      string
 }
 
-// readResume checks the body of an OSC 7577 sequence after "7577;" against
-// token, which is never empty, at now. A report whose mac or time doesn't
-// hold is false: nobody knows who sent it, so it changes nothing.
 func readResume(body []byte, token string, now time.Time) (resumeReport, bool) {
 	pairs, mac, _ := bytes.CutLast(body, []byte(":mac="))
 	signed := sha256.Sum256(slices.Concat(pairs, []byte(":"), []byte(token)))
@@ -91,7 +78,6 @@ func readResume(body []byte, token string, now time.Time) (resumeReport, bool) {
 		return resumeReport{}, false
 	}
 
-	// A pid that isn't a number is 0, which owns nothing.
 	pid, _ := strconv.ParseUint(values["pid"], 10, 31)
 	report := resumeReport{time: at, pid: int(pid)}
 
@@ -103,8 +89,6 @@ func readResume(body []byte, token string, now time.Time) (resumeReport, bool) {
 	return report, true
 }
 
-// fill reads the command or clear of a report, and says why it is refused
-// if it is.
 func (r *resumeReport) fill(values map[string]string) string {
 	if need, ok := values["need"]; ok {
 		for key := range strings.SplitSeq(need, ",") {
@@ -155,8 +139,6 @@ func (r *resumeReport) fill(values map[string]string) string {
 	return ""
 }
 
-// decodeText decodes a base64 value, as both protocols send text: UTF-8
-// with no control character, its padding right if it has any.
 func decodeText(encoded string) (string, bool) {
 	unpadded := strings.TrimRight(encoded, "=")
 
@@ -170,28 +152,16 @@ func decodeText(encoded string) (string, bool) {
 	return text, utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
-// resumeOwner is the resume command a process reported, while it runs in
-// the terminal.
 type resumeOwner struct {
 	pid     int
 	started time.Time
 	argv    []string
 	dir     string
-	// time is the time of the last report taken for the process.
-	time int64
+	time    int64
 }
 
-// ResumeArg is the argument the server's executable takes, before the file
-// that holds a resumed command, to run that command in a shell's
-// environment.
 const ResumeArg = "__nyte-resume"
 
-// Resumed runs the command in the file a relaunched terminal names, when
-// args are ResumeArg and the file: it reads the file, removes it, and becomes
-// the command, which PATH as the shell's startup files left it finds. Each
-// argument reaches the program as it was reported, never through a shell. It
-// says whether args asked for it, and returns only when the command couldn't
-// start.
 func Resumed(args []string) (bool, error) {
 	if len(args) != 2 || args[0] != ResumeArg {
 		return false, nil
@@ -214,8 +184,6 @@ func Resumed(args []string) (bool, error) {
 	return true, syscall.Exec(program, argv, os.Environ()) //nolint:gosec // Running the command the owner's program reported is what resuming is.
 }
 
-// takeResumes checks the OSC 7577 reports term's program sent, and keeps
-// the commands of those it accepts.
 func (t *Terminals) takeResumes(term *terminal, bodies [][]byte) {
 	changed := false
 
@@ -258,10 +226,6 @@ func (t *Terminals) takeResumes(term *terminal, bodies [][]byte) {
 	}
 }
 
-// find checks that the owner runs in the session of the terminal whose
-// process is leader, as the user the server runs as, and reads when it
-// started and, without a cwd, its folder. It says what is wrong if anything
-// is.
 func (o *resumeOwner) find(leader int) string {
 	if err := unix.Kill(o.pid, 0); err != nil {
 		return fmt.Sprintf("process %d isn't running as this user: %v", o.pid, err)
@@ -285,9 +249,6 @@ func (o *resumeOwner) find(leader int) string {
 	return ""
 }
 
-// checkOwners drops the command of an owner that is gone, or whose pid
-// another process took, while the terminal runs on: there is nothing left to
-// resume.
 func (t *Terminals) checkOwners(term *terminal) {
 	t.mu.Lock()
 	owners := slices.Clone(term.owners)
@@ -309,9 +270,6 @@ func (t *Terminals) checkOwners(term *terminal) {
 	t.settle(term, nil, nil)
 }
 
-// resume is the command that resumes term's program: of the processes that
-// reported one, the first to start, an ancestor before what it started.
-// Without one it is guess. Caller holds Terminals.mu.
 func (term *terminal) resume() *store.Resume {
 	if len(term.owners) == 0 {
 		return term.guess
@@ -322,9 +280,6 @@ func (term *terminal) resume() *store.Resume {
 	return &store.Resume{Argv: first.argv, Dir: first.dir}
 }
 
-// typed says whether data written to a terminal is the owner typing, and
-// not a client's emulator answering the program: a report of the cursor,
-// device attributes, focus, a mode or the colours.
 func typed(data string) bool {
 	switch {
 	case strings.HasPrefix(data, "\x1b]"), strings.HasPrefix(data, "\x1bP"), strings.HasPrefix(data, "\x1b_"):

@@ -21,8 +21,6 @@ type seededText struct {
 	} `json:"parts"`
 }
 
-// seedAgentTree writes a chat and a chat its agent started, each with
-// entries entries, too many for one write to delete.
 func seedAgentTree(t *testing.T, s *store.Store, entries int) (parent, child id.Chat) {
 	t.Helper()
 
@@ -77,8 +75,6 @@ func TestADeleteThatStartedFinishesAndNothingWritesToTheTreeMeanwhile(t *testing
 	s := r.Server().Store()
 	parent, child := seedAgentTree(t, s, 501)
 
-	// Once the first write of the delete committed, another window sends to
-	// the chat being deleted and reads the list of chats.
 	window := r.Owner().Dial()
 	var once sync.Once
 	var sent *nytetest.Result
@@ -134,7 +130,6 @@ func TestADeleteAStoppedServerLeftHalfDoneFinishesWhenItStartsAgain(t *testing.T
 
 	r := nytetest.New(t)
 	parent, child := seedAgentTree(t, r.Server().Store(), 501)
-	// The server stopped after the delete's first write.
 	if err := r.Server().Store().Write(t.Context(), func(tx *store.Tx) error {
 		return store.MarkDeleted(t.Context(), tx, []id.Chat{parent, child})
 	}); err != nil {

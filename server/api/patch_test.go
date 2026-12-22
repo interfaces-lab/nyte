@@ -46,7 +46,6 @@ func items(raw jsontext.Value) ([]jsontext.Value, error) {
 	return out, err
 }
 
-// normal writes raw the one way jsontext writes it, keeping its order.
 func normal(tb testing.TB, raw []byte) string {
 	tb.Helper()
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
@@ -64,8 +63,6 @@ func normal(tb testing.TB, raw []byte) string {
 	return out.String()
 }
 
-// roundTrip diffs base and next, and checks the patch rebuilds next byte for
-// byte, key order included.
 func roundTrip(t *testing.T, base, next string) string {
 	t.Helper()
 	patch := api.DiffJSON(jsontext.Value(base), jsontext.Value(next))
@@ -170,8 +167,6 @@ func TestPatchRefusesWhatItCantSplit(t *testing.T) {
 	}
 }
 
-// TestPatchRebuildsMutations diffs random snapshots against random changes of
-// them, of the kinds a watch's snapshots go through.
 func TestPatchRebuildsMutations(t *testing.T) {
 	t.Parallel()
 
@@ -191,7 +186,6 @@ func TestPatchRebuildsMutations(t *testing.T) {
 	}
 }
 
-// ordered is an object whose members keep their order when marshaled.
 type ordered []pair
 
 func (o ordered) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -285,8 +279,6 @@ func decodeAny(raw jsontext.Value) any {
 	return raw
 }
 
-// mutate changes v the ways snapshots change: text grows or slides, windows
-// drop their front and grow at the end, members come, go and move.
 func mutate(r *rand.Rand, v any, depth int) any {
 	if r.IntN(8) == 0 {
 		return randomValue(r, depth)
@@ -343,8 +335,6 @@ func mutate(r *rand.Rand, v any, depth int) any {
 	return randomValue(r, depth)
 }
 
-// BenchmarkPatchSnapshot diffs a turns.watch-sized snapshot whose live reply
-// grew, as each runs.progress makes one.
 func BenchmarkPatchSnapshot(b *testing.B) {
 	snapshot := func(reply string) []byte {
 		turns := make([]map[string]any, 40)

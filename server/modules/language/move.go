@@ -29,12 +29,6 @@ type (
 	}
 )
 
-// move moves a file or a folder as files.move does, and has the servers
-// whose projects it is in update what refers to it, such as imports. Before
-// the move, each server that wants to be asked is sent
-// workspace/willRenameFiles. After it, the edits they answered are applied,
-// with edits to moved files at their new paths, and workspace/didRenameFiles
-// goes to the servers that want to be told.
 func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, error) {
 	from, err := locate(string(p.Folder), p.From)
 	if err != nil {
@@ -52,9 +46,6 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 	if info.IsDir() {
 		kind = "folder"
 	}
-	// A document doesn't follow its file, and the servers' edits for a file
-	// are made for the text they were shown, so unsaved text would be left
-	// behind and edited wrong.
 	for _, rel := range l.files.Open(from.folder) {
 		file := filepath.Join(from.folder, rel)
 		if _, ok := relocated(file, from.file(), from.file()); !ok {
@@ -128,10 +119,6 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 	return api.None{}, nil
 }
 
-// renaming holds the ready servers to ask about moving t, of kind file or
-// folder, until release is called. They are the server for t when it is a
-// file, started and shown the file when it isn't running, and every other
-// server running for a project t is in.
 func (l *Language) renaming(ctx context.Context, t target, kind string) (asked []*instance, release func(), err error) {
 	var releases []func()
 	release = func() {
@@ -140,8 +127,6 @@ func (l *Language) renaming(ctx context.Context, t target, kind string) (asked [
 		}
 	}
 	if kind == "file" {
-		// A file no server serves, or whose server is missing or failed,
-		// has no server to update what refers to it.
 		_, in, done, err := l.open(ctx, t.folder, t.path)
 		switch {
 		case err == nil:
@@ -177,8 +162,6 @@ func (l *Language) renaming(ctx context.Context, t target, kind string) (asked [
 	return asked, release, nil
 }
 
-// relocated is where path is once from has moved to to, and false when
-// path isn't from or in it.
 func relocated(path, from, to string) (string, bool) {
 	if path == from {
 		return to, true

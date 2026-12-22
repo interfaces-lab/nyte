@@ -8,23 +8,18 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// CopyPath copies the path of from that ends at tip, and the runs that wrote
-// it, into the chat to, and moves to's path to its end.
 func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Chat) error {
 	rows, err := tx.write.Path(ctx, db.PathParams{Chat: from, Tip: tip})
 	if err != nil {
 		return err
 	}
-	sequence, err := tx.stamp(ctx, to)
-	if err != nil {
-		return err
-	}
+	sequence := tx.touch(to)
 
 	entries := make(map[id.Entry]id.Entry, len(rows))
 	runs := map[id.Run]id.Run{}
 	var parent *id.Entry
 
-	for _, row := range rows {
+	for i, row := range rows {
 		copied := id.NewEntry()
 		entries[row.ID] = copied
 
@@ -34,7 +29,7 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 			runs[row.Run] = run
 		}
 
-		if _, err := tx.write.InsertEntry(ctx, db.InsertEntryParams{ID: copied, Chat: to, Parent: parent, At: row.At, Body: row.Body, Sequence: sequence, Run: run}); err != nil {
+		if err := tx.write.InsertEntry(ctx, db.InsertEntryParams{ID: copied, Chat: to, Number: int64(i) + 1, Parent: parent, At: row.At, Body: row.Body, Sequence: sequence, Run: run}); err != nil {
 			return err
 		}
 		parent = &copied

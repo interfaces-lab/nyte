@@ -22,8 +22,6 @@ type stopParams struct {
 	IfSafe bool `json:"if_safe,omitzero"`
 }
 
-// standIn is a server that knows one method. It holds its home's store until
-// release, and drop closes its socket and every connection to it.
 type standIn struct {
 	home    string
 	drop    func()

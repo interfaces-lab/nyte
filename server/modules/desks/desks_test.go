@@ -14,9 +14,6 @@ import (
 
 type params = nytetest.Params
 
-// fixture is one case of testdata/ops.json, which the desktop kit's tests
-// run too: a desk, ops applied to it in one desks.change, and the desk they
-// leave or the error code they fail with.
 type fixture struct {
 	Name string         `json:"name"`
 	Desk map[string]any `json:"desk"`
@@ -44,7 +41,6 @@ func desk(t *testing.T, owner *nytetest.Client, id string) map[string]any {
 	return nil
 }
 
-// withoutRevision is a desk as the fixtures hold it.
 func withoutRevision(d map[string]any) map[string]any {
 	kept := map[string]any{}
 	for k, v := range d {
@@ -55,9 +51,6 @@ func withoutRevision(d map[string]any) map[string]any {
 	return kept
 }
 
-// open makes a desk holding what the fixture's desk holds, through the API:
-// desks.create, then a tab.open for each tab and a bench.open for each
-// bench, closing the tab desks.create made.
 func open(t *testing.T, owner *nytetest.Client, d map[string]any) {
 	t.Helper()
 	owner.Call("desks.create", params{"id": d["id"], "label": d["label"], "tab": "seed-tab", "pane": "seed-pane", "draft": "seed-draft"}).AssertOK()
@@ -77,7 +70,6 @@ func encode(v any) string {
 	return string(out)
 }
 
-// same reports whether a and b are the same JSON.
 func same(a, b any) bool {
 	var left, right any
 	_ = json.Unmarshal([]byte(encode(a)), &left)
@@ -85,8 +77,6 @@ func same(a, b any) bool {
 	return reflect.DeepEqual(left, right)
 }
 
-// The server and the desktop kit share one set of layout rules; the cases
-// in testdata/ops.json pin them, and each runs here through desks.change.
 func TestOpsMatchTheSharedFixtures(t *testing.T) {
 	t.Parallel()
 
@@ -199,8 +189,6 @@ func chatPane(pane, chat string) params {
 	return params{"kind": "pane", "id": pane, "content": params{"kind": "chat", "chat": chat}}
 }
 
-// A chat deleted or archived closes in every desk in the same write, and a
-// tab left with no pane closes with it.
 func TestGoneChatsCloseTheirPanes(t *testing.T) {
 	t.Parallel()
 
@@ -250,7 +238,6 @@ func TestGoneChatsCloseTheirPanes(t *testing.T) {
 	}
 }
 
-// A terminal removed for good closes its bench tabs, and its slot's pane.
 func TestRemovedTerminalsCloseTheirBenchTabs(t *testing.T) {
 	t.Parallel()
 
@@ -263,8 +250,8 @@ func TestRemovedTerminalsCloseTheirBenchTabs(t *testing.T) {
 
 	owner.Call("desks.create", params{"id": "d1", "label": "d1", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertOK()
 	owner.Call("desks.change", params{"desk": "d1", "ops": []any{
-		params{"kind": "bench.add", "folder": folder, "bench_tab": params{"id": "x1", "kind": "terminal", "terminal": gone, "owner": "user"}},
-		params{"kind": "bench.add", "folder": folder, "bench_tab": params{"id": "x2", "kind": "terminal", "terminal": stays, "owner": "job"}, "place": params{"kind": "beside", "target": "pane-x1", "edge": "end"}},
+		params{"kind": "bench.add", "folder": folder, "bench_tab": params{"id": "x1", "kind": "terminal", "refs": params{"terminal": gone}, "state": params{"owner": "user"}}},
+		params{"kind": "bench.add", "folder": folder, "bench_tab": params{"id": "x2", "kind": "terminal", "refs": params{"terminal": stays}, "state": params{"owner": "job"}}, "place": params{"kind": "beside", "target": "pane-x1", "edge": "end"}},
 	}}).AssertOK()
 
 	next := owner.Watch("desks.watch", nil)
@@ -277,7 +264,7 @@ func TestRemovedTerminalsCloseTheirBenchTabs(t *testing.T) {
 		return len(event.Decode[[]any]("desks.0.benches.0.tabs")) == 1
 	}).Decode[map[string]any]("desks.0.benches.0")
 
-	want := params{"folder": folder, "tabs": []any{params{"id": "x2", "kind": "terminal", "terminal": stays, "owner": "job"}}, "layout": params{"root": params{"kind": "pane", "id": "pane-x2", "content": "x2"}}}
+	want := params{"folder": folder, "tabs": []any{params{"id": "x2", "kind": "terminal", "refs": params{"terminal": stays}, "state": params{"owner": "job"}}}, "layout": params{"root": params{"kind": "pane", "id": "pane-x2", "content": "x2"}}}
 	if !same(bench, want) {
 		t.Errorf("after the terminal's removal the bench is\n%s\nwant\n%s", encode(bench), encode(want))
 	}

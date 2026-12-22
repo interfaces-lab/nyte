@@ -1,7 +1,3 @@
-// Package secrets keeps the owner's secrets, such as API keys, in files only
-// the owner can read. An agent's command uses a secret by its file's path, so
-// the value never passes through a chat. A secret can expire after a number
-// of days.
 package secrets
 
 import (
@@ -22,9 +18,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Secrets is the service that keeps the secrets in a folder, one file each.
-// It is safe for concurrent use. Call [Secrets.Expire] once it starts, and
-// [Secrets.Close] when it stops.
 type Secrets struct {
 	dir    string
 	mu     sync.Mutex
@@ -32,7 +25,6 @@ type Secrets struct {
 	closed bool
 }
 
-// New returns the service for the secrets kept in dir.
 func New(dir string) *Secrets {
 	return &Secrets{dir: dir}
 }
@@ -44,19 +36,14 @@ type putParams struct {
 	Days  days   `json:"days,omitzero" jsonschema:"how many days to keep the secret, up to 30. Left out, it is kept until it is removed"`
 }
 
-// Name is a secret's name: letters, digits and underscores, not starting
-// with a digit, at most 128 bytes.
 type Name string
 
 var validName = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
-// JSONSchema returns the JSON Schema the API checks a Name against.
 func (Name) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: validName.String()}
 }
 
-// days is how many days a secret is kept, up to 30. Zero is the same as
-// left out: the secret is kept until it is removed.
 type days int
 
 func (days) JSONSchema() *jsonschema.Schema {
@@ -73,7 +60,6 @@ type nameParams struct {
 	Name string `json:"name"`
 }
 
-// Secret is a secret as secrets.list reports it, without its value.
 type Secret struct {
 	Name      string    `json:"name"`
 	Path      string    `json:"path" jsonschema:"the file holding the value, readable only by the owner"`
@@ -86,7 +72,6 @@ type listResult struct {
 	Secrets []Secret `json:"secrets"`
 }
 
-// Methods returns the API methods the service serves.
 func (s *Secrets) Methods() []api.Method {
 	return []api.Method{
 		api.Define("secrets.put", "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path. With days, the secret is removed that many days after it is set. Hand a command the path, never the value: the model doesn't see what the file holds.", s.put),
@@ -111,8 +96,6 @@ func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// The file's name carries the lifetime, so one rename publishes the
-	// lifetime and the value together. A plain name never expires.
 	path := filepath.Join(s.dir, name)
 	if p.Days != 0 {
 		path += ".days-" + strconv.Itoa(int(p.Days))
@@ -143,9 +126,6 @@ func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None
 	return api.None{}, err
 }
 
-// Expire removes the secrets that have expired and sets a timer for the next
-// to expire. The server calls it when it starts and when the machine wakes.
-// After Close it does nothing.
 func (s *Secrets) Expire() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,8 +136,6 @@ func (s *Secrets) Expire() error {
 	return err
 }
 
-// Close stops the expiry timer. Secrets that expire later stay until a
-// service started again expires them.
 func (s *Secrets) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -167,11 +145,6 @@ func (s *Secrets) Close() {
 	}
 }
 
-// scan lists the secrets in the folder, sorted by name, and tidies it on the
-// way. It removes the secrets that have expired, every file of the secret
-// named replace other than keep, and the older of two files a crash left for
-// one name. It then sets the timer for the next secret to expire. The caller
-// holds s.mu.
 func (s *Secrets) scan(replace, keep string) (listResult, error) {
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -200,8 +173,6 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 			}
 			secret.ExpiresAt = secret.UpdatedAt.Add(time.Duration(n) * 24 * time.Hour)
 		}
-		// A crash after publishing a replacement can leave both lifetimes.
-		// Resolve that pair before checking expiry so an old value cannot return.
 		if old, ok := latest[name]; ok {
 			if old.Path == keep || (secret.Path != keep && old.UpdatedAt.After(secret.UpdatedAt)) {
 				old, secret = secret, old

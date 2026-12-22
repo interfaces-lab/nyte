@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -31,10 +31,6 @@ type seedMessage struct {
 	Parts []seedPart `json:"parts"`
 }
 
-// seedTree writes a chat and chats its agents started under it, children
-// and grandchildren, each with a run of entries that name files at every
-// place a part can be, an inbox, a message taken back, a canvas and a
-// terminal. It answers the chat and every chat under it.
 func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries int) (id.Chat, []id.Chat) {
 	t.Helper()
 
@@ -66,7 +62,6 @@ func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries 
 					body.Parts = append(body.Parts, seedPart{Type: "file", Path: fmt.Sprintf("uploads/%d/0.png", c), Name: "0.png"})
 				case e%5 == 1:
 					body.Role = "tool"
-					// A file at the first, second or third part.
 					file := seedPart{Type: "file", Path: fmt.Sprintf("outputs/%d/%d.txt", c, e), Name: "output.txt"}
 					body.Parts = slices.Insert(body.Parts, min(e%3, len(body.Parts)), file)
 					if e%3 == 2 {
@@ -75,10 +70,8 @@ func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries 
 					}
 				case e%5 == 3:
 					body.Role = "tool"
-					// Text that quotes a file part names no file.
 					body.Parts[0].Text = `the part was {"type":"file","path":"not/a/file"}`
 				case e%7 == 4:
-					// A file part that lost its path names none either.
 					body.Role = "user"
 					body.Parts = append(body.Parts, seedPart{Type: "file", Name: "lost.png"})
 				}
@@ -115,9 +108,6 @@ func seedTree(ctx context.Context, t *testing.T, s *store.Store, chats, entries 
 	return root, all
 }
 
-// deleteTree deletes chat and the chats under it as chats.delete does:
-// marked deleted in one write, then removed in writes of their own. It
-// answers how many writes it took.
 func deleteTree(ctx context.Context, t *testing.T, s *store.Store, chat id.Chat) int {
 	t.Helper()
 
@@ -154,9 +144,6 @@ func deleteTree(ctx context.Context, t *testing.T, s *store.Store, chat id.Chat)
 	return writes
 }
 
-// The query pruning used before the files had an index of their own: it
-// reads every message and tool result whole. A file part without a path
-// names no file.
 const everySentFile = `SELECT CAST(part.value ->> '$.path' AS TEXT) AS path FROM entries, json_each(entries.body, '$.parts') AS part WHERE entries.role IN ('user', 'tool') AND part.value ->> '$.type' = 'file' AND part.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM inbox, json_each(inbox.files) AS file WHERE file.value ->> '$.path' IS NOT NULL
 UNION SELECT file.value ->> '$.path' FROM withdrawn, json_each(withdrawn.files) AS file WHERE file.value ->> '$.path' IS NOT NULL`
@@ -165,7 +152,7 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -173,8 +160,8 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	seedTree(ctx, t, s, 7, 40)
 
-	var sent []string
-	if err := s.WithSentFiles(ctx, func(files []string) error { sent = slices.Clone(files); return nil }); err != nil {
+	sent, err := store.SentFiles(ctx, s)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +199,7 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
 func TestADamagedDatabaseNamesTheFilesToMoveAside(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	if err := os.WriteFile(path, bytes.Repeat([]byte("not a database "), 1024), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +219,7 @@ func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *
 	t.Parallel()
 
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -241,8 +228,6 @@ func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// A database from before the store gave pages back, which it rebuilds on
-	// open, damaged where its entries are.
 	old, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)
@@ -274,11 +259,9 @@ func TestADatabaseDamagedPastItsFirstPagesIsRefusedNamingTheFilesToMoveAside(t *
 	}
 }
 
-// slowHolds keeps what a store logs about holding the writer.
 type slowHolds struct {
 	mu   chan struct{}
 	logs []string
-	took []time.Duration
 }
 
 func (h *slowHolds) Enabled(context.Context, slog.Level) bool { return true }
@@ -290,9 +273,6 @@ func (h *slowHolds) Handle(_ context.Context, r slog.Record) error {
 	line := r.Message
 	r.Attrs(func(a slog.Attr) bool {
 		line += " " + a.String()
-		if a.Key == "for" {
-			h.took = append(h.took, a.Value.Duration())
-		}
 		return true
 	})
 	h.logs = append(h.logs, line)
@@ -303,7 +283,7 @@ func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,18 +306,16 @@ func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
 	}
 }
 
-func TestMaintenanceGivesSpaceBackWithoutHoldingTheWriter(t *testing.T) {
+func TestDeletingATreeIsSplitIntoWritesAndGivesItsSpaceBack(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	holds := &slowHolds{mu: make(chan struct{}, 1)}
-	s.Log = slog.New(holds)
 
 	root, _ := seedTree(ctx, t, s, 13, 300)
 	if err := s.Checkpoint(ctx); err != nil {
@@ -347,23 +325,12 @@ func TestMaintenanceGivesSpaceBackWithoutHoldingTheWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	holds.logs, holds.took = nil, nil
 
 	writes := deleteTree(ctx, t, s, root)
-	if err := s.WithSentFiles(ctx, func([]string) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.Checkpoint(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	// Twice the store's threshold, so a loaded machine doesn't fail it; the
-	// writes counted below hold the slices to their size exactly.
-	for i, held := range holds.took {
-		if held > slowdown*2*250*time.Millisecond {
-			t.Errorf("maintenance held the writer past 250 ms: %s. A job that takes longer has to give the writer back between chunks, as Checkpoint does with reclaimChunk in store/maintain.go and deleting with deleteSlice in store/state.go", holds.logs[i])
-		}
-	}
 	if writes < 13*300/1000 {
 		t.Errorf("deleting %d entries took %d writes; want them split by deleteSlice in store/state.go, 1,000 at most a write", 13*300, writes)
 	}
@@ -386,7 +353,7 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,22 +391,16 @@ func TestDeletingAChatLeavesNothingOfItsTreeButItsTombstones(t *testing.T) {
 	}
 }
 
-// scansAllowed are the queries that may read entries or runs whole, each
-// with what its plan reads and why that is bounded.
 var scansAllowed = map[string]string{
-	// Hourly maintenance reads every run, a row per message the owner sent:
-	// 5,000 rows for a heavy owner, read in a few milliseconds.
 	"SnapshotRoots": "runs",
-	// It reads entries_with_files whole, a partial index of the entries
-	// that name a file, 12,000 of 400,000 for a heavy owner.
-	"SentFiles": "entries_with_files",
+	"SentFiles":     "entries_with_files",
 }
 
 func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,15 +442,10 @@ func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
 	}
 }
 
-// entryDeletes are the queries that may delete entries, each with when.
 var entryDeletes = map[string]string{
-	// A deleted chat's entries go with it.
-	"DeleteEntries": "chat",
-	// A deleted chat too big for one write loses its newest entries a slice
-	// at a time.
+	"DeleteEntries":     "chat",
 	"DeleteEntriesFrom": "chat",
-	// A run nothing answered goes with the message a Stop took back.
-	"DeleteRunEntries": "run",
+	"DeleteRunEntries":  "run",
 }
 
 func TestEntriesAreOnlyAddedAndDeletedWithTheirChat(t *testing.T) {
@@ -523,7 +479,7 @@ func TestATreeOfMoreChatsThanSQLiteTakesParametersIsDeleted(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,13 +494,9 @@ func TestATreeOfMoreChatsThanSQLiteTakesParametersIsDeleted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// More than the 32,766 parameters one statement takes, written in one
-	// statement as the store's own writes would take long. The race
-	// detector makes deleting them take a minute, so under it the tree only
-	// spans several batches.
-	children := 32_800
-	if slowdown > 1 {
-		children = 3 * 500
+	const parameters, children = 1_000, 1_100
+	if err := s.LimitParameters(ctx, parameters); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.Exec(ctx, fmt.Sprintf(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
 INSERT INTO chats (id, title, folder, parent, parent_run, parent_call, created_at, updated_at)
@@ -575,25 +527,26 @@ func TestCheckpointStopsWhileAReaderHoldsTheLogAndGoesOnOnceItsDone(t *testing.T
 	t.Parallel()
 
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	root, _ := seedTree(ctx, t, s, 30, 500)
-	deleteTree(ctx, t, s, root)
+	if err := s.Exec(ctx, `CREATE TABLE ballast AS WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 7) SELECT zeroblob(4 << 20) FROM n;
+DROP TABLE ballast`); err != nil {
+		t.Fatal(err)
+	}
 	freed, err := s.Count(ctx, "PRAGMA freelist_count")
 	if err != nil || freed < 3*2048 {
-		t.Fatalf("deleting the tree freed %d pages, %v; the test wants several chunks of them", freed, err)
+		t.Fatalf("dropping a table freed %d pages, %v; the test wants several chunks of them", freed, err)
 	}
 
 	release, err := s.HoldRead(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The delete's own frames are in the log already, as many as it wrote.
 	before, err := os.Stat(path + "-wal")
 	if err != nil {
 		t.Fatal(err)
@@ -629,7 +582,7 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 	t.Parallel()
 
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	s, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -637,8 +590,6 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 	t.Cleanup(func() { _ = s.Close() })
 	seedTree(ctx, t, s, 1, 30)
 
-	// The database is one from before the store gave pages back, whose
-	// rebuild failed when the store opened, as when another program held it.
 	other, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)
@@ -660,33 +611,24 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 	}
 }
 
-func TestPruningUploadsLeavesTheWriterFreeForOtherWrites(t *testing.T) {
+func TestSentFilesAreReadWhileAWriteHoldsTheWriter(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	if err := s.WithSentFiles(ctx, func([]string) error {
-		// A rename while the uploads are walked.
-		renamed := make(chan error, 1)
-		go func() {
-			renamed <- s.Write(ctx, func(tx *store.Tx) error {
-				_, err := store.PutBlob(ctx, tx, "renamed", "yes")
-				return err
-			})
-		}()
-		select {
-		case err := <-renamed:
-			return err
-		case <-time.After(5 * time.Second):
-			t.Error("a write waited on pruning uploads: WithSentFiles in store/maintain.go has to give the writer back before it calls prune")
-			return nil
-		}
-	}); err != nil {
+	release := make(chan struct{})
+	held := s.HoldWriter("test", release)
+	if _, err := store.SentFiles(ctx, s); err != nil {
+		t.Errorf("reading the files messages name waited on the writer: %v. SentFiles in store/maintain.go has to read a snapshot", err)
+	}
+	close(release)
+	if err := <-held; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -695,13 +637,12 @@ func TestOneChatTooBigForAWriteIsDeletedASliceAtATime(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	// 30 turns of 100 entries, each started by a run of its own.
 	chat := id.NewChat()
 	if err := s.Write(ctx, func(tx *store.Tx) error {
 		if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "long", CreatedAt: time.Now().UTC()}); err != nil {

@@ -12,13 +12,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// memoryBudget is the footprint in bytes past which the server warns that it
-// holds more than it should. A heavy owner's server holds about 250 MB.
 const memoryBudget = 512 << 20
 
 const checkMemoryEvery = time.Minute
 
-// Memory is what the server holds, as server.memory reports it.
 type Memory struct {
 	api.Object
 
@@ -34,7 +31,9 @@ type Memory struct {
 	Goroutines  int            `json:"goroutines" jsonschema:"the goroutines the server runs"`
 	Calls       map[string]int `json:"calls" jsonschema:"the API calls in progress by method, open watches among them, server.memory itself included"`
 	Subscribers map[string]int `json:"subscribers" jsonschema:"what the server keeps for the open watches, counted by kind. store.chat, store.list, store.queue and store.desks count waits on the store's changes. workspace.folders, workspace.repositories and workspace.documents count uses of what the workspace follows. desks, workspaces, ports and catalogs count the watches of a poller. Each count goes back down when its watch ends"`
-	Terminals   int            `json:"terminals" jsonschema:"the terminals the server holds with their output, up to 2 MB each: the running ones and the exited ones until terminals.remove removes them"`
+	Terminals   int            `json:"terminals" jsonschema:"the terminals the server holds with their output: the running ones and the exited ones until terminals.remove removes them"`
+	Screens     int64          `json:"screens" jsonschema:"bytes the terminals' screens and scrollback hold outside the Go heap, and an exited terminal's packed screen inside it"`
+	Logs        int64          `json:"logs" jsonschema:"bytes of the Go heap kept for the output terminals printed, up to 2 MB each"`
 }
 
 func (a *App) memory() Memory {
@@ -51,6 +50,8 @@ func (a *App) memory() Memory {
 		subscribers["workspace."+kind] = n
 	}
 
+	terminals := a.terminals.Held()
+
 	return Memory{
 		Footprint:   footprint,
 		Budget:      memoryBudget,
@@ -63,13 +64,12 @@ func (a *App) memory() Memory {
 		Goroutines:  runtime.NumGoroutine(),
 		Calls:       a.API.Running(),
 		Subscribers: subscribers,
-		Terminals:   a.terminals.Held(),
+		Terminals:   terminals.Terminals,
+		Screens:     terminals.Screens,
+		Logs:        terminals.Logs,
 	}
 }
 
-// WatchMemory checks what the server holds every minute until ctx ends, and
-// logs a warning when its footprint goes over budget, once until it is back
-// under.
 func (a *App) WatchMemory(ctx context.Context, log *slog.Logger) {
 	every := time.NewTicker(checkMemoryEvery)
 	defer every.Stop()
@@ -86,7 +86,7 @@ func (a *App) WatchMemory(ctx context.Context, log *slog.Logger) {
 		switch {
 		case m.Footprint > m.Budget && !over:
 			log.Warn("the server holds more memory than its budget; nyte api call server.memory says where, and a server started with NYTE_PPROF=1 serves heap profiles on debug.sock",
-				"footprint", m.Footprint, "budget", m.Budget, "go_heap", m.GoHeap, "go_held", m.GoHeld, "sqlite", m.SQLite, "sqlite_limit", m.SQLiteLimit, "connections", m.Connections)
+				"footprint", m.Footprint, "budget", m.Budget, "go_heap", m.GoHeap, "go_held", m.GoHeld, "sqlite", m.SQLite, "sqlite_limit", m.SQLiteLimit, "connections", m.Connections, "terminals", m.Terminals, "screens", m.Screens, "logs", m.Logs)
 			over = true
 		case m.Footprint <= m.Budget:
 			over = false

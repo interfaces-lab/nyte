@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -130,7 +131,7 @@ func startGit(ctx context.Context, dir string, args ...string) (supervisor.Exit,
 	if err != nil {
 		return supervisor.Exit{}, err
 	}
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: append([]string{"-c", "core.quotePath=off", "-c", "color.ui=false"}, args...), Dir: dir, Env: gitEnv})
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: path, Args: slices.Concat(gitConfig, args), Dir: dir, Env: gitEnv})
 	if err == nil && exit.Killed {
 		return supervisor.Exit{}, ctx.Err()
 	}

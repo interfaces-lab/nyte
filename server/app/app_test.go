@@ -30,7 +30,7 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 	ask := func(database string) version {
 		t.Helper()
 
-		server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Build: "abc", Database: database, Workspace: t.TempDir(), Name: "Studio (dev)", Stop: func() {}})
+		server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Build: "abc", Database: database, Workspace: t.TempDir(), Attachments: t.TempDir(), Trees: t.TempDir(), Name: "Studio (dev)", Stop: func() {}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,6 +55,15 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 
 	if again.ID != before.ID || other.ID == before.ID {
 		t.Errorf("the server's ID is %s, then %s on the same store and %s on another; want it kept with its store", before.ID, again.ID, other.ID)
+	}
+}
+
+func TestAServerWithoutFoldersToKeepOutputAndTreesInRefusesToStart(t *testing.T) {
+	t.Parallel()
+
+	server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Database: filepath.Join(t.TempDir(), "nyte.db"), Workspace: t.TempDir()})
+	if server != nil || err == nil || err.Error() != "chats.Options is missing Trees, Outputs" {
+		t.Errorf("app.New answered %v, want it to refuse and name what is missing", err)
 	}
 }
 

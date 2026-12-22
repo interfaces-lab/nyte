@@ -7,9 +7,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// FilesChange is an event of files.watch. The first event lists the whole
-// folder. Each event after it has From set, and lists only what joined or
-// left the listing since the event before.
 type FilesChange struct {
 	api.Object
 	Cursor    Cursor   `json:"cursor"`
@@ -55,8 +52,6 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 	}
 }
 
-// difference returns what only a holds and what only b holds, of two sorted
-// lists.
 func difference(a, b []string) (onlyA, onlyB []string) {
 	for len(a)+len(b) > 0 {
 		switch {

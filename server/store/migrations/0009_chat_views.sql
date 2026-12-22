@@ -20,7 +20,6 @@ SELECT
 	AS INTEGER) AS unread
 FROM chats;
 
--- Maintenance only needs to open entries that can carry files or edits.
 CREATE INDEX entries_with_edits ON entries (id) WHERE json_type(body, '$.edits') IS NOT NULL;
 CREATE INDEX entries_with_user_messages ON entries (id) WHERE role = 'user';
 CREATE INDEX chats_pinned ON chats (sequence DESC, id DESC) WHERE parent IS NULL AND archived = 0 AND pinned = 1;

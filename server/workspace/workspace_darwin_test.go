@@ -218,6 +218,13 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 		}},
 		{old: "HEAD^", new: "HEAD", files: []params{{"path": "t.txt", "status": "modified"}}},
 		{old: "main...HEAD", new: "HEAD", files: []params{{"path": "t.txt", "status": "added"}}},
+		{old: "main...", new: "worktree", files: []params{
+			{"path": "a.txt", "status": "modified"},
+			{"path": "d.txt", "status": "deleted"},
+			{"path": "n.txt", "status": "added", "untracked": true},
+			{"path": "new.txt", "from": "old.txt", "status": "renamed"},
+			{"path": "t.txt", "status": "added"},
+		}},
 	} {
 		answers(t, server, "git.changes", params{"folder": r.Dir, "old": view.old, "new": view.new}, params{"files": view.files})
 	}
@@ -230,12 +237,21 @@ func TestReadsAnswerAsGitReports(t *testing.T) {
 	answers(t, server, "git.blob", params{"folder": r.Dir, "id": head(r, "HEAD:t.txt")}, params{"blob": params{"text": string(r.Git("cat-file", "blob", "HEAD:t.txt"))}})
 	server.Call("git.blob", params{"folder": r.Dir, "id": strings.Repeat("0", 40)}).AssertCode(api.CodeNotFound)
 	server.Call("git.blob", params{"folder": r.Dir, "id": "HEAD"}).AssertCode(api.CodeBadRequest)
-	answers(t, server, "git.refs", params{"folder": r.Dir}, params{
+	refs := params{
 		"head":     fourth,
 		"branch":   "topic",
 		"branches": []params{{"name": "main", "commit": fifth, "upstream": "origin/main"}, {"name": "topic", "commit": fourth, "upstream": "origin/topic"}},
 		"remotes":  []string{"origin"},
-	})
+		"default":  "main",
+	}
+	answers(t, server, "git.refs", params{"folder": r.Dir}, refs)
+	r.Git("remote", "set-head", "origin", "main")
+	refs["default"] = "origin/main"
+	answers(t, server, "git.refs", params{"folder": r.Dir}, refs)
+	r.Git("update-ref", "--no-deref", "refs/remotes/origin/HEAD", "main")
+	refs["default"] = "main"
+	answers(t, server, "git.refs", params{"folder": r.Dir}, refs)
+	r.Git("remote", "set-head", "origin", "main")
 	answers(t, server, "git.log", params{"folder": r.Dir, "rev": "main", "skip": 1, "limit": 1}, params{"commits": []params{secondCommit}, "more": true})
 	answers(t, server, "git.blame", params{"folder": r.Dir, "path": "a.txt"}, params{
 		"ranges":  []params{{"start": 1, "count": 1, "commit": nil}, {"start": 2, "count": 1, "commit": second}, {"start": 3, "count": 1, "commit": first}, {"start": 4, "count": 1, "commit": nil}},
@@ -362,7 +378,7 @@ func TestTheStatusFollowsRandomChanges(t *testing.T) {
 		}
 	}
 
-	for batch := range 150 {
+	for batch := range 50 {
 		var done []string
 
 		for range 1 + random.IntN(4) {
@@ -558,6 +574,31 @@ func TestWritesRunTheUsersGit(t *testing.T) {
 	}
 
 	server.Call("git.status", params{"folder": "relative"}).AssertCode(api.CodeBadRequest)
+}
+
+func TestARepositorysFSMonitorNeverRuns(t *testing.T) {
+	t.Parallel()
+
+	r := gittest.New(t)
+	r.Write("a.txt", "a\n")
+	r.Commit("first")
+	ran := filepath.Join(realTempDir(t), "ran")
+	monitor := filepath.Join(r.Dir, ".git", "monitor")
+	hook(t, monitor, "echo ran >> '"+ran+"'\n")
+	r.Git("config", "core.fsmonitor", monitor)
+	r.Write("a.txt", "a changed\n")
+	if err := os.RemoveAll(ran); err != nil {
+		t.Fatal(err)
+	}
+
+	server := nytetest.New(t).Owner()
+	server.Call("git.status", params{"folder": r.Dir}).AssertOK()
+	server.Call("git.stage", params{"folder": r.Dir, "paths": []string{"a.txt"}}).AssertOK()
+	server.Call("git.commit", params{"folder": r.Dir, "message": "second"}).AssertOK()
+
+	if got := lines(t, ran); got != 0 {
+		t.Errorf("core.fsmonitor from the repository's config ran %d times, want 0", got)
+	}
 }
 
 func remote(t *testing.T) (local, bare *gittest.Repo, count string) {

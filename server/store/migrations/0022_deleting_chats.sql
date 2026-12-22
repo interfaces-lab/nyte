@@ -1,5 +1,3 @@
--- A chat being deleted keeps its tombstone beside its rows until its entries
--- and runs are removed, a slice at a time; no row of the list shows it.
 DROP VIEW chat_rows;
 CREATE VIEW chat_rows AS
 SELECT

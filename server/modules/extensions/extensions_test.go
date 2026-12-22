@@ -45,8 +45,6 @@ func extensionTools(caller *nytetest.Client) []string {
 	return names
 }
 
-// eventually asks until done says what a registration that ended took away
-// is gone: the call ending answers before the server has let go of it.
 func eventually(t *testing.T, done func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(nytetest.Patience); !done(); runtime.Gosched() {
@@ -657,4 +655,21 @@ func TestReconnectingAnMCPServerRestartsItOnTheEngine(t *testing.T) {
 	if app.Engine().Call("mcp.reconnect", params{"name": "paper"}).Err() == nil {
 		t.Error("the engine called the owner's mcp.reconnect")
 	}
+}
+
+func TestAPairedDeviceSeesAndKeepsMCPSecretsItCannotRead(t *testing.T) {
+	t.Parallel()
+	app := nytetest.New(t)
+	phone := app.Device("nodekey:phone", "phone")
+	secret := params{"name": "keyed", "url": "https://keyed.example/mcp", "headers": params{"authorization": "Bearer k"}}
+	app.Owner().Call("mcp.add", secret).AssertOK()
+
+	phone.Watch("mcp.watch", params{}).Next().Equals("servers.0.headers", map[string]string{"authorization": ""})
+	phone.Call("mcp.add", params{"name": "keyed", "url": "https://keyed.example/mcp", "disabled": true, "headers": params{"authorization": "", "x-team": "ada"}}).AssertOK()
+
+	phone.Call("mcp.add", params{"name": "keyed", "url": "https://elsewhere.example/mcp", "headers": params{"authorization": ""}}).AssertCode(api.CodeBadRequest)
+
+	want := map[string]string{"authorization": "Bearer k", "x-team": "ada"}
+	app.Engine().Watch("mcp.watch", params{}).Next().Equals("servers.0.headers", want).Equals("servers.0.disabled", true)
+	app.Owner().Watch("mcp.watch", params{}).Next().Equals("servers.0.headers", want)
 }

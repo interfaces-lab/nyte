@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -28,7 +29,7 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,6 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		}
 	})
 
-	// 1. Single-writer panic must roll back and never wedge subsequent writes or Close.
 	aborted := id.NewChat()
 	func() {
 		defer func() {
@@ -59,8 +59,6 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		t.Fatalf("panicked single write was not rolled back: found=%v err=%v", found, err)
 	}
 
-	// 2. Concurrent group-commit batch: failing and panicking writers roll back cleanly
-	// while sibling writers in the same batch commit durably.
 	const perKind = 4
 	var (
 		errIntentional = errors.New("intentional write failure")
@@ -111,8 +109,6 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "fail", CreatedAt: time.Now().UTC()}); err != nil {
 					return err
 				}
-				// Insert an entry with an unsatisfied deferred FK before failing to prove
-				// savepoint rollback also clears deferred FK state for sibling writers.
 				if _, err := store.Append(ctx, tx, chat, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "orphan"}); err != nil {
 					return err
 				}
@@ -190,7 +186,6 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		}
 	}
 
-	// 3. Canceled context returns immediately without executing fn.
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	ran := false
@@ -201,7 +196,6 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		t.Errorf("canceled Write got err=%v ran=%v, want context.Canceled and ran=false", err, ran)
 	}
 
-	// 4. Checkpoint coordinates safely with persistent writer connection.
 	if err := s.Checkpoint(ctx); err != nil {
 		t.Fatalf("checkpoint failed: %v", err)
 	}
@@ -211,7 +205,7 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +258,6 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 			if err := store.InsertChat(ctx, tx, store.Chat{ID: chatBadFK, Title: "bad-fk", CreatedAt: time.Now().UTC()}); err != nil {
 				return err
 			}
-			// Leave an unsatisfied DEFERRABLE INITIALLY DEFERRED FK so outer COMMIT fails.
 			_, appendErr := store.Append(ctx, tx, chatBadFK, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "bad"})
 			return appendErr
 		})
@@ -279,16 +272,15 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	queued.Wait()
 	s.WaitQueued(3)
 
-	// A file deletion can't roll back with the transaction that requested it.
-	pruneDone := make(chan error, 1)
+	checkpointed := make(chan error, 1)
 	go func() {
-		pruneDone <- s.WithSentFiles(ctx, func([]string) error { return nil })
+		checkpointed <- s.Checkpoint(ctx)
 	}()
 	s.WaitQueued(4)
 	close(releaseLeader)
 
-	if err := <-pruneDone; err != nil {
-		t.Errorf("pruning joined a failed commit: %v", err)
+	if err := <-checkpointed; err != nil {
+		t.Errorf("a checkpoint joined a failed commit: %v", err)
 	}
 
 	leaderErr := <-leaderDone
@@ -319,7 +311,6 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	default:
 	}
 
-	// Store must stay healthy for subsequent writes after a failed COMMIT.
 	after := id.NewChat()
 	if err := s.Write(ctx, func(tx *store.Tx) error {
 		return store.InsertChat(ctx, tx, store.Chat{ID: after, Title: "after", CreatedAt: time.Now().UTC()})
@@ -335,7 +326,7 @@ func TestGroupCommitConcurrentCancellationStorm(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	s, err := store.Open(ctx, storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +427,7 @@ func TestGroupCommitCrashSafetyMidBatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			dbPath := filepath.Join(t.TempDir(), "nyte.db")
+			dbPath := storetest.Database(t)
 			reportPath := filepath.Join(t.TempDir(), "report.json")
 
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGroupCommitCrashHelper$")
@@ -658,7 +649,6 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 		}
 		wg.Wait()
 
-		// Do NOT call s.Close() or s.Checkpoint() — wait for SIGKILL right after Write returned nil.
 		_, _ = fmt.Fprintln(os.Stdout, "READY_TO_KILL")
 		select {}
 	}

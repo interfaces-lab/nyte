@@ -20,9 +20,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/chats"
 )
 
-// freshDiagnostics is how long code_diagnostics waits for a server to report
-// on a file, and quietDiagnostics how long it waits for another report once
-// one has come.
 const (
 	freshDiagnostics = 10 * time.Second
 	quietDiagnostics = 2 * time.Second
@@ -87,8 +84,6 @@ type workspaceEdit struct {
 	DocumentChanges []documentChange      `json:"documentChanges"`
 }
 
-// codeFile is a file a code tool works on: its folder, the chat's, and its
-// path inside it.
 type codeFile struct {
 	folder, path string
 }
@@ -97,8 +92,6 @@ func (f codeFile) abs() string { return filepath.Join(f.folder, f.path) }
 
 func (f codeFile) uri() string { return (&url.URL{Scheme: "file", Path: f.abs()}).String() }
 
-// shown answers a path the way the code tools write it: relative to the
-// folder when it is inside, else absolute.
 func (f codeFile) shown(path string) string {
 	roots := []string{f.folder}
 	if resolved, err := filepath.EvalSymlinks(f.folder); err == nil {
@@ -148,8 +141,6 @@ func unavailable(err error) string {
 	return "The language server couldn't answer: " + err.Error()
 }
 
-// locateSymbol finds the symbol on its line: its first occurrence there as a
-// whole word, else its first occurrence at all.
 func (b *Broker) locateSymbol(call *chats.ToolCall, input symbolAt) (codeFile, lspPosition, string) {
 	file, problem := b.codeFile(call, input.Path)
 	if problem != "" {
@@ -290,10 +281,6 @@ func (b *Broker) codeDiagnostics(ctx context.Context, call *chats.ToolCall, inpu
 	return strings.Join(lines, "\n"), chats.OutcomeOK
 }
 
-// diagnosticsFor waits for the file's diagnostics to settle. It asks for the
-// file's symbols first, which waits for its server to start and read the
-// file, then keeps the latest list once none has come for quietDiagnostics,
-// or when freshDiagnostics has passed. heard is false when no list came.
 func (b *Broker) diagnosticsFor(ctx context.Context, file codeFile) (reported []api.JSONObject, heard bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, freshDiagnostics)
 	defer cancel()
@@ -397,9 +384,6 @@ type plannedFile struct {
 	edits         int
 }
 
-// planRename reads every file the edit changes and works out its new text,
-// refusing when a range no longer holds the old name: the file changed since
-// the server read it.
 func planRename(edit workspaceEdit, old string) ([]plannedFile, error) {
 	type fileEdits struct {
 		uri   string
@@ -457,8 +441,6 @@ func planRename(edit workspaceEdit, old string) ([]plannedFile, error) {
 	return planned, nil
 }
 
-// byteOffset turns an LSP position, a line and a UTF-16 column, into a byte
-// offset in text.
 func byteOffset(text string, starts []int, at lspPosition) (int, bool) {
 	if at.Line < 0 || at.Line >= len(starts) || at.Character < 0 {
 		return 0, false

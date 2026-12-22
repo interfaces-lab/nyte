@@ -51,10 +51,6 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 		return "Couldn't report the job: " + err.Error(), chats.OutcomeError
 	}
 
-	b.mu.Lock()
-	b.jobs[job] = chat
-	b.mu.Unlock()
-
 	go b.followJob(context.WithoutCancel(ctx), job, holder, record, exited)
 
 	text, _, err := b.terminals.Text(job)
@@ -93,10 +89,8 @@ type jobInput struct {
 }
 
 func (b *Broker) job(ctx context.Context, call *chats.ToolCall, input jobInput) (string, chats.Outcome) {
-	b.mu.Lock()
-	owner, known := b.jobs[input.ID]
-	b.mu.Unlock()
-	if !known || owner != call.Chat() {
+	job, known := b.terminals.Job(input.ID)
+	if !known || job.Chat != call.Chat() {
 		return fmt.Sprintf("This chat has no job %s.", input.ID), chats.OutcomeError
 	}
 
@@ -112,14 +106,15 @@ func (b *Broker) job(ctx context.Context, call *chats.ToolCall, input jobInput) 
 	}
 
 	state := "is running"
-	if exit != nil {
+	switch {
+	case job.Restored:
+		return fmt.Sprintf("[job %s ended, and the Nyte server has restarted since]\nWhat it printed is gone. Start it again if you still need it.", input.ID), chats.OutcomeOK
+	case exit != nil:
 		state = strings.ToLower(strings.TrimSuffix(exitNote(*exit.Code), "."))
 	}
 	return fmt.Sprintf("[job %s %s]\n%s", input.ID, state, clip(text)), chats.OutcomeOK
 }
 
-// clip keeps the start and the end of a job's text, as shell keeps them of
-// a command's output.
 func clip(text string) string {
 	c := supervisor.Clip{Head: supervisor.OutputHead, Tail: supervisor.OutputTail}
 	_, _ = c.Write([]byte(text))

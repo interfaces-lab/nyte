@@ -11,10 +11,6 @@ import (
 
 const keepUnfollowed = 10 * time.Minute
 
-// SignIns holds sign-ins by the ID their caller made, so one outlives the
-// call that started it. A call with the same ID follows it again from the
-// first step. One nobody follows is cancelled after ten minutes. Its methods
-// are safe for concurrent use.
 type SignIns struct {
 	start string
 
@@ -22,14 +18,10 @@ type SignIns struct {
 	byID map[string]*signIn
 }
 
-// NewSignIns returns an empty SignIns for sign-ins that the API method named
-// start begins. Its errors name start.
 func NewSignIns(start string) *SignIns {
 	return &SignIns{start: start, byID: map[string]*signIn{}}
 }
 
-// signIn is one sign-in: the steps it has sent, whether it has ended, and how
-// many calls follow it.
 type signIn struct {
 	steps     []Step
 	ended     bool
@@ -39,17 +31,11 @@ type signIn struct {
 	stop      context.CancelFunc
 }
 
-// wake tells the followers that a step came. The caller holds the SignIns'
-// mutex.
 func (s *signIn) wake() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
 
-// Follow sends every step of the sign-in id to emit, starting it with run
-// when none is held under id, and returns once it has ended or ctx is done.
-// run sends steps with step and returns why the sign-in failed, or nil once
-// signed in. The sign-in goes on after ctx ends.
 func (s *SignIns) Follow(ctx context.Context, id string, run func(ctx context.Context, step func(Step)) error, emit func(Step) error) error {
 	s.mu.Lock()
 	followed := s.byID[id]
@@ -72,8 +58,6 @@ func (s *SignIns) Follow(ctx context.Context, id string, run func(ctx context.Co
 		if followed.followers > 0 {
 			return
 		}
-		// A sign-in nobody follows is kept a while for its caller to
-		// come back to, then cancelled.
 		if followed.forget != nil {
 			followed.forget.Stop()
 		}
@@ -111,8 +95,6 @@ func (s *SignIns) Follow(ctx context.Context, id string, run func(ctx context.Co
 	}
 }
 
-// run runs the sign-in going and records each step it sends, then the step
-// done or failed that ends it.
 func (s *SignIns) run(ctx context.Context, going *signIn, run func(context.Context, func(Step)) error) {
 	defer going.stop()
 
@@ -139,7 +121,6 @@ func (s *SignIns) run(ctx context.Context, going *signIn, run func(context.Conte
 	going.wake()
 }
 
-// Going fails with a conflict unless the sign-in id is going.
 func (s *SignIns) Going(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,7 +128,6 @@ func (s *SignIns) Going(id string) error {
 	return err
 }
 
-// Cancel ends the sign-in id. Its followers get the step failed.
 func (s *SignIns) Cancel(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -159,8 +139,6 @@ func (s *SignIns) Cancel(id string) error {
 	return nil
 }
 
-// require returns the sign-in id while it is going, or a conflict *api.Error.
-// The caller holds s.mu.
 func (s *SignIns) require(id string) (*signIn, error) {
 	found := s.byID[id]
 	if found == nil || found.ended {

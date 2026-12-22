@@ -41,8 +41,6 @@ func TestAStreamWhoseClientDroppedLeavesNothingRunningOnceServed(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// The client goes away without a close frame, as a killed
-			// process or a phone that lost its network does.
 			_ = ws.CloseNow()
 			<-ended
 			server.Close()

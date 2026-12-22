@@ -1,6 +1,3 @@
--- tools names the tool kinds a chat's runs may use, as a JSON array, and is
--- empty for a chat that may use every kind. A side chat, and the chats its
--- agents started, could only read before, so they keep the kinds that read.
 ALTER TABLE chats ADD COLUMN tools TEXT NOT NULL DEFAULT '';
 
 WITH RECURSIVE reading(id) AS (

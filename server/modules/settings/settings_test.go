@@ -1,13 +1,13 @@
 package settings_test
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/modules/settings"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -17,7 +17,7 @@ type params = nytetest.Params
 func start(t *testing.T, builtIn []settings.Declaration) (*nytetest.Client, *settings.Settings) {
 	t.Helper()
 
-	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	db, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestAnExtensionDeclaresOnlyItsOwnSettings(t *testing.T) {
 func TestTheFirstSourceToGiveASectionAnIconKeepsIt(t *testing.T) {
 	t.Parallel()
 
-	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	db, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestTheFirstSourceToGiveASectionAnIconKeepsIt(t *testing.T) {
 func TestAMultipleKeepsEachOfItsChoicesOnceInTheirOrder(t *testing.T) {
 	t.Parallel()
 
-	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	db, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}

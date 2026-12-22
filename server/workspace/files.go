@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,7 +62,11 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
 	}
 	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
-	made.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, made.changed)
+	exclude := []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}
+	for dir := range systemDirs(folder) {
+		exclude = append(exclude, joinRoot(folder, strings.TrimSuffix(dir, "/")))
+	}
+	made.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: exclude}, made.changed)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -70,7 +75,7 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 	defer w.mu.Unlock()
 	t, ok := w.trees[folder]
 	if ok {
-		made.stream.Close() // Another call watched it first.
+		made.stream.Close()
 	} else {
 		t = made
 		t.release = w.letGo(&t.lease, func() { w.unwatch(t) })
@@ -179,6 +184,10 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 		if err == nil {
 			var ignored map[string]bool
 			if ignored, err = Ignored(ctx, t.root, nil); err == nil {
+				if ignored == nil {
+					ignored = map[string]bool{}
+				}
+				maps.Copy(ignored, systemDirs(t.root))
 				read = &listing{}
 				read.walk(t.root, ".", ignored, listLimit)
 				slices.Sort(read.files)
@@ -261,8 +270,6 @@ func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]
 	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
 }
 
-// mergeListing drops what prev has at or under the changed paths and adds
-// what is there now.
 func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]string, bool) {
 	merged := slices.DeleteFunc(slices.Clone(prev), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })
 	merged = append(merged, added...)
@@ -280,11 +287,22 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	return cursor, err
 }
 
-// Ignored asks git which paths under root it ignores, as files.watch lists
-// them: relative to root, a folder with a trailing slash, and ./ when root
-// itself is ignored. An ignored folder stands for everything in it. paths
-// narrow the question to those paths, and none asks about all of root. A root
-// outside any repository ignores nothing.
+// systemDirs is the folders under root that macOS and its apps write to and the
+// owner doesn't: listed, but neither walked nor watched, as an ignored folder is.
+func systemDirs(root string) map[string]bool {
+	dirs := map[string]bool{}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return dirs
+	}
+	for _, name := range []string{"Library", ".Trash"} {
+		if dir, ok := relPath(root, filepath.Join(home, name)); ok && dir != "." {
+			dirs[dir+"/"] = true
+		}
+	}
+	return dirs
+}
+
 func Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
 	if _, ok := errors.AsType[*gitError](err); ok {
@@ -304,9 +322,6 @@ func Ignored(ctx context.Context, root string, paths []string) (map[string]bool,
 	return ignored, nil
 }
 
-// IgnoredIn answers which entries of dir git ignores, by name with a folder's
-// ending in /, and whether git ignores dir itself. Outside a repository git
-// ignores nothing.
 func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {

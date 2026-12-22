@@ -38,20 +38,12 @@ var userGit = sync.OnceValues(func() (string, error) {
 	return found, nil
 })
 
-// Git is where git keeps the repository a folder is in, as [GitOf] answers.
-// Every path is absolute.
 type Git struct {
-	// Dir is the folder's git directory, and Common the one shared by the
-	// linked work trees of its repository.
 	Dir, Common string
-	// Objects is the folder that holds the repository's objects.
-	Objects string
-	// Top is the top of the folder's work tree. It is empty in a bare
-	// repository or a git directory, which have none.
-	Top string
+	Objects     string
+	Top         string
 }
 
-// gitsLimit bounds the answers GitOf keeps. Past it they are all dropped.
 const gitsLimit = 1024
 
 var gits struct {
@@ -64,10 +56,6 @@ type knownGit struct {
 	marks []gitMark
 }
 
-// gitMark records the state of a path git reads to find a repository, so
-// GitOf can tell when it changes. It is zero for an absent path, holds a
-// folder's inode, or holds a file's inode and the time it last changed, which
-// moves when a .git file is pointed at another repository.
 type gitMark struct {
 	ino     uint64
 	changed int64
@@ -84,18 +72,12 @@ func markOf(path string) gitMark {
 	return gitMark{ino: info.Ino, changed: info.Ctim.Nano()}
 }
 
-// GitOf asks the user's git where the repository that folder is in is kept,
-// and returns the zero Git when folder is in no repository. Git finds a
-// repository through a .git, or the HEAD of a bare repository, in folder or a
-// folder above it. So GitOf keeps each answer, and gives it again without
-// running git while folder and each of those paths stay as they were. It
-// returns an error only when ctx ends. When git fails, folder counts as in
-// no repository. It is safe for concurrent use.
 func GitOf(ctx context.Context, folder string) (Git, error) {
 	marks := []gitMark{markOf(folder)}
 	marked := false
 	for dir := folder; ; dir = filepath.Dir(dir) {
-		for _, name := range []string{".git", "HEAD"} {
+		// WARNING: git init makes objects last, and until then git answers with the repository around the new one.
+		for _, name := range []string{".git", "HEAD", ".git/objects"} {
 			mark := markOf(filepath.Join(dir, name))
 			marks = append(marks, mark)
 			marked = marked || mark != gitMark{}
@@ -114,7 +96,6 @@ func GitOf(ctx context.Context, folder string) (Git, error) {
 	flags := []string{"rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--git-path", "objects"}
 	out, err := ask(ctx, folder, nil, nil, append(flags, "--show-toplevel")...)
 	if err != nil && ctx.Err() == nil {
-		// A bare repository or a git directory has no work tree.
 		out, err = ask(ctx, folder, nil, nil, flags...)
 	}
 	if ctx.Err() != nil {
@@ -142,10 +123,6 @@ func GitOf(ctx context.Context, folder string) (Git, error) {
 	return g, nil
 }
 
-// MainFolder returns the folder that matches folder in the main checkout of
-// its repository, or the top of that checkout when it has no such folder. It
-// returns folder itself when folder isn't in a linked work tree, or when the
-// repository is bare and has no main checkout.
 func MainFolder(ctx context.Context, folder string) (string, error) {
 	g, err := GitOf(ctx, folder)
 	if err != nil || g.Top == "" || g.Dir == g.Common || filepath.Base(g.Common) != ".git" {
@@ -219,12 +196,14 @@ func askAtMost(ctx context.Context, dir string, env []string, input []byte, limi
 	return out, exitError(ctx, errors.Join(readErr, cmd.Wait()), stderr)
 }
 
+var gitConfig = []string{"-c", "core.quotePath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false"}
+
 func gitCommand(ctx context.Context, dir string, env []string, input []byte, args []string) (*exec.Cmd, *bytes.Buffer, error) {
 	path, err := userGit()
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, append([]string{"-c", "core.quotePath=off", "-c", "color.ui=false"}, args...)...)
+	cmd := exec.CommandContext(ctx, path, slices.Concat(gitConfig, args)...)
 	cmd.Dir = dir
 	base := slices.DeleteFunc(os.Environ(), func(v string) bool {
 		return strings.HasPrefix(v, "GIT_DIFF_OPTS=") || strings.HasPrefix(v, "GIT_EXTERNAL_DIFF=")

@@ -3,57 +3,73 @@ package chats
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// Model names a model by its provider and its ID there.
 type Model = store.Model
 
-// Delegation is a task a run gives a subagent.
 type Delegation struct {
-	// Task is the subagent's first message.
-	Task string
-	// Title is the subagent's chat's title; Task gives one when empty.
-	Title string
-	// Model answers the subagent; the parent chat's model when nil.
-	Model *Model
-	// Background says the parent doesn't wait for the subagent, which sends
-	// its report to the parent's inbox when its run ends.
+	Task       string
+	Title      string
+	Model      *Model
 	Background bool
+	Worktree   bool
 }
 
-// Delegate starts a subagent on task: a chat of its own under call's chat,
-// in that chat's folder, with its thinking level and tool kinds. It returns
-// the run it queued there. It returns an error once call's run is ending, and
-// when no provider offers task's model.
-func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
-	var delegated store.Run
+type Delegated struct {
+	store.Run
+	Folder string
+	Branch string
+}
+
+func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (Delegated, error) {
+	child := id.NewChat()
+	var delegated Delegated
+	if err := c.offered(task.Model); err != nil {
+		return delegated, err
+	}
+	if task.Worktree {
+		if err := c.requireGoing(call); err != nil {
+			return delegated, err
+		}
+		parent, err := requireChat(ctx, c.store, call.work.chat)
+		if err != nil {
+			return delegated, err
+		}
+		delegated.Branch = worktreeBranch(child)
+		if delegated.Folder, err = c.folders.Worktree(ctx, parent.Folder, child.String(), delegated.Branch, ""); err != nil {
+			return delegated, err
+		}
+	}
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		if err := c.requireGoing(call); err != nil {
 			return err
 		}
-		parent, err := requireChat(ctx, tx, call.run.Chat)
+		parent, err := requireChat(ctx, tx, call.work.chat)
 		if err != nil {
-			return err
-		}
-		if err := c.offered(task.Model); err != nil {
 			return err
 		}
 
 		now := time.Now().UTC()
+		folder, project := parent.Folder, parent.Project
+		if task.Worktree {
+			folder, project = delegated.Folder, cmp.Or(parent.Project, parent.Folder)
+		}
 		child := store.Chat{
-			ID:        id.NewChat(),
+			ID:        child,
 			Title:     titleFrom(cmp.Or(task.Title, task.Task)),
-			Folder:    parent.Folder,
-			Project:   parent.Project,
+			Folder:    folder,
+			Project:   project,
 			Model:     cmp.Or(task.Model, parent.Model),
 			Thinking:  parent.Thinking,
-			Parent:    &store.Parent{Chat: parent.ID, Run: call.run.ID, Call: call.ID, Background: task.Background},
+			Parent:    &store.Parent{Chat: parent.ID, Run: call.work.run, Call: call.ID, Background: task.Background},
 			Tools:     parent.Tools,
 			CreatedAt: now,
 			UpdatedAt: now,
@@ -64,7 +80,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		if err := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); err != nil {
 			return err
 		}
-		delegated, _, err = store.LiveRun(ctx, tx, child.ID)
+		delegated.Run, _, err = store.LiveRun(ctx, tx, child.ID)
 		return err
 	})
 	if err == nil {
@@ -73,28 +89,26 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 	return delegated, err
 }
 
-// requireGoing returns an error once call's run is ending, so call gives no
-// more work to another chat. A stop reaches the runs a run delegated to when
-// the stop begins, so an agent started or sent work later would outlive it.
 func (c *Chats) requireGoing(call *ToolCall) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if call.work.ending {
-		return ended(call.run.ID, "ending")
+		return ended(call.work.run, "ending")
 	}
 	return nil
 }
 
-// Await waits for the run call delegated to end and answers its report. Once
-// the owner steers the chat that waits, the wait ends with the run still
-// working.
-func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) (Awaited, error) {
+func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run, wait time.Duration) (Awaited, error) {
 	changed, forget := c.store.WatchChat(delegated.Chat)
 	defer forget()
-	sent, forgetSent := c.store.WatchChat(call.run.Chat)
+	sent, forgetSent := c.store.WatchChat(call.work.chat)
 	defer forgetSent()
 	defer call.waitOn(delegated.Chat)()
 
+	var expired <-chan time.Time
+	if wait > 0 {
+		expired = time.After(wait)
+	}
 	settle := context.WithoutCancel(ctx)
 	for {
 		run, err := requireRun(settle, c.store, delegated.ID)
@@ -106,7 +120,7 @@ func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) 
 			awaited.Report, awaited.Outcome, err = report(settle, c.store, run)
 			return awaited, err
 		}
-		owner, err := steered(settle, c.store, call.run.Chat)
+		owner, err := steered(settle, c.store, call.work.chat)
 		if err != nil {
 			return Awaited{}, err
 		}
@@ -116,7 +130,13 @@ func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) 
 		select {
 		case <-changed:
 		case <-sent:
+		case <-expired:
+			return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
 		case <-ctx.Done():
+			// WARNING: An external agent gives up on a slow call and goes on with its turn, and a run the server cuts off goes on after a restart, so the subagent has to outlive the call and report later.
+			if errors.Is(context.Cause(ctx), api.ErrStopping) || (call.direct && c.requireGoing(call) == nil) {
+				return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
+			}
 			if _, err := c.stop(settle, run, stopOnTheWay); err != nil {
 				return Awaited{}, err
 			}
@@ -157,10 +177,6 @@ func report(ctx context.Context, from store.Reader, run store.Run) (string, Outc
 	}
 }
 
-// reportToParent sends a background subagent's report to its parent's inbox.
-// A subagent the owner stopped sends none, so it neither steers a running
-// parent nor wakes an idle one. One stopped because its parent run is
-// stopping reports to the parent's held inbox.
 func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) error {
 	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported {
 		return nil

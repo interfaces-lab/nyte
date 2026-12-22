@@ -12,7 +12,7 @@ import (
 
 const snapshotFileLimit = 8 << 20
 
-var snapshotConfig = []string{"-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
+var snapshotConfig = []string{"-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
 
 func (r *repository) snapshot(ctx context.Context) (string, error) {
 	r.stream.Flush()

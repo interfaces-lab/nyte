@@ -28,7 +28,6 @@ type view struct {
 	Files []file `json:"files"`
 }
 
-// lines is ten numbered lines, with the ones named in changed replaced.
 func lines(changed map[int]string) string {
 	var b strings.Builder
 	for i := range 10 {
@@ -41,7 +40,6 @@ func lines(changed map[int]string) string {
 	return b.String()
 }
 
-// agent starts a chat in folder and holds its run, as the engine does.
 func agent(t *testing.T, app *nytetest.App, folder string) *enginetest.Run {
 	t.Helper()
 	chat := nytetest.NewID("chat")
@@ -50,7 +48,6 @@ func agent(t *testing.T, app *nytetest.App, folder string) *enginetest.Run {
 	return enginetest.New(app).Claim()
 }
 
-// edit runs the server's own edit tool for run.
 func edit(t *testing.T, run *enginetest.Run, path, old, replacement string) {
 	t.Helper()
 	call := nytetest.NewID("call")
@@ -58,8 +55,6 @@ func edit(t *testing.T, run *enginetest.Run, path, old, replacement string) {
 	run.Call("tools.call", params{"call": call}).AssertOK()
 }
 
-// report writes path as an engine's own tool does and reports the write with
-// the call's result.
 func report(t *testing.T, run *enginetest.Run, path, was, now string) {
 	t.Helper()
 	call := nytetest.NewID("call")

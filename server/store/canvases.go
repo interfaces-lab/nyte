@@ -9,9 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Canvas is a version of a canvas an agent drew in a chat, compiled to an ES
-// module and shown at the tool call that drew it. A canvas keeps every
-// version, numbered from 1; Latest is the canvas's newest when it was read.
 type Canvas struct {
 	Chat    id.Chat
 	ID      string
@@ -22,20 +19,12 @@ type Canvas struct {
 	Code    string
 	Runtime int
 	Height  int
-	// State is what the owner left set in this version, as JSON, or nil.
-	State []byte
-	// Error is what failed as the version compiled or drew, or empty.
-	Error string
+	State   []byte
+	Error   string
 }
 
-// PutCanvas saves c as version 1 of a new canvas, or, when adds is set, as
-// the next version of the canvas of that ID, which starts from the state the
-// owner left in the version before it. It answers with the version it saved,
-// 0 when the canvas to add to isn't in the chat.
 func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
-	if err := tx.touch(ctx, c.Chat); err != nil {
-		return 0, err
-	}
+	tx.touch(c.Chat)
 	version, state := 1, sql.NullString{}
 	if adds {
 		before, err := tx.write.LatestCanvasVersion(ctx, db.LatestCanvasVersionParams{Chat: c.Chat, Canvas: c.ID})
@@ -61,8 +50,6 @@ func PutCanvas(ctx context.Context, tx *Tx, c Canvas, adds bool) (int, error) {
 	})
 }
 
-// GetCanvas reads a version of a chat's canvas with its code and state; a
-// version of 0 reads the latest.
 func GetCanvas(ctx context.Context, from Reader, chat id.Chat, canvas string, version int) (Canvas, bool, error) {
 	latest, err := from.queries().LatestCanvasVersion(ctx, db.LatestCanvasVersionParams{Chat: chat, Canvas: canvas})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -99,8 +86,6 @@ func GetCanvas(ctx context.Context, from Reader, chat id.Chat, canvas string, ve
 	return c, true, nil
 }
 
-// ChatCanvases lists every version of a chat's canvases without their code
-// or state, by ID and then version.
 func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, error) {
 	rows, err := from.queries().ChatCanvasVersions(ctx, chat)
 	if err != nil {
@@ -110,8 +95,6 @@ func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, err
 	for i, row := range rows {
 		canvases[i] = Canvas{Chat: chat, ID: row.Canvas, Version: int(row.Version), Call: row.Call, Title: row.Title, Runtime: int(row.Runtime), Height: int(row.Height), Error: row.Error}
 	}
-	// Rows come by version within a canvas, so a canvas's last row is its
-	// latest.
 	for i := len(canvases) - 1; i >= 0; i-- {
 		canvases[i].Latest = canvases[i].Version
 		if i+1 < len(canvases) && canvases[i+1].ID == canvases[i].ID {
@@ -121,19 +104,12 @@ func ChatCanvases(ctx context.Context, from Reader, chat id.Chat) ([]Canvas, err
 	return canvases, nil
 }
 
-// SetCanvasState keeps state, JSON or nil, as what the owner left set in a
-// version of a chat's canvas. It answers false when the chat has no such
-// version. It doesn't touch the chat: a slider's value is no news to the
-// chat's row or its watchers.
 func SetCanvasState(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version int, state []byte) (bool, error) {
 	saved := sql.NullString{String: string(state), Valid: state != nil}
 	n, err := tx.write.SetCanvasState(ctx, db.SetCanvasStateParams{Chat: chat, Canvas: canvas, Version: int64(version), State: saved})
 	return n == 1, err
 }
 
-// ReportCanvas keeps how a version of a chat's canvas drew: the height it
-// drew at, when height is above 0, and what failed, when failed isn't empty.
-// It answers false when the chat has no such version.
 func ReportCanvas(ctx context.Context, tx *Tx, chat id.Chat, canvas string, version, height int, failed string) (bool, error) {
 	n, err := tx.write.ReportCanvas(ctx, db.ReportCanvasParams{Chat: chat, Canvas: canvas, Version: int64(version), Height: int64(height), Error: failed})
 	return n == 1, err

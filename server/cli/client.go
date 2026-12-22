@@ -25,8 +25,7 @@ const (
 	probeWithin      = 2 * time.Second
 	reasonNotRunning = "server_not_running"
 	reasonUnknown    = "unknown_outcome"
-	// reasonKept is a stop or restart --if-safe that left the server running.
-	reasonKept = "server_kept_running"
+	reasonKept       = "server_kept_running"
 )
 
 var (

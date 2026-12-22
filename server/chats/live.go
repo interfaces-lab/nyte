@@ -1,9 +1,10 @@
 package chats
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -14,104 +15,63 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// LiveKind is what a live item shows.
 type LiveKind string
 
-// The kinds of live item: the reply being written, thinking, a tool's output,
-// the input of a call the model is writing, a provider error the run waits
-// out, and a summary of the chat being written.
 const (
-	LiveText     LiveKind = "text"
-	LiveThinking LiveKind = "thinking"
-	LiveTool     LiveKind = "tool"
-	// LiveToolInput is the JSON input of a call the model is still writing,
-	// for a tool whose manifest has streams_input. Its ID is the call's, it
-	// names the tool, and it carries the whole input so far.
-	LiveToolInput LiveKind = "tool_input"
-	LiveRetry     LiveKind = "retry"
-	// LiveCompaction is a run summarizing the chat: until the compaction
-	// lands for a run chats.compact started, and for as long as its engine
-	// shows it for a run that compacts in the middle of its work.
+	LiveText       LiveKind = "text"
+	LiveThinking   LiveKind = "thinking"
+	LiveTool       LiveKind = "tool"
+	LiveToolInput  LiveKind = "tool_input"
+	LiveRetry      LiveKind = "retry"
 	LiveCompaction LiveKind = "compaction"
 )
 
-// JSONSchema describes a LiveKind as a string that takes one of the kinds.
 func (LiveKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveToolInput, LiveRetry, LiveCompaction}}
 }
 
-// Live is a going run's unsaved work, as turns.watch and work.watch carry it.
 type Live struct {
 	Run   id.Run     `json:"run"`
 	Items []LiveItem `json:"items"`
 }
 
-// LiveItem is one piece of a run's unsaved work. Text is the item's text, or
-// its tail when long, and Offset is the byte where Text starts in the whole.
-// A tool_input item's Text is always whole.
 type LiveItem struct {
-	ID     string   `json:"id"`
-	Kind   LiveKind `json:"kind"`
-	Offset int      `json:"offset,omitzero"`
-	Text   string   `json:"text"`
-	// A tool's item names the tool when its engine runs it before saving the
-	// call, as an external harness does. A tool_input item names the tool
-	// the model is calling.
-	Name  string         `json:"name,omitzero" jsonschema:"a tool item's tool, when the engine runs it before saving its call; a tool_input item's tool"`
-	Label string         `json:"label,omitzero" jsonschema:"with name, a line saying what the tool does, as a step's label"`
-	Tool  *ToolView      `json:"tool,omitzero" jsonschema:"with name, how the tool presents itself, as a step's tool"`
-	Input api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input when it takes at most 2 KB"`
+	ID     string         `json:"id"`
+	Kind   LiveKind       `json:"kind"`
+	Offset int            `json:"offset,omitzero"`
+	Text   string         `json:"text"`
+	Name   string         `json:"name,omitzero" jsonschema:"a tool item's tool, when the engine runs it before saving its call; a tool_input item's tool"`
+	Label  string         `json:"label,omitzero" jsonschema:"with name, a line saying what the tool does, as a step's label"`
+	Tool   *ToolView      `json:"tool,omitzero" jsonschema:"with name, how the tool presents itself, as a step's tool"`
+	Input  api.JSONObject `json:"input,omitzero" jsonschema:"with name, the tool's input when it takes at most 2 KB"`
+	Child  *id.Chat       `json:"child,omitzero" jsonschema:"with name, the chat the tool delegated to, as a step's child"`
+	Calls  []CallView     `json:"calls,omitzero" jsonschema:"with name, the server's tools the agent ran inside the call, as a step's calls"`
 }
 
-// ToolInput is the input of a call to a tool that streams it, as far as the
-// model has written it, which [Chats.ToolInput] hears.
 type ToolInput struct {
-	Chat id.Chat
-	Run  id.Run
-	Call string
-	Name string
-	// Input is the call's JSON input so far, a prefix of the whole.
+	Chat  id.Chat
+	Run   id.Run
+	Call  string
+	Name  string
 	Input string
-	// Ended is done once the run ends.
 	Ended context.Context
 }
 
-// ReplyText is the text of a reply as far as the model has written it, or
-// whole once its message is saved, which [Chats.ReplyText] hears.
 type ReplyText struct {
-	Chat id.Chat
-	Run  id.Run
-	// Item is the live text item the reply streams as, and Text its whole
-	// text so far. Once the message is saved, Item is empty, Entry names
-	// the message, Text is its text parts joined by a blank line, as its
-	// turn's answer shows them, and Items lists the live text items it
-	// streamed as.
+	Chat  id.Chat
+	Run   id.Run
 	Item  string
 	Entry id.Entry
 	Items []string
 	Text  string
-	// Ended is done once the run ends.
 	Ended context.Context
 }
 
-// Retry is the provider error a run is waiting out before it tries again.
 type Retry struct {
 	Attempt int       `json:"attempt" jsonschema:"the attempt that failed, from 1"`
 	Until   time.Time `json:"until" jsonschema:"when the next attempt starts"`
 	Reason  string    `json:"reason" jsonschema:"why the attempt failed, as the provider said"`
 }
-
-// liveDetail is how much of an item's text a snapshot of live work carries.
-type liveDetail uint8
-
-const (
-	// liveBrief carries the text of a reply and of a retry notice, and only
-	// the kind of thinking and of tools' output, as a watch with brief does.
-	// It leaves tool_input items out.
-	liveBrief liveDetail = iota
-	// liveFull carries the text of every item.
-	liveFull
-)
 
 type progressParams struct {
 	api.Object
@@ -132,21 +92,17 @@ type draft struct {
 }
 
 type draftItem struct {
-	id   string
-	kind LiveKind
-	text []byte
-	// jsonLen is text's length written out in JSON, or -1 once text isn't
-	// valid UTF-8. dropped counts the bytes cut from the start of a tool's
-	// output to keep it within liveLimit.
-	jsonLen      int
+	id           string
+	kind         LiveKind
+	text         *strings.Builder // whose String shares what was written, so each view of it is free
+	fenced       bool             // whether text holds a code fence
+	from, size   int              // where the last liveLimit of text start, and their size in JSON
 	dropped      int
 	start, until time.Time
-	// name and input are a tool's the engine runs before saving its call;
-	// attempt and next are a retry notice's.
-	name    string
-	input   api.JSONObject
-	attempt int
-	next    time.Time
+	name         string
+	input        api.JSONObject
+	attempt      int
+	next         time.Time
 }
 
 type shown struct {
@@ -177,40 +133,35 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 		item := work.draft.append(work.head, p)
 		moved := (was == nil) != (work.retry() == nil) || (work.isChild && !work.doing().same(did))
 		var input *ToolInput
-		if item != nil && item.kind == LiveToolInput && c.ToolInput != nil {
-			input = &ToolInput{Chat: chat, Run: p.Run, Call: p.Item, Name: item.name, Input: string(item.text), Ended: work.ended}
+		if item != nil && item.kind == LiveToolInput {
+			input = &ToolInput{Chat: chat, Run: p.Run, Call: p.Item, Name: item.name, Input: item.text.String(), Ended: work.ended}
 		}
 		var reply *ReplyText
-		if item != nil && item.kind == LiveText && c.ReplyText != nil &&
-			(bytes.Contains(item.text, []byte("```")) || bytes.Contains(item.text, []byte("~~~"))) {
-			reply = &ReplyText{Chat: chat, Run: p.Run, Item: p.Item, Text: string(item.text), Ended: work.ended}
+		if item != nil && item.kind == LiveText && item.fenced {
+			reply = &ReplyText{Chat: chat, Run: p.Run, Item: p.Item, Text: item.text.String(), Ended: work.ended}
 		}
 		c.mu.Unlock()
 		if item == nil {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)
 		}
 		if input != nil {
-			c.ToolInput(*input)
+			c.toolInput(*input)
 		}
 		if reply != nil {
-			c.ReplyText(*reply)
+			c.replyText(*reply)
 		}
 		c.store.Wake(chat)
 		if moved {
-			c.store.WakeList()
+			c.store.WakeList(chat)
 		}
 		return api.None{}, nil
 	}
 	c.mu.Unlock()
 
-	if _, _, err := c.requireClaimed(ctx, c.store, p.Run, engine); err != nil {
-		return api.None{}, err
-	}
-	return api.None{}, ended(p.Run, "ending")
+	_, err := c.claimed(ctx, p.Run, engine)
+	return api.None{}, cmp.Or(err, ended(p.Run, "ending"))
 }
 
-// retry is the notice the run is waiting out before its next attempt, while
-// no entry has followed it. The caller holds c.mu.
 func (w *working) retry() *Retry {
 	if w.draft.after != w.head || len(w.draft.reply) == 0 {
 		return nil
@@ -219,15 +170,9 @@ func (w *working) retry() *Retry {
 	if last.kind != LiveRetry {
 		return nil
 	}
-	return &Retry{Attempt: last.attempt, Until: last.next, Reason: string(last.text)}
+	return &Retry{Attempt: last.attempt, Until: last.next, Reason: last.text.String()}
 }
 
-// append adds p's text to the item it names, starting the item when it is new,
-// and answers with the item, or nil when the run already shows liveItems
-// items. Progress of any other kind ends a compaction's item, and a tool's
-// output keeps only its last liveLimit bytes. A named call without input is
-// one the model is still writing: a retry drops it, as the next attempt
-// writes its calls again, and one that starts ends the retry's notice.
 func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 	item, kind := p.Item, p.Kind
 	items := &d.tools
@@ -247,8 +192,6 @@ func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 	retrying := last >= 0 && d.reply[last].kind == LiveRetry
 	switch {
 	case kind == LiveRetry:
-		// Keep the draft available to Stop during backoff. The next
-		// attempt replaces the draft as soon as it starts streaming.
 		if retrying {
 			d.reply = d.reply[:last]
 		}
@@ -265,36 +208,24 @@ func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 		if len(d.reply)+len(d.tools) >= liveItems {
 			return nil
 		}
-		*items = append(*items, &draftItem{id: item, kind: kind, start: time.Now().UTC()})
+		*items = append(*items, &draftItem{id: item, kind: kind, text: &strings.Builder{}, start: time.Now().UTC()})
 		at = len(*items) - 1
 	}
 	shown := (*items)[at]
-	shown.text = append(shown.text, p.Text...)
-	if shown.jsonLen >= 0 && utf8.ValidString(p.Text) {
-		shown.jsonLen += jsonSize(p.Text)
-	} else {
-		shown.jsonLen = -1
+	before := shown.text.Len()
+	shown.text.WriteString(p.Text)
+	text := shown.text.String()
+	if added := text[max(0, before-len("``")):]; strings.Contains(added, "```") || strings.Contains(added, "~~~") {
+		shown.fenced = true
 	}
-	if kind == LiveTool && len(shown.text) > liveLimit {
-		cut := len(shown.text) - liveLimit
-		for cut < len(shown.text) && !utf8.RuneStart(shown.text[cut]) {
-			cut++
-		}
-		if cut > 0 {
-			if shown.jsonLen >= 0 {
-				shown.jsonLen -= jsonSize(string(shown.text[:cut]))
-			}
-			shown.dropped += cut
-			remain := len(shown.text) - cut
-			if cap(shown.text) > 2*liveLimit {
-				buf := make([]byte, remain, liveLimit)
-				copy(buf, shown.text[cut:])
-				shown.text = buf
-			} else {
-				copy(shown.text, shown.text[cut:])
-				shown.text = shown.text[:remain]
-			}
-		}
+	for shown.size += jsonSize(p.Text); shown.size > liveLimit; {
+		r, width := utf8.DecodeRuneInString(text[shown.from:])
+		shown.from, shown.size = shown.from+width, shown.size-runeJSONSize(r)
+	}
+	if kind == LiveTool && shown.from > liveLimit {
+		shown.text = &strings.Builder{}
+		shown.text.WriteString(text[shown.from:])
+		shown.dropped, shown.from = shown.dropped+shown.from, 0
 	}
 	shown.until = time.Now().UTC()
 	if p.Name != "" {
@@ -306,9 +237,6 @@ func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 	return shown
 }
 
-// spans matches the text and thinking parts of the message about to follow
-// head to the reply's draft items, in order by kind, and says when each
-// streamed.
 func (d *draft) spans(head id.Entry, parts []Part) []Span {
 	if d.after != head {
 		return nil
@@ -337,8 +265,6 @@ func (d *draft) spans(head id.Entry, parts []Part) []Span {
 	return spans
 }
 
-// textItems lists the reply's text items while it follows head. The caller
-// holds c.mu.
 func (d *draft) textItems(head id.Entry) []string {
 	if d.after != head {
 		return nil
@@ -352,8 +278,6 @@ func (d *draft) textItems(head id.Entry) []string {
 	return items
 }
 
-// forget drops the live output and input of call and reports whether there
-// was any.
 func (d *draft) forget(call string) bool {
 	before := len(d.tools)
 	d.tools = slices.DeleteFunc(d.tools, func(item *draftItem) bool { return item.id == call })
@@ -364,84 +288,70 @@ func (d *draft) read() shown {
 	read := shown{after: d.after}
 	for _, item := range d.reply {
 		if item.kind == LiveText {
-			read.text = append(read.text, Part{Type: PartText, Text: string(item.text)})
+			read.text = append(read.text, Part{Type: PartText, Text: item.text.String()})
 		}
 	}
 	return read
 }
 
-// snapshotLive is the unsaved work of run, the chat's going run. A run
-// chats.compact started is summarizing from the moment it is admitted until
-// its compaction lands, whatever its engine shows.
-func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *Live {
-	var summarizing []LiveItem
+// snapshotLive is what the run shows and hasn't saved, with the text of each
+// item cut to its end once they take more than liveLimit together.
+func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail stepDetail) *Live {
+	live := &Live{Run: run.ID}
 	if run.Compact != nil && *head != run.Compact.ID {
-		summarizing = []LiveItem{{ID: run.Compact.ID.String(), Kind: LiveCompaction}}
+		live.Items = append(live.Items, LiveItem{ID: run.Compact.ID.String(), Kind: LiveCompaction})
 	}
 
+	type unsaved struct {
+		draftItem
+		said   string
+		inside []NestedCall
+		child  *id.Chat
+	}
+	var items []unsaved
 	c.mu.Lock()
-	var items []*draftItem
 	if work := c.working[run.ID]; work != nil {
-		items = work.draft.tools
-		if head != nil && work.draft.after == *head && len(work.draft.reply) > 0 {
-			if len(work.draft.tools) == 0 {
-				items = work.draft.reply
-			} else {
-				items = slices.Concat(work.draft.reply, work.draft.tools)
-			}
+		drafts := work.draft.tools
+		if work.draft.after == *head {
+			drafts = slices.Concat(work.draft.reply, work.draft.tools)
+		}
+		for _, item := range drafts {
+			shown := unsaved{draftItem: *item, said: item.text.String()}
+			shown.inside, _, shown.child = work.inside(item.id)
+			items = append(items, shown)
 		}
 	}
-	if len(items)+len(summarizing) == 0 {
-		c.mu.Unlock()
-		return nil
-	}
+	c.mu.Unlock()
 
-	live := &Live{Run: run.ID, Items: make([]LiveItem, 0, len(items))}
-	var inputs []api.JSONObject
 	budget := liveLimit
 	for _, item := range items {
-		if item.kind == LiveToolInput {
-			if detail == liveFull {
-				live.Items = append(live.Items, LiveItem{ID: item.id, Kind: item.kind, Text: string(item.text), Name: item.name})
+		shown := LiveItem{ID: item.id, Kind: item.kind, Name: item.name}
+		switch {
+		case item.kind == LiveToolInput:
+			if detail == stepBrief {
+				continue
 			}
-			continue
+			shown.Text = item.said
+		case detail == stepFull || item.kind == LiveText || item.kind == LiveRetry:
+			offset, used := item.from, item.size
+			if used > budget {
+				offset, used = tail(item.said, budget)
+			}
+			budget -= used
+			shown.Offset, shown.Text = item.dropped+offset, item.said[offset:]
 		}
-		shown := LiveItem{ID: item.id, Kind: item.kind}
-		if detail == liveFull || item.kind == LiveText || item.kind == LiveRetry {
-			var offset, used int
-			if item.jsonLen >= 0 && item.jsonLen <= budget {
-				used = item.jsonLen
-			} else {
-				offset, used = tail(item.text, budget)
-			}
-			budget = max(budget-used, 0)
-			shown.Offset, shown.Text = item.dropped+offset, string(item.text[offset:])
-		}
-		if item.name != "" {
-			if inputs == nil {
-				inputs = make([]api.JSONObject, len(items))
-			}
-			shown.Name, inputs[len(live.Items)] = item.name, item.input
+		if item.name != "" && item.kind == LiveTool {
+			shown.Tool, shown.Label = c.present(item.name, item.input)
 			if len(item.input) <= stepLimit {
 				shown.Input = item.input
 			}
+			shown.Child = item.child
+			shown.Calls, _ = c.callViews(item.inside, 0, detail)
 		}
 		live.Items = append(live.Items, shown)
 	}
-	c.mu.Unlock()
-	if len(live.Items)+len(summarizing) == 0 {
+	if len(live.Items) == 0 {
 		return nil
-	}
-
-	if inputs != nil {
-		for i, item := range live.Items {
-			if item.Name != "" && item.Kind == LiveTool {
-				live.Items[i].Tool, live.Items[i].Label = c.present(item.Name, inputs[i])
-			}
-		}
-	}
-	if len(summarizing) > 0 {
-		live.Items = append(summarizing, live.Items...)
 	}
 	return live
 }

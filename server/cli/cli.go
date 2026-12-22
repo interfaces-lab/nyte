@@ -1,7 +1,3 @@
-// Package cli implements the nyte command. It runs, starts, stops and
-// inspects the server, calls its API, pairs devices with it and forwards
-// ports from it. With no command, nyte opens the chat in the terminal app,
-// nyte-tui.
 package cli
 
 import (
@@ -61,8 +57,6 @@ func (f *failure) exit() int {
 	return exitFailed
 }
 
-// stopped ends a command the user stopped, such as with Ctrl+C. Main prints
-// it as a note, since it isn't a failure, and exits 130.
 type stopped string
 
 func (s stopped) Error() string { return string(s) }
@@ -77,12 +71,9 @@ type env struct {
 	first   bool
 }
 
-// Main runs the nyte CLI and returns its process exit code.
 func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.File) int {
 	e := &env{version: version, stdin: stdin, stdout: stdout, stderr: stderr}
 
-	// A terminal the server starts again after it went down runs this
-	// binary to become the program that was in it.
 	if resumed, err := terminals.Resumed(args); resumed {
 		e.report(&failure{reason: "failed", headline: "Couldn't resume the program", rows: []row{{"Reason", printable(err.Error())}}})
 
@@ -177,7 +168,6 @@ func newRoot(e *env) *cobra.Command {
 		},
 	)
 
-	// Help says [options] where cobra would add [flags].
 	root.InitDefaultHelpCmd()
 	for todo := []*cobra.Command{root}; len(todo) > 0; {
 		cmd := todo[len(todo)-1]
@@ -387,7 +377,6 @@ See every command:
     nyte --help{{end}}
 `
 
-// printable escapes the control characters in text from the server, so it can't drive the terminal.
 func printable(text string) string {
 	var out strings.Builder
 	for _, r := range text {

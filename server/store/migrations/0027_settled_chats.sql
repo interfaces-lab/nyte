@@ -1,5 +1,3 @@
--- A settled chat keeps the run it was settled at, so its next run brings it
--- back.
 ALTER TABLE chats ADD COLUMN settled TEXT NOT NULL DEFAULT '';
 
 DROP VIEW chat_rows;

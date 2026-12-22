@@ -12,19 +12,12 @@ import (
 	"time"
 )
 
-// Pruned reports what Prune removed: how many git objects and snapshot
-// indexes, and the bytes they took.
 type Pruned struct {
 	Objects int
 	Indexes int
 	Bytes   int64
 }
 
-// Prune removes the snapshot objects and indexes older than cutoff that
-// nothing still uses. It keeps what the latest snapshot of each followed
-// repository and the trees keep returns reach. keep names the trees the
-// caller still needs, such as those of recent runs. Pruned counts what went,
-// even when Prune also returns an error.
 func (w *Workspace) Prune(ctx context.Context, keep func(context.Context) ([]string, error), cutoff time.Time) (Pruned, error) {
 	var pruned Pruned
 	w.mu.Lock()

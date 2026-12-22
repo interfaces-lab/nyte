@@ -1,8 +1,3 @@
-// Package canvas keeps the canvases agents draw: small React programs, such
-// as charts, tables and diagrams, that a chat shows at the tool call that
-// drew them. The server compiles an agent's TSX to an ES module, has a client
-// draw it out of sight to report what fails, keeps it with the chat, and
-// serves it to every client that shows the chat.
 package canvas
 
 import (
@@ -18,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// RenderParams are the params of canvas.render, which an engine calls for an
-// agent.
 type RenderParams struct {
 	api.Object
 
@@ -33,8 +26,6 @@ type RenderParams struct {
 	Canvas string            `json:"canvas,omitzero" jsonschema:"a canvas drawn before in this chat, to add a version to at this call"`
 }
 
-// ClientRenderParams are what the server sends a client serving canvas, to
-// draw a canvas out of sight before keeping it.
 type ClientRenderParams struct {
 	api.Object
 
@@ -49,18 +40,15 @@ type ClientRenderParams struct {
 	State   api.JSONObject `json:"state,omitzero" jsonschema:"the state a new version starts from, the one the owner left in the version before it"`
 }
 
-// ClientRenderResult is what the client found drawing a canvas.
 type ClientRenderResult struct {
 	api.Object
 
 	Errors []string `json:"errors,omitzero" jsonschema:"what failed to load or render"`
 	Height int      `json:"height,omitzero" jsonschema:"the height it drew at, in pixels, at the width of the chat"`
 
-	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems the canvas shell found at the width of the chat, 808 pixels, and of a phone, 358"`
+	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems the canvas shell found at the width of the chat, 688 pixels, and of a phone, 358"`
 }
 
-// LayoutFinding is a layout problem the canvas shell found, such as text that
-// overflows its box.
 type LayoutFinding struct {
 	Rule      string  `json:"rule" jsonschema:"the layout rule it breaks, such as overflow, overlap or gap"`
 	Component string  `json:"component" jsonschema:"the component that drew it"`
@@ -72,7 +60,6 @@ type LayoutFinding struct {
 	Widths    []int   `json:"widths" jsonschema:"the widths it shows at, in pixels"`
 }
 
-// RenderResult answers canvas.render.
 type RenderResult struct {
 	api.Object
 
@@ -83,7 +70,6 @@ type RenderResult struct {
 	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems in the version kept, which the model should fix with another version"`
 }
 
-// View is a version of a canvas as canvas.watch lists it.
 type View struct {
 	Canvas  string `json:"canvas"`
 	Version int    `json:"version" jsonschema:"this version's number, counting from 1"`
@@ -101,8 +87,6 @@ type chatParams struct {
 	Chat id.Chat `json:"chat"`
 }
 
-// Canvases is every version of every canvas of a chat, as canvas.watch sends
-// them.
 type Canvases struct {
 	api.Object
 
@@ -119,8 +103,6 @@ type readParams struct {
 	Version int     `json:"version,omitzero" jsonschema:"the version to read, counting from 1; the latest when left out"`
 }
 
-// Drawn is a version of a canvas with its compiled code, as canvas.read
-// answers.
 type Drawn struct {
 	api.Object
 
@@ -129,7 +111,6 @@ type Drawn struct {
 	State api.JSONObject `json:"state,omitzero" jsonschema:"what the owner left set in this version, by the key the canvas keeps it under; the canvas starts from it"`
 }
 
-// StateParams are the params of canvas.state.
 type StateParams struct {
 	api.Object
 
@@ -139,7 +120,6 @@ type StateParams struct {
 	State   api.JSONObject `json:"state" jsonschema:"every value the canvas keeps, by key, in place of what was saved before"`
 }
 
-// ReportParams are the params of canvas.report.
 type ReportParams struct {
 	api.Object
 
@@ -150,9 +130,6 @@ type ReportParams struct {
 	Error   string  `json:"error,omitzero" jsonschema:"what failed to load or render"`
 }
 
-// Service keeps the canvases agents draw, with every version of each: an
-// agent that draws a canvas again by its ID adds a version at the call that
-// drew it.
 type Service struct {
 	records *store.Store
 	draw    api.Callback[ClientRenderParams, api.None, ClientRenderResult]
@@ -160,7 +137,6 @@ type Service struct {
 	drafts  drafts
 }
 
-// New returns the service. It keeps the canvases in records.
 func New(records *store.Store) *Service {
 	service := api.NewService[api.Owner](
 		"canvas",
@@ -215,7 +191,6 @@ func New(records *store.Store) *Service {
 	return s
 }
 
-// Methods returns the API methods the service serves.
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
@@ -234,8 +209,6 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	if !chatFound {
 		return RenderResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.render: there is no chat %s", p.Chat)}
 	}
-	// A canvas to add to that isn't there is the model's to fix, before
-	// anything is compiled or drawn.
 	missing := RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}
 	if !canvasFound {
 		return missing, nil
@@ -380,8 +353,6 @@ func view(c store.Canvas) View {
 	return View{Canvas: c.ID, Version: c.Version, Latest: c.Latest, Call: c.Call, Title: c.Title, Runtime: c.Runtime, Height: c.Height, Error: c.Error}
 }
 
-// newID names a canvas in a few characters the model can repeat to add a
-// version to it.
 func newID() string {
 	var b [5]byte
 	_, _ = rand.Read(b[:])

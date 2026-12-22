@@ -11,13 +11,22 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
 
+const waits = "NYTE_TEST_WAITS"
+
+func init() {
+	if os.Getenv(waits) != "" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+}
+
 func TestEndKillsTaggedAndSubtaggedChildren(t *testing.T) {
 	t.Parallel()
 
 	tag := uuid.NewV7().String()
 	start := func(envTag string) (*exec.Cmd, <-chan struct{}) {
-		cmd := exec.CommandContext(t.Context(), "sleep", "60")
-		cmd.Env = append(os.Environ(), tree.Var+"="+envTag)
+		cmd := exec.CommandContext(t.Context(), os.Args[0])
+		cmd.Env = append(os.Environ(), waits+"=1", tree.Var+"="+envTag)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

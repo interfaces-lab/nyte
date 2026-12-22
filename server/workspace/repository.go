@@ -27,7 +27,9 @@ type repository struct {
 	pruning                   *sync.RWMutex
 	status                    *status
 	cursor                    Cursor
-	woken                     chan struct{}
+	woken, looked             chan struct{}
+	rested                    time.Time
+	pause                     time.Duration
 	stale                     bool
 	generation, comparedAt    uint64
 	takenAt                   uint64
@@ -48,7 +50,8 @@ func locate(ctx context.Context, folder string) (*repository, error) {
 func (r *repository) follow(dir string) error {
 	r.snapshots, r.index = filepath.Join(dir, "objects", key(r.commonDir)), filepath.Join(dir, "indexes", key(r.gitDir))
 	r.env, r.inside = []string{"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + r.snapshots, "GIT_LITERAL_PATHSPECS=1"}, slices.Compact([]string{r.gitDir, r.commonDir})
-	r.cursor, r.woken, r.compared = Cursor(time.Now().UnixNano()), make(chan struct{}), map[comparison][]Changed{}
+	r.cursor, r.compared = Cursor(time.Now().UnixNano()), map[comparison][]Changed{}
+	r.woken, r.looked = make(chan struct{}), make(chan struct{})
 	for _, folder := range []string{r.snapshots, filepath.Dir(r.index)} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err
@@ -77,7 +80,9 @@ func (r *repository) close() {
 	r.stream.Close()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.rested = time.Time{}
 	wakeChan(&r.woken)
+	wakeChan(&r.looked)
 }
 
 func (r *repository) wait() <-chan struct{} {
@@ -94,7 +99,6 @@ nextEvent:
 	for _, event := range events {
 		for _, dir := range r.inside {
 			if inner, ok := relPath(dir, event.Path); ok {
-				// Git writes these without changing what it reports.
 				top, _, _ := strings.Cut(inner, "/")
 				quiet := strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") ||
 					slices.Contains([]string{"ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs"}, top)
@@ -123,6 +127,7 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	if !stale {
 		return st, cursor, nil
 	}
+	began := time.Now()
 	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	read := &status{repository: Repository{Root: r.root}}
 	if err == nil {
@@ -144,7 +149,36 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 		r.status = read
 		r.cursor++
 	}
+	r.pause = restFor * time.Since(began)
+	r.rested = time.Now().Add(r.pause)
+	wakeChan(&r.looked)
 	return r.status, r.cursor, nil
+}
+
+func (r *repository) rest(ctx context.Context) error {
+	settled := time.Now().Add(settleFor)
+	for {
+		r.mu.Lock()
+		looked, stale := r.looked, r.stale
+		wait := max(time.Until(settled), time.Until(r.rested))
+		if stale && wait <= 0 {
+			// WARNING: Whoever is due first looks for every watcher, so push the time on before the others see it has passed.
+			r.rested = time.Now().Add(r.pause)
+		}
+		r.mu.Unlock()
+		if !stale || wait <= 0 {
+			return nil
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-looked:
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		}
+		timer.Stop()
+	}
 }
 
 func (r *repository) settle(ctx context.Context) (Cursor, error) {

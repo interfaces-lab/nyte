@@ -1,6 +1,3 @@
-// Package connections serves the API on the server's Unix sockets, over a
-// WebSocket in text or binary frames, with patches and one DEFLATE stream for
-// the clients that ask for them.
 package connections
 
 import (
@@ -25,11 +22,8 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/keepalive"
-	"github.com/interfaces-lab/nyte/server/internal/webui"
 )
 
-// frameAck and frameAcks are what a binary TagAck and TagAcks frame read as.
-// Neither is a text frame: one sent as text is malformed.
 const (
 	frameAck  api.FrameType = "ack"
 	frameAcks api.FrameType = "acks"
@@ -47,23 +41,14 @@ var (
 	errMalformedText = errors.New(`a frame is {"type":"request","id":"…","method":"…","params":{…}} or {"type":"cancel","id":"…"}, or an event or response frame answering a call the server made`)
 )
 
-// Socket is a Unix socket for [Serve] to listen on.
 type Socket struct {
-	// Path is where the socket is made.
-	Path string
-	// Admit decides who may call on it.
-	Admit Admit
-	// Routes are the HTTP handlers it serves to the owner beside the API,
-	// keyed by pattern.
+	Path   string
+	Admit  Admit
 	Routes map[string]http.Handler
 }
 
-// Admit returns who is calling on r, a request that opens the connection the
-// server numbered connection. It returns an error to refuse the request.
 type Admit func(r *http.Request, connection uint64) (api.Caller, error)
 
-// Owner admits the owner, when the system vouches that the peer runs as the
-// owner's user.
 func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -71,8 +56,6 @@ func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	return api.Owner{}, nil
 }
 
-// Engine admits an engine, known by its connection number, when the system
-// vouches that the peer runs as the owner's user.
 func Engine(r *http.Request, connection uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -112,13 +95,8 @@ type session struct {
 	caller   api.Caller
 	closed   chan struct{}
 
-	// deflate, when the client takes TagDeflated, is the connection's DEFLATE
-	// stream.
 	deflate *stream
 
-	// flowControl turns on with the client's first TagAck. From then on, a
-	// binary snapshot stream waits for the client to acknowledge each event
-	// before it sends the next.
 	flowControl atomic.Bool
 	ackMu       sync.Mutex
 	acks        map[uint64]chan struct{}
@@ -133,8 +111,6 @@ type outgoing struct {
 	arrived chan struct{}
 }
 
-// Serve serves registry on each socket until ctx is done or one of them
-// fails, then lets the requests still running drain for up to 10 seconds.
 func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, sockets ...Socket) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -203,8 +179,6 @@ func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, socket
 	return err
 }
 
-// Handler serves the API's WebSocket and a socket's routes to the callers its
-// Admit lets in.
 type Handler struct {
 	mux       *http.ServeMux
 	admit     Admit
@@ -212,10 +186,6 @@ type Handler struct {
 	open      sync.WaitGroup
 }
 
-// NewHandler returns a Handler that serves registry at GET /api/control and
-// its manifest at GET /api/help. It serves routes to the owner alone, and the
-// web UI at GET / unless routes has its own. Its connections end when ctx is
-// done.
 func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, admit Admit, routes map[string]http.Handler) *Handler {
 	h := &Handler{mux: http.NewServeMux(), admit: admit}
 
@@ -230,9 +200,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 	}
 	for pattern, route := range routes {
 		ownerRoute(pattern, route)
-	}
-	if routes["GET /"] == nil && routes["/"] == nil {
-		ownerRoute("GET /", webui.Handler())
 	}
 
 	h.mux.HandleFunc("GET /api/help", func(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +242,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			compression = websocket.CompressionNoContextTakeover
 		}
 		accepted, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
-			// WARNING: iOS's URLSessionWebSocketTask offers permessage-deflate but fails every compressed frame with a protocol error; only opt-in clients set compress=1.
 			CompressionMode:      compression,
 			CompressionThreshold: 512,
 		}, liveness)
@@ -314,7 +280,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 	return h
 }
 
-// ServeHTTP admits the caller and serves the request as them.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	caller, err := h.admit(r, h.connected.Add(1))
 	if err != nil {
@@ -324,7 +289,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 }
 
-// Wait waits until every connection h serves has ended.
 func (h *Handler) Wait() { h.open.Wait() }
 
 func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
@@ -333,7 +297,6 @@ func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
 	_ = json.MarshalWrite(w, err)
 }
 
-// serve answers the session until it ends, and says why it ended.
 func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 	s.conn.SetReadLimit(16 << 20)
 	ctx, hangUp := context.WithCancelCause(offer.Bind(context.WithoutCancel(server), s))
@@ -364,6 +327,9 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			}
 		}
 		s.mu.Unlock()
+		if server.Err() != nil {
+			why = api.ErrStopping
+		}
 		hangUp(why)
 		<-settled
 	}
@@ -475,6 +441,10 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			s.mu.Lock()
 			cancel := cancels[key]
 			s.mu.Unlock()
+			if server.Err() != nil {
+				// The engine lets go of its runs as it is stopped with the server.
+				hangUp(api.ErrStopping)
+			}
 			if cancel != nil {
 				cancel()
 			}
@@ -517,7 +487,8 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			lastOrdered = answered
 		}
 		method := call.Method
-		patchable := key.binary && (s.registry.Snapshots(method) || s.registry.Repeatable(method))
+		snapshots := s.registry.Snapshots(method)
+		patchable := key.binary && (snapshots || s.registry.Repeatable(method))
 		var ackCh chan struct{}
 		if patchable {
 			ackCh = make(chan struct{}, 1)
@@ -534,17 +505,27 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			}
 			callCtx := running
 			var emit func(jsontext.Value) error
-			if !patchable {
-				emit = func(event jsontext.Value) error {
-					return s.writeReply(key, TagEvent, event, nil)
+			write := func(tag byte) func(jsontext.Value) error {
+				return func(payload jsontext.Value) error {
+					return s.writeAcked(running, ackCh, appendBinaryReply(nil, tag, key.number, payload, nil))
 				}
-			} else {
+			}
+			switch {
+			case !patchable:
+				emit = func(event jsontext.Value) error { return s.writeReply(key, TagEvent, event, nil) }
+			case snapshots:
+				callCtx, emit = api.WithPatchEmitter(running, write(TagPatch)), write(TagEvent)
+			default:
 				var last jsontext.Value
-				callCtx = api.WithPatchEmitter(running, func(patch jsontext.Value) error {
-					return s.writePatch(running, key, &last, ackCh, patch)
-				})
 				emit = func(event jsontext.Value) error {
-					return s.writeEvent(running, key, &last, ackCh, event)
+					before := last
+					last = event
+					if len(before) > 0 && len(event) >= patchFrom {
+						if patch := api.DiffJSON(before, event); len(patch) < len(event)/4*3 {
+							return write(TagPatch)(patch)
+						}
+					}
+					return write(TagEvent)(event)
 				}
 			}
 			result, refused := s.invoke(callCtx, method, call.Params, emit)
@@ -595,30 +576,6 @@ func (s *session) sendResponse(id callID, result jsontext.Value, refused *api.Er
 	}
 }
 
-// writeEvent sends a binary snapshot stream's event, as a patch on last when
-// the patch is clearly smaller.
-func (s *session) writeEvent(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, event jsontext.Value) error {
-	before := *last
-	*last = event
-	if len(before) > 0 && len(event) >= patchFrom {
-		if patch := api.DiffJSON(before, event); len(patch) < len(event)/4*3 {
-			return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
-		}
-	}
-	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagEvent, id.number, event, nil))
-}
-
-// writePatch sends patch, which the method made itself, as a TagPatch frame.
-// It clears last, so the next event goes out whole instead of as a diff on an
-// event the client no longer holds.
-func (s *session) writePatch(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, patch jsontext.Value) error {
-	*last = nil
-	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
-}
-
-// writeAcked writes frame, a binary snapshot stream's. Once the client has
-// sent a TagAck, it then waits until the client acknowledges the frame or ctx
-// ends.
 func (s *session) writeAcked(ctx context.Context, ackCh <-chan struct{}, frame []byte) error {
 	select {
 	case <-ackCh:
@@ -648,8 +605,6 @@ func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refuse
 	return s.writeText(api.ResponseFrame{ID: id.text, Result: api.JSONObject(payload), Error: refused})
 }
 
-// writeBinary sends frame, through the connection's DEFLATE stream when the
-// client takes TagDeflated and frame is long enough to gain from it.
 func (s *session) writeBinary(frame []byte) error {
 	if s.deflate == nil || len(frame) < deflateFrom {
 		return keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, frame)
@@ -661,7 +616,6 @@ func (s *session) writeBinary(frame []byte) error {
 		s.deflate.out = bytes.Buffer{}
 	}
 	if err != nil {
-		// The client's inflater missed what the stream holds now.
 		_ = s.conn.CloseNow()
 		return err
 	}
@@ -766,8 +720,6 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 	}
 }
 
-// listen takes the socket at path, replacing whatever a server before left
-// there: the store's lock already keeps a second server from starting.
 func listen(path string, log *slog.Logger) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -802,7 +754,6 @@ func (l ownerOnly) Accept() (net.Conn, error) {
 	}
 }
 
-// Client returns an HTTP client that reaches the server's socket at path.
 func Client(path string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -812,8 +763,6 @@ func Client(path string) *http.Client {
 	}}
 }
 
-// Dial opens the API's WebSocket on the socket at path, serving services to
-// the server.
 func Dial(ctx context.Context, path string, services ...string) (*websocket.Conn, error) {
 	address := "ws://nyte/api/control"
 	if len(services) > 0 {

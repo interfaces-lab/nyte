@@ -4,13 +4,10 @@ const (
 	ringInitialCap = 4 << 10
 )
 
-// ringBuf keeps the last limit bytes written. It starts empty and doubles as
-// it fills, up to limit, so a quiet shell holds a small buffer. Once full it
-// writes over the oldest bytes in place.
 type ringBuf struct {
 	buf   []byte
-	start int // the index of the oldest byte kept
-	size  int // how many bytes are kept
+	start int
+	size  int
 	limit int
 }
 
@@ -59,8 +56,6 @@ func (r *ringBuf) write(p []byte) {
 	}
 }
 
-// grow moves the kept bytes into a buffer of at least needed bytes, doubling
-// from 4 KiB, but no more than limit.
 func (r *ringBuf) grow(needed int) {
 	nextCap := max(len(r.buf), ringInitialCap)
 	for nextCap < needed {
@@ -82,8 +77,6 @@ func (r *ringBuf) grow(needed int) {
 	r.start = 0
 }
 
-// appendRange appends to dst the kept bytes from from up to to, counted from
-// the oldest byte kept. It appends nothing for a range outside what is kept.
 func (r *ringBuf) appendRange(dst []byte, from, to int) []byte {
 	if from >= to || from < 0 || to > r.size {
 		return dst

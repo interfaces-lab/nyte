@@ -16,7 +16,6 @@ type statParams struct {
 	Path abs.Path `json:"path"`
 }
 
-// Stat reports whether a path exists on the server and whether it is a folder.
 type Stat struct {
 	api.Object
 	Exists bool `json:"exists"`

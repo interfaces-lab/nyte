@@ -14,7 +14,6 @@ const (
 	lookAtLogEvery = 5 * time.Minute
 )
 
-// stderrIs reports whether the process writes its stderr to file.
 func stderrIs(file os.FileInfo) bool {
 	stderr, err := os.Stderr.Stat() //nolint:forbidigo // server run's log is the process's own stderr.
 	return err == nil && os.SameFile(stderr, file)

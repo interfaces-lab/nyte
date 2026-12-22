@@ -1,0 +1,32 @@
+{
+  "revision": 7,
+  "oldest_client": 3,
+  "oldest_server": 0,
+  "since": {
+    "app.Memory.logs": 4,
+    "app.Memory.screens": 4,
+    "app.Work.documents": 1,
+    "canvas.ClientRenderResult.findings": 1,
+    "chats.LiveItem.calls": 5,
+    "chats.LiveItem.child": 5,
+    "chats.Row.project": 1,
+    "chats.Row.settled": 1,
+    "chats.UsageChat.project": 1,
+    "chats.settle": 1,
+    "desks.BenchTab.refs": 3,
+    "desks.BenchTab.slot": 3,
+    "desks.BenchTab.state": 3,
+    "desks.change": 3,
+    "desks.create": 3,
+    "desks.watch": 3,
+    "files.list": 7,
+    "git.refs.result.default": 6,
+    "server.rename.result.oldest_client": 2,
+    "server.rename.result.revision": 2,
+    "server.stop.params.if_safe": 1,
+    "server.version.result.oldest_client": 2,
+    "server.version.result.revision": 2,
+    "server.watch.events.oldest_client": 2,
+    "server.watch.events.revision": 2
+  }
+}

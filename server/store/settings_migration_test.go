@@ -13,9 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// migrateSettings opens a copy of template, a database a released build
-// left, with stored as the owner's settings, and answers what they are once
-// the store has migrated it.
 func migrateSettings(t *testing.T, template string, stored map[string]string) map[string]jsontext.Value {
 	t.Helper()
 
@@ -59,8 +56,6 @@ func migrateSettings(t *testing.T, template string, stored map[string]string) ma
 	return migrated
 }
 
-// releasedDatabase writes a database as the released build 73d040bb18 left
-// it, for migrateSettings to copy, and returns its path.
 func releasedDatabase(t *testing.T) string {
 	t.Helper()
 
@@ -69,7 +64,6 @@ func releasedDatabase(t *testing.T) string {
 	return template
 }
 
-// absent stands for a setting the owner never set, in the cases below.
 const absent = ""
 
 func TestTheTwoSleepSwitchesBecomeOneChoice(t *testing.T) {
@@ -86,8 +80,6 @@ func TestTheTwoSleepSwitchesBecomeOneChoice(t *testing.T) {
 				stored["agents.pause_on_sleep"] = pauseOnSleep
 			}
 			want := map[string]string{"storage.snapshot_days": "60"}
-			// Only a Mac the owner let sleep differs from keep_awake, the
-			// default.
 			if keepAwake == "false" {
 				want["agents.sleep"] = `"pause"`
 			}
@@ -147,8 +139,6 @@ func TestTheNotificationSwitchesBecomeOneList(t *testing.T) {
 	}
 }
 
-// sameSettings reports whether got holds exactly the settings in want, each
-// with the same JSON text.
 func sameSettings(got map[string]jsontext.Value, want map[string]string) bool {
 	if len(got) != len(want) {
 		return false

@@ -124,10 +124,6 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 	owner.Call("language.request", params{"folder": dir, "path": "notes.nope", "method": "textDocument/hover", "params": params{}}).AssertCode(api.CodeNotFound)
 }
 
-// TestMain runs the test binary as a language server when a test starts it
-// as one: a server that is asked for diagnostics, as tsgo is, and never
-// publishes them on its own, and that takes changes as edits; or a scripted
-// server, which asks the client what a test tells it to.
 func TestMain(m *testing.M) {
 	switch os.Getenv("NYTE_TEST_LANGUAGE_SERVER") {
 	case "pull":

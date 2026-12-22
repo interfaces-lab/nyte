@@ -15,15 +15,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 )
 
-// socket is a listening socket read from the kernel's TCP tables.
 type socket struct {
 	port    int
 	address netip.Addr
 }
 
-// scan lists the listening TCP sockets in the owner's processes: it reads
-// the kernel's TCP tables, then finds which process holds each socket
-// through /proc. The list is in no order and may repeat a socket.
 func scan() (Listening, error) {
 	uid := []byte(strconv.Itoa(os.Getuid()))
 	sockets := map[string]socket{}
@@ -86,8 +82,6 @@ func scan() (Listening, error) {
 	return found, nil
 }
 
-// readTable adds to sockets, by inode, the listening sockets that uid owns in
-// the TCP table at path, such as /proc/net/tcp. State 0A is TCP_LISTEN.
 func readTable(path string, uid []byte, sockets map[string]socket) error {
 	file, err := os.Open(path) //nolint:gosec // G304: one of the kernel's TCP tables.
 	if err != nil {

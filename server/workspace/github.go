@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -21,19 +22,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/abs"
 )
 
-// GitHub answers come from the GitHub CLI (gh) on the server's machine,
-// signed in as the owner, the way git answers come from the user's git.
-
 const (
 	ghReadWithin   = 10 * time.Second
 	ghCreateWithin = 60 * time.Second
 )
 
-// GHState says whether gh can work for the owner.
 type GHState string
 
-// The states of gh: signed in, not installed, installed but signed out, and
-// failing for another reason.
 const (
 	GHReady     GHState = "ready"
 	GHMissing   GHState = "missing"
@@ -41,15 +36,12 @@ const (
 	GHFailed    GHState = "failed"
 )
 
-// JSONSchema returns the JSON Schema the API checks a GHState against.
 func (GHState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{GHReady, GHMissing, GHSignedOut, GHFailed}}
 }
 
-// CheckState says how a pull request's check is doing.
 type CheckState string
 
-// The states of a check.
 const (
 	CheckPending CheckState = "pending"
 	CheckPassed  CheckState = "passed"
@@ -57,44 +49,33 @@ const (
 	CheckSkipped CheckState = "skipped"
 )
 
-// JSONSchema returns the JSON Schema the API checks a CheckState against.
 func (CheckState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{CheckPending, CheckPassed, CheckFailed, CheckSkipped}}
 }
 
-// PullRequestState says whether a pull request is open, closed or merged.
 type PullRequestState string
 
-// The states of a pull request.
 const (
 	PullRequestOpen   PullRequestState = "open"
 	PullRequestClosed PullRequestState = "closed"
 	PullRequestMerged PullRequestState = "merged"
 )
 
-// JSONSchema returns the JSON Schema the API checks a PullRequestState
-// against.
 func (PullRequestState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PullRequestOpen, PullRequestClosed, PullRequestMerged}}
 }
 
-// OpenedOutcome says whether github.create_pull_request made a pull request
-// or found one open for the branch.
 type OpenedOutcome string
 
-// The outcomes of opening a pull request.
 const (
 	OpenedCreated OpenedOutcome = "created"
 	OpenedExists  OpenedOutcome = "exists"
 )
 
-// JSONSchema returns the JSON Schema the API checks an OpenedOutcome against.
 func (OpenedOutcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OpenedCreated, OpenedExists}}
 }
 
-// GitHubRepository is the GitHub repository a remote of the folder's
-// repository points to.
 type GitHubRepository struct {
 	api.Object
 	Owner  string `json:"owner"`
@@ -103,7 +84,6 @@ type GitHubRepository struct {
 	URL    string `json:"url"`
 }
 
-// Check is one check of a pull request.
 type Check struct {
 	api.Object
 	Name  string     `json:"name"`
@@ -111,7 +91,6 @@ type Check struct {
 	URL   string     `json:"url,omitzero"`
 }
 
-// PullRequest is the pull request of the current branch.
 type PullRequest struct {
 	api.Object
 	Number int              `json:"number"`
@@ -124,8 +103,6 @@ type PullRequest struct {
 	Checks []Check          `json:"checks"`
 }
 
-// GitHub is what github.status reports: whether gh works, who it is signed in
-// as, and the repository and pull request of the folder's branch.
 type GitHub struct {
 	api.Object
 	GH          GHState           `json:"gh"`
@@ -135,7 +112,6 @@ type GitHub struct {
 	PullRequest *PullRequest      `json:"pull_request,omitzero"`
 }
 
-// PullRequestOpened answers github.create_pull_request.
 type PullRequestOpened struct {
 	api.Object
 	Outcome OpenedOutcome `json:"outcome"`
@@ -176,9 +152,6 @@ type ghExit struct {
 	stderr  string
 }
 
-// gh runs the GitHub CLI found on PATH when the call comes, so one
-// installed while the server runs is used. A gh that isn't there is missing,
-// not an error.
 func gh(ctx context.Context, dir string, within time.Duration, input []byte, args ...string) (ghExit, error) {
 	path, err := exec.LookPath("gh")
 	if err != nil {
@@ -188,7 +161,9 @@ func gh(ctx context.Context, dir string, within time.Duration, input []byte, arg
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: gh is the one on PATH, and each value the caller gives goes in joined to its flag, so none is read as an option.
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1", "GIT_TERMINAL_PROMPT=0", "NO_COLOR=1", "LC_ALL=C")
+	configured, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	cmd.Env = append(os.Environ(), fmt.Sprintf("GIT_CONFIG_COUNT=%d", configured+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.fsmonitor", configured), fmt.Sprintf("GIT_CONFIG_VALUE_%d=false", configured),
+		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1", "GIT_TERMINAL_PROMPT=0", "NO_COLOR=1", "LC_ALL=C")
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
@@ -203,8 +178,6 @@ func gh(ctx context.Context, dir string, within time.Duration, input []byte, arg
 	return ghExit{stdout: stdout.Bytes(), stderr: stderr.String()}, nil
 }
 
-// safeURL keeps an https URL with no credentials or port, on one of hosts
-// when any are given, and drops anything else.
 func safeURL(raw string, hosts ...string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Host == "" || (len(hosts) > 0 && !slices.Contains(hosts, u.Hostname())) {
@@ -213,7 +186,6 @@ func safeURL(raw string, hosts ...string) string {
 	return u.String()
 }
 
-// account asks gh which github.com account it is signed in as.
 func account(ctx context.Context, dir string) (GitHub, error) {
 	out, err := gh(ctx, dir, ghReadWithin, nil, "auth", "status", "--hostname", "github.com", "--json", "hosts", "--jq", `[(.hosts["github.com"] // [])[] | {active, state, login}]`)
 	switch {
@@ -250,8 +222,6 @@ func account(ctx context.Context, dir string) (GitHub, error) {
 	return GitHub{GH: GHReady, Login: hosts[at].Login}, nil
 }
 
-// gitHubRemotes lists the remotes that point at a github.com repository,
-// upstream, github and origin first.
 func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, error) {
 	out, err := r.git(ctx, "remote", "-v")
 	if err != nil {
@@ -291,8 +261,6 @@ func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, err
 	return found, nil
 }
 
-// pullHead names the branch HEAD is on the way gh pr takes it: owner:branch
-// when the branch tracks a fork, and empty when HEAD is on no branch.
 func (r *repository) pullHead(ctx context.Context, into GitHubRepository, found []GitHubRepository) (string, error) {
 	out, err := r.git(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	branch := strings.TrimSpace(string(out))
@@ -332,8 +300,6 @@ func checkState(typename, status, conclusion, state string) CheckState {
 	return CheckFailed
 }
 
-// pullRequest reads the pull request gh finds for head, nil when there is
-// none.
 func pullRequest(ctx context.Context, dir string, into GitHubRepository, head string) (*PullRequest, error) {
 	out, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
 	if err != nil {
@@ -378,8 +344,6 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 	return pull, nil
 }
 
-// gitHub reads what the status answers, with the remotes it found and the
-// head it asked about for a call that goes on to open a pull request.
 func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, string, error) {
 	found, err := r.gitHubRemotes(ctx)
 	if err != nil {

@@ -60,10 +60,6 @@ func parityCases() []parityCase {
 	}
 }
 
-// TestParityFixtures checks testdata/parity.json against the snapshots a terminal's screen gives
-// for each case's input. The desktop restores each snapshot in its own emulator, writes the tail
-// to it and to one that read the input, and checks both draw the same screen
-// (apps/desktop/src/renderer/terminal/vt/test/snapshot.test.ts).
 func TestParityFixtures(t *testing.T) {
 	t.Parallel()
 

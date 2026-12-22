@@ -1,6 +1,3 @@
-// Package ports lists the TCP ports the owner's processes listen on, and
-// forwards connections to them over the data lane, so a client on another
-// device can reach a server running on the Nyte server's machine.
 package ports
 
 import (
@@ -22,7 +19,6 @@ const (
 	dialLimit = 10 * time.Second
 )
 
-// Port describes a listening TCP socket owned by a local process.
 type Port struct {
 	Port    int    `json:"port" jsonschema:"the TCP port"`
 	Address string `json:"address" jsonschema:"the address the socket is bound to: 127.0.0.1 or ::1 for this machine alone, 0.0.0.0 or :: for every address"`
@@ -30,7 +26,6 @@ type Port struct {
 	Command string `json:"command,omitzero" jsonschema:"the process's command line, left out when it can't be read"`
 }
 
-// Listening is the snapshot of listening TCP ports that ports.watch sends.
 type Listening struct {
 	api.Object
 
@@ -45,8 +40,6 @@ type forwardParams struct {
 	Host string `json:"host,omitzero" jsonschema:"the host the server connects to, or localhost, the server's own machine, when left out"`
 }
 
-// Forward is the answer to ports.forward: a ticket for one connection, to
-// redeem once on /api/data before it expires.
 type Forward struct {
 	api.Object
 
@@ -54,14 +47,11 @@ type Forward struct {
 	Expires time.Time `json:"expires" jsonschema:"when the ticket can no longer be redeemed"`
 }
 
-// Ports is the service that lists the TCP ports the server's user listens on
-// and forwards connections to them. It is safe for concurrent use.
 type Ports struct {
 	data     *data.Server
 	watching *poll.Group[struct{}, Listening]
 }
 
-// New returns a Ports service that carries forwarded connections on data.
 func New(data *data.Server) *Ports {
 	return &Ports{
 		data: data,
@@ -77,7 +67,6 @@ func New(data *data.Server) *Ports {
 	}
 }
 
-// Methods returns the API methods the service serves.
 func (p *Ports) Methods() []api.Method {
 	const listed = "Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it."
 
@@ -91,8 +80,6 @@ func (p *Ports) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Li
 	return api.None{}, p.watching.Watch(ctx, struct{}{}, emit)
 }
 
-// look scans the listening ports, sorts them by port, address and pid, and
-// drops the duplicates a socket shared by several descriptors leaves.
 func look() (Listening, error) {
 	found, err := scan()
 	if err != nil {

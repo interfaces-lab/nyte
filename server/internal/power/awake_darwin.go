@@ -3,10 +3,11 @@ package power
 /*
 #cgo LDFLAGS: -framework IOKit -framework CoreFoundation
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 
 static IOReturn awakeHold(IOPMAssertionID *id) {
-	CFStringRef reason = CFSTR("Nyte: a paired device is connected or an agent is working");
+	CFStringRef reason = CFSTR("Nyte: keeping the Mac awake for agents and paired devices");
 	return IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn, reason, id);
 }
 
@@ -18,17 +19,14 @@ import "C"
 
 import "fmt"
 
-// Awake keeps the Mac from going to sleep on its own while it holds. A closed
-// lid or a sleep the user asks for still sleeps it. The zero value holds
-// nothing. It isn't safe for concurrent use, so one goroutine owns it.
+func PluggedIn() bool {
+	return C.IOPSGetTimeRemainingEstimate() == C.kIOPSTimeRemainingUnlimited
+}
+
 type Awake struct {
-	// id is the assertion held, or kIOPMNullAssertionID, which is 0.
 	id C.IOPMAssertionID
 }
 
-// Set holds the Mac awake when hold is true, and lets it sleep again when
-// hold is false. Setting what it already is does nothing. It returns an
-// error when macOS refuses, and a refused release still lets go.
 func (a *Awake) Set(hold bool) error {
 	if hold == (a.id != C.kIOPMNullAssertionID) {
 		return nil

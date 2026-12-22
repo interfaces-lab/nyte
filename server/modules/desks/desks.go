@@ -1,8 +1,3 @@
-// Package desks keeps the arrangement every paired device shares: desks,
-// each a named set of chat tabs with their pane layouts, and the workbench
-// of each folder a desk has worked in. The server applies each change as an
-// operation on IDs the caller chose. Each device keeps its own focus, scroll
-// and widths.
 package desks
 
 import (
@@ -18,16 +13,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// lookEvery is how often a watch reads the desks again when no write woke it.
 const lookEvery = time.Minute
 
-// Desks is the service that keeps the desks.
 type Desks struct {
 	store    *store.Store
 	watching *poll.Group[struct{}, DeskList]
 }
 
-// New returns the service. It keeps the desks in s.
 func New(s *store.Store) *Desks {
 	d := &Desks{store: s}
 	d.watching = poll.New(
@@ -40,7 +32,6 @@ func New(s *store.Store) *Desks {
 	return d
 }
 
-// DeskList is every desk in order, as desks.watch sends them.
 type DeskList struct {
 	api.Object
 
@@ -77,14 +68,13 @@ type changeResult struct {
 	Revision int64 `json:"revision"`
 }
 
-const opsDescription = ` Every op names what it changes by ID. tab.open opens new_tab, a whole tab, at index, or last without one. Its layout follows the rules below, and a chat in it can't already be open in another tab. tab.close closes a tab, even the desk's last one. tab.move moves a tab to index. tab.set sets a tab's preview. The pane ops work on layout, which names a chat tab's layout ({"tab":ID}) or a bench's ({"bench":folder}). pane.open opens new_pane at place. It is refused as already_open for a chat that is open in any tab of the desk. pane.move moves pane to place. pane.close closes pane, and is refused as last_pane for a tab's only pane. pane.replace gives pane other content. pane.reorder moves pane to index among the panes of its stack. pane.activate shows pane in its stack and unfolds the collapsed splits around it. pane.resize gives the children of split their sizes, one each, or is refused as invalid_sizes. pane.zoom zooms the group of pane to fill the layout, or ends the zoom when pane is left out. pane.collapse folds or unfolds node, a split's child or a pane in it, as collapsed says. A bench's panes come and go with its tabs, so pane.open, pane.close and pane.replace refuse a bench. bench.open opens bench, a folder's whole bench, when the desk has no bench for the folder or has one with no tabs. bench.add adds bench_tab to the bench of folder, and makes the bench when the desk has none. A bench tab shows in a slot, which is its ID, or editor for the Editor and the files. When the tab's slot has no pane yet, a pane with the ID pane goes at place, or else into the first group that holds a slot of the same kind, or else into the first group that shows. bench.close closes a bench tab, and closes its slot's pane when no tab is left in the slot. bench.set changes a bench tab by patch, which sets only fields of the tab's kind. A place is beside a node, at an edge (start, end, top or bottom) with an optional size, or into a pane or stack at an optional index. A chat tab takes panes only beside others, up to 6 groups. A bench also takes them into stacks, up to 4 groups. Any other place is refused as place_refused. A place that wraps a node in a new split gives the split the ID in split, and one that turns a pane into a stack gives the stack the ID in stack. Without them, the ID is split- or stack- followed by the pane's ID, with -2, -3 and so on added while that ID is in use. The tree keeps its rules after every op. A split holds no split of its own direction unless that child is collapsed. A split of one child becomes that child, and a stack of one pane becomes that pane. A pane placed without a size beside a weighted child takes half of its weight. Beside a fixed length, the length stays and the new pane takes the mean weight of the split's children. A closed pane's weight goes to the child before it, or else to the one after. Every ID in a desk is unique among its tabs, nodes and bench tabs, and a repeated one is refused as id_in_use.`
+const opsDescription = ` Every op names what it changes by ID. tab.open opens new_tab, a whole tab, at index, or last without one. Its layout follows the rules below, and a chat in it can't already be open in another tab. tab.close closes a tab, even the desk's last one. tab.move moves a tab to index. tab.set sets a tab's preview. The pane ops work on layout, which names a chat tab's layout ({"tab":ID}) or a bench's ({"bench":folder}). pane.open opens new_pane at place. It is refused as already_open for a chat that is open in any tab of the desk. pane.move moves pane to place. pane.close closes pane, and is refused as last_pane for a tab's only pane. pane.replace gives pane other content. pane.reorder moves pane to index among the panes of its stack. pane.activate shows pane in its stack and unfolds the collapsed splits around it. pane.resize gives the children of split their sizes, one each, or is refused as invalid_sizes. pane.zoom zooms the group of pane to fill the layout, or ends the zoom when pane is left out. pane.collapse folds or unfolds node, a split's child or a pane in it, as collapsed says. A bench's panes come and go with its tabs, so pane.open, pane.close and pane.replace refuse a bench. bench.open opens bench, a folder's whole bench, when the desk has no bench for the folder or has one with no tabs. bench.add adds bench_tab to the bench of folder, and makes the bench when the desk has none. A bench tab shows in its slot, which is its ID unless it names one to share. When the tab's slot has no pane yet, a pane with the ID pane goes at place, or else into the first group that holds a slot of the same kind, or else into the first group that shows. bench.close closes a bench tab, and closes its slot's pane when no tab is left in the slot. bench.set changes members of a bench tab's state by patch, and leaves the others. A place is beside a node, at an edge (start, end, top or bottom) with an optional size, or into a pane or stack at an optional index. A chat tab takes panes only beside others, up to 6 groups. A bench also takes them into stacks, up to 4 groups. Any other place is refused as place_refused. A place that wraps a node in a new split gives the split the ID in split, and one that turns a pane into a stack gives the stack the ID in stack. Without them, the ID is split- or stack- followed by the pane's ID, with -2, -3 and so on added while that ID is in use. The tree keeps its rules after every op. A split holds no split of its own direction unless that child is collapsed. A split of one child becomes that child, and a stack of one pane becomes that pane. A pane placed without a size beside a weighted child takes half of its weight. Beside a fixed length, the length stays and the new pane takes the mean weight of the split's children. A closed pane's weight goes to the child before it, or else to the one after. Every ID in a desk is unique among its tabs, nodes and bench tabs, and a repeated one is refused as id_in_use.`
 
-// Methods returns the API methods the service serves.
 func (d *Desks) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("desks.watch", "Follow the desks in their order. Each comes with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout. The first event holds every desk. The call sends them all again whenever one changes, and each event replaces what you hold. Cancel the request to stop.", d.watch, api.Repeatable),
 		api.Define("desks.create", "Make a desk with the given id and label, last among the desks. It has one tab with the ID tab, holding one pane with the ID pane, which shows a new draft with the ID draft. The caller makes the IDs, so a resend is safe. An id already used for a desk with the same label answers with that desk as it is and changes nothing. An id used for a desk with another label is refused as id_in_use. Answers with the desk.", d.create, api.Repeatable, api.Ordered),
-		api.Define("desks.change", "Apply ops to a desk in order. Either all of them apply or, when one fails, none do, and the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk in the same write, along with any tab left with no pane. When a terminal is removed, its bench tabs close."+opsDescription, d.change, api.Ordered),
+		api.Define("desks.change", "Apply ops to a desk in order. Either all of them apply or, when one fails, none do, and the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk in the same write, along with any tab left with no pane. A bench tab closes when the chat or terminal in its refs goes the same way."+opsDescription, d.change, api.Ordered),
 	}
 }
 
@@ -102,13 +92,11 @@ func (d *Desks) list(ctx context.Context) (DeskList, error) {
 	return list, err
 }
 
-// body is what a desk's row keeps as JSON.
 type body struct {
 	Tabs    []Tab   `json:"tabs"`
 	Benches []Bench `json:"benches"`
 }
 
-// read reads every desk from the store, in their order.
 func read(ctx context.Context, from store.Reader) ([]Desk, error) {
 	rows, err := store.Desks(ctx, from)
 	if err != nil {
@@ -125,7 +113,6 @@ func read(ctx context.Context, from store.Reader) ([]Desk, error) {
 	return desks, nil
 }
 
-// put saves desk at position in the order of the desks.
 func put(ctx context.Context, tx *store.Tx, desk Desk, position int) error {
 	data, err := json.Marshal(body{Tabs: desk.Tabs, Benches: desk.Benches})
 	if err != nil {
@@ -134,8 +121,6 @@ func put(ctx context.Context, tx *store.Tx, desk Desk, position int) error {
 	return store.PutDesk(ctx, tx, store.Desk{ID: desk.ID, Label: desk.Label, Position: position, Revision: desk.Revision, Body: string(data)})
 }
 
-// edit runs change on the desks in tx, which can change desks in place and
-// add desks after them, and saves those it added or whose revision it raised.
 func (d *Desks) edit(ctx context.Context, change func([]Desk) ([]Desk, error)) error {
 	return d.store.Write(ctx, func(tx *store.Tx) error {
 		was, err := read(ctx, tx)
@@ -215,10 +200,6 @@ func (d *Desks) change(ctx context.Context, _ api.Owner, p changeParams) (change
 	return result, err
 }
 
-// Forget closes what tx took away for good in every desk: the panes of a
-// deleted chat, any tab they leave empty, and the bench tabs of a removed
-// terminal. It serves as [store.Store.Forget], so it runs inside the write
-// that took them away.
 func (d *Desks) Forget(ctx context.Context, tx *store.Tx, gone store.Gone) error {
 	desks, err := read(ctx, tx)
 	if err != nil {

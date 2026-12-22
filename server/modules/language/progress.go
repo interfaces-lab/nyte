@@ -6,26 +6,18 @@ import (
 	"slices"
 )
 
-// Progress is what a server said last of work it reports on, such as
-// loading a project, as language.status answers it.
 type Progress struct {
-	// Title names the work, as the server put it.
-	Title string `json:"title"`
-	// Message is the server's last word on how the work is going.
+	Title      string `json:"title"`
 	Message    string `json:"message,omitzero"`
 	Percentage *int   `json:"percentage,omitzero" jsonschema:"how much is done, from 0 to 100; absent when the server doesn't say"`
 	Done       bool   `json:"done,omitzero" jsonschema:"the work has ended, and no other is going on"`
 }
 
-// work is a piece of work the server reports on, under the token it named
-// it by.
 type work struct {
 	token    string
 	progress Progress
 }
 
-// progressed takes a $/progress notification: work begun, reported on or
-// ended.
 func (in *instance) progressed(params jsontext.Value) {
 	var p struct {
 		Token jsontext.Value `json:"token"`
@@ -70,8 +62,6 @@ func (in *instance) progressed(params jsontext.Value) {
 	}
 }
 
-// progress is the work the server reported on last that is still going on,
-// or else the work it ended last, or nil when it has reported none.
 func (in *instance) progress() *Progress {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -79,6 +69,5 @@ func (in *instance) progress() *Progress {
 		now := in.working[n-1].progress
 		return &now
 	}
-	// What worked points to is never changed once the work has ended.
 	return in.worked
 }

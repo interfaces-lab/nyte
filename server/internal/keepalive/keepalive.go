@@ -1,6 +1,3 @@
-// Package keepalive watches a WebSocket the server accepted: it pings a
-// peer that has gone quiet and closes a connection whose writes stall,
-// without dropping one whose machine was asleep.
 package keepalive
 
 import (
@@ -16,48 +13,30 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Limits are the times a watched connection waits. Time the machine spends
-// asleep doesn't count against them.
 type Limits struct {
-	// Quiet is how long the peer may send nothing before it is pinged.
-	Quiet time.Duration
-	// Answer is how long a ping waits for its pong.
+	Quiet  time.Duration
 	Answer time.Duration
-	// Stall is how long a write may move no bytes before the connection
-	// is closed.
-	Stall time.Duration
+	Stall  time.Duration
 
-	// asleep measures the time the machine has slept. Accept fills in the
-	// real clocks, and tests put in a fake.
 	asleep func() time.Duration
 }
 
 const (
-	// piece is the most bytes a watched connection writes to the network at
-	// once, so a slow write still shows progress between pieces.
-	piece = 16 << 10
-	// fragment is the largest message Write sends as one frame.
+	piece    = 16 << 10
 	fragment = 32 << 10
 
-	// A wall clock this far ahead of the monotonic one means the machine slept.
 	jump = time.Second
 )
 
 var started = time.Now()
 
 // asleep returns how much longer the wall clock has run than the monotonic
-// clock, which stops while the machine sleeps on macOS and Linux. It grows by
-// every sleep, so a peer that went quiet across one gets another window to
-// answer while the network comes back, instead of being dropped as the lid
-// opens.
+// clock, which stops while the machine sleeps on macOS and Linux.
 func asleep() time.Duration {
 	now := time.Now()
 	return now.Round(0).Sub(started.Round(0)) - now.Sub(started)
 }
 
-// Write sends message on ws as one message of kind. It splits a message
-// longer than 32 KiB into fragments, so a ping or pong can go out between
-// them instead of waiting for the whole message.
 func Write(ctx context.Context, ws *websocket.Conn, kind websocket.MessageType, message []byte) error {
 	if len(message) <= fragment {
 		return ws.Write(ctx, kind, message)
@@ -78,20 +57,12 @@ func Write(ctx context.Context, ws *websocket.Conn, kind websocket.MessageType, 
 	return w.Close()
 }
 
-// Session is a WebSocket that [Accept] upgraded, and the watchdog that keeps
-// it alive while it is quiet. Close it on every path once the WebSocket is
-// done: Close ends the watchdog, closes the connection under the WebSocket
-// and waits for the watchdog to return.
 type Session struct {
 	ws      *websocket.Conn
 	conn    *watched
 	watched chan struct{}
 }
 
-// Accept upgrades an HTTP request to a WebSocket, as websocket.Accept does
-// with opts, and starts a watchdog that holds the connection to limits. When
-// the upgrade fails, Accept returns websocket.Accept's error, which has
-// already answered the request. The caller closes the Session.
 func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOptions, limits Limits) (*Session, error) {
 	if limits.asleep == nil {
 		limits.asleep = asleep
@@ -109,20 +80,13 @@ func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOption
 	return s, nil
 }
 
-// Conn returns the session's WebSocket.
 func (s *Session) Conn() *websocket.Conn { return s.ws }
 
-// Close ends the session. Close the WebSocket with a close frame first for a
-// clean end. Otherwise Close cuts the connection off. It never waits on the
-// network, because closing the connection ends whatever the watchdog was
-// sending on it. Calling it again does nothing.
 func (s *Session) Close() {
 	_ = s.conn.Close()
 	<-s.watched
 }
 
-// hijacker wraps the ResponseWriter that websocket.Accept hijacks, so the
-// connection the WebSocket takes over is a watched one.
 type hijacker struct {
 	http.ResponseWriter
 	limits Limits
@@ -144,13 +108,9 @@ func (h *hijacker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return h.conn, buffered, nil
 }
 
-// watched is the network connection under a WebSocket. It notes when the
-// peer last sent anything, and closes itself when a write moves no bytes for
-// limit while the machine is awake.
 type watched struct {
 	net.Conn
-	start time.Time
-	// heard is when the peer last sent anything, as time since start.
+	start  time.Time
 	heard  atomic.Int64
 	limit  time.Duration
 	asleep func() time.Duration
@@ -199,8 +159,6 @@ func (c *watched) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// arm starts the stall timer for a write, noting the sleep and the progress
-// so far. c.mu is held.
 func (c *watched) arm() {
 	c.dozed = c.asleep()
 	c.lastProgress = c.progress.Load()
@@ -211,9 +169,6 @@ func (c *watched) arm() {
 	}
 }
 
-// stall runs when the stall timer fires. It closes c when the write in
-// progress has moved no bytes since arm and the machine hasn't slept, and
-// waits another limit otherwise.
 func (c *watched) stall() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -234,10 +189,6 @@ func (c *watched) Close() error {
 	return c.Conn.Close()
 }
 
-// keepalive pings the peer once it has been quiet for limits.Quiet, and cuts
-// ws off when no answer comes within limits.Answer. It lets the peer off when
-// the machine slept or a write is still moving bytes. It returns when c
-// closes.
 func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 	defer c.cancel()
 
@@ -261,9 +212,6 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 		writing := c.writing
 		c.mu.Unlock()
 		if writing {
-			// A write is in progress, and the stall timer watches it. A ping
-			// now would wait behind the write for coder/websocket's frame
-			// lock, and the library closes a link whose ping waits 5s.
 			quiet.Reset(limits.Quiet)
 			continue
 		}

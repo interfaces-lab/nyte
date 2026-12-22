@@ -14,7 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// The FileChangeTypes of LSP.
 const (
 	fileCreated = 1
 	fileChanged = 2
@@ -22,9 +21,6 @@ const (
 )
 
 type (
-	// watcher is files the server asked to be told of, and the kinds of
-	// change it wants told as WatchKind's bits: 1 created, 2 changed and 4
-	// deleted.
 	watcher struct {
 		glob *regexp.Regexp
 		kind int
@@ -33,8 +29,6 @@ type (
 		URI  string `json:"uri"`
 		Type int    `json:"type"`
 	}
-	// fileFilter is a FileOperationFilter, which says which file moves a
-	// server wants to be told of.
 	fileFilter struct {
 		Scheme  string `json:"scheme"`
 		Pattern struct {
@@ -46,22 +40,13 @@ type (
 		} `json:"pattern"`
 	}
 	pathFilter struct {
-		glob *regexp.Regexp
-		// matches is file or folder, or empty for both.
+		glob    *regexp.Regexp
 		matches string
 	}
 	pathFilters []pathFilter
-	// renames are the moves a server is asked about before they happen,
-	// with workspace/willRenameFiles, and told of after, with
-	// workspace/didRenameFiles.
-	renames struct{ will, did pathFilters }
+	renames     struct{ will, did pathFilters }
 )
 
-// register takes client/registerCapability. It keeps the files a
-// workspace/didChangeWatchedFiles registration names, and starts watching
-// for them the folder the server was started for, which holds its root and,
-// in a repository of several projects, the others its project uses. Files
-// outside that folder are never reported.
 func (in *instance) register(params jsontext.Value) {
 	var p struct {
 		Registrations []struct {
@@ -99,16 +84,12 @@ func (in *instance) register(params jsontext.Value) {
 		in.watchers[r.ID] = watchers
 	}
 	if len(in.watchers) > 0 && in.unwatch == nil && !in.unwatched {
-		// The stream calls back on a goroutine of its own, never while
-		// WatchDisk runs, so starting it under in.mu is safe.
 		if stop, err := workspace.WatchDisk(in.folder, in.changedOnDisk); err == nil {
 			in.unwatch = stop
 		}
 	}
 }
 
-// unregister takes client/unregisterCapability, forgetting the files a
-// registration named.
 func (in *instance) unregister(params jsontext.Value) {
 	var p struct {
 		Unregisterations []struct {
@@ -125,14 +106,11 @@ func (in *instance) unregister(params jsontext.Value) {
 	}
 }
 
-// changedOnDisk tells the server of the changes on disk that its watchers
-// want. A path that is gone is deleted. A path that is there is changed, and
-// then created when the system says it was made or moved in there: the
-// system may say so of a file made a moment before, and a server that took
-// it for new alone would miss that it changed. Changed goes first because
-// tsc --lsp drops a change that follows a create in the same batch. A
-// folder is told of only when made or deleted. When the system lost track
-// of what changed, nothing is told.
+// A path that is there is changed, and then created when the system says it
+// was made or moved in there: the system may say so of a file made a moment
+// before, and a server that took it for new alone would miss that it changed.
+// Changed goes first because tsc --lsp drops a change that follows a create in
+// the same batch.
 func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	in.mu.Lock()
 	var watchers []watcher
@@ -180,9 +158,6 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	}
 }
 
-// globPattern compiles an LSP GlobPattern: a pattern, matched against an
-// absolute path whole when it is absolute and else against its end, or a
-// RelativePattern, matched below its base.
 func globPattern(raw jsontext.Value) (*regexp.Regexp, bool) {
 	var pattern string
 	if json.Unmarshal(raw, &pattern) == nil {
@@ -214,8 +189,6 @@ func globPattern(raw jsontext.Value) (*regexp.Regexp, bool) {
 	return glob, err == nil
 }
 
-// anchor is where a pattern starts to match a path: at its start when the
-// pattern is absolute, and else at the start of any of its names.
 func anchor(pattern string) string {
 	if filepath.IsAbs(pattern) {
 		return "^"
@@ -223,9 +196,6 @@ func anchor(pattern string) string {
 	return "(?:^|/)"
 }
 
-// globRegexp writes an LSP glob as a regular expression: * matches within a
-// name, ? one character of one, ** any names, {a,b} either, and [a-z] or
-// [!a-z] a character of a range or out of one.
 func globRegexp(glob string) string {
 	var b strings.Builder
 	depth := 0
@@ -264,8 +234,6 @@ func globRegexp(glob string) string {
 	return b.String()
 }
 
-// compileFilters compiles the filters for file:// URIs, and skips those for
-// other schemes and those whose glob doesn't compile.
 func compileFilters(filters []fileFilter) pathFilters {
 	var compiled pathFilters
 	for _, f := range filters {
@@ -284,7 +252,6 @@ func compileFilters(filters []fileFilter) pathFilters {
 	return compiled
 }
 
-// match says whether a filter takes path, of kind file or folder.
 func (filters pathFilters) match(path, kind string) bool {
 	for _, f := range filters {
 		if (f.matches == "" || f.matches == kind) && f.glob.MatchString(path) {
@@ -294,7 +261,6 @@ func (filters pathFilters) match(path, kind string) bool {
 	return false
 }
 
-// uriPath is the path a file:// URI names.
 func uriPath(uri string) (string, bool) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" || !filepath.IsAbs(u.Path) {

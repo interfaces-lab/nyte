@@ -16,14 +16,12 @@ type folderRow struct {
 	Project string `json:"project"`
 }
 
-// folderOf returns the folder chats.list shows for chat.
 func (s *scene) folderOf(chat string) string {
 	s.t.Helper()
 
 	return s.placeOf(chat).Folder
 }
 
-// placeOf returns the row chats.list has for chat.
 func (s *scene) placeOf(chat string) folderRow {
 	s.t.Helper()
 
@@ -37,7 +35,6 @@ func (s *scene) placeOf(chat string) folderRow {
 	return folderRow{}
 }
 
-// committed returns a repository with app/main.go in one commit.
 func committed(t *testing.T) *gittest.Repo {
 	t.Helper()
 

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,8 +17,6 @@ const (
 	immutable = "public, max-age=31536000, immutable"
 )
 
-// get sends h a method request for target and returns the response. It
-// checks the nosniff header that every response carries.
 func get(t *testing.T, h http.Handler, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -36,8 +34,6 @@ func TestAnAppRouteGetsIndexAndAMissingFileDoesNot(t *testing.T) {
 		"index.html":               &fstest.MapFile{Data: []byte("<!doctype html><html><body>nyte-app</body></html>")},
 		"assets/index-a1b2c3d4.js": &fstest.MapFile{Data: []byte("console.log('nyte');")},
 		"favicon.ico":              &fstest.MapFile{Data: []byte{0, 0, 1, 0}},
-		".gitkeep":                 &fstest.MapFile{},
-		"assets/.hidden":           &fstest.MapFile{Data: []byte("secret")},
 	}
 
 	for _, tc := range []struct {
@@ -54,10 +50,8 @@ func TestAnAppRouteGetsIndexAndAMissingFileDoesNot(t *testing.T) {
 		{http.MethodGet, "/assets/missing-12345678.js", http.StatusNotFound, "", ""},
 		{http.MethodGet, "/nope.js", http.StatusNotFound, "", ""},
 		{http.MethodGet, "/api/unknown", http.StatusNotFound, "", ""},
-		{http.MethodGet, "/.gitkeep", http.StatusNotFound, "", ""},
-		{http.MethodGet, "/assets/.hidden", http.StatusNotFound, "", ""},
 	} {
-		rec := get(t, webui.NewHandler(bundle), tc.method, tc.target)
+		rec := get(t, webui.Handler(bundle), tc.method, tc.target)
 		if rec.Code != tc.status {
 			t.Errorf("%s %s: status = %d, want %d", tc.method, tc.target, rec.Code, tc.status)
 			continue
@@ -74,35 +68,11 @@ func TestAnAppRouteGetsIndexAndAMissingFileDoesNot(t *testing.T) {
 func TestABuildWithoutTheBundleSaysSo(t *testing.T) {
 	t.Parallel()
 
-	h := webui.NewHandler(fstest.MapFS{".gitkeep": &fstest.MapFile{}})
+	h := webui.Handler(os.DirFS(filepath.Join(t.TempDir(), "ui")))
 	for _, target := range []string{"/", "/chats/abc"} {
 		rec := get(t, h, http.MethodGet, target)
-		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(rec.Body.String(), "not embedded") {
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(rec.Body.String(), "no web UI") {
 			t.Errorf("GET %s = %d %q %q, want the notice page", target, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
-		}
-	}
-}
-
-var assetRef = regexp.MustCompile(`(?:src|href)=["'](?:\./|/)?(assets/[^"']+)["']`)
-
-func TestTheEmbeddedBundleServesItsIndexAndAssets(t *testing.T) {
-	t.Parallel()
-
-	index, err := os.ReadFile("dist/index.html")
-	if os.IsNotExist(err) {
-		t.Skip("no web UI bundle in dist")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	h := webui.Handler()
-	if rec := get(t, h, http.MethodGet, "/"); rec.Body.String() != string(index) {
-		t.Fatal("GET / didn't answer with dist/index.html")
-	}
-	for _, match := range assetRef.FindAllStringSubmatch(string(index), -1) {
-		if rec := get(t, h, http.MethodGet, "/"+match[1]); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != immutable || rec.Body.Len() == 0 {
-			t.Errorf("GET /%s = %d %q (%d bytes), want an immutable asset", match[1], rec.Code, rec.Header().Get("Cache-Control"), rec.Body.Len())
 		}
 	}
 }

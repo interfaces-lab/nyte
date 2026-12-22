@@ -135,8 +135,6 @@ func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	return string(printed), string(told), code
 }
 
-// shellWords splits an example as sh would, as far as examples go: quotes
-// group words, and a word that starts with <, > or | ends the command.
 func shellWords(line string) []string {
 	var (
 		words []string

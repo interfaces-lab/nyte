@@ -16,32 +16,6 @@ import (
 	"unicode/utf16"
 )
 
-// A scripted server is a language server a test drives through
-// workspace/executeCommand, to make it ask the client what a real server
-// asks. Its commands:
-//
-//   - started answers, once the client answered workspace/configuration,
-//     with the initialize params it was sent, the settings it was answered
-//     for the sections it asked for, and those pushed to it with
-//     workspace/didChangeConfiguration.
-//   - apply sends workspace/applyEdit with its argument as the edit, and
-//     answers with what the client answered, before its own answer, and the
-//     text it holds for each file once the client answered, by file name.
-//   - progress sends its arguments as $/progress notifications, after
-//     window/workDoneProgress/create for each token.
-//   - watch registers its argument as the options of a
-//     workspace/didChangeWatchedFiles registration.
-//   - watched waits until the client sent a workspace/didChangeWatchedFiles
-//     change like its argument, and answers with every change sent so far.
-//   - text answers with the text and version the server holds for the URI
-//     its argument names, null when it holds none.
-//   - moving sets the edit it answers workspace/willRenameFiles with; moved
-//     answers with the params of each workspace/didRenameFiles.
-//   - refuse sets the message of the error it answers
-//     workspace/willRenameFiles with instead.
-//   - diagnose sets the message of the one diagnostic it answers
-//     textDocument/diagnostic with for every file, which has none before,
-//     and sends workspace/diagnostic/refresh.
 type scripted struct {
 	out     io.Writer
 	writing sync.Mutex
@@ -61,7 +35,6 @@ type scripted struct {
 	sections   []string
 	willRename jsontext.Value
 	diagnosis  string
-	// configured is closed once the client answered workspace/configuration.
 	configured chan struct{}
 }
 
@@ -82,9 +55,6 @@ type (
 	}
 )
 
-// scriptedServer writes a scripted server to path in dir as an executable,
-// asking for sections at initialized and saying it wants to be asked about
-// moves of files that match willRename.
 func scriptedServer(t *testing.T, dir, path string, sections []string, willRename string) {
 	t.Helper()
 	self, err := os.Executable()
@@ -165,7 +135,6 @@ func (s *scripted) write(m map[string]any) {
 	_, _ = fmt.Fprintf(s.out, "Content-Length: %d\r\n\r\n%s", len(body), body)
 }
 
-// ask sends the client a request and waits for its answer.
 func (s *scripted) ask(method string, params any) jsontext.Value {
 	s.mu.Lock()
 	s.next++
@@ -358,8 +327,6 @@ func (s *scripted) command(name string, arguments []jsontext.Value) any {
 	return nil
 }
 
-// utf16Offset is where a position, whose character counts UTF-16 units,
-// falls in text.
 func utf16Offset(text string, at position) int {
 	lines := strings.SplitAfter(text, "\n")
 	start := len(strings.Join(lines[:min(at.Line, len(lines))], ""))

@@ -17,36 +17,42 @@ import (
 )
 
 type delegateInput struct {
-	Task       nonBlank     `json:"task" jsonschema:"everything the agent is told: what to do and what it needs to know"`
-	Title      string       `json:"title,omitzero" jsonschema:"a few words the owner reads in place of the task"`
-	Model      *chats.Model `json:"model,omitzero" jsonschema:"the model to work on it, by its provider and its ID there; this chat's when left out"`
-	Background bool         `json:"background,omitzero" jsonschema:"return at once with the agent's chat ID, and get the report later as a message"`
+	Task       nonBlank     `json:"task" jsonschema:"all the agent is told"`
+	Title      string       `json:"title,omitzero" jsonschema:"a few words for the owner"`
+	Model      *chats.Model `json:"model,omitzero" jsonschema:"this chat's when left out"`
+	Background bool         `json:"background,omitzero" jsonschema:"return at once; the report arrives as a message"`
+	Worktree   bool         `json:"worktree,omitzero" jsonschema:"work in a git worktree on a new branch from the last commit, without uncommitted changes"`
+	Timeout    int          `json:"timeout,omitzero" jsonschema:"seconds to wait; until it is done when left out"`
 }
 
 func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input delegateInput) (string, chats.Outcome) {
-	delegated, err := b.chats.Delegate(ctx, call, chats.Delegation{Task: string(input.Task), Title: input.Title, Model: input.Model, Background: input.Background})
+	delegated, err := b.chats.Delegate(ctx, call, chats.Delegation{Task: string(input.Task), Title: input.Title, Model: input.Model, Background: input.Background, Worktree: input.Worktree})
 	if err != nil {
 		return "Couldn't start the other agent: " + err.Error(), chats.OutcomeError
 	}
+	place := ""
+	if input.Worktree {
+		place = fmt.Sprintf("\n\nIt works in %[1]s on the branch %[2]s. Once its commits are merged, remove both: git worktree remove \"$(git -C '%[1]s' rev-parse --show-toplevel)\" && git branch -d %[2]s", delegated.Folder, delegated.Branch)
+	}
 	if input.Background {
-		return "Started in " + delegated.Chat.String() + ". Its report will arrive as a message.", chats.OutcomeOK
+		return "Started in " + delegated.Chat.String() + ". Its report will arrive as a message." + place, chats.OutcomeOK
 	}
 
-	awaited, err := b.chats.Await(ctx, call, delegated)
+	awaited, err := b.chats.Await(ctx, call, delegated.Run, time.Duration(input.Timeout)*time.Second)
 	switch {
 	case err != nil:
 		return "Couldn't read the other agent's report: " + err.Error(), chats.OutcomeError
 	case awaited.Working:
-		return delegated.Chat.String() + " is still working. Its report will arrive as a message.", chats.OutcomeOK
+		return delegated.Chat.String() + " is still working. Its report will arrive as a message." + place, chats.OutcomeOK
 	}
-	return awaited.Report, awaited.Outcome
+	return awaited.Report + place, awaited.Outcome
 }
 
 type editInput struct {
-	Path string `json:"path" jsonschema:"the file: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~"`
-	Old  string `json:"old,omitzero" jsonschema:"the text to replace, exactly as the file has it, once unless all is set; leave it out to make a file"`
-	New  string `json:"new" jsonschema:"the text to put in its place, or the whole text of a new file"`
-	All  bool   `json:"all,omitzero" jsonschema:"replace every place old appears"`
+	Path string `json:"path" jsonschema:"absolute, relative to the chat's folder, or under ~"`
+	Old  string `json:"old,omitzero" jsonschema:"the exact text to replace, found once unless all is set; leave it out to make a file"`
+	New  string `json:"new" jsonschema:"the new text, or a new file's whole text"`
+	All  bool   `json:"all,omitzero"`
 }
 
 func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) (string, chats.Outcome) {
@@ -97,13 +103,12 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 }
 
 type shellInput struct {
-	Command    string `json:"command" jsonschema:"the command line to run"`
-	Dir        string `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
-	Background bool   `json:"background,omitzero" jsonschema:"let it go on as a job"`
+	Command    string `json:"command"`
+	Dir        string `json:"cwd,omitzero" jsonschema:"an absolute path; the chat's folder when left out"`
+	Background bool   `json:"background,omitzero"`
 }
 
 func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
-	// An empty cwd is a left-out one, as a model sends it.
 	dir := cmp.Or(input.Dir, call.Folder, b.home)
 	switch {
 	case dir == "":
@@ -118,7 +123,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	progress := newStreamed(call)
 	defer progress.stop()
 
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: progress, Ledger: b.chats.Trees})
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: progress, Ledger: b.trees})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
@@ -127,7 +132,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	note, outcome := "", chats.OutcomeOK
 	switch {
 	case exit.Killed:
-		note, outcome = "Stopped before it finished.", chats.OutcomeStopped
+		note, outcome = chats.CutOff(ctx), chats.OutcomeStopped
 	case exit.Code != 0:
 		note, outcome = fmt.Sprintf("Exit code %d.", exit.Code), chats.OutcomeError
 	}
@@ -142,7 +147,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 
 type sendInput struct {
 	Chat id.Chat  `json:"chat" jsonschema:"the subagent's chat ID"`
-	Text nonBlank `json:"text" jsonschema:"the message"`
+	Text nonBlank `json:"text"`
 }
 
 func (b *Broker) send(ctx context.Context, call *chats.ToolCall, input sendInput) (string, chats.Outcome) {
@@ -202,8 +207,6 @@ func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agen
 	return transcript.String(), chats.OutcomeOK
 }
 
-// truncate cuts s at limit bytes on a whole character, ending it with … when
-// it cut.
 func truncate(s string, limit int) string {
 	if len(s) <= limit {
 		return s

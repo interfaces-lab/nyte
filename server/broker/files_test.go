@@ -50,7 +50,6 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		"sub/a.txt": "a\n",
 	})
 
-	// wideShown is how many of wide.txt's lines fit in the 32 KB read shows.
 	wideShown := 0
 	for size := len(fmt.Sprintf("%d\t%s", 1, wide)); size <= 32<<10; size += 1 + len(fmt.Sprintf("%d\t%s", wideShown+1, wide)) {
 		wideShown++

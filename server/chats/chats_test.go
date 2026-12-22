@@ -1632,7 +1632,6 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 		name    string
 		leave   func(*scene)
 		turns   []string
-		reason  string
 		waiting []string
 		held    bool
 	}{
@@ -1646,13 +1645,13 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 			waiting: []string{"later"},
 		},
 		{
-			name: "a running run with a call open fails as interrupted and the next message starts",
+			name: "a running run with a call open goes back in the queue, and the call's result is unknown",
 			leave: func(s *scene) {
 				s.call("c1")
 				s.Restart()
 			},
-			turns:  []string{"failed: first", "queued: later"},
-			reason: "interrupted: the server stopped while the run was running",
+			turns:   []string{"queued: first"},
+			waiting: []string{"later"},
 		},
 		{
 			name: "a stopping run is stopped and its inbox stays held",
@@ -1679,8 +1678,8 @@ func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 
 			seen := s.read(s.chat)
 
-			if got := turns(seen); !slices.Equal(got, c.turns) || seen.Runs[0].Error != c.reason {
-				t.Errorf("after a restart the runs are %q with %q, want %q with %q", got, seen.Runs[0].Error, c.turns, c.reason)
+			if got := turns(seen); !slices.Equal(got, c.turns) || seen.Runs[0].Error != "" {
+				t.Errorf("after a restart the runs are %q with %q, want %q with no error", got, seen.Runs[0].Error, c.turns)
 			}
 
 			if got := texts(seen.Inbox); !slices.Equal(got, c.waiting) || seen.Chat.Held != c.held {
@@ -1735,16 +1734,6 @@ func TestARunRemembersItsFolderBeforeAndAfterHoweverItEnds(t *testing.T) {
 				s.ends(tool, s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.live()}))
 			},
 			status: "stopped",
-		},
-		{
-			name:     "a run a restart fails is snapshotted by the next server",
-			snapshot: true,
-			end: func(s *scene, tool *extensiontest.Call, running *nytetest.Stream) {
-				ran(tool, running)
-				s.call("left open")
-				s.Restart()
-			},
-			status: "failed",
 		},
 		{
 			name: "a server that takes no snapshots has none",

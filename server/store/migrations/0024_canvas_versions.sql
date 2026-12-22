@@ -1,9 +1,3 @@
--- A canvas keeps every version an agent drew of it, numbered from 1. Each
--- version is shown at the tool call that drew it and keeps the state the
--- owner left in it, such as a slider's value, as JSON.
---
--- A canvas drawn before keeps only its last draw, at the call that first drew
--- it, as its version 1.
 CREATE TABLE canvas_versions (
 	chat TEXT NOT NULL REFERENCES chats (id),
 	canvas TEXT NOT NULL,

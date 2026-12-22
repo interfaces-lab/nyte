@@ -23,12 +23,12 @@ type readResult struct {
 }
 
 func (c *Chats) readFile(ctx context.Context, engine api.Engine, p readParams) (readResult, error) {
-	run, work, err := c.requireClaimed(ctx, c.store, p.Run, engine)
+	work, err := c.claimed(ctx, p.Run, engine)
 	if err != nil {
 		return readResult{}, err
 	}
 	if work.folder == "" {
-		return readResult{}, apiErrf(api.CodeBadRequest, "runs.read: chat %s has no folder", run.Chat)
+		return readResult{}, apiErrf(api.CodeBadRequest, "runs.read: chat %s has no folder", work.chat)
 	}
 
 	target := p.Path

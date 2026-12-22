@@ -266,10 +266,20 @@ func TestNotifyingAgainReplacesTheRecordAndOnlyItsConnectionMay(t *testing.T) {
 	until(seen, lacks("mcp/github"))
 }
 
+func newActivity(t *testing.T, steer activity.Steer) *activity.Activity {
+	t.Helper()
+
+	doing, err := activity.New(activity.Options{Steer: steer, Wake: func(id.Chat) {}, Blocked: func(id.Chat) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doing
+}
+
 func TestAnActOnABlockedRecordFailsWhenItsHolderLetsGoBeforeTakingIt(t *testing.T) {
 	t.Parallel()
 
-	doing := activity.New(nil)
+	doing := newActivity(t, func(context.Context, id.Chat, string, string) error { return nil })
 	owner := nytetest.NewRegistry(t, api.NewRegistry(doing.Methods()...)).Owner()
 	seen := owner.Watch("activity.watch", params{})
 
@@ -418,7 +428,7 @@ func TestALateAnswerThatCantReachItsChatStaysForAnotherUnlessTheChatIsGone(t *te
 	t.Parallel()
 
 	asked, outcome := make(chan string), make(chan error)
-	doing := activity.New(func(_ context.Context, _ id.Chat, _, text string) error {
+	doing := newActivity(t, func(_ context.Context, _ id.Chat, _, text string) error {
 		select {
 		case asked <- text:
 		case <-t.Context().Done():

@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -173,7 +172,7 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 	s.Owner().Watch("turns.watch", params{"chat": s.chat}).Until(func(j *nytetest.JSON) bool { return j.Decode[[]run]("runs")[0].After != "" })
 }
 
-func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
+func TestAHeldRunIsQueuedAgainAfterARestart(t *testing.T) {
 	t.Parallel()
 
 	s := start(t)
@@ -190,8 +189,11 @@ func TestRunsHoldRecoverDoesNotRequeue(t *testing.T) {
 	s.Restart()
 
 	s.Owner().Call("chats.read", params{"chat": regular}).JSON().Count("runs", 1).Equals("runs.0.status", "queued")
-	s.Owner().Call("chats.read", params{"chat": external}).JSON().Count("runs", 1).Equals("runs.0.status", "failed").
-		Where("runs.0.error", func(why string) bool { return strings.Contains(why, "interrupted") })
+	s.Owner().Call("chats.read", params{"chat": external}).JSON().Count("runs", 1).Equals("runs.0.status", "queued")
+
+	engine := enginetest.New(s.App)
+	engine.Claim().Equals("chat.id", regular).Missing("cut_off")
+	engine.Claim().Equals("chat.id", external).Equals("cut_off", true)
 }
 
 func TestRunsContinueAndMultiRunViews(t *testing.T) {

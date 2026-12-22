@@ -4,7 +4,6 @@ import (
 	"fmt"
 )
 
-// serverMemory is what server.memory reports.
 type serverMemory struct {
 	Footprint   int64 `json:"footprint,omitzero"`
 	Budget      int64 `json:"budget"`
@@ -16,8 +15,6 @@ type serverMemory struct {
 	Connections int   `json:"connections"`
 }
 
-// row is the Memory row of nyte server status: the footprint against its
-// budget, or what Go and SQLite hold where the system can't say.
 func (m *serverMemory) row() row {
 	held := m.Footprint
 	if held == 0 {

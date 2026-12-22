@@ -1,8 +1,3 @@
-// Command mobile seeds a fresh home with chats of 20, 200 and 2,000 turns, and
-// 30 background chats of two turns each so chats.watch has a list to send,
-// and serves it as nyte server run does. It prints the three bench chats as
-// one JSON line, then a line of its CPU time and allocations on each SIGUSR1,
-// for scripts/mobile-bench to read per delta.
 package main
 
 import (
@@ -14,7 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
+	"runtime/metrics"
+	"runtime/pprof"
 	"strings"
 	"syscall"
 	"time"
@@ -29,14 +25,15 @@ import (
 
 func main() {
 	home := flag.String("home", "", "the server's home, made fresh")
+	profile := flag.String("cpuprofile", "", "write a CPU profile of the serving here")
 	flag.Parse()
-	if err := run(*home); err != nil {
+	if err := run(*home, *profile); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(home string) error {
+func run(home, profile string) error {
 	dir := filepath.Join(home, "server")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -73,23 +70,35 @@ func run(home string) error {
 	signal.Notify(usage, syscall.SIGUSR1)
 	go func() {
 		for range usage {
-			var ru syscall.Rusage
-			_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-			var ms runtime.MemStats
-			runtime.ReadMemStats(&ms)
-			cpu := time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
-			fmt.Printf(`{"cpuUs":%d,"totalAlloc":%d}`+"\n", cpu.Microseconds(), ms.TotalAlloc)
+			allocs := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+			metrics.Read(allocs)
+			fmt.Printf(`{"cpuUs":%d,"childrenUs":%d,"totalAlloc":%d}`+"\n", cpuUs(syscall.RUSAGE_SELF), cpuUs(syscall.RUSAGE_CHILDREN), allocs[0].Value.Uint64())
 		}
 	}()
 
+	if profile != "" {
+		file, err := os.Create(filepath.Clean(profile))
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		if err := pprof.StartCPUProfile(file); err != nil {
+			return err
+		}
+		defer pprof.StopCPUProfile()
+	}
 	return connections.Serve(ctx, srv.API, log,
 		connections.Socket{Path: filepath.Join(dir, "nyte.sock"), Admit: connections.Owner, Routes: srv.Routes},
 		connections.Socket{Path: filepath.Join(dir, "engine.sock"), Admit: connections.Engine},
 	)
 }
 
-// seed writes 30 small chats, so chats.watch has a list to send, and the
-// three chats the bench opens, and prints those by their turns.
+func cpuUs(who int) int64 {
+	var used syscall.Rusage
+	_ = syscall.Getrusage(who, &used)
+	return (used.Utime.Nano() + used.Stime.Nano()) / 1000
+}
+
 func seed(ctx context.Context, path string) error {
 	st, err := store.Open(ctx, path)
 	if err != nil {

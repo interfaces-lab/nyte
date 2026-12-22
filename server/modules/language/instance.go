@@ -26,16 +26,11 @@ import (
 )
 
 const (
-	saidLimit      = 4 << 10
-	methodNotFound = -32601
-	// incrementalSync is the TextDocumentSyncKind of a server that takes a
-	// change to a document as the edits that made it.
+	saidLimit       = 4 << 10
+	methodNotFound  = -32601
 	incrementalSync = 2
 )
 
-// capabilities are what the client side of each server says it handles. What
-// goes to the editor, such as completions and code actions, passes through
-// untouched. What the server asks the client for is handled in answer.
 var capabilities = jsontext.Value(`{
 	"window": {"workDoneProgress": true},
 	"workspace": {
@@ -105,21 +100,15 @@ var capabilities = jsontext.Value(`{
 	}
 }`)
 
-// instance is one running language server for one project root.
 type instance struct {
-	server *server
-	// root is the project's root, and folder the folder it was found in,
-	// which holds it: the folder the owner opened.
+	server       *server
 	root, folder string
 	files        *workspace.Workspace
 	cmd          *exec.Cmd
 	tree         tree.Tree
 	trees        *tree.Ledger
 
-	ready, done chan struct{}
-	// pulling, incremental, legend and renames are written once by
-	// initialize before ready closes. incremental says the server takes a
-	// change as edits, and renames which file moves it is told of.
+	ready, done          chan struct{}
 	pulling, incremental bool
 	legend               legend
 	renames              renames
@@ -132,26 +121,18 @@ type instance struct {
 
 	said tail
 
-	mu      sync.Mutex
-	state   State
-	message string
-	next    int64
-	waiting map[int64]chan message
-	pushed  map[string]*pushed
-	broke   error
-	// holds counts the users of each file, relative to root, and idle
-	// shuts the instance down once there are none.
-	holds map[string]int
-	idle  *time.Timer
-	// refreshed is closed when the server asks for its diagnostics again.
+	mu        sync.Mutex
+	state     State
+	message   string
+	next      int64
+	waiting   map[int64]chan message
+	pushed    map[string]*pushed
+	broke     error
+	holds     map[string]int
+	idle      *time.Timer
 	refreshed chan struct{}
-	// working is the work the server reports on, latest last, and worked
-	// the work it ended last.
-	working []work
-	worked  *Progress
-	// watchers are the files the server asked to be told of, by the ID it
-	// registered them with. unwatch stops watching folder. unwatched says
-	// the server has exited, and nothing more is watched for it.
+	working   []work
+	worked    *Progress
 	watchers  map[string][]watcher
 	unwatch   func()
 	unwatched bool
@@ -201,9 +182,6 @@ type (
 	}
 )
 
-// launch starts argv as the server s for root, found in folder, in a session
-// of its own whose processes carry a tag recorded in trees until they have
-// all ended.
 func launch(ctx context.Context, s *server, argv []string, root, folder string, files *workspace.Workspace, trees *tree.Ledger) *instance {
 	in := &instance{
 		server:    s,
@@ -251,6 +229,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		return in
 	}
 	in.tree.Session = in.cmd.Process.Pid
+	_ = trees.Lead(in.tree.Tag, in.tree.Session)
 
 	go in.read(ctx, stdout)
 	go in.wait()
@@ -258,8 +237,6 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 	return in
 }
 
-// initialize runs the LSP handshake and keeps what the server says it can
-// do. It closes in.ready when done, with in ready or failed.
 func (in *instance) initialize(ctx context.Context) {
 	defer close(in.ready)
 
@@ -341,8 +318,6 @@ func (in *instance) initialize(ctx context.Context) {
 	in.mu.Unlock()
 }
 
-// shutdown asks the server to exit, and kills it when it hasn't by the time
-// ctx ends.
 func (in *instance) shutdown(ctx context.Context) {
 	if _, err := in.call(ctx, "shutdown", nil); err == nil {
 		_ = in.notify("exit", nil)
@@ -365,8 +340,6 @@ func (in *instance) closeStdin() {
 	}
 }
 
-// read takes the server's messages until its stdout ends. A server whose
-// stdout breaks framing is killed.
 func (in *instance) read(ctx context.Context, stdout io.Reader) {
 	err := in.receive(ctx, bufio.NewReader(stdout))
 	in.closeStdin()
@@ -378,8 +351,7 @@ func (in *instance) read(ctx context.Context, stdout io.Reader) {
 	}
 }
 
-// wait waits for the server to exit, then ends what it left running, such as
-// a tsserver it started. Wait closes stdout once the server has exited, so a
+// Wait closes stdout once the server has exited, so a
 // child that holds it open doesn't keep read going.
 func (in *instance) wait() {
 	exited := in.cmd.Wait()
@@ -411,9 +383,6 @@ func (in *instance) wait() {
 	close(in.done)
 }
 
-// receive reads messages from r and routes each one: an answer to its
-// waiting call, a request to answer, or a notification of diagnostics or
-// progress. It returns when reading fails.
 func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 	for {
 		body, err := frame(r)
@@ -440,7 +409,6 @@ func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 	}
 }
 
-// frame reads one message's headers from r and returns its body.
 func frame(r *bufio.Reader) ([]byte, error) {
 	var length string
 	for {
@@ -469,7 +437,6 @@ func frame(r *bufio.Reader) ([]byte, error) {
 	return body, err
 }
 
-// answered hands the answer m to the call that waits for it, if any.
 func (in *instance) answered(m message) {
 	id, err := strconv.ParseInt(string(m.ID), 10, 64)
 	if err != nil {
@@ -484,8 +451,7 @@ func (in *instance) answered(m message) {
 	}
 }
 
-// answer answers a request the server sent. It runs on a goroutine of its
-// own, so a request the server sends while it works on one of the client's,
+// A request the server sends while it works on one of the client's,
 // such as workspace/applyEdit during workspace/executeCommand, is answered
 // while the client's still waits.
 func (in *instance) answer(ctx context.Context, request message) {
@@ -528,8 +494,6 @@ func (in *instance) answer(ctx context.Context, request message) {
 	_ = in.send(reply)
 }
 
-// publish keeps the diagnostics a textDocument/publishDiagnostics carries
-// and wakes whoever waits on them.
 func (in *instance) publish(params jsontext.Value) {
 	var p struct {
 		URI         string           `json:"uri"`
@@ -551,8 +515,6 @@ func (in *instance) publish(params jsontext.Value) {
 	}
 }
 
-// published returns the diagnostics the server last pushed for uri, and a
-// channel that closes when it pushes again.
 func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -563,8 +525,6 @@ func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
 	return p.diagnostics, p.woken
 }
 
-// pushedFor returns the entry for uri, making it when there is none. The
-// caller holds in.mu.
 func (in *instance) pushedFor(uri string) *pushed {
 	p, ok := in.pushed[uri]
 	if !ok {
@@ -574,9 +534,6 @@ func (in *instance) pushedFor(uri string) *pushed {
 	return p
 }
 
-// sync shows the server the file t names and every document open under its
-// root as their editors share them, and closes the files it was shown before
-// that are no longer open in an editor or held by a user of the instance.
 func (in *instance) sync(t target) (<-chan struct{}, error) {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
@@ -613,7 +570,6 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 	return changed, nil
 }
 
-// hide closes path, which the server was shown. The caller holds in.syncing.
 func (in *instance) hide(path string) error {
 	uri := fileURI(filepath.Join(in.root, path))
 	var params textDocParams
@@ -628,9 +584,6 @@ func (in *instance) hide(path string) error {
 	return nil
 }
 
-// show shows the server path's text as its editors share it: whole when the
-// server hasn't seen it, and as the edits since the version it saw when the
-// server takes edits and they are kept.
 func (in *instance) show(path string) (<-chan struct{}, error) {
 	was, opened := in.shown[path]
 	shared, err := in.files.Text(in.root, path, was.version)
@@ -673,9 +626,6 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 	return shared.Changed, err
 }
 
-// call sends a request and waits for its result. An error the server answers
-// with is a bad_request *api.Error. When ctx ends first, the server is told
-// to cancel the request.
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	in.mu.Lock()
 	in.next++
@@ -715,7 +665,6 @@ func (in *instance) notify(method string, params any) error {
 	return in.send(outMessage{Method: method, Params: params})
 }
 
-// send writes m to the server's stdin, framed with its length.
 func (in *instance) send(m outMessage) error {
 	m.JSONRPC = "2.0"
 	body, err := json.Marshal(m)
@@ -728,7 +677,6 @@ func (in *instance) send(m outMessage) error {
 	return err
 }
 
-// fail marks in failed for reason, unless it failed already.
 func (in *instance) fail(reason string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -743,8 +691,6 @@ func (in *instance) status() (State, string) {
 	return in.state, in.message
 }
 
-// tail is an [io.Writer] that keeps the last 4 KiB written to it. It is safe
-// for concurrent use.
 type tail struct {
 	mu   sync.Mutex
 	kept []byte

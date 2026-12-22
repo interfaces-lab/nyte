@@ -3,6 +3,7 @@ package app_test
 import (
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
@@ -64,7 +65,7 @@ func TestARunWaitingOnTheModelWhenTheServerStopsIsClaimedAgainWithWhatItSaved(t 
 	}
 }
 
-func TestARunWithAToolCallOpenWhenTheServerStopsFailsAndIsNotRunAgain(t *testing.T) {
+func TestARunWithAToolCallOpenWhenTheServerDiesGoesOnWithoutRunningTheCallAgain(t *testing.T) {
 	t.Parallel()
 
 	second, chat, held := stoppedWhile(t, "", func(r *nytetest.App, run string) {
@@ -73,33 +74,59 @@ func TestARunWithAToolCallOpenWhenTheServerStopsFailsAndIsNotRunAgain(t *testing
 
 	after := second.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
 
-	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "failed" {
-		t.Fatalf("after the restart the chat's runs are %+v, want run %s failed, since its call may have run", after.Runs, held.Run.ID)
+	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "queued" {
+		t.Fatalf("after the restart the chat's runs are %+v, want run %s queued again", after.Runs, held.Run.ID)
 	}
 
-	none := second.Engine().Call("runs.claim", params{}).Decode[struct {
-		Run *struct {
-			ID string `json:"id"`
-		} `json:"run"`
-	}]("")
+	claimed := enginetest.New(second).Claim()
+	again := claimed.Decode[claimedAgain]("")
+	last := again.History[len(again.History)-1].Message
 
-	if none.Run != nil {
-		t.Errorf("the engine could claim run %s after the restart, want nothing queued", none.Run.ID)
+	if again.Run.ID != held.Run.ID || last.Call != "call_push" || last.Outcome != "unknown" {
+		t.Errorf("run %s was claimed again ending with %+v, want run %s ending with call_push, outcome unknown, since it may have run", again.Run.ID, last, held.Run.ID)
 	}
+
+	claimed.Call("tools.call", params{"call": "call_push"}).AssertCode(api.CodeConflict)
+	claimed.Finish()
 }
 
-func TestARunThatRanAToolThroughToolsRunFailsAfterARestartAndIsNotRunAgain(t *testing.T) {
+func TestARunStartedByTwoSteersGoesOnAfterARestartWithTheModelItHad(t *testing.T) {
 	t.Parallel()
 
-	second, chat, held := stoppedWhile(t, t.TempDir(), func(r *nytetest.App, run string) {
-		r.Engine().Call("tools.run", params{"run": run, "name": "shell", "input": params{"command": "echo ran"}}).AssertOK()
-	})
+	r := nytetest.New(t)
+	chat := nytetest.NewID("chat")
+	r.Owner().Call("chats.create", params{"id": chat, "model": params{"provider": "acme", "id": "first"}}).AssertOK()
+	sendTo(t, r, chat)
 
-	after := second.Owner().Call("chats.read", params{"chat": chat}).Decode[runRead]("")
+	engine := enginetest.New(r)
+	first := engine.Claim()
+	sendTo(t, r, chat)
+	sendTo(t, r, chat)
+	first.Finish()
+	second := engine.Claim()
+	r.Owner().Call("chats.update", params{"chat": chat, "model": params{"provider": "acme", "id": "later"}}).AssertOK()
 
-	if len(after.Runs) != 1 || after.Runs[0].ID != held.Run.ID || after.Runs[0].Status != "failed" {
-		t.Errorf("after the restart the chat's runs are %+v, want run %s failed, since the command it ran would run again", after.Runs, held.Run.ID)
-	}
+	r.Restart()
+
+	enginetest.New(r).Claim().Equals("run.id", second.ID).Equals("model.id", "first")
+}
+
+func TestAContinuationRunFailsAfterARestart(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	chat := newChat(r)
+	sendTo(t, r, chat)
+
+	engine := enginetest.New(r)
+	first := engine.Claim()
+	reply := first.Reply("done")
+	first.Finish()
+	engine.Continue(chat, reply)
+
+	r.Restart()
+
+	r.Owner().Call("chats.list", nil).JSON().Equals("chats.0.status", "failed")
 }
 
 func TestARunClaimedAgainKeepsTheFolderAsItsFirstClaimFoundIt(t *testing.T) {

@@ -31,9 +31,6 @@ type moveWaitingParams struct {
 	Before *id.Entry `json:"before,omitzero" jsonschema:"the waiting message to put it before; without one it goes last"`
 }
 
-// Answer sends text to a chat as the owner's answer to question, which its
-// agent stopped waiting on. It is delivered as chats.send delivers by default:
-// it joins a live run at its next step, or starts a run.
 func (c *Chats) Answer(ctx context.Context, chat id.Chat, question, text string) error {
 	_, err := c.write(ctx, func(tx *store.Tx) error {
 		saved, err := requireChat(ctx, tx, chat)

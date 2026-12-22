@@ -160,9 +160,9 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 		Sections: []resources.Section{
 			{ID: "project-context", Order: 10, Text: "Instructions from the user and the project, in order; later files are more specific:\n\n" +
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules."},
-			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
-				"In ~/.agents/skills:\n- shared: The home's, folded.\n" +
-				"In ~/.nyte/skills:\n- review: Reviews diffs."},
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's name or description matches the task, read <folder>/<skill>/SKILL.md. Use one marked * only when the user names it.\n" +
+				"In ~/.agents/skills: shared\n" +
+				"In ~/.nyte/skills: review"},
 		},
 		System: "User system.\n",
 	}
@@ -177,10 +177,10 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules.\n\n" +
 				"# " + w.work + "/AGENTS.md\n\nWork rules.\n\n" +
 				"# " + w.project + "/AGENTS.override.md\n\nProject override."},
-			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's name or description matches the task, read <folder>/<skill>/SKILL.md. Use one marked * only when the user names it.\n" +
 				"In " + w.project + "/.agents/skills:\n- shared: The project's.\n" +
-				"In " + w.project + "/.nyte/skills:\n- lint: (no description)\n" +
-				"In ~/.nyte/skills:\n- review: Reviews diffs."},
+				"In " + w.project + "/.nyte/skills:\n- lint\n" +
+				"In ~/.nyte/skills: review"},
 		},
 		System: "User system.\n",
 		Append: "Project append.\n",
@@ -287,7 +287,6 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 		t.Errorf("a skill with CRLF lines and a quoted name is %+v, want the description line one, line two", s)
 	}
 
-	// The same size and time as the broken file, so no stamp can tell them apart.
 	if err := os.WriteFile(broken, []byte("---\nname: fixme\ndescription: Broken.\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -326,8 +325,6 @@ func TestALinkedSkillReturnsWhenItsTargetReappears(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Make the directory and the link old enough for a scan while the target
-	// is missing to be cached. Moving the target changes neither timestamp.
 	past := unix.NsecToTimespec(time.Now().Add(-time.Hour).UnixNano())
 	for _, path := range []string{skills, link} {
 		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{past, past}, unix.AT_SYMLINK_NOFOLLOW); err != nil {

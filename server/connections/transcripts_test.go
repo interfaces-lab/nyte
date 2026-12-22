@@ -14,9 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// transcript is one conversation in testdata/frames.json: every text frame
-// each side sends, in order. The SDK's client test plays the same
-// conversations from the server's side.
 type transcript struct {
 	Name   string   `json:"name"`
 	Serve  []string `json:"serve"`
@@ -72,8 +69,6 @@ func TestTheServerSpeaksEveryTranscript(t *testing.T) {
 		}
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			// Each has its own server: the latest connection serving a
-			// service is the one called.
 			socket, _ := serve(t, transcriptRegistry()...)
 			conn := dial(t, socket, c.Serve...)
 			for _, step := range c.Frames {
@@ -92,8 +87,6 @@ func TestTheServerSpeaksEveryTranscript(t *testing.T) {
 				}
 			}
 
-			// A last call's response must come next: any frame the
-			// transcript doesn't name would arrive before it.
 			send(t, conn, websocket.MessageText, `{"type":"request","id":"last","method":"test.echo","params":{"text":"last"}}`)
 			if got, want := next(t, conn), `response last {"text":"last"}`; got != want {
 				t.Fatalf("after the transcript, the server sent %s, want only %s", got, want)

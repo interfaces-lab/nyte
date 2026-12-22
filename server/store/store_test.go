@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -158,7 +159,7 @@ func TestACursorTravelsAsDecimalDigits(t *testing.T) {
 func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 	t.Parallel()
 
-	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	records, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,20 +186,19 @@ func TestSentFilesReadsMessagesThatCarryNone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := records.WithSentFiles(t.Context(), func(sent []string) error {
-		if len(sent) != 0 {
-			t.Errorf("messages without files named %v", sent)
-		}
-		return nil
-	}); err != nil {
+	sent, err := store.SentFiles(t.Context(), records)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(sent) != 0 {
+		t.Errorf("messages without files named %v", sent)
 	}
 }
 
 func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "nyte.db")
+	path := storetest.Database(t)
 	records, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
 func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	dbPath := filepath.Join(t.TempDir(), "nyte.db")
+	dbPath := storetest.Database(t)
 	s, err := store.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -259,8 +259,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatal("missing chat reported sequence")
 	}
 
-	// asked writes a message of the owner's under parent, with the run it
-	// started done.
 	asked := func(tx *store.Tx, parent *id.Entry) (id.Entry, id.Run, error) {
 		u, r := id.NewEntry(), id.NewRun()
 		if _, err := store.Append(ctx, tx, chat, u, parent, r, body{Role: "user"}); err != nil {
@@ -290,7 +288,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			runs = append(runs, r)
 			userEntries = append(userEntries, u)
 			p := u
-			// On turn 2, include a mid-run compaction (same run).
 			if i == 2 {
 				mc := id.NewEntry()
 				if _, err := store.Append(ctx, tx, chat, mc, &p, r, body{Role: "compaction"}); err != nil {
@@ -303,7 +300,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 				return err
 			}
 			p = a
-			// After turn 3, add a standalone compaction turn (new run).
 			if i == 3 {
 				cr := id.NewRun()
 				runs = append(runs, cr)
@@ -323,11 +319,9 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			head = p
 			parent = &p
 		}
-		// Add an edited sibling of root userEntries[0] and of userEntries[4].
 		if _, _, err := asked(tx, nil); err != nil {
 			return err
 		}
-		// Parent of userEntries[4] is standaloneCompaction.
 		if _, _, err := asked(tx, &standaloneCompaction); err != nil {
 			return err
 		}
@@ -336,7 +330,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify ChatSequence matches DB and survives reopen, rollback, and delete.
 	saved, found, err := store.GetChat(ctx, s, chat)
 	if err != nil || !found {
 		t.Fatalf("GetChat: found=%v err=%v", found, err)
@@ -345,7 +338,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("ChatSequence = (%d, %v), want (%d, true)", seq, ok, saved.Sequence)
 	}
 
-	// Rolled-back write must not advance ChatSequence.
 	_ = s.Write(ctx, func(tx *store.Tx) error {
 		if err := store.RenameChat(ctx, tx, chat, "rolled back"); err != nil {
 			return err
@@ -356,7 +348,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("ChatSequence after rollback = (%d, %v), want (%d, true)", seq, ok, saved.Sequence)
 	}
 
-	// Verify OutlineTail matches suffix of Outline across various maxTurns (7 total turns: 6 user + 1 standalone compaction).
 	full, err := store.Outline(ctx, s, chat, head)
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +361,7 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		{2, true, userEntries[4]},
 		{3, true, standaloneCompaction},
 		{4, true, userEntries[3]},
-		{5, true, userEntries[2]}, // includes mid-run compaction in same turn
+		{5, true, userEntries[2]},
 		{7, false, userEntries[0]},
 		{20, false, userEntries[0]},
 	} {
@@ -390,7 +381,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		}
 	}
 
-	// Verify UserSiblings for non-nil parent and root nil parent.
 	sibs, err := store.UserSiblings(ctx, s, chat, []*id.Entry{&standaloneCompaction, nil})
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +389,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("UserSiblings returned %d rows, want 4 (2 root + 2 under compaction)", len(sibs))
 	}
 
-	// Verify GetRuns and RunsAfter.
 	gotRuns, err := store.GetRuns(ctx, s, []id.Run{runs[2], runs[0], runs[2], runs[1]})
 	if err != nil || len(gotRuns) != 3 || gotRuns[0].ID != runs[2] || gotRuns[1].ID != runs[0] || gotRuns[2].ID != runs[1] {
 		t.Fatalf("GetRuns returned %v, err=%v; want runs 2, 0 and 1, each once in the order first named", gotRuns, err)
@@ -409,7 +398,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("RunsAfter(current) returned %d, err=%v; want 0", len(afterRuns), err)
 	}
 
-	// Verify AttachedFile finds newest file part and ignores missing paths.
 	if err = s.Write(ctx, func(tx *store.Tx) error {
 		u := id.NewEntry()
 		r := runs[len(runs)-1]
@@ -426,8 +414,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("AttachedFile(missing) = (%v, %v), want false, nil", ok, err)
 	}
 
-	// Verify MarkRead advances ChatSequence and Chat.Version without changing
-	// Chat.Sequence, wakes chat watchers, and survives reopen.
 	beforeMark, found, err := store.GetChat(ctx, s, chat)
 	if err != nil || !found {
 		t.Fatalf("GetChat before MarkRead: found=%v err=%v", found, err)
@@ -458,7 +444,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Errorf("ChatSequence after MarkRead = (%d, %v), want (%d, true)", seq, ok, afterMark.Version())
 	}
 
-	// Reopen the store and verify ChatSequences loads max(sequence, marked_at).
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -471,8 +456,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Errorf("ChatSequence after reopen = (%d, %v), want (%d, true)", seq, ok, afterMark.Version())
 	}
 
-	// Verify OutlineTail falls back accurately when >128 off-branch entries sit
-	// between a branch child and its parent.
 	var branchTip id.Entry
 	if err = s.Write(ctx, func(tx *store.Tx) error {
 		offParent := head
@@ -511,7 +494,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("OutlineTail fallback mismatch:\ngot  %v\nwant %v", tailBranch, wantBranch)
 	}
 
-	// Verify DeleteChats clears ChatSequence.
 	if err := s.Write(ctx, func(tx *store.Tx) error {
 		return store.DeleteChats(ctx, tx, []id.Chat{chat})
 	}); err != nil {
@@ -526,7 +508,7 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
 	t.Parallel()
 
 	ctx := t.Context()
-	database := filepath.Join(t.TempDir(), "nyte.db")
+	database := storetest.Database(t)
 	if store.InUse(database) {
 		t.Error("a database nothing opened reads as in use")
 	}
@@ -534,7 +516,6 @@ func TestCheckingWhetherAServerHoldsTheDatabaseNeverKeepsOneFromOpeningIt(t *tes
 		t.Errorf("checking a database nothing opened left %s.lock, %v; InUse in store/store.go only reads the lock file", database, err)
 	}
 
-	// The CLI checks while a server it started opens the database.
 	done := make(chan struct{})
 	checked := make(chan int)
 	go func() {
@@ -587,7 +568,7 @@ func TestALockFileRemovedWhileTheServerRunsIsPutBack(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	database := filepath.Join(t.TempDir(), "nyte.db")
+	database := storetest.Database(t)
 	s, err := store.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)
@@ -616,7 +597,7 @@ func TestAServerWhoseLockAnotherTookStopsWriting(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	database := filepath.Join(t.TempDir(), "nyte.db")
+	database := storetest.Database(t)
 	first, err := store.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)

@@ -23,8 +23,6 @@ type (
 		Range   workspace.Span `json:"range"`
 		NewText string         `json:"newText"`
 	}
-	// change is one step of a WorkspaceEdit: edits to a file's text, or a
-	// file made, moved or removed. Paths are absolute.
 	change struct {
 		kind     string
 		path, to string
@@ -38,7 +36,6 @@ type (
 		Recursive         bool `json:"recursive"`
 		IgnoreIfNotExists bool `json:"ignoreIfNotExists"`
 	}
-	// applied is an ApplyWorkspaceEditResult.
 	applied struct {
 		Applied       bool   `json:"applied"`
 		FailureReason string `json:"failureReason,omitzero"`
@@ -46,7 +43,6 @@ type (
 	}
 )
 
-// The kinds of change.
 const (
 	editText   = "edit"
 	createFile = "create"
@@ -61,8 +57,6 @@ type editParams struct {
 	Edit   api.JSONObject `json:"edit"`
 }
 
-// edit applies a workspace edit the server for a file answered with, as
-// language.apply does.
 func (l *Language) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, error) {
 	_, in, release, err := l.open(ctx, string(p.Folder), p.Path)
 	if err != nil {
@@ -83,8 +77,6 @@ func (l *Language) edit(ctx context.Context, _ api.Owner, p editParams) (api.Non
 	return api.None{}, &api.Error{Code: api.CodeConflict, Message: done.FailureReason + "; nothing was changed"}
 }
 
-// applyEdit applies the edit a workspace/applyEdit request carries, and
-// returns what the server is answered with.
 func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applied {
 	var p struct {
 		Edit jsontext.Value `json:"edit"`
@@ -99,8 +91,6 @@ func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applie
 	return in.apply(ctx, steps)
 }
 
-// changes reads a WorkspaceEdit as the steps it takes, in order: its
-// documentChanges, or else its changes, file by file.
 func changes(raw jsontext.Value) ([]change, error) {
 	var edit struct {
 		Changes         map[string][]textEdit `json:"changes"`
@@ -157,13 +147,6 @@ func changes(raw jsontext.Value) ([]change, error) {
 	return steps, nil
 }
 
-// apply applies the steps of an edit in order, and stops at the first that
-// fails, leaving the steps before it applied. Edits to a file a document
-// holds change the text its editors share and leave it unsaved. Edits to any
-// other file change it on disk. Edits made for a version of a file the server
-// was shown apply only while its text is still that version. An edit made for
-// an older version fails the whole edit before any step is applied. The
-// server is then shown the files it was shown, as they are now.
 func (in *instance) apply(ctx context.Context, steps []change) applied {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
@@ -195,8 +178,6 @@ func (in *instance) apply(ctx context.Context, steps []change) applied {
 	return applied{Applied: true}
 }
 
-// step applies one change in the server's root, or in the file's own folder
-// when it is outside the root.
 func (in *instance) step(ctx context.Context, c change, version string) error {
 	folder, path := filepath.Dir(c.path), filepath.Base(c.path)
 	if rel, ok := in.within(c.path); ok {
@@ -215,7 +196,6 @@ func (in *instance) step(ctx context.Context, c change, version string) error {
 		}
 		return in.files.Create(ctx, folder, path, workspace.Absent)
 	case renameFile:
-		// Outside the root, a file moves only within its own folder.
 		to, err := filepath.Rel(folder, c.to)
 		if err != nil || !filepath.IsLocal(to) || folder != in.root && filepath.Dir(to) != "." {
 			return fmt.Errorf("%s would move to %s, outside %s, which only moves within it", c.path, c.to, in.root)
@@ -261,16 +241,11 @@ func ordered(edits []textEdit) []workspace.Edit {
 	return sequence
 }
 
-// within is path relative to the server's root, and false when it is
-// outside it.
 func (in *instance) within(path string) (string, bool) {
 	rel, err := filepath.Rel(in.root, path)
 	return rel, err == nil && filepath.IsLocal(rel)
 }
 
-// reshow shows the server again the files it was shown that an edit
-// touched, as they are now, and closes those that are gone. The caller holds
-// in.syncing.
 func (in *instance) reshow(touched map[string]bool) {
 	for path := range touched {
 		rel, _ := in.within(path)

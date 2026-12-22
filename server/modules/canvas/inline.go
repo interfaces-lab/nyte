@@ -2,20 +2,11 @@ package canvas
 
 import "strings"
 
-// Island is a UI island in a reply: the body of a fenced code block whose
-// info string is ui. Complete says its closing fence has arrived.
 type Island struct {
 	Source   string
 	Complete bool
 }
 
-// ExtractIslands finds the ui islands in markdown, which may stop anywhere
-// while a reply streams. Fences follow CommonMark: up to three spaces of
-// indent, three or more backticks or tildes, and a closing fence of the same
-// character at least as long. A ```ui inside another fence is that fence's
-// text, not an island. An opening fence is taken once its line ends, so its
-// info string is whole, and a last line that could still grow into the
-// closing fence is left out of the island's source.
 func ExtractIslands(markdown string) []Island {
 	var (
 		islands []Island
@@ -50,7 +41,6 @@ func ExtractIslands(markdown string) []Island {
 		}
 		lead := leadingSpaces(line)
 		if !ui || !ended && lead <= 3 && runOf(line[lead:], char) == len(line)-lead {
-			// The last line could still grow into the closing fence.
 			continue
 		}
 		// CommonMark drops the opening fence's indent from its lines.
@@ -65,7 +55,6 @@ func ExtractIslands(markdown string) []Island {
 	return islands
 }
 
-// openingFence reads line as a code fence's opening line.
 func openingFence(line string) (char byte, length, indent int, info string, ok bool) {
 	indent = leadingSpaces(line)
 	if indent > 3 || indent == len(line) {
@@ -83,7 +72,6 @@ func openingFence(line string) (char byte, length, indent int, info string, ok b
 	return char, length, indent, info, true
 }
 
-// closingFence says whether line closes a fence of length chars.
 func closingFence(line string, char byte, length int) bool {
 	indent := leadingSpaces(line)
 	if indent > 3 {
@@ -109,16 +97,6 @@ func runOf(s string, c byte) int {
 	return n
 }
 
-// CompileIsland compiles the TSX module that draws an island's source: a
-// component whose body runs the island's <script> elements in order and
-// returns the rest of the source in a column Stack with a gap of 3, so the
-// island's top-level parts get the kit's spacing between them. Everything
-// nyte/canvas exports, as kitExports lists it after
-// packages/canvas/src/kit/index.ts, and React's hooks are imported for it.
-// Once the island is complete, a script with no closing tag runs to the end
-// of the source. While it streams, such a script is left out and the module
-// is compiled with CompileDraft, which closes its JSX. It answers as compile
-// does.
 func CompileIsland(source string, complete bool) (code string, runtime int, errs []string) {
 	scripts, markup, unclosed := splitScripts(source)
 	if complete && unclosed != "" {
@@ -141,9 +119,6 @@ func CompileIsland(source string, complete bool) (code string, runtime int, errs
 	return compile(b.String(), nil)
 }
 
-// splitScripts takes the bodies of source's <script> elements out of it, and
-// answers with them, the markup around them, and the body of a last script
-// with no closing tag yet.
 func splitScripts(source string) (scripts []string, markup, unclosed string) {
 	var b strings.Builder
 	for {
@@ -158,23 +133,21 @@ func splitScripts(source string) (scripts []string, markup, unclosed string) {
 			return scripts, b.String(), ""
 		}
 		body := source[start+open+1:]
-		end := strings.Index(body, "</script>")
-		if end < 0 {
+		script, rest, closed := strings.Cut(body, "</script>")
+		if !closed {
 			return scripts, b.String(), body
 		}
-		scripts = append(scripts, body[:end])
+		scripts = append(scripts, script)
 		b.WriteString("\n")
-		source = body[end+len("</script>"):]
+		source = rest
 	}
 }
 
-// scriptTag answers with where source's first <script> tag starts, or -1.
-// A tag cut short at the end of source counts, so its start is dropped too.
 func scriptTag(source string) int {
 	for from := 0; ; {
 		at := strings.Index(source[from:], "<script")
 		if at < 0 {
-			if tail := strings.LastIndexByte(source, '<'); tail >= 0 && strings.HasPrefix("<script", source[tail:]) && tail+1 < len(source) {
+			if tail := strings.LastIndexByte(source, '<'); tail >= 0 && cutShort(source[tail:], "<script") && tail+1 < len(source) {
 				return tail
 			}
 			return -1
@@ -188,7 +161,6 @@ func scriptTag(source string) int {
 	}
 }
 
-// InlineUIFormat describes ui islands for a model's system prompt.
 const InlineUIFormat = "## Inline UI\n" +
 	"\n" +
 	"Your reply is Markdown. To show something small and interactive inside it, such as a control the user moves, a few numbers side by side or a short table, write a `ui` island: a fenced code block whose info string is `ui`. It draws in place, in the flow of your text, as soon as it streams in.\n" +

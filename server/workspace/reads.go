@@ -97,6 +97,7 @@ type (
 		Branch   string   `json:"branch,omitzero"`
 		Branches []Branch `json:"branches"`
 		Remotes  []string `json:"remotes"`
+		Default  string   `json:"default,omitzero" jsonschema:"the branch the remote calls its default, such as origin/main, or a local main or master when no remote names one"`
 	}
 	logResult struct {
 		api.Object
@@ -114,8 +115,6 @@ type (
 	}
 )
 
-// Changed is a file that differs between two versions of a repository, as
-// git.changes and git.patches list them.
 type Changed struct {
 	Path      string `json:"path"`
 	From      string `json:"from,omitzero"`
@@ -129,21 +128,18 @@ type Changed struct {
 	Limit     int    `json:"limit,omitzero"`
 }
 
-// Side is the text of a file on one side of a comparison.
 type Side struct {
 	Text      string `json:"text,omitzero"`
 	Binary    bool   `json:"binary,omitzero"`
 	Truncated bool   `json:"truncated,omitzero"`
 }
 
-// Branch is a local branch, as git.refs lists it.
 type Branch struct {
 	Name     string `json:"name"`
 	Commit   string `json:"commit"`
 	Upstream string `json:"upstream,omitzero"`
 }
 
-// Commit is a commit, as git.log and git.blame list them.
 type Commit struct {
 	ID      string   `json:"id"`
 	Parents []string `json:"parents"`
@@ -153,7 +149,6 @@ type Commit struct {
 	Subject string   `json:"subject"`
 }
 
-// Range is a run of lines git.blame gives to one commit.
 type Range struct {
 	Start  int    `json:"start"`
 	Count  int    `json:"count"`
@@ -505,14 +500,26 @@ func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refs
 		if err != nil {
 			return refsResult{}, err
 		}
-		out, err := r.git(ctx, "for-each-ref", "--format=%(refname:lstrip=2)%00%(objectname)%00%(upstream:short)", "refs/heads")
+		out, err := r.git(ctx, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream:short)%00%(symref:lstrip=2)", "refs/heads", "refs/remotes/*/HEAD")
 		if err != nil {
 			return refsResult{}, err
 		}
 		result := refsResult{Head: st.repository.Head, Branch: st.repository.Branch}
 		for line := range strings.Lines(string(out)) {
-			f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 3)
-			result.Branches = append(result.Branches, Branch{Name: f[0], Commit: f[1], Upstream: f[2]})
+			f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 4)
+			name, local := strings.CutPrefix(f[0], "refs/heads/")
+			if !local {
+				if f[3] != "" && (result.Default == "" || name == "refs/remotes/origin/HEAD") {
+					result.Default = f[3]
+				}
+				continue
+			}
+			result.Branches = append(result.Branches, Branch{Name: name, Commit: f[1], Upstream: f[2]})
+		}
+		for _, name := range []string{"main", "master"} {
+			if result.Default == "" && slices.ContainsFunc(result.Branches, func(b Branch) bool { return b.Name == name }) {
+				result.Default = name
+			}
 		}
 		result.Remotes, err = r.remotes(ctx)
 		return result, err

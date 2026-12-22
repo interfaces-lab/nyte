@@ -1,9 +1,3 @@
-// Package resources finds what a folder brings to an agent's prompt: context
-// files such as AGENTS.md, skills, and the SYSTEM.md files that replace or
-// extend the system prompt. It serves each folder's catalog to clients, keeps
-// the owner's decision on whether to trust a folder, and builds the
-// instructions each run is given, with the prompt sections and skills that
-// extensions add.
 package resources
 
 import (
@@ -16,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -28,58 +21,41 @@ import (
 const (
 	lookEvery = time.Second
 
-	// descriptionLimit is how many bytes of a skill's description a run's
-	// prompt carries. The catalog keeps the whole of it.
 	descriptionLimit = 250
 )
 
-// Resources is the service that serves folder catalogs, keeps trust
-// decisions and builds run instructions. Its methods are safe for concurrent
-// use once [Resources.Add] has been called.
 type Resources struct {
 	store    *store.Store
 	home     string
 	catalogs *poll.Group[string, Catalog]
-	adder    Adder
+	added    func() Added
 
 	cacheMu sync.Mutex
 	cached  map[string]*cachedSkills
 }
 
 type (
-	// Added holds the prompt sections and skills that extensions add.
 	Added struct {
 		Sections []Section
 		Skills   []Skill
 	}
-	// Adder reports the prompt sections and skills that extensions add. Its
-	// Added method is called for every catalog and every run, so it should
-	// be quick.
-	Adder interface{ Added() Added }
 
-	// Scope says where a context file or skill was found.
 	Scope string
 
-	// ContextFile is a context file, such as AGENTS.md, found for a folder.
-	// ID is unique within a catalog. Name is the file's base name.
 	ContextFile struct {
 		ID    string `json:"id"`
 		Name  string `json:"name"`
 		Scope Scope  `json:"scope"`
 		Path  string `json:"path"`
 	}
-	// Skill is a skill found for a folder. Path is the absolute path of its
-	// SKILL.md, and Description comes from that file's front matter. The
-	// description of catalog.watch says how a skill is named.
 	Skill struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		Scope       Scope  `json:"scope"`
 		Path        string `json:"path"`
+
+		manual bool
 	}
-	// Catalog is what catalog.watch sends for a folder: its context files and
-	// skills, whether the owner trusts it, and the home the user scope's
-	// files are found in.
 	Catalog struct {
 		api.Object
 		Home         string        `json:"home,omitzero"`
@@ -87,17 +63,11 @@ type (
 		ContextFiles []ContextFile `json:"context_files"`
 		Skills       []Skill       `json:"skills"`
 	}
-	// Instructions is what a run's prompt is built from. Sections go into the
-	// prompt in their Order. System is the text of the SYSTEM.md that
-	// replaces the system prompt, and Append that of the APPEND_SYSTEM.md
-	// added after it. Either is empty when no such file applies.
 	Instructions struct {
 		Sections []Section `json:"sections"`
 		System   string    `json:"system,omitzero"`
 		Append   string    `json:"append,omitzero"`
 	}
-	// Section is one block of a run's prompt. ID names it, and Order places
-	// it among the others, lowest first.
 	Section struct {
 		ID    string `json:"id"`
 		Order int    `json:"order"`
@@ -115,28 +85,21 @@ type (
 )
 
 const (
-	// ScopeUser is the .nyte folder of the owner's home.
-	ScopeUser Scope = "user"
-	// ScopeAncestor is a folder above the chat's.
-	ScopeAncestor Scope = "ancestor"
-	// ScopeProject is the chat's folder.
-	ScopeProject Scope = "project"
-	// ScopeExtension is a skill an extension adds.
+	ScopeUser      Scope = "user"
+	ScopeAncestor  Scope = "ancestor"
+	ScopeProject   Scope = "project"
 	ScopeExtension Scope = "extension"
 )
 
-// JSONSchema returns the JSON Schema the API checks a Scope against.
 func (Scope) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUser, ScopeAncestor, ScopeProject, ScopeExtension}}
 }
 
-// New returns the service. It keeps trust decisions in s, and finds the user
-// scope's files in home. With home empty, there is no user scope.
-func New(s *store.Store, home string) *Resources {
+func New(s *store.Store, home string, added func() Added) *Resources {
 	if home != "" {
 		home = filepath.Clean(home)
 	}
-	r := &Resources{store: s, home: home, cached: map[string]*cachedSkills{}}
+	r := &Resources{store: s, home: home, added: added, cached: map[string]*cachedSkills{}}
 	r.catalogs = poll.New(func(ctx context.Context, folder string) (Catalog, error) {
 		found, err := r.find(ctx, folder, scanCatalog)
 		return found.catalog(r.home), err
@@ -144,18 +107,6 @@ func New(s *store.Store, home string) *Resources {
 	return r
 }
 
-// Add has the catalogs and instructions include what adder adds. Call it
-// once, before the service serves.
-func (r *Resources) Add(adder Adder) { r.adder = adder }
-
-func (r *Resources) added() Added {
-	if r.adder == nil {
-		return Added{}
-	}
-	return r.adder.Added()
-}
-
-// Methods returns the API methods the service serves.
 func (r *Resources) Methods() []api.Method {
 	const folder = " folder is the chat's absolute path. Without one, only the home's are found."
 	return []api.Method{
@@ -164,11 +115,6 @@ func (r *Resources) Methods() []api.Method {
 	}
 }
 
-// Instructions returns what a run in folder is given: a section with the
-// context files, the sections extensions add, a section listing the skills,
-// and the SYSTEM.md and APPEND_SYSTEM.md that apply. A folder the owner
-// doesn't trust adds none of its own files. With folder empty, only the
-// home's files apply. It fails only when the trust decisions can't be read.
 func (r *Resources) Instructions(ctx context.Context, folder string) (Instructions, error) {
 	if folder != "" {
 		folder = filepath.Clean(folder)
@@ -192,45 +138,43 @@ func (r *Resources) Instructions(ctx context.Context, folder string) (Instructio
 	}
 	out.Sections = append(out.Sections, r.added().Sections...)
 	if len(found.preloaded) > 0 {
-		// List the skills under the folder that holds them, so a skill is
-		// named by its own folder and no line repeats a path. A skill whose
-		// name isn't its folder's has the name after the folder.
 		skills := slices.Clone(found.preloaded)
 		slices.SortStableFunc(skills, func(a, b Skill) int {
 			return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(filepath.Dir(filepath.Dir(a.Path)), filepath.Dir(filepath.Dir(b.Path))))
 		})
 		var b strings.Builder
-		b.WriteString("Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.")
+		b.WriteString("Skills: when a skill's name or description matches the task, read <folder>/<skill>/SKILL.md. Use one marked * only when the user names it.")
 		var group string
 		for _, s := range skills {
 			dir := filepath.Dir(s.Path)
+			separator := ", "
 			if parent := filepath.Dir(dir); parent != group {
 				group = parent
 				if rest, ok := strings.CutPrefix(parent, r.home+string(filepath.Separator)); ok && r.home != "" {
 					parent = "~/" + rest
 				}
 				fmt.Fprintf(&b, "\nIn %s:", parent)
+				separator = " "
+			}
+			if s.Scope == ScopeProject {
+				separator = "\n- "
 			}
 			folder := filepath.Base(dir)
-			fmt.Fprintf(&b, "\n- %s", folder)
+			b.WriteString(separator + folder)
 			if path.Base(s.Name) != folder {
 				fmt.Fprintf(&b, " (%s)", s.Name)
 			}
-			description := cmp.Or(s.Description, "(no description)")
-			if len(description) > descriptionLimit {
-				// Cut at the last space, unless text without spaces, such as
-				// Chinese or a URL, puts it far back: then at a character.
-				end := strings.LastIndexByte(description[:descriptionLimit], ' ')
-				if end < descriptionLimit/2 {
-					end = descriptionLimit
-					for !utf8.RuneStart(description[end]) {
-						end--
-					}
-				}
-				description = strings.TrimRight(description[:end], " ,;:") + "…"
+			if s.manual {
+				b.WriteString("*")
 			}
-			b.WriteString(": ")
-			b.WriteString(description)
+			if s.Scope != ScopeProject || s.Description == "" {
+				continue
+			}
+			description := s.Description
+			if len(description) > descriptionLimit {
+				description = strings.ToValidUTF8(description[:descriptionLimit], "") + "…"
+			}
+			b.WriteString(": " + description)
 		}
 		out.Sections = append(out.Sections, Section{ID: "skills", Order: 90, Text: b.String()})
 	}
@@ -260,8 +204,6 @@ func (r *Resources) trust(ctx context.Context, _ api.Owner, p trustParams) (api.
 	return api.None{}, nil
 }
 
-// find reads whether the owner trusts folder and scans what it brings,
-// for a catalog or for a run as mode says.
 func (r *Resources) find(ctx context.Context, folder string, mode scanMode) (scanned, error) {
 	var decisions map[string]bool
 	if folder != "" {
@@ -289,8 +231,6 @@ func (s scanned) catalog(home string) Catalog {
 	return Catalog{Home: home, Trusted: s.trusted, ContextFiles: files, Skills: s.skills}
 }
 
-// cleanFolder cleans the folder a call to method gave. It refuses a relative
-// path, and keeps an empty one empty.
 func cleanFolder(method, folder string) (string, error) {
 	if folder == "" {
 		return "", nil

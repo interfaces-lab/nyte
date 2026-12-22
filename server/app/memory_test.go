@@ -28,8 +28,6 @@ func TestTheServerSaysWhatItHoldsAndTheBudgetsItKeepsTo(t *testing.T) {
 		Connections int   `json:"connections"`
 	}]("")
 
-	// The footprint isn't compared with the heap: macOS leaves pages it
-	// compressed out of it, so a heap can be bigger.
 	if held.Footprint <= 0 || held.GoHeld < held.GoHeap || held.GoHeap <= 0 {
 		t.Errorf("the server says its footprint is %d, its Go heap %d and what Go holds %d; want a footprint, and a heap in use that Go holds", held.Footprint, held.GoHeap, held.GoHeld)
 	}
@@ -41,17 +39,12 @@ func TestTheServerSaysWhatItHoldsAndTheBudgetsItKeepsTo(t *testing.T) {
 	}
 }
 
-// running is what server.memory says the server runs for its clients.
 type running struct {
 	Goroutines  int            `json:"goroutines"`
 	Calls       map[string]int `json:"calls"`
 	Subscribers map[string]int `json:"subscribers"`
 }
 
-// TestAClientThatDropsItsConnectionLeavesNothingBehind is a client that
-// follows everything a window shows, then drops its connection without
-// canceling a call, again and again, as one that reconnects every 30
-// seconds for hours does.
 func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
 
@@ -62,15 +55,10 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 	turn := nytetest.NewID("entry")
 	r.Owner().Call("chats.send", params{"chat": chat, "id": turn, "text": "hi"}).AssertOK()
 
-	// The workspace keeps watching a folder for five minutes after its last
-	// watch ends (idleFor in workspace/workspace.go), so the count to come
-	// back to is one with the folder followed once.
 	r.Owner().First("files.watch", params{"folder": repo.Dir}).AssertOK()
 	r.Owner().First("git.watch", params{"folder": repo.Dir}).AssertOK()
 
 	read := func() running { return r.Owner().Call("server.memory", nil).Decode[running]("") }
-	// Wait for the server to end the two reads, which it does on its own
-	// time.
 	before := read()
 	for deadline := time.Now().Add(nytetest.Patience); time.Now().Before(deadline) && len(before.Calls) > 1; before = read() {
 		time.Sleep(10 * time.Millisecond)
@@ -111,8 +99,6 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 		window.Close()
 	}
 
-	// The server ends a dropped connection's calls on its own time; wait for
-	// it, never past Patience.
 	now := read()
 	for deadline := time.Now().Add(nytetest.Patience); time.Now().Before(deadline) && (!maps.Equal(now.Calls, before.Calls) || !maps.Equal(now.Subscribers, before.Subscribers) || now.Goroutines > before.Goroutines); now = read() {
 		time.Sleep(10 * time.Millisecond)
@@ -130,7 +116,6 @@ func TestAClientThatDropsItsConnectionLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// leftOver names what now has more of than before, by kind.
 func leftOver(before, now map[string]int) []string {
 	var more []string
 	for kind, n := range now {

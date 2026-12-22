@@ -8,7 +8,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// reading are the tool kinds a side chat may use: those that only read.
 var reading = []string{"fetch", "list", "read", "render", "script", "search"}
 
 func (c *turn) offered() []string {

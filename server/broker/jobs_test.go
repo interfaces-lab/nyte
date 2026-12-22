@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 type record struct {
@@ -103,6 +104,24 @@ func TestAJobOutlivesItsRunAndTheJobToolReadsAndStopsIt(t *testing.T) {
 	stranger := r.start("someone else", nil)
 	if got := stranger.used("job", params{"id": job}); got.Outcome != "error" || !strings.Contains(got.text(), "has no job") {
 		t.Errorf("another chat reading the job answered %q (%s), want an error saying it has no such job", got.text(), got.Outcome)
+	}
+}
+
+func TestAJobTheServerEndedIsStillTheChatsAfterARestart(t *testing.T) {
+	t.Parallel()
+
+	r := connect(t)
+	first := r.start("go", nil)
+	job := first.backgrounds("echo ready; sleep 600")
+	first.Finish()
+
+	r.app.Restart()
+	r.engine = enginetest.New(r.app)
+
+	r.owner.Call("chats.send", params{"chat": first.Chat, "id": nytetest.NewID("entry"), "text": "how is it going?"}).AssertOK()
+
+	if got := r.next().used("job", params{"id": job}); got.Outcome != "ok" || !strings.Contains(got.text(), "the Nyte server has restarted since") {
+		t.Errorf("job answered %q (%s) after a restart, want it to say the restart ended the job", got.text(), got.Outcome)
 	}
 }
 

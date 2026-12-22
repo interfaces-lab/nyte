@@ -12,10 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// scriptedProject makes a folder holding files, whose TypeScript and
-// JavaScript a scripted server serves, found as tsc in its
-// node_modules/.bin. The server asks for the sections tsc --lsp asks for, and
-// one no server has, and wants to be asked about moving TypeScript files.
 func scriptedProject(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := workspaceDir(t, nil)
@@ -50,8 +46,6 @@ func fileURL(dir, name string) string {
 	return (&url.URL{Scheme: "file", Path: filepath.Join(dir, name)}).String()
 }
 
-// command runs a scripted server's command through language.request, as the
-// server for path, and returns its answer.
 func command(owner *nytetest.Client, dir, path, name string, arguments ...any) *nytetest.JSON {
 	return owner.Call("language.request", params{"folder": dir, "path": path, "method": "workspace/executeCommand", "params": params{"command": name, "arguments": arguments}}).JSON()
 }
@@ -134,8 +128,6 @@ func TestAnEditAServerSendsLandsInTheTextEditorsShareAndOnDisk(t *testing.T) {
 	opened.Next()
 	shown := command(owner, dir, "a.ts", "text", fileURL(dir, "a.ts")).Decode[heldText]("result")
 
-	// The server sends this while workspace/executeCommand waits for it, and
-	// holds the edited text by the time it is answered.
 	applied := command(owner, dir, "a.ts", "apply", params{"documentChanges": []params{
 		{"textDocument": params{"uri": fileURL(dir, "a.ts"), "version": shown.Version}, "edits": []params{
 			{"range": span(0, 0, 0, 0), "newText": "const sum = add(1, 2);\n"},
@@ -194,7 +186,6 @@ func TestAnEditMadeForTextThatHasChangedSinceChangesNothing(t *testing.T) {
 		t.Errorf("b.ts is %q, want it unchanged when another change of the edit fails", onDisk)
 	}
 
-	// An edit the server answered with, as for a rename, goes the same way.
 	renamed := func(version int) params {
 		return params{"documentChanges": []params{
 			{"textDocument": params{"uri": fileURL(dir, "b.ts"), "version": nil}, "edits": []params{{"range": span(0, 4, 0, 5), "newText": "c"}}},
@@ -214,8 +205,6 @@ func TestAnEditMadeForTextThatHasChangedSinceChangesNothing(t *testing.T) {
 
 func TestAServerIsToldOfTheFilesItWatchesChangingOnDisk(t *testing.T) {
 	t.Parallel()
-	// The server runs for app, a project in the folder, whose program also
-	// uses the shared one beside it.
 	dir := scriptedProject(t, map[string]string{
 		"app/tsconfig.json": "{}\n",
 		"app/a.ts":          "export {};\n",
@@ -336,7 +325,6 @@ func TestDiagnosticsAreAskedForAgainWhenTheServerSaysTheyChanged(t *testing.T) {
 	diagnostics := owner.Watch("language.diagnostics", params{"folder": dir, "path": "a.ts"})
 	diagnostics.Next().Count("diagnostics", 0)
 
-	// As when b.ts, which a.ts imports, changed.
 	command(owner, dir, "a.ts", "diagnose", "b.ts no longer exports what a.ts imports")
 	diagnostics.Next().Equals("diagnostics.0.message", "b.ts no longer exports what a.ts imports")
 }

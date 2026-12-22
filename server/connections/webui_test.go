@@ -9,12 +9,18 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/coder/websocket"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/internal/webui"
 )
+
+var webUI = map[string]http.Handler{
+	"GET /": webui.Handler(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html><html></html>")}}),
+}
 
 func doRequest(t *testing.T, client *http.Client, targetURL string, headers map[string]string) (int, http.Header, string) {
 	t.Helper()
@@ -87,7 +93,7 @@ func assertWebUIHTML(t *testing.T, status int, header http.Header, body string) 
 func TestWebUILocalOwnerAndAPI(t *testing.T) {
 	t.Parallel()
 
-	socket := serveAdmitting(t, connections.Owner, slog.New(slog.DiscardHandler),
+	socket := serveRoutes(t, connections.Owner, slog.New(slog.DiscardHandler), webUI,
 		api.Define("test.echo", "Say it back.", echo),
 	)
 	client := connections.Client(socket)
@@ -133,7 +139,7 @@ func TestWebUILocalOwnerAndAPI(t *testing.T) {
 func TestWebUILocalEngineIsRefused(t *testing.T) {
 	t.Parallel()
 
-	socket := serveAdmitting(t, connections.Engine, slog.New(slog.DiscardHandler))
+	socket := serveRoutes(t, connections.Engine, slog.New(slog.DiscardHandler), webUI)
 	status, _, body := doRequest(t, connections.Client(socket), "http://nyte/", nil)
 	assertDenied(t, status, body)
 }
@@ -153,7 +159,7 @@ func TestWebUITailnetAccessAndOrigin(t *testing.T) {
 		}
 	}
 
-	handler := connections.NewHandler(t.Context(), registry, slog.New(slog.DiscardHandler), admit, nil)
+	handler := connections.NewHandler(t.Context(), registry, slog.New(slog.DiscardHandler), admit, webUI)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(func() {
 		srv.Close()

@@ -118,7 +118,6 @@ func TestAnArchivedChatComesBackWhenItFailsOrAsks(t *testing.T) {
 	})
 }
 
-// asks has an engine wait on the owner's answer in chat.
 func (s *scene) asks(chat string) {
 	s.t.Helper()
 
@@ -181,9 +180,6 @@ func (s *scene) delegating() string {
 	return child
 }
 
-// reported leaves the subagent's report waiting in its parent: the owner
-// stops the parent's next run with a message waiting behind it, which holds
-// its inbox, and the subagent finishes.
 func (s *scene) reported(child string) {
 	s.t.Helper()
 

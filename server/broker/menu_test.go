@@ -8,23 +8,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-func (c *turn) described(tool string) string {
-	c.t.Helper()
-	for _, listed := range c.owner.Call("tools.list", params{"run": c.ID}).Decode[[]struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}]("tools") {
-		if listed.Name == tool {
-			return listed.Description
-		}
-	}
-	return ""
-}
-
-// A model names the model of the chat it starts by its provider and ID, which
-// it can't guess from what the owner calls it. The tools that start a chat say
-// which models are on offer, so it names one without searching for it first.
-func TestToolsThatStartAChatNameTheModelsOnOffer(t *testing.T) {
+func TestDelegateNamesTheModelsOnOffer(t *testing.T) {
 	t.Parallel()
 
 	s := connect(t)
@@ -32,23 +16,27 @@ func TestToolsThatStartAChatNameTheModelsOnOffer(t *testing.T) {
 	s.owner.Call("models.set_listing", params{"model": params{"provider": "antigravity", "id": "gemini-hid"}, "hidden": true}).AssertOK()
 
 	main := s.start("go", params{"folder": realTempDir(t)})
-	for _, tool := range []string{"delegate", "thread_start"} {
-		described := main.described(tool)
-		for _, want := range []string{"antigravity (Antigravity): gemini-4-neon (Gemini Neon)", "gpt-6.3-astra (GPT-6.3 Astra, -fast, -daybreak)", "such as gpt-6.3-astra-fast"} {
-			if !strings.Contains(described, want) {
-				t.Errorf("%s is described as %q, want it to hold %q", tool, described, want)
-			}
+	described := ""
+	for _, listed := range s.owner.Call("tools.list", params{"run": main.ID}).Decode[[]struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}]("tools") {
+		if listed.Name == "delegate" {
+			described = listed.Description
 		}
-		for _, left := range []string{"gemini-old", "gemini-hid", "signed-out"} {
-			if strings.Contains(described, left) {
-				t.Errorf("%s is described as %q, which names %s", tool, described, left)
-			}
+	}
+	for _, want := range []string{"antigravity (Antigravity): gemini-4-neon (Gemini Neon)", "gpt-6.3-astra (-fast, -daybreak)", "such as gpt-6.3-astra-fast"} {
+		if !strings.Contains(described, want) {
+			t.Errorf("delegate is described as %q, want it to hold %q", described, want)
+		}
+	}
+	for _, left := range []string{"gemini-old", "gemini-hid", "signed-out"} {
+		if strings.Contains(described, left) {
+			t.Errorf("delegate is described as %q, which names %s", described, left)
 		}
 	}
 }
 
-// publishCatalog has the engine publish two providers that can do turns, one
-// that is signed out, and openai, which is signed out and offers nothing.
 func (s *session) publishCatalog() {
 	s.t.Helper()
 	model := func(id, name string, more params) params {
@@ -67,8 +55,6 @@ func (s *session) publishCatalog() {
 	}}).AssertOK()
 }
 
-// A model that names the right ID under the wrong provider is told which
-// provider offers it, rather than that the one it named offers none.
 func TestDelegatingToAModelOfAnotherProviderNamesTheOneThatOffersIt(t *testing.T) {
 	t.Parallel()
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -39,22 +40,25 @@ const (
 	contextLook  = 64
 	stepsRead    = 256
 	entryBatch   = 500
+	stepBytes    = pageBytes - envelope
+	stepGroups   = 8
+	toldEntries  = 16
 )
 
-// stepDetail is how much of each step a view carries.
 type stepDetail uint8
 
 const (
-	// stepFull carries every step whole.
 	stepFull stepDetail = iota
-	// stepBrief carries steps as a transcript draws them: a tool call's step
-	// without its output, files or images, and with only the calls made inside
-	// it that delegate.
 	stepBrief
 )
 
-// Turn is one of the owner's messages on a chat's path and the work that
-// answered it.
+func detailOf(brief bool) stepDetail {
+	if brief {
+		return stepBrief
+	}
+	return stepFull
+}
+
 type Turn struct {
 	Files     []store.File   `json:"files,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -69,13 +73,10 @@ type Turn struct {
 	Branch    *Branch        `json:"branch,omitzero"`
 	Work      Work           `json:"work"`
 	Answer    *Reply         `json:"answer,omitzero"`
-	Steps     []Step         `json:"steps" jsonschema:"the turn's latest steps as work.list sends them, brief when the call asked for it"`
+	Steps     []*Step        `json:"steps" jsonschema:"the turn's latest steps as work.list sends them, brief when the call asked for it"`
 	Earlier   string         `json:"earlier_steps,omitzero" jsonschema:"with steps, the first step's key when older ones are left, to pass to work.list as before"`
 }
 
-// Branch is a message's place among the messages an edit made beside it:
-// Index of Count. Prev and Next are the entries to pass to chats.move to take
-// up the branch before or after it where it was left.
 type Branch struct {
 	Prev  *id.Entry `json:"prev,omitzero"`
 	Next  *id.Entry `json:"next,omitzero"`
@@ -83,10 +84,6 @@ type Branch struct {
 	Count int       `json:"count"`
 }
 
-// Work counts what a turn took to answer: Steps counts the assistant's
-// messages, Calls the tool results and Failed the results that didn't end ok.
-// Last is the latest call as a line while the turn is the latest, and
-// Compacted says the turn holds a compaction.
 type Work struct {
 	Steps     int    `json:"steps,omitzero"`
 	Calls     int    `json:"calls,omitzero"`
@@ -95,8 +92,6 @@ type Work struct {
 	Compacted bool   `json:"compacted,omitzero"`
 }
 
-// Reply is a turn's answer: its last entry, when that is the assistant's
-// message without tool calls.
 type Reply struct {
 	CreatedAt time.Time      `json:"created_at"`
 	Sequence  store.Sequence `json:"sequence,omitzero" jsonschema:"the sequence the reply was written at: it is unread while it is past the chat's read_through"`
@@ -105,9 +100,6 @@ type Reply struct {
 	Clipped   int            `json:"clipped,omitzero"`
 }
 
-// RunView is a run as turns.watch and turns.list show it beside the turns it
-// wrote. Before and After name the folder's snapshots when the run was
-// claimed and when it ended.
 type RunView struct {
 	ID        id.Run          `json:"id"`
 	Status    store.RunStatus `json:"status,omitzero"`
@@ -125,32 +117,23 @@ type RunView struct {
 	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
 }
 
-// WaitKind is what a going run waits on.
 type WaitKind string
 
 const (
-	// WaitOwner is a run waiting on the owner's answer to something it
-	// asked: a question, a secret or a permission.
-	WaitOwner WaitKind = "owner"
-	// WaitSubagent is a run waiting on a subagent's run to end.
+	WaitOwner    WaitKind = "owner"
 	WaitSubagent WaitKind = "subagent"
 )
 
-// JSONSchema describes a WaitKind as a string that takes one of the kinds.
 func (WaitKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{WaitOwner, WaitSubagent}}
 }
 
-// Waiting is what a going run is waiting on.
 type Waiting struct {
 	On    WaitKind `json:"on"`
 	Chat  *id.Chat `json:"chat,omitzero" jsonschema:"with on subagent, the subagent's chat, the first the run began waiting on"`
 	Title string   `json:"title,omitzero" jsonschema:"with on subagent, the subagent's title"`
 }
 
-// Card is the change card of a run: the first files it changed, how many more
-// there are, the lines added and removed across every file, and the git trees
-// before and after it.
 type Card struct {
 	Files   []store.ChangedFile `json:"files"`
 	More    int                 `json:"more,omitzero"`
@@ -171,10 +154,6 @@ func runeJSONSize(r rune) int {
 	}
 }
 
-// clip cuts text to what takes at most limit bytes written as JSON. It returns
-// the cut text and, when it cut, the length of the whole text. The cut text is
-// a copy, so keeping it doesn't keep the whole text, often a tool's whole
-// output, in memory.
 func clip(text string, limit int) (cut string, whole int) {
 	written := 0
 	for i := 0; i < len(text); {
@@ -214,7 +193,7 @@ func jsonSize(text string) int {
 	return size
 }
 
-func tail(text []byte, limit int) (offset, used int) {
+func tail(text string, limit int) (offset, used int) {
 	for at := len(text); at > 0; {
 		b := text[at-1]
 		if b >= 0x20 && b < 0x7f && b != '"' && b != '\\' {
@@ -225,7 +204,7 @@ func tail(text []byte, limit int) (offset, used int) {
 			at--
 			continue
 		}
-		r, size := utf8.DecodeLastRune(text[:at])
+		r, size := utf8.DecodeLastRuneInString(text[:at])
 		weight := runeJSONSize(r)
 		if used+weight > limit {
 			return at, used
@@ -270,10 +249,6 @@ func label(name, subject string, input []byte) string {
 	return line
 }
 
-// fileJSONSize, turnJSONSize, stepJSONSize and rowJSONSize estimate how many
-// bytes a value takes written as JSON without marshaling it, to fit pages in
-// their byte budgets. Each constant counts a field's key and punctuation, and
-// the values whose size never changes.
 func fileJSONSize(f store.File) int {
 	return 52 + jsonSize(f.Path) + jsonSize(f.Name) + jsonSize(f.Mime)
 }
@@ -401,13 +376,8 @@ func rowJSONSize(r *Row) int {
 	return size
 }
 
-// briefMessage reads a Message without a tool result's parts and edits,
-// which brief views leave out. It takes the role to come before them, as a
-// Message marshals.
 type briefMessage Message
 
-// UnmarshalJSONFrom decodes a Message from dec, skipping a tool result's parts
-// and edits.
 func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if _, err := dec.ReadToken(); err != nil {
 		return err
@@ -462,8 +432,6 @@ func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
-// readEntries reads chat's entries named by ids. With stepBrief, it skips
-// decoding the parts and edits of tool results, which brief views leave out.
 func readEntries(ctx context.Context, from store.Reader, chat id.Chat, ids []id.Entry, detail stepDetail) ([]store.Node[Message], error) {
 	if detail == stepFull {
 		return store.EntriesByID[Message](ctx, from, chat, ids)
@@ -471,8 +439,6 @@ func readEntries(ctx context.Context, from store.Reader, chat id.Chat, ids []id.
 	return briefly(store.EntriesByID[briefMessage](ctx, from, chat, ids))
 }
 
-// readEntriesAfter reads chat's entries written after the sequence after, as
-// readEntries does.
 func readEntriesAfter(ctx context.Context, from store.Reader, chat id.Chat, after store.Sequence, detail stepDetail) ([]store.Node[Message], error) {
 	if detail == stepFull {
 		return store.EntriesAfter[Message](ctx, from, chat, after)
@@ -507,9 +473,6 @@ func spoken(message Message) string {
 	return strings.Join(said, "\n\n")
 }
 
-// opensTurn reports whether the entry at i on path starts a turn: a message,
-// or a compaction that a run of its own wrote, as chats.compact asks for. A
-// compaction a run saves in the middle of its work stays in that turn.
 func opensTurn(path []store.Outlined, i int) bool {
 	switch Role(path[i].Role) {
 	case RoleUser:
@@ -520,37 +483,48 @@ func opensTurn(path []store.Outlined, i int) bool {
 	return false
 }
 
-// pathRange is the part of a chat's path page reads turns from.
 type pathRange struct {
-	// path is the outline of the path, and page reads the turns before
-	// path[end].
-	path []store.Outlined
-	end  int
-	// truncated says path starts after the chat's first entry, so older
-	// turns are left even when page reads back to path[0].
+	path      []store.Outlined
+	end       int
 	truncated bool
-	// keep is the turn a watch began at, which the page reaches back to
-	// while it stays on the path; zero for none.
-	keep   id.Entry
-	detail stepDetail
+	keep      []id.Entry
+	detail    stepDetail
 }
 
-// pageResult is a page of turns and what page read to make it.
 type pageResult struct {
-	turns []Turn
-	// named lists the runs the turns' entries belong to.
-	named []id.Run
-	// earlier is the oldest turn's ID when older turns are left.
+	turns   []Turn
+	pages   []turnPage
 	earlier *id.Entry
-	// held is the entries page read, for steps to reuse.
-	held map[id.Entry]*store.Node[Message]
-	// olderTurnsBytes is how many bytes every turn but the latest takes.
-	olderTurnsBytes int
+	latest  []store.Outlined
 }
 
-// page reads the latest turns of r's path that fit in a page, oldest first.
-// With r.keep on the path, it reads back to that turn, within a bigger budget.
-func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pageResult, error) {
+func (p pageResult) named() (runs []id.Run) {
+	for _, page := range p.pages {
+		runs = append(runs, page.runs...)
+	}
+	return runs
+}
+
+// turnPage is what a page knows of a turn beside what it shows.
+type turnPage struct {
+	runs []id.Run
+	size int
+}
+
+// pageStart is where the page of the last turns starts, which holds pageTurns
+// of them within turnBytes, and always the last.
+func pageStart(pages []turnPage) int {
+	at, size := len(pages), 0
+	for at > 0 && len(pages)-at < pageTurns && (at == len(pages) || size+pages[at-1].size <= turnBytes) {
+		at--
+		size += pages[at].size
+	}
+	return at
+}
+
+// page reads the turns before r.end, back to the earliest of r.keep that twice a
+// page holds. The chat's latest turn comes without its steps.
+func (c *Chats) page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange, bodies *bodyCache) (pageResult, error) {
 	var all [][]store.Outlined
 	for i, entry := range r.path[:r.end] {
 		if i == 0 || opensTurn(r.path, i) {
@@ -561,249 +535,173 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 	if len(all) == 0 {
 		return pageResult{turns: []Turn{}}, nil
 	}
-
-	// The latest turn's last assistant message says its latest call.
-	var latestID id.Entry
-	lastAsst := -1
-	if r.end == len(r.path) {
-		latest := all[len(all)-1]
-		latestID = latest[0].ID
-		for i, entry := range slices.Backward(latest) {
-			if Role(entry.Role) == RoleAssistant {
-				lastAsst = i
-				break
-			}
-		}
+	start, most, bytes := max(0, len(all)-pageTurns), pageTurns, turnBytes
+	newest := all[max(0, len(all)-2*pageTurns):]
+	keep := slices.IndexFunc(newest, func(turn []store.Outlined) bool { return slices.Contains(r.keep, turn[0].ID) })
+	if keep >= 0 {
+		keep += len(all) - len(newest)
+		start, most, bytes = min(start, keep), 2*pageTurns, 2*turnBytes
 	}
-
-	floor := -1
-	if r.keep != (id.Entry{}) {
-		floor = slices.IndexFunc(all, func(turn []store.Outlined) bool { return turn[0].ID == r.keep })
-	}
-
-	candStart := max(0, len(all)-pageTurns)
-	if floor >= 0 {
-		candStart = max(floor, len(all)-2*pageTurns)
-	}
-
-	var siblingParents []*id.Entry
-	for _, turn := range all[candStart:] {
-		if Role(turn[0].Role) == RoleUser {
-			siblingParents = append(siblingParents, turn[0].Parent)
-		}
-	}
-	users, err := store.UserSiblings(ctx, from, chat, siblingParents)
+	branches, err := branchesOf(ctx, from, chat, all[start:])
 	if err != nil {
 		return pageResult{}, err
 	}
-	byParent := make(map[id.Entry][]id.Entry, len(users))
+
+	var result pageResult
+	if r.end == len(r.path) {
+		result.latest = all[len(all)-1]
+	}
+	outcomes := map[id.Entry]string{}
+	at, unread, size := len(all), len(all), 0
+	for at > start && len(result.turns) < most {
+		if at == unread {
+			var wanted, results []id.Entry
+			for unread > start && (unread == at || len(wanted)+min(len(all[unread-1]), stepsRead) <= entryBatch) {
+				unread--
+				turn := all[unread]
+				for i, entry := range turn {
+					switch {
+					case i == 0 || i >= len(turn)-stepsRead:
+						wanted = append(wanted, entry.ID)
+					case Role(entry.Role) == RoleTool:
+						results = append(results, entry.ID)
+					}
+				}
+			}
+			if err := bodies.ensure(wanted); err != nil {
+				return pageResult{}, err
+			}
+			ended, err := store.Outcomes(ctx, from, chat, results)
+			if err != nil {
+				return pageResult{}, err
+			}
+			maps.Copy(outcomes, ended)
+		}
+		turn, page := turnFrom(all[at-1], bodies.held, outcomes)
+		turn.Branch = branches[turn.ID]
+		if at < len(all) || result.latest == nil {
+			turn.Work.Last = ""
+		}
+		page.size = turnJSONSize(&turn)
+		if size += page.size; size > bytes && len(result.turns) > 0 {
+			break
+		}
+		at--
+		result.turns, result.pages = append(result.turns, turn), append(result.pages, page)
+	}
+	slices.Reverse(result.turns)
+	slices.Reverse(result.pages)
+	if keep >= 0 && at > keep {
+		cut := pageStart(result.pages)
+		if kept := slices.IndexFunc(result.turns, func(turn Turn) bool { return slices.Contains(r.keep, turn.ID) }); kept >= 0 {
+			cut = min(cut, kept)
+		}
+		at, result.turns, result.pages = at+cut, result.turns[cut:], result.pages[cut:]
+	}
+	if at > 0 || r.truncated {
+		result.earlier = &result.turns[0].ID
+	}
+	for i := range result.turns {
+		if turn := &result.turns[i]; at+i < len(all)-1 || result.latest == nil {
+			if turn.Steps, turn.Earlier, err = c.turnSteps(bodies, all[at+i], nil, "", r.detail, stepBytes); err != nil {
+				return pageResult{}, err
+			}
+		}
+	}
+	return result, nil
+}
+
+func turnFrom(entries []store.Outlined, held map[id.Entry]*store.Node[Message], outcomes map[id.Entry]string) (Turn, turnPage) {
+	first, last := held[entries[0].ID], held[entries[len(entries)-1].ID]
+	turn := Turn{ID: first.ID, Run: last.Run, CreatedAt: first.At, Sequence: first.Sequence}
+	if said := &first.Body; said.Role == RoleUser {
+		turn.From, turn.End, turn.Answers = said.From, said.End, said.Answers
+		for _, part := range said.Parts {
+			if part.Type == PartFile {
+				turn.Files = append(turn.Files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
+			}
+		}
+		turn.Text, turn.Clipped = clip(spoken(*said), messageLimit)
+	}
+	var page turnPage
+	var response *store.Node[Message]
+	for _, entry := range entries {
+		if !slices.Contains(page.runs, entry.Run) {
+			page.runs = append(page.runs, entry.Run)
+		}
+		node := held[entry.ID]
+		switch Role(entry.Role) {
+		case RoleAssistant:
+			turn.Work.Steps++
+			response = node
+		case RoleTool:
+			turn.Work.Calls++
+			outcome := Outcome(outcomes[entry.ID])
+			if node != nil {
+				outcome = node.Body.Outcome
+			}
+			if outcome != "" && outcome != OutcomeOK {
+				turn.Work.Failed++
+			}
+		case RoleCompaction:
+			turn.Work.Compacted = true
+		}
+	}
+	if response != nil {
+		if call, calls := lastCall(response.Body); calls {
+			turn.Work.Last = label(call.Name, "", call.Input)
+		} else if response == last {
+			turn.Answer = answerFrom(response)
+		}
+	}
+	return turn, page
+}
+
+// branchesOf finds the messages an edit made beside the ones that start turns.
+func branchesOf(ctx context.Context, from store.Reader, chat id.Chat, turns [][]store.Outlined) (map[id.Entry]*Branch, error) {
+	var parents []*id.Entry
+	for _, turn := range turns {
+		if Role(turn[0].Role) == RoleUser {
+			parents = append(parents, turn[0].Parent)
+		}
+	}
+	users, err := store.UserSiblings(ctx, from, chat, parents)
+	if err != nil {
+		return nil, err
+	}
+	beside := make(map[id.Entry][]id.Entry, len(users))
 	for _, user := range users {
 		var parent id.Entry
 		if user.Parent != nil {
 			parent = *user.Parent
 		}
-		byParent[parent] = append(byParent[parent], user.ID)
+		beside[parent] = append(beside[parent], user.ID)
 	}
-	var siblings map[id.Entry]*Branch
 	var tips map[id.Entry]id.Entry
-	for _, group := range byParent {
+	branches := map[id.Entry]*Branch{}
+	for _, group := range beside {
 		if len(group) < 2 {
 			continue
 		}
 		if tips == nil {
 			if tips, err = branchTips(ctx, from, chat); err != nil {
-				return pageResult{}, err
+				return nil, err
 			}
-			siblings = map[id.Entry]*Branch{}
 		}
-		for i, sibling := range group {
+		for i, message := range group {
 			branch := &Branch{Index: i + 1, Count: len(group)}
 			if i > 0 {
-				prev := tips[group[i-1]]
-				branch.Prev = &prev
+				branch.Prev = new(tips[group[i-1]])
 			}
 			if i+1 < len(group) {
-				next := tips[group[i+1]]
-				branch.Next = &next
+				branch.Next = new(tips[group[i+1]])
 			}
-			siblings[sibling] = branch
+			branches[message] = branch
 		}
 	}
-
-	candEntries := 0
-	for _, turn := range all[candStart:] {
-		candEntries += min(len(turn), stepsRead) + 2
-	}
-	held := make(map[id.Entry]*store.Node[Message], min(candEntries, entryBatch))
-	turns := make([]Turn, 0, len(all)-candStart)
-	turnSizes := make([]int, 0, len(all)-candStart)
-	used, at, window := 0, len(all), -1
-	for at > candStart {
-		batchStart, batchEntries := at, 0
-		for batchStart > candStart {
-			nextTurn := all[batchStart-1]
-			need := min(len(nextTurn), stepsRead) + 2
-			if batchStart < at && batchEntries+need > entryBatch {
-				break
-			}
-			batchEntries += need
-			batchStart--
-		}
-		batch := all[batchStart:at]
-
-		msgIDs := make([]id.Entry, 0, batchEntries)
-		var resIDs []id.Entry
-		for _, turn := range batch {
-			answering := -1
-			if latestID != (id.Entry{}) && turn[0].ID == latestID {
-				answering = lastAsst
-			}
-			tailStart := max(0, len(turn)-stepsRead)
-			for i, entry := range turn {
-				switch {
-				case i >= tailStart || i == 0 || i == len(turn)-1 || i == answering:
-					msgIDs = append(msgIDs, entry.ID)
-				case Role(entry.Role) == RoleTool:
-					resIDs = append(resIDs, entry.ID)
-				}
-			}
-		}
-
-		read, err := readEntries(ctx, from, chat, msgIDs, r.detail)
-		if err != nil {
-			return pageResult{}, err
-		}
-		for i := range read {
-			held[read[i].ID] = &read[i]
-		}
-		outcomes, err := store.Outcomes(ctx, from, chat, resIDs)
-		if err != nil {
-			return pageResult{}, err
-		}
-
-		full := false
-		for _, entries := range slices.Backward(batch) {
-			isLatest := latestID != (id.Entry{}) && entries[0].ID == latestID
-			answering := -1
-			if isLatest {
-				answering = lastAsst
-			}
-			var t Turn
-			for i, entry := range entries {
-				t.Run = entry.Run
-				switch Role(entry.Role) {
-				case RoleUser:
-					t.ID = entry.ID
-					if node, ok := held[entry.ID]; ok {
-						msg := &node.Body
-						t.CreatedAt, t.Sequence = node.At, node.Sequence
-						t.From, t.End, t.Answers = msg.From, msg.End, msg.Answers
-						for _, part := range msg.Parts {
-							if part.Type == PartFile {
-								t.Files = append(t.Files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
-							}
-						}
-						t.Text, t.Clipped = clip(spoken(*msg), messageLimit)
-					}
-				case RoleAssistant:
-					t.Work.Steps++
-					t.Answer = nil
-					if i == len(entries)-1 || i == answering {
-						if node, ok := held[entry.ID]; ok {
-							msg := node.Body
-							if call, hasCall := lastCall(msg); hasCall {
-								t.Work.Last = label(call.Name, "", call.Input)
-							} else {
-								t.Work.Last = ""
-								if i == len(entries)-1 {
-									text, whole := clip(spoken(msg), answerLimit)
-									t.Answer = &Reply{ID: entry.ID, CreatedAt: node.At, Sequence: node.Sequence, Text: text, Clipped: whole}
-								}
-							}
-						}
-					}
-				case RoleTool:
-					t.Work.Calls++
-					t.Answer = nil
-					var out Outcome
-					if node, ok := held[entry.ID]; ok {
-						out = node.Body.Outcome
-					} else {
-						out = Outcome(outcomes[entry.ID])
-					}
-					if out != "" && out != OutcomeOK {
-						t.Work.Failed++
-					}
-				case RoleCompaction:
-					t.Work.Compacted = true
-					t.Answer = nil
-					if i == 0 {
-						node := held[entry.ID]
-						t.ID, t.CreatedAt, t.Sequence = entry.ID, node.At, node.Sequence
-					}
-				}
-			}
-			if !isLatest {
-				t.Work.Last = ""
-			}
-			t.Branch = siblings[t.ID]
-
-			size := turnJSONSize(&t)
-			if len(turns) > 0 && window < 0 && (used+size > turnBytes || len(turns) == pageTurns) {
-				window = len(turns)
-				if floor < 0 {
-					full = true
-					break
-				}
-			}
-			if len(turns) > 0 && (used+size > 2*turnBytes || len(turns) == 2*pageTurns) {
-				full = true
-				break
-			}
-			used += size
-			turns = append(turns, t)
-			turnSizes = append(turnSizes, size)
-			if at--; at == floor {
-				full = true
-				break
-			}
-		}
-		if full {
-			break
-		}
-	}
-	if window >= 0 && at != floor {
-		turns, turnSizes, at = turns[:window], turnSizes[:window], len(all)-window
-	}
-
-	slices.Reverse(turns)
-	slices.Reverse(turnSizes)
-	olderTurnsBytes := 0
-	for i := range len(turnSizes) - 1 {
-		olderTurnsBytes += turnSizes[i]
-	}
-
-	var named []id.Run
-	for _, turn := range all[at:] {
-		for _, entry := range turn {
-			named = append(named, entry.Run)
-		}
-	}
-	var earlier *id.Entry
-	if at > 0 || r.truncated {
-		earlier = &turns[0].ID
-	}
-	return pageResult{
-		turns:           turns,
-		named:           named,
-		earlier:         earlier,
-		held:            held,
-		olderTurnsBytes: olderTurnsBytes,
-	}, nil
+	return branches, nil
 }
 
-// branchTips maps every entry of the chat to the newest entry under it,
-// itself when nothing is: where chats.move takes a branch up again.
 func branchTips(ctx context.Context, from store.Reader, chat id.Chat) (map[id.Entry]id.Entry, error) {
 	all, err := store.ChatOutline(ctx, from, chat)
 	if err != nil {
@@ -831,10 +729,6 @@ func branchTips(ctx context.Context, from store.Reader, chat id.Chat) (map[id.En
 }
 
 func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id.Run]int) ([]RunView, error) {
-	if len(runs) == 0 {
-		return []RunView{}, nil
-	}
-
 	var tipIDs []id.Run
 	for _, run := range runs {
 		if !run.Status.Live() {
@@ -885,59 +779,4 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		shown[i] = view
 	}
 	return shown, nil
-}
-
-// stepTurns fills in the latest page of steps of each of turns, reading the
-// entries held doesn't have yet. running is the going run, whose live work
-// the latest turn shows. It returns how many bytes the latest turn's steps
-// take.
-func (c *Chats) stepTurns(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, turns []Turn, held map[id.Entry]*store.Node[Message], running *working, detail stepDetail) (int, error) {
-	starts := make(map[id.Entry]int, len(path))
-	for i, entry := range path {
-		starts[entry.ID] = i
-	}
-	var missing []id.Entry
-	for _, turn := range turns {
-		if at, found := starts[turn.ID]; found {
-			end := turnEnd(path, at)
-			for _, entry := range path[max(at, end-stepsRead):end] {
-				if _, ok := held[entry.ID]; !ok {
-					missing = append(missing, entry.ID)
-				}
-			}
-		}
-	}
-	if len(missing) > 0 {
-		read, err := readEntries(ctx, from, chat, missing, detail)
-		if err != nil {
-			return 0, err
-		}
-		for i := range read {
-			held[read[i].ID] = &read[i]
-		}
-	}
-	cache := &bodyCache{held: held, load: storeBodies(ctx, from, chat, detail)}
-
-	var scratch stepScratch
-	lastStepsBytes := 0
-	for i := range turns {
-		at, found := starts[turns[i].ID]
-		if !found {
-			continue
-		}
-		end := turnEnd(path, at)
-		live := running
-		if end != len(path) {
-			live = nil
-		}
-		steps, earlier, used, err := c.turnStepsInto(cache, path[at:end], live, "", detail, &scratch)
-		if err != nil {
-			return 0, err
-		}
-		turns[i].Steps, turns[i].Earlier = steps, earlier
-		if i == len(turns)-1 {
-			lastStepsBytes = used
-		}
-	}
-	return lastStepsBytes, nil
 }

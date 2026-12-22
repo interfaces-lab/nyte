@@ -95,7 +95,6 @@ func TestWorkspacesKeepTheOwnersOrderWithThePinnedFirst(t *testing.T) {
 	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": dirs["a"] + "/missing"}).AssertCode(api.CodeBadRequest)
 	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": dirs["a"], "name": "   "}).AssertCode(api.CodeBadRequest)
 
-	// order names each workspace in the order sent, with a * on the pinned.
 	order := func(list workspaceList) []string {
 		got := names(list)
 		for i, w := range list.Workspaces {
@@ -124,7 +123,7 @@ func TestWorkspacesKeepTheOwnersOrderWithThePinnedFirst(t *testing.T) {
 	for _, step := range steps {
 		owner.Call("workspaces.update", step.change).AssertOK()
 		if slices.Equal(listed, step.want) {
-			continue // The watch sends nothing when nothing changed.
+			continue
 		}
 		if listed = order(next.Next().Decode[workspaceList]("")); !slices.Equal(listed, step.want) {
 			t.Fatalf("after workspaces.update %v the order is %v, want %v", step.change, listed, step.want)
@@ -335,5 +334,24 @@ func TestRemovingABusyWorkspaceKeepsItAndNeverDeletesTheChat(t *testing.T) {
 	owner.Call("runs.stop", params{"chat": chat, "run": run}).AssertOK()
 	owner.Call("workspaces.remove", remove).JSON().Equals("kind", "ok")
 	until(next, func(got workspaceList) bool { return len(got.Workspaces) == 0 })
-	owner.Call("chats.read", params{"chat": chat}).JSON().Equals("turns.0.text", "working")
+	owner.Call("chats.read", params{"chat": chat}).JSON().Equals("chat.folder", dir)
+}
+
+func TestAFolderLookedAtWhileGitInitMakesItsRepositoryIsLookedAtAgain(t *testing.T) {
+	t.Parallel()
+
+	outer := gittest.New(t)
+	nested := filepath.Join(outer.Dir, "nested")
+	if err := os.MkdirAll(filepath.Join(nested, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": nested}).AssertOK()
+	next := owner.Watch("workspaces.watch", nil)
+	defer stop(next)
+	until(next, func(got workspaceList) bool { return got.Workspaces[0].Main == outer.Dir })
+
+	gittest.At(t, nested).Git("init", "-q", "-b", "main")
+	until(next, func(got workspaceList) bool { return got.Workspaces[0].Main == nested })
 }

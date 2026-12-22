@@ -14,34 +14,24 @@ import (
 
 const diffWork = 1 << 24
 
-// Write is a file a tool wrote, with its text before and after. OldText is nil
-// when the file didn't exist before, and NewText is nil when the tool removed
-// it.
 type Write struct {
 	Path    string  `json:"path"`
 	OldText *string `json:"old_text,omitzero"`
 	NewText *string `json:"new_text,omitzero"`
 }
 
-// EditStatus says what an edit did to its file.
 type EditStatus string
 
-// The statuses of an edit: the file is new, changed or gone.
 const (
 	EditAdded    EditStatus = "added"
 	EditModified EditStatus = "modified"
 	EditDeleted  EditStatus = "deleted"
 )
 
-// JSONSchema describes an EditStatus as a string that takes one of the
-// statuses.
 func (EditStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EditAdded, EditModified, EditDeleted}}
 }
 
-// Edit is a file a tool call changed: how, the lines it added and removed, and
-// the IDs of the git blobs that hold its text before and after. Old and New
-// are empty when the file was absent then or its blob couldn't be stored.
 type Edit struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -53,12 +43,7 @@ type Edit struct {
 
 type trees struct{ before, after string }
 
-// record stores what writes changed as blobs of folder's snapshots and returns
-// an Edit for each of the first editRecords files they changed, and how many
-// more they changed past those. A write that left its file as it was counts
-// for nothing.
 func (c *Chats) record(ctx context.Context, folder string, writes []Write) (edits []Edit, more int) {
-	edits = make([]Edit, 0, min(len(writes), editRecords))
 	for _, w := range writes {
 		if w.OldText != nil && w.NewText != nil && *w.OldText == *w.NewText {
 			continue
@@ -89,13 +74,9 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) (edit
 	return edits, more
 }
 
-// review tells c.Review what an agent of chat wrote.
 func (c *Chats) review(ctx context.Context, chat id.Chat, writes []Write) {
-	if c.Review == nil {
-		return
-	}
 	for _, w := range writes {
-		c.Review.Written(context.WithoutCancel(ctx), chat, w.Path, w.OldText, w.NewText)
+		c.reviewer.Written(context.WithoutCancel(ctx), chat, w.Path, w.OldText, w.NewText)
 	}
 }
 

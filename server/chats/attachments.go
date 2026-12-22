@@ -21,8 +21,6 @@ import (
 
 const attachmentLimit = 20 << 20
 
-// Attachment names a file to send with a message by its path on the server's
-// host, absolute or relative to the chat's folder.
 type Attachment struct {
 	Path string `json:"path"`
 }
@@ -76,9 +74,6 @@ func describeFiles(paths []string) ([]store.File, error) {
 	return files, nil
 }
 
-// Describe returns the file part a message carries for the file at path: its
-// path, name, media type and size. It returns an API error when path isn't a
-// regular file the server can read.
 func Describe(path string) (store.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -122,10 +117,6 @@ func unreadable(path string, err error) error {
 	return apiErrf(code, "%s can't be read: %v", path, err)
 }
 
-// Uploaded is the path inside the attachments folder dir of a file part's
-// path, chat/upload/name, when path names a file the server saved in a folder
-// of dir's name. A part keeps the absolute path it was saved with, so a home
-// moved since finds its uploads by this tail.
 func Uploaded(dir, path string) (string, bool) {
 	names := strings.Split(path, string(filepath.Separator))
 	if len(names) < 4 {
@@ -140,11 +131,9 @@ func Uploaded(dir, path string) (string, bool) {
 	return filepath.Join(chat, upload, name), true
 }
 
-// located is where the file at path is now: under Outputs when path names an
-// upload found there, and otherwise path as it was sent.
 func (c *Chats) located(path string) string {
-	if inside, ok := Uploaded(c.Outputs, path); ok {
-		if now := filepath.Join(c.Outputs, inside); now != path {
+	if inside, ok := Uploaded(c.outputs, path); ok {
+		if now := filepath.Join(c.outputs, inside); now != path {
 			if _, err := os.Lstat(now); err == nil {
 				return now
 			}
@@ -153,9 +142,6 @@ func (c *Chats) located(path string) string {
 	return path
 }
 
-// Attached returns the file at path that a message sent to chat, waiting or
-// landed, with its path set to where the file is found now. It returns a
-// not-found API error when chat doesn't exist or no message sent that file.
 func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.File, error) {
 	var sent *store.File
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -193,11 +179,11 @@ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.
 }
 
 func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachmentParams) (attachmentResult, error) {
-	run, _, err := c.requireClaimed(ctx, c.store, p.Run, engine)
+	work, err := c.claimed(ctx, p.Run, engine)
 	if err != nil {
 		return attachmentResult{}, err
 	}
-	attached, err := c.Attached(ctx, run.Chat, p.Path)
+	attached, err := c.Attached(ctx, work.chat, p.Path)
 	if err != nil {
 		return attachmentResult{}, err
 	}

@@ -27,7 +27,6 @@ func TestAWriteStalledAcrossASleepGetsAnotherWindow(t *testing.T) {
 		wrote <- err
 	}()
 
-	// net.Pipe holds nothing, so the write stalls until far reads.
 	for range 6 {
 		select {
 		case <-slept:

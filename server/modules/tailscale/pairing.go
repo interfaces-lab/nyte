@@ -28,28 +28,19 @@ const (
 	notWaitingMsg = "No device with that key is waiting to pair: it may have given up, or the window closed."
 )
 
-// Answer says where a device's request to pair stands.
 type Answer string
 
 const (
-	// AnswerWaiting is a request the owner hasn't answered.
-	AnswerWaiting Answer = "waiting"
-	// AnswerPaired is a request the owner confirmed.
-	AnswerPaired Answer = "paired"
-	// AnswerRejected is a request the owner turned away.
+	AnswerWaiting  Answer = "waiting"
+	AnswerPaired   Answer = "paired"
 	AnswerRejected Answer = "rejected"
-	// AnswerClosed is a request whose pairing window closed before the owner
-	// answered.
-	AnswerClosed Answer = "closed"
+	AnswerClosed   Answer = "closed"
 )
 
-// JSONSchema returns the JSON Schema the API checks an Answer against.
 func (Answer) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{AnswerWaiting, AnswerPaired, AnswerRejected, AnswerClosed}}
 }
 
-// PairedDevice is a device the owner paired, which reaches the server over
-// the tailnet as the owner. The node keeps the list in devices.json.
 type PairedDevice struct {
 	api.Object
 	Key       string    `json:"key" jsonschema:"the device's Tailscale node key"`
@@ -59,7 +50,6 @@ type PairedDevice struct {
 	Connected int       `json:"connected" jsonschema:"how many control connections the device has open now"`
 }
 
-// Request is a device waiting for the owner to answer its request to pair.
 type Request struct {
 	api.Object
 	Device string `json:"device" jsonschema:"the device's Tailscale node key, which server.pairing.confirm and server.pairing.reject take"`
@@ -68,15 +58,12 @@ type Request struct {
 	Code   string `json:"code" jsonschema:"six digits the device shows. Confirm only when they match"`
 }
 
-// Window is the open pairing window and the devices waiting on it.
 type Window struct {
 	api.Object
 	Until    time.Time `json:"until" jsonschema:"when the window closes"`
 	Requests []Request `json:"requests" jsonschema:"the devices waiting, sorted by node key"`
 }
 
-// Pairing is what server.pairing.watch sends: the open window, if any, and
-// the devices paired.
 type Pairing struct {
 	api.Object
 	Window  *Window        `json:"window,omitzero" jsonschema:"the open window, absent when none is open"`
@@ -107,25 +94,18 @@ type requested struct {
 	Code  string `json:"code,omitzero" jsonschema:"the six digits to show while state is waiting"`
 }
 
-// pairs keeps the paired devices, the pairing window and the connections
-// paired devices have open, all by node key.
 type pairs struct {
 	path string
 
 	mu      sync.Mutex
 	devices map[string]PairedDevice
 	window  *window
-	// open holds a cancel for each request a paired device has open, so
-	// unpairing it ends them.
-	open map[string]map[uint64]context.CancelCauseFunc
-	// live counts each device's control connections.
-	live   map[string]int
-	nextID uint64
-	woken  chan struct{}
+	open    map[string]map[uint64]context.CancelCauseFunc
+	live    map[string]int
+	nextID  uint64
+	woken   chan struct{}
 }
 
-// window is an open pairing window: the link's token, the devices asking
-// through it and those the owner turned away.
 type window struct {
 	token    string
 	until    time.Time
@@ -134,8 +114,6 @@ type window struct {
 	rejected map[string]bool
 }
 
-// asking is a device waiting on the window. answer takes how its request
-// ended.
 type asking struct {
 	request Request
 	answer  chan Answer
@@ -151,10 +129,6 @@ func newPairs(dir string) *pairs {
 	}
 }
 
-// admit reports whether key is a paired device. When it is, admit keeps
-// cancel so removePairing can end the request, until the returned func
-// runs. Checking and keeping happen under one lock, so an unpairing can't
-// miss a request that is starting.
 func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -179,8 +153,6 @@ func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool)
 	}, true
 }
 
-// present counts a control session of key as one of its connections until the
-// returned func runs. Other requests, such as file transfers, don't count.
 func (p *pairs) present(key string) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -202,7 +174,6 @@ func (p *pairs) wake() {
 	p.woken = make(chan struct{})
 }
 
-// view is what server.pairing.watch sends now. The caller holds p.mu.
 func (p *pairs) view() Pairing {
 	seen := Pairing{Devices: make([]PairedDevice, 0, len(p.devices))}
 	for _, device := range p.devices {
@@ -227,8 +198,6 @@ func (p *pairs) closeWindow() {
 	p.shut(AnswerClosed)
 }
 
-// shut closes the window, if one is open, and answers every device waiting
-// on it with why. The caller holds p.mu.
 func (p *pairs) shut(why Answer) {
 	if p.window == nil {
 		return
@@ -441,8 +410,6 @@ func (p *pairs) waiting(key string) *asking {
 	return p.window.asking[key]
 }
 
-// cleanName drops control characters and the spaces at either end of name,
-// and cuts it to 64 bytes without splitting a character.
 func cleanName(name string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

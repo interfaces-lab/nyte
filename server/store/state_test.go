@@ -12,13 +12,14 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/storetest"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 func TestADeletedChatsTerminalsBelongToNoChat(t *testing.T) {
 	t.Parallel()
 
-	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	records, err := store.Open(t.Context(), storetest.Database(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,21 +291,12 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 	if len(all) != 2 {
 		t.Errorf("ChatOutline len = %d, want 2", len(all))
 	}
-
-	users, err := store.UserOutline(t.Context(), records, chat)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(users) != 1 || users[0].ID != asked {
-		t.Errorf("UserOutline = %+v, want [%s]", users, asked)
-	}
 }
 
 func TestOnDeleteFiresAfterCommitAndNotOnRollback(t *testing.T) {
 	t.Parallel()
 
-	records, openErr := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	records, openErr := store.Open(t.Context(), storetest.Database(t))
 	if openErr != nil {
 		t.Fatal(openErr)
 	}
@@ -330,10 +322,8 @@ func TestOnDeleteFiresAfterCommitAndNotOnRollback(t *testing.T) {
 	unsubFirst = records.OnDelete(func(deleted []id.Chat) {
 		firstGot = append(firstGot, slices.Clone(deleted))
 
-		// Mutate our slice to prove other listeners get their own clone.
 		deleted[0] = id.NewChat()
 
-		// Prove neither SQLite write lock nor listener mutex is held during callback.
 		if err := records.Write(t.Context(), func(tx *store.Tx) error {
 			return store.PutSetting(t.Context(), tx, "callback_wrote", true)
 		}); err != nil {

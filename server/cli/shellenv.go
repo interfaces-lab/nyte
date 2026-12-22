@@ -45,11 +45,6 @@ var skipShellVars = map[string]bool{
 	"HOME":    true,
 }
 
-// resolveShellEnv fills in the environment a server started from the Dock
-// or launchd lacks. When PATH holds only the system's folders or finds no
-// node, it reads the owner's login shell's environment, adds the variables
-// the server doesn't have, and puts the shell's PATH and the usual tool
-// folders on its own.
 func resolveShellEnv(ctx context.Context, log *slog.Logger, home string) {
 	if os.Getenv(shellEnvGuard) != "" {
 		return
@@ -88,8 +83,6 @@ func resolveShellEnv(ctx context.Context, log *slog.Logger, home string) {
 	}
 }
 
-// hasOnlySystemPaths reports whether every folder in pathEnv is one the
-// system puts there.
 func hasOnlySystemPaths(pathEnv string) bool {
 	for dir := range strings.SplitSeq(pathEnv, string(os.PathListSeparator)) {
 		if dir != "" && !systemPaths[filepath.Clean(dir)] {
@@ -100,9 +93,6 @@ func hasOnlySystemPaths(pathEnv string) bool {
 	return true
 }
 
-// probeShell runs shell as a login shell, interactive first, and reads the
-// environment it prints between two markers, so a greeting it prints is
-// left out.
 func probeShell(ctx context.Context, shell, home string) (map[string]string, error) {
 	marker := "__NYTE_ENV_" + rand.Text() + "__"
 	script := fmt.Sprintf("printf '%%s' '%s'; /usr/bin/env -0; printf '%%s' '%s'", marker, marker)
@@ -148,9 +138,6 @@ func probeShell(ctx context.Context, shell, home string) (map[string]string, err
 	return nil, lastErr
 }
 
-// buildServerPath merges currentPath and shellPath, the shell's first when
-// currentPath holds only the system's folders, then adds the tool folders
-// that exist and, when none of them holds node, the newest nvm one.
 func buildServerPath(currentPath, shellPath, home, nvmDir string) string {
 	sources := []string{currentPath, shellPath}
 	if hasOnlySystemPaths(currentPath) {
@@ -174,7 +161,6 @@ func buildServerPath(currentPath, shellPath, home, nvmDir string) string {
 		}
 	}
 
-	// Then the folders the usual installers put tools in, where they exist.
 	var tools []string
 	if runtime.GOOS == "darwin" {
 		tools = append(tools, "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin")
@@ -200,8 +186,6 @@ func buildServerPath(currentPath, shellPath, home, nvmDir string) string {
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// newestNVMNodeBin is the bin folder of the newest Node that nvm installed,
-// or "" when there is none.
 func newestNVMNodeBin(home, nvmDir string) string {
 	root := nvmDir
 	if root == "" && home != "" {

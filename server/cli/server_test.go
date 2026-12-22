@@ -2,7 +2,6 @@ package cli_test
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -25,6 +24,9 @@ const stopping = "NYTE_TEST_STOPPING"
 var nyte string
 
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "nyte" {
+		os.Exit(cli.Main("dev", os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if os.Getenv(stopping) != "" {
 		ctx, stop := cli.StopOnSignal()
 		fmt.Println("running")
@@ -46,21 +48,32 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	// A nyte run without --home lands here, never in the owner's ~/.nyte.
 	if err := os.Setenv("NYTE_HOME", filepath.Join(dir, "home")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
 	nyte = filepath.Join(dir, "nyte")
-	if built, err := exec.CommandContext(context.Background(), "go", "build", "-tags", "ts_omit_peerapiserver", "-o", nyte, "../cmd/nyte").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "building nyte: %v\n%s", err, built)
+	if err := copyTestBinary(nyte); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+func copyTestBinary(to string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, binary, 0o700)
 }
 
 func shortHome(t *testing.T, prefix string) string {
@@ -96,23 +109,20 @@ func runNyte(t *testing.T, home string, args ...string) (stdout, stderr string, 
 	return out.String(), errBuf.String(), 0
 }
 
-// serve runs a server in a home of its own, with env added to the test's
-// environment, and answers with the home once the server answers.
 func serve(t *testing.T, env ...string) string {
 	t.Helper()
 
 	home := shortHome(t, "nf-")
-	var log bytes.Buffer
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, "server", "run", "--home", home, "--engine=false")
 	server.Env = append(os.Environ(), env...)
-	server.Stdout, server.Stderr = &log, &log
+	server.Stdout, server.Stderr = t.Output(), t.Output()
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = server.Process.Signal(syscall.SIGTERM)
 		if err := server.Wait(); err != nil {
-			t.Errorf("server exited with %v:\n%s", err, log.String())
+			t.Errorf("server exited with %v", err)
 		}
 	})
 
@@ -124,7 +134,7 @@ func serve(t *testing.T, env ...string) string {
 			return home
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("server never answered: %v\n%s", err, log.String())
+			t.Fatalf("server never answered: %v", err)
 		}
 	}
 }

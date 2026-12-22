@@ -1,5 +1,3 @@
-// Package capabilities lets the engine reach what a client offers, such as
-// the owner's browser, through the client that serves it.
 package capabilities
 
 import (
@@ -9,10 +7,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
-// Action is what browser.act does on a page.
 type Action string
 
-// The actions browser.act does on a page.
 const (
 	ActionOpen     Action = "open"
 	ActionNavigate Action = "navigate"
@@ -31,8 +27,6 @@ const (
 	ActionSteps    Action = "steps"
 )
 
-// JSONSchema returns the JSON Schema the API checks an Action against: one of
-// the actions above.
 func (Action) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionNavigate, ActionClose, ActionPages, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate, ActionDialog, ActionSteps}}
 }
@@ -54,8 +48,6 @@ type actResult struct {
 	Image string `json:"image,omitzero" jsonschema:"for capture, the absolute path of the PNG the client saved"`
 }
 
-// Methods returns the browser service and the method that forwards an
-// engine's action to it.
 func Methods() []api.Method {
 	browser := api.NewService[api.Owner]("browser", "Drive the pages of the owner's browser for an agent, a set of pages for each chat. The engine's browser.act brings each action to the latest client serving browser.")
 	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in the page opened last or in a new one, navigate a page to a URL or back, forward or reload it, close pages, list the pages open to the chat with the Browser tabs the owner shares with its folder, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, evaluate an expression, answer an alert or confirm it has open, or do several clicks, typing, key presses and scrolls in a row. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.")

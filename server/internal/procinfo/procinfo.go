@@ -1,9 +1,7 @@
-// Package procinfo reads what the system knows about the owner's processes,
-// on macOS and Linux. A process that has exited, or that the owner can't
-// read, fails with an error.
 package procinfo
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,8 +9,6 @@ import (
 
 var errUnreadable = errors.New("the process can't be read")
 
-// executable and executableErr are the server's executable, with its links
-// resolved, as it was when the server started.
 var executable, executableErr = func() (string, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -22,9 +18,29 @@ var executable, executableErr = func() (string, error) {
 	return filepath.EvalSymlinks(self)
 }()
 
-// Executable returns the path of the server's executable, with its links
-// resolved once, when the server started. The server starts its watchers,
-// its engine and a new server from this path. So when a link is swapped
-// to a newer build under a running server, the server keeps its own build
-// until it restarts, and never mixes the two.
 func Executable() (string, error) { return executable, executableErr }
+
+type EnvReader struct {
+	buf []byte
+}
+
+func (r *EnvReader) Any(pid int, match func(entry []byte) bool) (matched, readable bool) {
+	env, err := r.read(pid)
+	if err != nil {
+		return false, false
+	}
+
+	for entry := range bytes.SplitSeq(env, []byte{0}) {
+		if len(entry) == 0 {
+			break
+		}
+
+		readable = true
+
+		if match(entry) {
+			return true, true
+		}
+	}
+
+	return false, readable
+}

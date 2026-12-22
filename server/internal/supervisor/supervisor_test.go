@@ -2,6 +2,7 @@ package supervisor_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
 
 const (
@@ -23,12 +25,10 @@ const (
 	daemon     = "NYTE_TEST_DAEMON"
 	hold       = "NYTE_TEST_HOLD"
 	record     = "NYTE_TEST_RECORD"
+	unguarded  = "NYTE_TEST_UNGUARDED"
+	playFirst  = "NYTE_TEST_SERVER_RUNS_FIRST"
 )
 
-// TestMain also plays the processes the tests start, picked by environment
-// variable: a daemon that leaves a session of its own, a process that holds
-// a pipe open or records its PID, and a server that runs a command through
-// supervisor.Run.
 func TestMain(m *testing.M) {
 	switch {
 	case os.Getenv(daemon) != "":
@@ -46,14 +46,20 @@ func TestMain(m *testing.M) {
 		time.Sleep(10 * time.Minute)
 		_ = held.Close()
 		os.Exit(0)
+	case os.Getenv(unguarded) != "":
+		_ = os.Remove(os.Args[0])
+		_, err := supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", "echo ran"}, Dir: os.TempDir(), Output: os.Stdout})
+		fmt.Println(errors.Is(err, os.ErrNotExist))
+		os.Exit(0)
 	case os.Getenv(playServer) != "":
-		_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", os.Getenv(playServer)}, Dir: os.TempDir()})
+		for _, script := range []string{os.Getenv(playFirst), os.Getenv(playServer)} {
+			_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: os.TempDir()})
+		}
 		os.Exit(0)
 	}
 	goleak.VerifyTestMain(m)
 }
 
-// mkfifo makes a named pipe called name in dir and returns its path.
 func mkfifo(t *testing.T, dir, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -255,5 +261,69 @@ func TestOutputKeepsWholeLinesOfTheHeadAndTheTail(t *testing.T) {
 				t.Errorf("the output is %d bytes around %q, want %d bytes around %q", len(exit.Output), exit.Output[8170:8220], len(c.want), c.want[8170:8220])
 			}
 		})
+	}
+}
+
+func TestACommandNothingCouldEndIsNotStarted(t *testing.T) {
+	t.Parallel()
+
+	t.Run("without a guard", func(t *testing.T) {
+		t.Parallel()
+
+		server := filepath.Join(t.TempDir(), "server")
+		if err := exec.CommandContext(t.Context(), "cp", os.Args[0], server).Run(); err != nil {
+			t.Fatal(err)
+		}
+		playing := exec.CommandContext(t.Context(), server)
+		playing.Env = append(os.Environ(), unguarded+"=1")
+		printed, err := playing.CombinedOutput()
+
+		if err != nil || string(printed) != "true\n" {
+			t.Errorf("a server whose guard can't start printed %q, %v; want only that the guard doesn't exist", printed, err)
+		}
+	})
+
+	t.Run("without a record of it", func(t *testing.T) {
+		t.Parallel()
+
+		dir := filepath.Join(t.TempDir(), "trees")
+		ledger, err := tree.OpenLedger(dir, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		exit, err := supervisor.Run(t.Context(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", "echo ran"}, Ledger: ledger})
+
+		if !errors.Is(err, os.ErrNotExist) || exit.Output != "" {
+			t.Errorf("Run = %+v, %v; want nothing run, because the ledger's folder is gone", exit, err)
+		}
+	})
+}
+
+func TestAnotherGuardTakesOverFromOneThatDied(t *testing.T) {
+	t.Parallel()
+
+	fifo := mkfifo(t, t.TempDir(), "hold")
+	server := exec.CommandContext(t.Context(), os.Args[0])
+	// The server's children are its guard and the command that ends it.
+	server.Env = append(os.Environ(), playFirst+"=for child in $(pgrep -P $PPID); do [ $child = $$ ] || kill -9 $child; done", playServer+"=exec sleep 600 > '"+fifo+"'")
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	child, err := os.Open(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+
+	if err := server.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = server.Wait()
+
+	if left, err := io.ReadAll(child); err != nil || len(left) != 0 {
+		t.Errorf("the command wrote %q, %v; want EOF", left, err)
 	}
 }

@@ -1,9 +1,3 @@
-// Package activity keeps the records the owner sees of work in progress and
-// of what waits on them, such as an agent's question, a background job or an
-// MCP server that needs a sign-in. Whoever holds a record, an engine through
-// activity.notify or the server through Hold, receives the owner's acts on
-// it. An agent that stops waiting on a question leaves it to the server,
-// which sends the owner's answer to its chat.
 package activity
 
 import (
@@ -19,123 +13,79 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/required"
 )
 
-// State says how the work a record reports is doing.
 type State string
 
 const (
-	// StateIdle is work with nothing to do.
-	StateIdle State = "idle"
-	// StateWorking is work in progress.
+	StateIdle    State = "idle"
 	StateWorking State = "working"
-	// StateDone is work that finished. Its record stays after its holder lets
-	// go.
-	StateDone State = "done"
-	// StateBlocked is work that waits on the owner, for what the record's
-	// Kind says.
+	StateDone    State = "done"
 	StateBlocked State = "blocked"
-	// StateError is work that failed. Its record stays after its holder lets
-	// go.
-	StateError State = "error"
+	StateError   State = "error"
 )
 
-// JSONSchema returns the JSON Schema the API checks a State against.
 func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateIdle, StateWorking, StateDone, StateBlocked, StateError}}
 }
 
-// Kind says what a blocked record waits for.
 type Kind string
 
 const (
-	// KindPermission waits for the owner to allow something.
 	KindPermission Kind = "permission"
-	// KindQuestion waits for the owner's answers to the record's questions.
-	KindQuestion Kind = "question"
-	// KindAuth waits for the owner to sign in.
-	KindAuth Kind = "auth"
-	// KindSecret waits for a value the owner types, which a client hides as
-	// it is typed.
-	KindSecret Kind = "secret"
+	KindQuestion   Kind = "question"
+	KindAuth       Kind = "auth"
+	KindSecret     Kind = "secret"
 )
 
-// JSONSchema returns the JSON Schema the API checks a Kind against.
 func (Kind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{KindPermission, KindQuestion, KindAuth, KindSecret}}
 }
 
-// Action is something the owner can do about a record.
 type Action struct {
-	// ID is what an [Act] names to pick this action.
-	ID string `json:"id"`
-	// Label is what the owner sees.
+	ID    string `json:"id"`
 	Label string `json:"label"`
 }
 
-// Question is one question a record asks, with the options the owner picks
-// from.
 type Question struct {
-	// Header is a short label a client shows above the question.
 	Header   string   `json:"header,omitzero"`
 	Question string   `json:"question"`
 	Options  []Option `json:"options,omitzero"`
-	// Multiple lets the owner pick more than one option.
-	Multiple bool `json:"multiple,omitzero"`
+	Multiple bool     `json:"multiple,omitzero"`
 }
 
-// Option is an answer a question offers.
 type Option struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitzero"`
 }
 
-// Record is what its holder reports, as activity.watch shows it.
 type Record struct {
 	api.Object
 
-	// ID names the record. A holder that reports the same ID again
-	// replaces its record.
-	ID string `json:"id"`
-	// App says what the record belongs to, such as agent, job or mcp.
-	App   string `json:"app"`
-	State State  `json:"state"`
-	// Kind says what a blocked record waits for.
-	Kind Kind `json:"kind,omitzero"`
-	// Title is a short label.
-	Title string `json:"title,omitzero"`
-	// Msg is one line on what the work is doing, waiting for or has
-	// finished.
-	Msg      string `json:"msg,omitzero"`
-	Progress *int   `json:"progress,omitzero" jsonschema:"how far along, from 0 to 100; absent when there is no telling"`
-	// Chat and Run tie the record to a chat and one of its runs. Either may
-	// be nil.
-	Chat *id.Chat `json:"chat,omitzero"`
-	Run  *id.Run  `json:"run,omitzero"`
-	// Actions are what the owner can do about the record now. A record
-	// without actions takes text instead.
-	Actions []Action `json:"actions,omitzero"`
-	// Questions are what a question record asks. A record with questions
-	// has no actions.
+	ID        string     `json:"id"`
+	App       string     `json:"app"`
+	State     State      `json:"state"`
+	Kind      Kind       `json:"kind,omitzero"`
+	Title     string     `json:"title,omitzero"`
+	Msg       string     `json:"msg,omitzero"`
+	Progress  *int       `json:"progress,omitzero" jsonschema:"how far along, from 0 to 100; absent when there is no telling"`
+	Chat      *id.Chat   `json:"chat,omitzero"`
+	Run       *id.Run    `json:"run,omitzero"`
+	Actions   []Action   `json:"actions,omitzero"`
 	Questions []Question `json:"questions,omitzero"`
 	Late      bool       `json:"late,omitzero" jsonschema:"the agent stopped waiting and went on; the answer reaches the chat as a message"`
 	URL       string     `json:"url,omitzero" jsonschema:"where the owner can get the requested secret"`
 }
 
-// Act is the owner's act on a record: one of its actions, answers to its
-// questions, text, or dismissing it.
 type Act struct {
 	api.Object
 
-	// Action is the ID of the record's action the owner picked.
 	Action  string     `json:"action,omitzero"`
 	Answers [][]string `json:"answers,omitzero" jsonschema:"one list of selected labels or written answers per question, in order"`
-	// Dismiss sets aside a question or secret record without answering it.
-	Dismiss bool `json:"dismiss,omitzero"`
-	// Text is what the owner typed, for a record without actions or a
-	// secret record.
-	Text string `json:"text,omitzero"`
-	Days int    `json:"days,omitzero" jsonschema:"days to keep a secret, omitted for no expiry"`
+	Dismiss bool       `json:"dismiss,omitzero"`
+	Text    string     `json:"text,omitzero"`
+	Days    int        `json:"days,omitzero" jsonschema:"days to keep a secret, omitted for no expiry"`
 }
 
 type actParams struct {
@@ -149,7 +99,6 @@ type leaveParams struct {
 	ID string `json:"id"`
 }
 
-// Listed is every record, oldest first, as activity.watch sends them.
 type Listed struct {
 	api.Object
 
@@ -166,22 +115,18 @@ const (
 
 var appName = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}$`)
 
-// Steer sends text to a chat as the owner's answer to question: it joins the
-// chat's live run at its next step, or starts a run. It answers a not_found
-// *api.Error when the chat doesn't exist.
 type Steer func(ctx context.Context, chat id.Chat, question, text string) error
 
-// Activity is the service that keeps the records. Make one with [New]. Its
-// methods are safe for concurrent use.
-type Activity struct {
-	// Wake, when set, is told the chat of every record that comes, changes
-	// or goes, so its watchers see what its runs are waiting on.
-	Wake func(chat id.Chat)
-	// Blocked, when set, is told the chat of each record that starts waiting
-	// on the owner. It is called outside any lock.
+type Options struct {
+	Steer   Steer
+	Wake    func(chat id.Chat)
 	Blocked func(chat id.Chat)
+}
 
-	steer Steer
+type Activity struct {
+	steer     Steer
+	wakeChat  func(chat id.Chat)
+	onBlocked func(chat id.Chat)
 
 	mu      sync.Mutex
 	held    map[string]*Holder
@@ -189,8 +134,6 @@ type Activity struct {
 	changed chan struct{}
 }
 
-// Holder holds a record the server reports, and receives the owner's acts on
-// it. Its methods are safe for concurrent use.
 type Holder struct {
 	activity *Activity
 	key      string
@@ -201,10 +144,7 @@ type Holder struct {
 	ended   chan struct{}
 	gone    bool
 
-	// left is a question its agent left to the server with activity.leave:
-	// an answer to it is steered into its chat.
-	left bool
-	// answering is a left question whose answer is on its way to its chat.
+	left      bool
 	answering bool
 }
 
@@ -213,13 +153,13 @@ type delivery struct {
 	taken chan error
 }
 
-// New returns an Activity that sends the answer to a late question to its
-// chat with steer.
-func New(steer Steer) *Activity {
-	return &Activity{steer: steer, held: map[string]*Holder{}, changed: make(chan struct{})}
+func New(opts Options) (*Activity, error) {
+	if err := required.Check(opts); err != nil {
+		return nil, err
+	}
+	return &Activity{steer: opts.Steer, wakeChat: opts.Wake, onBlocked: opts.Blocked, held: map[string]*Holder{}, changed: make(chan struct{})}, nil
 }
 
-// Methods returns the API methods the service serves.
 func (a *Activity) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("activity.notify", "Report what you are doing as a record the owner sees in activity.watch. state is idle, working, done, blocked or error. kind says what a blocked record waits for: permission, question, auth or secret. A secret is a value the owner types, which a client hides as it is typed and the act carries as text. app names what the record belongs to, such as agent, subagent, job, terminal or mcp, in 1 to 32 characters from A-Z, a-z, 0-9 and _.+-. title is a short label, and msg is one line on what the work is doing, waiting for or has finished. progress runs from 0 to 100. chat and run tie the record to a chat and a run. actions are what the owner can do about the record now, each with an id and a label. A record without actions takes text, and a secret record takes text as well as its actions. A question record lists questions, each with its options, and has no actions. A secret record may give url, a page where the owner can get the value. The call stays open and holds the record, and each act on it arrives as an event, in order. To change the record, call again with the same id from the same connection. The new record replaces the old one whole, and the earlier call answers. An id that another connection holds is a conflict. When the call ends, a working, idle or blocked record goes away, and a done or error record stays until something replaces it.", a.notify),
@@ -229,16 +169,10 @@ func (a *Activity) Methods() []api.Method {
 	}
 }
 
-// Hold reports record as the server's own and returns its holder. It replaces
-// a record with the same ID that the server already holds. When an engine
-// holds that ID, Hold fails with a conflict *api.Error. The caller lets go
-// with [Holder.Release] or [Holder.Drop].
 func (a *Activity) Hold(record Record) (*Holder, error) {
 	return a.hold("server", record)
 }
 
-// hold holds record for the holder that key names: "server", or
-// "engine:" and the engine's connection.
 func (a *Activity) hold(key string, record Record) (*Holder, error) {
 	holder, err := a.put(key, record)
 	if err == nil {
@@ -247,11 +181,9 @@ func (a *Activity) hold(key string, record Record) (*Holder, error) {
 	return holder, err
 }
 
-// blocked tells [Activity.Blocked] the chat of record, when record waits on
-// the owner and has one.
 func (a *Activity) blocked(record Record) {
-	if a.Blocked != nil && record.State == StateBlocked && record.Chat != nil {
-		a.Blocked(*record.Chat)
+	if record.State == StateBlocked && record.Chat != nil {
+		a.onBlocked(*record.Chat)
 	}
 }
 
@@ -283,8 +215,6 @@ func (a *Activity) put(key string, record Record) (*Holder, error) {
 	return holder, nil
 }
 
-// Update replaces the record h holds, while h still holds it, and says
-// whether it did. A blocked record that took an act is no longer held.
 func (h *Holder) Update(record Record) bool {
 	a := h.activity
 
@@ -306,10 +236,6 @@ func (h *Holder) Update(record Record) bool {
 	return true
 }
 
-// Next waits for the owner's next act on the record. Call the function it
-// returns once the act is handled: with nil to take it, or with an error the
-// owner's call fails with. Next fails when ctx ends or h no longer holds the
-// record.
 func (h *Holder) Next(ctx context.Context) (Act, func(error), error) {
 	for {
 		h.activity.mu.Lock()
@@ -334,8 +260,6 @@ func (h *Holder) Next(ctx context.Context) (Act, func(error), error) {
 	}
 }
 
-// Release lets go of the record. A done or error record stays until something
-// replaces it, and any other record goes away.
 func (h *Holder) Release() {
 	a := h.activity
 
@@ -361,8 +285,6 @@ func (h *Holder) Release() {
 	a.drop(h.record.ID)
 }
 
-// Drop lets go of the record and takes it away, a done or error record too,
-// unless something has replaced it.
 func (h *Holder) Drop() {
 	a := h.activity
 
@@ -396,24 +318,18 @@ func (a *Activity) drop(record string) {
 	a.change(dropped)
 }
 
-// change tells watchers the list changed, and the chat of record that
-// something of it did. The caller holds a.mu.
 func (a *Activity) change(record Record) {
 	close(a.changed)
 	a.changed = make(chan struct{})
 	a.wake(record)
 }
 
-// wake tells [Activity.Wake] the chat of record, when it has one.
 func (a *Activity) wake(record Record) {
-	if a.Wake != nil && record.Chat != nil {
-		a.Wake(*record.Chat)
+	if record.Chat != nil {
+		a.wakeChat(*record.Chat)
 	}
 }
 
-// Asking reports whether run is waiting on the owner's answer, that is,
-// whether the one that asked still holds a blocked record of run's rather
-// than having left it to the server.
 func (a *Activity) Asking(run id.Run) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -574,8 +490,6 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 
 		holder.answering = false
 
-		// The answer is in the chat, or the chat is gone; any other failure
-		// leaves the question for another answer.
 		gone, _ := errors.AsType[*api.Error](err)
 		if a.held[p.ID] == holder && (err == nil || gone != nil && gone.Code == api.CodeNotFound) {
 			a.drop(p.ID)
@@ -605,8 +519,6 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 	}
 }
 
-// Withdraw drops the late questions tied to chats. The server calls it when
-// the chats are deleted.
 func (a *Activity) Withdraw(chats []id.Chat) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -623,9 +535,6 @@ func (a *Activity) Withdraw(chats []id.Chat) {
 	}
 }
 
-// answered says what the owner answered to questions, for the agent that
-// asked them and went on: one line per question, as the question tool gives
-// an answer that comes in time.
 func answered(questions []Question, act Act) string {
 	var lines strings.Builder
 
@@ -665,8 +574,6 @@ func answered(questions []Question, act Act) string {
 	return lines.String()
 }
 
-// recordProblem says what makes record invalid for activity.notify, or
-// returns "" when it is valid.
 func recordProblem(record Record) string {
 	switch {
 	case record.ID == "":

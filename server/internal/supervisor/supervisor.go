@@ -1,20 +1,13 @@
-// Package supervisor runs a command so that nothing it starts outlives it. A
-// watcher process, the server's own executable started again, runs the
-// command in a session of its own and ends the command's whole process tree
-// when the command exits, when the caller cancels, or when the server dies.
-// The broker runs shell commands through it, the workspace runs git, and the
-// CLI runs the engine.
 package supervisor
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,232 +20,141 @@ import (
 )
 
 const (
-	// OutputHead is how many bytes Run keeps from the start of a command's
-	// output.
 	OutputHead = 8 << 10
 
-	// OutputTail is how many bytes Run keeps from the end of a command's
-	// output.
 	OutputTail = 24 << 10
 
-	// killAfter is how long a command gets to exit after SIGTERM before
-	// SIGKILL.
 	killAfter = 2 * time.Second
-	// drainFor is how long Run waits, after the watcher exits, for its
-	// output to close, which a process left behind can hold open.
-	drainFor = 250 * time.Millisecond
-	// watchFlag is the first argument that makes the executable a watcher.
-	watchFlag = "__watch-command"
-	// exitNotStarted is the exit code of a command that couldn't start, as
-	// a shell gives one it can't find.
+	// drainFor is how long Run waits, once what the command started has ended,
+	// for its output to close.
+	drainFor       = 250 * time.Millisecond
 	exitNotStarted = 127
-	// aliveFD is the watcher's end of a pipe Run holds open. Reading it ends
-	// when Run lets go of the pipe or the server dies.
-	aliveFD = 3
+	// pidsLast is how long a PID that was in use is sure to be the same
+	// process. Past it, one the command started can have it.
+	pidsLast = time.Minute
 )
 
-// Command is a command for Run to run.
 type Command struct {
-	// Path, Args, Dir and Env are the program, its arguments, the folder it
-	// runs in, and the variables it gets beside the server's own.
 	Path string
 	Args []string
 	Dir  string
 	Env  []string
 
-	// Output, when set, also gets what the command prints, as it prints it.
 	Output io.Writer
 
-	// Ledger, when set, records the command's tree before it starts, so a
-	// server that crashed ends it when it starts again.
 	Ledger *tree.Ledger
 }
 
-// Exit reports how a command ended and what it printed.
 type Exit struct {
-	// Code is the command's exit code, or 128 plus the number of the signal
-	// that ended it.
 	Code int
 
-	// Output is what the command printed, stdout and stderr together, kept
-	// by a Clip of OutputHead and OutputTail bytes.
 	Output string
 
-	// Killed reports whether the command was ended because ctx ended.
 	Killed bool
 }
 
-// Run runs command and waits for it to exit, then ends every process the
-// command started. When ctx ends first, Run ends them all at once and
-// reports Killed. When ctx has already ended, Run starts nothing. Run fails
-// only when the ledger can't record the command, or the watcher can't be
-// started or is killed. A command that fails, or can't be found, ends with a
-// nonzero Code.
-//
-// The watcher is the running executable started again. This package's init
-// turns that process into the watcher before main runs.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
 	}
-
-	self, err := procinfo.Executable()
-	if err != nil {
-		return Exit{}, err
-	}
-	alive, hold, err := os.Pipe()
-	if err != nil {
-		return Exit{}, err
-	}
-	release := sync.OnceFunc(func() { _ = hold.Close() })
-	defer release()
 
 	output := &Clip{Head: OutputHead, Tail: OutputTail}
 	var printed io.Writer = output
 	if command.Output != nil {
 		printed = io.MultiWriter(output, command.Output)
 	}
-
-	tag := uuid.NewV7().String()
-	if err = command.Ledger.Add(tag); err != nil {
-		_ = alive.Close()
-		return Exit{}, err
-	}
-
-	watcher := exec.CommandContext(context.WithoutCancel(ctx), self, append([]string{watchFlag, tag, command.Dir, command.Path}, command.Args...)...)
-	watcher.Stdout = printed
-	watcher.Stderr = printed
-	watcher.Env = append(os.Environ(), command.Env...)
-	watcher.ExtraFiles = []*os.File{alive}
-	watcher.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	watcher.WaitDelay = drainFor
-
-	err = watcher.Start()
-	_ = alive.Close()
-	if err != nil {
-		command.Ledger.Remove(tag)
-		return Exit{}, err
-	}
-
-	exited := make(chan error, 1)
-	go func() { exited <- watcher.Wait() }()
-
-	killed := false
-	select {
-	case err = <-exited:
-	case <-ctx.Done():
-		killed = true
-		release()
-		err = <-exited
-	}
-
-	if _, ran := errors.AsType[*exec.ExitError](err); ran || errors.Is(err, exec.ErrWaitDelay) {
-		err = nil
-	}
+	reads, writes, err := os.Pipe()
 	if err != nil {
 		return Exit{}, err
 	}
+	defer reads.Close()
 
-	exit := Exit{Code: watcher.ProcessState.ExitCode(), Output: output.String(), Killed: killed}
-	if exit.Code < 0 {
-		return exit, errors.New("the command's watcher was killed, so the command may still be running")
+	others, _ := procinfo.Own()
+	slices.Sort(others)
+	started := tree.Tree{Tag: uuid.NewV7().String(), Others: others}
+	if err := command.Ledger.Add(started.Tag); err != nil {
+		_ = writes.Close()
+		return Exit{}, err
 	}
-	command.Ledger.Remove(tag)
-	return exit, nil
-}
-
-// init runs the watcher, and exits with the command's code, when Run started
-// this process as one.
-func init() {
-	if len(os.Args) > 4 && os.Args[1] == watchFlag {
-		os.Exit(watch(os.Args[2], os.Args[3], os.Args[4], os.Args[5:]))
-	}
-}
-
-// watch is the watcher. It runs path with args in dir, in a process group of
-// its own and tagged with tag. Once the command exits, Run lets go, or a
-// signal comes, it ends the group and every process in the tree. It returns
-// the command's exit code, or 128 plus the signal that ended it.
-func watch(tag, dir, path string, args []string) int {
-	started := tree.Tree{Session: os.Getpid(), Tag: tag}
-
-	command := exec.CommandContext(context.Background(), path, args...)
-	command.Dir = dir
-	command.Env = append(os.Environ(), started.Env())
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	syscall.CloseOnExec(aliveFD)
-
-	sigCtx, stopSig := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	defer stopSig()
-
-	if err := command.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return exitNotStarted
+	defer command.Ledger.Remove(started.Tag)
+	defer guarding.forget(started.Tag)
+	if err := guarding.set(started.Tag, 0); err != nil {
+		_ = writes.Close()
+		return Exit{}, err
 	}
 
-	group := -command.Process.Pid
+	child := exec.CommandContext(context.WithoutCancel(ctx), command.Path, command.Args...)
+	child.Dir = command.Dir
+	child.Env = append(append(os.Environ(), command.Env...), started.Env())
+	child.Stdout = writes
+	child.Stderr = writes
+	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	began := time.Now()
+	err = child.Start()
+	_ = writes.Close()
+	if err != nil {
+		return Exit{Code: exitNotStarted, Output: err.Error() + "\n"}, nil
+	}
+	started.Session = child.Process.Pid
+	_ = guarding.set(started.Tag, started.Session)
+	_ = command.Ledger.Lead(started.Tag, started.Session)
+
+	copied := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(printed, reads)
+		close(copied)
+	}()
 	exited := make(chan struct{})
 	go func() {
-		_ = command.Wait()
+		_ = child.Wait()
 		close(exited)
 	}()
 
-	released := make(chan struct{})
-	go func() {
-		var b [1]byte
-		_, _ = os.NewFile(aliveFD, "alive").Read(b[:])
-		close(released)
-	}()
-
-	interrupted := false
+	killed := false
 	select {
 	case <-exited:
-	case <-released:
-		interrupted = true
-	case <-sigCtx.Done():
-		interrupted = true
-	}
-
-	if interrupted {
-		_ = syscall.Kill(group, syscall.SIGTERM)
+	case <-ctx.Done():
+		killed = true
+		_ = syscall.Kill(-started.Session, syscall.SIGTERM)
 		select {
 		case <-exited:
 		case <-time.After(killAfter):
 		}
 	}
-
-	_ = syscall.Kill(group, syscall.SIGKILL)
+	_ = syscall.Kill(-started.Session, syscall.SIGKILL)
 	<-exited
+	if time.Since(began) > pidsLast {
+		started.Others = nil
+	}
+	left := started.End(killAfter)
 
-	if err := started.End(killAfter); err != nil {
-		fmt.Fprintln(os.Stderr, "Some of what the command started couldn't be ended:", err)
+	select {
+	case <-copied:
+	case <-time.After(drainFor):
+		_ = reads.Close()
+		<-copied
+	}
+	if left != nil {
+		_, _ = fmt.Fprintln(output, "Some of what the command started couldn't be ended:", left)
 	}
 
-	if status, ok := command.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal())
+	exit := Exit{Code: child.ProcessState.ExitCode(), Output: output.String(), Killed: killed}
+	if status, ok := child.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		exit.Code = 128 + int(status.Signal())
 	}
-	return command.ProcessState.ExitCode()
+	return exit, nil
 }
 
-// Clip is a writer that keeps the first Head and the last Tail bytes written
-// to it, so a command that prints without end can't fill memory. It is safe
-// for concurrent use.
 type Clip struct {
 	Head, Tail int
 
-	mu   sync.Mutex
-	head []byte
-	tail []byte
-	cut  int
-	// before is the last byte cut, which says whether the tail starts a line.
+	mu     sync.Mutex
+	head   []byte
+	tail   []byte
+	cut    int
 	before byte
 }
 
-// Write keeps what Head and Tail allow of p. It always returns len(p) and
-// nil.
 func (c *Clip) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -272,9 +174,6 @@ func (c *Clip) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// String returns what c kept, as valid UTF-8. When c cut bytes, a line
-// between the head and the tail says how many, and a line broken by the cut
-// is left out whole when the head or the tail holds a line break to end it.
 func (c *Clip) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -291,7 +190,6 @@ func (c *Clip) String() string {
 		cut += start + 1
 		tail = tail[start+1:]
 	}
-	// A character the cut went through is left out whole.
 	for i := len(head) - 1; i >= 0 && i >= len(head)-utf8.UTFMax; i-- {
 		if utf8.RuneStart(head[i]) {
 			if !utf8.FullRune(head[i:]) {

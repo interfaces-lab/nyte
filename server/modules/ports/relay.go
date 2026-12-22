@@ -9,10 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/data"
 )
 
-// Relay copies bytes both ways between conn and stream until both sides have
-// finished. When one side stops sending, Relay half-closes the other. The
-// first error resets both sides, and Relay returns it. Relay closes conn and
-// stream before it returns, so the caller doesn't.
 func Relay(conn *net.TCPConn, stream *data.Stream) error {
 	var (
 		once   sync.Once
@@ -49,7 +45,6 @@ func Relay(conn *net.TCPConn, stream *data.Stream) error {
 	directions.Wait()
 
 	if failed != nil {
-		// Join stream's reader goroutine and release its ring buffer.
 		_ = stream.Close()
 		return failed
 	}

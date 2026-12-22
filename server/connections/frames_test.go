@@ -31,7 +31,6 @@ type scripted struct {
 	Data api.JSONObject `json:"data"`
 }
 
-// play emits the events it is given in order, then answers with the last.
 func play(_ context.Context, _ api.Owner, p script, emit func(scripted) error) (scripted, error) {
 	for _, event := range p.Events {
 		if err := emit(scripted{Data: event}); err != nil {
@@ -52,8 +51,6 @@ func dialQuery(t *testing.T, socket, query string) *websocket.Conn {
 	return conn
 }
 
-// inflater is a client's end of a connection's DEFLATE stream: it inflates
-// each TagDeflated message's bytes with one decompressor, in order.
 type inflater struct {
 	in      chan []byte
 	starved chan struct{}
@@ -86,9 +83,6 @@ func newInflater() *inflater {
 	return f
 }
 
-// ReadByte and Read hand the decompressor what arrived, and say when it has
-// taken all of it: it asks for more only once it has given out every byte the
-// input before made.
 func (f *inflater) ReadByte() (byte, error) {
 	var b [1]byte
 	_, err := f.Read(b[:])
@@ -109,7 +103,6 @@ func (f *inflater) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// inflate is the frame a TagDeflated message's bytes hold.
 func (f *inflater) inflate(compressed []byte) ([]byte, error) {
 	f.in <- compressed
 	<-f.starved
@@ -125,8 +118,6 @@ func (f *inflater) inflate(compressed []byte) ([]byte, error) {
 
 func (f *inflater) close() { close(f.in) }
 
-// frame is a binary frame as the client read it: deflated says it came as
-// TagDeflated, size is the message's length, and raw is the frame inside.
 type frame struct {
 	tag      byte
 	id       uint64
@@ -136,7 +127,6 @@ type frame struct {
 	size     int
 }
 
-// reader reads one connection's frames.
 type reader struct {
 	conn     *websocket.Conn
 	inflater *inflater
@@ -265,8 +255,6 @@ func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testin
 	long := strings.Repeat("text that compresses well ", 60)
 	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
 
-	// A client that still asks for patches with patch=1 gets what every binary
-	// client gets.
 	for _, query := range []string{"", "?compress=1", "?patch=1", "?patch=0&deflate=yes"} {
 		conn := dialQuery(t, socket, query)
 		r := newReader(t, conn)
@@ -289,9 +277,6 @@ func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testin
 	}
 }
 
-// TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking speaks as the iPhone
-// app builds before December 17, 2026 do: it asks for patch=1 and deflate=1
-// and names its methods by slots.
 func TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking(t *testing.T) {
 	t.Parallel()
 
@@ -309,7 +294,6 @@ func TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking(t *testing.T) {
 		var built []byte
 		for i, want := range []byte{connections.TagEvent, connections.TagPatch, connections.TagResponse} {
 			f := r.next(t)
-			// A patch is shorter than what goes through the DEFLATE stream.
 			if f.tag != want || f.id != uint64(id+1) || f.deflated == (want == connections.TagPatch) {
 				t.Fatalf("call %d frame %d came tagged %d for call %d, deflated %v; want tag %d", id+1, i, f.tag, f.id, f.deflated, want)
 			}
@@ -333,7 +317,6 @@ func TestDeflatedFramesShareOneStream(t *testing.T) {
 	t.Parallel()
 
 	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play))
-	// A frame is its tag, its id and {"data":{"s":"…"}}, 19 bytes and the text.
 	sized := func(n int) string { return fmt.Sprintf(`{"s":%q}`, strings.Repeat("z", n-19)) }
 	noise := rand.New(rand.NewPCG(1, 2))
 	var varied strings.Builder
@@ -452,35 +435,25 @@ func TestNonSnapshotStreamSkipsPatching(t *testing.T) {
 	_ = r.next(t)
 }
 
-func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
+func TestASnapshotStreamSendsPatchesToABinaryClientAndWholeEventsToATextOne(t *testing.T) {
 	t.Parallel()
 
 	base := strings.Repeat("streaming output line ", 12)
-	var data []api.JSONObject
+	said := []string{base, base + "delta1 ", base + "delta1 delta2", strings.Repeat("everything changed ", 15), "short"}
 	var wantSeq []jsontext.Value
-	for _, text := range []string{base, base + "delta1 ", base + "delta1 delta2", base, base + "after-reset"} {
-		data = append(data, api.JSONObject(fmt.Sprintf(`{"text":%q}`, text)))
-		wantSeq = append(wantSeq, jsontext.Value(fmt.Sprintf(`{"data":%s}`, data[len(data)-1])))
+	for _, line := range said {
+		wantSeq = append(wantSeq, jsontext.Value(fmt.Sprintf(`{"text":%q}`, line)))
 	}
 
-	socket, _ := serve(t, api.SnapshotStream("test.direct", "Emit snapshots with direct patches.", func(_ context.Context, _ api.Owner, _ api.None, snap *api.Snapshotter[scripted]) (api.None, error) {
-		for i := range data {
-			// The second and third go as patches, and the whole snapshot
-			// after them must not be diffed against what they replaced.
-			var err error
-			if (i == 1 || i == 2) && snap.TakesPatch() {
-				err = snap.SendPatch(api.DiffJSON(wantSeq[i-1], wantSeq[i]))
-			} else {
-				err = snap.Send(scripted{Data: data[i]})
-			}
-			if err != nil {
+	socket, _ := serve(t, api.SnapshotStream("test.direct", "Emit snapshots.", func(_ context.Context, _ api.Owner, _ api.None, snap *api.Snapshotter[text]) (api.None, error) {
+		for _, line := range said {
+			if err := snap.Send(text{Text: line}); err != nil {
 				return api.None{}, err
 			}
 		}
 		return api.None{}, nil
 	}))
 
-	// A binary client gets [TagEvent, TagPatch, TagPatch, TagEvent, TagPatch, TagResponseEmpty].
 	conn := dialQuery(t, socket, "?deflate=1")
 	r := newReader(t, conn)
 	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.direct", nil)); err != nil {
@@ -509,7 +482,6 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 		t.Errorf("final frame tag = %d, want TagResponseEmpty", resp.tag)
 	}
 
-	// A text request gets every event whole.
 	plain := dialQuery(t, socket, "")
 	send(t, plain, websocket.MessageText, `{"type":"request","id":"a","method":"test.direct"}`)
 	for i, want := range wantSeq {
@@ -545,7 +517,6 @@ func TestTagAckFlowControl(t *testing.T) {
 		}, api.Repeatable),
 	)
 
-	// Part 1: A client that never sends TagAck is never paused between events.
 	noAck := dialQuery(t, socket, "?patch=1")
 	nr := newReader(t, noAck)
 	if err := noAck.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
@@ -565,14 +536,12 @@ func TestTagAckFlowControl(t *testing.T) {
 	}
 	_ = nr.next(t)
 
-	// Part 2: Once a client sends TagAck, subsequent events pause until acknowledged, and cancel unblocks cleanly.
 	acked := dialQuery(t, socket, "?patch=1&deflate=1")
 	ar := newReader(t, acked)
 	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
 		t.Fatal(err)
 	}
 
-	// Event 1 completes immediately (before flowControl turns on); client ACKs it to enable flow control.
 	sendCh <- 10
 	if err := <-emitted; err != nil {
 		t.Fatalf("event 1 emit failed: %v", err)
@@ -584,7 +553,6 @@ func TestTagAckFlowControl(t *testing.T) {
 	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryAck(1)); err != nil {
 		t.Fatal(err)
 	}
-	// Round-trip a ping so we know the server read Loop processed TagAck before triggering event 2.
 	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(2, "test.ping", nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -592,13 +560,11 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatalf("ping = (id %d, tag %d), want (2, TagResponseEmpty)", p.id, p.tag)
 	}
 
-	// Event 2 arrives on the client, while the server handler must stay paused until TagAck arrives.
 	sendCh <- 11
 	f2 := ar.next(t)
 	if f2.tag != connections.TagPatch {
 		t.Fatalf("event 2 tag = %d, want TagPatch", f2.tag)
 	}
-	// Another ping round-trip proves the server read loop stays responsive while call 1 waits for ACK.
 	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(3, "test.ping", nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +577,6 @@ func TestTagAckFlowControl(t *testing.T) {
 	default:
 	}
 
-	// Sending TagAck unblocks event 2.
 	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryAck(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +584,6 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatalf("event 2 emit after ACK failed: %v", err)
 	}
 
-	// Event 3 is unacknowledged; canceling the call must unblock writeAcked cleanly.
 	sendCh <- 12
 	f3 := ar.next(t)
 	if f3.tag != connections.TagPatch {

@@ -19,7 +19,6 @@ func TestRingBufGrowthWrapAndOversized(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, "hello world")
 	}
 
-	// Fill past limit so wrap-around occurs multiple times.
 	var want []byte
 	want = append(want, "hello world"...)
 	for i := range 20 {
@@ -44,8 +43,7 @@ func TestRingBufGrowthWrapAndOversized(t *testing.T) {
 		}
 	}
 
-	// Single write larger than limit keeps only the trailing limit bytes.
-	huge := bytes.Repeat([]byte("0123456789"), 20) // 200 bytes
+	huge := bytes.Repeat([]byte("0123456789"), 20)
 	r.write(huge)
 	if r.len() != 64 {
 		t.Fatalf("after huge write len = %d, want 64", r.len())

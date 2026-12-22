@@ -5,14 +5,22 @@ import (
 	"time"
 )
 
-func NewIdle(opts Options, idle time.Duration) *Workspace {
-	w := New(opts)
+func NewIdle(dir string, review Reviewer, idle time.Duration) *Workspace {
+	w := New(dir, review)
 	w.idle = idle
 	return w
 }
 
-// RetainedRoots names the repositories and folders the workspace still
-// follows, with watches or kept idle for idleFor after the last one ended.
+func (w *Workspace) RestFor(rest time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, repo := range w.repos {
+		repo.mu.Lock()
+		repo.rested = time.Now().Add(rest)
+		repo.mu.Unlock()
+	}
+}
+
 func (w *Workspace) RetainedRoots() (repos, trees []string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

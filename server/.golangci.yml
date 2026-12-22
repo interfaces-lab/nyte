@@ -304,6 +304,30 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
+        tsnode:
+          list-mode: lax
+          files: ["!$test", "!**/tsnode/*.go", "!**/cli/*.go"]
+          allow:
+            - tailscale.com/util/dnsname
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/tailscale/tsnode,
+                desc: "only cli links Tailscale, 25 MB in every binary that does; take a tailnet.Node",
+              }
+            - {
+                pkg: tailscale.com,
+                desc: "only tsnode calls Tailscale, 25 MB in every binary that does; add what you need to tailnet.Node",
+              }
+        tsnode-leaf:
+          list-mode: lax
+          files: ["**/tsnode/*.go", "**/tailnet/*.go"]
+          allow:
+            - github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server,
+                desc: "tsnode compiles to 25 MB again whenever a package it imports changes",
+              }
         tailscale:
           list-mode: lax
           files: ["!$test", "**/tailscale/*.go"]
@@ -391,6 +415,19 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
+        modules:
+          list-mode: lax
+          files: ["!$test", "**/modules/*/*.go"]
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "modules are below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         client:
           list-mode: lax
           files: ["!$test", "**/client/*.go"]
@@ -437,7 +474,6 @@ linters:
                 desc: "internal sits below the modules; move the code a module shares into internal, or this package into modules",
               }
     forbidigo:
-      # Scoped to the CLI's own files by the exclusion rules below.
       forbid:
         - pattern: ^os\.(Stdout|Stderr)$
           msg: "the CLI writes through env: the result to e.stdout or e.printJSON, the rest with e.done, e.note, e.warn or a *failure"

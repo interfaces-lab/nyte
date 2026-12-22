@@ -18,7 +18,6 @@ type usageParams struct {
 	Zone  string `json:"zone,omitzero" jsonschema:"the IANA time zone the days are counted in, such as Europe/Berlin; without it, the server's"`
 }
 
-// UsageEntry is what one model spent for one chat on one day.
 type UsageEntry struct {
 	Day   string      `json:"day"`
 	Chat  id.Chat     `json:"chat"`
@@ -26,7 +25,6 @@ type UsageEntry struct {
 	Usage store.Usage `json:"usage"`
 }
 
-// UsageChat names a chat an entry counts toward.
 type UsageChat struct {
 	ID      id.Chat `json:"id"`
 	Title   string  `json:"title"`
@@ -34,8 +32,6 @@ type UsageChat struct {
 	Project string  `json:"project,omitzero" jsonschema:"the folder the chat belongs to instead of folder, as its row in chats.list says"`
 }
 
-// UsageList is what usage.list answers with: what the runs spent, by day,
-// chat and model, and the chats those entries count toward.
 type UsageList struct {
 	api.Object
 
@@ -124,9 +120,6 @@ func (c *Chats) usage(ctx context.Context, _ api.Owner, p usageParams) (UsageLis
 	return list, err
 }
 
-// startedFrom answers with the chat the owner started that chat comes from,
-// following its parents and the chats it sits beside, remembering each chat
-// it passes in roots and adding the one it reaches to named.
 func (c *Chats) startedFrom(ctx context.Context, from store.Reader, chat id.Chat, roots map[id.Chat]id.Chat, named *[]UsageChat) (id.Chat, error) {
 	var passed []id.Chat
 	at := chat

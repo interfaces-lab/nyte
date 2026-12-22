@@ -12,9 +12,6 @@ import (
 	"sync"
 )
 
-// Online returns once macOS reports a usable network path, or when ctx ends.
-// It asks the system's path monitor, which sends no packets. When the
-// monitor can't start, Online returns at once.
 func Online(ctx context.Context) {
 	ready := make(chan struct{})
 	handle := cgo.NewHandle(sync.OnceFunc(func() { close(ready) }))
@@ -32,9 +29,6 @@ func Online(ctx context.Context) {
 	}
 }
 
-// onlineChanged is called from C each time macOS reports a usable network
-// path.
-//
 //export onlineChanged
 func onlineChanged(handle C.uintptr_t) {
 	cgo.Handle(handle).Value().(func())() //nolint:forcetypeassert // Online makes the only handles.

@@ -33,13 +33,19 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
+	"github.com/interfaces-lab/nyte/server/internal/webui"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale"
+	"github.com/interfaces-lab/nyte/server/modules/tailscale/tsnode"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// pollEvery is how often start and stop look for the server they wait on.
-const pollEvery = 10 * time.Millisecond
+const (
+	pollEvery = 10 * time.Millisecond
+	// startWithin leaves a server time to migrate a big database: an index of a
+	// few gigabytes of chats takes seconds to drop.
+	startWithin = 50 * time.Second
+)
 
 type serverInfo struct {
 	Version   string    `json:"version"`
@@ -95,12 +101,6 @@ func (*logLevel) Type() string     { return "level" }
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
 	ifSafe := false
-	stopFor := func(verb string) func(paths) error {
-		if ifSafe {
-			return stopServerIfSafe(verb)
-		}
-		return stopServer
-	}
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the server is running, and where",
@@ -113,16 +113,16 @@ func serverCommand(e *env) *cobra.Command {
 		Use:   "restart",
 		Short: "Stop the server, then start this build and wait until it answers",
 		Long: "Restarting stops the Nyte server as nyte server stop does, then starts this\n" +
-			"build. The paused runs pick up where they left off, under the same IDs. A\n" +
-			"run still in a tool call after 10 s, and a Claude Code, Codex or ACP chat,\n" +
-			"fail as interrupted, and the messages waiting in their chats start.\n" +
+			"build. The runs pick up where they left off, under the same IDs. A tool\n" +
+			"call still going after 10 s, and a Claude Code, Codex or ACP chat, are cut\n" +
+			"off first, and their runs go on from there.\n" +
 			"Terminal commands end, except agents the server can resume, such as\n" +
 			"claude.\n\n" +
 			"With --if-safe, a server that would lose something keeps running. The\n" +
 			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
 			"server is too old to tell. No other failure exits 3.",
 		Args: noArgs,
-		RunE: func(*cobra.Command, []string) error { return e.restart(opts, stopFor("restart")) },
+		RunE: func(*cobra.Command, []string) error { return e.restart(opts, ifSafe) },
 	})
 	restart.Flags().BoolVar(&ifSafe, "if-safe", false, "restart only when nothing would be lost; otherwise leave the server running and exit 3")
 
@@ -132,18 +132,14 @@ func serverCommand(e *env) *cobra.Command {
 		Long: "The Nyte server first pauses its chats: no run starts, and each running run\n" +
 			"pauses at once, or when its tool call ends, so a command is never cut off\n" +
 			"halfway. After 10 s at most it stops, and hangs up its terminals.\n\n" +
-			"When the server starts again, the paused runs pick up where they left off.\n" +
-			"A run still in a tool call after 10 s, and a Claude Code, Codex or ACP\n" +
-			"chat, which can't pause, fail as interrupted, and the messages waiting in\n" +
-			"their chats start. Terminal commands end, except agents the server can\n" +
-			"resume, such as claude. Unsaved text in open documents is lost.\n\n" +
-			"With --if-safe, a server that would lose something keeps running. The\n" +
-			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
-			"server is too old to tell. No other failure exits 3.",
+			"When the server starts again, the runs pick up where they left off. A tool\n" +
+			"call still going after 10 s, and a Claude Code, Codex or ACP chat, which\n" +
+			"can't pause, are cut off first, and their runs go on from there. Terminal\n" +
+			"commands end, except agents the server can resume, such as claude. Unsaved\n" +
+			"text in open documents is lost.",
 		Args: noArgs,
-		RunE: func(*cobra.Command, []string) error { return e.stop(stopFor("stop")) },
+		RunE: func(*cobra.Command, []string) error { return e.stop() },
 	}
-	stop.Flags().BoolVar(&ifSafe, "if-safe", false, "stop only when nothing would be lost; otherwise leave the server running and exit 3")
 
 	return group("server", "Run, start, stop and inspect this machine's Nyte server",
 		opts.flags(&cobra.Command{
@@ -186,7 +182,6 @@ func (e *env) run(opts *runOptions) error {
 		return err
 	}
 
-	// Started in the background, the server writes its own log as stderr.
 	info, err := os.Stat(p.log)
 	logged := err == nil && stderrIs(info)
 	signals := stopSignals
@@ -208,13 +203,8 @@ func (e *env) run(opts *runOptions) error {
 	}
 	home, _ := os.UserHomeDir()
 	resolveShellEnv(ctx, log, home)
-	// The token of the terminal the server was started in proves nothing to
-	// the terminals it starts, and nothing it runs may report to that one.
 	_ = os.Unsetenv(terminals.TokenVariable)
 
-	// Servers on one machine differ by their homes, so one outside the usual
-	// home is named after its folder too: ~/.nyte-dev is dev. Each then asks
-	// the tailnet for a name of its own instead of sharing one it numbers.
 	name := machine.Name()
 	hostname := name + "-nyte"
 	usual, _ := filepath.EvalSymlinks(filepath.Join(home, ".nyte"))
@@ -229,6 +219,7 @@ func (e *env) run(opts *runOptions) error {
 		Database:    p.database,
 		Workspace:   p.workspace,
 		Tailscale:   p.tailscale,
+		Tailnet:     tsnode.Join,
 		Attachments: filepath.Join(p.server, "attachments"),
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
@@ -241,6 +232,12 @@ func (e *env) run(opts *runOptions) error {
 	if err != nil {
 		return err
 	}
+
+	ui, err := uiFolder()
+	if err != nil {
+		return errors.Join(err, server.Close())
+	}
+	server.Routes["GET /"] = webui.Handler(os.DirFS(ui))
 
 	remote := connections.NewHandler(ctx, server.API, log, tailscale.Admit, server.Routes)
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
@@ -309,7 +306,22 @@ func stopOnSignal(stopping ...os.Signal) (ctx context.Context, stop context.Canc
 const (
 	workerFile   = "nyte-agent.cjs"
 	workerSource = "../packages/agent/src/main.ts"
+	uiShipped    = "ui"
+	uiSource     = "../apps/desktop/out/renderer"
 )
+
+func uiFolder() (string, error) {
+	self, err := procinfo.Executable()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(self)
+	shipped := filepath.Join(dir, uiShipped)
+	if _, err := os.Stat(shipped); err == nil {
+		return shipped, nil
+	}
+	return filepath.Join(dir, uiSource), nil
+}
 
 func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, trees *tree.Ledger) {
 	pause := time.Second
@@ -433,12 +445,12 @@ func (e *env) start(opts *runOptions) error {
 	return nil
 }
 
-func (e *env) stop(stop func(paths) error) error {
+func (e *env) stop() error {
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-	if err = stop(p); notRunning(err) {
+	if err = stopServer(p); notRunning(err) {
 		e.note("The Nyte server isn't running")
 		return nil
 	}
@@ -449,7 +461,7 @@ func (e *env) stop(stop func(paths) error) error {
 	return nil
 }
 
-func (e *env) restart(opts *runOptions, stop func(paths) error) error {
+func (e *env) restart(opts *runOptions, ifSafe bool) error {
 	if err := opts.resolveNode("restart"); err != nil {
 		return err
 	}
@@ -459,7 +471,10 @@ func (e *env) restart(opts *runOptions, stop func(paths) error) error {
 	}
 	e.note("Restarting the Nyte server…")
 
-	receipt := "Restarted the Nyte server"
+	stop, receipt := stopServer, "Restarted the Nyte server"
+	if ifSafe {
+		stop = stopServerIfSafe
+	}
 	if err = stop(p); notRunning(err) {
 		receipt, err = "Started the Nyte server; it wasn't running", nil
 	}
@@ -593,8 +608,6 @@ func startServer(p paths, opts *runOptions) error {
 	}
 	defer func() { _ = logFile.Close() }()
 
-	// The server keeps the build it starts with: started through its links
-	// resolved, it never runs a newer one swapped in under them.
 	executable, err := procinfo.Executable()
 	if err != nil {
 		return err
@@ -617,7 +630,7 @@ func startServer(p paths, opts *runOptions) error {
 		close(exited)
 	}()
 
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(startWithin)
 	defer deadline.Stop()
 	poll := time.NewTicker(pollEvery)
 	defer poll.Stop()
@@ -637,7 +650,7 @@ func startServer(p paths, opts *runOptions) error {
 		case <-deadline.C:
 			return &failure{
 				reason:   reasonUnknown,
-				headline: "Couldn't confirm the Nyte server started within 10 s; it may still be starting",
+				headline: fmt.Sprintf("Couldn't confirm the Nyte server started within %s; it may still be starting", startWithin),
 				rows:     []row{{"Log", p.log}},
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 			}
@@ -658,34 +671,27 @@ func stopServer(p paths) error {
 	return awaitStopped(p)
 }
 
-// stopServerIfSafe stops the server as stopServer does, unless the server
-// says that would lose something or can't tell. verb is the command that asks,
-// stop or restart. A connection lost before the answer may mean the server
-// stopped, so it waits for that and never asks again.
-func stopServerIfSafe(verb string) func(paths) error {
-	return func(p paths) error {
-		_, err := call(context.Background(), p, "server.stop", map[string]bool{"if_safe": true}, answerWithin, nil)
-		if err == nil {
-			return awaitStopped(p)
-		}
-		failed, ok := errors.AsType[*failure](err)
-		if !ok {
-			return err
-		}
-		anyway := []step{{label: "To " + verb + " it anyway", argv: []string{"nyte", "server", verb}}}
-		switch failed.reason {
-		case string(api.CodeConflict):
-			return &failure{reason: reasonKept, headline: "Can't " + verb + " the Nyte server without losing work, so it keeps running", rows: failed.rows, next: anyway}
-		case string(api.CodeBadRequest):
-			return &failure{reason: reasonKept, headline: "Can't tell what a " + verb + " would lose: the Nyte server is too old to say, so it keeps running", next: anyway}
-		case reasonUnknown:
-			return awaitStopped(p)
-		}
+func stopServerIfSafe(p paths) error {
+	_, err := call(context.Background(), p, "server.stop", map[string]bool{"if_safe": true}, answerWithin, nil)
+	if err == nil {
+		return awaitStopped(p)
+	}
+	failed, ok := errors.AsType[*failure](err)
+	if !ok {
 		return err
 	}
+	anyway := []step{{label: "To restart it anyway", argv: []string{"nyte", "server", "restart"}}}
+	switch failed.reason {
+	case string(api.CodeConflict):
+		return &failure{reason: reasonKept, headline: "Can't restart the Nyte server without losing work, so it keeps running", rows: failed.rows, next: anyway}
+	case string(api.CodeBadRequest):
+		return &failure{reason: reasonKept, headline: "Can't tell what a restart would lose: the Nyte server is too old to say, so it keeps running", next: anyway}
+	case reasonUnknown:
+		return awaitStopped(p)
+	}
+	return err
 }
 
-// awaitStopped waits until the server has let go of its store.
 func awaitStopped(p paths) error {
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(pollEvery) {
 		if !store.InUse(p.database) {

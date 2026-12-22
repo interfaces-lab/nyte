@@ -10,37 +10,23 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
-// A layout is a tree of panes, stacks of panes that show one at a time, and
-// splits that lay their children in a row or a column. It is the tree of the
-// desktop's layout kit, without focus, and every function here does what the
-// kit does, so a client and the server reach the same tree from the same ops.
-
-// NodeKind says what a Node is.
 type NodeKind string
 
-// The kinds of node are a pane, which shows content, a stack of panes that
-// shows one at a time, and a split, which lays its children in a row or a
-// column.
 const (
 	KindPane  NodeKind = "pane"
 	KindStack NodeKind = "stack"
 	KindSplit NodeKind = "split"
 )
 
-// Direction is the way a split lays its children.
 type Direction string
 
-// The directions of a split: side by side, or one above the other.
 const (
 	Row    Direction = "row"
 	Column Direction = "column"
 )
 
-// Edge is the edge of a node that a pane goes beside.
 type Edge string
 
-// The edges of a node. Start and end are left and right in a left-to-right
-// layout.
 const (
 	EdgeStart  Edge = "start"
 	EdgeEnd    Edge = "end"
@@ -48,22 +34,15 @@ const (
 	EdgeBottom Edge = "bottom"
 )
 
-// JSONSchema returns the JSON Schema the API checks an Edge against.
 func (Edge) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EdgeStart, EdgeEnd, EdgeTop, EdgeBottom}}
 }
 
-// Size is a weight shared with a split's other weighted children, or with Px
-// a fixed length in pixels. On the wire it is a number, or {"px": number}.
 type Size struct {
-	// Value is the weight, or the length in pixels when Px is set.
 	Value float64
-	// Px makes Value a fixed length in pixels.
-	Px bool
+	Px    bool
 }
 
-// MarshalJSONTo writes s as a number, or as {"px": number} for a fixed
-// length.
 func (s Size) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if s.Px {
 		return json.MarshalEncode(enc, struct {
@@ -73,7 +52,6 @@ func (s Size) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, s.Value)
 }
 
-// UnmarshalJSONFrom reads what MarshalJSONTo writes.
 func (s *Size) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if dec.PeekKind() == '{' {
 		var fixed struct {
@@ -100,34 +78,21 @@ func sizeSchema() *jsonschema.Schema {
 	}
 }
 
-// JSONSchema returns the JSON Schema the API checks a Size against.
 func (Size) JSONSchema() *jsonschema.Schema { return sizeSchema() }
 
-// ContentKind says what a chat tab's pane shows.
 type ContentKind string
 
-// The content of a chat tab's pane: a chat, or the draft of a chat not
-// started yet.
 const (
 	ContentChat  ContentKind = "chat"
 	ContentDraft ContentKind = "draft"
 )
 
-// Content is what a pane shows. A chat tab's pane shows a chat or a draft,
-// written as an object. A bench's pane shows a slot, written as a string: the
-// ID of the bench tab it shows, or "editor" for the Editor and the files.
 type Content struct {
-	// Kind is ContentChat or ContentDraft for a chat tab's pane, and empty
-	// for a bench's pane.
-	Kind ContentKind
-	// Chat is the chat a ContentChat pane shows.
-	Chat id.Chat
-	// Draft is the ID of the draft a ContentDraft pane shows.
-	Draft string
-	// StartedAt is when the draft started, in milliseconds since 1970.
+	Kind      ContentKind
+	Chat      id.Chat
+	Draft     string
 	StartedAt int64
-	// Slot is the slot a bench's pane shows.
-	Slot string
+	Slot      string
 }
 
 type contentObject struct {
@@ -137,8 +102,6 @@ type contentObject struct {
 	StartedAt int64       `json:"started_at,omitzero"`
 }
 
-// MarshalJSONTo writes c as an object for a chat or a draft, and as a string
-// for a slot.
 func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if c.Kind == "" {
 		return json.MarshalEncode(enc, c.Slot)
@@ -146,7 +109,6 @@ func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, contentObject{Kind: c.Kind, Chat: c.Chat, Draft: c.Draft, StartedAt: c.StartedAt})
 }
 
-// UnmarshalJSONFrom reads what MarshalJSONTo writes.
 func (c *Content) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	*c = Content{}
 	if dec.PeekKind() == '"' {
@@ -175,10 +137,8 @@ func contentSchema() *jsonschema.Schema {
 	}
 }
 
-// JSONSchema returns the JSON Schema the API checks a Content against.
 func (Content) JSONSchema() *jsonschema.Schema { return contentSchema() }
 
-// String describes c for an error message, such as chat chat_ and its UUID.
 func (c Content) String() string {
 	switch c.Kind {
 	case ContentChat:
@@ -189,25 +149,16 @@ func (c Content) String() string {
 	return "slot " + c.Slot
 }
 
-// Node is a pane, a stack or a split. A pane has content, a stack has its
-// panes and the one that shows, and a split has a direction and children.
 type Node struct {
-	Kind NodeKind `json:"kind"`
-	ID   string   `json:"id"`
-	// Content is what a pane shows.
-	Content Content `json:"content,omitzero"`
-	// Panes are a stack's panes, two or more.
-	Panes []Node `json:"panes,omitzero"`
-	// Active is the ID of the pane a stack shows.
-	Active string `json:"active,omitzero"`
-	// Direction is the way a split lays its children.
+	Kind      NodeKind  `json:"kind"`
+	ID        string    `json:"id"`
+	Content   Content   `json:"content,omitzero"`
+	Panes     []Node    `json:"panes,omitzero"`
+	Active    string    `json:"active,omitzero"`
 	Direction Direction `json:"direction,omitzero"`
-	// Children are a split's children, two or more.
-	Children []Child `json:"children,omitzero"`
+	Children  []Child   `json:"children,omitzero"`
 }
 
-// Child is a child of a split, with its size. A collapsed child is folded to
-// nothing along the split and keeps its size for later.
 type Child struct {
 	Node      Node `json:"node"`
 	Size      Size `json:"size"`
@@ -216,8 +167,6 @@ type Child struct {
 
 const nodeRef = "#/$defs/desks.Node"
 
-// JSONSchema describes the tree by referring to itself, so Node is a scalar
-// to the API: its schema is this one, not one made from its fields.
 func (Node) JSONSchema() *jsonschema.Schema {
 	ref := func() *jsonschema.Schema { return &jsonschema.Schema{Ref: nodeRef} }
 	closed := func() *jsonschema.Schema { return &jsonschema.Schema{Not: &jsonschema.Schema{}} }
@@ -247,28 +196,22 @@ func (Node) JSONSchema() *jsonschema.Schema {
 	}
 }
 
-// Layout is a tree and the pane whose group fills it while zoomed.
 type Layout struct {
 	Root Node   `json:"root"`
 	Zoom string `json:"zoom,omitzero" jsonschema:"the pane whose group fills the layout; absent when none does"`
 }
 
-// PlaceKind says whether a Place is beside a node or into a stack.
 type PlaceKind string
 
-// The kinds of place: beside a node, at one of its edges, or into a pane's or
-// a stack's panes.
 const (
 	Beside PlaceKind = "beside"
 	Into   PlaceKind = "into"
 )
 
-// JSONSchema returns the JSON Schema the API checks a PlaceKind against.
 func (PlaceKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{Beside, Into}}
 }
 
-// Place is where a pane goes: beside a node, or into the stack of a pane.
 type Place struct {
 	Kind   PlaceKind `json:"kind"`
 	Target string    `json:"target" jsonschema:"beside: a node, where a pane of a stack means its stack and the root means an edge of the layout; into: a pane, or a stack"`
@@ -279,7 +222,6 @@ type Place struct {
 	Stack  string    `json:"stack,omitzero" jsonschema:"the ID of the stack made when the place turns a pane into a stack; without it, stack- and the pane's ID"`
 }
 
-// edgeAxis is the direction of the split that puts a node beside edge.
 func edgeAxis(edge Edge) Direction {
 	if edge == EdgeStart || edge == EdgeEnd {
 		return Row
@@ -287,12 +229,10 @@ func edgeAxis(edge Edge) Direction {
 	return Column
 }
 
-// before reports whether a node placed at edge comes before its target.
 func before(edge Edge) bool {
 	return edge == EdgeStart || edge == EdgeTop
 }
 
-// listPanes lists every pane, the hidden ones of stacks included, in tree order.
 func listPanes(node Node) []Node {
 	switch node.Kind {
 	case KindPane:
@@ -307,7 +247,6 @@ func listPanes(node Node) []Node {
 	return panes
 }
 
-// listGroups lists every pane or stack in tree order.
 func listGroups(node Node) []Node {
 	if node.Kind != KindSplit {
 		return []Node{node}
@@ -331,8 +270,6 @@ func findPane(root Node, pane string) (Node, bool) {
 	return listPanes(root)[at], true
 }
 
-// findGroup finds the pane, or the stack holding it. A stack's own ID finds
-// nothing.
 func findGroup(root Node, pane string) (Node, bool) {
 	for _, group := range listGroups(root) {
 		if group.Kind == KindPane && group.ID == pane || group.Kind == KindStack && hasPane(group, pane) {
@@ -342,7 +279,6 @@ func findGroup(root Node, pane string) (Node, bool) {
 	return Node{}, false
 }
 
-// findNode finds the node of an ID. A pane in a stack finds its stack.
 func findNode(node Node, nodeID string) (Node, bool) {
 	if node.ID == nodeID {
 		return node, true
@@ -361,8 +297,6 @@ func findNode(node Node, nodeID string) (Node, bool) {
 	return Node{}, false
 }
 
-// visibleGroups lists the groups that show, in visual order: none folded
-// away, and only the zoomed one while zoomed.
 func visibleGroups(l Layout) []Node {
 	if l.Zoom != "" {
 		if zoomed, ok := findGroup(l.Root, l.Zoom); ok {
@@ -385,8 +319,6 @@ func visibleGroups(l Layout) []Node {
 	return walk(l.Root)
 }
 
-// mapNode returns node with update applied to the node of nodeID, which may
-// be node itself or a group inside a split. It doesn't look inside stacks.
 func mapNode(node Node, nodeID string, update func(Node) Node) Node {
 	if node.ID == nodeID {
 		return update(node)
@@ -397,7 +329,6 @@ func mapNode(node Node, nodeID string, update func(Node) Node) Node {
 	return mapChildren(node, func(child Node) Node { return mapNode(child, nodeID, update) })
 }
 
-// mapChildren returns split with update applied to each child's node.
 func mapChildren(split Node, update func(Node) Node) Node {
 	children := make([]Child, len(split.Children))
 	for i, child := range split.Children {
@@ -408,7 +339,6 @@ func mapChildren(split Node, update func(Node) Node) Node {
 	return split
 }
 
-// setContent gives the pane of an ID other content, in its stack or alone.
 func setContent(root Node, pane string, content Content) Node {
 	group, _ := findGroup(root, pane)
 	return mapNode(root, group.ID, func(node Node) Node {
@@ -427,9 +357,6 @@ func setContent(root Node, pane string, content Content) Node {
 	})
 }
 
-// reveal is tree.ts's focus without the focus list: the stack holding the
-// pane shows it, the collapsed splits around it unfold, and a zoom on
-// another group ends.
 func reveal(l Layout, pane string) Layout {
 	group, _ := findGroup(l.Root, pane)
 	root := l.Root
@@ -446,8 +373,6 @@ func reveal(l Layout, pane string) Layout {
 	return Layout{Root: expandAround(root, group.ID), Zoom: zoom}
 }
 
-// expandAround unfolds every collapsed split child on the way to the node of
-// nodeID.
 func expandAround(node Node, nodeID string) Node {
 	if node.Kind != KindSplit {
 		return node
@@ -463,7 +388,6 @@ func expandAround(node Node, nodeID string) Node {
 	return node
 }
 
-// insert puts pane at place, which names a target in root.
 func insert(root, pane Node, place Place) Node {
 	target, _ := findNode(root, place.Target)
 	if place.Kind == Into {
@@ -489,9 +413,6 @@ func insert(root, pane Node, place Place) Node {
 	return besideNode(root, target.ID, pane, place)
 }
 
-// besideNode puts pane at an edge of the node of targetID. It joins a split
-// that runs the same way, the target or the split around it, and wraps the
-// target in a new split otherwise.
 func besideNode(node Node, targetID string, pane Node, place Place) Node {
 	direction := edgeAxis(place.Edge)
 	if node.ID == targetID {
@@ -535,7 +456,6 @@ func besideNode(node Node, targetID string, pane Node, place Place) Node {
 	return node
 }
 
-// wrap returns a new split of node and pane, with pane at the edge of place.
 func wrap(node, pane Node, place Place) Node {
 	added := Child{Node: pane, Size: Size{Value: 1}}
 	if place.Size != nil {
@@ -549,10 +469,6 @@ func wrap(node, pane Node, place Place) Node {
 	return Node{Kind: KindSplit, ID: place.Split, Direction: edgeAxis(place.Edge), Children: children}
 }
 
-// splitSize shares the target's size with the pane placed beside it. A
-// requested size is the pane's, and comes out of the target's weight when
-// both are weights. Without one, a weight is halved between them, and a fixed
-// length stays the target's while the pane takes the mean weight.
 func splitSize(target Size, requested *Size, siblings []Child) (kept, added Size) {
 	if requested != nil {
 		if !target.Px && !requested.Px {
@@ -566,7 +482,6 @@ func splitSize(target Size, requested *Size, siblings []Child) (kept, added Size
 	return target, Size{Value: meanWeight(siblings)}
 }
 
-// meanWeight is the mean weight of the weighted children, or 1 when none is.
 func meanWeight(children []Child) float64 {
 	var sum float64
 	var count int
@@ -582,10 +497,6 @@ func meanWeight(children []Child) float64 {
 	return sum / float64(count)
 }
 
-// removePane takes the pane out of node, and reports false when nothing of
-// node is left. A stack then shows the pane after it, or else the one before.
-// A split's child that empties gives its weight to the sibling before it, or
-// else the one after.
 func removePane(node Node, pane string) (Node, bool) {
 	switch node.Kind {
 	case KindPane:
@@ -631,11 +542,6 @@ func removePane(node Node, pane string) (Node, bool) {
 	return node, true
 }
 
-// normalizeRoot keeps the one rule of the tree that ops can break: a split
-// holds no split of its own direction unless that child is collapsed. It puts
-// such a child's children in its place and shares the child's weight among
-// them. checkLayout, insert and removePane keep the other rules: a split has
-// two or more children, and a stack has two or more panes with one showing.
 func normalizeRoot(node Node) Node {
 	if node.Kind != KindSplit {
 		return node
@@ -665,7 +571,6 @@ func normalizeRoot(node Node) Node {
 	return node
 }
 
-// normalize applies normalizeRoot, and ends a zoom on a pane that is gone.
 func normalize(l Layout) Layout {
 	root := normalizeRoot(l.Root)
 	zoom := l.Zoom
@@ -675,7 +580,6 @@ func normalize(l Layout) Layout {
 	return Layout{Root: root, Zoom: zoom}
 }
 
-// reorder moves a pane among its stack's panes.
 func reorder(l Layout, pane string, index int) Layout {
 	group, _ := findGroup(l.Root, pane)
 	if group.Kind != KindStack {
@@ -692,8 +596,6 @@ func reorder(l Layout, pane string, index int) Layout {
 	return l
 }
 
-// collapse folds or unfolds the split child that is the node or holds the
-// pane of that ID, as tree.ts does: through nested splits by their panes.
 func collapse(l Layout, nodeID string, collapsed bool) Layout {
 	var fold func(Node) Node
 	fold = func(node Node) Node {
@@ -719,7 +621,6 @@ func collapse(l Layout, nodeID string, collapsed bool) Layout {
 	return l
 }
 
-// describe names node for an error message, such as "split split-a".
 func describe(node Node) string {
 	return string(node.Kind) + " " + node.ID
 }

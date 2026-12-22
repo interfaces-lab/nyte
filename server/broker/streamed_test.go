@@ -5,9 +5,6 @@ import (
 	"testing/synctest"
 )
 
-// TestStoppingWaitsForAShowInFlightUnlessTheCallIsCanceled holds stop to its
-// two promises: nothing shows after the call's result, and a show that waits
-// on the call to end can't hold the call up once it is canceled.
 func TestStoppingWaitsForAShowInFlightUnlessTheCallIsCanceled(t *testing.T) {
 	t.Parallel()
 

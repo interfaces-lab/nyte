@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -47,17 +46,16 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 		}
 	}
 
-	var log bytes.Buffer
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), binary, append([]string{"server", "run", "--home", home}, args...)...)
 	server.Env = env
-	server.Stdout, server.Stderr = &log, &log
+	server.Stdout, server.Stderr = t.Output(), t.Output()
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = server.Process.Signal(syscall.SIGTERM)
 		if err := server.Wait(); err != nil {
-			t.Errorf("server exited with %v:\n%s", err, log.String())
+			t.Errorf("server exited with %v", err)
 		}
 	})
 
@@ -67,7 +65,7 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("engine never started:\n%s", log.String())
+			t.Fatal("engine never started")
 		}
 	}
 
@@ -123,9 +121,6 @@ func TestASwappedLinkNeverChangesTheBuildARunningServerStartsItsEngineFrom(t *te
 	}
 }
 
-// swapUnderServer starts a server through a link, with nyte server start or
-// as a login agent runs it, with nyte server run, then moves the link to a
-// newer build and kills the engine, which the server starts again.
 func swapUnderServer(t *testing.T, how string) {
 	t.Helper()
 
@@ -171,16 +166,15 @@ func swapUnderServer(t *testing.T, how string) {
 			}
 		})
 	case "run":
-		var log bytes.Buffer
 		server := command(link, "server", "run")
-		server.Stdout, server.Stderr = &log, &log
+		server.Stdout, server.Stderr = t.Output(), t.Output()
 		if err := server.Start(); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
 			_ = server.Process.Signal(syscall.SIGTERM)
 			if err := server.Wait(); err != nil {
-				t.Errorf("server exited with %v:\n%s", err, log.String())
+				t.Errorf("server exited with %v", err)
 			}
 		})
 	}

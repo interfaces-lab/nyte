@@ -61,7 +61,6 @@ func apiCommand(e *env) *cobra.Command {
 	)
 }
 
-// errPrinted ends a call once --first has printed its event.
 var errPrinted = errors.New("printed the first event")
 
 func (e *env) apiList() error {

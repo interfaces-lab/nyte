@@ -1,6 +1,3 @@
--- A side chat sits beside another chat, its parent, and reads what that chat
--- held when it opened: side keeps the parent and the entry its path ended at
--- then, as JSON, and is empty for every other chat.
 ALTER TABLE chats ADD COLUMN side TEXT NOT NULL DEFAULT '';
 
 DROP VIEW chat_rows;

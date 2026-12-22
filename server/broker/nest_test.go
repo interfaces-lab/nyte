@@ -23,8 +23,6 @@ func scriptTools() []params {
 	}
 }
 
-// scripted is a run whose call c1 runs the extension's script tool, which
-// the test answers.
 type scripted struct {
 	app    *nytetest.App
 	ext    *extensiontest.Extension

@@ -31,8 +31,12 @@ func (c *Chats) title(ctx context.Context, _ api.Engine, p titleParams) (titleRe
 		if err != nil || chat.Parent != nil || chat.Head == nil || chat.Title == title {
 			return err
 		}
-		path, err := store.Path[Message](ctx, tx, chat.ID, *chat.Head)
-		if err != nil || !untitled(chat, path) {
+		outline, err := store.Outline(ctx, tx, chat.ID, *chat.Head)
+		if err != nil {
+			return err
+		}
+		first, _, err := store.Lookup[Message](ctx, tx, outline[0].ID)
+		if err != nil || !titledByFirst(chat, first) {
 			return err
 		}
 		titled = true
@@ -41,15 +45,15 @@ func (c *Chats) title(ctx context.Context, _ api.Engine, p titleParams) (titleRe
 	return titleResult{Titled: titled}, err
 }
 
-// untitled reports whether chat still has the title its first message gave
-// it, so an engine may name it: path is the chat's path from its root.
-func untitled(chat store.Chat, path []store.Node[Message]) bool {
-	if chat.Parent != nil || len(path) == 0 || path[0].Body.Role != RoleUser {
+// titledByFirst says whether the chat has the title its first message gave it,
+// which the engine can replace.
+func titledByFirst(chat store.Chat, first store.Node[Message]) bool {
+	if chat.Parent != nil || first.Body.Role != RoleUser {
 		return false
 	}
 	var said strings.Builder
 	name := ""
-	for _, part := range path[0].Body.Parts {
+	for _, part := range first.Body.Parts {
 		switch {
 		case part.Type == PartText:
 			said.WriteString(part.Text)

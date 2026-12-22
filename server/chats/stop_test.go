@@ -16,12 +16,10 @@ import (
 	"time"
 	"uuid"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
-	"github.com/interfaces-lab/nyte/server/internal/procinfo"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 )
@@ -31,8 +29,6 @@ const (
 	predecessorFifo  = "NYTE_TEST_PREDECESSOR_FIFO"
 )
 
-// A predecessor is a server that records a command in its ledger and is
-// killed while the command runs.
 func init() {
 	trees := os.Getenv(predecessorTrees)
 	if trees == "" {
@@ -53,8 +49,6 @@ func init() {
 	os.Exit(0)
 }
 
-// pidFifo makes a named pipe a command writes its PID to, and the function
-// that waits for it.
 func pidFifo(t *testing.T, name string) (string, func() int) {
 	t.Helper()
 
@@ -84,10 +78,6 @@ func gone(pid int) bool {
 	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
-// interrupted makes a named pipe for a command that ignores SIGTERM. The
-// command writes its PID to it, then a line on each SIGTERM, and holds it
-// open until it is killed. It answers with the PID, and sends name's events
-// to events as they happen: that it got SIGTERM, then that it was killed.
 func interrupted(t *testing.T, name string, events chan<- string) (fifo string, follow func() int) {
 	t.Helper()
 
@@ -136,9 +126,6 @@ func TestStoppingAParentStopsItsChildrenAtOnce(t *testing.T) {
 
 	parent := s.held
 
-	// Each command outlives its SIGTERM until the server kills it, so a stop
-	// that ended one child before interrupting the next would show a kill
-	// before the last SIGTERM.
 	const children = 3
 	events := make(chan string, 4*children)
 
@@ -248,15 +235,19 @@ func TestARestartedServerEndsWhatAKilledOneLeftRunning(t *testing.T) {
 	orphan := pid()
 	t.Cleanup(func() { _ = syscall.Kill(-orphan, syscall.SIGKILL) })
 
-	watcher, err := unix.Getsid(orphan)
+	children, err := exec.CommandContext(t.Context(), "pgrep", "-P", strconv.Itoa(predecessor.Process.Pid)).Output()
 	if err != nil {
 		t.Fatal(err)
+	}
+	guard, err := strconv.Atoi(strings.TrimSpace(strings.Replace("\n"+string(children), fmt.Sprintf("\n%d\n", orphan), "\n", 1)))
+	if err != nil {
+		t.Fatalf("the server has the children %q, want the command and its guard", children)
 	}
 
 	for _, kill := range []struct {
 		pid    int
 		signal syscall.Signal
-	}{{watcher, syscall.SIGSTOP}, {predecessor.Process.Pid, syscall.SIGKILL}, {watcher, syscall.SIGKILL}} {
+	}{{guard, syscall.SIGSTOP}, {predecessor.Process.Pid, syscall.SIGKILL}, {guard, syscall.SIGKILL}} {
 		if err := syscall.Kill(kill.pid, kill.signal); err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +260,7 @@ func TestARestartedServerEndsWhatAKilledOneLeftRunning(t *testing.T) {
 
 	s.Restart()
 
-	if _, err := procinfo.Environ(orphan); err == nil {
+	if !gone(orphan) {
 		t.Errorf("the restarted server left process %d running", orphan)
 	}
 }
@@ -387,4 +378,26 @@ func TestTheOwnersStopTakesBackARunThatAnsweredNothing(t *testing.T) {
 			t.Errorf("the subagent's runs are %q, want its stopped task", got)
 		}
 	})
+}
+
+func TestAServerThatStopsWaitsForTheSnapshotOfARunItStopped(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	folder := gittest.New(t).Dir
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": folder}).AssertOK()
+	s.say("go", "")
+	s.claims()
+	// While the engine holds the run, a stop can't finish.
+	s.held.Watch("runs.hold", params{}).Next()
+	s.held.Reply("looking")
+	s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.held.ID})
+	s.held.End()
+
+	s.Restart()
+
+	if left := s.read(s.chat).Runs[0]; left.Status != "stopped" || left.After == "" {
+		t.Errorf("after the restart the run is %s and what it left is %q, want it stopped with a snapshot", left.Status, left.After)
+	}
 }

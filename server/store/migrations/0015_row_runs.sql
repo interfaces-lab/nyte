@@ -1,5 +1,3 @@
--- A chat's row also names its model, and reads its newest run once: its
--- status, when it was made, and the error and class that ended it.
 DROP VIEW chat_rows;
 CREATE VIEW chat_rows AS
 SELECT

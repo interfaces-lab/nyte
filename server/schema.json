@@ -792,7 +792,7 @@
           "required": ["revision"]
         }
       },
-      "description": "Apply ops to a desk in order. Either all of them apply or, when one fails, none do, and the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk in the same write, along with any tab left with no pane. When a terminal is removed, its bench tabs close. Every op names what it changes by ID. tab.open opens new_tab, a whole tab, at index, or last without one. Its layout follows the rules below, and a chat in it can't already be open in another tab. tab.close closes a tab, even the desk's last one. tab.move moves a tab to index. tab.set sets a tab's preview. The pane ops work on layout, which names a chat tab's layout ({\"tab\":ID}) or a bench's ({\"bench\":folder}). pane.open opens new_pane at place. It is refused as already_open for a chat that is open in any tab of the desk. pane.move moves pane to place. pane.close closes pane, and is refused as last_pane for a tab's only pane. pane.replace gives pane other content. pane.reorder moves pane to index among the panes of its stack. pane.activate shows pane in its stack and unfolds the collapsed splits around it. pane.resize gives the children of split their sizes, one each, or is refused as invalid_sizes. pane.zoom zooms the group of pane to fill the layout, or ends the zoom when pane is left out. pane.collapse folds or unfolds node, a split's child or a pane in it, as collapsed says. A bench's panes come and go with its tabs, so pane.open, pane.close and pane.replace refuse a bench. bench.open opens bench, a folder's whole bench, when the desk has no bench for the folder or has one with no tabs. bench.add adds bench_tab to the bench of folder, and makes the bench when the desk has none. A bench tab shows in a slot, which is its ID, or editor for the Editor and the files. When the tab's slot has no pane yet, a pane with the ID pane goes at place, or else into the first group that holds a slot of the same kind, or else into the first group that shows. bench.close closes a bench tab, and closes its slot's pane when no tab is left in the slot. bench.set changes a bench tab by patch, which sets only fields of the tab's kind. A place is beside a node, at an edge (start, end, top or bottom) with an optional size, or into a pane or stack at an optional index. A chat tab takes panes only beside others, up to 6 groups. A bench also takes them into stacks, up to 4 groups. Any other place is refused as place_refused. A place that wraps a node in a new split gives the split the ID in split, and one that turns a pane into a stack gives the stack the ID in stack. Without them, the ID is split- or stack- followed by the pane's ID, with -2, -3 and so on added while that ID is in use. The tree keeps its rules after every op. A split holds no split of its own direction unless that child is collapsed. A split of one child becomes that child, and a stack of one pane becomes that pane. A pane placed without a size beside a weighted child takes half of its weight. Beside a fixed length, the length stays and the new pane takes the mean weight of the split's children. A closed pane's weight goes to the child before it, or else to the one after. Every ID in a desk is unique among its tabs, nodes and bench tabs, and a repeated one is refused as id_in_use.",
+      "description": "Apply ops to a desk in order. Either all of them apply or, when one fails, none do, and the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk in the same write, along with any tab left with no pane. A bench tab closes when the chat or terminal in its refs goes the same way. Every op names what it changes by ID. tab.open opens new_tab, a whole tab, at index, or last without one. Its layout follows the rules below, and a chat in it can't already be open in another tab. tab.close closes a tab, even the desk's last one. tab.move moves a tab to index. tab.set sets a tab's preview. The pane ops work on layout, which names a chat tab's layout ({\"tab\":ID}) or a bench's ({\"bench\":folder}). pane.open opens new_pane at place. It is refused as already_open for a chat that is open in any tab of the desk. pane.move moves pane to place. pane.close closes pane, and is refused as last_pane for a tab's only pane. pane.replace gives pane other content. pane.reorder moves pane to index among the panes of its stack. pane.activate shows pane in its stack and unfolds the collapsed splits around it. pane.resize gives the children of split their sizes, one each, or is refused as invalid_sizes. pane.zoom zooms the group of pane to fill the layout, or ends the zoom when pane is left out. pane.collapse folds or unfolds node, a split's child or a pane in it, as collapsed says. A bench's panes come and go with its tabs, so pane.open, pane.close and pane.replace refuse a bench. bench.open opens bench, a folder's whole bench, when the desk has no bench for the folder or has one with no tabs. bench.add adds bench_tab to the bench of folder, and makes the bench when the desk has none. A bench tab shows in its slot, which is its ID unless it names one to share. When the tab's slot has no pane yet, a pane with the ID pane goes at place, or else into the first group that holds a slot of the same kind, or else into the first group that shows. bench.close closes a bench tab, and closes its slot's pane when no tab is left in the slot. bench.set changes members of a bench tab's state by patch, and leaves the others. A place is beside a node, at an edge (start, end, top or bottom) with an optional size, or into a pane or stack at an optional index. A chat tab takes panes only beside others, up to 6 groups. A bench also takes them into stacks, up to 4 groups. Any other place is refused as place_refused. A place that wraps a node in a new split gives the split the ID in split, and one that turns a pane into a stack gives the stack the ID in stack. Without them, the ID is split- or stack- followed by the pane's ID, with -2, -3 and so on added while that ID is in use. The tree keeps its rules after every op. A split holds no split of its own direction unless that child is collapsed. A split of one child becomes that child, and a stack of one pane becomes that pane. A pane placed without a size beside a weighted child takes half of its weight. Beside a fixed length, the length stays and the new pane takes the mean weight of the split's children. A closed pane's weight goes to the child before it, or else to the one after. Every ID in a desk is unique among its tabs, nodes and bench tabs, and a repeated one is refused as id_in_use.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1092,6 +1092,26 @@
       },
       "description": "Follow one file's content: files.read that stays open. The first event is what files.read answers, and another comes whenever the file holds something else. Since version names the content, a file touched or rewritten with the same bytes sends nothing. A file caught while it is being written is sent as it is, and again when the write is done. A file that is gone, or not there yet, is an event that says absent, with absent as its version, and the call stays open for its return. Pass the version you hold and the first event waits until the file differs from it. Open one per file a user has open; cancel it when they close the file. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "files.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "paths": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Entries" }
+      },
+      "description": "List what is directly in a folder, and in each folder of paths, without looking further down: what an explorer needs to draw its first rows before files.watch has listed everything. The answer splits them as files.watch does, into files and what git ignores, relative to folder and with a slash at the end of a folder. One of paths that isn't a folder is left out. folder is an absolute path and paths are relative to it; one that leads out of the folder is left out too.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -1557,7 +1577,11 @@
             "head": { "type": "string" },
             "branch": { "type": "string" },
             "branches": { "type": "array", "items": { "$ref": "#/$defs/workspace.Branch" } },
-            "remotes": { "type": "array", "items": { "type": "string" } }
+            "remotes": { "type": "array", "items": { "type": "string" } },
+            "default": {
+              "type": "string",
+              "description": "the branch the remote calls its default, such as origin/main, or a local main or master when no remote names one"
+            }
           },
           "required": ["branches", "remotes"]
         }
@@ -1916,7 +1940,7 @@
         "params": { "$ref": "#/$defs/extensions.MCPServer" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected.",
+      "description": "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected. From a paired device, an empty value in env or headers keeps the one the server has, unless command, args, cwd or url changes, which needs the value again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2043,7 +2067,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the MCP servers the owner added. Each comes with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, needs_sign_in, failed with the reason, or off. The engine starts each one that isn't disabled and registers its tools as the extension named mcp__ and the server's name, so they appear in tools.list as that extension's. With the exposure codemode, the default, they are code tools that only scripts call. With direct, they are offered to the model. The first event lists them all. The call sends the whole list again whenever one is added, changed or removed, or how one is doing changes, and each event replaces what you hold. The engine follows it to start and stop them. Cancel the request to stop.",
+      "description": "Follow the MCP servers the owner added. Each comes with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, needs_sign_in, failed with the reason, or off. The engine starts each one that isn't disabled and registers its tools as the extension named mcp__ and the server's name, so they appear in tools.list as that extension's. With the exposure codemode, the default, they are code tools that only scripts call. With direct, they are offered to the model. The first event lists them all. The call sends the whole list again whenever one is added, changed or removed, or how one is doing changes, and each event replaces what you hold. A paired device gets the names in env and headers with empty values. The engine follows it to start and stop them. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -2372,6 +2396,10 @@
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
             "untitled": { "type": "boolean" },
+            "cut_off": {
+              "type": "boolean",
+              "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
+            },
             "tools": {
               "type": "array",
               "items": { "$ref": "#/$defs/chats.ToolKind" },
@@ -2434,6 +2462,10 @@
             "instructions": { "$ref": "#/$defs/resources.Instructions" },
             "compact": { "$ref": "#/$defs/store.Compaction" },
             "untitled": { "type": "boolean" },
+            "cut_off": {
+              "type": "boolean",
+              "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
+            },
             "tools": {
               "type": "array",
               "items": { "$ref": "#/$defs/chats.ToolKind" },
@@ -2496,7 +2528,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. When runs.stop ends the run's claim and runs.claim answers, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
+      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external, so a stopping server cuts it off instead of pausing it, and emits ready. When the run is claimed again, its claim has cut_off. When runs.stop ends the run's claim and runs.claim answers, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2881,9 +2913,11 @@
             "name": { "type": "string" },
             "address": { "type": "string" },
             "home": { "type": "string" },
-            "started_at": { "type": "string" }
+            "started_at": { "type": "string" },
+            "revision": { "type": "integer" },
+            "oldest_client": { "type": "integer" }
           },
-          "required": ["version", "build", "schema", "id", "name"]
+          "required": ["version", "build", "schema", "id", "name", "revision", "oldest_client"]
         }
       },
       "description": "Name the server, from its machine or from any device paired with it, and get what server.version reports now. Every client following server.watch is told. The server's tailnet device is named after it too, as its hostname in server.tailscale.watch: the name in lowercase, its words joined by hyphens, with nyte after them unless it has it, such as den-nyte for Den. The device is renamed where it stands, so the devices connected stay connected, and server.watch then tells them the new address. An empty name puts back the one the server started with, and the hostname it started with. A name longer than 64 bytes fails with bad_request.",
@@ -2906,7 +2940,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. A document change that arrives as the server stops this way is refused with canceled, so no text is taken and then lost.",
+      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A tool call still open when the wait is over is cut off: its result says the server stopped, or has the outcome unknown when none could be saved. Its run, and an external run, is queued again the same way, and no call is run twice. Only a run started with runs.continue fails as interrupted, and its chat's waiting message starts. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. A document change that arrives as the server stops this way is refused with canceled, so no text is taken and then lost.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2975,12 +3009,14 @@
             "name": { "type": "string" },
             "address": { "type": "string" },
             "home": { "type": "string" },
-            "started_at": { "type": "string" }
+            "started_at": { "type": "string" },
+            "revision": { "type": "integer" },
+            "oldest_client": { "type": "integer" }
           },
-          "required": ["version", "build", "schema", "id", "name"]
+          "required": ["version", "build", "schema", "id", "name", "revision", "oldest_client"]
         }
       },
-      "description": "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out.",
+      "description": "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest. The revision counts the changes to what clients see of the API, and a server of an earlier version, which leaves it out, is at 0. A client knows from its generated types the revision each method and param came in, so it can turn off what this server lacks. oldest_client is the oldest revision a client can be generated from and still read every answer: an older one has to be updated. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename. Until they set one, it is the machine's name followed by what tells this server apart from others on the same machine, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none. started_at is when this server started, so a client can say how long it has run. A server of an earlier version leaves it out.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -3000,9 +3036,11 @@
             "name": { "type": "string" },
             "address": { "type": "string" },
             "home": { "type": "string" },
-            "started_at": { "type": "string" }
+            "started_at": { "type": "string" },
+            "revision": { "type": "integer" },
+            "oldest_client": { "type": "integer" }
           },
-          "required": ["version", "build", "schema", "id", "name"]
+          "required": ["version", "build", "schema", "id", "name", "revision", "oldest_client"]
         },
         "result": { "type": "object", "properties": {} }
       },
@@ -3018,7 +3056,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Work" }
       },
-      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
+      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end. A call still going after that is cut off, and its result says so. A run with external is cut off where it is, its engine running its own tools as Claude Code, Codex and ACP agents do; its model names the agent. Either way the run then resumes. fails: the run was started with runs.continue, which nothing can take up again, so it fails as interrupted. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3233,7 +3271,7 @@
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a command runs in the terminal: the command it was started with, until it exits, or a program other than the shell in its foreground, as when the owner runs one at the prompt. resume is how the program in it continues: the command a program reported with OSC 7577, the Program Resume Protocol, or else, for claude, codex or opencode in the foreground, the session their arguments name. When the server crashes or stops, the next one starts the terminal again in that program's folder: the user's login shell reads its startup files, runs resume with each argument as it was, and then stays. A program that reports with OSC 7501, the Program Status Protocol, shows in activity.watch as a record with the app terminal, tied to the terminal's chat: a program waiting on the owner is blocked there, and text the owner answers it with is typed into the terminal with Enter after it. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a command runs in the terminal: the command it was started with, until it exits, or a program other than the shell in its foreground, as when the owner runs one at the prompt. resume is how the program in it continues: the command a program reported with OSC 7577, the Program Resume Protocol, or else, for claude, codex or opencode in the foreground, the session their arguments name. When the server crashes or stops, the next one starts the terminal again in that program's folder: the user's login shell reads its startup files, runs resume with each argument as it was, and then stays. A program that reports with OSC 7501, the Program Status Protocol, shows in activity.watch as a record with the app terminal, tied to the terminal's chat: a program waiting on the owner is blocked there, and text the owner answers it with is typed into the terminal with Enter after it. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server ended while the process ran: it crashed, or it stopped and hung up the login shell. A client can start such a shell again with terminals.rerun. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3296,7 +3334,7 @@
           "required": ["tools"]
         }
       },
-      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest. For a run that may use them, delegate's and thread_start's descriptions end with the models a chat can be started on now, by provider, so the model names one without searching for it.",
+      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest. For a run that may use them, delegate's description ends with the models a chat can be started on now, by provider, so the model names one without searching for it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -3344,7 +3382,14 @@
           "type": "object",
           "properties": {
             "run": { "$ref": "#/$defs/id.Run" },
-            "call": { "type": "string" },
+            "call": {
+              "type": "string",
+              "description": "the ID the engine will save the call under, so its step names the chat the tool delegated to"
+            },
+            "parent": {
+              "type": "string",
+              "description": "in place of call, the ID the engine will save the agent's own call under when the agent runs this tool inside it, such as from a script"
+            },
             "name": { "type": "string" },
             "input": { "$ref": "#/$defs/api.JSONObject" }
           },
@@ -3361,7 +3406,7 @@
           "required": ["output", "outcome"]
         }
       },
-      "description": "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop.",
+      "description": "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop. The chat it delegates to is recorded on call's result, and with parent the whole call is recorded inside parent's, as tools.nest records one: work.watch and live show both before the result is saved. Canceling the request while the run goes on moves a subagent it waits for to the background, and its report arrives as a message.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -3756,7 +3801,15 @@
         },
         "terminals": {
           "type": "integer",
-          "description": "the terminals the server holds with their output, up to 2 MB each: the running ones and the exited ones until terminals.remove removes them"
+          "description": "the terminals the server holds with their output: the running ones and the exited ones until terminals.remove removes them"
+        },
+        "screens": {
+          "type": "integer",
+          "description": "bytes the terminals' screens and scrollback hold outside the Go heap, and an exited terminal's packed screen inside it"
+        },
+        "logs": {
+          "type": "integer",
+          "description": "bytes of the Go heap kept for the output terminals printed, up to 2 MB each"
         }
       },
       "required": [
@@ -3770,7 +3823,9 @@
         "goroutines",
         "calls",
         "subscribers",
-        "terminals"
+        "terminals",
+        "screens",
+        "logs"
       ]
     },
     "app.Work": {
@@ -3818,7 +3873,7 @@
         },
         "external": {
           "type": "boolean",
-          "description": "the engine runs the run's tools itself, as Claude Code, Codex and ACP agents do, so the server can't pause it"
+          "description": "the engine runs the run's tools itself, as Claude Code, Codex and ACP agents do, so a stop cuts it off where it is"
         },
         "calling": {
           "type": "boolean",
@@ -3911,7 +3966,7 @@
         "findings": {
           "type": "array",
           "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
-          "description": "layout problems the canvas shell found at the width of the chat, 808 pixels, and of a phone, 358"
+          "description": "layout problems the canvas shell found at the width of the chat, 688 pixels, and of a phone, 358"
         }
       }
     },
@@ -4351,6 +4406,15 @@
         "input": {
           "$ref": "#/$defs/api.JSONObject",
           "description": "with name, the tool's input when it takes at most 2 KB"
+        },
+        "child": {
+          "$ref": "#/$defs/id.Chat",
+          "description": "with name, the chat the tool delegated to, as a step's child"
+        },
+        "calls": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.CallView" },
+          "description": "with name, the server's tools the agent ran inside the call, as a step's calls"
         }
       },
       "required": ["id", "kind", "text"]
@@ -4811,39 +4875,25 @@
       },
       "required": ["folder", "tabs"]
     },
-    "desks.BenchKind": {
-      "type": "string",
-      "enum": ["terminal", "changes", "editor", "file", "browser", "side", "canvas"]
-    },
     "desks.BenchTab": {
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "kind": { "$ref": "#/$defs/desks.BenchKind" },
-        "terminal": {
-          "$ref": "#/$defs/id.Terminal",
-          "description": "terminal: the server terminal it shows"
-        },
-        "owner": {
-          "$ref": "#/$defs/desks.Owner",
-          "description": "terminal: a shell the person opened, or a job an agent started, shown read-only"
-        },
-        "scope": { "$ref": "#/$defs/desks.Scope", "description": "changes: what it compares" },
-        "path": { "type": "string", "description": "file: the file's absolute path" },
-        "preview": {
-          "type": "boolean",
-          "description": "file: shown until another file takes its place"
-        },
-        "url": { "type": "string", "description": "browser: the page's address" },
-        "surface": {
+        "kind": {
           "type": "string",
-          "description": "browser: the surface an agent's page is named by; absent for a page the person opened"
+          "description": "what the tab is, by a name the clients agree on, such as terminal or browser: lowercase letters, digits and hyphens, up to 32. The server knows no kinds; a client draws one it doesn't know as unsupported and keeps the tab"
         },
-        "chat": { "$ref": "#/$defs/id.Chat", "description": "canvas: the chat that drew it" },
-        "canvas": { "type": "string", "description": "canvas: the canvas's ID" },
-        "version": {
-          "type": "integer",
-          "description": "canvas: the version it shows, which stays when the canvas gets newer ones"
+        "slot": {
+          "type": "string",
+          "description": "tabs of a bench that name the same slot share one pane; without it a tab has a pane of its own, under its ID"
+        },
+        "refs": {
+          "$ref": "#/$defs/desks.Refs",
+          "description": "what the tab shows that the server can remove"
+        },
+        "state": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "what the kind keeps for the tab, up to 16 KiB; the server stores it and never reads it"
         }
       },
       "required": ["id", "kind"]
@@ -5033,15 +5083,15 @@
         "bench.set"
       ]
     },
-    "desks.Owner": { "type": "string", "enum": ["user", "job"] },
     "desks.Patch": {
       "type": "object",
       "properties": {
-        "scope": { "$ref": "#/$defs/desks.Scope", "description": "changes" },
-        "path": { "type": "string", "description": "file" },
-        "preview": { "type": "boolean", "description": "file" },
-        "url": { "type": "string", "description": "browser" }
-      }
+        "state": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "the members to set in the tab's state; null removes one, and the others stay"
+        }
+      },
+      "required": ["state"]
     },
     "desks.Place": {
       "type": "object",
@@ -5075,22 +5125,18 @@
       "required": ["kind", "target"]
     },
     "desks.PlaceKind": { "type": "string", "enum": ["beside", "into"] },
-    "desks.Scope": {
+    "desks.Refs": {
       "type": "object",
       "properties": {
-        "kind": { "$ref": "#/$defs/desks.ScopeKind" },
-        "turn_id": { "$ref": "#/$defs/id.Run", "description": "turn: the run whose changes show" },
-        "oid": { "type": "string", "description": "commit: the commit whose changes show" },
-        "base": {
-          "type": "string",
-          "description": "commit: what it is compared against, its first parent or the empty tree"
+        "chat": {
+          "$ref": "#/$defs/id.Chat",
+          "description": "a chat the tab shows; the tab closes when the chat is deleted or archived"
+        },
+        "terminal": {
+          "$ref": "#/$defs/id.Terminal",
+          "description": "a terminal the tab shows; the tab closes when the terminal is removed"
         }
-      },
-      "required": ["kind"]
-    },
-    "desks.ScopeKind": {
-      "type": "string",
-      "enum": ["uncommitted", "staged", "unstaged", "thread", "turn", "commit"]
+      }
     },
     "desks.Size": {
       "type": ["number", "object"],
@@ -6416,6 +6462,13 @@
       "properties": { "range": { "$ref": "#/$defs/workspace.Span" }, "text": { "type": "string" } },
       "required": ["text"]
     },
+    "workspace.Entries": {
+      "type": "object",
+      "properties": {
+        "files": { "type": "array", "items": { "type": "string" } },
+        "ignored": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "workspace.File": {
       "type": "object",
       "properties": {
@@ -6706,6 +6759,7 @@
     "extensions.register",
     "files.copy",
     "files.follow",
+    "files.list",
     "files.mkdir",
     "files.move",
     "files.read",
@@ -6894,7 +6948,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "c2397e839f6e",
+  "hash": "cda7942dd470",
   "services": {
     "type": "object",
     "properties": {

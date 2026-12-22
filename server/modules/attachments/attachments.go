@@ -1,7 +1,3 @@
-// Package attachments keeps the files the owner attaches to chat messages. A
-// client uploads a file with PUT /api/attachments before it sends the message
-// that names it, and downloads a chat's file with GET. Maintenance removes the
-// uploads no sent message holds.
 package attachments
 
 import (
@@ -33,8 +29,6 @@ var statuses = map[api.Code]int{
 	api.CodeConflict:   http.StatusConflict,
 }
 
-// Attachments is the service that keeps uploaded files in a folder and
-// serves them.
 type Attachments struct {
 	dir   string
 	chats *chats.Chats
@@ -44,18 +38,10 @@ type Attachments struct {
 	partial    error
 }
 
-// New returns the service. It keeps uploads in dir and asks conversations
-// which files a chat holds.
 func New(dir string, conversations *chats.Chats) *Attachments {
 	return &Attachments{dir: dir, chats: conversations}
 }
 
-// Put serves PUT /api/attachments. It saves the request body, up to 100 MB,
-// as the file that the name query parameter names, in the upload that the
-// chat and id query parameters name. id is a lowercase UUID the client makes
-// for each file. An image is scaled down to what a model takes. Put answers
-// with the saved [store.File] as JSON. Sending an upload again answers with
-// the file it saved the first time.
 func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {
@@ -109,8 +95,6 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An image is scaled down to what a model takes. A file larger than any
-	// image a model takes is kept as it is.
 	if size <= chats.ImageBytes {
 		var data []byte
 		if data, err = os.ReadFile(tmp.Name()); err == nil {
@@ -132,8 +116,6 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 	reply(rw, http.StatusOK, landed)
 }
 
-// land moves the upload at tmp to name in folder. An upload sent again under
-// its ID answers with the file it left the first time.
 func (a *Attachments) land(tmp, folder, name string) (store.File, error) {
 	a.committing.Lock()
 	defer a.committing.Unlock()
@@ -161,8 +143,6 @@ func (a *Attachments) land(tmp, folder, name string) (store.File, error) {
 	return chats.Describe(path)
 }
 
-// Get serves GET /api/attachments. It sends the file at the path query
-// parameter when the chat query parameter names a chat that holds it.
 func (a *Attachments) Get(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {
@@ -203,8 +183,6 @@ func parseChat(r *http.Request) (id.Chat, error) {
 	return chat, nil
 }
 
-// refuse answers with err as an API error, with the HTTP status that says
-// the same.
 func refuse(rw http.ResponseWriter, err error) {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		reply(rw, http.StatusRequestEntityTooLarge, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("an upload may be up to %d MB, and this one is larger; nothing was saved", uploadLimit>>20)})

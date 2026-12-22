@@ -11,16 +11,8 @@ import (
 	"time"
 )
 
-// profileVariable set to 1 serves Go's profiles at /debug/pprof/ on a socket
-// of their own beside the owner's, debug.sock, which only the owner's user
-// can open. Nothing else serves them: not the owner's socket, which the
-// desktop app forwards to its windows, and not the tailnet. Read one with
-// curl --unix-socket ~/.nyte/server/debug.sock -o heap.pprof
-// http://nyte/debug/pprof/heap, then go tool pprof heap.pprof.
 const profileVariable = "NYTE_PPROF"
 
-// serveProfiles serves the profiles at socket until ctx ends, when
-// profileVariable asks for them.
 func serveProfiles(ctx context.Context, log *slog.Logger, socket string) {
 	if os.Getenv(profileVariable) != "1" {
 		return
