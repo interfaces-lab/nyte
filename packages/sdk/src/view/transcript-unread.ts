@@ -1,14 +1,11 @@
 import type { IdEntry } from "../server/client.ts";
 
-/** A reply in the transcript and the sequence it was written at. */
 export interface Reply {
   readonly id: IdEntry;
-  /** The sequence the reply was written at, which the chat's `read_through` compares with. */
   readonly at: number;
   readonly row: string;
 }
 
-/** The unread boundary to keep while the owner visits a chat. */
 export function observeVisit(
   boundary: number | null,
   active: boolean,
@@ -19,7 +16,6 @@ export function observeVisit(
   return active && firstUnread(boundary, replies) === undefined ? null : boundary;
 }
 
-/** The first reply written after the boundary, where the transcript scrolls to. */
 export function firstUnread(
   boundary: number | null | undefined,
   replies: readonly Reply[],
@@ -27,11 +23,6 @@ export function firstUnread(
   return boundary == null ? undefined : replies.find((reply) => reply.at > boundary);
 }
 
-/**
- * The boundary to keep on this render of a visit, from the one kept so far. It stays undefined
- * until the transcript is `settled`, then starts at the chat's read mark as it was when the chat
- * opened ("0" when nothing was read) and follows {@linkcode observeVisit}.
- */
 export function visitBoundary({
   visit,
   readThrough,

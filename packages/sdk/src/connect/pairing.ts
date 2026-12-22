@@ -1,30 +1,12 @@
 import { ServerError } from "../server/client.ts";
 import type { Events, Params, Result } from "../server/client.ts";
 
-/**
- * A server a device paired with. `id` is the id the server gave itself, which keys everything a
- * device keeps for it; a different server answering at `address` is refused. `name` is what its
- * owner calls it and `address` its tailnet address, such as `https://studio.tail1234.ts.net`.
- * Both are the server's to change: keep them current with {@linkcode followServer}.
- */
 export interface SavedHost {
   readonly id: string;
   readonly name: string;
   readonly address: string;
 }
 
-/**
- * `host` with the name and the tailnet address its server now says it has, as an event of
- * `server.watch` reports them. It is `host` itself when both are as saved.
- *
- * @example
- * ```ts
- * for await (const said of connection.watch("server.watch", {}, { signal })) {
- *   const next = followServer(host, said);
- *   if (next !== host) save((host = next));
- * }
- * ```
- */
 export function followServer(
   host: SavedHost,
   said: Pick<Result<"server.version">, "name" | "address">,
@@ -36,10 +18,6 @@ export function followServer(
     : { id: host.id, name: said.name, address };
 }
 
-/**
- * A pairing link a server shows: the server to save, and the one-time token that asks it to pair.
- * Never log or save the token.
- */
 export interface PairingLink {
   readonly host: SavedHost;
   readonly token: string;
@@ -57,7 +35,6 @@ function defaultHostName(url: URL): string {
   return host.split(".")[0] || host;
 }
 
-/** Reads `nyte://pair?address=…&server=…&name=…&token=…`, and throws with words for the person otherwise. */
 export function parsePairingLink(text: string): PairingLink {
   const query = PAIR_LINK.exec(text.trim())?.groups?.["query"];
 
@@ -97,12 +74,6 @@ export function parsePairingLink(text: string): PairingLink {
   };
 }
 
-/**
- * How a pairing request ended. `paired`: connect again, now as the owner's device. `rejected`:
- * the owner turned it away. `closed`: the link's window closed, or another device paired first.
- * `denied`: the link expired or was used, or this device was turned away before, in the server's
- * words. `unreachable`: the server didn't answer.
- */
 export type PairOutcome =
   | { readonly kind: "paired" }
   | { readonly kind: "rejected" }
@@ -113,19 +84,11 @@ export type PairOutcome =
 
 const ANSWER_WITHIN_MS = 15_000;
 
-/**
- * Watches `server.pairing.request` on a raw connection to the server, such as
- * `(params, signal) => server.watch("server.pairing.request", params, { signal })`.
- */
 export type AskToPair = (
   params: Params<"server.pairing.request">,
   signal: AbortSignal,
 ) => AsyncIterable<Events<"server.pairing.request">>;
 
-/**
- * Asks the server to pair this device with the link's `token`, telling `onCode` the code to show
- * while the owner decides. The person cancels with `signal`.
- */
 export async function requestPairing(
   ask: AskToPair,
   request: {

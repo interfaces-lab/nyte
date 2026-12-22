@@ -76,9 +76,11 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             </Text>
           </LabeledContent>
         ) : null}
-        {state.kind === "open" && !state.sameSchema ? (
+        {state.kind === "open" && state.fit !== "fits" ? (
           <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>
-            {`${host.name} runs another version of Nyte than this ${DEVICE}. Update the one that’s behind so they match.`}
+            {state.fit === "update_client"
+              ? `This version of Nyte is too old for ${host.name}. Update Nyte on this ${DEVICE}.`
+              : `${host.name} runs a version of Nyte that’s too old for this ${DEVICE}. Update Nyte there.`}
           </Text>
         ) : null}
         {state.kind === "open" || seen === undefined ? null : (

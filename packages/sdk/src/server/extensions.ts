@@ -18,9 +18,7 @@ export interface Extension {
 
 export interface ExtensionHost {
   readonly service: ServiceHandlers<"extension">;
-  /** Holds registrations open until the signal aborts or the connection goes; rejects on refusal. */
   register(server: Server, signal: AbortSignal): Promise<void>;
-  /** Adds or replaces an extension by name. Returns a function that removes it. */
   add(extension: Extension): () => void;
 }
 

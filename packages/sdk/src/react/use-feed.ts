@@ -1,9 +1,10 @@
-import type { Connection, ConnectionState } from "../connect/index.ts";
+import type { Connection, ConnectionState, ServerInfo } from "../connect/index.ts";
 import type {
   ActivityListed,
   CanvasCanvases,
   ChatsChange,
   ChatsListChange,
+  ChatsRow,
   ChatsWorkChange,
   Events,
   IdChat,
@@ -15,18 +16,8 @@ import type {
   WorkspacesWorkspaceList,
 } from "../server/client.ts";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { runIsActive } from "../view/format.ts";
+import { whenSeen } from "./when-seen.ts";
 
-/**
- * A watched snapshot: idle without a key, loading, ready with the latest data, or the error that
- * ended the watch.
- *
- * The `use…Feed` hooks share one watch for each connection and key, so components that read the
- * same feed open one stream between them. When the last reader unmounts, most feeds keep watching
- * for up to 5 minutes, so a screen that comes back draws at once. A connection keeps at most 16
- * such idle feeds, and stops them all when it closes or is refused. A shared watch that ends
- * before it sends anything reads as an error.
- */
 export type FeedState<T> =
   | { readonly status: "idle" }
   | { readonly status: "loading" }
@@ -69,25 +60,45 @@ function sameJSON(a: unknown, b: unknown): boolean {
   return countA === countB;
 }
 
+// WARNING: a patch is by position, so a chat moving to the top rebuilds every row it passes.
+function keepRows<Row extends { readonly id: string }>(
+  last: readonly Row[] | undefined,
+  next: readonly Row[],
+): Row[] {
+  const kept = new Map(last?.map((row) => [row.id, row]));
+
+  return next.map((row) => {
+    const before = kept.get(row.id);
+
+    return before !== undefined && sameJSON(before, row) ? before : row;
+  });
+}
+
 const IDLE_RETENTION_MS = 5 * 60_000;
 const MAX_RETAINED_IDLE = 16;
+const MAX_KEPT = 128;
 const ENDED_EMPTY = "The watch ended before it sent anything.";
 
+type Retained = Pick<SharedEntry<never>, "listeners" | "dispose" | "restart">;
+
 interface Retention {
-  readonly all: Set<() => void>;
-  readonly idle: Set<() => void>;
-  trimming: boolean;
+  readonly all: Set<Retained>;
+  readonly idle: Set<Retained>;
+  readonly kept: Set<Retained>;
+  readonly failed: Set<Retained>;
+}
+
+function trim(entries: ReadonlySet<Retained>, most: number): void {
+  for (const entry of entries) {
+    if (entries.size <= most) return;
+    entry.dispose();
+  }
 }
 
 function trimAfterCommit(retention: Retention): void {
-  if (retention.trimming) return;
-  retention.trimming = true;
   queueMicrotask(() => {
-    retention.trimming = false;
-    for (const dispose of retention.idle) {
-      if (retention.idle.size <= MAX_RETAINED_IDLE) break;
-      dispose();
-    }
+    trim(retention.idle, MAX_RETAINED_IDLE);
+    trim(retention.kept, MAX_KEPT);
   });
 }
 
@@ -107,11 +118,35 @@ function retentionFor(connection: Connection): Retention {
   const existing = retentions.get(connection);
   if (existing !== undefined) return existing;
 
-  const retention: Retention = { all: new Set(), idle: new Set(), trimming: false };
+  const retention: Retention = {
+    all: new Set(),
+    idle: new Set(),
+    kept: new Set(),
+    failed: new Set(),
+  };
   if (connectionHalted(connection)) return retention;
+  const serving = (): ServerInfo | undefined => {
+    const state = connection.state.get();
+
+    return state.kind === "open" ? state.server : undefined;
+  };
+  let served = serving();
   const unsub = connection.state.subscribe(() => {
+    const now = serving();
+
+    if (now !== undefined && now !== served) {
+      if (served !== undefined) {
+        const lost = now.id === served.id ? retention.failed : retention.all;
+
+        for (const entry of lost) {
+          if (entry.listeners.size > 0) entry.restart();
+          else entry.dispose();
+        }
+      }
+      served = now;
+    }
     if (!connectionHalted(connection)) return;
-    for (const dispose of retention.all) dispose();
+    for (const entry of retention.all) entry.dispose();
     unsub();
     retentions.delete(connection);
   });
@@ -119,12 +154,22 @@ function retentionFor(connection: Connection): Retention {
   return retention;
 }
 
-type OpenStream<T> = (signal: AbortSignal, last: T | undefined) => AsyncIterable<T>;
+type OpenStream<T> = (
+  connection: Connection,
+  target: string,
+  signal: AbortSignal,
+  last: T | undefined,
+) => AsyncIterable<T>;
 
-type Idle<T> =
-  | { readonly kind: "open" }
-  | { readonly kind: "none" }
-  | { readonly kind: "parked"; readonly parkable: (last: T) => boolean };
+type Idle = "open" | "none" | "kept";
+
+type Paint = "always" | "seen";
+
+interface PoolRules<T> {
+  readonly idle?: Idle;
+  readonly paint?: Paint;
+  readonly sequence?: (data: T) => number;
+}
 
 interface Follow<T> {
   readonly update: (data: T) => void;
@@ -133,17 +178,16 @@ interface Follow<T> {
 
 function follow<T>(
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
-  shown: T | undefined,
+  shown: () => T | undefined,
   { update, end }: Follow<T>,
 ): () => void {
   const controller = new AbortController();
   void (async () => {
-    let last: { readonly data: T } | undefined = shown === undefined ? undefined : { data: shown };
     try {
       for await (const snapshot of openStream(controller.signal)) {
         if (controller.signal.aborted) return;
-        if (last !== undefined && sameJSON(last.data, snapshot)) continue;
-        last = { data: snapshot };
+        const last = shown();
+        if (last !== undefined && sameJSON(last, snapshot)) continue;
         update(snapshot);
       }
       if (!controller.signal.aborted) end(undefined);
@@ -157,140 +201,150 @@ function follow<T>(
 
 interface SharedEntry<T> {
   state: FeedState<T>;
+  stream: "closed" | "open" | "ended";
   readonly listeners: Set<() => void>;
+  readonly write: (data: T, from: "read" | "watch") => void;
   readonly dispose: () => void;
-  readonly park: () => void;
+  readonly rest: () => void;
+  readonly resume: () => void;
   readonly restart: () => void;
-  opening: OpenStream<T>;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
-  ended: boolean;
-  disposed: boolean;
-  parked: boolean;
 }
 
 interface FeedPool<T> {
-  read(connection: Connection, streamKey: string): FeedState<T> | undefined;
-  subscribe(
+  peek(
     connection: Connection,
-    streamKey: string,
-    openStream: OpenStream<T>,
-    onChange: () => void,
-  ): () => void;
+    target: string,
+  ): Pick<SharedEntry<T>, "state" | "stream"> | undefined;
+  put(connection: Connection, target: string, data: T): void;
+  subscribe(connection: Connection, target: string, onChange: () => void): () => void;
 }
 
-function createFeedPool<T>(idle: Idle<T> = { kind: "open" }): FeedPool<T> {
+function createFeedPool<T>(
+  openStream: OpenStream<T>,
+  { idle = "open", paint = "always", sequence = () => 0 }: PoolRules<T> = {},
+): FeedPool<T> {
   const byConnection = new WeakMap<Connection, Map<string, SharedEntry<T>>>();
 
-  const open = (
+  const create = (
+    connection: Connection,
     entries: Map<string, SharedEntry<T>>,
     retention: Retention,
-    streamKey: string,
-    openStream: OpenStream<T>,
+    target: string,
   ): SharedEntry<T> => {
     let stop: () => void = () => undefined;
-    const set = (state: FeedState<T>): void => {
-      entry.state = state;
+    const announce = (): void => {
       for (const listener of entry.listeners) listener();
     };
+    const set = (state: FeedState<T>): void => {
+      entry.state = state;
+      announce();
+    };
+    const held = (): T | undefined =>
+      entry.state.status === "ready" ? entry.state.data : undefined;
     const start = (): void => {
       stop();
-      const shown = entry.state.status === "ready" ? entry.state.data : undefined;
-      stop = follow((signal) => entry.opening(signal, shown), shown, {
-        update: (data) => {
-          if (!entry.parked) return set({ status: "ready", data });
-          if (!parkable(data)) return entry.dispose();
-          entry.state = { status: "ready", data };
-          start();
-        },
+      entry.stream = "open";
+      stop = follow((signal) => openStream(connection, target, signal, held()), held, {
+        update: (data) => entry.write(data, "watch"),
         end: (message) => {
-          if (entry.parked) return entry.dispose();
-          entry.ended = true;
-          if (message !== undefined) set({ status: "error", message });
-          else if (entry.state.status === "loading") set({ status: "error", message: ENDED_EMPTY });
+          entry.stream = "ended";
+          if (message !== undefined) {
+            retention.failed.add(entry);
+            set({ status: "error", message });
+          } else if (entry.state.status === "loading") {
+            set({ status: "error", message: ENDED_EMPTY });
+          }
           if (entry.listeners.size === 0) entry.dispose();
         },
       });
     };
     const entry: SharedEntry<T> = {
       state: LOADING,
+      stream: "closed",
       listeners: new Set(),
-      opening: openStream,
       idleTimer: undefined,
-      ended: false,
-      disposed: false,
-      parked: false,
-      dispose: () => {
-        if (entry.disposed) return;
-        entry.disposed = true;
-        clearTimeout(entry.idleTimer);
-        retention.idle.delete(entry.dispose);
-        retention.all.delete(entry.dispose);
-        if (entry.listeners.size === 0 && entries.get(streamKey) === entry) {
-          entries.delete(streamKey);
+      write: (data, from) => {
+        const last = held();
+        if (last !== undefined) {
+          const ahead = sequence(data) - sequence(last);
+          if (ahead < 0 || (ahead === 0 && from === "read")) return;
         }
+        entry.state = { status: "ready", data };
+        if (last === undefined || paint === "always") announce();
+        else whenSeen(announce);
+        if (idle === "kept") entry.rest();
+      },
+      dispose: () => {
+        clearTimeout(entry.idleTimer);
+        for (const set of [retention.all, retention.idle, retention.kept, retention.failed]) {
+          set.delete(entry);
+        }
+        if (entry.listeners.size === 0 && entries.get(target) === entry) entries.delete(target);
         stop();
       },
-      park: () => {
-        if (entry.disposed || entry.parked || entry.listeners.size > 0) return;
-        const { state } = entry;
-        if (state.status !== "ready" || !parkable(state.data)) return entry.dispose();
-        entry.parked = true;
-        start();
+      rest: () => {
+        const left = entries.get(target) === entry && entry.listeners.size === 0;
+        if (!left || held() === undefined) return;
+        stop();
+        entry.stream = "closed";
+        clearTimeout(entry.idleTimer);
+        retention.idle.delete(entry);
+        retention.kept.delete(entry);
+        retention.kept.add(entry);
+        trimAfterCommit(retention);
+      },
+      resume: () => {
+        clearTimeout(entry.idleTimer);
+        retention.idle.delete(entry);
+        retention.kept.delete(entry);
+        if (entry.stream === "ended") entry.restart();
+        else if (entry.stream === "closed") start();
       },
       restart: () => {
-        entry.ended = false;
+        retention.failed.delete(entry);
         set(LOADING);
         start();
       },
     };
-    start();
-    entries.set(streamKey, entry);
-    retention.all.add(entry.dispose);
+    entries.set(target, entry);
+    retention.all.add(entry);
     return entry;
   };
 
-  const parkable = (last: T): boolean => idle.kind === "parked" && idle.parkable(last);
+  const entryFor = (connection: Connection, target: string): SharedEntry<T> => {
+    let entries = byConnection.get(connection);
+    if (entries === undefined) {
+      entries = new Map();
+      byConnection.set(connection, entries);
+    }
+
+    return entries.get(target) ?? create(connection, entries, retentionFor(connection), target);
+  };
 
   return {
-    read(connection, streamKey) {
-      return byConnection.get(connection)?.get(streamKey)?.state;
+    peek(connection, target) {
+      return byConnection.get(connection)?.get(target);
     },
-    subscribe(connection, streamKey, openStream, onChange) {
-      let entries = byConnection.get(connection);
-      if (entries === undefined) {
-        entries = new Map();
-        byConnection.set(connection, entries);
-      }
-      const retention = retentionFor(connection);
-      let entry = entries.get(streamKey);
-      if (entry === undefined) {
-        entry = open(entries, retention, streamKey, openStream);
-      } else {
-        entry.opening = openStream;
-        clearTimeout(entry.idleTimer);
-        entry.idleTimer = undefined;
-        retention.idle.delete(entry.dispose);
-        entry.parked = false;
-        if (entry.ended) entry.restart();
-      }
-
-      const active = entry;
-      active.listeners.add(onChange);
+    put(connection, target, data) {
+      entryFor(connection, target).write(data, "read");
+    },
+    subscribe(connection, target, onChange) {
+      const entry = entryFor(connection, target);
+      entry.resume();
+      entry.listeners.add(onChange);
 
       return () => {
-        active.listeners.delete(onChange);
-        if (active.listeners.size > 0) return;
-        if (active.disposed) {
-          if (entries.get(streamKey) === active) entries.delete(streamKey);
-          return;
+        entry.listeners.delete(onChange);
+        if (entry.listeners.size > 0) return;
+        if (idle === "none" || entry.stream === "ended" || connectionHalted(connection)) {
+          return entry.dispose();
         }
-        if (idle.kind === "none" || active.ended || connectionHalted(connection)) {
-          return active.dispose();
-        }
-        retention.idle.add(active.dispose);
-        active.idleTimer = setTimeout(active.dispose, IDLE_RETENTION_MS);
-        unref(active.idleTimer);
-        if (idle.kind === "parked") queueMicrotask(active.park);
+        const retention = retentionFor(connection);
+        retention.idle.add(entry);
+        entry.idleTimer = setTimeout(entry.dispose, IDLE_RETENTION_MS);
+        unref(entry.idleTimer);
+        if (idle === "kept") queueMicrotask(entry.rest);
         trimAfterCommit(retention);
       };
     },
@@ -300,60 +354,98 @@ function createFeedPool<T>(idle: Idle<T> = { kind: "open" }): FeedPool<T> {
 function useSharedSnapshotFeed<T>(
   pool: FeedPool<T>,
   connection: Connection,
-  streamKey: string | undefined,
-  openStream: OpenStream<T>,
+  target: string | undefined,
   attempt = 0,
 ): FeedState<T> {
   const subscribe = useCallback(
     (onChange: () => void) =>
-      streamKey === undefined
-        ? () => undefined
-        : // oxlint-disable-next-line react/memo-dependencies -- streamKey and connection name the watch, and a new attempt subscribes again.
-          pool.subscribe(connection, streamKey, openStream, onChange),
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the callback never reads attempt, but a new one must subscribe again.
-    [pool, connection, streamKey, attempt],
+      target === undefined ? () => undefined : pool.subscribe(connection, target, onChange),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- the callback never reads attempt, but a new one must subscribe again.
+    [pool, connection, target, attempt],
   );
   const read = (): FeedState<T> =>
-    streamKey === undefined ? IDLE : (pool.read(connection, streamKey) ?? LOADING);
+    target === undefined ? IDLE : (pool.peek(connection, target)?.state ?? LOADING);
   return useSyncExternalStore(subscribe, read, read);
 }
 
-const chatsPool = createFeedPool<ChatsListChange & { readonly limit: number }>({ kind: "none" });
-const turnsPool = createFeedPool<ChatsChange>({
-  kind: "parked",
-  parkable: (last) => last.sequence !== undefined && !last.runs.some(runIsActive),
-});
-const workPool = createFeedPool<ChatsWorkChange>();
-const activityPool = createFeedPool<ActivityListed>();
-const terminalsPool = createFeedPool<TerminalsListed>();
-const canvasesPool = createFeedPool<CanvasCanvases>();
-const modelsPool = createFeedPool<ModelsView>();
-const catalogPool = createFeedPool<ResourcesCatalog>();
-const settingsPool = createFeedPool<Events<"settings.watch">>();
-const workspacesPool = createFeedPool<WorkspacesWorkspaceList>();
-const gitPool = createFeedPool<WorkspaceChange>();
+const EVERYTHING = "";
 
-/**
- * Reads a watch until the returned function stops it, reporting each snapshot or the error that
- * ended it. A snapshot equal to the last one reported, as a watch sends again after a reconnect,
- * isn't reported.
- */
+function createTurnsPool(form: { readonly brief?: true }): FeedPool<ChatsChange> {
+  return createFeedPool(
+    (connection, chat, signal, last) =>
+      connection.watch(
+        "turns.watch",
+        { chat, ...form, ...(last?.sequence === undefined ? {} : { after: last.sequence }) },
+        { signal },
+      ),
+    { idle: "kept", paint: "seen", sequence: (change) => Number(change.sequence) },
+  );
+}
+
+function createWorkPool(form: { readonly brief?: true }): FeedPool<ChatsWorkChange> {
+  return createFeedPool(
+    (connection, target, signal) => {
+      const [chat = "", turn = ""] = target.split(" ");
+
+      return connection.watch("work.watch", { chat, turn, ...form }, { signal });
+    },
+    { paint: "seen" },
+  );
+}
+
+type LimitedChats = ChatsListChange & { readonly limit: number };
+
+const chatsPool = createFeedPool<LimitedChats>(
+  (connection, limit, signal) => limitedChats(connection, Number(limit), signal),
+  { idle: "none" },
+);
+const turnsPools = { whole: createTurnsPool({}), brief: createTurnsPool({ brief: true }) };
+const workPools = { whole: createWorkPool({}), brief: createWorkPool({ brief: true }) };
+const activityPool = createFeedPool<ActivityListed>((connection, _, signal) =>
+  listedActivity(connection, signal),
+);
+const terminalsPool = createFeedPool<TerminalsListed>((connection, chat, signal) =>
+  connection.watch("terminals.watch", { chat }, { signal }),
+);
+const canvasesPool = createFeedPool<CanvasCanvases>((connection, chat, signal) =>
+  connection.watch("canvas.watch", { chat }, { signal }),
+);
+const modelsPool = createFeedPool<ModelsView>((connection, _, signal) =>
+  connection.watch("models.watch", {}, { signal }),
+);
+const catalogPool = createFeedPool<ResourcesCatalog>((connection, folder, signal) =>
+  connection.watch("catalog.watch", { folder }, { signal }),
+);
+const homeCatalogPool = createFeedPool<ResourcesCatalog>((connection, _, signal) =>
+  connection.watch("catalog.watch", {}, { signal }),
+);
+const settingsPool = createFeedPool<Events<"settings.watch">>((connection, _, signal) =>
+  connection.watch("settings.watch", {}, { signal }),
+);
+const workspacesPool = createFeedPool<WorkspacesWorkspaceList>((connection, _, signal) =>
+  connection.watch("workspaces.watch", {}, { signal }),
+);
+const gitPool = createFeedPool<WorkspaceChange>((connection, folder, signal) =>
+  connection.watch("git.watch", { folder }, { signal }),
+);
+
 export function subscribeSnapshot<T>(
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
   onUpdate: (state: FeedState<T>) => void,
 ): () => void {
-  return follow(openStream, undefined, {
-    update: (data) => onUpdate({ status: "ready", data }),
+  let last: T | undefined;
+
+  return follow(openStream, () => last, {
+    update: (data) => {
+      last = data;
+      onUpdate({ status: "ready", data });
+    },
     end: (message) => {
       if (message !== undefined) onUpdate({ status: "error", message });
     },
   });
 }
 
-/**
- * Watches a stream while `key` is set and returns its latest snapshot. A new key or a change in
- * `deps` starts the watch again.
- */
 export function useSnapshotFeed<T>(
   key: string | undefined,
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
@@ -375,16 +467,6 @@ export function useSnapshotFeed<T>(
   return entry.key === key ? entry.state : LOADING;
 }
 
-/**
- * The connection's {@linkcode ConnectionState}, rendering again as it changes. With `select`, only
- * what it picks, rendering again when that changes by `Object.is`, so it must not build a new
- * object on each call.
- *
- * @example
- * ```ts
- * const open = useConnectionState(connection, (state) => state.kind === "open");
- * ```
- */
 export function useConnectionState(connection: Connection): ConnectionState;
 export function useConnectionState<S>(
   connection: Connection,
@@ -405,225 +487,146 @@ async function* limitedChats(
   connection: Connection,
   limit: number,
   signal: AbortSignal,
-): AsyncIterable<ChatsListChange & { readonly limit: number }> {
-  let lastIn: ChatsListChange | undefined;
-  let lastOut: (ChatsListChange & { readonly limit: number }) | undefined;
+): AsyncIterable<LimitedChats> {
+  let last: LimitedChats | undefined;
   for await (const snapshot of connection.watch("chats.watch", { limit }, { signal })) {
-    if (snapshot !== lastIn || lastOut === undefined) {
-      lastIn = snapshot;
-      lastOut = { ...snapshot, limit };
-    }
-    yield lastOut;
+    last = {
+      ...snapshot,
+      limit,
+      chats: keepRows(last?.chats, snapshot.chats),
+      ...(snapshot.pinned && { pinned: keepRows(last?.pinned, snapshot.pinned) }),
+    };
+    yield last;
   }
 }
 
-/**
- * The chats list's first `limit` root chats, from `chats.watch`. Raising the limit keeps the rows
- * held until the longer list arrives. The watch stops as soon as its last reader unmounts.
- */
-export function useChatsFeed(
+async function* listedActivity(
   connection: Connection,
-  limit = 50,
-): FeedState<ChatsListChange & { readonly limit: number }> {
-  return useSharedSnapshotFeed(chatsPool, connection, `chats.watch:${String(limit)}`, (signal) =>
-    limitedChats(connection, limit, signal),
-  );
+  signal: AbortSignal,
+): AsyncIterable<ActivityListed> {
+  let last: ActivityListed | undefined;
+  for await (const snapshot of connection.watch("activity.watch", {}, { signal })) {
+    last = { ...snapshot, records: keepRows(last?.records, snapshot.records) };
+    yield last;
+  }
 }
 
-const WARM_HOLD_MS = 3000;
-
-function turnsKey(chatId: IdChat, brief: boolean): string {
-  return `turns.watch:${chatId}${brief ? ":brief" : ""}`;
+export function useChatsFeed(connection: Connection, limit = 50): FeedState<LimitedChats> {
+  return useSharedSnapshotFeed(chatsPool, connection, String(limit));
 }
 
-function openTurns(
-  connection: Connection,
-  chatId: IdChat,
-  brief: boolean,
-): OpenStream<ChatsChange> {
-  return (signal, last) =>
-    connection.watch(
-      "turns.watch",
-      {
-        chat: chatId,
-        ...(brief ? { brief } : {}),
-        ...(last?.sequence === undefined ? {} : { after: last.sequence }),
-      },
-      { signal },
-    );
+export interface WorkReadOptions {
+  readonly brief?: boolean;
 }
 
-/**
- * A chat's latest turns, from `turns.watch`. A new `attempt` starts the watch again from loading,
- * as trying again does after the watch ended in an error. `brief` reads the turns as
- * {@linkcode WorkReadOptions} describes.
- *
- * When the last reader unmounts and no run in the chat is active, the feed keeps its last
- * snapshot and watches only for what comes after its sequence. A change that starts a run, or the
- * watch ending, drops it, so a screen that comes back then loads the chat afresh.
- */
 export function useTurnsFeed(
   connection: Connection,
   chatId: IdChat | undefined,
   attempt = 0,
   { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsChange> {
-  return useSharedSnapshotFeed(
-    turnsPool,
-    connection,
-    chatId === undefined ? undefined : turnsKey(chatId, brief),
-    openTurns(connection, chatId ?? "", brief),
-    attempt,
-  );
+  const pool = brief ? turnsPools.brief : turnsPools.whole;
+
+  return useSharedSnapshotFeed(pool, connection, chatId, attempt);
 }
 
-/**
- * Opens a chat's {@linkcode useTurnsFeed} before its screen mounts, such as when the person
- * points at its row, so the screen draws the chat's rows in its first frame. The feed is held for
- * 3 s, or until the returned function lets it go. If no screen reads it by then, it is treated
- * like a chat the person left.
- */
+export function turnsLag(connection: Connection, row: ChatsRow): number {
+  const held = turnsPools.whole.peek(connection, row.id);
+  if (held?.stream === "open") return 0;
+  if (held?.state.status !== "ready") return Infinity;
+  const { sequence, read_through: read, turns } = held.state.data;
+  const lag = Number(row.sequence) - Number(sequence);
+  if (lag > 0 || row.unread === true) return lag;
+
+  return turns.some((turn) => Number(turn.answer?.sequence) > Number(read)) ? 1 : 0;
+}
+
+export async function readTurns(
+  connection: Connection,
+  chat: IdChat,
+  signal: AbortSignal,
+): Promise<void> {
+  turnsPools.whole.put(connection, chat, await connection.call("chats.read", { chat }, { signal }));
+}
+
+const WARM_HOLD_MS = 3000;
+
 export function warmTurnsFeed(
   connection: Connection,
   chatId: IdChat,
   { brief = false }: WorkReadOptions = {},
-): () => void {
-  const release = turnsPool.subscribe(
-    connection,
-    turnsKey(chatId, brief),
-    openTurns(connection, chatId, brief),
-    () => undefined,
+): void {
+  const pool = brief ? turnsPools.brief : turnsPools.whole;
+
+  unref(
+    setTimeout(
+      pool.subscribe(connection, chatId, () => undefined),
+      WARM_HOLD_MS,
+    ),
   );
-  let held = true;
-  const letGo = (): void => {
-    if (!held) return;
-    held = false;
-    clearTimeout(timer);
-    release();
-  };
-  const timer = setTimeout(letGo, WARM_HOLD_MS);
-
-  unref(timer);
-  return letGo;
 }
 
-/**
- * How {@linkcode useTurnsFeed}, {@linkcode warmTurnsFeed}, {@linkcode useWorkFeed} and
- * {@linkcode useTurnSteps} read a turn's steps.
- */
-export interface WorkReadOptions {
-  /**
-   * Read the steps as the server sends them with `brief`. Each tool call's step says what the call
-   * was and how it ended, without its output, the files it wrote, the images it returned or the
-   * calls made inside it other than those that delegate. Live thinking and tool output carry only
-   * their kind. This is enough for a transcript that doesn't open the calls, and a page holds far
-   * more steps.
-   *
-   * @default false
-   */
-  readonly brief?: boolean;
-}
-
-/** The steps of one turn, from `work.watch`; see {@linkcode WorkReadOptions} for `brief`. */
 export function useWorkFeed(
   connection: Connection,
   chatId: IdChat | undefined,
   turnId: IdEntry | undefined,
   { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsWorkChange> {
-  const key =
-    chatId === undefined || turnId === undefined
-      ? undefined
-      : `work.watch:${chatId}:${turnId}${brief ? ":brief" : ""}`;
-  return useSharedSnapshotFeed(workPool, connection, key, (signal) =>
-    connection.watch(
-      "work.watch",
-      { chat: chatId ?? "", turn: turnId ?? "", ...(brief ? { brief } : {}) },
-      { signal },
-    ),
-  );
+  const pool = brief ? workPools.brief : workPools.whole;
+  const target = chatId === undefined || turnId === undefined ? undefined : `${chatId} ${turnId}`;
+
+  return useSharedSnapshotFeed(pool, connection, target);
 }
 
-/** What waits on the owner across chats, from `activity.watch`. */
 export function useActivityFeed(connection: Connection): FeedState<ActivityListed> {
-  return useSharedSnapshotFeed(activityPool, connection, "activity.watch", (signal) =>
-    connection.watch("activity.watch", {}, { signal }),
-  );
+  return useSharedSnapshotFeed(activityPool, connection, EVERYTHING);
 }
 
-/** A chat's terminals, where the jobs its agent ran in the background live. */
 export function useTerminalsFeed(
   connection: Connection,
   chatId: IdChat | undefined,
 ): FeedState<TerminalsListed> {
-  const key = chatId === undefined ? undefined : `terminals.watch:${chatId}`;
-  return useSharedSnapshotFeed(terminalsPool, connection, key, (signal) =>
-    connection.watch("terminals.watch", { chat: chatId }, { signal }),
-  );
+  return useSharedSnapshotFeed(terminalsPool, connection, chatId);
 }
 
-/** A chat's canvases, from `canvas.watch`. */
 export function useCanvasesFeed(
   connection: Connection,
   chatId: IdChat | undefined,
 ): FeedState<CanvasCanvases> {
-  const key = chatId === undefined ? undefined : `canvas.watch:${chatId}`;
-  return useSharedSnapshotFeed(canvasesPool, connection, key, (signal) =>
-    connection.watch("canvas.watch", { chat: chatId ?? "" }, { signal }),
-  );
+  return useSharedSnapshotFeed(canvasesPool, connection, chatId);
 }
 
-/** The providers and models, from `models.watch`. */
 export function useModelsFeed(connection: Connection): FeedState<ModelsView> {
-  return useSharedSnapshotFeed(modelsPool, connection, "models.watch", (signal) =>
-    connection.watch("models.watch", {}, { signal }),
-  );
+  return useSharedSnapshotFeed(modelsPool, connection, EVERYTHING);
 }
 
-/** What a folder brings to a chat: skills, commands and instructions, from `catalog.watch`. */
 export function useCatalogFeed(
   connection: Connection,
   folder: string | undefined,
 ): FeedState<ResourcesCatalog> {
-  const key = folder === undefined ? undefined : `catalog.watch:${folder}`;
-  return useSharedSnapshotFeed(catalogPool, connection, key, (signal) =>
-    connection.watch("catalog.watch", { folder }, { signal }),
-  );
+  return useSharedSnapshotFeed(catalogPool, connection, folder);
 }
 
-/** What a folder brings to a chat, or, with no folder, only what the home brings. */
 export function useFolderOrHomeCatalogFeed(
   connection: Connection,
   folder: string | undefined,
 ): FeedState<ResourcesCatalog> {
-  const key = `catalog.watch:${folder ?? "~"}`;
-  return useSharedSnapshotFeed(catalogPool, connection, key, (signal) =>
-    connection.watch("catalog.watch", folder === undefined ? {} : { folder }, { signal }),
-  );
+  const pool = folder === undefined ? homeCatalogPool : catalogPool;
+
+  return useSharedSnapshotFeed(pool, connection, folder ?? EVERYTHING);
 }
 
-/** The server's settings, from `settings.watch`. */
 export function useSettingsFeed(connection: Connection): FeedState<Events<"settings.watch">> {
-  const key = "settings.watch";
-  return useSharedSnapshotFeed(settingsPool, connection, key, (signal) =>
-    connection.watch("settings.watch", {}, { signal }),
-  );
+  return useSharedSnapshotFeed(settingsPool, connection, EVERYTHING);
 }
 
-/** The owner's workspaces, from `workspaces.watch`. */
 export function useWorkspacesFeed(connection: Connection): FeedState<WorkspacesWorkspaceList> {
-  return useSharedSnapshotFeed(workspacesPool, connection, "workspaces.watch", (signal) =>
-    connection.watch("workspaces.watch", {}, { signal }),
-  );
+  return useSharedSnapshotFeed(workspacesPool, connection, EVERYTHING);
 }
 
-/** A folder's git status, from `git.watch`. */
 export function useGitFeed(
   connection: Connection,
   folder: string | undefined,
 ): FeedState<WorkspaceChange> {
-  const key = folder === undefined ? undefined : `git.watch:${folder}`;
-  return useSharedSnapshotFeed(gitPool, connection, key, (signal) =>
-    connection.watch("git.watch", { folder: folder ?? "" }, { signal }),
-  );
+  return useSharedSnapshotFeed(gitPool, connection, folder);
 }

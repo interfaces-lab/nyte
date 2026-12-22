@@ -54,7 +54,7 @@ function renders(source: Live<HostPresentation>, select: (shown: HostPresentatio
 const OPEN: ConnectionState = {
   kind: "open",
   server: { version: "1", build: "1", schema: "s", id: "server_studio", name: "Mac Studio" },
-  sameSchema: true,
+  fit: "fits",
 };
 
 const away = (unstable = false): ConnectionState => ({

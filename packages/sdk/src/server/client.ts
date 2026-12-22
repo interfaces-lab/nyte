@@ -13,7 +13,7 @@ import { applyPatch } from "./patch.ts";
 
 export type * from "./api.gen.ts";
 export type * from "./extensions.ts";
-export { errorCodes, methods, schemaHash } from "./api.gen.ts";
+export { api, errorCodes, methods } from "./api.gen.ts";
 export { extensionHost } from "./extensions.ts";
 
 export interface ServerSocket {
@@ -26,7 +26,11 @@ export interface ServerSocket {
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
-export type ServerErrorCode = (typeof errorCodes)[number] | "unavailable" | "unknown";
+export type ServerErrorCode =
+  | (typeof errorCodes)[number]
+  | "unavailable"
+  | "unknown"
+  | "unsupported";
 
 export class ServerError extends Error {
   readonly code: ServerErrorCode;
@@ -60,11 +64,6 @@ export interface Server {
   close(): void;
 }
 
-/**
- * Reads a watch once. It resolves to the stream's first event and then cancels the watch. It
- * throws an `unknown` {@linkcode ServerError} when the stream ends before its first event, and the
- * signal's reason when `options.signal` aborts first.
- */
 export async function first<M extends Stream>(
   server: Pick<Server, "watch">,
   method: M,
@@ -123,10 +122,6 @@ const TAG = {
   acks: 13,
 } as const;
 
-/**
- * Whether `cause` is the error a watch ends with when the server sent an event patch this client
- * can't apply. Watching again from a full event recovers from it.
- */
 export function patchFailed(cause: unknown): boolean {
   return (
     cause instanceof ServerError &&
@@ -156,18 +151,6 @@ function asBytes(data: unknown): Uint8Array | undefined {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
-/**
- * Speaks the server's protocol over `socket`. Calls made while the socket is still connecting are
- * sent once it opens. With `serving`, the connection also answers the server's calls to those
- * services.
- *
- * A socket with `binaryType` speaks binary frames. A stream's later events may then come as
- * patches of the one before, and the client acknowledges each event as the reader takes it, so
- * the server doesn't send faster than the reader keeps up. Any other socket speaks JSON text.
- *
- * When the socket closes, every pending call fails with an `unavailable` {@linkcode ServerError}.
- * The returned server doesn't reconnect. `open` in `@nyte-ai/sdk/connect` does.
- */
 export function connect(socket: ServerSocket, serving?: Serving): Server {
   const pending = new Map<number, Pending>();
   const answering = new Map<string, AbortController>();

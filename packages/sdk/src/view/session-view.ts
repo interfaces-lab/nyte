@@ -18,7 +18,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type SessionInfo = ChatsRow;
 
-/** The mark a chat's row shows: its own run, then the work it started in the background. */
 export type ChatMarks = (session: SessionInfo) => TaskState;
 
 const NO_CHATS: ChatMarks = () => "done";
@@ -31,7 +30,6 @@ const createdAt = (session: SessionInfo): number => parseTimestampMs(session.cre
 
 const lastActivityAt = (session: SessionInfo): number => parseTimestampMs(session.updated_at);
 
-/** A group of chats in the chats list, with its heading. */
 export interface SessionViewGroup {
   readonly key: string;
   readonly label: string | undefined;
@@ -46,22 +44,17 @@ const UPDATED_BUCKETS = [
   ["older", "Older", Infinity],
 ] as const;
 
-/** How many chats a collapsed group shows. */
 export const COLLAPSED_SESSION_LIMIT = 5;
 
-/** How many more chats each "Show more" reveals. */
 export const SESSION_PAGE_SIZE = 8;
 
 const SETTLE_AFTER_SETTING = "chats.settle_after";
 
-/** How the owner's stopped chats settle by themselves. */
 export interface Settling {
   readonly now: number;
-  /** How long a stopped chat stays quiet before it settles, or `Infinity` for never. */
   readonly after: number;
 }
 
-/** The `chats.settle_after` setting in milliseconds, `Infinity` while it is unread or says never. */
 export function settleAfter(settings: readonly SettingsSetting[]): number {
   const setting = settings.find((entry) => entry.id === SETTLE_AFTER_SETTING);
   const days = Number(setting?.value ?? setting?.default);
@@ -69,14 +62,8 @@ export function settleAfter(settings: readonly SettingsSetting[]): number {
   return Number.isFinite(days) && days > 0 ? days * DAY_MS : Infinity;
 }
 
-/** A chat's status, which the status list groups by. */
 export type ChatStatus = Exclude<SessionStatus, "draft">;
 
-/**
- * What a chat wants of the owner. It needs you while it asks something, and once it is done until
- * it is read. A run that failed or was stopped leaves it stopped until the owner settles it or it
- * has been quiet for as long as `settling` says. Any other chat that isn't working is settled.
- */
 export function chatStatus(session: SessionInfo, chats: ChatMarks, settling: Settling): ChatStatus {
   const mark = chats(session);
 
@@ -205,12 +192,10 @@ function startOfDay(time: number): number {
   return new Date(time).setHours(0, 0, 0, 0);
 }
 
-/** The chats to move through with the keyboard: root chats not archived. */
 export function sessionsForNavigation(sessions: readonly SessionInfo[]): readonly SessionInfo[] {
   return sessions.filter((session) => session.parent === undefined && !archived(session));
 }
 
-/** The chats list's groups for the owner's settings. */
 export function sessionsForView(
   sessions: readonly SessionInfo[],
   settings: SessionViewSettings,
@@ -233,7 +218,6 @@ export function sessionsForView(
   return groupSessions(ordered, settings.grouping, environment, settling.now);
 }
 
-/** A folder's chats, grouped by the settings, without pinned chats. */
 export function folderView(
   sessions: readonly SessionInfo[],
   settings: SessionViewSettings,
@@ -249,14 +233,12 @@ export function folderView(
   );
 }
 
-/** How many of a group's chats show, and how many the next page adds. */
 export interface SessionPage {
   readonly visible: number;
   readonly next: number;
   readonly revealed: number;
 }
 
-/** Pages a group of `total` chats, keeping the selected one shown. */
 export function sessionPage(
   total: number,
   base: number,
@@ -274,12 +256,10 @@ export function sessionPage(
   };
 }
 
-/** Whether the settings filter the list. */
 export function hasSessionFilters(settings: SessionViewSettings): boolean {
   return settings.archived || settings.statuses.length > 0 || settings.environments.length > 0;
 }
 
-/** The settings without filters. */
 export function clearSessionFilters(settings: SessionViewSettings): SessionViewSettings {
   return {
     ...settings,
@@ -289,12 +269,10 @@ export function clearSessionFilters(settings: SessionViewSettings): SessionViewS
   };
 }
 
-/** Whether `value` is one of `options`. */
 export function amongOptions<T extends string>(value: unknown, options: readonly T[]): value is T {
   return options.some((option) => option === value);
 }
 
-/** `selected` with `option` turned on or off, in the order of `all`. */
 export function toggleOption<T extends string>(
   all: readonly T[],
   selected: readonly T[],
@@ -304,19 +282,16 @@ export function toggleOption<T extends string>(
   return all.filter((candidate) => (candidate === option ? checked : selected.includes(candidate)));
 }
 
-/** The workspace a chat lists under, `null` for Home. */
 export interface SessionPlace {
   readonly workspace: IdWorkspace | null;
   readonly path: string | null;
 }
 
-/** A chat in the flat list, with where it lives. */
 export interface ListedChat {
   readonly place: SessionPlace;
   readonly session: SessionInfo;
 }
 
-/** The chats in one workspace, or Home's when `workspace` is `null`. */
 export interface WorkspaceSessions {
   readonly workspace: IdWorkspace | null;
   readonly workspacePath: string | null;
@@ -329,7 +304,6 @@ function within(folder: string, path: string): boolean {
   return folder === path || folder.startsWith(root);
 }
 
-/** The workspace a chat in `folder` works in: the one whose path is the folder or the nearest folder above it, as the server counts them. */
 export function findWorkspace<W extends Pick<WorkspacesWorkspace, "id" | "path">>(
   folder: string | undefined,
   workspaces: readonly W[],
@@ -344,10 +318,6 @@ export function findWorkspace<W extends Pick<WorkspacesWorkspace, "id" | "path">
   return found;
 }
 
-/**
- * Groups chats by the workspace each belongs to; chats in none are Home's. A chat in a linked
- * worktree belongs where its project does.
- */
 export function groupByWorkspace(
   sessions: readonly SessionInfo[],
   workspaces: readonly Pick<WorkspacesWorkspace, "id" | "path">[],
@@ -368,7 +338,6 @@ export function groupByWorkspace(
   }));
 }
 
-/** The chats in a workspace, or Home's for `null`; `undefined` when the workspace has none. */
 export function localSessions(
   groups: readonly WorkspaceSessions[],
   workspace: IdWorkspace | null,
@@ -378,7 +347,6 @@ export function localSessions(
     : groups.find((group) => group.workspace === workspace)?.sessions;
 }
 
-/** What {@linkcode listChats} lists. */
 export interface ChatListing {
   readonly groups: readonly WorkspaceSessions[];
   readonly view: SessionViewSettings;
@@ -386,7 +354,6 @@ export interface ChatListing {
   readonly chats: ChatMarks;
 }
 
-/** Every chat in the groups that the settings let through, in the settings' order. */
 export function listChats({ groups, view, settling, chats }: ChatListing): readonly ListedChat[] {
   const order = sessionOrder(view.sort, chats);
 

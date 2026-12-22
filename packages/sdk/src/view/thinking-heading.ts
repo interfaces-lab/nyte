@@ -6,7 +6,6 @@ function readHeading(line: string): string | undefined {
   return (match?.[1] ?? match?.[2])?.trim();
 }
 
-/** A thought's title, its last bold or `#` heading, and the text without it. */
 export function thinkingHeading(text: string) {
   let title: string | undefined;
   let headings = 0;

@@ -4,7 +4,6 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 const DAY_MS = 24 * HOUR_MS;
 
-/** How long until a limit resets at `at`, as "1h 30m"; both in milliseconds since the epoch. */
 export function formatResetsIn(at: number, now: number): string {
   const left = at - now;
 

@@ -83,10 +83,6 @@ function escapeEnd(screen: Screen, raw: string, start: number): number {
   return Math.min(kind === "(" || kind === ")" ? start + 2 : start + 1, raw.length - 1);
 }
 
-/**
- * A terminal's output as plain text, as its screen would show it: escape sequences dropped, a
- * line rewritten with carriage returns, backspaces and cursor moves kept as it was last written.
- */
 export function terminalText(raw: string): string {
   if (!raw.includes(ESCAPE) && !raw.includes("\r") && !raw.includes("\b")) return raw;
 

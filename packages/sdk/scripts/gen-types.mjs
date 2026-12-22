@@ -4,6 +4,10 @@ import { resolve } from "node:path";
 const schemaPath = resolve(import.meta.dirname, "../../../server/schema.json");
 const root = JSON.parse(readFileSync(schemaPath, "utf8"));
 
+const ledger = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../../../server/api/revision.json"), "utf8"),
+);
+
 const defs = root.$defs ?? {};
 
 function toTypeName(raw) {
@@ -18,7 +22,7 @@ function propKey(key) {
   return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 }
 
-function emitType(schema, indent = "") {
+function emitType(schema, indent = "", at = "") {
   if (!schema || typeof schema !== "object") return "unknown";
 
   if (typeof schema.$ref === "string") {
@@ -27,7 +31,7 @@ function emitType(schema, indent = "") {
   }
 
   if (Array.isArray(schema.oneOf) && schema.type === undefined) {
-    return schema.oneOf.map((member) => emitType(member, indent)).join(" | ");
+    return schema.oneOf.map((member) => emitType(member, indent, at)).join(" | ");
   }
 
   if (Array.isArray(schema.enum)) {
@@ -35,7 +39,7 @@ function emitType(schema, indent = "") {
   }
 
   if (Array.isArray(schema.type)) {
-    return schema.type.map((t) => emitType({ ...schema, type: t }, indent)).join(" | ");
+    return schema.type.map((t) => emitType({ ...schema, type: t }, indent, at)).join(" | ");
   }
 
   switch (schema.type) {
@@ -49,7 +53,7 @@ function emitType(schema, indent = "") {
     case "null":
       return "null";
     case "array": {
-      const item = emitType(schema.items, indent);
+      const item = emitType(schema.items, indent, at);
       const wrapped = item.includes(" | ") ? `(${item})` : item;
       return `${wrapped}[]`;
     }
@@ -78,8 +82,11 @@ function emitType(schema, indent = "") {
       const inner = `${indent}  `;
       const lines = ["{"];
       for (const key of keys) {
-        const opt = req.has(key) ? "" : "?";
-        lines.push(`${inner}${propKey(key)}${opt}: ${emitType(props[key], inner)};`);
+        const path = at === "" ? key : [at, key].join(".");
+        const always = req.has(key) && (at === "" || !(ledger.since[path] > ledger.oldest_server));
+        lines.push(
+          `${inner}${propKey(key)}${always ? "" : "?"}: ${emitType(props[key], inner, path)};`,
+        );
       }
       if (
         allowExtra &&
@@ -103,15 +110,32 @@ for (const name of defNames) {
   const schema = defs[name];
   const typeName = toTypeName(name);
   if (schema.type === "object" && schema.properties && Object.keys(schema.properties).length > 0) {
-    out.push(`export interface ${typeName} ${emitType(schema, "")}`);
+    out.push(`export interface ${typeName} ${emitType(schema, "", name)}`);
   } else {
-    out.push(`export type ${typeName} = ${emitType(schema, "")};`);
+    out.push(`export type ${typeName} = ${emitType(schema, "", name)};`);
   }
+}
+
+function paramsSince(name, method) {
+  const params = method.properties.params;
+  const at = params.$ref === undefined ? `${name}.params` : params.$ref.replace(/^#\/\$defs\//, "");
+  const shape = params.$ref === undefined ? params : defs[at];
+  const since = Object.keys(shape.properties ?? {}).flatMap((key) => {
+    const revision = ledger.since[`${at}.${key}`];
+
+    return revision === undefined ? [] : [[key, revision]];
+  });
+
+  return since.length === 0 ? undefined : Object.fromEntries(since);
 }
 
 const facts = {};
 for (const [name, method] of Object.entries(root.properties ?? {})) {
+  const params = paramsSince(name, method);
+
   facts[name] = {
+    ...(ledger.since[name] === undefined ? {} : { since: ledger.since[name] }),
+    ...(params === undefined ? {} : { params }),
     ...(method.repeatable === true ? { repeatable: true } : {}),
     ...(method.ordered === true ? { ordered: true } : {}),
     ...(method.local === true ? { local: true } : {}),
@@ -128,6 +152,8 @@ out.push(
   `export type Frame = ${emitType(root.frames, "")};`,
   "",
   "export interface MethodFacts {",
+  "  readonly since?: number;",
+  "  readonly params?: { readonly [field: string]: number };",
   "  readonly repeatable?: true;",
   "  readonly ordered?: true;",
   "  readonly local?: true;",
@@ -138,7 +164,7 @@ out.push(
   "",
   `export const errorCodes = ${JSON.stringify((root.errors ?? []).map((error) => error.code))} as const;`,
   "",
-  `export const schemaHash = ${JSON.stringify(root.hash)};`,
+  `export const api = ${JSON.stringify({ revision: ledger.revision, oldestServer: ledger.oldest_server })} as const;`,
   "",
 );
 

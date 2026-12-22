@@ -1,6 +1,6 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { Connection } from "../../src/connect/index.ts";
+import type { Connection, ConnectionState } from "../../src/connect/index.ts";
 import { cell } from "../../src/connect/live.ts";
 import type { ChatsListChange } from "../../src/server/client.ts";
 import type { Document } from "happy-dom";
@@ -9,7 +9,9 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  readTurns,
   subscribeSnapshot,
+  turnsLag,
   useActivityFeed,
   useCatalogFeed,
   useChatsFeed,
@@ -331,6 +333,59 @@ describe("renders", () => {
   });
 });
 
+function pageVisibility(first: "hidden" | "visible") {
+  let state = first;
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+
+  return {
+    become: (next: "hidden" | "visible"): void => {
+      state = next;
+      const event = document.createEvent("Event");
+      event.initEvent("visibilitychange");
+      document.dispatchEvent(event);
+    },
+    restore: (): void => {
+      state = "visible";
+    },
+  };
+}
+
+describe("a hidden window", () => {
+  it("renders a chat's first snapshot, then nothing until it is seen, and then only the latest", async () => {
+    const page = pageVisibility("hidden");
+    const rig = turnsRig();
+    try {
+      await rig.visit("a", "1", "running");
+      await rig.push("a", "2", "running");
+      await rig.push("a", "3", "running");
+      await rig.push("a", "4", "running");
+      expect(rig.frames).toEqual(["a loading", "a@1"]);
+
+      await act(async () => page.become("visible"));
+      expect(rig.frames).toEqual(["a loading", "a@1", "a@4"]);
+
+      await rig.push("a", "5", "running");
+      expect(rig.frames.at(-1)).toBe("a@5");
+    } finally {
+      page.restore();
+      await rig.end();
+    }
+  });
+
+  it("still hears of an ended run's error at once", async () => {
+    const page = pageVisibility("hidden");
+    const rig = turnsRig();
+    try {
+      await rig.visit("a", "1", "running");
+      await act(async () => rig.streams.get("a")?.fail(new Error("gone")));
+      expect(rig.frames.at(-1)).toBe("a error");
+    } finally {
+      page.restore();
+      await rig.end();
+    }
+  });
+});
+
 describe("feed hooks initial states", () => {
   it("returns idle when optional keys are absent and loading when active", () => {
     const connection = createStubConnection();
@@ -373,71 +428,48 @@ describe("feed hooks initial states", () => {
 });
 
 describe("shared feed registry", () => {
-  it("a chat left keeps only a watch after its sequence, which the server holds nothing for, and a revisit reads nothing new", async () => {
-    const rig = turnsRig();
-    for (let index = 0; index < 5; index += 1) {
-      await rig.visit(`chat_${String(index)}`, `${String(index)}0`);
-    }
-
-    expect(rig.open()).toEqual({
-      chat_0: { chat: "chat_0", after: "00" },
-      chat_1: { chat: "chat_1", after: "10" },
-      chat_2: { chat: "chat_2", after: "20" },
-      chat_3: { chat: "chat_3", after: "30" },
-      chat_4: { chat: "chat_4" },
-    });
-
-    rig.frames.length = 0;
-    rig.asked.length = 0;
-    await rig.show("chat_1");
-    expect(rig.frames[0]).toBe("chat_1@10");
-    expect(rig.asked.filter((params) => params["chat"] === "chat_1")).toEqual([]);
-
-    await rig.push("chat_1", "11");
-    expect(rig.frames.at(-1)).toBe("chat_1@11");
-    await rig.end();
-  });
-
-  it("a chat that moves while left opens at what the server last sent, and waits after that again", async () => {
-    const rig = turnsRig();
-    await rig.visit("chat_a", "1");
-    await rig.visit("chat_b", "1");
-    await rig.push("chat_a", "2");
-
-    expect(rig.open()["chat_a"]).toEqual({ chat: "chat_a", after: "2" });
-    rig.frames.length = 0;
-    rig.asked.length = 0;
-    await rig.show("chat_a");
-    expect(rig.frames[0]).toBe("chat_a@2");
-    expect(rig.asked.filter((params) => params["chat"] === "chat_a")).toEqual([]);
-    await rig.end();
-  });
-
-  it("a chat that is deleted, ends or starts running while left opens loading, not from what it showed", async () => {
-    const rig = turnsRig();
-    for (const chatId of ["chat_a", "chat_b", "chat_c", "chat_d"]) await rig.visit(chatId, "1");
-
-    await act(async () => rig.streams.get("chat_a")?.fail(new Error("chat_a: no such chat")));
-    await rig.push("chat_b", "2", "running");
-    await act(async () => rig.streams.get("chat_c")?.finish());
-    expect(Object.keys(rig.open())).toEqual(["chat_d"]);
-
-    for (const chatId of ["chat_a", "chat_b", "chat_c"]) {
-      rig.frames.length = 0;
-      rig.asked.length = 0;
-      await rig.show(chatId);
-      expect(rig.frames[0]).toBe(`${chatId} loading`);
-      expect(rig.asked.filter((params) => params["chat"] === chatId)).toEqual([{ chat: chatId }]);
-    }
-    await rig.end();
-  });
-
-  it("a running chat left keeps no watch", async () => {
+  it("a chat left keeps no watch, and opens at what it showed with a watch after that", async () => {
     const rig = turnsRig();
     await rig.visit("chat_run", "1", "running");
+    await rig.visit("chat_still", "2");
     await rig.show("chat_other");
 
     expect(Object.keys(rig.open())).toEqual(["chat_other"]);
+    rig.frames.length = 0;
+    await rig.show("chat_run");
+    await rig.show("chat_still");
+    expect(rig.frames).toEqual(["chat_run@1", "chat_still@2"]);
+    expect(rig.asked.slice(-2)).toEqual([
+      { chat: "chat_run", after: "1" },
+      { chat: "chat_still", after: "2" },
+    ]);
+    await rig.push("chat_still", "3");
+    expect(rig.frames.at(-1)).toBe("chat_still@3");
+    await rig.end();
+  });
+
+  it("a chat left before its first snapshot still takes it, and opens at it", async () => {
+    const rig = turnsRig();
+    await rig.show("chat_a");
+    await rig.show("chat_b");
+    await rig.push("chat_a", "1");
+
+    rig.frames.length = 0;
+    await rig.show("chat_a");
+    expect(rig.frames[0]).toBe("chat_a@1");
+    await rig.end();
+  });
+
+  it("128 chats left open at what they showed, and the one left longest ago reads again", async () => {
+    const rig = turnsRig();
+    for (let index = 0; index < 130; index += 1) await rig.visit(`chat_${String(index)}`, "1");
+
+    rig.frames.length = 0;
+    await rig.show("chat_0");
+    expect(rig.frames[0]).toBe("chat_0 loading");
+    rig.frames.length = 0;
+    await rig.show("chat_10");
+    expect(rig.frames[0]).toBe("chat_10@1");
     await rig.end();
   });
 
@@ -569,7 +601,7 @@ interface Opened {
   readonly stream: ControlledStream<object>;
 }
 
-function poolConnection(kind = "open") {
+function poolConnection(kind = "open", call: () => Promise<object> = async () => ({})) {
   const listeners = new Set<() => void>();
   let now = kind;
   const opened: Opened[] = [];
@@ -581,7 +613,7 @@ function poolConnection(kind = "open") {
         return () => listeners.delete(listener);
       },
     },
-    call: async () => ({}),
+    call,
     watch: (method: string, params: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
       const stream = createControlledStream<object>(opts?.signal);
       opened.push({ method, params, stream });
@@ -611,6 +643,34 @@ function shown(feed: FeedState<{ readonly sequence?: string }>): string {
 }
 
 describe("the shared feed pool", () => {
+  it("a feed one server refused starts again on the next server that answers", async () => {
+    const pool = poolConnection();
+    const server = { version: "1", build: "old", schema: "s", id: "server_1", name: "Studio" };
+    const state = cell<ConnectionState>({ kind: "open", server, fit: "fits" });
+    const connection = { ...pool.connection, state };
+    const seen: string[] = [];
+    function Probe() {
+      seen.push(useChatsFeed(connection).status);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () =>
+      pool.opened[0]?.stream.fail(new Error("This needs a newer Nyte server.")),
+    );
+    expect(seen.at(-1)).toBe("error");
+
+    await act(async () => state.set({ kind: "away", reason: "gone", since: 0, unstable: false }));
+    expect(pool.opened).toHaveLength(1);
+    await act(async () =>
+      state.set({ kind: "open", server: { ...server, build: "new" }, fit: "fits" }),
+    );
+    expect(pool.opened).toHaveLength(2);
+    await act(async () => pool.opened[1]?.stream.push({ chats: [] }));
+    expect(seen.at(-1)).toBe("ready");
+    await act(async () => root.unmount());
+  });
+
   it("a feed moved to another connection reads that connection's watch, not the last one's snapshot", async () => {
     const a = poolConnection();
     const b = poolConnection();
@@ -634,11 +694,8 @@ describe("the shared feed pool", () => {
     const { connection, live } = poolConnection();
     const seen: string[] = [];
     function Pane() {
-      const turns = useTurnsFeed(connection, "chat_1");
       const terminals = useTerminalsFeed(connection, "chat_1");
-      seen.push(
-        `${shown(turns)} ${terminals.status === "ready" ? terminals.data.cursor : terminals.status}`,
-      );
+      seen.push(terminals.status === "ready" ? terminals.data.cursor : terminals.status);
       return null;
     }
     const root = createRoot(document.createElement("div"));
@@ -649,42 +706,16 @@ describe("the shared feed pool", () => {
       );
     await render("visible");
     await act(async () => {
-      live("turns.watch")[0]?.stream.push(turnsAt("chat_1", "1"));
       live("terminals.watch")[0]?.stream.push({ cursor: "1", terminals: [] });
     });
     await render("hidden");
     await act(async () => {
-      live("turns.watch")[0]?.stream.push(turnsAt("chat_1", "2"));
       live("terminals.watch")[0]?.stream.push({ cursor: "2", terminals: [] });
     });
     seen.length = 0;
     await render("visible");
 
-    expect(seen[0]).toBe("ready@2 2");
-    await act(async () => root.unmount());
-  });
-
-  it("a chat retried and left opens from its parked watch when its screen comes back at attempt 0", async () => {
-    const { connection, live, opened } = poolConnection();
-    const seen: string[] = [];
-    function Screen({ chatId, attempt }: { readonly chatId: string; readonly attempt: number }) {
-      seen.push(`${chatId}#${String(attempt)} ${shown(useTurnsFeed(connection, chatId, attempt))}`);
-      return null;
-    }
-    const root = createRoot(document.createElement("div"));
-    const show = (chatId: string, attempt: number) =>
-      act(async () => root.render(createElement(Screen, { key: chatId, chatId, attempt })));
-    await show("chat_a", 0);
-    await act(async () => opened[0]?.stream.fail(new Error("transient")));
-    await show("chat_a", 1);
-    await act(async () => live("turns.watch")[0]?.stream.push(turnsAt("chat_a", "1")));
-    expect(seen.at(-1)).toBe("chat_a#1 ready@1");
-    await show("chat_b", 0);
-    seen.length = 0;
-    await show("chat_a", 0);
-
-    expect(seen[0]).toBe("chat_a#0 ready@1");
-    expect(live("turns.watch").filter((each) => each.params["chat"] === "chat_a")).toHaveLength(1);
+    expect(seen[0]).toBe("2");
     await act(async () => root.unmount());
   });
 
@@ -749,38 +780,70 @@ describe("the shared feed pool", () => {
       seen.push(shown(useTurnsFeed(connection, "chat_w")));
       return null;
     }
-    const letGo = warmTurnsFeed(connection, "chat_w");
+    warmTurnsFeed(connection, "chat_w");
     await act(async () => live("turns.watch")[0]?.stream.push(turnsAt("chat_w", "1")));
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(createElement(Screen)));
-    letGo();
 
     expect(seen[0]).toBe("ready@1");
     expect(opened.filter((each) => each.method === "turns.watch")).toHaveLength(1);
     await act(async () => root.unmount());
   });
 
-  it("a warm let go without its screen leaves one watch after the chat's sequence, and none for a running chat", async () => {
-    const { connection, live } = poolConnection();
-    const still = warmTurnsFeed(connection, "chat_still");
-    const running = warmTurnsFeed(connection, "chat_running");
-    await act(async () => {
-      for (const each of live("turns.watch")) {
-        const chat = String(each.params["chat"]);
-        each.stream.push({
-          ...turnsAt(chat, "1"),
-          runs: chat === "chat_running" ? [{ id: "run", status: "running" }] : [],
-        });
-      }
-    });
-    await act(async () => {
-      still();
-      running();
-    });
+  it("a read never replaces a newer snapshot, and shows until the watch answers when it is ahead", async () => {
+    const answers = ["5", "3", "7"];
+    const { connection, live } = poolConnection("open", async () =>
+      turnsAt("chat_1", answers.shift() ?? ""),
+    );
+    const { signal } = new AbortController();
+    const seen: string[] = [];
+    function Screen() {
+      seen.push(shown(useTurnsFeed(connection, "chat_1")));
+      return null;
+    }
+    await readTurns(connection, "chat_1", signal);
+    await readTurns(connection, "chat_1", signal);
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Screen)));
+    await act(async () => readTurns(connection, "chat_1", signal));
+    await act(async () => live("turns.watch")[0]?.stream.push(turnsAt("chat_1", "6")));
+    await act(async () => live("turns.watch")[0]?.stream.push(turnsAt("chat_1", "8")));
 
-    expect(live("turns.watch").map((each) => each.params)).toEqual([
-      { chat: "chat_still", after: "1" },
-    ]);
+    expect(seen).toEqual(["ready@5", "ready@7", "ready@8"]);
+    await act(async () => root.unmount());
+  });
+
+  it("a chat is behind until it is read, once its row moves, and when it was marked read elsewhere", async () => {
+    const answer = { id: "a", created_at: "", sequence: "5", text: "" };
+    const { connection } = poolConnection("open", async () => ({
+      ...turnsAt("chat_1", "5"),
+      read_through: "4",
+      turns: [{ id: "t", answer }],
+    }));
+    const row = { id: "chat_1", title: "", created_at: "", updated_at: "", sequence: "5" };
+
+    expect(turnsLag(connection, row)).toBe(Infinity);
+    await readTurns(connection, "chat_1", new AbortController().signal);
+    expect(turnsLag(connection, { ...row, unread: true })).toBe(0);
+    expect(turnsLag(connection, { ...row, sequence: "9", unread: true })).toBe(4);
+    expect(turnsLag(connection, row)).toBe(1);
+
+    warmTurnsFeed(connection, "chat_1");
+    expect(turnsLag(connection, { ...row, sequence: "9" })).toBe(0);
+  });
+
+  it("another server's chats are not drawn from what the last one sent", async () => {
+    const pool = poolConnection("open", async () => turnsAt("chat_1", "900"));
+    const server = { version: "1", build: "b", schema: "s", id: "server_1", name: "Studio" };
+    const state = cell<ConnectionState>({ kind: "open", server, fit: "fits" });
+    const connection = { ...pool.connection, state };
+    const row = { id: "chat_1", title: "", created_at: "", updated_at: "", sequence: "3" };
+    await readTurns(connection, "chat_1", new AbortController().signal);
+
+    state.set({ kind: "open", server: { ...server, build: "c" }, fit: "fits" });
+    expect(turnsLag(connection, row)).toBeLessThanOrEqual(0);
+    state.set({ kind: "open", server: { ...server, id: "server_2" }, fit: "fits" });
+    expect(turnsLag(connection, row)).toBe(Infinity);
   });
 
   it("a feed read on a connection that is already closed leaves no listener on its state", async () => {

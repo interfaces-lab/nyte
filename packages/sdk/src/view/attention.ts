@@ -1,13 +1,8 @@
 import type { ActivityRecord, ChatsRow, IdChat, SettingsSetting } from "../server/client.ts";
 import { chatDisplayTitle, parseTimestampMs } from "./format.ts";
 
-/** Why a chat calls for the owner: it waits on an answer, its run failed, or it finished. */
 export type AlertState = "waiting" | "failed" | "done";
 
-/**
- * The server's `notifications.*` settings: `notifications.when` read as a switch per state, and
- * `notifications` off when it picks none.
- */
 export interface AlertSettings {
   readonly notifications: boolean;
   readonly waiting: boolean;
@@ -20,7 +15,6 @@ const WHEN_SETTING = "notifications.when";
 
 const SUBAGENTS_SETTING = "notifications.subagents";
 
-/** The server's defaults, for a setting it doesn't declare. */
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   notifications: true,
   waiting: true,
@@ -29,10 +23,6 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   subagents: false,
 };
 
-/**
- * Reads {@linkcode AlertSettings} from `settings.watch`, falling back to {@linkcode
- * DEFAULT_ALERT_SETTINGS} for any the server doesn't declare.
- */
 export function readAlertSettings(settings: readonly SettingsSetting[]): AlertSettings {
   const read = (id: string): unknown => {
     const setting = settings.find((entry) => entry.id === id);
@@ -56,24 +46,16 @@ export function readAlertSettings(settings: readonly SettingsSetting[]): AlertSe
   };
 }
 
-/** What a notification about a chat says, keyed so a changed key is news. */
 export type ChatAlert =
   | { readonly key: string; readonly state: undefined }
   | { readonly key: string; readonly state: AlertState; readonly body: string };
 
-/** The body of a notification about a chat that waits on the owner's answer. */
 export const ASKED = "Needs your answer";
 
 const ASKING = ":asking";
 
 const ENDED = "ended:";
 
-/**
- * The one rule for whether a chat waits on the person. A chat with a blocked record (a question,
- * secret or approval) waits; so does a chat whose subagent waits, since the person answers through
- * it, keyed as the alert it interrupts plus `:asking`. `asks` maps a chat to its first blocked
- * record; `asksBelow` holds the chats with a listed subagent that asks.
- */
 export function chatAlert(
   row: ChatsRow,
   asks: ReadonlyMap<IdChat, string>,
@@ -105,16 +87,10 @@ function ownAlert(row: ChatsRow, ask: string | undefined): ChatAlert {
   }
 }
 
-/** Whether `alert` is news after `previous`, the last key a reader had: a changed key is, but not a return to the alert an ask below interrupted. */
 export function alertNews(previous: string | undefined, alert: ChatAlert): boolean {
   return alert.key !== previous && previous !== `${alert.key}${ASKING}`;
 }
 
-/**
- * Whether a chat's alert is told on the chat itself. A top-level chat's always is. A subagent's ask
- * is told on its parent, unless the parent does not ask for it (`parentAsks`). Any other alert of a
- * chat below is told only when `belowEnds`.
- */
 export function alertsOnChat(
   row: Pick<ChatsRow, "parent">,
   alert: ChatAlert,
@@ -128,7 +104,6 @@ export function alertsOnChat(
   return !parentAsks;
 }
 
-/** One notification to show, as {@linkcode AttentionPlan.deliveries} lists it. */
 export interface AttentionDelivery {
   readonly chat: IdChat;
   readonly state: AlertState;
@@ -137,16 +112,13 @@ export interface AttentionDelivery {
   readonly sound: boolean;
 }
 
-/** The alert key a reader had per chat. */
 export type AttentionSeen = ReadonlyMap<IdChat, string>;
 
-/** What to notify about now, and the alert keys to remember for the next plan. */
 export interface AttentionPlan {
   readonly seen: AttentionSeen;
   readonly deliveries: readonly AttentionDelivery[];
 }
 
-/** Each chat's first blocked record, the asks a chat waits on. */
 export function chatAsks(records: readonly ActivityRecord[]): ReadonlyMap<IdChat, string> {
   const asks = new Map<IdChat, string>();
 
@@ -159,12 +131,6 @@ export function chatAsks(records: readonly ActivityRecord[]): ReadonlyMap<IdChat
   return asks;
 }
 
-/**
- * What to tell the person, from the chat rows and blocked records now and the keys seen last time.
- * The first plan (no `previous`) delivers nothing. A chat seen for the first time is news only when
- * it was created after `since` and waits; a run's end is news only after the chat was seen working
- * or waiting, since a row doesn't name its run.
- */
 export function planAttention(input: {
   readonly previous: AttentionSeen | undefined;
   readonly rows: readonly ChatsRow[];

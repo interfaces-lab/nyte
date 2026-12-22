@@ -3,12 +3,9 @@ import type { ChatsListChange, ChatsRow } from "../server/client.ts";
 import { useEffect, useState } from "react";
 import type { FeedState } from "./use-feed.ts";
 
-/** Root chats the sidebar holds, and how to ask the server for older ones. */
 export interface ChatPages {
   readonly rows: readonly ChatsRow[] | undefined;
-  /** The server has older chats than these. */
   readonly more: boolean;
-  /** Asks for the next older chats; does nothing while a request is on its way. */
   readonly loadMore: () => void;
 }
 
@@ -16,7 +13,6 @@ const WATCH_STEP = 50;
 
 const WATCH_MAX = 1000;
 
-/** Grows the `chats.watch` limit a step at a time, once the rows for the current one are in. */
 export function useWatchLimit(): {
   readonly limit: number;
   readonly loadMore: (feed: FeedState<ChatsListChange & { readonly limit: number }>) => void;
@@ -56,10 +52,6 @@ async function readArchived(connection: Connection, pages: number): Promise<Arch
   return { key: "", rows, more, pages };
 }
 
-/**
- * The archived chats, a page of `chats.list` at a time, read while `enabled`. `revision` changes
- * when a chat may have been archived or brought back; the pages read so far are read again.
- */
 export function useArchivedChats(
   connection: Connection,
   enabled: boolean,

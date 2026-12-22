@@ -10,12 +10,10 @@ interface StepRow {
   readonly running: boolean;
 }
 
-/** How a run of steps shows: one line on its own, or a group. */
 export type StepRowView =
   | { readonly kind: "entry"; readonly entry: StepEntry }
   | { readonly kind: "group"; readonly facts: StepGroupFacts };
 
-/** Whether a run of steps shows as one line or as a group. */
 export function stepRowView(row: StepRow): StepRowView {
   const facts = stepGroupFacts(row.parts, row.running);
   const only = facts.entries[0];
@@ -32,7 +30,6 @@ export function stepRowView(row: StepRow): StepRowView {
   return { kind: "group", facts };
 }
 
-/** How a thought shows: a label alone, or folded or unfolded with its text. */
 export type ThoughtView =
   | { readonly kind: "label"; readonly streaming: boolean; readonly label: string }
   | {
@@ -42,7 +39,6 @@ export type ThoughtView =
       readonly body: string;
     };
 
-/** How a thought shows, or `null` when it has nothing to show. */
 export function thoughtView(
   thought: ThinkingPart,
   markdown: string,

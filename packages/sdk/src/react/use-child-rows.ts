@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChatsRow, IdChat } from "../server/client.ts";
 
-/**
- * A parent's child chats, oldest first. `live` is the `chats.watch` snapshot, which carries a
- * child only while its run goes; `list` reads `chats.list{parent}`, which carries every child,
- * settled ones included. It lists them once and again whenever a child starts, settles or is
- * renamed in the live snapshot, and the live row wins over the listed one.
- */
 export function useChildRows(
   live: readonly ChatsRow[],
   parent: IdChat | undefined,
@@ -15,19 +9,11 @@ export function useChildRows(
   return useFamilyRows(live, parent, list).rows;
 }
 
-/** The chats a parent's agents started and its side chats, and whether the parent's listing has answered. */
 export interface FamilyRows {
   readonly rows: readonly ChatsRow[];
-  /** False until the first listing answers: until then a child with no row may just not be read yet. */
   readonly listed: boolean;
 }
 
-/**
- * {@linkcode useChildRows} with whether the listing has answered. Only the parent has children:
- * a chat an agent started starts none of its own. One listing serves every card of the parent's
- * transcript. It is read again when the parent's own run starts or ends too, so a child that came
- * and went between two live snapshots still gets its row.
- */
 export function useFamilyRows(
   live: readonly ChatsRow[],
   parent: IdChat | undefined,
@@ -69,7 +55,6 @@ export function useFamilyRows(
   return { rows, listed: known };
 }
 
-/** The listed children with the live rows laid over them, oldest first. */
 export function childRows(
   listed: readonly ChatsRow[],
   live: readonly ChatsRow[],

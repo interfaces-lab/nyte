@@ -93,16 +93,40 @@ test("a message starting a chat is sent, then stays listed as sent until discard
   connection.close();
 });
 
-test("a connection says whether the server serves the API these types were generated from", async () => {
+test("a connection says which side to update when the two are too far apart", async () => {
   const current = open(localSocket(rig.socket));
   const other = open(holdingServer().dial);
 
   await opened(current);
   await opened(other);
-  expect(current.state.get()).toMatchObject({ sameSchema: true });
-  expect(other.state.get()).toMatchObject({ sameSchema: false });
+  expect(current.state.get()).toMatchObject({ fit: "fits" });
+  expect(current.supports("chats.settle")).toBe(true);
+  expect(other.state.get()).toMatchObject({ fit: "fits" });
   current.close();
   other.close();
+
+  const newer = open(holdingServer({ revision: 1000, oldest_client: 1000 }).dial);
+
+  await opened(newer);
+  expect(newer.state.get()).toMatchObject({ fit: "update_client" });
+  newer.close();
+});
+
+test("a call or param an older server lacks is refused here, and says why", async () => {
+  const told: string[] = [];
+  const connection = open(holdingServer().dial, { onUnsupported: (method) => told.push(method) });
+
+  await opened(connection);
+  expect(connection.supports("chats.settle")).toBe(false);
+  expect(connection.supports("server.stop")).toBe(true);
+  expect(connection.supports("server.stop", "if_safe")).toBe(false);
+
+  const refused = { code: "unsupported", message: "This needs a newer Nyte server." };
+
+  await expect(connection.call("chats.settle", { chat: newChat() })).rejects.toMatchObject(refused);
+  await expect(connection.call("server.stop", { if_safe: true })).rejects.toMatchObject(refused);
+  expect(told).toEqual(["chats.settle", "server.stop"]);
+  connection.close();
 });
 
 test("a refused message stays in the outbox until discarded", async () => {
@@ -571,7 +595,9 @@ interface FakeServer {
   die(): void;
 }
 
-function holdingServer(): FakeServer {
+function holdingServer(
+  api: { readonly revision?: number; readonly oldest_client?: number } = {},
+): FakeServer {
   const asked: string[] = [];
   const bothAsked = Promise.withResolvers<void>();
   let sockets = 0;
@@ -607,7 +633,13 @@ function holdingServer(): FakeServer {
           const method = String(frame.method);
 
           if (method === "server.version") {
-            reply(frame.id, { version: "fake", build: "fake", id: "server_fake", name: "fake" });
+            reply(frame.id, {
+              version: "fake",
+              build: "fake",
+              id: "server_fake",
+              name: "fake",
+              ...api,
+            });
 
             return;
           }

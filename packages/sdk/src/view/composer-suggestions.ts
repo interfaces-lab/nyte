@@ -1,9 +1,5 @@
 import { fuzzyMatch } from "./fuzzy-match.ts";
 
-/**
- * The text after a one-line draft's leading `/name `, while the caret is past
- * it: `start` is where that text begins, `query` runs from there to the caret.
- */
 export interface CommandArgument {
   readonly command: string;
   readonly start: number;
@@ -12,10 +8,6 @@ export interface CommandArgument {
 
 const COMMAND_ARGUMENT = /^[ \t]*\/([a-z0-9][a-z0-9-]*)[ \t]+/u;
 
-/**
- * Finds the text a draft gives the command it starts with, or undefined when
- * it starts with none, spans lines, or the caret is before that text.
- */
 export function findCommandArgument(value: string, cursor: number): CommandArgument | undefined {
   const found = COMMAND_ARGUMENT.exec(value);
   const command = found?.[1];
@@ -26,7 +18,6 @@ export function findCommandArgument(value: string, cursor: number): CommandArgum
   return cursor < start ? undefined : { command, start, query: value.slice(start, cursor) };
 }
 
-/** The `@` or `/` word the caret is in: where it starts and ends, and what is typed up to the caret. */
 export interface CompletionTrigger {
   readonly kind: "@" | "/";
   readonly start: number;
@@ -34,7 +25,6 @@ export interface CompletionTrigger {
   readonly query: string;
 }
 
-/** The `@` or `/` word around the caret, or `(@` inside parentheses; undefined in any other word. */
 export function completionTrigger(
   value: string,
   cursor = value.length,
@@ -69,7 +59,6 @@ function tokenEnd(value: string, caret: number, parenthesized: boolean): number 
   return stop === -1 ? value.length : caret + stop;
 }
 
-/** A command or skill the `/` menu offers; `recent` marks one picked lately. */
 export interface SlashChoice {
   readonly id: string;
   readonly label: string;
@@ -89,12 +78,6 @@ function slashTier(query: string, label: string, description: string): number | 
   return description.includes(query) ? 4 : undefined;
 }
 
-/**
- * The choices that match `rawQuery`, best first: an exact or empty query, then a name that starts
- * with it, holds it, holds its letters in order, and last a description that holds it. Within a
- * tier the higher `frecency` weight by id comes first, then the given order. With an empty query
- * the weighted ones come back marked `recent`.
- */
 export function rankSlashChoices<T extends SlashChoice>(
   choices: readonly T[],
   rawQuery: string,
@@ -123,18 +106,13 @@ export function rankSlashChoices<T extends SlashChoice>(
     );
 }
 
-/** A file or folder the `@` menu offers, as {@linkcode mentionPath} reads it from `files.watch`. */
 export interface MentionPath {
   readonly kind: "file" | "folder";
-  /** The absolute path; a folder's ends in `/`. */
   readonly path: string;
-  /** The path within its folder; a folder's ends in `/`. */
   readonly displayPath: string;
-  /** The last part of the path; a folder's ends in `/`. */
   readonly label: string;
 }
 
-/** A `files.watch` entry under `root`, relative to it, as the `@` menu shows it. */
 export function mentionPath(
   root: string,
   entry: { readonly path: string; readonly kind: "file" | "directory" },
@@ -152,7 +130,6 @@ export function mentionPath(
   };
 }
 
-/** The `files.watch` paths under `root`, a folder's with its trailing `/`, as mentions. */
 export function mentionPaths(root: string, files: readonly string[]): MentionPath[] {
   return files.map((path) =>
     mentionPath(root, {
@@ -165,7 +142,7 @@ export function mentionPaths(root: string, files: readonly string[]): MentionPat
 /**
  * Orders two paths as `files.watch` sorts them: by their UTF-8 bytes, which is the order of their
  * code points. JavaScript's `<` compares UTF-16 units instead, which puts an emoji before a
- * character from U+E000 to U+FFFF. Use it as a sort comparator.
+ * character from U+E000 to U+FFFF.
  */
 export function comparePaths(left: string, right: string): number {
   let at = 0;
@@ -201,19 +178,15 @@ export function mergePaths(
   return merged.concat(kept.slice(at));
 }
 
-/** The prefix of a file suggestion's id; the rest is the file's absolute path. */
 export const MENTION_FILE_ID = "file:";
 
-/** The most files the `@` menu ranks. */
 export const MAX_MENTION_SUGGESTIONS = 20;
 
-/** What the `@` menu ranks first: suggestion ids picked lately, and absolute paths open in an editor. */
 export interface MentionRecency {
   readonly accepted: readonly string[];
   readonly opened: readonly string[];
 }
 
-/** A file the `@` menu offers, `recent` when it ranks first for being picked or open lately. */
 export interface RankedMention<F extends MentionPath> {
   readonly file: F;
   readonly recent: boolean;
@@ -274,11 +247,6 @@ function keepBest<F>(best: Scored<F>[], next: Scored<F>): void {
   if (best.length > MAX_MENTION_SUGGESTIONS) best.pop();
 }
 
-/**
- * Ranks `files` for an `@` query, the best {@linkcode MAX_MENTION_SUGGESTIONS}: a name that is the
- * query, starts with it, holds its letters in order, then a path that holds it or its letters.
- * Within a tier, picked lately, then open lately, then by name. The files are indexed on first use.
- */
 export function createMentionRanking<F extends MentionPath>(
   files: readonly F[],
 ): (rawQuery: string, recency?: MentionRecency) => readonly RankedMention<F>[] {
@@ -318,7 +286,6 @@ export function createMentionRanking<F extends MentionPath>(
   };
 }
 
-/** How a draft names a skill to the agent: a link to its `SKILL.md`, which the desktop shows as a chip. */
 export function skillReferenceText(skill: {
   readonly name: string;
   readonly path: string;
@@ -337,11 +304,6 @@ function encodePathCharacter(character: string): string {
     : encoded;
 }
 
-/**
- * How a draft names a file or folder to the agent: `@` and its `file://` URL, which the desktop
- * shows as a chip. Anything a URL path can't hold as it is, and the parentheses that would end
- * the token, are percent-encoded.
- */
 export function fileReferenceText(file: Pick<MentionPath, "path">): string {
   return `@file://${Array.from(file.path, encodePathCharacter).join("")}`;
 }

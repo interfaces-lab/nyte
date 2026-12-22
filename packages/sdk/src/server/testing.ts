@@ -35,7 +35,6 @@ const GIT_ENV = {
   LC_ALL: "C",
 };
 
-/** Runs this checkout's server (or `NYTE_BIN`) on an isolated `/tmp` home until `stop`. */
 export async function startServer(): Promise<TestServer> {
   const dir = mkdtempSync("/tmp/nyte-t-");
   const binary = process.env.NYTE_BIN ?? join(dir, "nyte");

@@ -9,22 +9,14 @@ import {
 import type { ToolTense } from "./tool-words.ts";
 import type { ToolClass } from "./step-parts.ts";
 
-/**
- * A tool call's line in words, "Read src/app.ts", "Ran npm test", "Searched useState in src" or
- * "app.ts read": its verb in the call's tense, the path, command, pattern or agent it acted on,
- * where it did, and the noun a verbless line ends with so the tool stays named.
- */
 export interface ToolLineWords {
   readonly verb: string | undefined;
   readonly subject: string | undefined;
-  /** The subject is a path, a command or a pattern, which a line sets in mono. */
   readonly code: boolean;
-  /** The folder a search looked in, which a line reads after its subject as "in <place>". */
   readonly place?: string;
   readonly noun: string | undefined;
 }
 
-/** Reads {@linkcode ToolLineWords} for a call, its paths and commands relative to `cwd`. */
 export function toolLineWords(
   toolClass: ToolClass,
   tense: ToolTense,
@@ -75,7 +67,6 @@ export function toolLineWords(
   }
 }
 
-/** The line as one phrase, as a screen reader says it. */
 export function toolLineText(words: ToolLineWords): string {
   return [
     words.verb,

@@ -1,4 +1,4 @@
-import { schemaHash } from "@nyte-ai/sdk/server";
+import { api } from "@nyte-ai/sdk/server";
 import type { ChatsListChange } from "@nyte-ai/sdk/server";
 import { keptGroup } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
@@ -16,7 +16,7 @@ const LIST = "list";
 
 const lists = keptGroup<WatchedChats>({
   name: "chats",
-  version: `${String(FORMAT)}:${schemaHash}`,
+  version: `${String(FORMAT)}:${String(api.revision)}`,
   limit: 1,
   maxBytes: KEPT_CHATS_BYTES,
 });

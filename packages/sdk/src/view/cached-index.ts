@@ -1,9 +1,5 @@
 const EMPTY: ReadonlyMap<string, never> = new Map<string, never>();
 
-/**
- * Makes a function that maps a list's items by `key`, caching each map by its list, so the same
- * array gives the same map. A missing or empty list gives one shared empty map.
- */
 export function cachedIndex<T>(
   key: (item: T) => string,
 ): (list: readonly T[] | undefined) => ReadonlyMap<string, T> {

@@ -30,7 +30,6 @@ function open(): LaneSocket {
   return new WebSocket(`ws+unix://${rig.socket}:${DATA_PATH}`, TERMINAL_SUBPROTOCOL);
 }
 
-// WARNING: the lane stays attached until the caller closes it; a closed owner hands the size back.
 async function follow(
   terminal: string,
   resume: { readonly epoch: number; readonly after: number },

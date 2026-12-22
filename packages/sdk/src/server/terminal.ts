@@ -1,30 +1,19 @@
 import type { Result } from "./client.ts";
 
-/**
- * The terminal subprotocol of `/api/data`, as `terminals.connect` describes it: raw output with
- * byte offsets, the screen as a libghostty snapshot, the size and who owns it, and the exit.
- * Frame tags are written out here, as the control socket's are; the server's tests and this
- * package's tests hold both sides to them.
- */
 export const DATA_PATH = "/api/data";
 export const TERMINAL_SUBPROTOCOL = "nyte.data.terminal.v1";
 
-/** Unacknowledged output the server sends before it waits for an ACK. */
 export const TERMINAL_WINDOW = 2 << 20;
 
 export type TerminalTicket = Result<"terminals.connect">;
 
-/** How a client's wanted size competes for the terminal: see `terminals.connect`. */
 export type SizeMode = "request" | "take" | "give";
 
 export interface TerminalHello {
   readonly ticket: string;
   readonly terminal: string;
-  /** Names this view; the same across reconnects so an owner gets its size back. 1 to 64 bytes. */
   readonly client: string;
-  /** The device's name for people, such as "iPhone". Up to 64 bytes. */
   readonly name: string;
-  /** The last output applied, to resume right after it. */
   readonly resume?: { readonly epoch: number; readonly after: number };
 }
 
@@ -35,7 +24,6 @@ export type TerminalFrame =
       readonly type: "snapshot";
       readonly epoch: number;
       readonly offset: number;
-      /** GHOSTSNP; empty for a terminal an earlier server ran. */
       readonly snapshot: Uint8Array;
     }
   | { readonly type: "data"; readonly offset: number; readonly bytes: Uint8Array }
@@ -43,17 +31,13 @@ export type TerminalFrame =
       readonly type: "size";
       readonly columns: number;
       readonly rows: number;
-      /** This client owns the size. */
       readonly yours: boolean;
-      /** The frame answers a SIZE this client sent. */
       readonly answer: boolean;
-      /** Who the terminal is sized for: a client's device, or the server's machine. */
       readonly name: string;
     }
   | {
       readonly type: "exit";
       readonly code: number | null;
-      /** Milliseconds since 1970, or null when no one saw the process end. */
       readonly exitedAt: number | null;
     };
 
@@ -176,17 +160,11 @@ export interface LaneSocket {
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
-/** Where a lane is in the output, to resume after a drop. */
 export interface LanePosition {
   readonly epoch: number;
   readonly after: number;
 }
 
-/**
- * Follows one terminal over a socket opened on `DATA_PATH` with `TERMINAL_SUBPROTOCOL`. It sends
- * the HELLO, checks that output never skips or repeats, and acknowledges what `onFrame` has
- * applied. A frame's bytes are only valid during the call.
- */
 export class TerminalLane {
   private epoch = 0;
   private at = -1;
@@ -233,7 +211,6 @@ export class TerminalLane {
     });
   }
 
-  /** What to put in the next HELLO's `resume` after this lane drops. */
   get position(): LanePosition | undefined {
     return this.at < 0 ? undefined : { epoch: this.epoch, after: this.at };
   }

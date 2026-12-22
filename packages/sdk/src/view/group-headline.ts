@@ -7,7 +7,6 @@ import type { StepPart } from "./turn-groups.ts";
 import { partKey } from "./step-parts.ts";
 import type { ToolPart } from "./step-parts.ts";
 
-/** A step group's headline: the verb, such as "Explored", and what follows it. */
 export interface StepGroupLine {
   readonly verb: string;
   readonly detail: string | undefined;
@@ -30,7 +29,6 @@ interface Work {
   readonly tools: number;
 }
 
-/** What a step group shows, as {@linkcode stepGroupFacts} reads it. */
 export interface StepGroupFacts {
   readonly entries: readonly StepEntry[];
   readonly line: StepGroupLine;
@@ -40,7 +38,6 @@ export interface StepGroupFacts {
   readonly openKey: string | undefined;
 }
 
-/** Reads a step group: its lines, headline, and whether it is a lone titled thought. */
 export function stepGroupFacts(parts: readonly StepPart[], running: boolean): StepGroupFacts {
   const first = parts[0];
   const last = parts.at(-1);
@@ -65,7 +62,6 @@ export function stepGroupFacts(parts: readonly StepPart[], running: boolean): St
   };
 }
 
-/** The headline of a step group, in the present tense while it runs. */
 export function stepGroupLine({
   parts,
   durationMs,

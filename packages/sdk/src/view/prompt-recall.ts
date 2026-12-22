@@ -3,11 +3,6 @@ import type { PromptHistory, RecallDirection } from "./prompt-history.ts";
 import { shownView, textView } from "./queued-edit.ts";
 import type { ComposerDraft, ComposerView } from "./queued-edit.ts";
 
-/**
- * Adapted from the old `composer-session.ts`: the walk through earlier prompts with Ctrl+Alt+Up
- * and Ctrl+Alt+Down. The draft the walk started from comes back after the newest prompt, and a
- * recalled prompt the person edited keeps the edit while the walk goes on.
- */
 interface Walking {
   readonly position: number;
   readonly saved: ComposerView;
@@ -15,17 +10,14 @@ interface Walking {
   readonly edits: ReadonlyMap<number, ComposerView>;
 }
 
-/** The walk through earlier prompts, as {@linkcode stepRecall} steps it. */
 export interface PromptRecall {
   readonly recall: Walking | null;
   readonly reading: number | null;
   readonly token: number;
 }
 
-/** A {@linkcode PromptRecall} with no walk going. */
 export const NO_RECALL: PromptRecall = { recall: null, reading: null, token: 0 };
 
-/** What moves a recall, for {@linkcode stepRecall}. */
 export type PromptRecallEvent =
   | { readonly kind: "recall"; readonly direction: RecallDirection; readonly loaded: PromptHistory }
   | {
@@ -37,7 +29,6 @@ export type PromptRecallEvent =
   | { readonly kind: "prompts-failed"; readonly token: number; readonly message: string }
   | { readonly kind: "ended" };
 
-/** Work a recall step asks the caller to do: read more prompts, or show a notice. */
 export type PromptRecallEffect =
   | {
       readonly kind: "read-prompts";
@@ -48,7 +39,6 @@ export type PromptRecallEffect =
     }
   | { readonly kind: "notice"; readonly message: string };
 
-/** The result of {@linkcode stepRecall}: the new state and draft, and the effects to run. */
 export interface RecallStep {
   readonly state: PromptRecall;
   readonly draft: ComposerDraft;
@@ -56,7 +46,6 @@ export interface RecallStep {
   readonly handled: boolean;
 }
 
-/** Steps the walk through earlier prompts by one {@linkcode PromptRecallEvent}. */
 export function stepRecall(
   state: PromptRecall,
   draft: ComposerDraft,
@@ -83,7 +72,6 @@ export function stepRecall(
   }
 }
 
-/** Typing drops a read in flight, so its answer can't replace what was just typed. */
 export function recallTyped(
   state: PromptRecall,
   before: ComposerDraft,

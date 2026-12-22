@@ -2,7 +2,6 @@ import { toolStatus } from "./tool-words.ts";
 import type { ToolStatus, ToolVerbs } from "./tool-words.ts";
 import type { ToolPart } from "./step-parts.ts";
 
-/** What a tool call's line shows, as {@linkcode toolFacts} reads it. */
 export interface ToolFacts {
   readonly status: ToolStatus;
   readonly running: boolean;
@@ -11,13 +10,8 @@ export interface ToolFacts {
   readonly verb: string | undefined;
 }
 
-/**
- * When a tool line shows output. `ended` shows it once the call has ended. `progress` also shows
- * the call's progress while it runs.
- */
 export type OutputPolicy = "ended" | "progress";
 
-/** Reads a tool call's status, output, duration and verb. */
 export function toolFacts(
   call: ToolPart,
   { verbs, output = "ended" }: { readonly verbs?: ToolVerbs; readonly output?: OutputPolicy } = {},
@@ -34,7 +28,6 @@ export function toolFacts(
   };
 }
 
-/** A `file://` URL for a path, resolved against `cwd`; `undefined` when it can't be. */
 export function fileUrl(path: string, cwd: string | undefined): string | undefined {
   const absolute = path.startsWith("/") ? path : cwd === undefined ? undefined : `${cwd}/${path}`;
 
@@ -45,7 +38,6 @@ export function fileUrl(path: string, cwd: string | undefined): string | undefin
   return url.href;
 }
 
-/** The last segment of a path. */
 export function pathLeaf(path: string): string {
   return path.split(/[\\/]/u).at(-1) ?? path;
 }

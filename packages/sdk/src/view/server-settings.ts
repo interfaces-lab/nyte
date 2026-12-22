@@ -1,16 +1,13 @@
 import type { ApiJSON, SettingsSetting } from "../server/client.ts";
 
-/** The value a setting has now: the one set, else its default. */
 export function settingValue(setting: Pick<SettingsSetting, "value" | "default">): ApiJSON {
   return setting.value ?? setting.default;
 }
 
-/** A number typed into a setting, or why the setting refuses it. */
 export type ParsedNumber =
   | { readonly kind: "valid"; readonly value: number }
   | { readonly kind: "invalid"; readonly message: string };
 
-/** Reads what was typed into a number or integer setting, within its bounds. */
 export function parseSettingNumber(
   setting: Pick<SettingsSetting, "type" | "min" | "max">,
   typed: string,

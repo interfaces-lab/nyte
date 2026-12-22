@@ -10,7 +10,7 @@ import type { PortForwarder, PortsLink } from "../../src/server/port-forwarder.t
 const OPEN: ConnectionState = {
   kind: "open",
   server: { version: "0", build: "b", schema: "s", id: "srv_1", name: "studio" },
-  sameSchema: true,
+  fit: "fits",
 };
 
 class EchoingServer implements BytesSocket {

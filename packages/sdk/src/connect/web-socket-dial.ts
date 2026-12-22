@@ -1,46 +1,22 @@
 import type { ServerSocket } from "../server/client.ts";
 import type { Dial } from "./connection.ts";
 
-/** What a socket's `close` event carries, as a WebSocket's `CloseEvent` does. */
 interface Closed {
   readonly code?: number;
   readonly reason?: string;
 }
 
-/**
- * The part of a WebSocket {@linkcode webSocketDial} uses. A browser's, React Native's and Node's
- * global `WebSocket` all fit, and so does an app's own socket that behaves like one.
- *
- * @see {@linkcode WebSocketDialOptions.create}
- */
 export interface WebSocketLike {
-  /** `0` connecting, `1` open, `2` closing, `3` closed, as the WebSocket standard numbers them. */
   readonly readyState: number;
-  /** How binary frames arrive; the connection asks for `"arraybuffer"`. */
   binaryType: string;
-  /** Sends one frame. */
   send(data: string | Uint8Array<ArrayBuffer>): void;
-  /** Closes the socket; it says so with a `close` event. */
   close(): void;
-  /** Listens for the socket opening. */
   addEventListener(type: "open", listener: () => void): void;
-  /** Listens for the socket closing; `reason` says why, when the socket knows. */
   addEventListener(type: "close", listener: (event: Closed) => void): void;
-  /** Listens for frames from the server. */
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
-/**
- * How {@linkcode webSocketDial} makes its sockets.
- *
- * @see {@linkcode webSocketDial}
- */
 export interface WebSocketDialOptions {
-  /**
-   * Makes the socket for a URL, such as a socket that reaches the server through a tailnet.
-   *
-   * @default (url) => new WebSocket(url)
-   */
   readonly create?: (url: string) => WebSocketLike;
 }
 
@@ -94,16 +70,6 @@ function serverSocket(socket: WebSocketLike): ServerSocket {
   };
 }
 
-/**
- * A {@linkcode Dial} to the server's control socket over WebSockets. Each dial makes a new socket
- * to `url`. When the connection serves services, their names go in the query as `serve=`.
- *
- * @param url The control socket's address, such as `wss://host.tailnet.ts.net/api/control`.
- * @example
- * ```ts
- * const connection = open(webSocketDial("wss://studio.tailnet.ts.net/api/control"));
- * ```
- */
 export function webSocketDial(url: string, options: WebSocketDialOptions = {}): Dial {
   const create = options.create ?? ((address: string) => new WebSocket(address));
 

@@ -64,11 +64,13 @@ export interface AppMemory {
   calls: { [k: string]: number };
   subscribers: { [k: string]: number };
   terminals: number;
+  screens?: number;
+  logs?: number;
 }
 export interface AppWork {
   runs: AppWorkRun[];
   terminals: AppWorkTerminal[];
-  documents: AppWorkDocument[];
+  documents?: AppWorkDocument[];
 }
 export interface AppWorkDocument {
   path: string;
@@ -297,6 +299,8 @@ export interface ChatsLiveItem {
   label?: string;
   tool?: ChatsToolView;
   input?: ApiJSONObject;
+  child?: IdChat;
+  calls?: ChatsCallView[];
 }
 export type ChatsLiveKind = "text" | "thinking" | "tool" | "tool_input" | "retry" | "compaction";
 export interface ChatsMark {
@@ -516,20 +520,12 @@ export interface DesksBench {
   tabs: DesksBenchTab[];
   layout?: DesksLayout;
 }
-export type DesksBenchKind = "terminal" | "changes" | "editor" | "file" | "browser" | "side" | "canvas";
 export interface DesksBenchTab {
   id: string;
-  kind: DesksBenchKind;
-  terminal?: IdTerminal;
-  owner?: DesksOwner;
-  scope?: DesksScope;
-  path?: string;
-  preview?: boolean;
-  url?: string;
-  surface?: string;
-  chat?: IdChat;
-  canvas?: string;
-  version?: number;
+  kind: string;
+  slot?: string;
+  refs?: DesksRefs;
+  state?: ApiJSONObject;
 }
 export type DesksContent = {
   chat?: string;
@@ -597,12 +593,8 @@ export interface DesksOp {
   patch?: DesksPatch;
 }
 export type DesksOpKind = "tab.open" | "tab.close" | "tab.move" | "tab.set" | "pane.open" | "pane.move" | "pane.close" | "pane.replace" | "pane.reorder" | "pane.activate" | "pane.resize" | "pane.zoom" | "pane.collapse" | "bench.open" | "bench.add" | "bench.close" | "bench.set";
-export type DesksOwner = "user" | "job";
 export interface DesksPatch {
-  scope?: DesksScope;
-  path?: string;
-  preview?: boolean;
-  url?: string;
+  state: ApiJSONObject;
 }
 export interface DesksPlace {
   kind: DesksPlaceKind;
@@ -614,13 +606,10 @@ export interface DesksPlace {
   stack?: string;
 }
 export type DesksPlaceKind = "beside" | "into";
-export interface DesksScope {
-  kind: DesksScopeKind;
-  turn_id?: IdRun;
-  oid?: string;
-  base?: string;
+export interface DesksRefs {
+  chat?: IdChat;
+  terminal?: IdTerminal;
 }
-export type DesksScopeKind = "uncommitted" | "staged" | "unstaged" | "thread" | "turn" | "commit";
 export type DesksSize = number | {
   px: number;
 };
@@ -1183,6 +1172,10 @@ export interface WorkspaceContent {
 export interface WorkspaceEdit {
   range?: WorkspaceSpan;
   text: string;
+}
+export interface WorkspaceEntries {
+  files?: string[];
+  ignored?: string[];
 }
 export interface WorkspaceFile {
   id: string;
@@ -1747,6 +1740,13 @@ export interface Methods {
     events: WorkspaceContent;
     result: {};
   };
+  "files.list": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+    };
+    result: WorkspaceEntries;
+  };
   "files.mkdir": {
     params: {
       folder: AbsPath;
@@ -1943,6 +1943,7 @@ export interface Methods {
       branch?: string;
       branches: WorkspaceBranch[];
       remotes: string[];
+      default?: string;
     };
   };
   "git.stage": {
@@ -2459,6 +2460,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      revision?: number;
+      oldest_client?: number;
     };
   };
   "server.stop": {
@@ -2495,6 +2498,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      revision?: number;
+      oldest_client?: number;
     };
   };
   "server.watch": {
@@ -2508,6 +2513,8 @@ export interface Methods {
       address?: string;
       home?: string;
       started_at?: string;
+      revision?: number;
+      oldest_client?: number;
     };
     result: {};
   };
@@ -2643,6 +2650,7 @@ export interface Methods {
     params: {
       run: IdRun;
       call?: string;
+      parent?: string;
       name: string;
       input: ApiJSONObject;
     };
@@ -2909,6 +2917,8 @@ export interface Services {
 export type Frame = FrameRequest | FrameCancel | FrameEvent | FrameResponse;
 
 export interface MethodFacts {
+  readonly since?: number;
+  readonly params?: { readonly [field: string]: number };
   readonly repeatable?: true;
   readonly ordered?: true;
   readonly local?: true;
@@ -2995,6 +3005,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "ordered": true
   },
   "chats.settle": {
+    "since": 1,
     "repeatable": true,
     "ordered": true
   },
@@ -3011,13 +3022,16 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "commands.run": {},
   "desks.change": {
+    "since": 3,
     "ordered": true
   },
   "desks.create": {
+    "since": 3,
     "repeatable": true,
     "ordered": true
   },
   "desks.watch": {
+    "since": 3,
     "repeatable": true,
     "stream": true
   },
@@ -3046,6 +3060,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "files.follow": {
     "repeatable": true,
     "stream": true
+  },
+  "files.list": {
+    "since": 7,
+    "repeatable": true
   },
   "files.mkdir": {},
   "files.move": {},
@@ -3225,6 +3243,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "server.rename": {},
   "server.stop": {
+    "params": {
+      "if_safe": 1
+    },
     "local": true
   },
   "server.tailscale.disable": {
@@ -3311,4 +3332,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "c2397e839f6e";
+export const api = {"revision":7,"oldestServer":0} as const;

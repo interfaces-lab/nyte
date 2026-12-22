@@ -36,11 +36,6 @@ function activityDetail(
   }
 }
 
-/**
- * What a working subagent is doing now, as its card says it: its latest call in the running
- * tense ("Reading transcript.tsx", "Running pnpm test"), "Thinking" or "Writing a response". A
- * call on one of its own agents names that agent from `rows`, as "Waiting on Timer rules".
- */
 export function agentActivity(
   activity: ChatsActivity | undefined,
   cwd: string | undefined,

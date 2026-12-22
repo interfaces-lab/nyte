@@ -1,6 +1,6 @@
 export { open } from "./connection.ts";
 export type { CallOptions, Connection, ConnectionState, Dial } from "./connection.ts";
-export type { OpenOptions, RefusedReason, ServerInfo, Serving } from "./connection.ts";
+export type { Fit, OpenOptions, RefusedReason, ServerInfo, Serving } from "./connection.ts";
 export { memoryOutbox } from "./outbox.ts";
 export type { CreateParams, Delivery, LocalFile, NewFile, Outbox, OutboxFile } from "./outbox.ts";
 export type { OutboxStore, Saved, Unsent, Upload, UploadedFile } from "./outbox.ts";

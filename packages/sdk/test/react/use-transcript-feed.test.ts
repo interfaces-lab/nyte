@@ -272,6 +272,38 @@ test("the latest turn keeps the steps its snapshots moved past, without reading 
   shown.close();
 });
 
+test("a chat opened again shows the older pages it read in its first render, and reads none of them again", async () => {
+  const server = serving({ turn_1: steps(7), turn_2: steps(5) });
+  const turns = [server.turn("turn_1"), server.turn("turn_2")];
+  const first = await following(server.connection, turns);
+
+  expect(first.keys("turn_1")).toEqual(numberedKeys(7));
+  first.close();
+  server.sent.length = 0;
+
+  const again = await following(server.connection, turns);
+
+  expect(again.keysIn(again.seen[0], "turn_1")).toEqual(numberedKeys(7));
+  expect(again.keysIn(again.seen[0], "turn_2")).toEqual(numberedKeys(5));
+  expect(server.sent).toEqual([]);
+  again.close();
+});
+
+test("an older page read while one of its calls was open is read again when the chat is opened again", async () => {
+  const call: ChatsStep = { key: "s1", entry: "s1", created_at: AT, kind: "tool" };
+  const held = { turn_1: [call, ...steps(4).slice(1)] };
+  const server = serving(held);
+  const first = await following(server.connection, [server.turn("turn_1")]);
+  first.close();
+
+  held.turn_1 = [{ ...call, outcome: "ok" }, ...steps(4).slice(1)];
+  const again = await following(server.connection, [server.turn("turn_1")]);
+  const work = again.seen.at(-1)?.work.get("turn_1");
+
+  expect(work?.status === "ready" ? work.data.steps[0]?.outcome : undefined).toBe("ok");
+  again.close();
+});
+
 test("brief reads older steps with brief: true, and without it sends no brief at all", async () => {
   const briefly = serving({ turn_1: steps(3) });
   const brief = await following(briefly.connection, [briefly.turn("turn_1", true)], {

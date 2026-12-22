@@ -7,7 +7,6 @@ import type {
   WorkspacePush,
 } from "../server/client.ts";
 
-/** How a Git action ended, in words a person reads: what happened, why, and where to look. */
 export interface GitActionResult {
   readonly tone: "success" | "error";
   readonly text: string;
@@ -15,7 +14,6 @@ export interface GitActionResult {
   readonly url?: string;
 }
 
-/** Why a pull request can't be opened from the folder's `github.status`, or undefined when it can. */
 export function pullRequestBlocker(github: WorkspaceGitHub | undefined): string | undefined {
   switch (github?.gh) {
     case undefined:
@@ -31,7 +29,6 @@ export function pullRequestBlocker(github: WorkspaceGitHub | undefined): string 
   }
 }
 
-/** A pull request's title and body from a commit message: its first line, then the rest. */
 export function pullRequestInput(message: string): {
   readonly title?: string;
   readonly body?: string;
@@ -49,7 +46,6 @@ function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** What `what` refused with, when the server refused it as a conflict Git reported. */
 export function refusedMessage(cause: unknown, what: string): GitActionResult | undefined {
   return cause instanceof ServerError && cause.code === "conflict"
     ? { tone: "error", text: `${what} didn’t go through.`, detail: cause.message }
@@ -99,10 +95,6 @@ export function pullRequestResultMessage(result: WorkspacePullRequestOpened): Gi
   }
 }
 
-/**
- * Pushes the folder's branch to its upstream. A refused push in a repository with no remote says
- * how to add one. Never rejects: a failure is an error result.
- */
 export async function pushBranch(
   connection: Pick<Connection, "call">,
   folder: string,
@@ -139,10 +131,6 @@ export async function pushBranch(
     : pushResultMessage(pushed.result);
 }
 
-/**
- * Opens a pull request for the folder's branch with `gh`, or finds the one already open. A refusal
- * `gh` reported is an error result; any other failure rejects.
- */
 export async function openPullRequest(
   connection: Pick<Connection, "call">,
   folder: string,

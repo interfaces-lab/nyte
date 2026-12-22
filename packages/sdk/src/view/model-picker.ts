@@ -14,23 +14,17 @@ import {
 } from "./model-modes.ts";
 import type { ModelMode, ModelThinkingLevel } from "./model-modes.ts";
 
-/** A chat's model as the picker shows it: the option, its switches and the thinking level. */
 export interface SessionModel {
   readonly option: ModelOption | undefined;
   readonly modes: readonly ModelMode[];
   readonly thinking: Thinking | undefined;
 }
 
-/** The model and thinking a chat runs with, as {@linkcode sessionModel} reads them. */
 export interface ModelChoice {
   readonly model: ModelRef | undefined;
   readonly thinking: Thinking | undefined;
 }
 
-/**
- * What a chat runs: its own model, else the server's default model, whose thinking applies unless
- * the chat set its own.
- */
 export function chatModelChoice(
   defaults: StoreDefault | undefined,
   chat: { readonly model?: ModelRef | undefined; readonly thinking?: Thinking | undefined },
@@ -40,7 +34,6 @@ export function chatModelChoice(
     : { model: chat.model, thinking: chat.thinking };
 }
 
-/** Finds a chat's model in the catalog, with the switches its variant turns on. */
 export function sessionModel(
   catalog: Pick<ModelCatalog, "models"> | undefined,
   choice: ModelChoice | undefined,
@@ -59,18 +52,15 @@ export function sessionModel(
   return { option: undefined, modes: [], thinking };
 }
 
-/** The model to run for an option with `modes` on. */
 export function modelRefFor(option: ModelOption, modes: readonly ModelMode[]): ModelRef {
   return modelWithModes(option.info, modes);
 }
 
-/** The name each {@linkcode ModelMode} shows as. */
 export const MODE_LABELS: Readonly<Record<ModelMode, string>> = {
   fast: "Fast",
   daybreak: "Daybreak",
 };
 
-/** The switches in `requested` that `option` offers, in `MODEL_MODES` order. */
 export function supportedModes(
   option: ModelOption,
   requested: readonly ModelMode[],
@@ -78,7 +68,6 @@ export function supportedModes(
   return availableModes(option.info).filter((mode) => requested.includes(mode));
 }
 
-/** The name each {@linkcode ModelThinkingLevel} shows as. */
 export const THINKING_LABELS: Readonly<Record<ModelThinkingLevel, string>> = {
   off: "Off",
   minimal: "Minimal",
@@ -89,7 +78,6 @@ export const THINKING_LABELS: Readonly<Record<ModelThinkingLevel, string>> = {
   max: "Max",
 };
 
-/** The thinking levels an option supports, in order; `["off"]` when it lists none. */
 export function thinkingLevelsFor(option: ModelOption | undefined): readonly ModelThinkingLevel[] {
   const supported = option?.thinkingLevels ?? (["off"] as const);
   const ordered = MODEL_THINKING_LEVELS.filter((level) => supported.includes(level));
@@ -97,7 +85,6 @@ export function thinkingLevelsFor(option: ModelOption | undefined): readonly Mod
   return ordered.length === 0 ? ["off"] : ordered;
 }
 
-/** `requested` when the option supports it, else its default, else its lowest level. */
 export function supportedThinkingLevel(
   option: ModelOption | undefined,
   requested: ModelThinkingLevel | undefined,
@@ -113,9 +100,6 @@ export function supportedThinkingLevel(
   return levels[0] ?? "off";
 }
 
-/**
- * The provider's fullest usage limit for an option, such as "Anthropic · Weekly limit 40% used".
- */
 export function usageLine(
   providers: readonly ModelsProvider[] | undefined,
   option: ModelOption,
@@ -134,7 +118,6 @@ interface TriggerLabel {
   readonly detail: string | undefined;
 }
 
-/** What the picker's button says: the model's name and its thinking level and switches. */
 export function modelTriggerLabel(
   option: ModelOption | undefined,
   activeReasoning: ModelThinkingLevel,
@@ -161,7 +144,6 @@ interface PickerGroup {
   readonly options: readonly ModelOption[];
 }
 
-/** The picker's groups for a search: starred models first, then each provider's. */
 export function pickerGroups(
   catalog: ModelCatalog,
   current: ModelOption | undefined,

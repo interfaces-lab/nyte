@@ -16,6 +16,22 @@ function tool(name: string, extra: Partial<ChatsStep> = {}): ChatsStep {
   };
 }
 
+test("a kind of step from a newer server says it needs an update, and the steps around it stay", () => {
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- a newer server sends kinds these types don't have
+  const newer = { ...tool("next"), kind: "hologram" } as unknown as ChatsStep;
+  const parts = turnParts({
+    steps: [tool("shell"), newer],
+    live: [],
+    answer: undefined,
+    run: "completed",
+  });
+
+  expect(parts).toMatchObject([
+    { kind: "tool", name: "shell" },
+    { kind: "tool", class: { name: "Unsupported", detail: "Update Nyte to see this step" } },
+  ]);
+});
+
 test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   [
     "the server's shell reads its command",
@@ -335,6 +351,35 @@ test("a tool its engine runs before saving the call shows as running by name, un
   });
 
   expect(saved.filter((part) => part.id === "call:exec-1")).toHaveLength(1);
+});
+
+test("a script its engine runs before saving it shows the subagents it started", () => {
+  const parts = turnParts({
+    steps: [],
+    live: [
+      {
+        id: "exec_1",
+        kind: "tool",
+        text: "",
+        name: "codemode",
+        calls: [
+          {
+            id: "exec_1:0",
+            name: "delegate",
+            label: "delegate: Count",
+            child: "chat_2",
+            created_at: "2026-12-11T16:58:01.000Z",
+          },
+        ],
+      },
+    ],
+    answer: undefined,
+    run: "running",
+  });
+
+  expect(parts).toMatchObject([
+    { calls: [{ phase: "running", class: { kind: "delegate", child: "chat_2" } }] },
+  ]);
 });
 
 test("a thought the server cut short is read whole, and takes its title from the whole text", () => {

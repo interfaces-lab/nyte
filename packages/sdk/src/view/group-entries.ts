@@ -20,16 +20,11 @@ const BROWSER_TOOLS = [
   "browser_steps",
 ] as const;
 
-/** One thing the agent did in its browser: the call, and which of the browser's tools it is. */
 export interface BrowserStep {
   readonly call: ToolPart;
   readonly tool: (typeof BROWSER_TOOLS)[number];
 }
 
-/**
- * One line inside a step group: a thought, a tool call with the calls merged into it, or a run of
- * browser calls.
- */
 export type StepEntry =
   | {
       readonly kind: "thinking";
@@ -45,10 +40,6 @@ export type StepEntry =
     }
   | { readonly kind: "browser"; readonly key: string; readonly steps: readonly BrowserStep[] };
 
-/**
- * The lines a step group shows, merging consecutive browser calls, and consecutive thoughts when
- * `mergeThinking`.
- */
 export function stepEntries(
   parts: readonly StepPart[],
   mergeThinking: boolean,

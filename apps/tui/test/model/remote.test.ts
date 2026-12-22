@@ -28,7 +28,7 @@ const OPEN: ConnectionState = {
     name: "studio",
     home: "/Users/studio",
   },
-  sameSchema: true,
+  fit: "fits",
 };
 
 function start(host: string | null): State {
@@ -163,15 +163,15 @@ test("the server's own TUI starts in its folder at once and keeps its connection
 });
 
 test("another version names the Mac to update, not a restart that would hit this Mac", () => {
-  const behind: ConnectionState = { ...OPEN, sameSchema: false };
+  const behind: ConnectionState = { ...OPEN, fit: "update_server" };
 
   expect(
     deriveScreen(play(start("studio"), { kind: "connection", state: behind }).state).connection
       ?.text,
-  ).toBe("studio runs another version of Nyte. Update the Mac that's behind so they match.");
+  ).toBe("studio runs a version of Nyte that's too old for this one. Update it there.");
   expect(
     deriveScreen(play(start(null), { kind: "connection", state: behind }).state).connection?.text,
-  ).toBe("studio runs another version: nyte server restart");
+  ).toBe("studio runs an older version: nyte server restart");
 });
 
 test("c copies the pairing link for a device that can't scan", () => {

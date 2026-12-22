@@ -1,8 +1,3 @@
-/**
- * Applies a stream event patch (binary tag 9) to the previous event of the same call. The base is
- * never changed: what the patch leaves alone keeps its identity, and a patch that changes nothing
- * returns the base itself. Throws when the patch doesn't fit the base.
- */
 export function applyPatch(base: unknown, patch: unknown): unknown {
   if (!Array.isArray(patch)) throw new Error("not a patch");
   switch (patch[0]) {

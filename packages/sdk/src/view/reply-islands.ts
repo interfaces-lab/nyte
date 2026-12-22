@@ -2,34 +2,23 @@ import type { CanvasIslandView } from "../server/client.ts";
 import { partKey } from "./step-parts.ts";
 import type { TextPart } from "./step-parts.ts";
 
-/**
- * A `ui` island in a reply: a fenced code block whose info string is `ui`, which the reply draws in
- * place as a canvas.
- */
 export interface IslandSegment {
   readonly kind: "island";
-  /** What the island keeps as its text streams and is saved: its part's key and its place in it. */
   readonly key: string;
   readonly source: string;
-  /** Its closing fence has arrived. */
   readonly complete: boolean;
-  /** While its text streams, the key canvas.watch lists its drafts by; see {@linkcode islandDraftKey}. */
   readonly draft?: string;
-  /** Once its text is saved, the call the canvas it is kept as is shown at. */
   readonly call?: string;
 }
 
-/** A reply cut at its `ui` islands: Markdown runs and the islands between them, in order. */
 export type ReplySegment = { readonly kind: "text"; readonly markdown: string } | IslandSegment;
 
-/** The key of an island draft canvas.watch lists: its live text item and its place in it. */
 export function islandDraftKey(view: Pick<CanvasIslandView, "item" | "index">): string {
   return `${view.item}#${String(view.index)}`;
 }
 
 const UI_FENCE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*ui(?:[ \t]|$)/mu;
 
-/** Whether `markdown` may hold a `ui` island; false means it holds none. */
 export function mayHoldIslands(markdown: string): boolean {
   return UI_FENCE.test(markdown);
 }
@@ -122,12 +111,6 @@ function islandBlocks(markdown: string): readonly Block[] {
 
 type ReplyPart = Pick<TextPart, "id" | "key" | "live" | "markdown" | "step">;
 
-/**
- * Cuts a reply's text parts at their `ui` islands. An island in a part still streaming names the
- * draft canvas.watch lists for it, and one in a saved part the call its canvas is kept at: the
- * message's entry, `#`, and its place among the islands of the message's text. Runs of Markdown
- * next to each other are joined as the reply joins its parts.
- */
 export function replySegments(parts: readonly ReplyPart[]): readonly ReplySegment[] {
   const segments: ReplySegment[] = [];
   const seen = new Map<string, number>();

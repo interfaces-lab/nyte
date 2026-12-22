@@ -337,15 +337,28 @@ function connection(state: State): ScreenModel["connection"] {
     case "closed":
       return { text: "Disconnected from the Nyte server", tone: "dim" };
     case "open":
-      return state.connection.sameSchema
-        ? null
-        : {
-            text:
-              host === null
-                ? `${state.connection.server.name} runs another version: nyte server restart`
-                : `${host} runs another version of Nyte. Update the Mac that's behind so they match.`,
+      switch (state.connection.fit) {
+        case "fits":
+          return null;
+        case "update_client":
+          return {
+            text: `This nyte is too old for ${host ?? state.connection.server.name}. Update it.`,
             tone: "warning",
           };
+        case "update_server":
+          return {
+            text:
+              host === null
+                ? `${state.connection.server.name} runs an older version: nyte server restart`
+                : `${host} runs a version of Nyte that's too old for this one. Update it there.`,
+            tone: "warning",
+          };
+        default: {
+          const _exhaustive: never = state.connection.fit;
+
+          return _exhaustive;
+        }
+      }
     default: {
       const _exhaustive: never = state.connection;
 

@@ -3,18 +3,11 @@ import type { IdChat, StoreFile, StoreItem } from "../server/client.ts";
 import type { ComposerAttachment } from "./composer-attachment.ts";
 import type { ComposerDocumentState } from "./composer-document.ts";
 
-/**
- * Adapted from the old `composer-session.ts` edit target and `composer-draft.ts`: the chat's
- * composer holds its own draft and, while a queued message is open for editing, that message's
- * view in its place. The new server has no hold on a queued message, so an edit that loses its
- * message (it landed, or was removed) hears so from the inbox or from `inbox.edit` refusing.
- */
 export interface ComposerView {
   readonly document: ComposerDocumentState;
   readonly attachments: readonly ComposerAttachment[];
 }
 
-/** A queued message open for editing in the composer. */
 export interface QueuedEdit {
   readonly item: StoreItem;
   readonly view: ComposerView;
@@ -22,13 +15,11 @@ export interface QueuedEdit {
   readonly saving: boolean;
 }
 
-/** A composer's draft, and the queued message open in its place, if any. */
 export interface ComposerDraft {
   readonly composer: ComposerView;
   readonly edit: QueuedEdit | undefined;
 }
 
-/** What happens to a composer's draft, for {@linkcode nextDraft}. */
 export type ComposerDraftEvent =
   | { readonly kind: "typed"; readonly document: ComposerDocumentState }
   | { readonly kind: "attached"; readonly attachments: readonly ComposerAttachment[] }
@@ -44,17 +35,11 @@ export type ComposerDraftEvent =
   | { readonly kind: "sent" }
   | { readonly kind: "unsent"; readonly view: ComposerView };
 
-/** What the composer says when a queued message it was editing is gone. */
 export const EDIT_ENDED_NOTICES = {
   sent: "That message was already sent.",
   missing: "That message is no longer queued.",
 } as const;
 
-/**
- * A waiting message with its whole text. `turns.watch` clips each one's text and says so in
- * `clipped`; `chats.read` with `full_inbox` sends them whole. Undefined once the message has left
- * the inbox.
- */
 export async function wholeQueued(
   connection: Connection,
   chat: IdChat,
@@ -66,7 +51,6 @@ export async function wholeQueued(
   return inbox.find((waiting) => waiting.id === item.id);
 }
 
-/** A {@linkcode ComposerView} holding `text`, with the caret at its end. */
 export function textView(text: string): ComposerView {
   return {
     document: { text, selectionStart: text.length, selectionEnd: text.length },
@@ -74,10 +58,8 @@ export function textView(text: string): ComposerView {
   };
 }
 
-/** A {@linkcode ComposerDraft} with nothing typed. */
 export const EMPTY_DRAFT: ComposerDraft = { composer: textView(""), edit: undefined };
 
-/** What the composer shows: the queued message open for editing, else the draft. */
 export function shownView(draft: ComposerDraft): ComposerView {
   return draft.edit?.view ?? draft.composer;
 }
@@ -88,7 +70,6 @@ function updateShown(draft: ComposerDraft, update: (view: ComposerView) => Compo
     : { ...draft, edit: { ...draft.edit, view: update(draft.edit.view) } };
 }
 
-/** What to keep of a draft: an unsaved change to a queued message joins the draft. */
 export function persistedDraft(draft: ComposerDraft): ComposerView {
   const edit = draft.edit;
 
@@ -109,7 +90,6 @@ export function persistedDraft(draft: ComposerDraft): ComposerView {
   };
 }
 
-/** Steps a composer's draft by one {@linkcode ComposerDraftEvent}. */
 export function nextDraft(draft: ComposerDraft, event: ComposerDraftEvent): ComposerDraft {
   switch (event.kind) {
     case "typed":

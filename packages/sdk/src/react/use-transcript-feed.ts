@@ -18,14 +18,9 @@ interface EarlierPages {
   readonly earlier: IdEntry | undefined;
 }
 
-/** A chat's turns with the earlier pages read; see {@linkcode useTranscriptTurns}. */
 export interface TranscriptTurns {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
-  /**
-   * Reads the page of turns before the oldest shown and resolves to how many turns it held.
-   * Undefined when none are older.
-   */
   readonly loadEarlier: (() => Promise<number>) | undefined;
 }
 
@@ -43,11 +38,6 @@ function joinRuns(
   return [...older.filter((run) => !ids.has(run.id)), ...newer];
 }
 
-/**
- * The watched window of turns with the pages read before it through `turns.list`. The pages stay
- * only while the window still starts at the turn they were joined to. With `brief`, the pages are
- * read in the brief form, as the window should be.
- */
 export function useTranscriptTurns(
   connection: Connection,
   chatId: IdChat,
@@ -97,6 +87,7 @@ export function useTranscriptTurns(
 
 const EARLIER_PAGES = 8;
 const MAX_FOLDED_CHATS = 16;
+const MAX_KEPT_PAGES = 32;
 
 async function readPages(
   connection: Connection,
@@ -178,6 +169,8 @@ function olderKey(turn: IdEntry, cursor: string, brief: boolean): string {
   return `${brief ? "brief" : "full"} ${turn} ${cursor}`;
 }
 
+const keptPages = new WeakMap<Connection, Map<string, FeedState<ChatsWorkChange>>>();
+
 interface PagedFeed {
   readonly older: readonly (readonly ChatsStep[])[];
   readonly earlier: string | undefined;
@@ -215,26 +208,11 @@ interface ScopedOlder {
   readonly entries: ReadonlyMap<string, FeedState<ChatsWorkChange>>;
 }
 
-/** Each turn's steps, and the way to read more of a turn; see {@linkcode useTurnSteps}. */
 export interface TurnSteps {
-  /**
-   * Each turn's steps by turn id, joined with the older pages read so far. Every turn is ready at
-   * once. `earlier` on a turn says older steps are still left.
-   */
   readonly work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>;
-  /** Reads the next pages of steps before the ones held for a turn that has `earlier`. */
   readonly loadEarlier: (turn: IdEntry) => Promise<void>;
 }
 
-/**
- * Each turn's steps, taken from the turns themselves as `turns.watch` and `turns.list` send them.
- * When a turn holds only its latest steps, the steps before them are read through `work.list` as
- * soon as it shows, up to eight pages. `earlier` on a ready turn says older steps are still left,
- * and `loadEarlier` reads them. The latest turn keeps the steps its watch has moved past. A page
- * that failed to load is read again once the connection reopens.
- *
- * Pass the same `brief` the turns were read with, so every page of a turn comes in one form.
- */
 export function useTurnSteps(
   connection: Connection,
   chatId: IdChat,
@@ -314,7 +292,8 @@ export function useTurnSteps(
       let earlier = isFolded ? active.earlier : turn.earlier_steps;
       const pages: (readonly ChatsStep[])[] = [];
       while (earlier !== undefined) {
-        const page = older.get(olderKey(turn.id, earlier, brief));
+        const key = olderKey(turn.id, earlier, brief);
+        const page = older.get(key) ?? keptPages.get(connection)?.get(key);
 
         if (page === undefined) {
           if (pages.length === 0) nextPending.push({ turn: turn.id, cursor: earlier });
@@ -330,7 +309,7 @@ export function useTurnSteps(
 
     const key = nextPending.map(({ turn, cursor }) => olderKey(turn, cursor, brief)).join("\n");
     return { work: nextWork, pending: nextPending, pendingKey: key };
-  }, [turns, older, brief, active]);
+  }, [connection, turns, older, brief, active]);
 
   const read = (turn: IdEntry, cursor: string): Promise<void> => {
     const key = olderKey(turn, cursor, brief);
@@ -350,7 +329,19 @@ export function useTurnSteps(
 
     requested.current.add(key);
     return readPages(connection, chatId, turn, cursor, brief, signal).then(
-      (data) => settle({ status: "ready", data }),
+      (data) => {
+        const page: FeedState<ChatsWorkChange> = { status: "ready", data };
+        const settled = data.steps.every(
+          (step) => step.kind !== "tool" || step.outcome !== undefined,
+        );
+        if (settled && !signal.aborted) {
+          const kept = keptPages.get(connection) ?? new Map<string, FeedState<ChatsWorkChange>>();
+          keptPages.set(connection, kept.set(key, page));
+          const [oldest = key] = kept.keys();
+          if (kept.size > MAX_KEPT_PAGES) kept.delete(oldest);
+        }
+        settle(page);
+      },
       (cause: unknown) => {
         requested.current.delete(key);
         settle({

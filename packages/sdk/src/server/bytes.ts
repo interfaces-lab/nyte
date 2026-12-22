@@ -1,9 +1,3 @@
-/**
- * The bytes subprotocol of `/api/data`, the one `ports.forward` hands out tickets for: a TCP-like
- * byte stream with flow control. Each side sends DATA of up to 64 KiB and keeps at most 2 MiB the
- * other side hasn't acknowledged; a reader acknowledges what it has taken in ACKs, and END closes
- * one direction as a TCP half-close does.
- */
 export const BYTES_SUBPROTOCOL = "nyte.data.bytes.v1";
 
 export const BYTES_WINDOW = 2 << 20;
@@ -20,7 +14,6 @@ const NORMAL = 1000;
 const RESET = 4012;
 const MAX_REASON = 123;
 
-/** What `openByteStream` needs of a WebSocket: the browser's, Bun's and Node's all have it. */
 export interface BytesSocket {
   binaryType: string;
   readonly readyState: number;
@@ -35,23 +28,16 @@ export interface BytesSocket {
   addEventListener(type: "error", listener: () => void): void;
 }
 
-/** What the other side sends. Call `taken` once a chunk is passed on, so more can come. */
 export interface ByteStreamEvents {
   data(chunk: Uint8Array): void;
-  /** The other side won't send more. */
   end(): void;
-  /** The stream is over: `null` when both sides ended, the reason when it was reset or lost. */
   closed(error: Error | null): void;
 }
 
 export interface ByteStream {
-  /** Sends `chunk`, resolving once all of it fits in the window. Rejects after the stream closed. */
   write(chunk: Uint8Array): Promise<void>;
-  /** Says this side won't send more. */
   end(): void;
-  /** Tells the other side `bytes` of what it sent were passed on. */
   taken(bytes: number): void;
-  /** Ends the stream at once, telling the other side why. */
   reset(reason: string): void;
 }
 
@@ -85,10 +71,6 @@ function ticketBytes(ticket: string): Uint8Array {
   return bytes;
 }
 
-/**
- * Redeems `ticket` on `socket`, a WebSocket to the server's `/api/data` opened with
- * {@linkcode BYTES_SUBPROTOCOL}, and answers with the stream once the server welcomes it.
- */
 export function openByteStream(
   socket: BytesSocket,
   ticket: string,

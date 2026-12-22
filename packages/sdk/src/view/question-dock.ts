@@ -2,7 +2,6 @@ import type { ActivityOption, ActivityRecord } from "../server/client.ts";
 import { sameComposerDocument } from "./composer-document.ts";
 import type { ComposerDocumentState } from "./composer-document.ts";
 
-/** One question an activity record asks; see {@linkcode questionFields}. */
 export interface QuestionInfo {
   readonly header: string;
   readonly question: string;
@@ -10,13 +9,8 @@ export interface QuestionInfo {
   readonly multiple: boolean;
 }
 
-/** One list of answers per question, in order; `null` dismisses the question. */
 export type QuestionAnswers = readonly (readonly string[])[];
 
-/**
- * The questions a record asks. A record without typed questions asks one, its actions as the
- * options.
- */
 export function questionFields(record: ActivityRecord): readonly QuestionInfo[] {
   const header = record.title?.trim() || "Question";
   const typed = record.questions ?? [];
@@ -53,14 +47,12 @@ type FieldDraft =
       readonly document: ComposerDocumentState;
     };
 
-/** The owner's answers so far to one record's questions. */
 export interface RequestDraft {
   readonly id: string;
   readonly current: number;
   readonly fields: readonly FieldDraft[];
 }
 
-/** Where sending the owner's answers is: not sent, sending, sent or failed. */
 export type ReplyState =
   | { readonly kind: "idle" }
   | { readonly kind: "pending" }
@@ -86,7 +78,6 @@ interface DockView {
   readonly sendWaits: string | undefined;
 }
 
-/** What the owner does in the question dock, for {@linkcode stepDock}. */
 export type DockEvent =
   | { readonly kind: "select"; readonly label: string }
   | { readonly kind: "document"; readonly document: ComposerDocumentState }
@@ -94,7 +85,6 @@ export type DockEvent =
   | { readonly kind: "advance"; readonly document: ComposerDocumentState | undefined }
   | { readonly kind: "dismiss" };
 
-/** What a {@linkcode DockEvent} leads to, such as sending the answers. */
 export type DockOutcome =
   | { readonly kind: "none" }
   | { readonly kind: "blocked" }
@@ -109,7 +99,6 @@ interface DockStep {
 
 const EMPTY_DOCUMENT: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
 
-/** What the question dock shows for the first record waiting, or `undefined` when none waits. */
 export function dockView(
   asks: readonly ActivityRecord[],
   drafts: readonly RequestDraft[],
@@ -174,7 +163,6 @@ function answersWait(fields: readonly FieldDraft[]): string | undefined {
     : "Choose or type an answer to every question first.";
 }
 
-/** Steps the question dock by one {@linkcode DockEvent}. */
 export function stepDock(
   view: DockView,
   drafts: readonly RequestDraft[],

@@ -21,38 +21,23 @@ import type { TurnGroup } from "./turn-groups.ts";
 import { partKey, runState, turnParts } from "./step-parts.ts";
 import type { RunState, TurnPart } from "./step-parts.ts";
 
-/** A turn's steps as a work feed holds them: read, still loading, or failed to read. */
 export type TurnSteps =
   | { readonly status: "ready"; readonly data: { readonly steps: readonly ChatsStep[] } }
   | { readonly status: "idle" | "loading" | "error" };
 
-/** What the working turn's live row reads. */
 export interface LiveRowFacts {
-  /** The turn's last row is a step group still at work, whose headline speaks for the live row. */
   readonly grouped: boolean;
-  /** The run has no tool in flight and isn't waiting out a retry, so a quiet stretch is the model's. */
   readonly planning: boolean;
-  /**
-   * Text or thinking is in the live items. They stay there until their message is saved, so this
-   * holds after the model moves on to a call whose input doesn't stream.
-   */
   readonly writing: boolean;
-  /** Changes when a part lands or streamed text grows, so the planning clock starts again. */
   readonly newest: string;
-  /** What the run says it waits on, while it waits. */
   readonly waiting: string | undefined;
 }
 
-/**
- * Whose words a message is: the owner's own, a subagent's report with how the run that wrote it
- * ended, or the owner's answer to a question the agent had stopped waiting on.
- */
 export type MessageSource =
   | { readonly kind: "owner" }
   | { readonly kind: "report"; readonly from: IdChat; readonly end: StoreEnd | undefined }
   | { readonly kind: "answer"; readonly question: string };
 
-/** Reads the source of a turn's message, or of one still waiting in the inbox. */
 export function messageSource(message: Pick<ChatsTurn, "from" | "end" | "answers">): MessageSource {
   if (message.from !== undefined) return { kind: "report", from: message.from, end: message.end };
 
@@ -61,65 +46,35 @@ export function messageSource(message: Pick<ChatsTurn, "from" | "end" | "answers
   return { kind: "owner" };
 }
 
-/** One turn as the transcript lays it out; see {@linkcode transcriptTurns}. */
 export interface TurnView {
   readonly turn: ChatsTurn;
-  /** Whose message opens it: only the owner's own is a prompt. */
   readonly source: MessageSource;
-  /**
-   * Its message landed in the run of the turn before it, as a steer or a report taken mid-run
-   * does, so it continues that turn and opens none of its own.
-   */
   readonly joins: boolean;
   readonly latest: boolean;
   readonly run: ChatsRunView | undefined;
   readonly state: RunState;
-  /** The latest turn, while its run goes. */
   readonly working: boolean;
-  /** Whether its steps were read, or failed to read; until then `parts` is empty. */
   readonly loaded: boolean;
-  /** Its steps and live items as parts, in order; see {@linkcode turnParts}. */
   readonly parts: readonly TurnPart[];
-  /** Its parts gathered into the rows the transcript shows; see {@linkcode turnGroups}. */
   readonly groups: readonly TurnGroup[];
-  /**
-   * The turn's answer as the response group that follows `groups`, under the key its text
-   * streamed with, so the row that showed the reply being written is the row that holds the
-   * answer.
-   */
   readonly reply: ResponseGroup | undefined;
-  /**
-   * How long the turn worked before its reply began, from the message that opened its run. Only
-   * the reply that ends a run that did work has it.
-   */
   readonly workedMs: number | undefined;
-  /** The turn's replies with the sequence each was written at, for the unread divider. */
   readonly replies: readonly Reply[];
-  /** The provider error the working run waits out before it tries again. */
   readonly retry: ChatsRetry | undefined;
   readonly live: LiveRowFacts;
-  /** Whether it is the last turn of its run, where the run's failure shows. */
   readonly lastOfRun: boolean;
 }
 
-/** What {@linkcode transcriptTurns} reads: a chat's turns, their runs, steps and live items. */
 export interface TranscriptInput {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
   readonly work: ReadonlyMap<IdEntry, TurnSteps>;
   readonly live: ChatsLive | undefined;
-  /** The chat's canvases by the call that first drew each. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
-  /** The canvases streaming in at calls that haven't finished, by call; the latest turn shows them. */
   readonly drafts?: ReadonlyMap<string, CanvasDraftView>;
-  /** The texts read whole for steps the server sent cut short, by step key. */
   readonly whole?: ReadonlyMap<string, string>;
 }
 
-/**
- * What the run says it waits on, as the live row reads it. A subagent whose delegate call is still
- * running shows in its agents row instead.
- */
 export function waitingLabel(
   waiting: ChatsWaiting | undefined,
   shown: ReadonlySet<string>,
@@ -138,7 +93,6 @@ export function waitingLabel(
 
 type ResponseGroup = Extract<TurnGroup, { readonly kind: "response" }>;
 
-/** A group's key, stable while the group grows and when its streamed text is saved. */
 export function turnGroupKey(group: TurnGroup): string {
   if (group.kind === "part") return partKey(group.part);
   const [first] = group.parts;
@@ -341,18 +295,6 @@ function buildTurnView(
   return { ...inputs, outOpenedWorked, view };
 }
 
-/**
- * Each turn's parts, groups, replies and live row. Only the latest turn takes the live items, and
- * only while its run goes.
- *
- * The views are cached by the chat's first turn. A later call keeps the view of every turn whose
- * inputs are unchanged, so while a run streams only the latest turn is built again, and a page of
- * earlier turns loaded in front builds only that page. When nothing changed, it returns the same
- * array as before. A turn's inputs are the turn, its run and steps, the canvases and whole texts,
- * whether it is the latest, whether the turns beside it share its run, and, for the latest turn
- * while it works, the live items. Inputs are compared by identity, so pass new arrays and maps
- * instead of changing old ones in place.
- */
 export function transcriptTurns({
   turns,
   runs,
@@ -495,22 +437,12 @@ export function transcriptTurns({
   return shown;
 }
 
-/**
- * A message with the turns it heads on screen: its own, then those of the reports and late
- * answers that landed in its run after it. An owner's prompt sticks while its span is in view.
- */
 export interface PromptSpan {
-  /** The turn that opens it. */
   readonly id: IdEntry;
-  /** Its opening turn continues the turn before it; see {@linkcode TurnView.joins}. */
   readonly joins: boolean;
   readonly turns: readonly TurnView[];
 }
 
-/**
- * Cuts the turns into {@linkcode PromptSpan}s. A steer that lands mid-run opens its own, so it
- * takes over from the turn's earlier prompt; a report or late answer that lands mid-run doesn't.
- */
 export function promptSpans(views: readonly TurnView[]): readonly PromptSpan[] {
   const spans: { readonly id: IdEntry; readonly joins: boolean; readonly turns: TurnView[] }[] = [];
 

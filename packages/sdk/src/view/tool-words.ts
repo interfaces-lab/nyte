@@ -1,21 +1,12 @@
 import { formatResetsIn } from "./resets.ts";
 import type { Failure, ToolClass, ToolPart, ToolPhase } from "./step-parts.ts";
 
-/**
- * The tense a tool line speaks in: running, done, or none when the call did
- * not finish and no verb would be true.
- *
- * @category presentation
- */
 export type ToolTense = "running" | "past" | "none";
 
-/** The colour a tool line's status takes. */
 export type ToolTone = "running" | "attention" | "success" | "failure" | "stopped";
 
-/** The word a tool line shows when the call didn't simply finish. */
 export type ToolWord = "Needs input" | "Failed" | "Stopped" | "Interrupted";
 
-/** How a tool call's line reads; see {@linkcode toolStatus}. */
 export interface ToolStatus {
   readonly tense: ToolTense;
   readonly tone: ToolTone;
@@ -30,17 +21,10 @@ const TOOL_STATUS = {
   interrupted: { tense: "none", tone: "stopped", word: "Interrupted" },
 } as const satisfies Record<ToolPhase, ToolStatus>;
 
-/**
- * How a call's line reads in its phase. A call that failed, was stopped or was interrupted has no
- * fitting verb, so its line shows a word instead: "Failed", "Stopped" or "Interrupted".
- *
- * @category presentation
- */
 export function toolStatus(call: Pick<ToolPart, "phase">): ToolStatus {
   return TOOL_STATUS[call.phase];
 }
 
-/** A tool's verb while it runs and once it ran. */
 export type ToolVerbs = Readonly<Record<Exclude<ToolTense, "none">, string>>;
 
 type DelegateClass = Extract<ToolClass, { readonly kind: "delegate" }>;
@@ -79,13 +63,9 @@ const DELEGATE_NOUNS = {
   stop: "stop",
 } as const satisfies Readonly<Record<DelegateRole, string>>;
 
-/** The words a built-in tool has of its own; see {@linkcode namedTool}. */
 export interface NamedTool {
-  /** Its verbs, such as "Searching web" and "Searched web". */
   readonly verbs: ToolVerbs;
-  /** What its line reads after the verb when a call names nothing. */
   readonly detail?: string;
-  /** The input key naming what a call of the tool acted on, which its line reads after the verb. */
   readonly subject?: string;
 }
 
@@ -127,12 +107,10 @@ const NAMED_TOOLS = new Map<string, NamedTool>([
   ["canvas_preview", { verbs: { running: "Previewing canvas", past: "Previewed canvas" } }],
 ]);
 
-/** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
 export function namedTool(name: string): NamedTool | undefined {
   return NAMED_TOOLS.get(name);
 }
 
-/** The verbs a tool line uses for its class. */
 export function toolVerbs(toolClass: ToolClass): ToolVerbs {
   switch (toolClass.kind) {
     case "read":
@@ -160,12 +138,6 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
   }
 }
 
-/**
- * What a verbless line adds after its subject so the tool stays named, since a path alone doesn't
- * tell a read from an edit. A command, a script, an MCP tool or a custom tool needs nothing.
- *
- * @category presentation
- */
 export function toolNoun(toolClass: ToolClass): string | undefined {
   switch (toolClass.kind) {
     case "read":
@@ -190,16 +162,10 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
   }
 }
 
-/**
- * The agent a delegate call names, "subagent" when the call gave no title.
- *
- * @category presentation
- */
 export function delegateSubject(toolClass: DelegateClass): string {
   return toolClass.title ?? "subagent";
 }
 
-/** A path relative to `cwd` when it is inside it. */
 export function tidyPath(path: string, cwd: string | undefined): string {
   if (cwd !== undefined && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
 
@@ -210,11 +176,6 @@ function basename(path: string): string {
   return path.split(/[\\/]/u).at(-1) ?? path;
 }
 
-/**
- * The last segment of a path; the working directory reads as its own name.
- *
- * @category presentation
- */
 export function placeName(path: string, cwd: string | undefined): string {
   const tidy = tidyPath(path, cwd);
 
@@ -242,14 +203,6 @@ function shellScript(command: string): string {
   return double === undefined ? command : double.replaceAll(/\\([$`"\\\n])/gu, "$1");
 }
 
-/**
- * A command on one line, without a leading `cd` into the working directory or a shell wrapper
- * around all of it, so `/bin/zsh -lc 'pnpm test'` reads as `pnpm test`. A wrapper is `sh`, `bash`,
- * `zsh` or `dash`, by name or path, with `-c`, `-lc` or `-lic` and one quoted script. The
- * script's quoting is undone. Any other command stays as it is.
- *
- * @category presentation
- */
 export function condensedCommand(command: string, cwd: string | undefined): string {
   const compact = shellScript(command.trim()).replaceAll(/\s+/gu, " ").trim();
 
@@ -262,12 +215,6 @@ export function condensedCommand(command: string, cwd: string | undefined): stri
   return prefix === undefined ? compact : compact.slice(prefix.length);
 }
 
-/**
- * An elapsed time as a tool or turn shows it: 4.2s, 42s, 5m 3s, 1h 12m. A
- * negative span reads as zero.
- *
- * @category presentation
- */
 export function formatStepDuration(ms: number): string {
   const seconds = Math.max(0, ms) / 1000;
 
@@ -281,12 +228,6 @@ export function formatStepDuration(ms: number): string {
   return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
 }
 
-/**
- * A span in whole seconds, as a settled turn's thinking or a retry countdown
- * shows it: 42s, 5m, 5m 3s, 1h, 1h 12m. A negative span reads as zero.
- *
- * @category presentation
- */
 export function formatWholeDuration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   const minutes = Math.floor(seconds / 60);
@@ -305,15 +246,12 @@ export function formatWholeDuration(ms: number): string {
   return `${String(seconds)}s`;
 }
 
-/** How long a turn worked, as its reply says it: whole seconds, rounded up. */
 export function workedFor(ms: number): string {
   return `Worked for ${formatWholeDuration(Math.ceil(ms / 1000) * 1000)}`;
 }
 
-/** What a failure notice offers to do about it. */
 export type Recovery = "compact" | "sign-in" | "switch-model";
 
-/** What a failed run says; see {@linkcode failureNotice}. */
 export interface FailureNotice {
   readonly text: string;
   readonly tone: "neutral" | "danger";
@@ -336,7 +274,6 @@ function danger(notice: string, recovery?: Recovery): FailureNotice {
   return { text: notice, tone: "danger", recovery };
 }
 
-/** What a run's failure says at `now`, and what the owner can do about it. */
 export function failureNotice(failure: Failure, now = Date.now()): FailureNotice {
   switch (failure.class) {
     case "aborted":
@@ -369,5 +306,4 @@ export function failureNotice(failure: Failure, now = Date.now()): FailureNotice
   }
 }
 
-/** What the live row says while the agent plans. */
 export const PLANNING_LABEL = "Planning next moves";

@@ -5,12 +5,6 @@ function jsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Checks a parsed JSON text frame field by field and returns it as the {@linkcode Frame} its
- * `type` names. It returns undefined for a frame whose type this client doesn't know, or that
- * lacks a field its type needs. In a response, an error that isn't an object counts as no error,
- * an unknown error code reads as `internal`, and a message that isn't a string reads as empty.
- */
 export function readFrame(value: unknown): Frame | undefined {
   if (!jsonObject(value)) return undefined;
   const { type, id } = value;

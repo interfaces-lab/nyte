@@ -20,6 +20,7 @@ export * from "./model-modes.ts";
 export * from "./model-picker.ts";
 export * from "./open-asks.ts";
 export * from "./part-keys.ts";
+export * from "./plan-limits.ts";
 export * from "./plan-steps.ts";
 export * from "./prompt-history.ts";
 export * from "./prompt-recall.ts";

@@ -1,12 +1,10 @@
 import type { ExtensionsListed as CommandInfo } from "../server/client.ts";
 
-/** A slash command typed in the composer, as {@linkcode parseSlashCommand} reads it. */
 export interface ParsedSlashCommand {
   readonly name: string;
   readonly argument: string;
 }
 
-/** Reads a draft that starts with a known `/command`, or `undefined`. */
 export function parseSlashCommand(
   draft: string,
   commands: readonly CommandInfo[],

@@ -16,16 +16,10 @@ import { partKeys } from "./part-keys.ts";
 import { namedTool } from "./tool-words.ts";
 import type { ToolVerbs } from "./tool-words.ts";
 
-/**
- * What a delegate call does with a subagent: start one and wait for its report (`task`), start one
- * in the background (`create`), send it a message, wait on it, read its chat, or stop it.
- */
 export type DelegateRole = "task" | "create" | "send" | "await" | "read" | "stop";
 
-/** What kind of tool a call is, with what its line names. */
 export type ToolClass =
   | {
-      /** A call whose input the model is still writing, so only its tool is known. */
       readonly kind: "pending";
       readonly tool: "read" | "edit" | "search" | "shell";
     }
@@ -34,134 +28,102 @@ export type ToolClass =
   | { readonly kind: "edit"; readonly path: string }
   | {
       readonly kind: "search";
-      /** The pattern searched for, or the glob files were found by. */
       readonly query: string;
-      /** The folder it searched in, when the call named one. */
       readonly path?: string;
-      /** It found files by name, not text in them. */
       readonly files: boolean;
     }
   | {
       readonly kind: "shell";
       readonly command: string;
-      /** What the agent said the command does, when it said. */
       readonly description?: string;
     }
   | {
       readonly kind: "delegate";
       readonly role: DelegateRole;
-      /** The subagent's title as its chat's row shows it, or null when the call gave none. */
       readonly title: string | null;
-      /** The subagent's chat, or null until the server names it. */
       readonly child: IdChat | null;
     }
   | { readonly kind: "script" }
   | {
       readonly kind: "mcp";
-      /** The MCP server the tool belongs to. */
       readonly server: string;
-      /** The tool's title, or its name when the server gave no title. */
       readonly title: string;
     }
   | {
       readonly kind: "custom";
-      /** What the line calls the tool: its title, or its name. */
       readonly name: string;
-      /** Its own words, such as "Searching web". Without them its line reads "Ran <name>". */
       readonly verbs?: ToolVerbs;
-      /** What the call acted on, read after its verb. */
       readonly detail?: string;
     };
 
-/**
- * How far a tool call got: running, ended with how, or cut off when its run ended before it did.
- * A call cut off by the owner's stop reads as stopped, and by anything else as interrupted.
- */
 export type ToolPhase = "running" | "ok" | "failed" | "stopped" | "interrupted";
 
-/** Why a run failed, as the server classes it. */
 export type FailureClass = StoreFailure;
 
-/** A run's failure: its class and the server's message. */
 export interface Failure {
   readonly class: FailureClass;
   readonly message: string;
-  /** When the provider said its quota resets, in milliseconds since the epoch. */
   readonly resetsAt?: number;
 }
 
 interface PartBase {
   readonly id: string;
-  /**
-   * Set on a text or thinking part, whose `id` changes when its streamed text is saved, and on a
-   * canvas, whose draft gives way to its version: the key it keeps through that. Read it with
-   * {@linkcode partKey}.
-   */
   readonly key?: string;
   readonly at: number;
-  /** When its step ended, once it did and said so. */
   readonly endedAt?: number;
-  /**
-   * The saved step it was read from, with the entry, result and clipped length its cards read.
-   * A part still streaming, a call a script made and a canvas have none.
-   */
   readonly step?: ChatsStep;
 }
 
-/**
- * A tool call in a turn: the Nyte tool it reads as, how far it got, what it gave back, and the
- * calls it made inside its own.
- */
 export interface ToolPart extends PartBase {
   readonly kind: "tool";
-  /** The tool's name. A browser call is named by its action, such as `browser_open`. */
   readonly name: string;
-  /** The call's input, or null when the step doesn't carry it. */
   readonly args: Readonly<Record<string, unknown>> | null;
   readonly class: ToolClass;
   readonly phase: ToolPhase;
-  /** What it printed so far while it runs; once it ended, its result's text or why it failed. */
   readonly output: string;
-  /** The images it returned, which `/api/attachments` serves by their paths. */
   readonly images: readonly StoreFile[];
-  /** The changes it made to files. */
   readonly edits: readonly ChatsEditView[];
-  /** The calls the tool made inside its own, such as a script's; its step counts the rest. */
   readonly calls?: readonly ToolPart[];
 }
 
 interface ProseBase extends PartBase {
-  /** It is still being written. */
   readonly live: boolean;
   readonly markdown: string;
 }
 
-/** Text the agent wrote in a turn. */
 export type TextPart = ProseBase & { readonly kind: "text" };
 
-/** A thought in a turn. */
 export type ThinkingPart = ProseBase & { readonly kind: "thinking" };
 
-/** Where the chat was compacted, with the summary that took the place of what came before. */
 export type CompactionPart = ProseBase & { readonly kind: "compaction" };
 
-/**
- * A canvas at the call that drew it, right after that call: the version the call drew, or, while
- * the call runs, the draft streaming in. A draft gives way to its version under the same key.
- */
 export type CanvasPart = PartBase & { readonly kind: "canvas" } & (
     | { readonly canvas: CanvasView; readonly draft?: undefined }
     | { readonly canvas?: undefined; readonly draft: CanvasDraftView }
   );
 
+const UNSUPPORTED: Omit<ToolPart, "id" | "at"> = {
+  kind: "tool",
+  name: "",
+  args: null,
+  class: {
+    kind: "custom",
+    name: "Unsupported",
+    verbs: { running: "Unsupported", past: "Unsupported" },
+    detail: "Update Nyte to see this step",
+  },
+  phase: "ok",
+  output: "",
+  images: [],
+  edits: [],
+};
+
 function canvasKey(call: string): string {
   return `canvas:call:${call}`;
 }
 
-/** One piece of a turn. See {@linkcode turnParts}. */
 export type TurnPart = ToolPart | TextPart | ThinkingPart | CompactionPart | CanvasPart;
 
-/** What a part is keyed by on screen, the same while it streams and once it is saved. */
 export function partKey(part: Pick<TurnPart, "id" | "key">): string {
   return part.key ?? part.id;
 }
@@ -332,32 +294,14 @@ function toolClassFor(
     : { kind: "custom", name: shown, verbs, detail };
 }
 
-/**
- * The class of a tool step, read from the server's `tool.kind`, the tool's name and its input.
- *
- * - An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's own.
- * - A browser call reads as its action, such as `browser_open`.
- * - A call whose input hasn't come is `pending`, and reads as its tool alone, such as "Editing".
- * - A `list` with no path lists the chat's folder.
- * - A delegate is titled as the server titles its chat, by its `title` or its task's first line
- *   cut to 60 characters, so a card and the chat's row agree.
- * - An MCP tool reads as its title in its server, from its extension or from its
- *   `mcp__<server>__<tool>` name.
- * - A tool with words of its own reads by them. One without reads as the title its extension gave
- *   it.
- * - A step the server can't classify, such as an engine's own tool that no extension presents,
- *   falls back to its name and reads as "Ran <name>".
- */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
 ): ToolClass {
   return toolClassFor(step, actionCall(step.name ?? "", step.input, step.label));
 }
 
-/** How the run that wrote a turn ended, or that it still runs. */
 export type RunState = "running" | "completed" | "stopped" | "failed";
 
-/** Reads a run's status as a {@linkcode RunState}. */
 export function runState(run: ChatsRunView | undefined): RunState {
   switch (run?.status) {
     case "queued":
@@ -375,11 +319,6 @@ export function runState(run: ChatsRunView | undefined): RunState {
   }
 }
 
-/**
- * A run's failure, with the class its engine gave it, or undefined when the run didn't fail. A
- * failed run without a class is classed from the words of its error. A chat's row carries its
- * newest run's failure, so pass the row to read it the same way.
- */
 export function runFailure(
   run: Pick<ChatsRunView, "status" | "error" | "failure" | "resets_at"> | undefined,
 ): Failure | undefined {
@@ -466,25 +405,14 @@ function nestedPart(nested: ChatsCallView, run: RunState): ToolPart {
   };
 }
 
-/** What {@linkcode turnParts} reads: a turn's steps, its live items and its run. */
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
-  /** The live items of the chat's live run; only the latest turn passes any. */
   readonly live: readonly ChatsLiveItem[];
-  /** The turn's answer; its text renders as the reply, not as a step. */
   readonly answer: IdEntry | undefined;
-  /** The state of the turn's run, which decides whether a call with no result still runs. */
   readonly run: RunState;
-  /** The chat's canvases by the call that first drew each; each shows right after its call. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
-  /**
-   * The canvases streaming in at calls that haven't finished, by call. Each shows right after its
-   * call, or after the live parts before the call is saved, until its version is listed.
-   */
   readonly drafts?: ReadonlyMap<string, CanvasDraftView>;
-  /** The turn the steps are of, which keys the parts of its first message apart from other turns'. */
   readonly turn?: IdEntry;
-  /** The texts read whole for steps the server sent cut short, by step key. */
   readonly whole?: ReadonlyMap<string, string>;
 }
 
@@ -568,17 +496,6 @@ function resolveCanvasPart(
   return part;
 }
 
-/**
- * Reads a turn's steps, then its live thinking, text and calls not yet saved, as the parts the
- * transcript lays out, in order. Each step shows once. A call with no result runs while the run
- * does, and is stopped or interrupted once the run ends without it. An open call shows its live
- * progress as its output. A canvas follows the call that first drew it, and the answer's text is
- * left out for the reply.
- *
- * The parts read from `steps` are cached by that array, so calling it again with the same steps,
- * as a stream of live items does, rebuilds only the live parts. Pass a new array when the steps
- * change.
- */
 export function turnParts({
   steps,
   live,
@@ -695,6 +612,9 @@ export function turnParts({
           if (canvasPart !== undefined) built.push(canvasPart);
           break;
         }
+        default:
+          lastAt = parseTimestampMs(step.created_at);
+          built.push({ ...UNSUPPORTED, id: step.key, at: lastAt, endedAt: lastAt });
       }
     }
 
@@ -750,6 +670,7 @@ export function turnParts({
       name: called.name,
       args: called.input ?? null,
       class: toolClassFor(item, called),
+      calls: item.calls?.map((nested) => nestedPart(nested, run)),
       phase: "running",
       output: item.text,
       images: NONE,

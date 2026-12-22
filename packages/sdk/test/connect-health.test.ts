@@ -2,107 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { open, webSocketDial } from "../src/connect/index.ts";
 import type { ConnectionState, WebSocketLike } from "../src/connect/index.ts";
 import type { ServerSocket } from "../src/server/client.ts";
-
-type Listener = (event: { readonly data: unknown }) => void;
-
-interface Request {
-  readonly id: string;
-  readonly method: string;
-  readonly params: unknown;
-}
-
-interface FakeSocket extends ServerSocket {
-  readonly requests: Request[];
-  answer(id: string, result: object): void;
-  emit(id: string, event: object): void;
-}
-
-interface FakeHost {
-  readonly sockets: FakeSocket[];
-  readonly dialledAt: number[];
-  reachable: boolean;
-  opens: boolean;
-  reply: (socket: FakeSocket, request: Request) => void;
-  readonly dial: () => ServerSocket;
-}
-
-const INFO = { version: "fake", build: "fake", id: "server_fake", name: "fake" };
-
-function fakeHost(): FakeHost {
-  const host: FakeHost = {
-    sockets: [],
-    dialledAt: [],
-    reachable: true,
-    opens: true,
-    reply: (socket, request) => {
-      if (request.method.endsWith(".watch")) return;
-      socket.answer(request.id, request.method === "server.version" ? INFO : {});
-    },
-    dial: () => {
-      const listeners: Record<"open" | "close" | "message", Listener[]> = {
-        open: [],
-        close: [],
-        message: [],
-      };
-      let readyState = 0;
-      const socket: FakeSocket = {
-        requests: [],
-        get readyState() {
-          return readyState;
-        },
-        send(data) {
-          const frame: unknown = JSON.parse(String(data));
-          if (typeof frame !== "object" || frame === null) return;
-          if (!("method" in frame) || !("id" in frame)) return;
-          const request = {
-            id: String(frame.id),
-            method: String(frame.method),
-            params: "params" in frame ? frame.params : undefined,
-          };
-          socket.requests.push(request);
-          queueMicrotask(() => host.reply(socket, request));
-        },
-        close() {
-          if (readyState === 3) return;
-          readyState = 3;
-          for (const listener of listeners.close) listener({ data: null });
-        },
-        addEventListener(type: keyof typeof listeners, listener: Listener) {
-          listeners[type].push(listener);
-        },
-        answer(id, result) {
-          if (readyState !== 1) return;
-          const data = JSON.stringify({ type: "response", id, result });
-          for (const listener of listeners.message) listener({ data });
-        },
-        emit(id, event) {
-          if (readyState !== 1) return;
-          const data = JSON.stringify({ type: "event", id, event });
-          for (const listener of listeners.message) listener({ data });
-        },
-      };
-      host.sockets.push(socket);
-      host.dialledAt.push(Date.now());
-      const { reachable, opens } = host;
-      queueMicrotask(() => {
-        if (!reachable) return socket.close();
-        if (!opens) return;
-        readyState = 1;
-        for (const listener of listeners.open) listener({ data: null });
-      });
-      return socket;
-    },
-  };
-  return host;
-}
-
-const tick = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
-const asked = (socket: FakeSocket | undefined, method: string): number =>
-  socket?.requests.filter((request) => request.method === method).length ?? 0;
-const states = (sockets: FakeSocket[]): number[] => sockets.map((socket) => socket.readyState);
-const suspend = (ms: number): void => {
-  vi.setSystemTime(Date.now() + ms);
-};
+import { asked, fakeHost, INFO, states, suspend, tick } from "./fake-host.ts";
+import type { FakeSocket, Listener } from "./fake-host.ts";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -635,6 +536,78 @@ test("a resume cuts a probe already waiting on a silent server to 2 s", async ()
 
   connection.resume();
   await tick(2000);
+  expect(states(host.sockets)).toEqual([3, 1]);
+  connection.close();
+});
+
+test("a wake that follows a resume gives the server its full time from the wake, and drops nothing that answers in it", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+
+  const late: { socket: FakeSocket; id: string }[] = [];
+  host.reply = (socket, request) => {
+    if (socket === host.sockets[0]) late.push({ socket, id: request.id });
+  };
+  suspend(20_000);
+  connection.resume();
+  await tick(1500);
+  connection.wake();
+  await tick(1400);
+  expect(states(host.sockets)[0]).toBe(1);
+  expect(connection.state.get().kind).toBe("open");
+
+  for (const { socket, id } of late) socket.answer(id, INFO);
+  await tick(5000);
+  expect(states(host.sockets)).toEqual([1, 3]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a wake asks again of a probe already waiting, so a message from before it doesn't hide a dead connection", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+  const dead = host.sockets[0];
+  host.reply = (socket, request) => {
+    if (socket !== dead) socket.answer(request.id, INFO);
+  };
+  await tick(20_000);
+  expect(asked(dead, "server.version")).toBe(2);
+  dead?.emit("any", {});
+  await tick(1500);
+  expect(states(host.sockets)).toEqual([1]);
+
+  connection.wake();
+  await tick(200);
+  expect(states(host.sockets)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a wake waits two round trips of this link before it dials a replacement, so a slow link that works never gets one", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    setTimeout(() => socket.answer(request.id, INFO), 160);
+  };
+  const connection = open(host.dial);
+  await tick(2000);
+  expect(connection.state.get().kind).toBe("open");
+
+  connection.wake();
+  await tick(5000);
+  expect(asked(host.sockets[0], "server.version")).toBe(2);
+  expect(states(host.sockets)).toEqual([1]);
+
+  host.reply = (socket, request) => {
+    if (socket !== host.sockets[0]) setTimeout(() => socket.answer(request.id, INFO), 160);
+  };
+  connection.wake();
+  await tick(319);
+  expect(host.sockets).toHaveLength(1);
+  await tick(1);
+  expect(host.sockets).toHaveLength(2);
+  await tick(160);
   expect(states(host.sockets)).toEqual([3, 1]);
   connection.close();
 });

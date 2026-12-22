@@ -4,14 +4,8 @@ import { messageSource } from "./transcript-turns.ts";
 
 const RECALLED_PROMPTS = 10;
 
-/** Which way a recall walks through earlier prompts. */
 export type RecallDirection = "older" | "newer";
 
-/**
- * The chat's last prompts the person wrote, newest first. A turn is a prompt when it starts its
- * run: a steer joins the run before it. `rest` holds turns read but not yet taken, newest first;
- * the oldest of them waits for its older neighbour, and a clipped one for its whole text.
- */
 export interface PromptHistory {
   readonly prompts: readonly string[];
   readonly rest: readonly ChatsTurn[];
@@ -23,16 +17,11 @@ interface PromptPage {
   readonly earlier?: IdEntry;
 }
 
-/** How {@linkcode readPrompts} reads a chat's turns; see {@linkcode promptReader}. */
 export interface PromptReader {
   readonly page: (before: IdEntry) => Promise<PromptPage>;
   readonly whole: (entry: IdEntry) => Promise<string>;
 }
 
-/**
- * A {@linkcode PromptReader} over a connection: `turns.list` pages and `entries.read` for a clipped
- * prompt.
- */
 export function promptReader(connection: Connection, chat: IdChat): PromptReader {
   return {
     page: (before) => connection.call("turns.list", { chat, before }),
@@ -44,15 +33,12 @@ export function promptReader(connection: Connection, chat: IdChat): PromptReader
   };
 }
 
-/** A {@linkcode PromptHistory} with nothing read. */
 export const NO_PROMPTS: PromptHistory = { prompts: [], rest: [], before: null };
 
-/** The prompts in the turns already watched, or {@linkcode NO_PROMPTS}. */
 export function loadedPrompts(view: PromptPage | undefined): PromptHistory {
   return view === undefined ? NO_PROMPTS : morePrompts(NO_PROMPTS, view);
 }
 
-/** Adds an older page of turns to the history. */
 export function morePrompts(history: PromptHistory, page: PromptPage): PromptHistory {
   return taken({
     prompts: history.prompts,
@@ -61,12 +47,10 @@ export function morePrompts(history: PromptHistory, page: PromptPage): PromptHis
   });
 }
 
-/** Whether older prompts may be left to read. */
 export function hasMore(history: PromptHistory): boolean {
   return history.rest.length > 0 || history.before !== null;
 }
 
-/** Reads older turns until the history holds `count` prompts or none are left. */
 export async function readPrompts(
   reader: PromptReader,
   history: PromptHistory,

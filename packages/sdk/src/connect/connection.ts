@@ -1,4 +1,4 @@
-import { connect, methods, patchFailed, schemaHash, ServerError } from "../server/client.ts";
+import { api, connect, methods, patchFailed, ServerError } from "../server/client.ts";
 import type {
   Method,
   Params,
@@ -15,33 +15,16 @@ import type { Outbox, OutboxStore, Upload } from "./outbox.ts";
 
 export type { CallOptions, Serving } from "../server/client.ts";
 
-/**
- * Makes a new socket to the server's control socket each time {@linkcode open} connects or
- * reconnects, such as `webSocketDial(url)`. `serve` names the services the connection answers,
- * when it serves any. A `reason` on the socket's `close` event becomes the `away` state's reason.
- */
 export type Dial = (serve?: readonly string[]) => ServerSocket;
-/** What the server says about itself when a connection opens. */
 export type ServerInfo = Result<"server.version">;
 
-/**
- * Why a connection stopped trying: `other-server` when a server other than
- * {@linkcode OpenOptions.server} answered, `unpaired` when the server doesn't know this device,
- * such as after the owner removed it. Pair again, then open a new connection.
- */
 export type RefusedReason = "other-server" | "unpaired";
 
-/**
- * Where a {@linkcode Connection} is. `away` retries on its own, sooner on
- * {@linkcode Connection.wake}; `since` is when it lost the server and stays put across retries.
- * `unstable` says the server kept closing the connection soon after it opened, so retries come
- * less often: that is a fault to show, though it still retries. `refused` and `closed` are final.
- *
- * @see {@linkcode Connection.state}
- */
+export type Fit = "fits" | "update_client" | "update_server";
+
 export type ConnectionState =
   | { readonly kind: "connecting" }
-  | { readonly kind: "open"; readonly server: ServerInfo; readonly sameSchema: boolean }
+  | { readonly kind: "open"; readonly server: ServerInfo; readonly fit: Fit }
   | {
       readonly kind: "away";
       readonly reason: string;
@@ -51,57 +34,21 @@ export type ConnectionState =
   | { readonly kind: "refused"; readonly reason: RefusedReason; readonly message: string }
   | { readonly kind: "closed" };
 
-/** How {@linkcode open} connects. */
 export interface OpenOptions {
-  /** Where queued messages are kept across restarts. @default memoryOutbox() */
   readonly outbox?: OutboxStore;
-  /**
-   * Puts a queued message's local files on the server's host before it is sent. Without it, a
-   * message can carry only files already uploaded.
-   */
   readonly upload?: Upload;
-  /** The server id this device paired with; another server answering is refused. */
   readonly server?: string;
-  /** The services this connection answers for the server, such as `canvas`. */
   readonly serving?: Serving;
-  /**
-   * Resolves when a dial can reach the server, such as once a VPN is up; each dial waits on it.
-   * The wait counts toward neither the dial deadline nor the backoff, and the state stays as it
-   * was. `signal` aborts when the connection closes.
-   */
   readonly ready?: (signal: AbortSignal) => Promise<void>;
+  readonly onUnsupported?: (method: Method) => void;
 }
 
-/**
- * A connection to the server that reconnects on its own. A stream the API marks repeatable is sent
- * alongside the handshake, which saves a round trip. Every other call waits for the connection to
- * open. A dropped call is sent again only when the API says it may be. A dropped `turns.watch`
- * picks up after the last event it delivered. A repeatable stream whose event patch can't be
- * applied opens again from a full event, up to twice in a row.
- *
- * @see {@linkcode open}
- */
 export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
-  /** Where the connection is, as it changes. */
   readonly state: Live<ConnectionState>;
-  /** When the next retry is due while the connection waits to dial again, for diagnostics. */
   readonly retry: Live<number | undefined>;
-  /** Messages queued to send, kept across drops and, with an {@linkcode OutboxStore}, restarts. */
   readonly outbox: Outbox;
-  /**
-   * Dials now instead of waiting, once per wait, and checks that an open connection still answers.
-   * An open connection that has been quiet longer than the server keeps one is dropped and dialled
-   * again at once. For any other, a second dial races the check, and whichever answers first is
-   * kept. Call it when the network or the route to the server changes.
-   */
+  supports<M extends Method>(method: M, param?: keyof Params<M> & string): boolean;
   wake(): void;
-  /**
-   * Tells the connection the app is back from a suspension, which can silently kill its socket or a
-   * dial under way. A dial under way, or a wait to retry, gives way to a new dial at once. An open
-   * connection that has been quiet longer than the server keeps one is dropped and dialled again
-   * at once. Any other is dropped when it doesn't answer within 2 s. A drop this causes doesn't
-   * count toward making the connection unstable. Call it when the app returns to the foreground.
-   */
   resume(): void;
 }
 
@@ -115,6 +62,7 @@ const DIAL_DEADLINE_MS = 15_000;
 const WAKE_REDIALS_AFTER_MS = 5000;
 const WAKE_QUIET_MS = 1000;
 const WAKE_RACE_MS = 110;
+const WAKE_LONGEST_RACE_MS = 1000;
 const WAKE_PROBE_MS = 3000;
 const WAKE_STALE_PROBE_MS = 1500;
 const WAKE_STALE_QUIET_MS = 10_000;
@@ -128,6 +76,7 @@ const SILENT = "The server didn't answer.";
 interface Dialed {
   readonly socket: ServerSocket;
   readonly server: Server;
+  openedAt: number;
   ended?: string;
 }
 
@@ -145,6 +94,21 @@ interface DialWaiter {
 }
 
 const msg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+const UNSUPPORTED = "This needs a newer Nyte server.";
+
+function judgeFit(server: ServerInfo): Fit {
+  if ((server.oldest_client ?? 0) > api.revision) return "update_client";
+
+  return (server.revision ?? 0) < api.oldestServer ? "update_server" : "fits";
+}
+
+function supportedAt(revision: number, method: Method, param?: string): boolean {
+  const facts = methods[method];
+  const since = param === undefined ? undefined : facts.params?.[param];
+
+  return Math.max(facts.since ?? 0, since ?? 0) <= revision;
+}
+
 const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
 function eventSequence(value: unknown): string | undefined {
@@ -165,25 +129,6 @@ function watchParams<M extends Stream>(
   return params;
 }
 
-/**
- * Opens a connection to the server through `dial`, retrying with backoff while it is away.
- *
- * A connection that stayed open 5 s and carried more than its handshake is healthy; when it drops,
- * the next dial goes at once. Every failed dial, and every drop before a connection was healthy,
- * doubles the wait from 250 ms up to 5 s. Three such drops in a row make the connection unstable,
- * and its waits grow up to 30 s. It never stops retrying until it is closed or refused.
- *
- * When the server has sent nothing for 10 s, the connection asks whether it is still there. This
- * also keeps the server hearing from the client. The connection is dropped when 15 s pass without
- * an answer. A wake after 45 s of silence, longer than the server keeps a silent connection, drops
- * it and dials again at once.
- *
- * @example
- * ```ts
- * const connection = open(webSocketDial(url), { server: pairedServerId, outbox: store });
- * connection.state.subscribe(() => render(connection.state.get()));
- * ```
- */
 export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const state = cell<ConnectionState>({ kind: "connecting" });
   const retry = cell<number | undefined>(undefined);
@@ -194,12 +139,14 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let dialing:
     | { readonly started: number; readonly quit: AbortController; readonly server: Server }
     | undefined;
+  let revision: number | undefined;
   let failures = 0;
   let earlyDrops = 0;
   let skipWait = false;
   let wakeSpent = false;
   let openedAt = 0;
   let heardAt = -Infinity;
+  let roundTripMs = 0;
   let activeProbe: Probe | undefined;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   let gated = false;
@@ -261,7 +208,10 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const dialServer = (): Dialed => {
     const socket = serve.length > 0 ? dial(serve) : dial();
     const server = connect(socket, serve.length > 0 ? options.serving : undefined);
-    const link: Dialed = { socket, server };
+    const link: Dialed = { socket, server, openedAt: Date.now() };
+    socket.addEventListener("open", () => {
+      link.openedAt = Date.now();
+    });
     socket.addEventListener("close", (event?: { readonly reason?: string }) => {
       if (event?.reason) link.ended = event.reason;
       drop(server, link.ended ?? CLOSED);
@@ -291,9 +241,10 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     throw stopped();
   };
 
-  const adopt = (server: Server, info: ServerInfo): void => {
+  const adopt = ({ server, openedAt: linkOpenedAt }: Dialed, info: ServerInfo): void => {
     current = server;
     openedAt = Date.now();
+    roundTripMs = openedAt - linkOpenedAt;
     heardAt = -Infinity;
     clearTimeout(heartbeat);
     const beat = (): void => {
@@ -302,7 +253,8 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       heartbeat = setTimeout(beat, HEARTBEAT_MS);
     };
     heartbeat = setTimeout(beat, HEARTBEAT_MS);
-    state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
+    revision = info.revision ?? 0;
+    state.set({ kind: "open", server: info, fit: judgeFit(info) });
   };
 
   const attempt = async (): Promise<Server> => {
@@ -323,7 +275,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       refuseOther(info);
       connecting = null;
       if (earlyDrops < UNSTABLE_AFTER_EARLY_DROPS) wakeSpent = false;
-      adopt(server, info);
+      adopt(link, info);
       return server;
     } catch (cause) {
       server.close();
@@ -419,6 +371,18 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     });
   };
 
+  const supports = (method: Method, param?: string): boolean =>
+    revision === undefined || supportedAt(revision, method, param);
+
+  const refuseUnsupported = (method: Method, params: object): void => {
+    const sent = Object.entries(params).flatMap(([name, value]) =>
+      value === undefined ? [] : [name],
+    );
+
+    if (supports(method) && sent.every((name) => supports(method, name))) return;
+    throw new ServerError("unsupported", UNSUPPORTED);
+  };
+
   const onLost = (live: Server, method: Method, cause: unknown, signal?: AbortSignal): void => {
     if (
       !(cause instanceof ServerError) ||
@@ -440,6 +404,12 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     for (;;) {
       const live = await connected(opts?.signal);
       try {
+        refuseUnsupported(method, params);
+      } catch (cause) {
+        options.onUnsupported?.(method);
+        throw cause;
+      }
+      try {
         return await live.call(method, params, opts);
       } catch (cause) {
         onLost(live, method, cause, opts?.signal);
@@ -452,7 +422,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const probe = (live: Server): Probe => {
     if (activeProbe?.server === live) return activeProbe;
     activeProbe?.cancel();
-    const asked = Date.now();
+    let asked = Date.now();
     const late = new AbortController();
     let settled = false;
     let woken = false;
@@ -516,7 +486,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         failures = 0;
         earlyDrops = 0;
         wakeSpent = false;
-        adopt(next, info);
+        adopt(link, info);
         late.abort();
         live.close();
       } catch {
@@ -531,10 +501,11 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       wake() {
         if (settled || woken) return;
         woken = true;
+        asked = Date.now();
+        due = Infinity;
         answerBy(asked + (quietFor() >= WAKE_STALE_QUIET_MS ? WAKE_STALE_PROBE_MS : WAKE_PROBE_MS));
-        const wait = asked + WAKE_RACE_MS - Date.now();
-        if (wait > 0) raceTimer = setTimeout(() => void race(), wait);
-        else void race();
+        const wait = Math.min(Math.max(WAKE_RACE_MS, 2 * roundTripMs), WAKE_LONGEST_RACE_MS);
+        raceTimer = setTimeout(() => void race(), wait);
       },
       resume() {
         if (settled) return;
@@ -591,6 +562,9 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       } catch (cause) {
         if (aborted(opts?.signal)) return undefined;
         if (live === undefined) throw cause;
+        if (cause instanceof ServerError && cause.code === "not_found") {
+          refuseUnsupported(method, params);
+        }
         if (patchFailed(cause) && methods[method].repeatable === true && patchFailures < 2) {
           patchFailures += 1;
           lastSequence = undefined;
@@ -617,6 +591,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }),
     call,
     watch,
+    supports,
     wake() {
       const live = current;
       if (live === null) {

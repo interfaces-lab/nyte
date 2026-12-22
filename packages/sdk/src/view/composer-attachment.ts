@@ -1,6 +1,5 @@
 import type { StoreFile } from "../server/client.ts";
 
-/** A file the composer has put on the server's host; a send names `upload.path`. */
 export type ComposerAttachment =
   | {
       readonly kind: "image";

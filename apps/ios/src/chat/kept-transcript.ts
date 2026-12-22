@@ -1,4 +1,4 @@
-import { schemaHash } from "@nyte-ai/sdk/server";
+import { api } from "@nyte-ai/sdk/server";
 import type { ChatsChange, IdChat } from "@nyte-ai/sdk/server";
 import { keptGroup, utf8Bytes } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
@@ -46,7 +46,7 @@ export function sameSettledSnapshot(a: SettledSnapshot, b: SettledSnapshot): boo
 
 const transcripts = keptGroup<ChatsChange>({
   name: "transcript",
-  version: `${String(FORMAT)}:${schemaHash}`,
+  version: `${String(FORMAT)}:${String(api.revision)}`,
   limit: 20,
   maxBytes: KEPT_TRANSCRIPT_BYTES,
 });

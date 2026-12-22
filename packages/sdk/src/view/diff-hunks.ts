@@ -1,10 +1,8 @@
-/** One line of a hunk: kept on both sides, added on the new side, or removed from the old. */
 export interface HunkLine {
   readonly kind: "context" | "add" | "remove";
   readonly text: string;
 }
 
-/** One hunk of a unified diff: where it sits on each side, the text after its `@@` header, and its lines. */
 export interface Hunk {
   readonly oldStart: number;
   readonly oldLines: number;
@@ -14,7 +12,6 @@ export interface Hunk {
   readonly lines: readonly HunkLine[];
 }
 
-/** A diff line as a list draws it: a hunk header, or a line numbered on the side it belongs to. */
 export type DiffLine =
   | { readonly kind: "hunk"; readonly text: string }
   | {
@@ -27,10 +24,8 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/u;
 
 const CONTEXT_LINES = 3;
 
-/** The most lines an edit may change before {@linkcode lineDiffHunks} gives up on it. */
 export const LINE_DIFF_EDITS = 1000;
 
-/** The hunks of one file's unified diff, as `git.patches` sends it; the file headers are skipped. */
 export function readHunks(patch: string): readonly Hunk[] {
   const lines = patch.split("\n");
 
@@ -93,12 +88,10 @@ export function readHunks(patch: string): readonly Hunk[] {
   return hunks;
 }
 
-/** How many lines {@linkcode diffLines} makes of `hunks`, their headers included. */
 export function diffLineCount(hunks: readonly Hunk[]): number {
   return hunks.reduce((count, hunk) => count + hunk.lines.length + 1, 0);
 }
 
-/** The diff's first `limit` lines, numbered on the new side and, for removals, the old side. */
 export function diffLines(hunks: readonly Hunk[], limit: number): DiffLine[] {
   const lines: DiffLine[] = [];
 
@@ -214,10 +207,6 @@ function editSteps(before: readonly string[], after: readonly string[]): Step[] 
   return steps.reverse();
 }
 
-/**
- * The hunks that turn `before` into `after`, with three lines of context, as `git diff` would
- * print them. Undefined when the texts differ in more than `LINE_DIFF_EDITS` lines.
- */
 export function lineDiffHunks(before: string, after: string): readonly Hunk[] | undefined {
   const steps = editSteps(textLines(before), textLines(after));
 

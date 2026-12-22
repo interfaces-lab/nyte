@@ -13,7 +13,6 @@ import type {
 
 const DISMISS_ACTION_IDS = new Set(["dismiss", "skip", "cancel", "decline", "deny"]);
 
-/** What `activity.act` takes to answer `record`, or to dismiss it when `answers` is `null`. */
 export function answerParams(
   record: ActivityRecord,
   answers: QuestionAnswers | null,
@@ -48,13 +47,9 @@ type QuestionOutcome =
   | { readonly kind: "sent" }
   | { readonly kind: "failed" };
 
-/**
- * The question a chat waits on and the moves the card makes on it; see {@linkcode useQuestionDock}.
- */
 export interface QuestionDock {
   readonly record: ActivityRecord;
   readonly questions: readonly QuestionInfo[];
-  /** The record takes an answer in the owner's own words; one with only actions takes those. */
   readonly ownWords: boolean;
   readonly field: QuestionInfo;
   readonly current: number;
@@ -65,10 +60,6 @@ export interface QuestionDock {
   readonly settled: boolean;
   readonly error: string | undefined;
   readonly answered: readonly boolean[];
-  /**
-   * Why sending the answers waits, on the last step while a question has neither a choice nor a
-   * typed answer; `undefined` otherwise. {@linkcode advance} sends nothing while it is set.
-   */
   readonly sendWaits: string | undefined;
   readonly isSelected: (label: string) => boolean;
   readonly select: (label: string) => void;
@@ -78,10 +69,6 @@ export interface QuestionDock {
   readonly dismiss: () => Promise<Exclude<QuestionOutcome, { readonly kind: "next" }>>;
 }
 
-/**
- * The question a chat is waiting on, its answers so far, and the moves the card and the composer
- * make on it. `undefined` while no question waits.
- */
 export function useQuestionDock(
   requests: readonly ActivityRecord[],
   act: (params: Params<"activity.act">) => Promise<void>,

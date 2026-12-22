@@ -1,22 +1,13 @@
 import type { ActivityAction, ActivityRecord, IdChat, Params } from "../server/client.ts";
 
-/** What a chat waits on the owner for, its own asks before its subagents'. */
 export interface OpenAsks {
-  /** The questions, in the order the question card takes them. */
   readonly questions: readonly ActivityRecord[];
-  /** The first permission, sign-in or untyped ask, answered with one of its actions or text. */
   readonly approval: ActivityRecord | undefined;
-  /** The first request for a secret. */
   readonly secret: ActivityRecord | undefined;
 }
 
 const NO_CHATS: ReadonlySet<IdChat> = new Set();
 
-/**
- * The blocked records `chat` shows: its own, those no chat holds, then those of `below`, the
- * subagents it started, whose asks hold up its run too. Records from the `terminal` app are left
- * out, since a program waiting in a terminal is answered in that terminal, not in the chat.
- */
 export function openAsks(
   records: readonly ActivityRecord[],
   chat: IdChat,
@@ -39,10 +30,8 @@ export function openAsks(
   };
 }
 
-/** How long a saved secret is kept: a number of days, or `null` to keep it until deleted. */
 export type SecretDays = 1 | 3 | 7 | 30 | null;
 
-/** The lifetimes a secret card offers, the first the default. */
 export const SECRET_LIFETIMES: readonly { readonly days: SecretDays; readonly label: string }[] = [
   { days: 1, label: "Delete after 24 hours" },
   { days: 3, label: "Delete after 3 days" },
@@ -51,7 +40,6 @@ export const SECRET_LIFETIMES: readonly { readonly days: SecretDays; readonly la
   { days: null, label: "Never delete" },
 ];
 
-/** What `activity.act` takes to save `value` as the secret `record` asks for. */
 export function secretParams(
   record: Pick<ActivityRecord, "id">,
   value: string,
@@ -60,7 +48,6 @@ export function secretParams(
   return days === null ? { id: record.id, text: value } : { id: record.id, text: value, days };
 }
 
-/** What `activity.act` takes to decline a secret request: its first action, else a dismissal. */
 export function declineSecretParams(
   record: Pick<ActivityRecord, "id" | "actions">,
 ): Params<"activity.act"> {
@@ -73,7 +60,6 @@ export function declineSecretParams(
 
 const DENY_ACTION_IDS = new Set(["deny", "decline", "reject", "cancel", "skip", "no"]);
 
-/** The action that turns an approval down: one named so, else the last of several. */
 export function denyAction(record: Pick<ActivityRecord, "actions">): ActivityAction | undefined {
   const actions = record.actions ?? [];
 
@@ -83,7 +69,6 @@ export function denyAction(record: Pick<ActivityRecord, "actions">): ActivityAct
   );
 }
 
-/** An approval's heading: its own title, else what kind of ask it is. */
 export function approvalTitle(record: Pick<ActivityRecord, "title" | "kind">): string {
   const title = record.title?.trim();
 
