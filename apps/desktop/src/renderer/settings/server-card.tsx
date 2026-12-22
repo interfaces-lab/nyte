@@ -1,10 +1,8 @@
-import type { Connection } from "@nyte-ai/sdk/connect";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { api } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Popover } from "@nyte-ai/ui/popover";
 import { Row } from "@nyte-ai/ui/row";
-import { intent } from "@nyte-ai/ui/surface-theme";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
@@ -16,21 +14,17 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { useFinishUpdate } from "../sidebar/finish-update.tsx";
-import { waitSentence } from "../sidebar/server-update.ts";
 import { developerMode } from "./general.tsx";
 import { NyteAppIcon } from "./app-icon.tsx";
+import { FactRow } from "./connection-list.tsx";
 import { SettingsCardHead, SettingsSection } from "./rows.tsx";
-import type { ServerState, ServerStatus } from "./server-state.ts";
-import { losesWork, readServerWork, workSentence } from "./server-work.ts";
+import { STATUS_LABEL } from "./server-state.ts";
+import type { ServerState } from "./server-state.ts";
 
-/** What `server.watch` says of the running server. */
 export interface ServerInfo {
   readonly version: string;
   readonly build: string;
-  /** The home folder of the user the server runs as. */
   readonly home?: string;
-  /** When the server started, as an ISO 8601 time. Only a server that reports it sends it. */
   readonly started_at?: string;
 }
 
@@ -38,10 +32,6 @@ type ServerAction = "restart" | "stop" | "start";
 
 const MINUTE = 60_000;
 
-/**
- * How long the server has run at `now`, in its two largest units: "15h 57m", "3d 4h", "12m".
- * Returns `undefined` when `startedAt` isn't a readable time.
- */
 export function formatUptime(startedAt: string, now: number): string | undefined {
   const started = Date.parse(startedAt);
 
@@ -79,15 +69,6 @@ const styles = create({
   },
   term: { color: role.contentSecondary },
   status: { minWidth: 0, fontVariantNumeric: "tabular-nums" },
-  dot: {
-    width: space.s1_5,
-    height: space.s1_5,
-    flexShrink: 0,
-    marginInlineEnd: space.s0_5,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentTertiary,
-  },
-  dotLit: { backgroundColor: role.contentAccent },
   fact: {
     margin: 0,
     overflowWrap: "anywhere",
@@ -105,8 +86,8 @@ function ServerFacts({
 }): ReactElement {
   const developer = usePersisted(developerMode);
   const facts: [string, string][] = [
-    ["Version", info?.version ?? server.drift?.running?.version ?? "—"],
-    ["Build", info?.build ?? server.drift?.running?.build ?? "—"],
+    ["Version", info?.version ?? server.found?.running?.version ?? "—"],
+    ["Build", info?.build ?? server.found?.running?.build ?? "—"],
     ["Home", info?.home ?? "—"],
   ];
 
@@ -117,9 +98,7 @@ function ServerFacts({
         "API",
         server.connection.kind !== "open"
           ? "Not connected"
-          : server.connection.sameSchema
-            ? "Same as this app"
-            : "Another version",
+          : `Revision ${String(server.connection.server.revision ?? 0)}, app ${String(api.revision)}`,
       ],
     );
   }
@@ -155,23 +134,15 @@ function ServerFacts({
   );
 }
 
-function serverDetail(
-  server: ServerState,
-  info: ServerInfo | undefined,
-  now: number,
-  providerName: (provider: string) => string,
-): string {
+function serverDetail(server: ServerState, info: ServerInfo | undefined, now: number): string {
   switch (server.status) {
-    case "update":
-      return server.update?.kind === "waiting"
-        ? waitSentence(server.update.on, providerName)
-        : "Finishing the update…";
     case "starting":
-      return "Connecting…";
+    case "restarting":
     case "stopped":
-      return "Stopped";
+      return STATUS_LABEL[server.status];
+    case "update":
     case "running": {
-      const version = info?.version ?? server.drift?.running?.version;
+      const version = info?.version ?? server.found?.running?.version;
       const uptime =
         info?.started_at === undefined ? undefined : formatUptime(info.started_at, now);
 
@@ -187,54 +158,17 @@ function serverDetail(
   }
 }
 
-const PENDING: Readonly<Record<ServerAction, string>> = {
-  restart: "Restarting…",
-  stop: "Stopping…",
-  start: "Starting…",
-};
-
-/** The server's status as a dot: lit while it runs, in the primary tone when an update waits. */
-export function ServerStatusDot({ status }: { readonly status: ServerStatus }): ReactElement {
-  return (
-    <span
-      aria-hidden="true"
-      {...props(
-        status === "update" ? intent.primary : intent.success,
-        styles.dot,
-        status !== "stopped" && styles.dotLit,
-      )}
-    />
-  );
-}
-
-/**
- * The card at the top of the Server page: the app's icon, how long the server has run and on which
- * build, and Restart, Stop or Start, over the rows in `children`. Restart and Stop ask first only
- * when the server says work would be lost. While the server has an update to finish, the card says
- * what it waits for instead, with Finish Now in Restart's place. `providerName` names the providers
- * in the questions and the wait.
- */
 export function ServerCard({
-  connection,
   server,
   info,
-  providerName,
   children,
 }: {
-  readonly connection: Connection;
   readonly server: ServerState;
   readonly info: ServerInfo | undefined;
-  readonly providerName: (provider: string) => string;
   readonly children?: ReactNode;
 }): ReactElement {
   const bridge = getShellBridge();
   const now = useMinuteClock();
-  const [asking, setAsking] = useState<{
-    readonly action: "restart" | "stop";
-    readonly sentence: string;
-  }>();
-  const [weighing, setWeighing] = useState(false);
-
   const act = useMutation({
     mutationFn: (action: ServerAction) =>
       action === "restart"
@@ -242,12 +176,8 @@ export function ServerCard({
         : action === "stop"
           ? bridge.stopServer()
           : bridge.startServer(),
-    onSuccess: () => {
-      setAsking(undefined);
-      server.refresh();
-    },
+    onSuccess: () => server.refresh(),
     onError: (cause, action) => {
-      setAsking(undefined);
       server.refresh();
       toast.add({
         type: "error",
@@ -256,18 +186,8 @@ export function ServerCard({
     },
   });
 
-  const weigh = (action: "restart" | "stop"): void => {
-    setWeighing(true);
-    void readServerWork(connection).then((work) => {
-      setWeighing(false);
-      if (work !== undefined && !losesWork(work)) act.mutate(action);
-      else setAsking({ action, sentence: workSentence(work, providerName) });
-    });
-  };
-
-  const finish = useFinishUpdate({ connection, update: server.update, providerName });
-  const waiting = server.status === "update" && server.update?.kind === "waiting";
-  const busy = act.isPending || weighing || finish.busy || server.update?.kind === "restarting";
+  const outdated = server.status === "update";
+  const busy = act.isPending || server.status === "restarting";
   const web = bridge.platform === "web";
 
   return (
@@ -277,11 +197,8 @@ export function ServerCard({
         title="Nyte Server"
         detail={
           <>
-            <ServerStatusDot status={server.status} />
             <Row.Description xstyle={styles.status}>
-              {act.isPending && act.variables !== undefined
-                ? PENDING[act.variables]
-                : serverDetail(server, info, now, providerName)}
+              {serverDetail(server, info, now)}
             </Row.Description>
             {server.status !== "stopped" && <ServerFacts server={server} info={info} />}
           </>
@@ -300,48 +217,34 @@ export function ServerCard({
         )}
         {!web && server.status !== "stopped" && (
           <>
-            {waiting ? (
-              <Button
-                variant="solid"
-                tone="primary"
-                pill
-                loading={finish.busy}
-                disabled={busy}
-                onClick={finish.press}
-              >
-                {finish.label}
-              </Button>
-            ) : (
-              <Button variant="outline" pill disabled={busy} onClick={() => weigh("restart")}>
-                Restart…
-              </Button>
-            )}
+            <Button
+              variant={outdated ? "solid" : "outline"}
+              tone={outdated ? "primary" : undefined}
+              pill
+              disabled={busy}
+              onClick={() => act.mutate("restart")}
+            >
+              {outdated ? "Update Server…" : "Restart…"}
+            </Button>
             <Button
               variant="outline"
               tone="danger"
               pill
               disabled={busy}
-              onClick={() => weigh("stop")}
+              onClick={() => act.mutate("stop")}
             >
               Stop…
             </Button>
           </>
         )}
       </SettingsCardHead>
-      {children}
-      {finish.dialog}
-      {asking !== undefined && (
-        <ConfirmDialog
-          open
-          pending={act.isPending}
-          error={undefined}
-          title={asking.action === "restart" ? "Restart Nyte Server?" : "Stop Nyte Server?"}
-          description={asking.sentence}
-          confirmLabel={asking.action === "restart" ? "Restart" : "Stop"}
-          onClose={() => setAsking(undefined)}
-          onConfirm={() => act.mutate(asking.action)}
+      {outdated && (
+        <FactRow
+          title="A newer server comes with this version of Nyte"
+          detail="Updating is optional"
         />
       )}
+      {children}
     </SettingsSection>
   );
 }

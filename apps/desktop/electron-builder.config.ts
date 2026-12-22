@@ -30,6 +30,8 @@ const cliFrom = process.env["NYTE_CLI_FROM"];
 const CLI =
   cliFrom === undefined ? BUILT_CLI : BUILT_CLI.map(({ to }) => ({ from: join(cliFrom, to), to }));
 
+const PAGES = ["index.html", "code.html", "settings.html"];
+
 const CLI_ENTITLEMENTS = join(import.meta.dirname, "..", "tui", "entitlements.plist");
 
 const MACH_O = Buffer.from("cffaedfe", "hex");
@@ -83,10 +85,22 @@ function nativeImages(bytes: Buffer): { readonly offset: number; readonly arch: 
   return images.toSorted((left, right) => left.offset - right.offset);
 }
 
-async function verifyBundledCli(context: AfterPackContext): Promise<void> {
-  if (context.electronPlatformName === "win32") return;
-  const arch = Arch[context.arch];
+async function verifyResources(context: AfterPackContext): Promise<void> {
   const resources = context.packager.getResourcesDir(context.appOutDir);
+
+  for (const page of PAGES) {
+    if ((await stat(join(resources, "ui", page)).catch(() => undefined))?.isFile() !== true) {
+      throw new Error(
+        `The app's UI is missing ${join(resources, "ui", page)}: build apps/desktop first.`,
+      );
+    }
+  }
+
+  if (context.electronPlatformName !== "win32") await verifyBundledCli(context, resources);
+}
+
+async function verifyBundledCli(context: AfterPackContext, resources: string): Promise<void> {
+  const arch = Arch[context.arch];
   const version = context.packager.appInfo.version;
   const stated = (await readFile(join(resources, "nyte.version"), "utf8")).trim();
 
@@ -149,6 +163,7 @@ const mac = {
     { target: "zip", arch: ["arm64"] },
   ],
   hardenedRuntime: true,
+  timestamp: process.env["NYTE_SIGN_TIMESTAMP"],
   forceCodeSigning: true,
   entitlements: "build/entitlements.mac.plist",
   entitlementsInherit: "build/entitlements.mac.plist",
@@ -175,6 +190,7 @@ const mac = {
     sign({
       ...options,
       ignore: (file) =>
+        file.startsWith(join(options.app, "Contents", "Resources", "ui", "/")) ||
         (cliFrom !== undefined &&
           ["nyte", "nyte-tui"].some(
             (name) => file === join(options.app, "Contents", "Resources", name),
@@ -222,6 +238,7 @@ export default {
     "package.json",
     "!node_modules{,/**/*}",
   ],
+  extraResources: [{ from: "out/renderer", to: "ui" }],
   mac: build === PACKAGED_BUILDS.production ? mac : { ...mac, notarize: false },
   dmg: {
     contents: [
@@ -231,7 +248,7 @@ export default {
       { x: 410, y: 540, type: "position", path: ".VolumeIcon.icns" },
     ],
   },
-  afterPack: verifyBundledCli,
+  afterPack: verifyResources,
   linux: {
     target: ["AppImage"],
     category: "Development",

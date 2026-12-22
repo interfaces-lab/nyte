@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   ShellBridge,
-  ShellServerDrift,
+  ShellServerFound,
   ShellServerUpdate,
 } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
@@ -51,7 +51,7 @@ const device = (connected: number): TailscalePairing["devices"][number] => ({
   connected,
 });
 
-const OPEN = { kind: "open", sameSchema: true } as const;
+const OPEN = { kind: "open", fit: "fits" } as const;
 
 const mounted: (() => void)[] = [];
 
@@ -91,32 +91,31 @@ function fakeShell(): string[] {
   return asked;
 }
 
-const SAME: ShellServerDrift = {
+const SAME: ShellServerFound = {
   running: { version: "0.4.0", build: "b1" },
-  installed: { version: "0.4.0", build: "b1" },
 };
 
 const OPEN_STATE: ConnectionState = {
   kind: "open",
-  sameSchema: true,
+  fit: "fits",
   server: { version: "0.4.0", build: "b1", schema: "s", id: "server", name: "Studio" },
 };
 
 function serverState(
-  drift: ShellServerDrift | undefined = SAME,
+  found: ShellServerFound | undefined = SAME,
   connection: ConnectionState = OPEN_STATE,
   update?: ShellServerUpdate,
 ): ServerState {
   return {
-    status: serverStatus(connection, drift, update),
+    status: serverStatus(connection, found, update),
     connection,
-    drift,
+    found,
     update,
     refresh: () => undefined,
   };
 }
 
-function fakeConnection(work: unknown = { runs: [], terminals: [] }): {
+function fakeConnection(): {
   readonly connection: Connection;
   readonly pair: (pairing: TailscalePairing) => Promise<void>;
   readonly rename: (name: string) => Promise<void>;
@@ -169,10 +168,6 @@ function fakeConnection(work: unknown = { runs: [], terminals: [] }): {
         wake();
       }
 
-      if (method === "server.work") {
-        return work instanceof Error ? Promise.reject(work) : Promise.resolve(work);
-      }
-
       return Promise.resolve(
         method === "server.pairing.open"
           ? { link: "nyte://pair?token=t", qr: counted(["1"], "qr"), until: "2099-01-01T00:00:00Z" }
@@ -215,14 +210,7 @@ async function render(
   document.body.append(host);
   const root = createRoot(host);
   act(() =>
-    root.render(
-      <ServerSettings
-        connection={connection}
-        server={server}
-        settings={settings}
-        catalog={undefined}
-      />,
-    ),
+    root.render(<ServerSettings connection={connection} server={server} settings={settings} />),
   );
   mounted.push(() => {
     act(() => root.unmount());
@@ -327,57 +315,33 @@ test("the card says how long the server has run and on which build, with no Stat
   expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
 });
 
-const DRIFTED: ShellServerDrift = {
-  running: { version: "0.4.0", build: "b1" },
-  installed: { version: "0.4.1", build: "b2" },
-};
-
-test("while an update waits, the card says what for and offers Finish Now, with no second version", async () => {
+test("an older server keeps running, and the card says a newer one is there to take or leave", async () => {
   const asked = fakeShell();
-  const server = serverState(DRIFTED, OPEN_STATE, {
-    kind: "waiting",
-    on: [{ kind: "chats", count: 1, provider: "claude-code" }],
-  });
-  await render(
-    fakeConnection({
-      runs: [{ chat: "c", model: { provider: "claude-code" }, fate: "fails" }],
-      terminals: [],
-      documents: [{ path: "/work/a.txt" }],
-    }).connection,
-    server,
-  );
+  const server = serverState(SAME, OPEN_STATE, { kind: "available" });
+  await render(fakeConnection().connection, server);
 
-  expect(STATUS_LABEL[server.status]).toBe("Update almost done");
-  expect(shown()).toContain("Waiting for 1 claude-code chat");
-  expect(shown()).not.toContain("0.4.1");
+  expect(STATUS_LABEL[server.status]).toBe("Update available");
+  expect(shown()).toContain("Running for");
+  expect(shown()).toContain("Updating is optional");
   expect(button("Restart…")).toBeUndefined();
-  expect(button("Stop…")).toBeDefined();
-
-  await press("Finish Now…");
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "Your unsaved changes in a.txt will be lost. This stops 1 claude-code chat.",
-  );
-  expect(asked).toEqual([]);
-  await press("Finish Now");
+  await press("Update Server…");
   expect(asked).toEqual(["restart"]);
 });
 
-test("while an update finishes, the card says so though the connection is gone, and nothing can be pressed", async () => {
+test("while the server restarts, the card says so though the connection is gone, and nothing can be pressed", async () => {
   fakeShell();
-  await render(
-    fakeConnection().connection,
-    serverState(DRIFTED, { kind: "closed" }, { kind: "restarting" }),
-  );
+  const server = serverState(SAME, { kind: "closed" }, { kind: "restarting" });
+  await render(fakeConnection().connection, server);
 
-  expect(shown()).toContain("Finishing the update…");
-  expect(button("Finish Now")).toBeUndefined();
+  expect(STATUS_LABEL[server.status]).toBe("Restarting…");
+  expect(shown()).toContain("Restarting…");
   expect(button("Restart…")?.disabled).toBe(true);
   expect(button("Stop…")?.disabled).toBe(true);
 });
 
 test("an older app, which says nothing of the update, gets the running card on any build", async () => {
   fakeShell();
-  const server = serverState(DRIFTED);
+  const server = serverState(SAME);
   await render(fakeConnection().connection, server);
 
   expect(STATUS_LABEL[server.status]).toBe("Running");
@@ -388,10 +352,7 @@ test("an older app, which says nothing of the update, gets the running card on a
 
 test("a stopped server offers Start, and nothing that needs it running", async () => {
   const asked = fakeShell();
-  await render(
-    fakeConnection().connection,
-    serverState({ installed: { version: "0.4.0", build: "b1" } }, { kind: "closed" }),
-  );
+  await render(fakeConnection().connection, serverState({}, { kind: "closed" }));
 
   expect(shown()).toContain("Stopped");
   expect(shown()).not.toContain("Paired Devices");
@@ -399,58 +360,14 @@ test("a stopped server offers Start, and nothing that needs it running", async (
   expect(asked).toEqual(["start"]);
 });
 
-test("Restart runs at once when the server says nothing would be lost", async () => {
+test("Restart and Stop leave the asking to the app, and ask nothing in the page", async () => {
   const asked = fakeShell();
-  await render(
-    fakeConnection({
-      runs: [{ id: "r", chat: "c", title: "t", status: "running", fate: "resumes" }],
-      terminals: [{ id: "t", name: "zsh", resumes: true }],
-    }).connection,
-  );
+  await render(fakeConnection().connection);
 
   await press("Restart…");
-
-  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
-  expect(asked).toEqual(["restart"]);
-});
-
-test("Stop asks first, naming what it loses, and stops once confirmed", async () => {
-  const asked = fakeShell();
-  await render(
-    fakeConnection({
-      runs: [
-        {
-          id: "r",
-          chat: "c",
-          title: "t",
-          status: "running",
-          model: { provider: "claude-code", id: "opus" },
-          fate: "fails",
-        },
-      ],
-      terminals: [{ id: "t", name: "pnpm dev" }],
-    }).connection,
-  );
-
   await press("Stop…");
-
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "This stops 1 claude-code chat and the pnpm dev terminal.",
-  );
-  expect(asked).toEqual([]);
-  await press("Stop");
-  expect(asked).toEqual(["stop"]);
-});
-
-test("a server that can't count its work is asked about in general terms", async () => {
-  fakeShell();
-  await render(fakeConnection(new Error("unknown method server.work")).connection);
-
-  await press("Restart…");
-
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "Chats pick up where they left off once it starts again.",
-  );
+  expect(asked).toEqual(["restart", "stop"]);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 function declared(
@@ -461,7 +378,7 @@ function declared(
   return { id, title: id, type, source: "server", value };
 }
 
-test("When the Mac sleeps reads and writes agents.sleep, or the two switches before it", () => {
+test("Keep the Mac awake reads and writes agents.sleep, or the two switches before it", () => {
   const merged = [declared("agents.sleep", "pause", "choice")];
   const before = [declared("agents.keep_awake", true), declared("agents.pause_on_sleep", false)];
 

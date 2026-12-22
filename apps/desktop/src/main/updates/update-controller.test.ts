@@ -176,6 +176,17 @@ describe("desktop updates", () => {
     expect(harness.events).toEqual(["cleanup", "install"]);
   });
 
+  test("a relaunch asked for from the ready notice installs without a dialog", async () => {
+    const harness = setup();
+
+    await harness.controller.relaunch();
+    expect(harness.events).toEqual([]);
+    await harness.controller.check();
+    await harness.controller.relaunch();
+    expect(harness.dialogs).toEqual([]);
+    expect(harness.events).toEqual(["cleanup", "install"]);
+  });
+
   test("running work is named as surviving the restart", async () => {
     const harness = setup();
     await harness.controller.check();

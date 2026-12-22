@@ -1,9 +1,20 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeTheme,
+  protocol,
+  screen,
+  session,
+  shell,
+} from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
+import { PREVIEW_SCHEME } from "../shared/file-preview.ts";
 import { REVEAL_BACKSTOP_MS } from "../shared/splash.ts";
 import { errorMessage } from "../shared/error-message.ts";
 import type { ServerActivity } from "../shared/update-state.ts";
@@ -35,41 +46,35 @@ import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
-import type { LocalProxyHandle } from "./local-proxy.ts";
+import type { LocalProxyHandle, LocalProxyOptions } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
+import { stageRuntime } from "./native/runtime.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import {
-  readServerDrift,
-  restartIfSafe,
-  restartServer,
-  startServer,
-  stopServer,
-} from "./server-control.ts";
-import type { ServerControl } from "./server-control.ts";
-import { drifted, ensureServer } from "./server-process.ts";
-import type { ServerStart } from "./server-process.ts";
+import { drifted, ensureServer, runServer, serverStatus } from "./server-process.ts";
+import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
 import type { SettingsServer, SettingsUpdates } from "./settings-verbs.ts";
-import { startSettingsWindow } from "./settings-window.ts";
-import type { SettingsWindow, SettingsWindowStart } from "./settings-window.ts";
+import type { SettingsWindowStart } from "./settings-window.ts";
 import { themeSource } from "./theme-source.ts";
 import { trustAppWindow } from "./trusted-sender.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { takeQuietLaunch } from "./updates/quiet-relaunch.ts";
 import { relaunchWatch } from "./updates/relaunch-watch.ts";
-import { readServerWaits, serverUpdate } from "./updates/server-update.ts";
+import { serverQuestion } from "./server-question.ts";
+import { serverUpdate } from "./updates/server-update.ts";
 import { restartToUpdate, shellUpdates as updatesView } from "./updates/shell-updates.ts";
 import { installStagedBuild, readStagedBuild, watchStagedBuild } from "./updates/staged-build.ts";
 import type { StagedBuild } from "./updates/staged-build.ts";
 import { registerUpdates } from "./updates/updates.ts";
+import { warmSettings } from "./warm-settings.ts";
+import type { WarmSettings } from "./warm-settings.ts";
 import { followSystem, macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
-import { writeAtomically } from "./write-atomically.ts";
 
 const build = app.isPackaged ? findPackagedBuild(app.getName()) : null;
 
@@ -90,7 +95,6 @@ const socketPath = join(nyteHome, "server", "nyte.sock");
 
 const stagedJson = join(nyteHome, "updates", "staged.json");
 
-// WARNING: a development build runs from node_modules, so its staged build replaces the installed app.
 const appBundle = app.isPackaged
   ? dirname(dirname(dirname(process.execPath)))
   : "/Applications/Nyte.app";
@@ -115,13 +119,13 @@ let unregisterSettingsVerbs: (() => void) | undefined;
 let browserPages: BrowserPages | undefined;
 let browserHost: BrowserHost | undefined;
 let codeWindows: CodeWindows | undefined;
-let settingsWindow: SettingsWindow<BrowserWindow> | undefined;
+let settingsWindow: WarmSettings | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
 let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
-let serverControl: Promise<ServerControl> | undefined;
+let serverCommand: Promise<ServerCommand> | undefined;
 let stagedBuild: StagedBuild | undefined;
 let installingStaged = false;
 let stopWatchingStaged: (() => void) | undefined;
@@ -134,20 +138,38 @@ const alerts = new Alerts({
   openChat,
 });
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: PREVIEW_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  },
+]);
+
 surviveClosedPipe(process.stdout);
 surviveClosedPipe(process.stderr);
 
-// WARNING: a second copy would start its proxy on another port and move the windows' origin, and their storage, with it.
 const firstCopy = app.requestSingleInstanceLock();
 
 if (firstCopy) app.on("second-instance", () => void app.whenReady().then(comeForward));
 else app.exit(0);
 
+function rendererSource(): LocalProxyOptions["renderer"] {
+  const port = Number(process.env["NYTE_RENDERER_PORT"]);
+
+  return port > 0
+    ? { port }
+    : {
+        folder: app.isPackaged
+          ? join(process.resourcesPath, "ui")
+          : join(import.meta.dirname, "../renderer"),
+      };
+}
+
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
   firstCopy && process.env["NYTE_RENDERER_URL"] === undefined
     ? startLocalProxy({
         socketPath,
-        rendererPort: Number(process.env["NYTE_RENDERER_PORT"]) || undefined,
+        renderer: rendererSource(),
         portFile: join(app.getPath("userData"), "window-port"),
       })
     : Promise.resolve(undefined);
@@ -211,6 +233,7 @@ function createWindow(
   code?: CodeWindowStart | SettingsWindowStart,
   bounds?: Rect,
 ): BrowserWindow {
+  const settings = code !== undefined && "html" in code;
   const parentBounds =
     parent !== undefined && !parent.isDestroyed() ? parent.getBounds() : undefined;
   const window = new BrowserWindow({
@@ -230,6 +253,8 @@ function createWindow(
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: code === undefined,
+      // WARNING: a throttled renderer drops to background priority, and on a busy Mac Settings then takes seconds to open.
+      backgroundThrottling: !settings,
     },
   });
 
@@ -247,18 +272,19 @@ function createWindow(
     }
     if (shown || window.isDestroyed()) return;
     shown = true;
-    // WARNING: `show` unhides the app, which has to stay hidden after an update it installed on its own.
     if (appHidden()) window.showInactive();
     else window.show();
   };
 
-  windowPresenters.set(window, present);
+  if (!settings) {
+    windowPresenters.set(window, present);
 
-  window.once("ready-to-show", () => {
-    revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
-  });
+    window.once("ready-to-show", () => {
+      revealTimer = setTimeout(present, REVEAL_BACKSTOP_MS);
+    });
 
-  window.webContents.once("did-fail-load", present);
+    window.webContents.once("did-fail-load", present);
+  }
   window.on("page-title-updated", (event) => event.preventDefault());
 
   const stopRecovering = recoverRenderer(window, {
@@ -266,7 +292,7 @@ function createWindow(
       readyWindows.delete(window);
       codeWindows?.lost(window);
       settingsWindow?.lost(window);
-      if (shown) return;
+      if (shown || settings) return;
       clearTimeout(revealTimer);
       revealTimer = undefined;
       window.webContents.once("did-finish-load", () => {
@@ -297,7 +323,9 @@ function createWindow(
   window.on("blur", () => sendActive(window, false));
   window.webContents.on("zoom-changed", zoomChanged);
   window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) relaunch.forget(window);
+    if (!isMainFrame || isSameDocument) return;
+    relaunch.forget(window);
+    settingsWindow?.lost(window);
   });
   window.on("move", placeButtons);
   window.on("resize", placeButtons);
@@ -318,7 +346,8 @@ function createWindow(
   });
 
   if (code === undefined) loadRenderer(window, url);
-  else loadPage(window, "html" in code ? code.html : "code.html", code.query);
+  else if ("html" in code) loadPage(window, code.html, {});
+  else loadPage(window, "code.html", code.query);
 
   return window;
 }
@@ -355,8 +384,6 @@ function openNyte(): void {
   if (window === undefined) createWindow();
   else if (window.isVisible() || window.isMinimized()) revealWindow(window);
 }
-
-const settingsBoundsPath = join(app.getPath("userData"), "settings-window.json");
 
 const general = generalSettingsStore(join(app.getPath("userData"), "general.json"));
 
@@ -476,6 +503,20 @@ function shellUpdates(): ShellUpdates {
   });
 }
 
+async function mayDropChanges(verb: "Quit" | "Restart"): Promise<boolean> {
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: `${verb} Nyte without saving?`,
+    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
+    buttons: [`${verb} Nyte`, "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+
+  return response === 0;
+}
+
 async function settingsUpdates(): Promise<SettingsUpdates> {
   await updatesReady.promise;
 
@@ -483,11 +524,12 @@ async function settingsUpdates(): Promise<SettingsUpdates> {
     updates: shellUpdates,
     check: async () => updates?.check(),
     restart: async () => {
+      if (relaunch.unsaved() && !(await mayDropChanges("Restart"))) return;
       await restartToUpdate({
         staged: () => readStagedBuild(stagedJson),
         installStaged,
         feedReady: () => updates?.state().kind === "ready",
-        restartIntoFeed: async () => updates?.click(),
+        restartIntoFeed: async () => updates?.relaunch(),
       });
     },
     setChannel: async (channel) => updates?.setChannel(channel),
@@ -502,84 +544,82 @@ function serverActivity(link: ServerLink): Promise<ServerActivity> {
   return server === undefined ? Promise.resolve(IDLE) : readActivity(server).catch(() => IDLE);
 }
 
-function controlledServer(): Promise<ServerControl> {
+function controlledServer(): Promise<ServerCommand> {
   return (
-    serverControl ??
+    serverCommand ??
     Promise.reject(
       new Error("This copy of Nyte doesn't run its own server. Use nyte server instead."),
     )
   );
 }
 
-const finishing = serverUpdate({
-  running: () => serverLink?.snapshot().build,
-  work: async () => (serverLink === undefined ? undefined : readServerWaits(serverLink.connection)),
-  restartIfSafe: async () => restartIfSafe(await controlledServer()),
-  restart: async () => restartServer(await controlledServer()),
-  windows: (launching) => [
-    ...(relaunch.unsaved(!launching) ? [{ kind: "file", name: "" } as const] : []),
-    ...(relaunch.agentBrowsing() ? [{ kind: "chats", count: 1 } as const] : []),
-  ],
-  inFront: () =>
-    process.platform === "darwin" ? app.isActive() : BrowserWindow.getFocusedWindow() !== null,
+const updatingServer = serverUpdate({
+  restart: async () => {
+    await runServer(await controlledServer(), "restart");
+  },
   changed: (update) => {
     broadcast(SHELL_CHANNELS.onServerUpdateChange, update);
     hostTray?.refresh();
   },
 });
 
-const settingsServer: SettingsServer = {
-  drift: async () => {
-    const { running, installed } = await readServerDrift(await controlledServer());
+const mayInterruptServer = serverQuestion(() => serverLink?.connection);
 
-    return running === undefined ? { installed } : { running, installed };
+const settingsServer: SettingsServer = {
+  found: async () => {
+    const { state, version, build } = await serverStatus(await controlledServer());
+
+    return state === "running" ? { running: { version, build } } : {};
   },
-  update: () => finishing.state(),
-  restart: async () => {
-    await finishing.restart();
+  update: () => updatingServer.state(),
+  restart: async (window) => {
+    await controlledServer();
+    const interruption = updatingServer.state().kind === "available" ? "update" : "restart";
+
+    if (!(await mayInterruptServer(interruption, window))) return;
+    await updatingServer.restart();
     hostTray?.refresh();
   },
-  stop: async () => {
-    await stopServer(await controlledServer());
+  stop: async (window) => {
+    const command = await controlledServer();
+
+    if (!(await mayInterruptServer("stop", window))) return;
+    await runServer(command, "stop");
     hostTray?.refresh();
   },
   start: async () => {
-    await startServer(await controlledServer());
+    const started = await ensureServer(await controlledServer());
+
+    if (started.kind === "failed") throw new Error(started.message);
     hostTray?.refresh();
   },
 };
-
-function reloadWindows(): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();
-}
 
 let serverWork: Promise<ServerStart> | undefined;
 let startup: Promise<void> | undefined;
 
 function keepServer(): Promise<ServerStart> | undefined {
-  const control = serverControl;
+  const command = serverCommand;
 
-  if (control === undefined) return undefined;
+  if (command === undefined) return undefined;
 
   serverWork ??= (async () => {
     serverProcess = { starting: true, failed: false };
     hostTray?.refresh();
-    const started = await control.then(
-      ({ command }) => ensureServer(command),
-      (cause: unknown): ServerStart => ({ kind: "failed", message: errorMessage(cause) }),
-    );
+    const started = await command.then(ensureServer, (cause: unknown): ServerStart => ({
+      kind: "failed",
+      message: errorMessage(cause),
+    }));
 
     if (started.kind === "failed") {
       console.error(`Couldn't start the Nyte server: ${started.message}`);
     }
-    // WARNING: a window's page comes from the server, so a page loaded before this build's server started is another build's.
-    if (started.kind === "started") reloadWindows();
     serverProcess = { starting: false, failed: started.kind === "failed" };
     if (started.kind === "running" && drifted(started.status)) {
       console.info(
         `The Nyte server runs ${started.status.version ?? "another version"} (build ${started.status.build ?? "unknown"}); this app's is build ${started.status.thisBuild}.`,
       );
-      await finishing.begin(started.status, await bundledVersion(process.resourcesPath));
+      updatingServer.found(started.status, await bundledVersion(process.resourcesPath));
     }
 
     return started;
@@ -595,8 +635,8 @@ const replacesOldInstalls =
   stagesCli && process.platform === "darwin" && build === PACKAGED_BUILDS.production && !chosenHome;
 
 async function settleCli(started: ServerStart | undefined): Promise<void> {
-  if (serverControl === undefined || started === undefined || started.kind === "failed") return;
-  const staged = (await serverControl).command.nyte;
+  if (serverCommand === undefined || started === undefined || started.kind === "failed") return;
+  const staged = (await serverCommand).nyte;
   const running =
     started.kind === "started"
       ? staged
@@ -610,6 +650,7 @@ async function settleCli(started: ServerStart | undefined): Promise<void> {
 
 function followSnapshot(link: ServerLink): void {
   link.subscribe((snapshot) => {
+    updatingServer.seen(snapshot.build);
     alerts.update(snapshot);
     hostTray?.refresh();
   });
@@ -625,7 +666,7 @@ function frontmostReadyWindow(): BrowserWindow | undefined {
 
 function comeForward(): void {
   const front =
-    BrowserWindow.getFocusedWindow() ?? windowsInFront.front(BrowserWindow.getAllWindows());
+    BrowserWindow.getFocusedWindow() ?? windowsInFront.front(settingsWindow?.openWindows() ?? []);
 
   if (front === undefined) {
     if (launched) openStartWindow();
@@ -683,33 +724,18 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
-async function mayDropChanges(): Promise<boolean> {
-  const { response } = await dialog.showMessageBox({
-    type: "warning",
-    message: "Quit Nyte without saving?",
-    detail: "Files you changed in Nyte and haven't saved go back to how they were.",
-    buttons: ["Quit Nyte", "Cancel"],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-
-  return response === 0;
-}
-
 const holdsQuit = quitWithServer({
   keepsServer: () =>
-    serverControl === undefined || installingStaged || updates?.state().kind === "installing",
+    serverCommand === undefined || installingStaged || updates?.state().kind === "installing",
   mayQuit: async () => {
     const work = await serverLink
       ?.server()
       ?.call("server.work", {}, { signal: AbortSignal.timeout(3000) })
       .catch(() => undefined);
 
-    const unsaved =
-      work === undefined ? relaunch.unsaved(false) : (work.documents ?? []).length > 0;
+    const unsaved = work === undefined ? relaunch.unsaved() : (work.documents ?? []).length > 0;
 
-    return !unsaved || mayDropChanges();
+    return !unsaved || mayDropChanges("Quit");
   },
   stopServer: async () => {
     if (process.platform === "darwin") app.hide();
@@ -718,7 +744,7 @@ const holdsQuit = quitWithServer({
     try {
       await startup;
       await serverWork;
-      await stopServer(await controlledServer());
+      await runServer(await controlledServer(), "stop");
     } catch (cause) {
       dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
     }
@@ -740,22 +766,21 @@ const theme = themeSource(join(app.getPath("userData"), "theme"));
 void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
   nativeTheme.themeSource = theme.kept;
-  const refreshDockIcon = followDockIcon();
+
+  followDockIcon(general);
 
   unregisterOsVerbs = registerOsVerbs({
     createWindow,
     checkForUpdates,
     getAppInfo,
-    keepTheme: (chosen) => {
-      refreshDockIcon();
-
-      return theme.keep(chosen);
-    },
+    keepTheme: (chosen) => theme.keep(chosen),
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
       codeWindows?.ready(window);
-      if (settingsWindow?.has(window) === true) settingsWindow.ready(window);
-      if (codeWindows?.has(window) === true || settingsWindow?.has(window) === true) return;
+      settingsWindow?.ready(window);
+      if (settingsWindow?.has(window) === true) return;
+      settingsWindow?.warmSoon();
+      if (codeWindows?.has(window) === true) return;
       readyWindows.add(window);
       openWith.ready();
       if (chatToOpen !== undefined) {
@@ -790,21 +815,11 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     openNyte: (chat) => (chat === undefined ? openNyte() : openChat(chat)),
     onFolder: (folder) => general.keepCodeFolder(folder),
   });
-  settingsWindow = startSettingsWindow({
+  settingsWindow = warmSettings({
+    boundsPath: join(app.getPath("userData"), "settings-window.json"),
     create: (start) => createWindow(undefined, undefined, start),
-    kept: () => {
-      try {
-        return readFileSync(settingsBoundsPath, "utf8");
-      } catch {
-        return undefined;
-      }
-    },
-    keep: (text) => {
-      void writeAtomically(settingsBoundsPath, text).catch(() => undefined);
-    },
-    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });
-  browserHost = startBrowserHost();
+  browserHost = startBrowserHost(localProxy);
   browserPages =
     process.env["NYTE_DISABLE_BROWSER_SERVICE"] === "1"
       ? undefined
@@ -825,15 +840,15 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   const staged = stagesCli ? stageCli({ resources: process.resourcesPath, stages }) : undefined;
 
-  serverControl = staged?.then((nyte) => ({
-    command: { nyte, nyteHome, node: process.execPath },
-    reload: reloadWindows,
+  serverCommand = staged?.then(async (nyte) => ({
+    nyte,
+    nyteHome,
+    node: await stageRuntime({ executable: process.execPath, staged: nyte }),
   }));
 
-  // WARNING: the old app's host serves the same socket; while it runs, the new server can't start.
   startup = (
-    replacesOldInstalls && serverControl !== undefined
-      ? retireOldInstalls(serverControl.then(({ command }) => command))
+    replacesOldInstalls && serverCommand !== undefined
+      ? retireOldInstalls(serverCommand)
       : Promise.resolve()
   )
     .then(keepServer)
@@ -907,7 +922,6 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     }),
   );
 
-  // WARNING: macOS has one menu bar for the app; it has to follow which kind of window is in front.
   app.on("browser-window-focus", (_event, window) => {
     Menu.setApplicationMenu(
       codeWindows?.has(window) === true
@@ -924,10 +938,10 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       link,
       process: () => ({
         ...serverProcess,
-        starting: serverProcess.starting || finishing.state().kind === "restarting",
-        stale: finishing.state().kind === "waiting",
+        starting: serverProcess.starting || updatingServer.state().kind === "restarting",
+        stale: updatingServer.state().kind === "available",
       }),
-      ...(serverControl === undefined ? {} : { start: () => void keepServer() }),
+      ...(serverCommand === undefined ? {} : { start: () => void keepServer() }),
       checkForUpdates: () => void checkForUpdates(),
       updateState: () => updates?.state() ?? { kind: "idle" },
       staged: () => stagedBuild !== undefined,
@@ -949,7 +963,6 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
 app.on("will-quit", () => {
   relaunch.stop();
-  finishing.stop();
   if (app.isReady()) session.defaultSession.flushStorageData();
   serverLink?.stop();
   serverLink = undefined;

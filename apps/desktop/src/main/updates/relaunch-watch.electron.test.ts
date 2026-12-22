@@ -116,3 +116,43 @@ test.runIf(process.platform === "darwin")(
     watch.stop();
   },
 );
+
+test.runIf(process.platform === "darwin").each<[string, Partial<RelaunchWatchPorts>]>([
+  ["the setting off", { enabled: () => false }],
+  ["no staged build", { staged: () => undefined }],
+  ["a code window", { isCodeWindow: () => true }],
+  ["a download", { downloading: () => true }],
+])("%s keeps Nyte running", (_, change) => {
+  const { window, watch, installed } = watched(change);
+
+  watch.setUnsaved(window, false);
+  vi.advanceTimersByTime(PASS);
+
+  expect(installed).not.toHaveBeenCalled();
+  watch.stop();
+});
+
+test.runIf(process.platform === "darwin").each([
+  ["the app in front", app, { isActive: () => true }],
+  ["a locked screen", powerMonitor, { getSystemIdleState: () => "locked" }],
+])("%s keeps Nyte running", (_, electron, change) => {
+  Object.assign(electron, change);
+  const { window, watch, installed } = watched();
+
+  watch.setUnsaved(window, false);
+  vi.advanceTimersByTime(PASS);
+
+  expect(installed).not.toHaveBeenCalled();
+  watch.stop();
+});
+
+test.runIf(process.platform === "darwin")("a window on screen keeps Nyte running", () => {
+  const { window, watch, installed } = watched();
+
+  Object.assign(window, { isVisible: () => true });
+  watch.setUnsaved(window, false);
+  vi.advanceTimersByTime(PASS);
+
+  expect(installed).not.toHaveBeenCalled();
+  watch.stop();
+});

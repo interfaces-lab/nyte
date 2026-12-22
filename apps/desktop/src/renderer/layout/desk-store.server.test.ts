@@ -2,7 +2,7 @@ import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type { Desk, DeskOp } from "../layout/desk.ts";
+import type { Desk, DeskOp } from "./desk.ts";
 import { createDeskStore } from "./desk-store.ts";
 import type { DeskStore } from "./desk-store.ts";
 

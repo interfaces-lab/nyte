@@ -1,4 +1,4 @@
-import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Connection, Fit } from "@nyte-ai/sdk/connect";
 import { useConnectionState } from "@nyte-ai/sdk/react";
 import { Loader } from "@nyte-ai/ui/loader";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -8,30 +8,51 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import { useServerUpdate } from "../update/server-update.ts";
 
 const GRACE_MS = 1000;
 
-/**
- * Says when the window can't reach its host. A first dial and a loss shorter than a second show
- * nothing; a refused or closed connection shows at once, since nothing retries it.
- */
 export function ConnectionBanner({
   connection,
 }: {
   readonly connection: Connection;
 }): ReactElement | null {
   const state = useConnectionState(connection);
+  const restarting = useServerUpdate()?.kind === "restarting";
+
+  if (restarting) return null;
 
   switch (state.kind) {
     case "connecting":
-    case "open":
       return null;
+    case "open":
+      return <Misfit fit={state.fit} />;
     case "away":
       return <Reconnecting key={state.since} since={state.since} unstable={state.unstable} />;
     case "refused":
       return <Notice title="The host refused this connection." detail={state.message} />;
     case "closed":
       return <Notice title="The connection to the host is closed. Reopen Nyte to reconnect." />;
+  }
+}
+
+function Misfit({ fit }: { readonly fit: Fit }): ReactElement | null {
+  switch (fit) {
+    case "fits":
+      return null;
+    case "update_client":
+      return (
+        <Notice title="This version of Nyte is too old for its server. Update Nyte in Settings." />
+      );
+    case "update_server":
+      return (
+        <Notice title="The Nyte server is too old for this version of Nyte. Restart it in Settings." />
+      );
+    default: {
+      const exhaustive: never = fit;
+
+      return exhaustive;
+    }
   }
 }
 

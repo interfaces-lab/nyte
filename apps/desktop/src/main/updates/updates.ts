@@ -1,6 +1,7 @@
 import electronUpdater from "electron-updater";
 import { app, autoUpdater as nativeUpdater, dialog } from "electron";
 import type { MenuItem } from "electron";
+import { existsSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serial } from "../../shared/serial.ts";
@@ -25,7 +26,6 @@ export async function registerUpdates({
   publishChannel,
 }: {
   readonly item: MenuItem;
-  /** Whether a build `pnpm install:desktop` staged is waiting; the item then reads Restart to Update. */
   readonly staged: () => boolean;
   readonly activity: () => Promise<ServerActivity>;
   readonly confirmQuit: () => boolean;
@@ -80,6 +80,7 @@ export async function registerUpdates({
       checkedAt: (): string | undefined => undefined,
       unavailable,
       click,
+      relaunch: async (): Promise<void> => undefined,
       check: async (): Promise<void> => undefined,
       installOnQuit: (): boolean => false,
       installQuietly: (): boolean => false,
@@ -152,14 +153,20 @@ export async function registerUpdates({
   const check = (): Promise<void> => operations.run(() => updates.check());
   const click = (): Promise<void> => operations.run(() => updates.click());
 
+  const relaunch = (): Promise<void> => operations.run(() => updates.relaunch());
+
   label(updates.state());
+
+  const checksItself =
+    process.env["NYTE_SKIP_VERSION_CHECK"] === undefined &&
+    (localFeed !== undefined || existsSync(join(process.resourcesPath, "app-update.yml")));
 
   let periodic: NodeJS.Timeout | undefined;
 
   const schedule = (): void => {
     clearInterval(periodic);
 
-    if (process.env["NYTE_SKIP_VERSION_CHECK"] !== undefined) return;
+    if (!checksItself) return;
 
     periodic = setInterval(
       () => void check(),
@@ -168,7 +175,7 @@ export async function registerUpdates({
     periodic.unref();
   };
 
-  if (process.env["NYTE_SKIP_VERSION_CHECK"] === undefined) {
+  if (checksItself) {
     const startup = setTimeout(() => void check(), 30_000);
     startup.unref();
     schedule();
@@ -184,6 +191,7 @@ export async function registerUpdates({
     checkedAt: updates.checkedAt,
     unavailable: undefined,
     click,
+    relaunch,
     check,
     installOnQuit: (): boolean => {
       if (channel !== "nightly" || updates.state().kind !== "ready") return false;

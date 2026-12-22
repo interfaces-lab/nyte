@@ -1,12 +1,4 @@
-import {
-  BrowserWindow,
-  clipboard,
-  dialog,
-  ipcMain,
-  nativeTheme,
-  Notification,
-  shell,
-} from "electron";
+import { BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
 import type { IpcMainEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type { ShellAppInfo, ShellTheme, ShellUpdateStatus } from "../shared/bridge-contract.ts";
@@ -20,15 +12,9 @@ export interface OsVerbsOptions {
   readonly checkForUpdates: () => Promise<ShellUpdateStatus>;
   readonly getAppInfo: () => ShellAppInfo;
   readonly onWindowReady: (window: BrowserWindow) => void;
-  /** A window's Editor has text that isn't on disk, or no longer does. */
   readonly onUnsaved: (window: BrowserWindow, unsaved: boolean) => void;
-  /**
-   * Saves the theme a window chose, so the next launch paints its first frame in it. A failed
-   * save is ignored.
-   */
   readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
-  /** Opens the Settings window, on `page` when the asking window names one. */
   readonly openSettings: (page?: string) => void;
 }
 
@@ -51,12 +37,6 @@ function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
 }
 
-/**
- * Registers the IPC handlers behind the window bridge's OS calls: dialogs, links, theme, zoom,
- * notifications, fonts, accent colour and the clipboard. Messages from anywhere but an app
- * window's main frame are refused or ignored. Returns a function that removes the handlers and
- * stops watching the accent colour.
- */
 export function registerOsVerbs(options: OsVerbsOptions): () => void {
   const handledChannels: string[] = [];
   const listenedChannels: [string, (event: IpcMainEvent, ...args: unknown[]) => void][] = [];
@@ -165,7 +145,7 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
 
   handle(SHELL_CHANNELS.notify, (event, input: unknown) => {
     if (typeof input !== "object" || input === null) return;
-    if (!("title" in input) || typeof input.title !== "string" || "chatId" in input) return;
+    if (!("title" in input) || typeof input.title !== "string") return;
     if (!Notification.isSupported() || BrowserWindow.getFocusedWindow() !== null) return;
 
     const body = "body" in input && typeof input.body === "string" ? input.body : undefined;
@@ -195,11 +175,6 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
   handle(SHELL_CHANNELS.getAccentColor, () => systemAccentColor());
 
   const unwatchAccentColor = watchAccentColor();
-
-  handle(SHELL_CHANNELS.writeClipboardText, async (_event, text: unknown) => {
-    if (typeof text !== "string") throw new TypeError("Clipboard text must be a string");
-    await clipboard.writeText(text);
-  });
 
   return () => {
     unwatchAccentColor();

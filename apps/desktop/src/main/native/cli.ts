@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   appendFile,
   chmod,
@@ -8,20 +9,13 @@ import {
   readlink,
   rename,
   rm,
-  stat,
   symlink,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { compareVersions } from "../../shared/versions.ts";
-import {
-  cloneTree,
-  heldTemporary,
-  removeLeftovers,
-  removeWhole,
-  temporaryBeside,
-} from "./clone.ts";
+import { cloneTree } from "./clone.ts";
 
 const execute = promisify(execFile);
 
@@ -30,6 +24,7 @@ const STAGED = [
   "nyte-agent.cjs",
   "codemode-worker.cjs",
   "quickjs.wasm",
+  "ui",
   "nyte",
 ] as const;
 
@@ -44,26 +39,14 @@ type PathChange =
   | { readonly kind: "added"; readonly file: string }
   | { readonly kind: "manual"; readonly line: string };
 
-/**
- * Reads the version of the `nyte` bundled in the app's `resources` folder, from its `nyte.version`
- * file. It can differ from the app's own version.
- */
 export async function bundledVersion(resources: string): Promise<string> {
   return (await readFile(join(resources, "nyte.version"), "utf8")).trim();
 }
 
-/** Returns the path, under `stages`, of the staged `nyte` for `version` and this machine's architecture. */
 export function stagedNyte(stages: string, version: string): string {
   return join(stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"), "nyte");
 }
 
-/**
- * Copies the bundle's `nyte`, and the engine files it runs beside, into a folder of its own under
- * `stages`, and resolves to the staged `nyte`. The server and the login agent run from that copy,
- * so replacing the app's bundle never pulls files out from under a running server. Each version is
- * staged once. An existing stage is never written again, because a server may be running from it.
- * On macOS the files are clones, which take no disk until an update replaces the bundle.
- */
 export async function stageCli(options: {
   readonly resources: string;
   readonly stages: string;
@@ -72,40 +55,23 @@ export async function stageCli(options: {
   const staged = stagedNyte(options.stages, version);
   const directory = dirname(staged);
 
-  if ((await stat(staged).catch(() => undefined))?.isFile() === true) return staged;
   await mkdir(directory, { recursive: true });
-  await removeLeftovers(directory);
 
   for (const name of STAGED) {
     const target = join(directory, name);
-    const temporary = temporaryBeside(target);
 
-    try {
-      await cloneTree(join(options.resources, name), temporary);
-      await chmod(temporary, 0o755);
-      await rename(temporary, target);
-    } catch (cause) {
-      await rm(temporary, { force: true });
+    if (existsSync(target)) continue;
+    const temporary = `${target}.tmp`;
 
-      throw cause;
-    }
+    await rm(temporary, { recursive: true, force: true });
+    await cloneTree(join(options.resources, name), temporary);
+    await chmod(temporary, 0o755);
+    await rename(temporary, target);
   }
 
   return staged;
 }
 
-/**
- * Tidies the staged CLIs once the app knows which server runs.
- *
- * `~/.nyte/bin/nyte` is pointed at `staged` when it runs an older `nyte` than `version`, or when it
- * already points at one of the app's stages. It is never moved off a newer `nyte`, so launching
- * an older copy of the app doesn't take the command back. A missing command stays missing until the
- * user installs it.
- *
- * Then every stage is removed except this app's, the one `~/.nyte/bin/nyte` points at, and those of
- * the `nyte` paths in `keep`, such as the running server's and the login agent's. A stage goes with
- * the runtime in it.
- */
 export async function adoptStagedCli(
   nyteHome: string,
   staged: string,
@@ -127,16 +93,12 @@ export async function adoptStagedCli(
   );
 
   for (const entry of await readdir(stages)) {
-    if (!kept.has(join(stages, entry)) && !heldTemporary(entry)) {
-      await removeWhole(join(stages, entry));
+    if (!kept.has(join(stages, entry))) {
+      await rm(join(stages, entry), { recursive: true, force: true });
     }
   }
 }
 
-/**
- * Runs `path --version` and resolves to what it prints. Resolves to `undefined` when it can't be
- * run, prints nothing, or takes longer than ten seconds.
- */
 export async function nyteVersion(path: string): Promise<string | undefined> {
   const ran = await execute(path, ["--version"], { timeout: 10_000 }).catch(() => undefined);
   const version = ran?.stdout.trim();

@@ -71,12 +71,19 @@ const shell: ShellBridge = {
     return () => ipcRenderer.off(SHELL_CHANNELS.onOpenFolder, forward);
   },
   openSettings: (page) => ipcRenderer.send(SHELL_CHANNELS.openSettings, page),
-  onSettingsPage: (listener) => {
-    const forward = (_event: IpcRendererEvent, page: string): void => listener(page);
+  onSettingsOpen: (listener) => {
+    const forward = (_event: IpcRendererEvent, page?: string): void => listener(page);
 
-    ipcRenderer.on(SHELL_CHANNELS.onSettingsPage, forward);
+    ipcRenderer.on(SHELL_CHANNELS.onSettingsOpen, forward);
 
-    return () => ipcRenderer.off(SHELL_CHANNELS.onSettingsPage, forward);
+    return () => ipcRenderer.off(SHELL_CHANNELS.onSettingsOpen, forward);
+  },
+  onSettingsClose: (listener) => {
+    const forward = (): void => listener();
+
+    ipcRenderer.on(SHELL_CHANNELS.onSettingsClose, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onSettingsClose, forward);
   },
   getAppInfo: () => ipcRenderer.invoke(SHELL_CHANNELS.getAppInfo),
   checkForUpdates: () => ipcRenderer.invoke(SHELL_CHANNELS.checkForUpdates),
@@ -112,8 +119,7 @@ const shell: ShellBridge = {
 
     return () => ipcRenderer.off(SHELL_CHANNELS.onAccentColorChange, forward);
   },
-  writeClipboardText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.writeClipboardText, text),
-  getServerDrift: () => ipcRenderer.invoke(SHELL_CHANNELS.getServerDrift),
+  findServer: () => ipcRenderer.invoke(SHELL_CHANNELS.findServer),
   getServerUpdate: () => ipcRenderer.invoke(SHELL_CHANNELS.getServerUpdate),
   onServerUpdateChange: (listener) => {
     const forward = (_event: IpcRendererEvent, update: ShellServerUpdate): void => listener(update);

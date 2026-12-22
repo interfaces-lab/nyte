@@ -3,12 +3,14 @@ import { stylex } from "@nyte-ai/ui/stylex";
 import react from "@vitejs/plugin-react";
 import { defaultClientConditions, defineConfig } from "vite";
 import type { Plugin } from "vite";
-import { SPLASH_HEAD, SPLASH_MARKUP } from "./src/shared/splash.ts";
+import { SPLASH_ATTRIBUTE, SPLASH_HEAD, SPLASH_MARKUP } from "./src/shared/splash.ts";
 
 const splash: Plugin = {
   name: "nyte-splash",
   transformIndexHtml: (html) =>
-    html.replace("</head>", `${SPLASH_HEAD}</head>`).replace("<body>", `<body>${SPLASH_MARKUP}`),
+    html.includes(SPLASH_ATTRIBUTE)
+      ? html.replace("</head>", `${SPLASH_HEAD}</head>`).replace("<body>", `<body>${SPLASH_MARKUP}`)
+      : html,
 };
 
 export default defineConfig({
@@ -39,6 +41,8 @@ export default defineConfig({
     outDir: "../../out/renderer",
     emptyOutDir: true,
     rolldownOptions: {
+      // WARNING: V8 holds a script with one character past Latin-1 at two bytes a character, so an ellipsis doubles a chunk.
+      output: { charset: "ascii" },
       input: [
         resolve(import.meta.dirname, "src/renderer/index.html"),
         resolve(import.meta.dirname, "src/renderer/code.html"),

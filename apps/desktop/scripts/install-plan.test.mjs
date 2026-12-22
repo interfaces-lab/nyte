@@ -7,14 +7,10 @@ import {
   installMode,
   migrationRefusal,
   parseOptions,
-  parseSources,
-  parseStaged,
   readDatabase,
-  rememberSources,
   sourceHashes,
   STAGED_FOLDER,
   stagedFolder,
-  stagedManifest,
   versionPlan,
 } from "./install-plan.mjs";
 
@@ -46,27 +42,13 @@ function dry(change = {}) {
     },
     tasks: [
       task("@nyte-ai/sdk#build", { "src/index.ts": file("sdk/src/index.ts") }),
-      task("@nyte-ai/ui#build", { "src/button.tsx": file("ui/src/button.tsx") }),
-      task(
-        "@nyte-ai/desktop#build",
-        {
-          "src/renderer/app.tsx": file("desktop/src/renderer/app.tsx"),
-          "src/shared/splash.ts": file("desktop/src/shared/splash.ts"),
-          "src/main/index.ts": file("desktop/src/main/index.ts"),
-          "src/preload/index.ts": file("desktop/src/preload/index.ts"),
-          "scripts/install-desktop.mjs": file("desktop/scripts/install-desktop.mjs"),
-          "vite.config.ts": file("desktop/vite.config.ts"),
-        },
-        ["@nyte-ai/sdk#build", "@nyte-ai/ui#build"],
-      ),
       task(
         "server#build",
         {
           "store/store.go": file("server/store/store.go"),
           "../go.work": file("go.work"),
-          "../apps/desktop/out/renderer/index.html": file("desktop/out/renderer/index.html"),
         },
-        ["@nyte-ai/desktop#build"],
+        [],
         change.version === undefined ? [] : [`NYTE_RELEASE_VERSION=${change.version}`],
       ),
       task("@nyte-ai/agent#build", { "src/engine.ts": file("agent/src/engine.ts") }, [
@@ -95,29 +77,11 @@ describe("parseOptions", () => {
 
   it("turns away anything else", () => {
     expect(parseOptions(["--restart"])).toBeUndefined();
-    expect(parseOptions(["--head", "--head"])).toBeUndefined();
   });
 });
 
 describe("sourceHashes", () => {
-  it("hashes the same sources the same", () => {
-    expect(sourceHashes(dry())).toEqual(sourceHashes(dry()));
-  });
-
-  it("counts a renderer change toward the server that embeds it, and nothing else", () => {
-    expect(changed({ "desktop/src/renderer/app.tsx": "edited" })).toEqual(["server"]);
-    expect(changed({ "desktop/src/shared/splash.ts": "edited" })).toEqual(["server"]);
-    expect(changed({ "desktop/vite.config.ts": "edited" })).toEqual(["server"]);
-  });
-
-  it("leaves the CLI alone when only the app's main process, preload or scripts change", () => {
-    expect(changed({ "desktop/src/main/index.ts": "edited" })).toEqual([]);
-    expect(changed({ "desktop/src/preload/index.ts": "edited" })).toEqual([]);
-    expect(changed({ "desktop/scripts/install-desktop.mjs": "edited" })).toEqual([]);
-  });
-
-  it("ignores the built renderer the server's task lists, and the release version", () => {
-    expect(changed({ "desktop/out/renderer/index.html": "rebuilt" })).toEqual([]);
+  it("ignores the release version", () => {
     expect(changed({ version: "0.4.2-nightly.20261218.190655" })).toEqual([]);
   });
 
@@ -126,8 +90,7 @@ describe("sourceHashes", () => {
     expect(changed({ "go.work": "edited" })).toEqual(["server"]);
     expect(changed({ "agent/src/engine.ts": "edited" })).toEqual(["engine"]);
     expect(changed({ "tui/src/index.ts": "edited" })).toEqual(["tui"]);
-    expect(changed({ "ui/src/button.tsx": "edited" })).toEqual(["server"]);
-    expect(changed({ "sdk/src/index.ts": "edited" })).toEqual(["server", "engine", "tui"]);
+    expect(changed({ "sdk/src/index.ts": "edited" })).toEqual(["engine", "tui"]);
     expect(changed({ "tsconfig.base.json": "edited" })).toEqual(["server", "engine", "tui"]);
   });
 
@@ -200,81 +163,8 @@ describe("versionPlan", () => {
   });
 });
 
-describe("sources.json", () => {
-  it("records each version's hashes, newest last, and forgets the oldest past the limit", () => {
-    const recorded = rememberSources(
-      { a: { server: "1", engine: "1", tui: "1" }, b: { server: "2", engine: "2", tui: "2" } },
-      "c",
-      { server: "3", engine: "3", tui: "3", extra: "x" },
-      2,
-    );
-
-    expect(recorded).toEqual({
-      b: { server: "2", engine: "2", tui: "2" },
-      c: { server: "3", engine: "3", tui: "3" },
-    });
-    expect(Object.keys(rememberSources(recorded, "b", { server: "4" }))).toEqual(["c", "b"]);
-  });
-
-  it("reads a broken file as empty", () => {
-    expect(parseSources("{")).toEqual({});
-    expect(parseSources("[]")).toEqual({});
-  });
-});
-
-describe("staged.json", () => {
-  const builtAt = new Date("2026-12-18T19:07:02.123Z");
-
-  const app = `/Users/me/.nyte/updates/${stagedFolder("0.4.2-nightly.20261218.190655", builtAt)}/Nyte.app`;
-
-  it("writes the fields the app reads, the parts in their fixed order", () => {
-    const manifest = stagedManifest({
-      version: "0.4.2-nightly.20261218.190655",
-      app,
-      builtAt,
-      commit: "bfde91fd51ddfe0643cb212949da3c9d1a72e190",
-      dirty: true,
-      parts: ["engine", "app", "server"],
-    });
-
-    expect(JSON.stringify(manifest, null, 2)).toBe(`{
-  "version": "0.4.2-nightly.20261218.190655",
-  "app": "/Users/me/.nyte/updates/nyte-0.4.2-nightly.20261218.190655-20261218T190702Z/Nyte.app",
-  "built_at": "2026-12-18T19:07:02.123Z",
-  "source": {
-    "commit": "bfde91fd51ddfe0643cb212949da3c9d1a72e190",
-    "dirty": true
-  },
-  "parts": [
-    "app",
-    "server",
-    "engine"
-  ]
-}`);
-    expect(parseStaged(JSON.stringify(manifest))).toEqual(manifest);
-  });
-
-  it("names a staged folder it can find again to replace", () => {
-    expect(STAGED_FOLDER.test(stagedFolder("0.4.2", builtAt))).toBe(true);
-    expect(STAGED_FOLDER.test("staged.json")).toBe(false);
-    expect(STAGED_FOLDER.test("sources.json")).toBe(false);
-  });
-
-  it("ignores a manifest it can't trust", () => {
-    expect(parseStaged("")).toBeUndefined();
-    expect(parseStaged(JSON.stringify({ version: "0.4.2", app: "Nyte.app" }))).toBeUndefined();
-    expect(
-      parseStaged(
-        JSON.stringify({
-          version: "0.4.2",
-          app,
-          built_at: builtAt.toISOString(),
-          source: { commit: "abc", dirty: false },
-          parts: ["renderer"],
-        }),
-      ),
-    ).toBeUndefined();
-  });
+it("names a staged folder it can find again to replace", () => {
+  expect(STAGED_FOLDER.test(stagedFolder("0.4.2", new Date()))).toBe(true);
 });
 
 describe("installMode", () => {

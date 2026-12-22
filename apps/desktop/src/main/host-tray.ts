@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import process from "node:process";
-import { first } from "@nyte-ai/sdk/server";
 import { app, clipboard, Menu, nativeImage, nativeTheme, Tray } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import { updateLabel } from "../shared/update-label.ts";
@@ -29,18 +28,15 @@ const STATUS_COLORS = {
 const ISSUE_LABELS = {
   engine: "The server's engine isn't running",
   unreachable: "Nyte couldn't start the server",
-  "update-host": "Update almost done",
+  "update-host": "Server update available",
 } as const satisfies Readonly<Record<HostIssue, string>>;
 
 interface HostTrayOptions {
   readonly link: ServerLink;
-  /** What the app knows of the server beyond the connection: starting, another build, failed. */
   process(): Pick<HostProbe, "starting" | "stale" | "failed">;
-  /** Starts the server the app ships, offered while none runs. */
   start?(): void;
   checkForUpdates(): void;
   updateState(): UpdateState;
-  /** Whether a build `pnpm install:desktop` staged is waiting to be restarted into. */
   staged(): boolean;
   openApp(): void;
   openChat(id: string): void;
@@ -61,29 +57,25 @@ export function createHostTray(options: HostTrayOptions): HostTray {
     night: nativeImage.createFromPath(resourcePath("icon.png")),
   };
 
-  let reading: HostReading = { status: "stopped", issues: [] };
-  let probing: Promise<void> | undefined;
+  let named: HostStatus | undefined;
 
-  const refresh = (): Promise<void> => {
-    if (tray.isDestroyed()) return Promise.resolve();
+  const read = (): HostReading => {
+    const { connected, engine } = options.link.snapshot();
 
-    probing ??= probe(options).then(
-      (next) => {
-        probing = undefined;
-        reading = next.reading;
-        if (tray.isDestroyed()) return;
-        tray.setToolTip(`Nyte Server: ${STATUS_LABELS[reading.status]}`);
-      },
-      () => {
-        probing = undefined;
-      },
-    );
-
-    return probing;
+    return readHostStatus({ ...options.process(), connected, engine });
   };
 
-  const show = async (): Promise<void> => {
-    await refresh();
+  const refresh = (): void => {
+    if (tray.isDestroyed()) return;
+    const { status } = read();
+
+    if (status === named) return;
+    named = status;
+    tray.setToolTip(`Nyte Server: ${STATUS_LABELS[status]}`);
+  };
+
+  const show = (): void => {
+    const reading = read();
 
     tray.popUpContextMenu(
       Menu.buildFromTemplate(
@@ -99,33 +91,13 @@ export function createHostTray(options: HostTrayOptions): HostTray {
     );
   };
 
-  tray.on("click", () => void show());
-  tray.on("right-click", () => void show());
-  tray.on("mouse-enter", () => void refresh());
+  tray.on("click", show);
+  tray.on("right-click", show);
 
   app.once("will-quit", () => tray.destroy());
-  void refresh();
+  refresh();
 
-  return { refresh: () => void refresh() };
-}
-
-async function probe(options: HostTrayOptions): Promise<{ readonly reading: HostReading }> {
-  const server = options.link.server();
-  const engine =
-    server === undefined
-      ? undefined
-      : await first(server, "models.watch", {}).then(
-          (view) => view.connected,
-          () => undefined,
-        );
-
-  const reading = readHostStatus({
-    ...options.process(),
-    connected: options.link.snapshot().connected,
-    engine,
-  });
-
-  return { reading };
+  return { refresh };
 }
 
 function items(

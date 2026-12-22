@@ -5,7 +5,6 @@ import { Value } from "typebox/value";
 import { fitBounds, insideRect } from "../code-window-layout.ts";
 import type { Rect } from "../code-window-layout.ts";
 
-/** Opens an app without bringing it forward, with its windows hidden. */
 export const OPEN_HIDDEN: readonly string[] = ["-g", "-j"];
 
 const NOTE_LASTS_MS = 10 * 60_000;
@@ -22,28 +21,25 @@ const Note = Type.Object({
   ),
 });
 
-/** Leaves the next launch a note that it is a quiet one, with the bounds of the chat window to put back. */
-export function noteQuietLaunch(path: string, window: Rect | undefined, now = Date.now()): void {
-  writeFileSync(path, JSON.stringify({ at: now, ...(window === undefined ? {} : { window }) }), {
-    mode: 0o600,
-  });
+export function noteQuietLaunch(path: string, window: Rect | undefined): void {
+  writeFileSync(
+    path,
+    JSON.stringify({ at: Date.now(), ...(window === undefined ? {} : { window }) }),
+    {
+      mode: 0o600,
+    },
+  );
 }
 
-/** Forgets the note, after a restart that didn't happen. */
 export function forgetQuietLaunch(path: string): void {
   rmSync(path, { force: true });
 }
 
-/**
- * Reads the note and removes it. Resolves to `undefined` for an ordinary launch: there is no note,
- * it is more than ten minutes old, or the app isn't hidden because the person opened it.
- */
 export function takeQuietLaunch(
   path: string,
   launch: {
     readonly hidden: boolean;
     readonly workAreas: readonly Rect[];
-    readonly now?: number;
   },
 ): { readonly window: Rect | undefined } | undefined {
   let note: unknown;
@@ -55,7 +51,7 @@ export function takeQuietLaunch(
   }
   forgetQuietLaunch(path);
   if (!launch.hidden || !Value.Check(Note, note)) return undefined;
-  if ((launch.now ?? Date.now()) - note.at > NOTE_LASTS_MS) return undefined;
+  if (Date.now() - note.at > NOTE_LASTS_MS) return undefined;
   const { window } = note;
 
   if (window === undefined) return { window: undefined };
@@ -79,10 +75,6 @@ done
 "$opener" "$@" "$bundle"
 `;
 
-/**
- * Starts a helper that outlives the app: once the app has exited and Squirrel has put `version` in
- * place, it opens the app hidden. It opens whatever is there after two minutes.
- */
 export function reopenQuietly(
   { bundle, version, pid = process.pid }: { bundle: string; version: string; pid?: number },
   run: (script: string, args: readonly string[]) => void = (script, args) => {

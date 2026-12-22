@@ -17,7 +17,7 @@ import {
   SettingsSwitchRow,
 } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
-import { useShellValue } from "./shell-value.ts";
+import { useShellValue } from "../lib/shell-value.ts";
 
 const CHANNELS: readonly { readonly value: UpdateChannel; readonly label: string }[] = [
   { value: "stable", label: "Stable" },
@@ -32,10 +32,6 @@ const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000],
 ];
 
-/**
- * How long before `now` the time `iso` was, in its largest whole unit: "2 minutes ago",
- * "yesterday", "just now". Returns `undefined` when `iso` isn't a readable time.
- */
 export function ago(iso: string, now: number): string | undefined {
   const at = Date.parse(iso);
 
@@ -52,7 +48,6 @@ function checked(updates: ShellUpdates, now: number): string | undefined {
   return when === undefined ? undefined : `Last checked ${when}`;
 }
 
-/** The update card's heading and the line under it, saying where this copy's next update stands. */
 export function updateSummary(
   updates: ShellUpdates,
   now: number,
@@ -152,11 +147,6 @@ function useMinuteClock(): number {
   return now;
 }
 
-/**
- * The card at the top of General that says where this copy's next update stands: a build an
- * install staged, or one the update feed downloaded. It offers Restart to Update or Check Now, and
- * the channel the copy follows, and whether updates install on their own.
- */
 export function UpdateCard(): ReactElement {
   const bridge = getShellBridge();
   const now = useMinuteClock();

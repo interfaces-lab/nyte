@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
-import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { CODE_CHANNELS } from "../shared/code-contract.ts";
 import type {
   CodeAcceptTab,
@@ -12,7 +11,6 @@ import type {
 const code: CodeBridge = {
   open: (folder, file) => ipcRenderer.send(CODE_CHANNELS.open, folder, file),
   openNyte: (chat) => ipcRenderer.send(CODE_CHANNELS.openNyte, chat),
-  openSettings: (page) => ipcRenderer.send(SHELL_CHANNELS.openSettings, page),
   openFolder: () => ipcRenderer.invoke(CODE_CHANNELS.openFolder),
   onCommand: (listener) => {
     const forward = (_event: IpcRendererEvent, command: CodeMenuCommand): void => listener(command);

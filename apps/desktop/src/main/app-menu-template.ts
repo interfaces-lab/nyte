@@ -7,9 +7,7 @@ export interface AppMenuOptions {
   readonly dispatch: (command: ShellMenuCommand) => void;
   readonly newWindow: () => void;
   readonly checkForUpdates: () => void;
-  /** Opens the Settings window. */
   readonly openSettings: () => void;
-  /** Links the `nyte` command the app ships; packaged macOS and Linux apps only. */
   readonly installCli?: () => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
 }
@@ -146,6 +144,22 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
           label: "Focus Composer",
           accelerator: "CommandOrControl+L",
           click: () => options.dispatch("focus-composer"),
+        },
+        { type: "separator" },
+        {
+          label: "Next Chat",
+          accelerator: "Shift+CommandOrControl+]",
+          click: () => options.dispatch("next-chat"),
+        },
+        {
+          label: "Previous Chat",
+          accelerator: "Shift+CommandOrControl+[",
+          click: () => options.dispatch("previous-chat"),
+        },
+        {
+          label: "Next Chat That Needs You",
+          accelerator: "Shift+CommandOrControl+J",
+          click: () => options.dispatch("next-needing-you"),
         },
         { type: "separator" },
         {

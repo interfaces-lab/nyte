@@ -17,8 +17,8 @@ import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState 
 import type { DragEvent, ReactElement, ReactNode, Ref } from "react";
 import { flushSync } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { BlobImage } from "../chat/user-message-text.tsx";
-import { ImagePreview } from "../shared/image-preview.tsx";
+import { BlobImage } from "../images/blob-image.tsx";
+import { ImagePreview } from "../images/image-preview.tsx";
 import {
   carriesFiles,
   carriesWorkbenchFiles,
@@ -42,8 +42,8 @@ import type { KeySituation, SubmitAction } from "./key-bindings.ts";
 import { useComposerSuggestions } from "./use-suggestions.tsx";
 import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./use-suggestions.tsx";
 import { composerStyles } from "./composer.stylex.ts";
-import { messageParts } from "./message-references.ts";
-import type { MessageReference } from "./message-references.ts";
+import { messageParts } from "../shared/message-references.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { ComposerPicker } from "../models/picker.tsx";
 
@@ -56,7 +56,6 @@ const NO_FILES: ComposerMentionFiles = { status: "ready", data: [] };
 
 export type ComposerVariant = "new-chat" | "follow-up" | "side-chat";
 
-/** A file the composer has put on the server's host; a send names `upload.path`. */
 export type ComposerAttachment =
   | {
       readonly kind: "image";
@@ -73,13 +72,11 @@ export type ComposerAttachment =
     };
 
 export interface ComposerSubmitPayload {
-  /** The message as the server takes it: references as their tokens, pasted text inlined. */
   readonly text: string;
   readonly delivery: StoreDelivery;
   readonly attachments: readonly ComposerAttachment[];
 }
 
-/** What a screen can do with its composer from outside: move the caret into it, or hand it dropped files. */
 export interface ComposerFocus {
   focus(options?: FocusOptions): void;
   takeFiles(files: readonly ComposerFile[]): void;
@@ -101,14 +98,13 @@ export interface ComposerProps {
   readonly document: ComposerDocumentState;
   readonly onDocumentChange: (document: ComposerDocumentState) => void;
   readonly onSubmit: (payload: ComposerSubmitPayload) => void | Promise<void>;
-  /** Ctrl+Alt+Up and Down walk earlier prompts; answers whether the key moved the walk. */
   readonly onRecall?: (direction: "older" | "newer") => boolean;
   readonly running?: boolean;
   readonly stopping?: boolean;
   readonly onStop?: () => void;
-  /** Enter on an empty composer steers the first queued message; absent when none can be steered. */
   readonly onSteerQueued?: () => void;
   readonly disabled?: boolean;
+  readonly offline?: boolean;
   readonly modelsView?: ModelsView;
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
@@ -126,22 +122,15 @@ export interface ComposerProps {
   readonly onRemoveAttachment?: (id: string) => void;
   readonly suggestionCatalog?: ComposerSuggestionCatalog;
   readonly mentionFiles?: ComposerMentionFiles;
-  /** The composer sits beside another chat, so @ offers that conversation as context. */
   readonly hasConversationContext?: boolean;
-  /** What the empty field says, in place of the variant's own words. */
   readonly placeholder?: string;
   readonly folder?: string;
   readonly editing?: ComposerEditing;
   readonly inputRef?: Ref<ComposerFocus>;
-  /** The composer is the answer field of the question above it: Enter sends the answer. */
   readonly answering?: boolean;
-  /** Why the message can't be sent yet, such as an answer still missing or no model to send it to. */
   readonly sendWaits?: string;
-  /** A tray above the composer that Escape closes. */
   readonly tray?: { readonly open: boolean; readonly close: () => void };
-  /** The chat's own composer takes what other panels add to the chat, such as a page's pick. */
   readonly receivesExcerpts?: boolean;
-  /** Where the message goes, beside the add button: the workspace, branch and host. */
   readonly scope?: ReactNode;
 }
 
@@ -155,7 +144,8 @@ export function Composer({
   stopping = false,
   onStop,
   onSteerQueued,
-  disabled = false,
+  disabled: closed = false,
+  offline = false,
   modelsView,
   model,
   thinking,
@@ -181,6 +171,7 @@ export function Composer({
   receivesExcerpts = false,
   scope,
 }: ComposerProps): ReactElement {
+  const disabled = closed || offline;
   const frameRef = useRef<HTMLFormElement>(null);
   const areaRef = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -248,15 +239,17 @@ export function Composer({
     draft.trim() !== "" || attached || held.some((reference) => reference.kind !== "mention");
 
   const hasSubmission = holdsSubmission(document.text, references);
-  const sendWaits = disabled
+  const sendWaits = closed
     ? undefined
-    : attachmentBusy
-      ? "Wait for the attachments to finish reading"
-      : blocked !== undefined
-        ? blocked
-        : hasSubmission
-          ? undefined
-          : "Write a message first";
+    : offline
+      ? "Wait for the server to answer"
+      : attachmentBusy
+        ? "Wait for the attachments to finish reading"
+        : blocked !== undefined
+          ? blocked
+          : hasSubmission
+            ? undefined
+            : "Write a message first";
   const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
   const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
   const compact = !newChat && !expanded;
@@ -621,7 +614,7 @@ export function Composer({
               dragging === "files" ? "Drop here to attach…" : (send.placeholder ?? placeholder)
             }
             document={document}
-            disabled={disabled}
+            disabled={closed}
             onReferencesChange={setReferences}
             onDocumentChange={(next, completion) => {
               onDocumentChange(next);

@@ -12,7 +12,6 @@ import { toast } from "@nyte-ai/ui/toast";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { SettingsSetting, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
-import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { openExternal } from "../lib/open-external.ts";
@@ -337,19 +336,14 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
 }
 
 const SLEEP_CHOICES = [
-  { value: "keep_awake", label: "Keep it awake" },
-  { value: "pause", label: "Pause them" },
+  { value: "keep_awake", label: "While agents work" },
+  { value: "pause", label: "Never" },
 ] as const;
 
 function find(settings: readonly SettingsSetting[], id: string): SettingsSetting | undefined {
   return settings.find((setting) => setting.id === id);
 }
 
-/**
- * What working agents do when the Mac would sleep, read from `agents.sleep`. A server without that
- * setting answers from `agents.keep_awake` instead. Returns `undefined` when the server has
- * neither.
- */
 export function sleepChoice(settings: readonly SettingsSetting[]): string | undefined {
   const sleep = find(settings, "agents.sleep");
 
@@ -365,10 +359,6 @@ export function sleepChoice(settings: readonly SettingsSetting[]): string | unde
   return settingValue(awake) === false ? "pause" : "keep_awake";
 }
 
-/**
- * The setting changes that store `choice`. That is `agents.sleep`, or on a server without it, the
- * `agents.keep_awake` and `agents.pause_on_sleep` switches.
- */
 export function sleepChanges(
   settings: readonly SettingsSetting[],
   choice: string,
@@ -411,9 +401,9 @@ function AgentRows({
   return (
     <SettingsSection>
       {sleep !== undefined && (
-        <SettingsRow title="When the Mac sleeps" description="Agents that are working">
+        <SettingsRow title="Keep the Mac awake" description="Agents pause if it sleeps">
           <OptionSelect
-            label="When the Mac sleeps"
+            label="Keep the Mac awake"
             options={
               declared === undefined || declared.length === 0
                 ? SLEEP_CHOICES
@@ -443,20 +433,14 @@ function AgentRows({
   );
 }
 
-/**
- * The Server page: its card with Restart and Stop and its name, the address its devices reach it
- * at, Tailscale, the devices paired with it, and what agents do while the Mac sleeps.
- */
 export function ServerSettings({
   connection,
   server,
   settings,
-  catalog,
 }: {
   readonly connection: Connection;
   readonly server: ServerState;
   readonly settings: readonly SettingsSetting[];
-  readonly catalog: ModelCatalog | undefined;
 }): ReactElement {
   const view = useTailscaleFeed(connection);
   const watched = useSnapshotFeed(
@@ -504,13 +488,11 @@ export function ServerSettings({
     onError: failed("change the name"),
   });
 
-  const providerName = (provider: string): string =>
-    catalog?.providers.find((entry) => entry.id === provider)?.name ?? provider;
   const running = server.status !== "stopped";
 
   return (
     <>
-      <ServerCard connection={connection} server={server} info={info} providerName={providerName}>
+      <ServerCard server={server} info={info}>
         {running && data !== undefined && (
           <NameRow
             key={data.name}

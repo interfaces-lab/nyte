@@ -5,43 +5,24 @@ import type { ActivityRecord, ChatsRow, Serving, SettingsSetting } from "@nyte-a
 import { localSocket } from "@nyte-ai/sdk/server/node";
 import type { ServerActivity } from "../shared/update-state.ts";
 
-/**
- * What the main process knows of the server it follows. The Dock, the system notifications and
- * the menu bar icon read it.
- */
 export interface ServerSnapshot {
-  /** Whether the connection is open and every feed has sent its first event. */
   readonly connected: boolean;
-  /** The server's version while connected. */
   readonly version: string | undefined;
-  /** The server's build ID while connected. */
   readonly build: string | undefined;
-  /** The chats `chats.watch` lists, pinned ones included, each once. */
   readonly rows: readonly ChatsRow[];
-  /** The records `activity.watch` lists. */
   readonly records: readonly ActivityRecord[];
-  /** The settings `settings.watch` lists. */
   readonly settings: readonly SettingsSetting[];
+  readonly engine: boolean | undefined;
 }
 
-/** The main process's link to the server, as {@link followServer} returns it. */
 export interface ServerLink {
-  /** The one connection the main process holds. It reconnects on its own after a drop. */
   readonly connection: Connection;
-  /** Returns the latest snapshot. */
   snapshot(): ServerSnapshot;
-  /** Calls `listener` with every new snapshot. Returns a function that unsubscribes. */
   subscribe(listener: (snapshot: ServerSnapshot) => void): () => void;
-  /**
-   * Returns the connection while the snapshot is connected, or `undefined` otherwise. Use it for a
-   * call that shouldn't wait for the server to come back.
-   */
   server(): Connection | undefined;
-  /** Stops the feeds and closes the connection. */
   stop(): void;
 }
 
-/** The snapshot while the server isn't connected: no version, and empty feeds. */
 export const OFFLINE: ServerSnapshot = {
   connected: false,
   version: undefined,
@@ -49,19 +30,11 @@ export const OFFLINE: ServerSnapshot = {
   rows: [],
   records: [],
   settings: [],
+  engine: undefined,
 };
 
 const FEEDS = 3;
 
-/**
- * Follows the server on `socketPath` over one connection that reconnects on its own. The
- * connection also answers the server's calls to the services in `serving`, such as the browser.
- *
- * It watches `chats.watch`, `activity.watch` and `settings.watch`, and each event replaces what
- * that feed lists. The snapshot reads as connected only once the connection is open and every feed
- * has sent its first event, so what was already there is never mistaken for news. It goes back to
- * {@linkcode OFFLINE} when the connection drops.
- */
 export function followServer(socketPath: string, serving: Serving = {}): ServerLink {
   const connection = open(localSocket(socketPath), { serving });
   const stopped = new AbortController();
@@ -85,9 +58,10 @@ export function followServer(socketPath: string, serving: Serving = {}): ServerL
 
   connection.state.subscribe(() => {
     if (connection.state.get().kind !== "open") {
-      if (read.size === 0 && !current.connected) return;
+      const shown = read.size > 0 || current.connected;
       read.clear();
       current = OFFLINE;
+      if (!shown) return;
     }
     publish({});
   });
@@ -117,6 +91,11 @@ export function followServer(socketPath: string, serving: Serving = {}): ServerL
   follow(connection.watch("settings.watch", {}, options), "settings", (event) => ({
     settings: event.settings,
   }));
+  void (async () => {
+    for await (const event of connection.watch("models.watch", {}, options)) {
+      if (event.connected !== current.engine) publish({ engine: event.connected });
+    }
+  })().catch(() => undefined);
 
   return {
     connection,
@@ -134,7 +113,6 @@ export function followServer(socketPath: string, serving: Serving = {}): ServerL
   };
 }
 
-/** A switch the server declares, read as its value, else its default, else `fallback`. */
 export function readSwitch(
   settings: readonly SettingsSetting[],
   id: string,
@@ -146,18 +124,12 @@ export function readSwitch(
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** Whether a chat's run is working now: running, or stopping on its way out. */
 export function runWorking(row: Pick<ChatsRow, "status">): boolean {
   return row.status === "running" || row.status === "stopping";
 }
 
 const ACTIVITY_MS = 15_000;
 
-/**
- * Counts what is working on the server now: chats with a run going, and terminal commands still
- * running. Waits up to 15 seconds for the connection to open and both feeds to answer, then
- * rejects.
- */
 export async function readActivity(connection: Connection): Promise<ServerActivity> {
   const watching = new AbortController();
   const signal = AbortSignal.any([watching.signal, AbortSignal.timeout(ACTIVITY_MS)]);

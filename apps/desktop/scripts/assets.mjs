@@ -90,7 +90,9 @@ async function inventory(directory) {
 
   for (const output of outputs) await visit(output);
 
-  for (const entry of ["apps/desktop/out/renderer/index.html"]) {
+  for (const page of ["index.html", "code.html", "settings.html"]) {
+    const entry = `apps/desktop/out/renderer/${page}`;
+
     if (!files.some((file) => file.path === entry)) {
       throw new Error(`Missing desktop asset: ${entry}`);
     }

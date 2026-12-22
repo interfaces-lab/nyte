@@ -6,8 +6,9 @@ import type {
   DesksNode,
   DesksOp,
   DesksPlace,
-  DesksScope,
   DesksTab,
+  IdChat,
+  IdTerminal,
 } from "@nyte-ai/sdk/server";
 import type {
   Bench,
@@ -18,7 +19,6 @@ import type {
   DeskLayout,
   DeskLayoutTarget,
   DeskOp,
-  DeskScope,
   DeskTab,
 } from "./desk.ts";
 import type { LayoutNode, PaneNode, Place } from "./tree.ts";
@@ -93,54 +93,63 @@ function readTab(tab: DesksTab): DeskTab {
   return { id: tab.id, preview: tab.preview, layout: readLayout(tab.layout, readChatContent) };
 }
 
-function readScope(scope: DesksScope): DeskScope {
-  switch (scope.kind) {
-    case "turn":
-      return { kind: "turn", turn_id: need(scope.turn_id) };
-    case "commit":
-      return { kind: "commit", oid: need(scope.oid), base: need(scope.base) };
-    default:
-      return { kind: scope.kind };
-  }
+interface OldBenchTab extends DesksBenchTab {
+  readonly terminal?: IdTerminal;
+  readonly chat?: IdChat;
+  readonly owner?: string;
+  readonly scope?: unknown;
+  readonly path?: string;
+  readonly preview?: boolean;
+  readonly url?: string;
+  readonly surface?: string;
+  readonly canvas?: string;
+  readonly version?: number;
 }
 
-function readBenchTab(tab: DesksBenchTab): BenchTab {
-  const { id } = tab;
+function present<T extends object>(fields: T): T | undefined {
+  const known = Object.entries(fields).filter(([, value]) => value !== undefined);
 
-  switch (tab.kind) {
-    case "terminal":
-      return { id, kind: "terminal", terminal: need(tab.terminal), owner: need(tab.owner) };
-    case "changes":
-      return { id, kind: "changes", scope: readScope(need(tab.scope)) };
-    case "file":
-      return { id, kind: "file", path: need(tab.path), preview: tab.preview };
-    case "browser":
-      return { id, kind: "browser", url: need(tab.url), surface: tab.surface };
-    case "canvas":
-      return {
-        id,
-        kind: "canvas",
-        chat: need(tab.chat),
-        canvas: need(tab.canvas),
-        version: need(tab.version),
-      };
-    default:
-      return { id, kind: tab.kind };
-  }
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the same fields, less those that are undefined
+  return known.length === 0 ? undefined : (Object.fromEntries(known) as T);
+}
+
+function upgradeBenchTab(tab: DesksBenchTab): BenchTab {
+  if (tab.slot !== undefined || tab.refs !== undefined || tab.state !== undefined) return tab;
+  const {
+    id,
+    kind,
+    terminal,
+    chat,
+    owner,
+    scope,
+    path,
+    preview,
+    url,
+    surface,
+    canvas,
+    version,
+  }: OldBenchTab = tab;
+  const slot = kind === "editor" || kind === "file" ? "editor" : undefined;
+  const refs = present({ terminal, chat });
+  const state = present({ owner, scope, path, preview, url, surface, canvas, version });
+
+  return {
+    id,
+    kind,
+    ...(slot === undefined ? {} : { slot }),
+    ...(refs === undefined ? {} : { refs }),
+    ...(state === undefined ? {} : { state }),
+  };
 }
 
 function readBench(bench: DesksBench): Bench {
   return {
     folder: bench.folder,
-    tabs: bench.tabs.map(readBenchTab),
+    tabs: bench.tabs.map(upgradeBenchTab),
     layout: bench.layout === undefined ? undefined : readLayout(bench.layout, readSlot),
   };
 }
 
-/**
- * A desk from `desks.watch`. The server has checked it against its schema, so this only narrows the
- * SDK's flat shapes, where a field one kind needs reads as optional, to the kit's unions.
- */
 export function readDesk(desk: DesksDesk): Desk {
   return {
     id: desk.id,
@@ -163,7 +172,6 @@ function readPlace(place: DesksPlace): Place {
     : { kind: "into", target: place.target, index: place.index, stack: place.stack };
 }
 
-/** An op in its wire shape, narrowed to the union as `readDesk` does. */
 export function readOp(op: DesksOp): DeskOp {
   const target = (): DeskLayoutTarget =>
     op.layout?.tab === undefined ? { bench: need(op.layout?.bench) } : { tab: op.layout.tab };
@@ -229,23 +237,19 @@ export function readOp(op: DesksOp): DeskOp {
       return {
         kind: "bench.add",
         folder: need(op.folder),
-        bench_tab: readBenchTab(need(op.bench_tab)),
+        bench_tab: need(op.bench_tab),
         place: op.place === undefined ? undefined : readPlace(op.place),
         pane: op.pane,
       };
     case "bench.close":
       return { kind: "bench.close", folder: need(op.folder), tab: need(op.tab) };
-    case "bench.set": {
-      const patch = need(op.patch);
-
+    case "bench.set":
       return {
         kind: "bench.set",
         folder: need(op.folder),
         tab: need(op.tab),
-        patch: { ...patch, scope: patch.scope === undefined ? undefined : readScope(patch.scope) },
+        patch: need(op.patch),
       };
-    }
-
     default: {
       const _exhaustive: never = op.kind;
 
@@ -277,7 +281,6 @@ function writeLayout(layout: DeskLayout<ChatPaneContent | BenchSlot>) {
   return { ...layout, root: writeNode(layout.root) };
 }
 
-/** An op as `desks.change` takes it. */
 export function writeOp(op: DeskOp) {
   switch (op.kind) {
     case "tab.open":

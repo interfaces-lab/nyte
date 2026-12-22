@@ -12,6 +12,7 @@ import type {
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { GeneralSettings } from "./general.tsx";
 import { UpdateCard } from "./updates.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -112,14 +113,6 @@ async function render(node: React.ReactNode): Promise<HTMLElement> {
   await settle();
 
   return host;
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 3; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
 }
 
 function button(host: HTMLElement, name: string): HTMLButtonElement | undefined {

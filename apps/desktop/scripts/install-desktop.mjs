@@ -20,14 +20,10 @@ import {
   installMode,
   migrationRefusal,
   parseOptions,
-  parseSources,
-  parseStaged,
   readDatabase,
-  rememberSources,
   sourceHashes,
   STAGED_FOLDER,
   stagedFolder,
-  stagedManifest,
   USAGE,
   versionPlan,
 } from "./install-plan.mjs";
@@ -57,7 +53,6 @@ const CLI = [
   "quickjs.wasm",
 ];
 
-// WARNING: a fresh worktree lacks these gitignored files; without them it fetches EasyList and may pick another icon set.
 const SEEDED = [
   "apps/desktop/resources/adblock.generated.bin",
   "packages/ui/src/glyphs/selected.generated.ts",
@@ -86,10 +81,11 @@ try {
   if (options.server) refuseMismatchedDatabase(tree, status?.home ?? home);
 
   const hashes = options.server ? sourceHashes(dryRun(tree)) : undefined;
+  const recorded = JSON.parse(readOptional(sourcesJson) ?? "{}");
   const plan = versionPlan({
     server: options.server,
     baseline,
-    recorded: parseSources(readOptional(sourcesJson) ?? "{}"),
+    recorded,
     hashes: hashes ?? {},
   });
   const version = plan.keep ? baseline.version : nightlyVersion(tree);
@@ -100,10 +96,10 @@ try {
     for (const name of CLI) copyFileSync(join(baseline.resources, name), join(kept, name));
   }
 
-  // WARNING: Every piece must build under this one version; the server turns away an engine of any other.
   const env = {
     ...process.env,
     NYTE_RELEASE_VERSION: version,
+    NYTE_SIGN_TIMESTAMP: "none",
     ...(kept === undefined ? {} : { NYTE_CLI_FROM: kept }),
   };
   const packages = plan.keep
@@ -121,6 +117,7 @@ try {
       "exec",
       "turbo",
       "build",
+      "typecheck",
       ...packages.map((name) => `--filter=${name}`),
       "--output-logs=errors-only",
     ],
@@ -133,13 +130,10 @@ try {
 
   const built = join(tree, "apps", "desktop", "dist", "mac-arm64", "Nyte.app");
 
-  if (hashes !== undefined && !plan.keep) {
+  if (!plan.keep) {
+    const versions = [...Object.entries(recorded), [version, hashes]].slice(-20);
     mkdirSync(updates, { recursive: true });
-    const recorded = parseSources(readOptional(sourcesJson) ?? "{}");
-    writeAtomically(
-      sourcesJson,
-      `${JSON.stringify(rememberSources(recorded, version, hashes), null, 2)}\n`,
-    );
+    writeAtomically(sourcesJson, `${JSON.stringify(Object.fromEntries(versions), null, 2)}\n`);
   }
 
   const seconds = () => Math.round((performance.now() - started) / 1000);
@@ -167,9 +161,9 @@ try {
     );
   }
 
-  if (!options.server) {
+  if (plan.keep) {
     process.stderr.write(
-      "Only the app's main process and preload change: windows load their page from the server, so they still run its renderer and SDK. pnpm install:server updates those.\n",
+      `The app and its windows are new. Server ${version} stays, and keeps serving its own UI to browsers on the tailnet.${options.server ? "" : " pnpm install:server replaces it when its sources changed."}\n`,
     );
   }
 } catch (error) {
@@ -180,8 +174,8 @@ try {
 }
 
 function readBaseline() {
-  const staged = parseStaged(readOptional(stagedJson) ?? "");
-  const app = staged !== undefined && existsSync(staged.app) ? staged.app : application;
+  const staged = JSON.parse(readOptional(stagedJson) ?? "null");
+  const app = staged !== null && existsSync(staged.app) ? staged.app : application;
   const resources = join(app, "Contents", "Resources");
   const version = readOptional(join(resources, "nyte.version"))?.trim();
 
@@ -202,13 +196,7 @@ function serverStatus() {
       timeout: 15_000,
     });
 
-    if (printed.status === 0) {
-      try {
-        return JSON.parse(printed.stdout);
-      } catch {
-        return undefined;
-      }
-    }
+    if (printed.status === 0) return JSON.parse(printed.stdout);
   }
 
   return undefined;
@@ -250,7 +238,6 @@ function dryRun(tree) {
   return JSON.parse(printed);
 }
 
-// WARNING: The worktree is this script's own: each run forces it to HEAD and cleans it, so work left there is lost.
 function prepareHead() {
   const commit = git(root, "rev-parse", "HEAD");
   step(`Checking out ${commit.slice(0, 10)} in ${headTree}`);
@@ -300,14 +287,16 @@ function stage(built, { version, tree, parts }) {
   run("ditto", [built, join(incoming, "Nyte.app")]);
   renameSync(incoming, folder);
 
-  const manifest = stagedManifest({
+  const manifest = {
     version,
     app,
-    builtAt,
-    commit: git(tree, "rev-parse", "HEAD"),
-    dirty: git(tree, "status", "--porcelain") !== "",
+    built_at: builtAt.toISOString(),
+    source: {
+      commit: git(tree, "rev-parse", "HEAD"),
+      dirty: git(tree, "status", "--porcelain") !== "",
+    },
     parts,
-  });
+  };
   writeAtomically(stagedJson, `${JSON.stringify(manifest, null, 2)}\n`);
   removeStaged(basename(folder));
 

@@ -42,10 +42,14 @@ async function bundle(root: string, version: string): Promise<string> {
     await writeFile(join(resources, name), name);
   }
 
+  await mkdir(join(resources, "ui", "assets"), { recursive: true });
+  await writeFile(join(resources, "ui", "index.html"), `ui of ${version}`);
+  await writeFile(join(resources, "ui", "assets", "app.js"), "");
+
   return resources;
 }
 
-test("the staged nyte has its terminal app and its engine, codemode's worker and wasm, beside it", async () => {
+test("the staged nyte has its terminal app and its engine, codemode's worker, wasm and the UI, beside it", async () => {
   const root = await temporary("nyte-cli-");
   const staged = await stageCli({
     resources: await bundle(root, "1.2.3"),
@@ -59,7 +63,29 @@ test("the staged nyte has its terminal app and its engine, codemode's worker and
     "nyte-agent.cjs",
     "nyte-tui",
     "quickjs.wasm",
+    "ui",
   ]);
+  expect((await readdir(join(dirname(staged), "ui"))).toSorted()).toEqual(["assets", "index.html"]);
+});
+
+test("a stage made without the UI gains one, and a stage that has one keeps it", async () => {
+  const root = await temporary("nyte-cli-");
+  const resources = await bundle(root, "1.2.3");
+  const stages = join(root, "stages");
+  const page = join(dirname(await stageCli({ resources, stages })), "ui", "index.html");
+
+  await rm(dirname(page), { recursive: true });
+  await writeFile(join(resources, "nyte"), "another build of the same version");
+  const staged = await stageCli({ resources, stages });
+
+  expect(await readFile(page, "utf8")).toBe("ui of 1.2.3");
+  expect(await readFile(staged, "utf8")).toContain("echo 1.2.3");
+
+  await writeFile(join(resources, "ui", "index.html"), "a newer UI around the same server");
+  await stageCli({ resources, stages });
+
+  expect(await readFile(page, "utf8")).toBe("ui of 1.2.3");
+  expect((await readdir(dirname(staged))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 });
 
 test("installing links the Nyte home's bin/nyte, and a newer app takes over a link an older one made", async () => {

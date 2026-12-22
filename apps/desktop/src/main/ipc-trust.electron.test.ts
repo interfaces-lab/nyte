@@ -42,7 +42,7 @@ function everyVerb() {
   };
   const codePorts = { create: asked.createCode, openNyte: asked.openNyte, home: "" };
   const stops = [registerOsVerbs(verbs)];
-  const host = startBrowserHost();
+  const host = startBrowserHost(undefined);
 
   startCodeWindows(codePorts);
 
@@ -59,7 +59,6 @@ function everyVerb() {
 const ARGUMENTS: Readonly<Record<string, readonly unknown[]>> = {
   [SHELL_CHANNELS.openExternal]: ["https://example.com/"],
   [SHELL_CHANNELS.revealInFolder]: ["/etc/passwd"],
-  [SHELL_CHANNELS.writeClipboardText]: ["copied"],
   [SHELL_CHANNELS.setTheme]: ["dark"],
   "nyte-shell:open-settings": ["general"],
   [CODE_CHANNELS.open]: ["/tmp/repo"],

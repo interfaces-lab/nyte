@@ -116,8 +116,7 @@ if (shouldPackage && !compiled && bundlesCli) {
     {
       title: "nyte server",
       tail: true,
-      run: () =>
-        run("sh", ["-c", "sh scripts/embed-webui.sh && sh scripts/build.sh"], { cwd: serverRoot }),
+      run: () => run("sh", ["scripts/build.sh"], { cwd: serverRoot }),
     },
   );
 }

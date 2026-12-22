@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
-import { mentionFile } from "../feeds/use-folder-files.ts";
+import { mentionFile } from "../lib/use-folder-files.ts";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
 import type { DraftWorktree } from "./drafts.ts";
 import { chatContext } from "@nyte-ai/sdk/view";
@@ -17,6 +17,7 @@ import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 import type { QueuedTrayProps } from "./queued-tray.tsx";
+import { settle } from "../../../test/settle.ts";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {
   connected: true,
@@ -331,6 +332,22 @@ describe("Send", () => {
     expect(sendButton().title).toBe("Wait for the attachments to finish reading");
   });
 
+  it("keeps taking text while the server is away, and says why it can't send", () => {
+    render(
+      <Composer
+        variant="follow-up"
+        document={{ text: "Look at this", selectionStart: 12, selectionEnd: 12 }}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+        offline
+      />,
+    );
+
+    expect(document.querySelector('[contenteditable="true"]')).not.toBeNull();
+    expect(sendButton().title).toBe("Wait for the server to answer");
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("names itself and its key once it can send", () => {
     render(
       <Composer
@@ -536,14 +553,6 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
   });
 });
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
-
 async function click(element: Element | null | undefined): Promise<void> {
   if (!(element instanceof HTMLElement)) throw new Error("nothing to click");
   await act(async () => element.click());
@@ -563,7 +572,7 @@ function serverConnection(name: string): {
   const calls: { readonly method: string; readonly params: unknown }[] = [];
   const stub = {
     state: {
-      get: () => ({ kind: "open", server: { name }, sameSchema: true }),
+      get: () => ({ kind: "open", server: { name }, fit: "fits" }),
       subscribe: () => () => undefined,
     },
     call: (method: string, params: unknown) => {

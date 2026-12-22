@@ -8,10 +8,6 @@ import { compareVersions } from "../../shared/versions.ts";
 
 const RELAUNCH_CLEANUP_TIMEOUT_MS = 10_000;
 
-/**
- * The oldest version of this app, nightlies included. The old app shares its bundle ID, its feeds
- * and its GitHub releases, up to 0.3.4-nightly; a build older than this is the old app, never an update.
- */
 export const FIRST_VERSION = "0.4.0-0";
 
 export type UpdateLogDetails = Readonly<Record<string, boolean | number | string>>;
@@ -26,9 +22,7 @@ interface UpdateDependencies {
   publish: (state: UpdateState) => void;
   message: (options: MessageBoxOptions) => Promise<{ readonly response: number }>;
   log: (event: string, details?: UpdateLogDetails) => void;
-  /** Whether a downloaded file is still where the download left it; the file system's answer by default. */
   exists?: (path: string) => boolean;
-  /** The time a check finishes at; the clock's by default. */
   now?: () => Date;
 }
 
@@ -166,7 +160,12 @@ export function createUpdateController({
       noLink: true,
     });
 
-    if (response !== 0 || state.kind !== "ready" || !confirmQuit()) return;
+    if (response !== 0) return;
+    await relaunch(version);
+  };
+
+  const relaunch = async (version: string): Promise<void> => {
+    if (state.kind !== "ready" || !confirmQuit()) return;
     set({ kind: "installing", version });
     log("relaunch-requested", { fromVersion: currentVersion, targetVersion: version });
     let timeout: NodeJS.Timeout | undefined;
@@ -212,6 +211,15 @@ export function createUpdateController({
     },
     postpone: (): void => {
       if (state.kind === "installing") set({ kind: "ready", version: state.version });
+    },
+    relaunch: async (): Promise<void> => {
+      if (state.kind !== "ready") return;
+      if (downloaded()) {
+        await relaunch(state.version);
+      } else {
+        forgetDownload(state.version);
+        await find();
+      }
     },
     check: async (): Promise<void> => {
       await find();
@@ -260,10 +268,6 @@ function withoutSecrets(url: string): string {
   return parsed === null ? url : `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
 }
 
-/**
- * An update error's first line, for `updates.log` and the windows, with each URL in it cut to its
- * origin and path: a feed's URL can carry a password or a token.
- */
 export function firstLine(cause: unknown): string {
   return (errorMessage(cause).split("\n", 1)[0] ?? "").replaceAll(URL_PATTERN, withoutSecrets);
 }

@@ -4,7 +4,7 @@ import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { props } from "@stylexjs/stylex";
 import { App } from "./app.tsx";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
@@ -12,7 +12,7 @@ import { getShellBridge } from "./lib/shell-bridge.ts";
 import { SPLASH_AFTER_MS } from "../shared/splash.ts";
 import { createRevealGate, GIVE_UP_MS, WindowReveal } from "./lib/window-reveal.tsx";
 import type { RevealGate } from "./lib/window-reveal.tsx";
-import { paneHost } from "./shell/pane-marker.stylex.ts";
+import { paneHost } from "./chrome/pane-marker.stylex.ts";
 import { workbench } from "./workbench/store.ts";
 import { trackResources } from "../../test/resource-balance.ts";
 
@@ -25,14 +25,23 @@ type Away = Extract<ConnectionState, { readonly kind: "away" }>;
 const OPEN: ConnectionState = {
   kind: "open",
   server: { id: "server", name: "Studio", version: "1", build: "1", schema: "s" },
-  sameSchema: true,
+  fit: "fits",
 };
+
+const loadPanels = () =>
+  Promise.all([import("./customize/customize.tsx"), import("./editor/editor-panel.tsx")]);
+
+beforeAll(loadPanels, 60_000);
 
 const mounted: (() => void)[] = [];
 const shell = getShellBridge();
 let windowRenders = 0;
 
 beforeEach(() => {
+  vi.stubGlobal("requestIdleCallback", (callback: () => void) => setTimeout(callback, 0));
+  vi.stubGlobal("cancelIdleCallback", (handle: ReturnType<typeof setTimeout>) =>
+    clearTimeout(handle),
+  );
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   windowRenders = 0;
   Object.assign(window, {
@@ -86,6 +95,7 @@ function fakeConnection(
         return () => listeners.delete(listener);
       },
     },
+    supports: () => true,
     async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
       let seen = -1;
 
@@ -153,6 +163,7 @@ function fakeConnection(
 
 async function settle(): Promise<void> {
   await act(async () => {
+    await loadPanels();
     for (let index = 0; index < 20; index += 1) await Promise.resolve();
   });
 }
@@ -221,6 +232,23 @@ test("a loss shows the banner once it has lasted a second, and an open hides it"
   advance(500);
   fake.set(OPEN);
   expect(banner()).toBeUndefined();
+});
+
+test("a restart the owner asked for shows no banner", async () => {
+  Object.assign(window, {
+    nyteShell: { ...getShellBridge(), getServerUpdate: async () => ({ kind: "restarting" }) },
+  });
+
+  try {
+    const fake = fakeConnection(OPEN);
+    render(fake.connection);
+    await act(async () => undefined);
+    fake.set(away("socket closed"));
+    advance(5000);
+    expect(banner()).toBeUndefined();
+  } finally {
+    delete window.nyteShell;
+  }
 });
 
 test("a refused or closed connection shows at once and says why", () => {

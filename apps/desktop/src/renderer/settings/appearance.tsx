@@ -23,13 +23,16 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import type { ShellFontCatalog, ShellTheme } from "../../shared/bridge-contract.ts";
+import { toast } from "@nyte-ai/ui/toast";
+import type { ShellDockIcon, ShellFontCatalog, ShellTheme } from "../../shared/bridge-contract.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
+import { useShellValue } from "../lib/shell-value.ts";
+import { useMutation } from "../lib/use-mutation.ts";
 import type { Persisted } from "../lib/persisted.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "../theme/appearance.ts";
 import {
-  CHAT_WIDTH,
   preferences,
   resolveInputs,
   systemAccent,
@@ -53,7 +56,8 @@ import type { ThemePresetId } from "../theme/theme-presets.ts";
 import { CodeThemeRow } from "./code-theme.tsx";
 import { FontFamilySelect, fontSelectGroups } from "./font-family-select.tsx";
 import type { FontOption } from "./font-family-select.tsx";
-import { SettingsRow, SettingsSection } from "./rows.tsx";
+import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.tsx";
+import { settingsStyles } from "./settings.stylex.ts";
 
 const UI_FONT_OPTIONS = [
   { value: "inter", label: "Inter", fontFamily: uiFontFamily("inter") },
@@ -74,6 +78,12 @@ const SCHEMES = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const satisfies readonly { readonly value: ShellTheme; readonly label: string }[];
+
+const DOCK_ICONS = [
+  { value: "system", label: "System" },
+  { value: "day", label: "Day" },
+  { value: "night", label: "Night" },
+] as const satisfies readonly { readonly value: ShellDockIcon; readonly label: string }[];
 
 const MODES = [
   { value: "light", label: "Light" },
@@ -187,7 +197,6 @@ function PresetTile({
   );
 }
 
-/** The palette with `preset`'s colours in both modes. */
 export function presetPalette(preset: (typeof THEME_PRESETS)[number]): Palette {
   return {
     light: { preset: preset.id, ...preset.colors.light },
@@ -774,45 +783,45 @@ function FontRows(): ReactElement {
   );
 }
 
-function ChatWidthRow(): ReactElement {
-  const width = usePersisted(preferences.chatWidth);
+function DockIconRow(): ReactElement | null {
+  const bridge = getShellBridge();
+  const settings = useShellValue(
+    () => bridge.getGeneralSettings(),
+    (listener) => bridge.onGeneralSettingsChange(listener),
+  );
+  const change = useMutation({
+    mutationFn: (dockIcon: ShellDockIcon) => bridge.setGeneralSettings({ dockIcon }),
+    onError: (cause) =>
+      toast.add({ type: "error", title: `Couldn't change the Dock icon: ${errorMessage(cause)}` }),
+  });
+
+  if (bridge.platform !== "darwin" || settings?.dockIcon === undefined) return null;
 
   return (
-    <SettingsRow title="Chat width" controlWidth="wide">
-      <Slider.Root
-        min={CHAT_WIDTH.min}
-        max={CHAT_WIDTH.max}
-        step={CHAT_WIDTH.step}
-        value={width}
-        xstyle={styles.slider}
-        onValueChange={(next) => preferences.chatWidth.set(next)}
-      >
-        <Slider.Control>
-          <Slider.Track>
-            <Slider.Thumb aria-label="Chat width" aria-valuetext={`${String(width)} pixels`} />
-          </Slider.Track>
-        </Slider.Control>
-      </Slider.Root>
+    <SettingsRow title="Dock icon" description="System is day in light mode and night in dark mode">
+      <OptionSelect
+        label="Dock icon"
+        options={DOCK_ICONS}
+        value={settings.dockIcon}
+        xstyle={settingsStyles.valueField}
+        onValueChange={(dockIcon) => change.mutate(dockIcon)}
+      />
     </SettingsRow>
   );
 }
 
-/**
- * The Appearance page: light or dark, the theme both modes share with its accent and contrast,
- * Custom's colours for each mode, a tint and the window's transparency under Advanced, the fonts,
- * the code theme the editor and terminal use, and how wide a chat grows.
- */
 export function AppearanceSettings(): ReactElement {
   return (
     <>
       <SettingsSection>
         <ModeRow />
+        <DockIconRow />
       </SettingsSection>
       <ThemeSection />
       <SettingsSection>
         <FontRows />
         <CodeThemeRow />
-        <ChatWidthRow />
+        <SwitchRow setting={preferences.fullWidthChat} title="Full-width chat" />
       </SettingsSection>
     </>
   );

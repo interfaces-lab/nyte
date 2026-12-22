@@ -8,10 +8,6 @@ declare global {
   }
 }
 
-/**
- * Shows a notification from a page in a browser while it isn't focused, when the browser allows
- * it. A click focuses the page and calls `onClick`.
- */
 export function notifyInPage(input: ShellNotification, onClick?: () => void): void {
   if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") {
     return;
@@ -40,6 +36,7 @@ function createBrowserFallback(): ShellBridge {
     revealInFolder: () => Promise.resolve(),
     setTheme: () => Promise.resolve(),
     windowReady: () => undefined,
+    setUnsaved: () => undefined,
     onFullscreenChange: () => () => undefined,
     onActiveChange: () => () => undefined,
     onZoomChange: (listener) => {
@@ -92,7 +89,8 @@ function createBrowserFallback(): ShellBridge {
       if (page !== undefined) url.searchParams.set("page", page);
       window.open(url, "nyte-settings");
     },
-    onSettingsPage: () => () => undefined,
+    onSettingsOpen: () => () => undefined,
+    onSettingsClose: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
     getGeneralSettings: () => Promise.resolve({ openIn: "nyte", startWith: "nyte" }),
     setGeneralSettings: () => Promise.reject(new Error("Only the Nyte app keeps these settings.")),
@@ -113,15 +111,15 @@ function createBrowserFallback(): ShellBridge {
     listFonts: () => Promise.resolve({ sans: [], monospace: [] }),
     getAccentColor: () => Promise.resolve(null),
     onAccentColorChange: () => () => undefined,
-    writeClipboardText: (text) => navigator.clipboard.writeText(text),
-    getServerDrift: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    findServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
+    getServerUpdate: () => Promise.resolve({ kind: "current" }),
+    onServerUpdateChange: () => () => undefined,
     restartServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
     stopServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
     startServer: () => Promise.reject(new Error("Only the Nyte app runs the server.")),
   };
 }
 
-/** What a menu calls showing a file in the system's file manager, on `platform`. */
 export function revealLabel(platform: string): string {
   if (platform === "darwin") return "Reveal in Finder";
 

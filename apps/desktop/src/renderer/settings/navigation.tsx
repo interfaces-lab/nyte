@@ -7,11 +7,10 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
-import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
+import { sidebarStyles as rail } from "../chrome/sidebar.stylex.ts";
 import { sidebar } from "../theme/schema.stylex.ts";
 import { NyteAppIcon } from "./app-icon.tsx";
 import type { NavigationEntry, NavigationGroup, SettingsSection } from "./sections.ts";
-import { ServerStatusDot } from "./server-card.tsx";
 import { STATUS_LABEL } from "./server-state.ts";
 import type { ServerStatus } from "./server-state.ts";
 
@@ -49,7 +48,6 @@ const styles = create({
   group: { display: "flex", flexDirection: "column", gap: sidebar.listGap },
   serverLeading: { width: space.s8 },
   serverLabel: { fontWeight: type.weightMedium },
-  status: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
   highlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
   empty: {
     margin: 0,
@@ -58,22 +56,14 @@ const styles = create({
   },
 });
 
-/**
- * The Settings window's sidebar: a search field over the server's entry, with the app's icon and
- * the server's status, then the pages in groups drawn apart with no headings. While it searches,
- * the pages that match stand in one list, and Return opens the highlighted one.
- */
 export function SettingsNavigation({
   section,
   navigation,
   serverStatus,
   onSection,
 }: {
-  /** The page the window shows, when it shows one. */
   readonly section: SettingsSection | undefined;
-  /** The groups to list, from `settingsNavigation`. */
   readonly navigation: readonly NavigationGroup[];
-  /** How the Nyte Server entry reads. */
   readonly serverStatus: ServerStatus;
   readonly onSection: (section: SettingsSection) => void;
 }): ReactElement {
@@ -141,12 +131,7 @@ export function SettingsNavigation({
             </Row.Leading>
             <Row.Body>
               <Row.Label xstyle={styles.serverLabel}>{entry.title}</Row.Label>
-              <Row.Description>
-                <span {...props(styles.status)}>
-                  <ServerStatusDot status={serverStatus} />
-                  {STATUS_LABEL[serverStatus]}
-                </span>
-              </Row.Description>
+              <Row.Description>{STATUS_LABEL[serverStatus]}</Row.Description>
             </Row.Body>
           </Row.Primary>
         </Row>

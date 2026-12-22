@@ -8,7 +8,8 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./app.tsx";
 import { reportUnsavedFiles } from "./editor/report-unsaved.ts";
-import { createClientConnection } from "./feeds/connection.ts";
+import { createClientConnection } from "./shell/client-connection.ts";
+import { claimMainDesk } from "./shell/window-layout.ts";
 import { pageRevealGate, WindowReveal } from "./lib/window-reveal.tsx";
 import { initTheme } from "./theme/init-theme.ts";
 
@@ -24,12 +25,13 @@ if (container !== null) {
   reportUnsavedFiles();
 
   const reveal = pageRevealGate();
+  const sharedDesk = await claimMainDesk(navigator.locks, window.sessionStorage);
 
   createRoot(container).render(
     <StrictMode>
       <WindowReveal gate={reveal}>
         <MotionConfig reducedMotion="user">
-          <App connection={connection} sharedDesk />
+          <App connection={connection} sharedDesk={sharedDesk} />
         </MotionConfig>
       </WindowReveal>
     </StrictMode>,

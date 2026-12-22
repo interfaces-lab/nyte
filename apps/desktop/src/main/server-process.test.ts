@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { drifted, ensureServer } from "./server-process.ts";
+import { drifted, ensureServer, runServer } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 const folders: string[] = [];
@@ -23,7 +23,9 @@ async function fakeNyte(status: Record<string, string>) {
     [
       "#!/bin/sh",
       'echo "$1 $2" >> "$NYTE_HOME/calls"',
-      'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; fi',
+      'if [ "$2" = status ]; then cat "$NYTE_HOME/status.json"; exit; fi',
+      'if [ -f "$NYTE_HOME/exit" ]; then echo "work would be lost" >&2; exit "$(cat "$NYTE_HOME/exit")"; fi',
+      'echo "$*" > "$NYTE_HOME/last"',
       "",
     ].join("\n"),
   );
@@ -87,4 +89,21 @@ describe("ensureServer", () => {
     expect(started.kind === "running" && drifted(started.status)).toBe(true);
     expect(await newer.calls()).toEqual(["server status"]);
   });
+});
+
+test("a restart runs this app's build and Electron, and one that fails says why", async () => {
+  const { command } = await fakeNyte({});
+  const exit = join(command.nyteHome, "exit");
+
+  await writeFile(exit, "1");
+  await expect(runServer(command, "restart")).rejects.toThrow("work would be lost");
+  await rm(exit);
+  await runServer(command, "restart");
+  expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
+    `server restart --home ${command.nyteHome} --node ${process.execPath}\n`,
+  );
+  await runServer(command, "stop");
+  expect(await readFile(join(command.nyteHome, "last"), "utf8")).toBe(
+    `server stop --home ${command.nyteHome}\n`,
+  );
 });

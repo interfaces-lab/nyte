@@ -1,8 +1,8 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ActivityRecord, ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, ChatsRow, IdChat, StoreSequence } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import {
   useActivityFeed,
@@ -16,8 +16,8 @@ import {
   warmTurnsFeed,
 } from "@nyte-ai/sdk/react";
 import { useDraftFolder } from "./composer/draft-folder.ts";
+import { useWarmRecentChats } from "./shell/use-warm-recent-chats.ts";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
-import { CustomizeSurface } from "./customize/customize.tsx";
 import { chatsWithJobs, settleAfter } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
 import { useFooterIdentity } from "./sidebar/footer-identity.ts";
@@ -27,7 +27,7 @@ import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { useRevealHold } from "./lib/window-reveal.tsx";
 import type { PaneLayoutHandle } from "./layout/pane-layout.tsx";
 import { focusedPane, listPanes } from "./layout/tree.ts";
-import { useChatStage } from "./screens/published-stage.ts";
+import { useChatStage } from "./shared/published-stage.ts";
 import { ChatStage } from "./screens/chat-stage.tsx";
 import { TrustDialogHost } from "./screens/folder-trust.tsx";
 import { ChatDragGhost, chatLayoutMinWidth, ChatPanes } from "./shell/chat-panes.tsx";
@@ -36,20 +36,18 @@ import { ConnectionBanner } from "./shell/connection-banner.tsx";
 import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
 import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
-import { openFile } from "./workbench/commands.ts";
+import { openFile } from "./editor/open-file.ts";
 import { workspaceFile } from "./workbench/paths.ts";
 import { workbench } from "./workbench/store.ts";
-import { openCode } from "./shell/open-code.tsx";
+import { openCode } from "./editor/open-code.tsx";
 import { WindowSwitch } from "./shell/window-switch.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
-import { createDeskStore } from "./shell/desk-store.ts";
+import { createDeskStore } from "./layout/desk-store.ts";
 import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
 import type { ChatLayoutAction, WindowLayout } from "./shell/chat-layout.ts";
 import type { PaneChatActions } from "./shell/pane-menu.tsx";
 import {
-  claimMainDesk,
   createWindowLayout,
-  keepMainDesk,
   takeOpeningChat,
   windowDesk,
   windowUrl,
@@ -57,12 +55,21 @@ import {
 import type { WindowLayoutStore } from "./shell/window-layout.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
-import { ServerUpdateRow } from "./sidebar/server-update-row.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
+import { MoonPhase } from "./update/moon-phase.tsx";
+import { UpdateToasts } from "./update/update-toasts.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
+import { chatBeside, nextNeedingYou } from "./sidebar/chat-steps.ts";
 import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
 import { usePersisted } from "./lib/persisted.ts";
+import { deferredComponent } from "./lib/deferred-component.ts";
+import { usePaneRows } from "./shell/pane-rows.ts";
+import "./shell/workbench-tabs.ts";
 import { errorMessage } from "../shared/error-message.ts";
+
+const CustomizeSurface = deferredComponent(
+  async () => (await import("./customize/customize.tsx")).CustomizeSurface,
+);
 
 const styles = create({
   screen: { display: "contents" },
@@ -100,19 +107,6 @@ async function stepZoom(delta: number): Promise<void> {
   await bridge.setZoom(next);
 }
 
-function combinedChats(
-  recent: readonly ChatsRow[],
-  pinned: readonly ChatsRow[] | undefined,
-): readonly ChatsRow[] {
-  if (pinned === undefined || pinned.length === 0) return recent;
-  const byId = new Map<IdChat, ChatsRow>();
-  for (const row of pinned) byId.set(row.id, row);
-  for (const row of recent) {
-    if (!byId.has(row.id)) byId.set(row.id, row);
-  }
-  return [...byId.values()];
-}
-
 function summarizeBlockedActivities(records: readonly ActivityRecord[]): {
   readonly blockedChatIds: ReadonlySet<IdChat>;
   readonly askByChatId: ReadonlyMap<IdChat, string>;
@@ -146,10 +140,6 @@ export interface AppProps {
   readonly connection: Connection;
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
-  /**
-   * The window may claim the shared desk, the layout every Mac's main window shows. Without it, or
-   * when another window holds that desk, the window gets a desk of its own.
-   */
   readonly sharedDesk?: boolean;
 }
 
@@ -157,36 +147,11 @@ function keepPaneDrafts(shown: WindowLayout): void {
   composerDrafts.keepDrafts(new Set(listDraftPanes(shown.layout).map((pane) => pane.draft)));
 }
 
-function sessionArea(): Storage | undefined {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-function localArea(): Storage | undefined {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutStore {
-  const local = localArea();
-  const self = nextDeskId();
-  const main =
-    saved && claimMainDesk({ local, session: sessionArea(), window: self, now: Date.now() });
-
-  if (main && local !== undefined) keepMainDesk(local, self);
-  const desk = windowDesk(main, sessionArea(), nextDeskId);
-
-  const opening =
-    typeof window === "undefined" ? undefined : takeOpeningChat(window.location, window.history);
+function openWindowLayout(connection: Connection, shared: boolean): WindowLayoutStore {
+  const desk = windowDesk(shared, window.sessionStorage, nextDeskId);
 
   return createWindowLayout({
-    opening,
+    opening: takeOpeningChat(window.location, window.history),
     openDesk: () =>
       createDeskStore({
         connection,
@@ -234,6 +199,7 @@ export function App({
   const activityFeed = useActivityFeed(connection);
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
+  const settles = useConnectionState(connection, () => connection.supports("chats.settle"));
   const settingsFeed = useSettingsFeed(connection);
 
   useRevealHold(
@@ -243,12 +209,13 @@ export function App({
       ),
   );
 
-  const chats =
-    chatsFeed.status === "ready" ? combinedChats(chatsFeed.data.chats, chatsFeed.data.pinned) : [];
+  const listed =
+    chatsFeed.status === "ready" ? [...(chatsFeed.data.pinned ?? []), ...chatsFeed.data.chats] : [];
+  const chats = [...new Map(listed.map((row) => [row.id, row])).values()];
+  const listedChats = useRef(chats);
   const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
   const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
   const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
-  const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const archivedChats = useArchivedChats(
     connection,
     usePersisted(sidebarPreferences.sidebarView).archived,
@@ -257,16 +224,17 @@ export function App({
   const blocked = summarizeBlockedActivities(activityRecords);
   const jobChatIds = chatsWithJobs(activityRecords);
 
+  const paneRows = usePaneRows(chats, shown?.layout);
+  const findRow = (chatId: IdChat): ChatsRow | undefined =>
+    paneRows.find((row) => row.id === chatId) ?? openedChildren.get(chatId)?.row;
+
   const focused = shown === undefined ? undefined : focusedPane(shown.layout).content;
   const panesShown = customize === undefined;
   const selectedChatId =
     customize === undefined && focused?.kind === "chat" ? focused.chat : undefined;
   const activeDraftId =
     customize === undefined && focused?.kind === "draft" ? focused.draft : undefined;
-  const activeChat =
-    selectedChatId === undefined
-      ? undefined
-      : (chats.find((row) => row.id === selectedChatId) ?? openedChildren.get(selectedChatId)?.row);
+  const activeChat = selectedChatId === undefined ? undefined : findRow(selectedChatId);
 
   const mac = getShellBridge().platform === "darwin";
   const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
@@ -281,6 +249,10 @@ export function App({
   const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- Settle and Next Needing You read the list when pressed, so a new list doesn't draw every row again.
+  useLayoutEffect(() => {
+    listedChats.current = chats;
+  });
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
@@ -288,13 +260,14 @@ export function App({
     dispatchLayout({ kind: "open", place: { kind: "chat", chatId } });
   };
 
+  const warmChat = (chatId: IdChat): void => {
+    warmTurnsFeed(connection, chatId);
+  };
+
   const openChild = (child: IdChat, parent: IdChat, row: ChatsRow | undefined): void => {
     setOpenedChildren((current) => new Map(current).set(child, { parent, row }));
     openChat(child);
   };
-
-  const findRow = (chatId: IdChat): ChatsRow | undefined =>
-    chats.find((row) => row.id === chatId) ?? openedChildren.get(chatId)?.row;
 
   const openCustomize = (): void => {
     const folder =
@@ -307,12 +280,8 @@ export function App({
     setCustomize((current) => ({ section: current?.section, folder: folder ?? current?.folder }));
   };
 
-  const markRead = (chatId: IdChat): void => {
-    const row = chats.find((item) => item.id === chatId);
-
-    if (row?.unread === true) {
-      fire(connection.call("chats.mark_read", { chat: chatId, sequence: row.sequence }));
-    }
+  const markRead = (chat: IdChat, sequence: StoreSequence | undefined): void => {
+    if (sequence !== undefined) fire(connection.call("chats.mark_read", { chat, sequence }));
   };
 
   useAttention({
@@ -321,7 +290,9 @@ export function App({
     settings: settingsFeed.status === "ready" ? settingsFeed.data.settings : undefined,
     looking: selectedChatId,
     onOpenChat: openChat,
+    onWarmChat: warmChat,
   });
+  useWarmRecentChats(connection, chatsFeed.status === "ready" ? chatsFeed.data.chats : undefined);
 
   const focusComposer = (): void => {
     const current = layoutStore.getSnapshot();
@@ -347,6 +318,17 @@ export function App({
 
   const changePanes = (action: ChatLayoutAction): void => {
     if (panesShown) dispatchLayout(action);
+  };
+
+  const stepTo = (chatId: IdChat | undefined): void => {
+    if (chatId !== undefined) openChat(chatId);
+  };
+
+  const settleChat = (chatId: IdChat): void => {
+    if (chatId === selectedChatId) {
+      stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, chatId));
+    }
+    fire(connection.call("chats.settle", { chat: chatId }));
   };
 
   const runMenuCommand = (command: ShellMenuCommand): void => {
@@ -380,6 +362,15 @@ export function App({
         break;
       case "focus-composer":
         focusComposer();
+        break;
+      case "next-chat":
+        stepTo(chatBeside(selectedChatId, 1));
+        break;
+      case "previous-chat":
+        stepTo(chatBeside(selectedChatId, -1));
+        break;
+      case "next-needing-you":
+        stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, selectedChatId));
         break;
       case "zoom-in":
         fire(stepZoom(0.1));
@@ -564,7 +555,6 @@ export function App({
               blockedChatIds={blocked.blockedChatIds}
               askByChatId={blocked.askByChatId}
               jobChatIds={jobChatIds}
-              pinnedChatIds={pinnedChatIds}
               settleAfter={
                 settingsFeed.status === "ready"
                   ? settleAfter(settingsFeed.data.settings)
@@ -608,14 +598,12 @@ export function App({
                   )
               }
               onSelectChat={selectChat}
-              onWarmChat={(chatId) => void warmTurnsFeed(connection, chatId)}
+              onWarmChat={warmChat}
               onSelectDraft={showDraft}
               onDeleteDraft={deleteDraft}
-              onPinChat={(chatId, pinned) =>
-                fire(connection.call("chats.update", { chat: chatId, pinned }))
-              }
+              onPinChat={chatActions.onPinChat}
               onArchiveChat={archiveChat}
-              onSettleChat={(chatId) => fire(connection.call("chats.settle", { chat: chatId }))}
+              onSettleChat={settles ? settleChat : undefined}
               onDeleteChat={(chatId) => {
                 composerDrafts.forget(`chat:${chatId}`);
                 void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
@@ -626,21 +614,11 @@ export function App({
                   }),
                 );
               }}
-              onRenameChat={(chatId, title) =>
-                fire(connection.call("chats.update", { chat: chatId, title }))
-              }
+              onRenameChat={chatActions.onRenameChat}
               onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
               onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
               account={identity.account}
               machineName={identity.machineName}
-              notice={
-                <ServerUpdateRow
-                  connection={connection}
-                  providerName={(provider) =>
-                    modelsView?.providers.find((entry) => entry.id === provider)?.name ?? provider
-                  }
-                />
-              }
             />
           </nav>
         }
@@ -668,7 +646,7 @@ export function App({
                   screen={{
                     modelsView,
                     activityRecords,
-                    chats,
+                    chats: paneRows,
                     onOpenChat: openChild,
                     disabled: !open,
                   }}
@@ -682,7 +660,7 @@ export function App({
                         connection,
                         mac,
                         disabled: !open,
-                        chats,
+                        chats: paneRows,
                         rowFor: findRow,
                         blockedChatIds: blocked.blockedChatIds,
                         chatActions,
@@ -719,6 +697,11 @@ export function App({
         </div>
       </ShellLayout>
       <TrustDialogHost />
+      <UpdateToasts />
+      <MoonPhase
+        connection={connection}
+        running={chats.filter(({ status }) => status === "running" || status === "stopping").length}
+      />
       <ChatDragGhost />
       <BrowserWindow
         connection={connection}
@@ -734,6 +717,7 @@ export function App({
         blockedChatIds={blocked.blockedChatIds}
         mac={mac}
         onSelectChat={openChat}
+        onWarmChat={warmChat}
         onNewChat={startNewChat}
         onOpenFolder={() => fire(pickFolder())}
         onOpenSettings={openSettings}

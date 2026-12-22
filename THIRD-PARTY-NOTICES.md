@@ -426,6 +426,9 @@ SOFTWARE.
 - The global-path walk in `scripts/oxlint/ios/rules/hermes-apis.ts` is adapted
   from `oxlint-plugin-t3code/rules/no-hermes-unsupported-apis.ts` at commit
   `537f36aa61fff9c8a6cbe0d8d4877eea7453ddc0`.
+- The delayed, rate-limited reload of a crashed window in
+  `apps/desktop/src/main/renderer-recovery.ts` is adapted from
+  `DesktopWindow.ts`.
 - Homepage: https://t3.codes
 
 License: MIT, with the following notice:

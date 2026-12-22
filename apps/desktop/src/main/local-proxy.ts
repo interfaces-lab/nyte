@@ -5,34 +5,30 @@ import type { IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
 import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
 import { startingPage } from "../shared/splash.ts";
+import { sendUi } from "./ui-files.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
-const CREDENTIAL_HEADER = "x-nyte-shell-token";
+export const CREDENTIAL_HEADER = "x-nyte-shell-token";
 
 const STARTING_PAGE = startingPage();
 
 const PAGE_WAIT_MS = 1000;
 
+const SERVER_WAIT_MS = 3000;
+
+const SERVER_POLL_MS = 50;
+
 export interface LocalProxyOptions {
   readonly socketPath: string;
-  /** A dev server that serves the renderer in place of the Nyte server, such as Vite's. */
-  readonly rendererPort?: number;
+  readonly renderer: { readonly folder: string } | { readonly port: number };
   /**
    * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
    * localStorage by origin, so the drafts and settings a window keeps there come back only
    * when the next launch listens on the same port.
    */
   readonly portFile?: string;
-  /**
-   * How long the server has to start answering for a page before the window gets the starting
-   * page in its place, which asks again until the server answers. One second when left out.
-   */
   readonly pageWaitMs?: number;
-  /**
-   * Picks a port to try when none is kept or the kept one is taken: one below macOS's ephemeral
-   * range by default. A port the OS picks, the last resort, is never kept: it would move the
-   * window's origin, and its storage with it, to a port the next launch can't count on.
-   */
+  readonly serverWaitMs?: number;
   readonly pickPort?: () => number;
 }
 
@@ -48,7 +44,6 @@ function sameToken(candidate: string, expected: Buffer): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-/** Adds the credential to proxy requests and clears it when a redirect leaves the proxy. */
 export function installProxyCredential(
   webRequest: Pick<Electron.WebRequest, "onBeforeSendHeaders">,
   proxy: Pick<LocalProxyHandle, "origin" | "token">,
@@ -152,13 +147,6 @@ function rejectSocket(socket: Duplex): void {
   socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
 
-/**
- * Starts a fail-closed loopback HTTP + WebSocket bridge to the Go server's Unix socket so
- * Chromium windows talk to `/api/control` over one native WebSocket with zero data on Electron IPC.
- * The windows' pages come from the server too, the same web UI it serves a browser on the
- * tailnet. A page asked for while no server answers, or one that takes longer than `pageWaitMs`
- * to start answering, is the starting page, which asks again until the server answers.
- */
 export async function startLocalProxy(options: LocalProxyOptions): Promise<LocalProxyHandle> {
   const token = randomBytes(32).toString("hex");
   const tokenBuf = Buffer.from(token, "utf8");
@@ -185,13 +173,21 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       return;
     }
 
-    const isApi = apiPath(new URL(req.url ?? "/", expectedOrigin).pathname);
+    const { pathname } = new URL(req.url ?? "/", expectedOrigin);
+    const { renderer } = options;
+
+    if (!apiPath(pathname) && "folder" in renderer) {
+      void sendUi(renderer.folder, pathname, res);
+
+      return;
+    }
+
     const page = req.headers["sec-fetch-dest"] === "document";
     const upstream = httpRequest(
       {
-        ...(isApi || options.rendererPort === undefined
+        ...(apiPath(pathname) || "folder" in renderer
           ? { socketPath: options.socketPath }
-          : { host: "127.0.0.1", port: options.rendererPort }),
+          : { host: "127.0.0.1", port: renderer.port }),
         method: req.method,
         path: req.url ?? "/",
         headers: strippedHeaders(req.headers),
@@ -240,25 +236,44 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       return;
     }
 
-    const upstream =
-      apiPath(new URL(req.url ?? "/", expectedOrigin).pathname) ||
-      options.rendererPort === undefined
-        ? connectNet(options.socketPath)
-        : connectNet(options.rendererPort, "127.0.0.1");
+    const { renderer } = options;
+    const api = apiPath(new URL(req.url ?? "/", expectedOrigin).pathname);
 
-    const teardown = (): void => {
-      socket.destroy();
-      upstream.destroy();
+    if (!api && "folder" in renderer) {
+      rejectSocket(socket);
+
+      return;
+    }
+
+    const deadline = Date.now() + (options.serverWaitMs ?? SERVER_WAIT_MS);
+
+    const dial = (): void => {
+      if (socket.destroyed) return;
+      const upstream =
+        api || "folder" in renderer
+          ? connectNet(options.socketPath)
+          : connectNet(renderer.port, "127.0.0.1");
+      const hangUp = (): void => void upstream.destroy();
+      const again = (): void => {
+        socket.off("close", hangUp);
+        if (Date.now() < deadline) setTimeout(dial, SERVER_POLL_MS);
+        else socket.destroy();
+      };
+
+      socket.once("close", hangUp);
+      upstream.once("error", again);
+      upstream.once("connect", () => {
+        upstream.off("error", again);
+        upstream.on("error", () => socket.destroy());
+        upstream.write(writeRawHeaders(req));
+        if (head.length > 0) upstream.write(head);
+        upstream.pipe(socket);
+        socket.pipe(upstream);
+      });
     };
 
-    upstream.on("error", teardown);
-    socket.on("error", teardown);
-    upstream.on("connect", () => {
-      upstream.write(writeRawHeaders(req));
-      if (head.length > 0) upstream.write(head);
-      upstream.pipe(socket);
-      socket.pipe(upstream);
-    });
+    socket.on("error", () => socket.destroy());
+    dial();
   });
 
   const kept = options.portFile === undefined ? undefined : readKeptPort(options.portFile);

@@ -10,18 +10,15 @@ import type {
   ShellGeneralSettings,
 } from "../../shared/bridge-contract.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { confirmations } from "../lib/confirmations.ts";
 import { persisted } from "../lib/persisted.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
-import { useShellValue } from "./shell-value.ts";
+import { useShellValue } from "../lib/shell-value.ts";
 import { UpdateCard } from "./updates.tsx";
 
-/**
- * Whether Developer Mode is on. It shows the server's local API socket and other tools for working
- * on Nyte itself.
- */
 export const developerMode = persisted(
   "nyte.desktop.code.developer-mode.v1",
   Type.Boolean(),
@@ -122,12 +119,6 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
   );
 }
 
-/**
- * The General page: the update card, where folders and files opened from Finder go, the window a
- * launch opens, whether Finder opens code and text files in Nyte, and Developer Mode. Only the Nyte
- * app has the first four. In a browser the page holds Developer Mode and the server's general
- * settings.
- */
 export function GeneralSettings(): ReactElement {
   const platform = getShellBridge().platform;
 
@@ -136,6 +127,11 @@ export function GeneralSettings(): ReactElement {
       {platform !== "web" && <UpdateCard />}
       {platform !== "web" && <AppRows platform={platform} />}
       <SettingsSection>
+        <SwitchRow
+          setting={confirmations.removeFolder}
+          title="Confirm before removing folders"
+          description="From the sidebar. Files on disk stay"
+        />
         <SwitchRow
           setting={developerMode}
           title="Developer mode"

@@ -1,0 +1,75 @@
+import type { AppWork, AppWorkRun } from "@nyte-ai/sdk/server";
+import { basename } from "@nyte-ai/sdk/view";
+
+export function losesWork({ runs, terminals, documents = [] }: AppWork): boolean {
+  return (
+    runs.some((run) => run.fate === "fails") ||
+    terminals.some((terminal) => !terminal.resumes) ||
+    documents.length > 0
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${String(count)} ${count === 1 ? one : many}`;
+}
+
+function series(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts.join("");
+
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+}
+
+function countChats(runs: readonly AppWorkRun[]): number {
+  return new Set(runs.map((run) => run.chat)).size;
+}
+
+const GENERIC =
+  "Chats pick up where they left off once it starts again. Commands running in terminals stop.";
+
+function stopped(work: AppWork, providerName: (provider: string) => string): string | undefined {
+  const failing = work.runs.filter((run) => run.fate === "fails");
+  const providers = [...new Set(failing.map((run) => run.model?.provider ?? ""))];
+  const chats = providers.map((provider) => {
+    const count = countChats(failing.filter((run) => (run.model?.provider ?? "") === provider));
+    const name = provider === "" ? "" : `${providerName(provider)} `;
+
+    return plural(count, `${name}chat`, `${name}chats`);
+  });
+  const ended = work.terminals.filter((terminal) => !terminal.resumes).map((each) => each.name);
+  const terminals =
+    ended.length === 0
+      ? []
+      : ended.length <= 2 && !ended.includes("")
+        ? [`the ${series(ended)} ${ended.length === 1 ? "terminal" : "terminals"}`]
+        : [plural(ended.length, "terminal", "terminals")];
+  const waiting = countChats(failing.filter((run) => run.waiting));
+  const starts =
+    waiting === 0
+      ? ""
+      : waiting === 1
+        ? ", and 1 chat's waiting message will start"
+        : `, and ${String(waiting)} chats' waiting messages will start`;
+
+  return chats.length + terminals.length === 0
+    ? undefined
+    : `This stops ${series([...chats, ...terminals])}${starts}.`;
+}
+
+export function workSentence(
+  work: AppWork | undefined,
+  providerName: (provider: string) => string,
+): string {
+  if (work === undefined) return GENERIC;
+  if (!losesWork(work)) return "Chats pick up where they left off once it starts again.";
+  const files = (work.documents ?? []).map(({ path }) => basename(path));
+
+  return [
+    files.length > 0 ? `Your unsaved changes in ${series(files)} will be lost.` : undefined,
+    stopped(work, providerName),
+    work.runs.some((run) => run.fate === "resumes" || run.fate === "waits")
+      ? "Other chats pick up where they left off."
+      : undefined,
+  ]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
+}

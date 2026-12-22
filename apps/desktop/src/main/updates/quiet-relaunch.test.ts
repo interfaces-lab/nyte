@@ -2,12 +2,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { noteQuietLaunch, reopenQuietly, takeQuietLaunch } from "./quiet-relaunch.ts";
 
 const homes: string[] = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
@@ -25,19 +26,19 @@ const WINDOW = { x: 100, y: 80, width: 900, height: 700 };
 test("a hidden launch right after a quiet restart puts the window back where it was, once", () => {
   const path = join(folder(), "quiet-launch.json");
 
-  noteQuietLaunch(path, WINDOW, 1000);
-  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN], now: 2000 })).toEqual({
+  noteQuietLaunch(path, WINDOW);
+  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toEqual({
     window: WINDOW,
   });
   expect(existsSync(path)).toBe(false);
-  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN], now: 2000 })).toBeUndefined();
+  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toBeUndefined();
 });
 
 test("Nyte comes back with no window when it had none", () => {
   const path = join(folder(), "quiet-launch.json");
 
-  noteQuietLaunch(path, undefined, 1000);
-  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN], now: 2000 })).toEqual({
+  noteQuietLaunch(path, undefined);
+  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toEqual({
     window: undefined,
   });
 });
@@ -45,13 +46,13 @@ test("Nyte comes back with no window when it had none", () => {
 test("a launch by the person, or long after the note, is an ordinary one", () => {
   const path = join(folder(), "quiet-launch.json");
 
-  noteQuietLaunch(path, WINDOW, 1000);
-  expect(takeQuietLaunch(path, { hidden: false, workAreas: [SCREEN], now: 2000 })).toBeUndefined();
+  noteQuietLaunch(path, WINDOW);
+  expect(takeQuietLaunch(path, { hidden: false, workAreas: [SCREEN] })).toBeUndefined();
   expect(existsSync(path)).toBe(false);
-  noteQuietLaunch(path, WINDOW, 1000);
-  expect(
-    takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN], now: 1000 + 11 * 60_000 }),
-  ).toBeUndefined();
+  vi.useFakeTimers();
+  noteQuietLaunch(path, WINDOW);
+  vi.advanceTimersByTime(11 * 60_000);
+  expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toBeUndefined();
   writeFileSync(path, "{");
   expect(takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] })).toBeUndefined();
 });
@@ -59,8 +60,8 @@ test("a launch by the person, or long after the note, is an ordinary one", () =>
 test("a window from a display that is gone lands on one that is there", () => {
   const path = join(folder(), "quiet-launch.json");
 
-  noteQuietLaunch(path, { ...WINDOW, x: 4000 }, 1000);
-  const launch = takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN], now: 2000 });
+  noteQuietLaunch(path, { ...WINDOW, x: 4000 });
+  const launch = takeQuietLaunch(path, { hidden: true, workAreas: [SCREEN] });
 
   expect(launch?.window).toEqual({ x: 540, y: 80, width: 900, height: 700 });
 });

@@ -32,7 +32,8 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
         setChannel,
       }),
     server: {
-      drift: () => Promise.resolve({ installed: { version: "0.4.2", build: "b" } }),
+      found: () => Promise.resolve({}),
+      update: () => ({ kind: "current" }),
       restart,
       stop: stopServer,
       start: () => Promise.resolve(),
@@ -61,8 +62,8 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
   ).resolves.toBeUndefined();
   expect(setChannel).toHaveBeenCalledWith("nightly");
   await expect(
-    Promise.resolve(ipcMain.invoke(SHELL_CHANNELS.getServerDrift, window.webContents)),
-  ).resolves.toEqual({ installed: { version: "0.4.2", build: "b" } });
+    Promise.resolve(ipcMain.invoke(SHELL_CHANNELS.findServer, window.webContents)),
+  ).resolves.toEqual({});
   await ipcMain.invoke(SHELL_CHANNELS.restartServer, window.webContents);
   expect(restart).toHaveBeenCalledTimes(1);
   stop();
