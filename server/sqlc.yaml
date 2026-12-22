@@ -50,6 +50,8 @@ sql:
             go_type: bool
           - column: chat_rows.archived
             go_type: bool
+          - column: chat_rows.settled
+            go_type: bool
           - column: chat_rows.unread
             go_type: bool
           - column: chat_rows.side

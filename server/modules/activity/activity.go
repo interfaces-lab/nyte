@@ -177,6 +177,9 @@ type Activity struct {
 	// Wake, when set, is told the chat of every record that comes, changes
 	// or goes, so its watchers see what its runs are waiting on.
 	Wake func(chat id.Chat)
+	// Blocked, when set, is told the chat of each record that starts waiting
+	// on the owner. It is called outside any lock.
+	Blocked func(chat id.Chat)
 
 	steer Steer
 
@@ -237,6 +240,22 @@ func (a *Activity) Hold(record Record) (*Holder, error) {
 // hold holds record for the holder that key names: "server", or
 // "engine:" and the engine's connection.
 func (a *Activity) hold(key string, record Record) (*Holder, error) {
+	holder, err := a.put(key, record)
+	if err == nil {
+		a.blocked(record)
+	}
+	return holder, err
+}
+
+// blocked tells [Activity.Blocked] the chat of record, when record waits on
+// the owner and has one.
+func (a *Activity) blocked(record Record) {
+	if a.Blocked != nil && record.State == StateBlocked && record.Chat != nil {
+		a.Blocked(*record.Chat)
+	}
+}
+
+func (a *Activity) put(key string, record Record) (*Holder, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -270,16 +289,20 @@ func (h *Holder) Update(record Record) bool {
 	a := h.activity
 
 	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	if h.gone || a.held[record.ID] != h {
+		a.mu.Unlock()
 		return false
 	}
 
-	a.wake(h.record)
+	before := h.record
+	a.wake(before)
 	h.record = record
 	a.change(record)
+	a.mu.Unlock()
 
+	if before.State != StateBlocked {
+		a.blocked(record)
+	}
 	return true
 }
 

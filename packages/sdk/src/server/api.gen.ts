@@ -415,6 +415,7 @@ export interface ChatsRow {
   status?: StoreRunStatus;
   waiting?: number;
   archived?: boolean;
+  settled?: boolean;
   unread?: boolean;
   side?: boolean;
   retrying?: boolean;
@@ -1602,6 +1603,12 @@ export interface Methods {
       text?: string;
       files?: ChatsAttachment[];
       delivery?: StoreDelivery;
+    };
+    result: {};
+  };
+  "chats.settle": {
+    params: {
+      chat: IdChat;
     };
     result: {};
   };
@@ -3021,6 +3028,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "ordered": true
   },
+  "chats.settle": {
+    "repeatable": true,
+    "ordered": true
+  },
   "chats.title": {},
   "chats.update": {
     "ordered": true
@@ -3334,4 +3345,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "ae073aa6e4ff";
+export const schemaHash = "4668f29ea71b";

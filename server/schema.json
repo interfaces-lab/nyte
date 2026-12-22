@@ -382,7 +382,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.",
+      "description": "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. It comes back by itself when its run fails, or when it or a chat it started asks the owner something. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -633,6 +633,24 @@
         "result": { "type": "object", "properties": {} }
       },
       "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
+    "chats.settle": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "required": ["chat"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Settle a chat the owner is done with for now: it is marked read, and its row says settled until its next run starts. It stays in the lists. A chat with a run going is refused as a conflict, and a chat that has never run is left as it is.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4571,6 +4589,10 @@
         "status": { "$ref": "#/$defs/store.RunStatus" },
         "waiting": { "type": "integer" },
         "archived": { "type": "boolean" },
+        "settled": {
+          "type": "boolean",
+          "description": "the owner settled the chat with chats.settle, and no run has started since"
+        },
         "unread": { "type": "boolean" },
         "side": { "type": "boolean", "description": "the chat is a side chat of parent" },
         "retrying": {
@@ -6746,6 +6768,7 @@
     "chats.move",
     "chats.read",
     "chats.send",
+    "chats.settle",
     "chats.title",
     "chats.update",
     "chats.watch",
@@ -6954,7 +6977,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "ae073aa6e4ff",
+  "hash": "4668f29ea71b",
   "services": {
     "type": "object",
     "properties": {

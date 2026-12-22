@@ -1601,6 +1601,12 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		return nil, err
 	}
 
+	if end.outcome == store.RunFailed && chat.Archived {
+		if err := store.SetArchived(ctx, tx, chat.ID, false); err != nil {
+			return nil, err
+		}
+	}
+
 	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure
 	if err := reportToParent(ctx, tx, chat, run); err != nil {
 		return nil, err

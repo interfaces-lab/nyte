@@ -73,6 +73,9 @@ UPDATE chats SET head = sqlc.arg(head), sequence = sqlc.arg(sequence), updated_a
 -- name: SetArchived :exec
 UPDATE chats SET archived = sqlc.arg(archived) WHERE id = sqlc.arg(id);
 
+-- name: SettleChat :exec
+UPDATE chats SET settled = CAST(sqlc.arg(run) AS TEXT) WHERE id = sqlc.arg(id);
+
 -- name: MarkRead :exec
 UPDATE chats SET read_through = max(read_through, CAST(sqlc.arg(through) AS INTEGER)), marked_at = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 

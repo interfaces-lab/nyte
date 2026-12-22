@@ -78,6 +78,96 @@ func TestAnArchivedChatLeavesTheListUntilItComesBack(t *testing.T) {
 	}
 }
 
+func TestAnArchivedChatComesBackWhenItFailsOrAsks(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		needs func(s *scene)
+	}{
+		{"its run fails", func(s *scene) { s.held.Fail("the model is gone") }},
+		{"it asks a question", func(s *scene) { s.asks(s.chat) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "steer")
+			s.claims()
+			s.Owner().Call("chats.archive", params{"chat": s.chat, "archived": true}).AssertOK()
+			watching := s.Owner().Watch("chats.watch", params{})
+			watching.Next()
+
+			c.needs(s)
+			watching.Until(listing(s.chat))
+		})
+	}
+
+	t.Run("a subagent it started asks a question", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		child := s.delegating()
+		s.Owner().Call("chats.archive", params{"chat": s.chat, "archived": true}).AssertOK()
+		watching := s.Owner().Watch("chats.watch", params{})
+		watching.Next()
+
+		s.asks(child)
+		watching.Until(listing(s.chat))
+	})
+}
+
+// asks has an engine wait on the owner's answer in chat.
+func (s *scene) asks(chat string) {
+	s.t.Helper()
+
+	s.Engine().Watch("activity.notify", params{"id": "ask/" + chat, "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "questions": []params{{"question": "Name?"}}})
+}
+
+func TestASettledChatStaysSettledUntilItRunsAgain(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	settled := func() bool {
+		t.Helper()
+
+		return s.listed(params{})[0].Settled
+	}
+	settle := func() *nytetest.Result { return s.Owner().Call("chats.settle", params{"chat": s.chat}) }
+
+	settle().AssertOK()
+	if settled() {
+		t.Error("a chat that has never run reads settled")
+	}
+
+	s.say("go", "steer")
+	settle().AssertCode(api.CodeConflict)
+	s.claims()
+	settle().AssertCode(api.CodeConflict)
+	s.held.Fail("the model is gone")
+	if settled() {
+		t.Error("a chat reads settled before the owner settles it")
+	}
+
+	settle().AssertOK()
+	if got := s.listed(params{})[0]; !got.Settled || got.Unread {
+		t.Errorf("after settling the chat reads settled %t, unread %t; want it settled and read", got.Settled, got.Unread)
+	}
+
+	s.Owner().Call("chats.update", params{"chat": s.chat, "title": "renamed"}).AssertOK()
+	if !settled() {
+		t.Error("renaming the chat brought it back; want it settled until it runs")
+	}
+
+	s.say("again", "steer")
+	if settled() {
+		t.Error("the chat reads settled with a run waiting")
+	}
+
+	s.Owner().Call("chats.settle", params{"chat": newID("chat")}).AssertCode(api.CodeNotFound)
+}
+
 func (s *scene) delegating() string {
 	s.t.Helper()
 

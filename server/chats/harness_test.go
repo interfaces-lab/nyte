@@ -131,6 +131,7 @@ type row struct {
 	Status   string `json:"status"`
 	Waiting  int    `json:"waiting"`
 	Unread   bool   `json:"unread"`
+	Settled  bool   `json:"settled"`
 }
 
 // A scene is a server, an engine to claim its runs and, for most tests, a chat

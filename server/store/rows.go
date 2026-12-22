@@ -23,6 +23,7 @@ type Row struct {
 	Status    RunStatus
 	Waiting   int
 	Archived  bool
+	Settled   bool
 	Unread    bool
 	Side      bool
 	Tools     []string
@@ -109,7 +110,7 @@ func rowsFrom(rows []db.ChatRow, err error) ([]Row, error) {
 			CreatedAt: created, Pinned: row.Pinned,
 			ID: row.ID, Title: row.Title, Folder: row.Folder, Project: row.ProjectFolder, Parent: row.Parent,
 			UpdatedAt: updated, Sequence: Sequence(row.Sequence), Status: RunStatus(row.Status),
-			Waiting: int(row.Waiting), Archived: row.Archived, Unread: row.Unread, Side: row.Side,
+			Waiting: int(row.Waiting), Archived: row.Archived, Settled: row.Settled, Unread: row.Unread, Side: row.Side,
 		}
 		if listed[i].Tools, err = toolsFrom(row.Tools); err != nil {
 			return nil, fmt.Errorf("chat %s: %w", row.ID, err)

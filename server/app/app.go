@@ -19,6 +19,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/broker"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/data"
+	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
 	"github.com/interfaces-lab/nyte/server/modules/attachments"
@@ -252,6 +253,11 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.data = data.New(ctx, data.TicketTTL)
 	a.activity = activity.New(a.chats.Answer)
 	a.activity.Wake, a.chats.Asking = st.Wake, a.activity.Asking
+	a.activity.Blocked = func(chat id.Chat) {
+		if err := a.chats.Resurface(context.WithoutCancel(ctx), chat); err != nil && opts.Log != nil {
+			opts.Log.Error("couldn't bring back an archived chat that needs its owner", "chat", chat, "error", err)
+		}
+	}
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, opts.Log)
 	a.terminals.Alert(a.activity, st.ID())
@@ -512,6 +518,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 }
 
 var builtIn = []settings.Declaration{
+	{ID: "chats.settle_after", Title: "Settle stopped chats after", Description: "Failed chats and chats you stopped move to Settled once nothing new happens in them for this long.", Page: settings.PageGeneral, Section: "Chats", Type: settings.TypeChoice, Default: []byte(`"7"`), Choices: []settings.Choice{{Value: "1", Title: "1 day"}, {Value: "3", Title: "3 days"}, {Value: "7", Title: "7 days"}, {Value: "14", Title: "14 days"}, {Value: "never", Title: "Never"}}},
 	{ID: "agents.sleep", Title: "When the Mac sleeps", Description: "While a run is working or a paired device is connected, the Nyte server keeps the Mac from going to sleep on its own, whatever app is open, or lets it sleep and pauses the agents. Closing the lid or choosing Sleep sleeps it either way: the runs working then pause, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "Keep it awake"}, {Value: "pause", Title: "Pause agents"}}},
 	{ID: inlineUISetting, Title: "Inline UI in replies", Description: "Agents may write small interactive views, such as a few numbers side by side, a short table or a control, straight into a reply as a ui code block, which the reply draws in place. Clients that can't draw one show its source.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
@@ -521,6 +528,7 @@ var builtIn = []settings.Declaration{
 }
 
 var builtInSections = []settings.Section{
+	{Title: "Chats", Icon: "bubble"},
 	{Title: "Notifications", Icon: "bell"},
 	{Title: "Storage", Icon: "archive"},
 }

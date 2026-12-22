@@ -54,6 +54,7 @@ type Chat struct {
 	Side          string
 	Tools         string
 	ProjectFolder string
+	Settled       string
 }
 
 type ChatRow struct {
@@ -69,6 +70,7 @@ type ChatRow struct {
 	Status        string
 	Waiting       int64
 	Archived      bool
+	Settled       bool
 	Unread        bool
 	Side          bool
 	Tools         string

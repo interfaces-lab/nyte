@@ -23,6 +23,16 @@ func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error
 	return tx.forget(ctx, Gone{Chats: []id.Chat{chat}})
 }
 
+// Settle marks chat read through the sequence through, and settled at run, its
+// newest, until another run starts.
+func Settle(ctx context.Context, tx *Tx, chat id.Chat, run id.Run, through Sequence) error {
+	if err := MarkRead(ctx, tx, chat, through); err != nil {
+		return err
+	}
+
+	return tx.write.SettleChat(ctx, db.SettleChatParams{ID: chat, Run: run.String()})
+}
+
 // MarkRead marks chat read through the sequence through. The mark never
 // moves back, so an older through leaves it where it is.
 func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error {

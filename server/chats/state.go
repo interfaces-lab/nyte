@@ -20,6 +20,51 @@ type markReadParams struct {
 	Sequence *store.Sequence `json:"sequence,omitzero" jsonschema:"a row's sequence from chats.list or chats.watch: what the chat did after it stays unread"`
 }
 
+// settleChat marks a chat the owner is done with, at its newest run. A chat with a
+// run going has more to come, so it is refused.
+func (c *Chats) settleChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
+	return c.write(ctx, func(tx *store.Tx) error {
+		if _, err := requireChat(ctx, tx, p.Chat); err != nil {
+			return err
+		}
+		run, found, err := store.LatestRun(ctx, tx, p.Chat)
+		if err != nil || !found {
+			return err
+		}
+		if run.Status.Live() {
+			return apiErrf(api.CodeConflict, "chat %s has run %s going; stop it with runs.stop, or settle the chat once it ends", p.Chat, run.ID)
+		}
+		through, err := tx.Position(ctx)
+		if err != nil {
+			return err
+		}
+		return store.Settle(ctx, tx, p.Chat, run.ID, through)
+	})
+}
+
+// Resurface brings the chat the owner started that chat belongs to back from
+// the archive, so what it asks is seen. It changes nothing when that chat
+// isn't archived.
+func (c *Chats) Resurface(ctx context.Context, chat id.Chat) error {
+	return c.store.Write(ctx, func(tx *store.Tx) error {
+		for {
+			found, exists, err := store.GetChat(ctx, tx, chat)
+			switch {
+			case err != nil || !exists:
+				return err
+			case found.Parent != nil:
+				chat = found.Parent.Chat
+			case found.Side != nil:
+				chat = found.Side.Chat
+			case found.Archived:
+				return store.SetArchived(ctx, tx, chat, false)
+			default:
+				return nil
+			}
+		}
+	})
+}
+
 func (c *Chats) archive(ctx context.Context, _ api.Owner, p archiveParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
