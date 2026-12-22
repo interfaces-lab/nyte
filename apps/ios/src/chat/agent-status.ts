@@ -6,7 +6,6 @@ import type { RunState } from "../ui/run-state.ts";
 
 const MINUTE = 60_000;
 
-/** What a subagent is called before its chat names it. */
 export const SUBAGENT_TITLE = "Subagent";
 
 const AGENT_WORDS = {
@@ -19,9 +18,7 @@ const AGENT_WORDS = {
   stale: "Last seen working",
 } as const satisfies Record<RunState, string>;
 
-/** A subagent as a row draws it: its chat once there is one, its title, state and timing. */
 export interface Agent {
-  /** The call that started it, or its chat when no call is at hand. */
   readonly id: string;
   readonly child: IdChat | undefined;
   readonly title: string;
@@ -39,7 +36,6 @@ function shownState(
   return frozen && running(state) ? "stale" : state;
 }
 
-/** A subagent from its chat's row. */
 export function childAgent(task: ChildTask, frozen: boolean): Agent {
   return {
     id: task.id,
@@ -51,7 +47,6 @@ export function childAgent(task: ChildTask, frozen: boolean): Agent {
   };
 }
 
-/** The subagent a delegate call started: its chat's row once read, else the call alone. */
 export function callAgent(call: ToolPart, tasks: readonly ChildTask[], frozen: boolean): Agent {
   const toolClass = call.class;
   const child = toolClass.kind === "delegate" ? (toolClass.child ?? undefined) : undefined;
@@ -70,29 +65,23 @@ export function callAgent(call: ToolPart, tasks: readonly ChildTask[], frozen: b
   };
 }
 
-/** Where a chat's own run stands, as its subagent bar and the run sheet show it. */
 export function runAgentState(run: ChatsRunView | undefined, frozen: boolean): RunState {
   return shownState({ state: runTaskState(run), stopped: run?.status === "stopped" }, frozen);
 }
 
-/** Whether the state is work still going on the server, as far as anyone knows. */
 export function running(state: RunState): boolean {
   return state === "working" || state === "retrying";
 }
 
-/** Whether the subagent has nothing left to do or ask: it finished or was stopped. */
 export function settled(state: RunState): boolean {
   return state === "finished" || state === "neutral";
 }
 
-/** A status line: the state's word, drawn in its colour, and what follows it. */
 export interface AgentStatus {
   readonly word: string;
-  /** Starts with its own separator, as " · 4m 12s" or " in 12m". */
   readonly rest: string;
 }
 
-/** A subagent's or run's state and elapsed time, with its final duration once settled. */
 export function agentStatus({
   state,
   startedAt,
@@ -104,7 +93,6 @@ export function agentStatus({
   startedAt: number | undefined;
   endedAt: number | undefined;
   now: number;
-  /** Count whole minutes, and leave the clock out for the first, where seconds would flicker. */
   minutes?: boolean;
 }): AgentStatus {
   const word = AGENT_WORDS[state];
@@ -133,7 +121,6 @@ function form(count: number): "one" | "other" {
 
 const NEEDS_YOU = { one: "needs you", other: "need you" } as const;
 
-/** The pill's words, the ones that need the person first: "1 needs you · 2 working". */
 export function countWords(counts: TaskCounts): string[] {
   return [
     counts.waiting > 0 ? `${String(counts.waiting)} ${NEEDS_YOU[form(counts.waiting)]}` : undefined,
@@ -148,15 +135,10 @@ const UNITS = {
   s: { one: "second", other: "seconds" },
 } as const;
 
-/** A status line with its durations spelled out, as "Working · 4 minutes 12 seconds". */
 export function spelledStatus(status: AgentStatus): string {
   return spellDurations(`${status.word}${status.rest}`);
 }
 
-/**
- * A status line as VoiceOver should say it: separators become pauses and "4m 12s" becomes
- * "4 minutes 12 seconds", which it would otherwise read as metres.
- */
 export function spokenStatus(status: AgentStatus): string {
   return spellDurations(`${status.word}${status.rest.replaceAll(" · ", ", ")}`);
 }
@@ -171,7 +153,6 @@ function spellDurations(text: string): string {
 
 const AGENTS = { one: "agent", other: "agents" } as const;
 
-/** The folded line for a group's finished subagents: "3 agents finished", or "2 more finished". */
 export function finishedWords(count: number, alone: boolean): string {
   if (!alone) return `${String(count)} more finished`;
 

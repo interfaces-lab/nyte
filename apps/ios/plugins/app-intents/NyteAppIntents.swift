@@ -1,10 +1,8 @@
 import AppIntents
 import Foundation
 
-// Siri, Spotlight, Shortcuts and Action button entry points. `with-app-intents.cjs` copies this file
-// into the app target, because an `AppShortcutsProvider` must live there. Each intent opens the app
-// through one of its links, so the app decides what happens. The app writes recent chats and projects
-// to `UserDefaults` (see `intent-catalog.ts`); these intents run in the app's process and read them.
+// `with-app-intents.cjs` copies this file
+// into the app target, because an `AppShortcutsProvider` must live there.
 
 private let catalogKey = "NyteIntentCatalog"
 
@@ -61,7 +59,6 @@ private enum NyteLink {
     case invalid
   }
 
-  /// `<scheme>://<path>`, with the variant's own scheme, which the config plugin writes to Info.plist.
   static func url(_ path: String, _ query: [URLQueryItem] = []) throws -> URL {
     let scheme = Bundle.main.object(forInfoDictionaryKey: "NyteURLScheme") as? String ?? "nyte"
 
@@ -76,7 +73,6 @@ private enum NyteLink {
     return url
   }
 
-  /// `host/<server>/<path>`: switches to the saved server with that id, then opens `path`.
   static func host(_ server: String, _ path: String) -> String {
     "host/\(segment(server))/\(path)"
   }
@@ -86,7 +82,6 @@ private enum NyteLink {
   }
 }
 
-/// Entity ids are `<server id>/<id>`, so a saved shortcut still opens after its chat leaves the recent list.
 private func splitID(_ id: String) -> (host: String, item: String)? {
   guard let slash = id.firstIndex(of: "/") else { return nil }
 

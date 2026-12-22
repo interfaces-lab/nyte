@@ -11,10 +11,6 @@ import { Text } from "@nyte-ai/ui/text";
 
 const PARENT_TITLE = "Parent agent";
 
-/**
- * In a subagent's chat, a message its parent agent wrote: a pale block on the left, never the
- * person's bubble. Its heading names the parent and opens its chat.
- */
 export function ParentMessage({ text, parent }: { text: string; parent: IdChat | undefined }) {
   const name = useChatTitle(parent) ?? PARENT_TITLE;
 

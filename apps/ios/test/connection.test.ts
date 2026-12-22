@@ -1,55 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  controlUrl,
-  displayAddress,
-  pairingLink,
-  pairingParams,
-  parsePairingLink,
-} from "../src/computers/connection.ts";
+import { controlUrl, displayAddress } from "../src/computers/connection.ts";
 import { createSavedHostStore, parseStoredHosts } from "../src/computers/connection-store.ts";
 import type { SavedHostStorage } from "../src/computers/connection-store.ts";
 
 const ADDRESS = "https://studio.tail1234.ts.net";
 
-function serverLink(values: Record<string, string>): string {
-  const query = Object.keys(values)
-    .toSorted()
-    .map((key) => `${key}=${encodeURIComponent(values[key] ?? "").replaceAll("%20", "+")}`)
-    .join("&");
-  return `nyte://pair?${query}`;
-}
-
-describe("parsePairingLink", () => {
-  it("reads the server, its name, its address and the token", () => {
-    const link = parsePairingLink(
-      serverLink({ address: ADDRESS, server: "server_1", name: "Kim's Mac", token: "T0K3N" }),
-    );
-
-    expect(link).toEqual({
-      host: { id: "server_1", name: "Kim's Mac", address: ADDRESS },
-      token: "T0K3N",
-    });
-    expect(displayAddress(link.host)).toBe("studio.tail1234.ts.net");
-    expect(controlUrl(link.host.address)).toBe("wss://studio.tail1234.ts.net/api/control");
-  });
-
-  it("round-trips through the /pair route's params", () => {
-    const link = parsePairingLink(
-      serverLink({ address: ADDRESS, server: "s", name: "Studio", token: "t" }),
-    );
-    expect(pairingLink(pairingParams(link))).toEqual(link);
-  });
-
-  it.each([
-    { code: "https://studio.tail1234.ts.net", refusal: /isn’t a Nyte pairing link/ },
-    { code: serverLink({ address: ADDRESS, server: "s" }), refusal: /incomplete/ },
-    {
-      code: serverLink({ address: "http://studio.tail1234.ts.net", server: "s", token: "t" }),
-      refusal: /no Tailscale address/,
-    },
-  ])("refuses $code", ({ code, refusal }) => {
-    expect(() => parsePairingLink(code)).toThrow(refusal);
-  });
+it("dials the control socket at the host's address and shows it without its scheme", () => {
+  expect(displayAddress({ address: ADDRESS })).toBe("studio.tail1234.ts.net");
+  expect(controlUrl(ADDRESS)).toBe("wss://studio.tail1234.ts.net/api/control");
 });
 
 function memoryStorage(): SavedHostStorage & { text: string | null } {

@@ -1,6 +1,4 @@
 #!/bin/sh
-# Builds Nyte Preview in Release, with its JavaScript embedded, and installs it on an iPhone
-# over a cable or Wi-Fi. Run `pnpm --dir apps/ios device:preview --help` for the options.
 set -u
 
 cd "$(dirname "$0")/.."
@@ -12,7 +10,6 @@ COMMAND="pnpm --dir apps/ios device:preview"
 
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 
-# Output follows .agents/skills/cli-design: results on stdout, everything else on stderr.
 rich=false
 if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then rich=true; fi
 colored=$rich
@@ -119,8 +116,6 @@ if $install_only && $prebuild; then
   exit 2
 fi
 
-# Resolve the iPhone before doing any work. Prints "name<TAB>udid<TAB>model<TAB>transport" per
-# paired physical iPhone.
 list_iphones() {
   listing=$(mktemp)
   if ! xcrun devicectl list devices --json-output "$listing" -q >/dev/null 2>&1; then
@@ -219,7 +214,6 @@ if ! $install_only; then
 
   if $prebuild || [ ! -d ios/NytePreview.xcworkspace ]; then
     note "Generating the native project…"
-    # Prebuild rewrites .xcode.env.local, which holds this machine's build settings.
     local_env=$(cat ios/.xcode.env.local 2>/dev/null || true)
     if ! pnpm exec expo prebuild --platform ios >>"$LOG" 2>&1; then
       fail_line "Couldn't generate the native project."
@@ -234,7 +228,6 @@ if ! $install_only; then
     >>"$LOG" 2>&1 &
   child=$!
 
-  # Name each build phase once as the log reaches it, and say once if compiling runs long.
   phase=0
   told_long=false
   while kill -0 "$child" 2>/dev/null; do

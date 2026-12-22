@@ -65,27 +65,6 @@ interface VideoPick {
   readonly poster: string | undefined;
 }
 
-/**
- * The composer's attachments: the staged photos and files, the photos still on their way in, the
- * surface the capsule grows into to add them, the hold tray, and the photo that flies into the
- * strip. Choosing never waits for a confirmation: a tapped photo goes straight into the strip and
- * the surface or tray it came from stays open. A photo shows as a pending thumbnail at once and its
- * prepared JPEG takes that thumbnail's key, so the strip keeps one view. `remove` folds a photo's
- * thumbnail away and `removed` then drops it; `dismiss` puts the surface and the tray away and
- * leaves what is staged.
- *
- * A video, from the library, Files, a paste or a drop, shows as a chip with its progress while it
- * exports small enough to send, and stages as a file once it does; removing the chip cancels the
- * export. `files` is the strip's chips: staged files and videos, then the videos still exporting,
- * and `preparing` holds Send back while any photo or video is still being made ready.
- *
- * A paste or a drop stages through the same path as Files, and refuses what is past the room
- * left. `pasteOffered` says whether the pasteboard held an image, a video or a file when the
- * surface last opened, for the menu's Paste row; checking reads only the pasteboard's types, so iOS
- * doesn't ask. `pasteAttachments` stages what the pasteboard holds, and iOS asks the person to
- * allow pasting from another app, so call it only from their choice. `dropZone` feeds the view
- * around the capsule that takes drops and the field's pastes.
- */
 export function useAttachments({
   sessionId,
   photos,
@@ -101,7 +80,6 @@ export function useAttachments({
   files: readonly StagedFile[];
   updatePhotos: (next: PhotosUpdate) => void;
   updateFiles: (next: FilesUpdate) => void;
-  /** Whether the composer is free to take attachments: not dictating or sending. */
   idle: boolean;
   dispatch: (action: ComposerAction) => void;
   card: CardGeometry;
@@ -139,6 +117,7 @@ export function useAttachments({
   const tray = useHoldTray();
   const selection: Selection = { photos, pending, files, exporting };
   const remaining = selectionRoom(selection);
+  const order = sourceOrder(selection);
   const disabled = !idle || remaining <= 0;
 
   const loadRecent = () =>
@@ -439,7 +418,7 @@ export function useAttachments({
       await loadRecent();
     },
     mark: (photo: RecentPhoto): SourceMark => sourceMark(photo.id, selection),
-    order: sourceOrder(selection),
+    order,
     toggleRecent: (photo: RecentPhoto, from?: AttachmentFrame) => {
       const toggle = toggleSource(photo.id, selection);
 

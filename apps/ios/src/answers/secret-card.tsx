@@ -30,10 +30,6 @@ type Submission =
   | { readonly kind: "done" }
   | { readonly kind: "failed"; readonly message: string };
 
-/**
- * An agent asks for a secret, such as an API key: a secure field to paste it into, how long the
- * server keeps it, and Decline. The caller keys it by record.
- */
 export function SecretCard({
   record,
   origin,
@@ -41,7 +37,6 @@ export function SecretCard({
   onAct,
 }: {
   record: ActivityRecord;
-  /** The subagent that asks, or undefined for this chat's own request. */
   origin: string | undefined;
   away: string | undefined;
   onAct: (params: Params<"activity.act">) => Promise<void>;

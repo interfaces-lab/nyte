@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { useWindowDimensions } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, ViewInstance } from "react-native";
 import { useIsFocused } from "expo-router";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
@@ -17,11 +18,6 @@ import type { MeasuredItem } from "./message-heights.ts";
 import { INITIAL_SCROLL_AWAY, reduceScrollAway } from "./message-scroller-state.ts";
 import type { ScrollAwayEvent } from "./message-scroller-state.ts";
 
-/**
- * The transcript's scroll state. The list's bottom inset is the dock's measured height plus the
- * keyboard, so the last row sits just above the composer. The list follows the end until the
- * person scrolls (including fast momentum flicks) more than a touch target above it.
- */
 export function useMessageScroller() {
   const listRef = useRef<LegendListRef>(null);
   const dockRef = useRef<ViewInstance>(null);
@@ -91,10 +87,6 @@ export function useScrollerContext(): MessageScrollerState {
   return scroller;
 }
 
-/**
- * The transcript list, anchored to the end. Freezes keyboard scroll reactions when the screen is
- * covered by a sheet, modal, or inactive tab so hidden transcripts never shift or reset to top.
- */
 export function MessageScroller<T extends MeasuredItem>({
   chat,
   onAtEndChange,
@@ -114,6 +106,7 @@ export function MessageScroller<T extends MeasuredItem>({
   | "onStartReached"
 >) {
   const focused = useIsFocused();
+  const typing = useKeyboardState((keyboard) => keyboard.isVisible);
   const insets = useScreenInsets();
   const {
     listRef,
@@ -177,6 +170,7 @@ export function MessageScroller<T extends MeasuredItem>({
       onItemSizeChanged={({ itemData, size }: { itemData: T; size: number }) =>
         measurements.remember(scope, itemData, size)
       }
+      alwaysBounceVertical={typing}
       maintainVisibleContentPosition
       alignItemsAtEnd
       initialScrollAtEnd

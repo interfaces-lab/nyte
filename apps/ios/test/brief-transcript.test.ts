@@ -403,26 +403,75 @@ describe("the transcript drawn from brief steps", () => {
   });
 });
 
-describe("the transcript shows the reply, not what the agent wrote between its tools", () => {
+describe("the transcript shows what the agent writes between its tools until the run finishes", () => {
   const working = [turn("entry_turn_1", "run_1", 1)];
   const going = [run("run_1", "running")];
   const answers = (rows: readonly { kind: string; text?: string }[]) =>
     rows.filter((row) => row.kind === "answer").map((row) => row.text);
+  const read = (key: string, seconds: number) =>
+    tool(key, seconds, {
+      name: "read",
+      label: "read /repo/store.go",
+      tool: { kind: "read", title: "Read" },
+      input: { path: "/repo/store.go" },
+      outcome: "ok",
+      ...settled(seconds + 1),
+    });
+  const narrated = [
+    said("t1", "text", 3, "Let me look at the store first."),
+    read("read3", 4),
+    said("t2", "text", 6, "The cursor is wrong, fixing it."),
+    read("read4", 7),
+  ];
+  const updates = ["Let me look at the store first.", "The cursor is wrong, fixing it."];
 
-  it("hides narration once a tool follows it", () => {
-    const { full } = both(working, going, {
-      entry_turn_1: [
-        said("t1b", "text", 3, "Let me look at the store first."),
-        tool("read3", 4, {
-          name: "read",
-          label: "read /repo/store.go",
-          tool: { kind: "read", title: "Read" },
-          input: { path: "/repo/store.go" },
-        }),
-      ],
+  it("keeps each update while the run goes on, above the live line", () => {
+    const { full, brief: briefly } = both(working, going, { entry_turn_1: narrated });
+
+    expect(answers(full.rows)).toEqual(updates);
+    expect(full.rows.at(-1)).toMatchObject({ kind: "work", words: { tone: "working" } });
+    expect(briefly).toEqual(full);
+  });
+
+  it("keeps the updates above a message that joined the run, and what the agent did", () => {
+    const { full } = both([...working, turn("entry_turn_2", "run_1", 20)], going, {
+      entry_turn_1: narrated,
+      entry_turn_2: [],
     });
 
-    expect(answers(full.rows)).toEqual([]);
+    expect(full.rows.map((row) => row.kind)).toEqual([
+      "time",
+      "user",
+      "answer",
+      "answer",
+      "work",
+      "user",
+      "work",
+    ]);
+  });
+
+  it("keeps the updates of a run that stopped or failed", () => {
+    for (const status of ["stopped", "failed"] as const) {
+      const { full } = both(working, [run("run_1", status, { error: "Ended" })], {
+        entry_turn_1: narrated,
+      });
+
+      expect(answers(full.rows)).toEqual(updates);
+      expect(full.rows.at(-1)).toMatchObject({ kind: "work", words: { tone: status } });
+    }
+  });
+
+  it("shows only the reply once the run finishes", () => {
+    const answer = { id: "entry_answer", text: "Fixed the cursor.", created_at: at(9) };
+    const { full } = both(
+      [turn("entry_turn_1", "run_1", 1, { answer })],
+      [run("run_1", "completed")],
+      {
+        entry_turn_1: [...narrated, said("answer", "text", 9, "Fixed the cursor.")],
+      },
+    );
+
+    expect(answers(full.rows)).toEqual(["Fixed the cursor."]);
   });
 
   it("shows the reply while it streams after the tools", () => {
@@ -445,6 +494,6 @@ describe("the transcript shows the reply, not what the agent wrote between its t
       { run: "run_1", items: [{ id: "said", kind: "text", text: "The store holds it." }] },
     );
 
-    expect(answers(full.rows)).toEqual(["The store holds it."]);
+    expect(answers(full.rows)).toEqual(["Let me look at the store first.", "The store holds it."]);
   });
 });

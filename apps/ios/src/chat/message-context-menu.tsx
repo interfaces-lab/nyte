@@ -5,11 +5,6 @@ import { contentShape, shapes } from "@expo/ui/swift-ui/modifiers";
 import { radii, useForcedScheme } from "../ui/theme.ts";
 import type { MessageChoice } from "./chat-actions.ts";
 
-/**
- * Wraps a message bubble or attachment tile in a native iOS context menu. Holding lifts the
- * rounded preview over a blurred backdrop, with `choices` listed beside it and the destructive
- * ones in a section of their own at the end. With no choices it renders `children` alone.
- */
 export function MessageContextMenu({
   choices,
   children,

@@ -18,10 +18,8 @@ import type { MergeAction } from "./merge-request.ts";
 import { loadRunPatches } from "./run-patches.ts";
 import { loadAllChanges, loadChatFiles } from "./worktree-changes.ts";
 
-/** Where Changed Files reads: the agent's own edits, those files on the Mac now, or every change on the Mac. */
 export type ChangesSource = "agent" | "mac" | "all";
 
-/** What the list shows. `files` carries `updated` when it is a copy kept while the host is out of reach. */
 export type ChangesView =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string; readonly retry?: () => void }
@@ -37,20 +35,12 @@ export interface ChangedFiles {
   readonly view: ChangesView;
   readonly host: string;
   readonly connection: Connection;
-  /** The chat's folder on the server's disk, once the server says which. */
   readonly folder: string | undefined;
-  /** The folder's repository as `git.watch` last sent it. */
   readonly git: WorkspaceChange | undefined;
-  /** Why the server can't act now, or undefined while it can. */
   readonly away: string | undefined;
   readonly merge: MergeAction;
 }
 
-/**
- * Changed Files for one chat: the agent's edits in `scope` from the runs' snapshots or the edit's
- * blobs, those files on the Mac now, or the folder's every uncommitted change, which `git.watch`
- * keeps current. The chat's folder and Ask to Merge come with it.
- */
 export function useChangedFiles(
   chat: IdChat,
   scope: ChangesScope,

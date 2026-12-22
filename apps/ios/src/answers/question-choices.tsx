@@ -15,7 +15,6 @@ import {
 } from "../ui/theme.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/** A question step's options, one or several to pick. */
 export function QuestionChoices({
   dock,
   labelledBy,
@@ -73,7 +72,6 @@ export function QuestionChoices({
   );
 }
 
-/** The owner's own answer to a question step, where no composer takes it. */
 export function OwnAnswerField({
   dock,
   blocked,

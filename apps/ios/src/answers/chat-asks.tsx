@@ -12,15 +12,10 @@ import { describeError } from "../computers/connection.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 
-/** What the open chat waits on the owner for, and how its cards answer. */
 export interface ChatAsks extends OpenAsks {
-  /** The question card's state, shared with the composer that types its own answers. */
   readonly dock: QuestionDock | undefined;
-  /** Answers a record with `activity.act`; rejects with words for the card. */
   readonly act: (params: Params<"activity.act">) => Promise<void>;
-  /** The subagent that asks `record`, or undefined for the chat's own. */
   readonly origin: (record: ActivityRecord) => string | undefined;
-  /** Why the server can't take an answer now, or undefined while it can. */
   readonly away: string | undefined;
 }
 
@@ -28,10 +23,6 @@ const NO_RECORDS: readonly ActivityRecord[] = [];
 
 const Asks = createContext<ChatAsks | undefined>(undefined);
 
-/**
- * Reads the open chat's blocked records from `activity.watch` once for the transcript's cards and
- * the composer: its own, then those of the subagents it started that wait on the owner.
- */
 export function ChatAsksProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
   const { connection, away } = useChatPresentation();
   const activity = useServerFeeds().activity;
@@ -67,7 +58,6 @@ export function useChatAsks(): ChatAsks {
   return asks;
 }
 
-/** Answers through the question dock, with the haptic for how it went. */
 export function answerFelt(move: Promise<{ readonly kind: string }>): void {
   void move.then((outcome) => {
     if (outcome.kind === "sent") haptic("success");

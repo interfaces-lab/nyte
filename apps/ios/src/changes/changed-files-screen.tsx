@@ -51,11 +51,6 @@ const AGENT_CAPTIONS: Record<ChangesScope["kind"], string> = {
   edit: "What this edit changed in the file.",
 };
 
-/**
- * A chat's changed files with their diffs: the agent's edits in `scope`, those files on the Mac
- * now, or every uncommitted change in its folder. The file at `path`, as a tool named it, starts
- * open and scrolled to.
- */
 export function ChangedFilesScreen({
   chat,
   scope,

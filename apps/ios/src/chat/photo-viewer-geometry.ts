@@ -1,8 +1,3 @@
-/**
- * Where the photo viewer draws a photo and what a gesture on it decides. Every function runs as a
- * worklet on the UI thread, frame by frame, and has no React or native imports so tests can run it.
- */
-
 export interface Size {
   readonly width: number;
   readonly height: number;
@@ -13,45 +8,33 @@ export interface Point {
   readonly y: number;
 }
 
-/** A rectangle in the viewer's coordinates, with its corner radius. */
 export interface Frame extends Point, Size {
   readonly radius: number;
 }
 
-/** A zoom: how much the photo is scaled about its centre, and how far that centre has moved. */
 export interface Zoom {
   readonly scale: number;
   readonly x: number;
   readonly y: number;
 }
 
-/** What a one-finger drag does, decided when it starts. */
 export type DragMode = "pan" | "page" | "dismiss";
 
 export const VIEWER = {
   maxScale: 4,
   doubleTapScale: 2.5,
-  /** Scales within this of 1 count as not zoomed. */
   zoomedPast: 1.01,
   pageGap: 20,
-  /** A drag dismisses past this many points down, or flung down this fast in points a second. */
   dismissDistance: 100,
   dismissVelocity: 800,
-  /** A drag that ends moving up faster than this keeps the photo open even past the distance. */
   keepVelocity: 200,
-  /** A page turns past half the screen, or flung sideways this fast. */
   pageVelocity: 500,
-  /** How much a drag to dismiss shrinks the photo once it has travelled a full screen down. */
   dragShrink: 0.5,
-  /** iOS's rubber band constant: how stiffly a drag past an edge resists. */
   rubberBand: 0.55,
-  /** A pinch below 1 or above the most zoom moves this fraction of the finger's change. */
   pinchResistance: 0.35,
-  /** Where a photo with no thumbnail on screen fades in from, as a fraction of its full size. */
   enterScale: 0.92,
 } as const;
 
-/** The photo fitted inside `screen` and centred, at `aspect` (width over height). */
 export function fitFrame(aspect: number, screen: Size): Frame {
   "worklet";
 
@@ -79,7 +62,6 @@ export function fitFrame(aspect: number, screen: Size): Frame {
   };
 }
 
-/** `frame` scaled about its own centre. */
 export function scaleFrame(frame: Frame, scale: number): Frame {
   "worklet";
 
@@ -95,7 +77,6 @@ export function scaleFrame(frame: Frame, scale: number): Frame {
   };
 }
 
-/** The frame `progress` of the way from `from` to `to`. */
 export function lerpFrame(from: Frame, to: Frame, progress: number): Frame {
   "worklet";
 
@@ -110,7 +91,6 @@ export function lerpFrame(from: Frame, to: Frame, progress: number): Frame {
   };
 }
 
-/** How far a photo fitted at `fitted` and zoomed to `scale` can move each way before an edge shows. */
 export function panLimit(fitted: Size, scale: number, screen: Size): Point {
   "worklet";
 
@@ -128,7 +108,6 @@ function rubberBand(overshoot: number, dimension: number): number {
   return (1 - 1 / ((overshoot * VIEWER.rubberBand) / dimension + 1)) * dimension;
 }
 
-/** `value` held within ±`limit`, with a rubber band past it. */
 export function clampElastic(value: number, limit: number, dimension: number): number {
   "worklet";
 
@@ -139,14 +118,12 @@ export function clampElastic(value: number, limit: number, dimension: number): n
   return Math.sign(value) * (limit + rubberBand(past, dimension));
 }
 
-/** `value` held within ±`limit`. */
 export function clampTo(value: number, limit: number): number {
   "worklet";
 
   return Math.min(limit, Math.max(-limit, value));
 }
 
-/** A pinch's raw scale, resisting below 1 and past the most zoom. */
 export function pinchScale(raw: number): number {
   "worklet";
 
@@ -159,11 +136,6 @@ export function pinchScale(raw: number): number {
   return raw;
 }
 
-/**
- * The offset that keeps the point under a pinch's focal point there as it scales: the point that
- * sat under `focalStart` at `start` lands under `focal` at `scale`. Points are relative to `center`,
- * where the unzoomed photo's centre is.
- */
 export function zoomAbout(
   start: Zoom,
   focalStart: Point,
@@ -179,7 +151,6 @@ export function zoomAbout(
   return { x: focal.x - center.x - scale * photoX, y: focal.y - center.y - scale * photoY };
 }
 
-/** Where a double tap at `point` zooms in to: the tapped spot stays put, and no edge shows. */
 export function doubleTapZoom(point: Point, fitted: Frame, screen: Size): Zoom {
   "worklet";
 
@@ -195,10 +166,6 @@ export function doubleTapZoom(point: Point, fitted: Frame, screen: Size): Zoom {
   };
 }
 
-/**
- * What a drag does: pans a zoomed photo or one under two fingers, turns the page when it starts
- * sideways and there is another page, and otherwise drags the photo away to dismiss it.
- */
 export function dragMode(
   scale: number,
   translation: Point,
@@ -212,7 +179,6 @@ export function dragMode(
   return pages > 1 && Math.abs(translation.x) > Math.abs(translation.y) ? "page" : "dismiss";
 }
 
-/** How far a drag to dismiss has gone, 0 to 1, for dimming the background and shrinking the photo. */
 export function dismissProgress(translationY: number, height: number): number {
   "worklet";
 
@@ -221,7 +187,6 @@ export function dismissProgress(translationY: number, height: number): number {
   return Math.min(1, Math.max(0, translationY / height));
 }
 
-/** Whether a drag released at `translationY` moving at `velocityY` dismisses the viewer. */
 export function dismisses(translationY: number, velocityY: number): boolean {
   "worklet";
 
@@ -230,7 +195,6 @@ export function dismisses(translationY: number, velocityY: number): boolean {
   return translationY > VIEWER.dismissDistance && velocityY > -VIEWER.keepVelocity;
 }
 
-/** The page a sideways drag on page `index` of `count` settles on: a fling's direction, else past half. */
 export function settlePage(
   index: number,
   offset: number,
@@ -248,7 +212,6 @@ export function settlePage(
   return Math.min(count - 1, Math.max(0, next));
 }
 
-/** A sideways drag on page `index`, resisting past the first and last pages. */
 export function pageOffset(
   translation: number,
   index: number,

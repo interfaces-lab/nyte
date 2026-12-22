@@ -11,6 +11,7 @@ import {
   formatTokens,
 } from "@nyte-ai/sdk/view";
 import { useSessionActions } from "../inbox/session-actions.ts";
+import { GlassSurface } from "../ui/glass.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
 import { sizes, space, textStyles } from "../ui/theme.ts";
@@ -18,11 +19,6 @@ import { useChatStructure } from "./active-chat.tsx";
 import type { ChatStructure } from "./active-chat.tsx";
 import { useFork } from "./chat-actions.ts";
 
-/**
- * The chat's native header: the back button, its title in the middle, and the ··· menu, which
- * opens with how much of the model's context the chat uses once that is known. The transcript
- * scrolls under it with a soft edge.
- */
 export function ChatHeader() {
   const active = useChatStructure();
   const actions = useSessionActions(active.host.status);
@@ -129,7 +125,7 @@ const HIDDEN_EDGES = { top: "hidden", bottom: "hidden" } as const;
 
 const BAR_EDGE_MARGIN = space.sheet;
 
-const TITLE_GAP = space.slot;
+const TITLE_GAP = space.control;
 
 const BAR_ITEM_SPAN = BAR_EDGE_MARGIN + sizes.target + TITLE_GAP;
 
@@ -144,12 +140,20 @@ function ChatTitle({ children: title }: { children: string }) {
   if (title === "") return null;
 
   return (
-    <html.span role="heading" style={[textStyles.title, styles.title(maxWidth)]}>
-      {title}
-    </html.span>
+    <GlassSurface variant="compact">
+      <html.span role="heading" style={[textStyles.hostName, styles.title(maxWidth)]}>
+        {title}
+      </html.span>
+    </GlassSurface>
   );
 }
 
 const styles = css.create({
-  title: (maxWidth: number) => ({ maxWidth, lineClamp: 1, textAlign: "center" }),
+  title: (maxWidth: number) => ({
+    boxSizing: "border-box",
+    maxWidth,
+    paddingInline: sizes.chipPadding,
+    lineClamp: 1,
+    textAlign: "center",
+  }),
 });

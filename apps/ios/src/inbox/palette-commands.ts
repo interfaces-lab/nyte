@@ -2,8 +2,8 @@ import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle } from "@nyte-ai/sdk/view";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
 import type { SFSymbol } from "expo-symbols";
-import type { IconTint } from "../ui/icon-tints.ts";
-import type { SavedHost } from "../computers/connection.ts";
+import type { TileTint } from "../ui/theme.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { projectName } from "../composer/projects.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox, Paging } from "./inbox-data.ts";
@@ -16,7 +16,7 @@ export interface PaletteCommand {
   readonly key: string;
   readonly label: string;
   readonly icon: SFSymbol;
-  readonly tint: IconTint;
+  readonly tile: TileTint;
   readonly run: () => void;
 }
 
@@ -26,7 +26,6 @@ const VIEWS = {
   archived: { label: "Archived chats", icon: "archivebox.fill" },
 } as const satisfies Record<InboxShow, { label: string; icon: SFSymbol }>;
 
-/** Everyday actions remain reachable even with many hosts and folders. */
 export function paletteCommands({
   inbox,
   actions,
@@ -49,7 +48,7 @@ export function paletteCommands({
       key: "new",
       label: "New Agent",
       icon: "square.and.pencil",
-      tint: "purple",
+      tile: "blue",
       run: () => actions.startAgent(),
     },
     {
@@ -57,7 +56,7 @@ export function paletteCommands({
       key: "settings",
       label: "Settings",
       icon: "gearshape.fill",
-      tint: "gray",
+      tile: "gray",
       run: actions.openSettings,
     },
     ...views
@@ -66,7 +65,7 @@ export function paletteCommands({
         group: "Chat views",
         key: view,
         ...VIEWS[view],
-        tint: "indigo",
+        tile: "indigo",
         run: () => actions.show(view),
       })),
     ...folders.map((project): PaletteCommand => ({
@@ -74,7 +73,7 @@ export function paletteCommands({
       key: `new/${project.id}`,
       label: projectName(project),
       icon: "folder.fill",
-      tint: "blue",
+      tile: "blue",
       run: () => actions.startAgent(project.id),
     })),
     ...hosts
@@ -84,7 +83,7 @@ export function paletteCommands({
         key: `host/${saved.id}`,
         label: `Switch to ${saved.name}`,
         icon: "desktopcomputer",
-        tint: "blue",
+        tile: "blue",
         run: () => actions.switchHost(saved),
       })),
     {
@@ -92,7 +91,7 @@ export function paletteCommands({
       key: "scan",
       label: "Scan Pairing Code",
       icon: "qrcode.viewfinder",
-      tint: "teal",
+      tile: "teal",
       run: actions.scanPairingCode,
     },
     {
@@ -100,7 +99,7 @@ export function paletteCommands({
       key: "add",
       label: "Add Host by Address",
       icon: "plus",
-      tint: "teal",
+      tile: "green",
       run: actions.addHost,
     },
   ];
@@ -127,12 +126,10 @@ export type PaletteItem =
       readonly label: string;
     };
 
-/** The folder alone is visible under its heading. Search and VoiceOver get the whole action. */
 export function commandLabel(command: PaletteCommand): string {
   return command.group === "Start in folder" ? `New agent in ${command.label}` : command.label;
 }
 
-/** Start with quick actions. Once typing begins, put matching chats first. */
 export function paletteItems({
   query,
   sessions,

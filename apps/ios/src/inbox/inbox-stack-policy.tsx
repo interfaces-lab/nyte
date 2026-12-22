@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { isActionHandled } from "expo-router";
 import type { Stack } from "expo-router/stack";
-import { PRIMARY_TAB_ROUTES } from "./inbox-navigation.ts";
+import { CHATS_ROUTE } from "./inbox-navigation.ts";
 
 type StackProps = ComponentProps<typeof Stack>;
 const RUN_SHEET = "chat/[id]/run";
@@ -12,7 +12,7 @@ export const twoLevelTabRouter: NonNullable<StackProps["UNSTABLE_router"]> = (or
     if (!isActionHandled(result)) return result;
     const next = result.state;
     const active = next.routes.slice(0, next.index + 1);
-    const start = active.findLastIndex((route) => PRIMARY_TAB_ROUTES.has(route.name));
+    const start = active.findLastIndex((route) => route.name === CHATS_ROUTE);
     if (start < 0) return result;
     const detail = active.slice(start + 1).findLast((route) => route.name !== RUN_SHEET);
     const last = active.at(-1);

@@ -13,17 +13,10 @@ const StagedFileSchema = Type.Object({
   seconds: Type.Optional(Type.Number()),
 });
 
-/**
- * A file in the composer that isn't a photo: this app's copy of it, with its real name and type. A
- * video also keeps the library item it came from (`source`), which marks it chosen in the grid and
- * the tray, a poster frame beside its copy, and how many seconds it runs.
- */
 export type StagedFile = Static<typeof StagedFileSchema>;
 
-/** The staged files the text holds, or none when it is missing or unreadable. */
 export const parseStagedFiles = listParser(StagedFileSchema);
 
-/** The SF Symbol a file chip leads with, by what the file holds. */
 export function fileSymbol(
   mime: string,
 ): "doc.richtext.fill" | "doc.text.fill" | "doc.zipper" | "waveform" | "film" | "doc.fill" {

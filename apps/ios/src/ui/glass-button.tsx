@@ -12,6 +12,7 @@ import {
   menuIndicator,
   disabled,
   font,
+  foregroundStyle,
   frame,
   labelStyle,
   shapes,
@@ -20,24 +21,10 @@ import {
 import type { SFSymbol } from "expo-symbols";
 import { iconSizes, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
 
-/**
- * A press runs `onPress`; a button with `menu` opens that native menu instead, and shows a chevron.
- * The menu holds `@expo/ui/swift-ui` items: `Button`, `Section`, `Divider` and nested `Menu`.
- */
 type GlassButtonTarget =
   | { onPress: () => void; menu?: never }
   | { menu: ReactNode; onPress?: never };
 
-/**
- * A control floating over scrolling content or media where no bar exists, such as jump to latest
- * or close over the camera. Screen actions are toolbar items, where iOS draws the glass. A React
- * Native wrapper carries the accessibility and the SwiftUI button inside is hidden from it, so
- * VoiceOver meets the button once. A button with a menu is SwiftUI's own `Menu`, which VoiceOver
- * reads and opens itself. A button without a `systemImage` shows its label alone. The regular
- * glass is drawn 36pt tall inside a 44pt target. `size="target"` draws the glass the whole 44pt,
- * as iOS draws a toolbar's. `size="large"` fills the width at 50pt, as a floating screen's main
- * action, up to `sizes.actionColumn`.
- */
 export function GlassButton(
   props: {
     label: string;
@@ -45,10 +32,9 @@ export function GlassButton(
     iconOnly?: boolean;
     size?: "regular" | "target" | "large";
     prominent?: boolean;
-    /** The prominent glass's colour, as a hex string. Defaults to the link colour. */
     tint?: string;
+    tone?: "neutral" | "danger";
     disabled?: boolean;
-    /** What VoiceOver says for a menu button, where `label` is short for the eye. */
     accessibilityLabel?: string;
   } & GlassButtonTarget,
 ) {
@@ -57,6 +43,13 @@ export function GlassButton(
   const iconOnly = props.iconOnly === true;
   const prominent = props.prominent === true;
   const inactive = props.disabled === true;
+  const danger = props.tone === "danger";
+  const accent = prominent ? (props.tint ?? theme.link) : undefined;
+  const glassTint = danger
+    ? theme.glassDangerTint
+    : accent === undefined
+      ? theme.glassButtonTint
+      : `${accent}38`;
 
   function activate() {
     if (!inactive) props.onPress?.();
@@ -67,7 +60,7 @@ export function GlassButton(
   const style = [
     buttonStyle("plain"),
     menuIndicator("hidden"),
-    tint(prominent ? (props.tint ?? theme.link) : theme.label),
+    tint(accent ?? theme.label),
     padding({ horizontal: iconOnly ? 0 : large ? space.gutter : sizes.chipPadding }),
     frame({
       minWidth: iconOnly ? diameter : undefined,
@@ -79,11 +72,12 @@ export function GlassButton(
       glass: {
         variant: "regular",
         interactive: true,
-        tint: prominent ? `${props.tint ?? theme.link}38` : theme.glassButtonTint,
+        tint: glassTint,
       },
     }),
     frame({ minWidth: sizes.target, minHeight: sizes.target }),
     contentShape(shapes.rectangle()),
+    ...(danger ? [foregroundStyle(theme.glassDangerInk)] : []),
     disabled(inactive),
   ];
 

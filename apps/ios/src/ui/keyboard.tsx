@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { Dimensions, Keyboard } from "react-native";
 import type { KeyboardEvent, StyleProp, ViewProps, ViewStyle } from "react-native";
 import { KeyboardController, useKeyboardHandler } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { dockTranslateY, keyboardOverlapFromFrame } from "./keyboard-math.ts";
 import { useMountEffect } from "./use-mount-effect.ts";
+
+const IOS_KEYBOARD_SPRING = { stiffness: 1000, damping: 500, mass: 3 } as const;
 
 const KeyboardHeightContext = createContext<SharedValue<number> | null>(null);
 
@@ -18,41 +20,39 @@ function initialKeyboardHeight(): number {
   }
 }
 
-/**
- * Single root source of truth for the software keyboard's bottom-docked height on the UI thread.
- *
- * `react-native-keyboard-controller`'s built-in `KeyboardProvider` skips `onKeyboardMoveEnd` on
- * iOS, does not listen to `keyboardWillChangeFrame` / `keyboardDidShow`, and can drop iOS 26 KVO
- * updates after a cancelled interactive dismiss or a QuickType/Emoji height change. We drive
- * smooth 120fps show/hide and 1:1 interactive drag via `useKeyboardHandler` (`onStart`,
- * `onInteractive`, `onEnd`), and reconcile with UIKit's `Keyboard` frame notifications so the
- * shared value can never drift out of sync and strand an input under the keyboard.
- */
 export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
   const keyboardHeight = useSharedValue(initialKeyboardHeight());
+  const leading = useSharedValue(false);
 
   useKeyboardHandler(
     {
       onStart: (event) => {
         "worklet";
-        if (event.duration === 0) {
-          keyboardHeight.set(Math.max(0, event.height));
-        }
+        const target = Math.max(0, event.height);
+        const rises = event.duration > 0 && target > keyboardHeight.get();
+        leading.set(rises);
+        // WARNING: onMove samples the keyboard a frame late, so a rising dock runs the keyboard's own spring or the keyboard covers it.
+        if (rises) keyboardHeight.set(withSpring(target, IOS_KEYBOARD_SPRING));
+        else if (event.duration === 0) keyboardHeight.set(target);
       },
       onMove: (event) => {
         "worklet";
+        if (leading.get() && event.height <= keyboardHeight.get()) return;
+        leading.set(false);
         keyboardHeight.set(Math.max(0, event.height));
       },
       onInteractive: (event) => {
         "worklet";
+        leading.set(false);
         keyboardHeight.set(Math.max(0, event.height));
       },
       onEnd: (event) => {
         "worklet";
+        leading.set(false);
         keyboardHeight.set(Math.max(0, event.height));
       },
     },
-    [keyboardHeight],
+    [keyboardHeight, leading],
   );
 
   useMountEffect(() => {
@@ -79,7 +79,6 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
   return <KeyboardHeightContext value={keyboardHeight}>{children}</KeyboardHeightContext>;
 }
 
-/** The current bottom-docked keyboard height (`>= 0`) as a UI-thread shared value. */
 export function useKeyboardHeight(): SharedValue<number> {
   const fromContext = use(KeyboardHeightContext);
   const fallback = useSharedValue(0);
@@ -87,11 +86,6 @@ export function useKeyboardHeight(): SharedValue<number> {
   return fromContext ?? fallback;
 }
 
-/**
- * Anchors a bottom dock above the software keyboard without ever pushing it downward below its
- * resting position. Transparent regions default to `pointerEvents="box-none"` so scrollable content
- * behind the dock keeps receiving touches.
- */
 export function KeyboardDock({
   bottomInset,
   enabled = true,

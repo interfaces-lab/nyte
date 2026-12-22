@@ -11,10 +11,6 @@ import { Text } from "@nyte-ai/ui/text";
 
 const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 
-/**
- * The lines above the capsule: the message open for editing, a run that isn't answering Stop, and
- * one status line.
- */
 export function ComposerNotes() {
   const composer = useComposerContext();
   const status = composer.status;

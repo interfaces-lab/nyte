@@ -19,11 +19,6 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 const SHUTTER = { outer: 56, ring: 4, inner: 44, rise: 20 } as const;
 
-/**
- * The attachment surface's camera: a live preview and a shutter that grows in as the panel opens, on
- * the dark backdrop the surrounding `DarkScheme` draws in. A taken photo is prepared like a picked
- * one and handed to `onCapture`.
- */
 export function CameraPanel({
   disabled,
   extend,

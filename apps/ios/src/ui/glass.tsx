@@ -3,18 +3,11 @@ import type { ReactNode } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { GlassView } from "expo-glass-effect";
-import type { GlassViewProps } from "expo-glass-effect";
-import Animated, {
-  useAnimatedProps,
-  useAnimatedStyle,
-  useReducedMotion,
-  withTiming,
-} from "react-native-reanimated";
-import type { AnimatedStyle, SharedValue } from "react-native-reanimated";
+import Animated, { useReducedMotion } from "react-native-reanimated";
+import type { AnimatedStyle } from "react-native-reanimated";
 import { radii, sizes, useForcedScheme, useTheme } from "./theme.ts";
 
 const MATERIALIZE_SECONDS = 0.16;
-const LENS_MATERIAL_MS = 120;
 
 const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
 
@@ -49,15 +42,14 @@ function subscribeReduceTransparency(onChange: () => void): () => void {
   };
 }
 
-/** Expo handles platform fallback. The user's transparency setting controls our opaque fills. */
 export function useReduceTransparency(): boolean {
   return useSyncExternalStore(subscribeReduceTransparency, () => reduceTransparency);
 }
 
-/** Composer materials share a fill, while the menu and attachment shape animate the effect itself. */
 export function GlassSurface(
   props:
     | { variant?: "capsule" | "compact" | "menu"; suppressed?: boolean; children: ReactNode }
+    | { variant: "card"; shown?: boolean; children: ReactNode }
     | {
         variant: "morph";
         materialized: boolean;
@@ -110,8 +102,27 @@ export function GlassSurface(
     );
   }
 
+  if (props.variant === "card") {
+    return (
+      <GlassView
+        glassEffectStyle={{
+          style: laidOut && props.shown !== false && !opaque ? "regular" : "none",
+          animate: !opaque,
+          animationDuration: MATERIALIZE_SECONDS,
+        }}
+        tintColor={opaque ? undefined : theme.glassTint}
+        isInteractive
+        colorScheme={forcedScheme ?? "auto"}
+        onLayout={laidOut ? undefined : () => setLaidOut(true)}
+        style={[surface.card, fill]}
+      >
+        {props.children}
+      </GlassView>
+    );
+  }
+
   const corners = props.variant === "compact" ? surface.pill : surface.expanded;
-  // WARNING: keep the input beside the backdrop so UIKit never reparents RCTUITextView as the effect changes.
+  // WARNING: strict-dom elements are position static and paint under the backdrop unless a positioned View holds them.
   return (
     <View style={[surface.capsule, corners, !props.suppressed && fill]}>
       <GlassView
@@ -121,55 +132,30 @@ export function GlassSurface(
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, corners]}
       />
-      {props.children}
+      <View>{props.children}</View>
     </View>
   );
 }
 
-/**
- * The glass lens on the bottom tray's chosen icon. It slides, grows under a finger and stretches
- * with speed through the animated `style`. Its mounted surface is glass during a press or drag.
- * Release starts the matte transition immediately, independently of the motion springs.
- * Under Reduce Transparency it remains a solid fill.
- */
-export function GlassLens({
-  active,
-  style,
-}: {
-  active: SharedValue<boolean>;
-  style: StyleProp<AnimatedStyle<StyleProp<ViewStyle>>>;
-}) {
+export function GlassDisc({ diameter, children }: { diameter: number; children: ReactNode }) {
   const theme = useTheme();
   const forcedScheme = useForcedScheme();
   const opaque = useReduceTransparency();
-  const reduced = useReducedMotion();
-  const material = useAnimatedProps<GlassViewProps>(() => ({
-    glassEffectStyle: {
-      style: active.get() && !opaque ? "regular" : "none",
-      animate: !reduced && !opaque,
-      animationDuration: LENS_MATERIAL_MS / 1000,
-    },
-  }));
-  const restingFill = opaque ? theme.opaqueCard : theme.trayLens;
-  const matte = useAnimatedStyle(() => {
-    const backgroundColor = active.get() && !opaque ? "transparent" : restingFill;
-    return {
-      backgroundColor:
-        reduced || opaque
-          ? backgroundColor
-          : withTiming(backgroundColor, { duration: LENS_MATERIAL_MS }),
-    };
-  });
 
   return (
-    <AnimatedGlassView
-      glassEffectStyle="none"
-      tintColor={opaque ? undefined : theme.glassTint}
-      animatedProps={material}
+    <GlassView
+      glassEffectStyle={opaque ? "none" : "regular"}
+      tintColor={opaque ? undefined : theme.glassButtonTint}
+      isInteractive
       colorScheme={forcedScheme ?? "auto"}
-      pointerEvents="none"
-      style={[surface.lens, matte, style]}
-    />
+      style={[
+        surface.disc,
+        { width: diameter, height: diameter },
+        opaque && { backgroundColor: theme.buttonFill },
+      ]}
+    >
+      {children}
+    </GlassView>
   );
 }
 
@@ -182,6 +168,12 @@ const surface = StyleSheet.create({
   pill: { borderRadius: radii.capsule, borderCurve: "circular" },
   expanded: { borderRadius: radii.composer, borderCurve: "continuous" },
   menu: { flex: 1, borderRadius: radii.composer, borderCurve: "continuous" },
+  card: { borderRadius: radii.composer, borderCurve: "continuous" },
   morph: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
-  lens: { position: "absolute", borderRadius: radii.capsule, borderCurve: "continuous" },
+  disc: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.capsule,
+    borderCurve: "circular",
+  },
 });

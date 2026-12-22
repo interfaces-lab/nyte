@@ -9,7 +9,7 @@ import type { TerminalStatus } from "../../modules/nyte-terminal/src/terminal-co
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { TerminalsTerminal } from "@nyte-ai/sdk/server";
 import { replyAge } from "@nyte-ai/sdk/view";
-import { DEVICE_NAME } from "../computers/host-context.tsx";
+import { DEVICE } from "../ui/device.ts";
 import { Button } from "../ui/button.tsx";
 import { Inset, Screen } from "../ui/layout.tsx";
 import { radii, space, tokens } from "../ui/theme.ts";
@@ -22,13 +22,6 @@ import { Text } from "@nyte-ai/ui/text";
 
 const OUTPUT_LINES = 200;
 
-/**
- * A terminal on the server at `address`, over the app's `connection`. While another device owns
- * its size it is drawn at that size, scaled to fit; Type on this phone takes the size, and Give
- * back returns it. `take` asks for the size as soon as the view measures, for a shell this phone
- * just started. A job an agent started is only watched, with Stop. Once the program exits the
- * screen stays, with Rerun for a shell and Send output to chat. Stop and Close are in its menu.
- */
 export function TerminalScreen({
   id,
   connection,
@@ -47,7 +40,7 @@ export function TerminalScreen({
         server: connection,
         open: laneOpener(address),
         client: terminalClient(),
-        name: DEVICE_NAME,
+        name: DEVICE,
         claim: take,
       }),
   );

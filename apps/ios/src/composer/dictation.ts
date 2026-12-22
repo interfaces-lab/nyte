@@ -12,7 +12,6 @@ const STOP_WATCHDOG_MS = 1500;
 
 const PERMISSION_OFF = "Microphone or speech recognition permission is off. Enable it in Settings.";
 
-/** How a start went: listening, not tried because the screen left or it already listens, or refused. */
 export type DictationStart =
   | { readonly kind: "started" }
   | { readonly kind: "skipped" }
@@ -20,11 +19,6 @@ export type DictationStart =
 
 const SKIPPED: DictationStart = { kind: "skipped" };
 
-/**
- * Speech to text into the composer. Only the composer that started the recognizer listens to it,
- * and leaving the screen or backgrounding the app stops it. Waveform volume levels stay on a
- * Reanimated shared value so 120ms audio ticks never re-render the composer tree.
- */
 export function useDictation({
   onTranscript,
   onEnd,
@@ -138,7 +132,6 @@ export function useDictation({
     if (!listening.current) return;
     ExpoSpeechRecognitionModule.stop();
     clearWatchdog();
-    // WARNING: SFSpeechRecognizer can stall without emitting "end", which would leave TextInput stuck non-editable.
     stopWatchdog.current = setTimeout(() => {
       if (!listening.current) return;
       ExpoSpeechRecognitionModule.abort();
@@ -195,7 +188,6 @@ export function formatElapsed(seconds: number): string {
   return `${String(minutes)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** A waveform bar's height in points for a recognizer volume level, which runs from -2 to 10. */
 export function waveHeight(level: number): number {
   "worklet";
 

@@ -5,10 +5,6 @@ import { ModelChip } from "../composer/model-chip.tsx";
 import { modelChipLabel, useModels } from "../composer/remote-models.ts";
 import { useChatStructure } from "./active-chat.tsx";
 
-/**
- * The chat's model and effort on its composer's line: its own, else the server's default. A tap
- * opens the model sheet for this chat, as the header's Model… does.
- */
 export function ChatModelChip() {
   const active = useChatStructure();
   const models = useModels();

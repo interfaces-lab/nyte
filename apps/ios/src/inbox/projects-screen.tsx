@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { useCommandPull } from "./command-pull-view.tsx";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import type { IdWorkspace } from "@nyte-ai/sdk/server";
@@ -14,7 +13,6 @@ import { useConnection, useHostLive, useHostPresentation } from "../computers/ho
 import { awaitingHost } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { BottomFade } from "../ui/bottom-fade.tsx";
-import { DrawerSwipeArea } from "../ui/drawer.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Inset, ReadingColumn, Screen, useScrollLayout } from "../ui/layout.tsx";
@@ -52,19 +50,13 @@ function useProjectPage(workspace?: IdWorkspace) {
   return { inbox, actions, palette, shown };
 }
 
-/**
- * The Usage tab: what the server's agents cost or used over the last 7, 30 or 90 days, read with
- * `usage.list` every minute while the tab shows and the server answers. Below the chart it lists
- * the folders by amount, each opening its chats, or the chats by amount.
- */
-export function UsageScreen() {
+export function SpendingScreen() {
   const page = useProjectPage();
   const scroll = useScrollLayout({
     header: "automatic",
     extraTop: space.gutter,
     extraBottom: space.turn + space.section,
   });
-  const pull = useCommandPull(page.actions.openPalette, scroll.insets.top);
   const projects = page.inbox.folders;
   const connection = useConnection();
   const live = useHostLive();
@@ -117,91 +109,83 @@ export function UsageScreen() {
 
   return (
     <>
-      <InboxToolbar primary inbox={page.inbox} actions={page.actions} />
-      <DrawerSwipeArea active={page.shown && !page.palette.open}>
-        <ReadingColumn>
-          <AnimatedLegendList
-            onScroll={pull}
-            alwaysBounceVertical
-            scrollEventThrottle={16}
-            data={rows}
-            keyExtractor={(row) => ("project" in row ? row.project.id : row.id || "unassigned")}
-            estimatedItemSize={rowHeights.single + space.control * 2}
-            renderItem={({ item, index }) =>
-              "project" in item ? (
-                <ProjectRow
-                  row={item}
-                  now={page.inbox.now}
-                  last={index === rows.length - 1}
-                  amount={
-                    amounts === undefined
-                      ? undefined
-                      : usageValue(amounts.get(item.project.id) ?? 0, measure)
-                  }
-                />
-              ) : (
-                <Row
-                  inset="composer"
-                  label={
-                    <html.span style={textStyles.rowTitle}>
-                      {item.title || "Untitled chat"}
-                    </html.span>
-                  }
-                  meta={
-                    <html.span style={textStyles.content}>
-                      {usageValue(item.value, measure)}
-                    </html.span>
-                  }
-                  separator={index !== rows.length - 1}
-                  {...(item.id
-                    ? { href: `/chat/${item.id}` as const, trailing: <Disclosure /> }
-                    : {})}
-                />
-              )
-            }
-            ListHeaderComponent={
-              <UsageHeader
-                range={range}
-                onRangeChange={(n) => {
-                  setRange(n);
-                  setSelected(undefined);
-                }}
-                days={days}
-                report={report}
-                measure={measure}
-                onMeasureToggle={() => setMeasure(measure === "cost" ? "tokens" : "cost")}
-                selected={day}
-                onSelect={setSelected}
-                split={split}
-                onSplitChange={setSplit}
-                notice={
-                  !live
-                    ? report
-                      ? "Showing saved usage."
-                      : "Connect to the host to load usage."
-                    : query.isError
-                      ? "Couldn’t update usage."
-                      : undefined
+      <InboxToolbar primary={false} inbox={page.inbox} actions={page.actions} />
+      <ReadingColumn>
+        <AnimatedLegendList
+          alwaysBounceVertical={false}
+          data={rows}
+          keyExtractor={(row) => ("project" in row ? row.project.id : row.id || "unassigned")}
+          estimatedItemSize={rowHeights.single + space.control * 2}
+          renderItem={({ item, index }) =>
+            "project" in item ? (
+              <ProjectRow
+                row={item}
+                now={page.inbox.now}
+                last={index === rows.length - 1}
+                amount={
+                  amounts === undefined
+                    ? undefined
+                    : usageValue(amounts.get(item.project.id) ?? 0, measure)
                 }
-                onRetry={() => void query.refetch()}
               />
-            }
-            ListEmptyComponent={
-              split === "Folders" ? <ProjectListState projects={projects} /> : null
-            }
-            style={frame.fill}
-            contentContainerStyle={scroll.contentContainerStyle}
-            contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
-            automaticallyAdjustsScrollIndicatorInsets={
-              scroll.automaticallyAdjustsScrollIndicatorInsets
-            }
-            scrollIndicatorInsets={scroll.scrollIndicatorInsets}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-          />
-        </ReadingColumn>
-        <BottomFade />
-      </DrawerSwipeArea>
+            ) : (
+              <Row
+                inset="composer"
+                label={
+                  <html.span style={textStyles.rowTitle}>{item.title || "Untitled chat"}</html.span>
+                }
+                meta={
+                  <html.span style={textStyles.content}>
+                    {usageValue(item.value, measure)}
+                  </html.span>
+                }
+                separator={index !== rows.length - 1}
+                {...(item.id
+                  ? { href: `/chat/${item.id}` as const, trailing: <Disclosure /> }
+                  : {})}
+              />
+            )
+          }
+          ListHeaderComponent={
+            <UsageHeader
+              range={range}
+              onRangeChange={(n) => {
+                setRange(n);
+                setSelected(undefined);
+              }}
+              days={days}
+              report={report}
+              measure={measure}
+              onMeasureToggle={() => setMeasure(measure === "cost" ? "tokens" : "cost")}
+              selected={day}
+              onSelect={setSelected}
+              split={split}
+              onSplitChange={setSplit}
+              notice={
+                !live
+                  ? report
+                    ? "Showing saved usage."
+                    : "Connect to the host to load usage."
+                  : query.isError
+                    ? "Couldn’t update usage."
+                    : undefined
+              }
+              onRetry={() => void query.refetch()}
+            />
+          }
+          ListEmptyComponent={split === "Folders" ? <ProjectListState projects={projects} /> : null}
+          style={frame.fill}
+          contentContainerStyle={scroll.contentContainerStyle}
+          contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+          automaticallyAdjustsScrollIndicatorInsets={
+            scroll.automaticallyAdjustsScrollIndicatorInsets
+          }
+          scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        />
+      </ReadingColumn>
+      <BottomFade />
       <CommandPalette palette={page.palette} inbox={page.inbox} actions={page.actions} />
     </>
   );

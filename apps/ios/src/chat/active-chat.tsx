@@ -39,42 +39,26 @@ import { useKeptTranscript } from "./transcript-keeper.ts";
 
 export type { ChatStructure } from "./chat-structure.ts";
 
-/** The chat a screen shows, as the shared feeds and view layer read it. */
 export interface ActiveChat {
   readonly id: IdChat;
   readonly connection: Connection;
-  /** The chat's `turns.watch`: loading, its latest snapshot, or why it ended. */
   readonly feed: FeedState<ChatsChange>;
-  /** The snapshot drawn: the feed's, or until it arrives the one kept from the last visit. */
   readonly snapshot: ChatsChange | undefined;
-  /** The chat's row in `chats.watch`, while the list holds it: pin, unread and status. */
   readonly row: ChatsRow | undefined;
   readonly title: string;
   readonly folder: string | undefined;
-  /** The chat whose agent started this one; undefined in a chat the person owns. */
   readonly parent: { readonly id: IdChat; readonly name: string } | undefined;
-  /** Each shown turn as the desktop lays it out, earlier pages first. */
   readonly turns: readonly TurnView[];
   readonly runs: readonly ChatsRunView[];
-  /** Reads the page of turns before the oldest shown; undefined when none are older. */
   readonly loadEarlier: (() => Promise<number>) | undefined;
-  /** The chat's run that goes now, if one does. */
   readonly activeRun: ChatsRunView | undefined;
-  /** This chat's messages in the outbox. */
   readonly unsent: readonly Unsent[];
-  /**
-   * The outbox holds a message that creates this chat: New Agent started it here, and the server
-   * may not have it yet. The chat shows its first message meanwhile.
-   */
   readonly started: boolean;
   readonly host: { readonly status: HostStatus; readonly copy: StatusCopy };
-  /** Why the server can't act now, or undefined while it can. */
   readonly away: string | undefined;
-  /** Whether what shows is current with the server. */
   readonly fresh: boolean;
 }
 
-/** What rows read that changes far less often than the turns: who the chat is and its freshness. */
 export interface ChatPresentation {
   readonly chat: IdChat;
   readonly connection: Connection;
@@ -85,7 +69,6 @@ export interface ChatPresentation {
 
 const Presentation = createContext<ChatPresentation | undefined>(undefined);
 
-/** The open chat's identity and freshness, for rows that never need its turns. */
 export function useChatPresentation(): ChatPresentation {
   const value = use(Presentation);
   if (!value) throw new Error("A chat part needs a ChatProvider.");
@@ -94,10 +77,6 @@ export function useChatPresentation(): ChatPresentation {
 
 const Structure = createContext<ChatStructure | undefined>(undefined);
 
-/**
- * The open chat without its turns: who it is, its runs and its server's state. It keeps the same
- * object while a reply streams in, so a part that reads only this doesn't re-render per token.
- */
 export function useChatStructure(): ChatStructure {
   const value = use(Structure);
   if (value === undefined) throw new Error("A chat part needs a ChatProvider.");
@@ -110,11 +89,6 @@ const islandsByKey = cachedIndex<CanvasIslandView>(islandDraftKey);
 
 const CanvasList = createContext<CanvasCanvases | undefined>(undefined);
 
-/**
- * What a reply island reads: the chat's canvases by the call each version is shown at, and the `ui`
- * islands of the replies streaming now by {@linkcode islandDraftKey}. Both change only when
- * canvas.watch does, not per streamed token.
- */
 export function useIslandCanvases(): {
   readonly views: ReadonlyMap<string, CanvasView>;
   readonly islands: ReadonlyMap<string, CanvasIslandView>;
@@ -126,10 +100,6 @@ export function useIslandCanvases(): {
 
 const ActiveChatContext = createContext<ActiveChat | undefined>(undefined);
 
-/**
- * The open chat in full, turns included. It changes with every streamed token, so a part that
- * doesn't draw turns should read {@link useChatStructure} or {@link useChatPresentation}.
- */
 export function useActiveChat(): ActiveChat {
   const chat = use(ActiveChatContext);
 
@@ -166,7 +136,6 @@ function sameChatPresentation(a: ChatPresentation, b: ChatPresentation): boolean
   );
 }
 
-/** Opens a chat for the screen under it: its turns, steps, live work, row and subagents. */
 export function ChatProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
   const { connection, host } = useHost();
   const feeds = useServerFeeds();

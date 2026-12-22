@@ -1,21 +1,11 @@
-/**
- * The most attachments one message carries, photos and files together. Each uploads on its own, so
- * this bounds the strip and one turn's images, not a request budget.
- */
 export const MAX_ATTACHMENTS = 10;
 
-/**
- * The most bytes one attachment may hold: the server's limit on a `PUT /api/attachments`,
- * `uploadLimit` in `server/modules/attachments`.
- */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
-/** How many more attachments fit beside `photos` photos and `files` files, staged or on their way. */
 export function attachmentRoom(counts: { photos: number; files: number }): number {
   return Math.max(MAX_ATTACHMENTS - counts.photos - counts.files, 0);
 }
 
-/** Why a picked file can't be attached, or nothing when it can. */
 export function fileRefusal(file: { name: string; size: number }): string | undefined {
   if (file.size === 0) return `${file.name} is empty.`;
 
@@ -26,15 +16,10 @@ export function fileRefusal(file: { name: string; size: number }): string | unde
   return undefined;
 }
 
-/** Why a video can't be attached: even its smallest export is over the upload limit. */
 export function videoRefusal(name: string): string {
   return `${name} is over ${formatBytes(MAX_FILE_BYTES)} even at a lower quality, the most a file can be.`;
 }
 
-/**
- * What went wrong with a paste or a drop, or nothing when every item was attached: items past the
- * room left (`skipped`) and items that couldn't be read (`failed`).
- */
 export function intakeRefusal(intake: { skipped: number; failed: number }): string | undefined {
   if (intake.skipped > 0) {
     const left =
@@ -52,7 +37,6 @@ export function intakeRefusal(intake: { skipped: number; failed: number }): stri
   return undefined;
 }
 
-/** A byte count as a file chip shows it: `812 bytes`, `14 KB`, `2.4 MB`. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} bytes`;
 

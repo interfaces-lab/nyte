@@ -11,7 +11,6 @@ interface Choice<Value extends string> {
   readonly label: string;
 }
 
-/** A setting's choices; the first is its default. */
 type Choices<Value extends string> = readonly [Choice<Value>, ...Choice<Value>[]];
 
 export type Setting<Value extends string> = Choice<Value> & {
@@ -44,7 +43,6 @@ const deliveryChoices = [
   { value: "queue", label: "Queue" },
 ] as const satisfies Choices<Delivery>;
 
-/** What a message sent while the agent works does: steer the current response or wait for it. */
 export function useDelivery() {
   return useChoice("composer.delivery", deliveryChoices);
 }
@@ -63,6 +61,15 @@ export function useAppearance() {
 
 export function useTranscriptFont() {
   return useChoice("transcript.font", transcriptFontChoices);
+}
+
+const homeBarChoices = [
+  { value: "buttons", label: "Three buttons" },
+  { value: "field", label: "Ask field" },
+] as const satisfies Choices<string>;
+
+export function useHomeBar() {
+  return useChoice("home.bar", homeBarChoices);
 }
 
 export function useAppliedAppearance(): void {

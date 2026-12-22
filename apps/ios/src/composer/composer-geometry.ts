@@ -7,29 +7,32 @@ import { useKeyboardHeight } from "../ui/keyboard.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space, sizes, typeScale } from "../ui/theme.ts";
 
-/** The capsule keeps a roomy 44pt input row inside 6pt inner padding and grows upward while composing. */
 export const CAPSULE = {
   inset: space.glyphLabel,
   gap: space.tight,
   maxLines: 6,
 } as const;
 
-/** The resting height of the single-row composer dock (`44pt` row + `16pt` Bar). */
 export const INITIAL_DOCK_HEIGHT = sizes.target + space.control * 2;
 
-/** The + inside the capsule: a rounded circular button in a 44pt slot, and its glyph. */
 export const ADD = { circle: 36, glyph: 22, turn: 45 } as const;
 
 export const FIELD = {
   textBlock: (sizes.target - typeScale.body.lineHeight) / 2,
-  /** Aligns the options row leading edge optically with the rounded + button. */
   inline: (sizes.target - ADD.circle) / 2,
   trailingDisc: 36,
   arrow: 16,
   stopMark: 12,
 } as const;
 
-/** The staged photos at the top of the capsule, measured from the capsule's edge. */
+export const OPEN = {
+  spring: { duration: 320, dampingRatio: 0.9 },
+  pressedScale: 1.015,
+  press: { duration: 140, easing: Easing.out(Easing.cubic) },
+  optionsFrom: 0.35,
+  touchMs: 600,
+} as const;
+
 export const STRIP = {
   thumb: 56,
   gap: 10,
@@ -39,10 +42,6 @@ export const STRIP = {
   timing: { duration: 340, easing: Easing.out(Easing.cubic) },
 } as const;
 
-/**
- * Where the composer's capsule sits in the window. Its bottom edge follows the keyboard, and its
- * height is the photo strip's animated height plus the input body.
- */
 export interface CardGeometry {
   readonly left: number;
   readonly width: number;
@@ -57,7 +56,6 @@ function capsuleFrame(windowWidth: number): { left: number; width: number } {
   return { left: space.gutter, width: windowWidth - space.gutter * 2 };
 }
 
-/** The top of the capsule's own content, the strip and the input body, down the window. */
 export function cardTop(card: CardGeometry): number {
   "worklet";
 
@@ -70,7 +68,6 @@ function stripColumns(width: number): number {
   return Math.max(Math.floor((width - STRIP.inset * 2 + STRIP.gap) / (STRIP.thumb + STRIP.gap)), 1);
 }
 
-/** Where the strip's thumbnail `index` sits in the window. The strip wraps, photos first. */
 export function slotOrigin(card: CardGeometry, index: number): { x: number; y: number } {
   "worklet";
 
@@ -82,7 +79,6 @@ export function slotOrigin(card: CardGeometry, index: number): { x: number; y: n
   };
 }
 
-/** The centre of the + in the window: the leading slot on the capsule's bottom line. */
 export function addCenter(card: CardGeometry): { x: number; y: number } {
   "worklet";
 
@@ -92,12 +88,6 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
   };
 }
 
-/**
- * The capsule's place in the window as the keyboard moves, measured from its layout, for what
- * docks onto it: the attachment surface that opens from its +, the flying photo, the
- * hold tray and the suggestions. Driven by the shared clamped keyboard height so overlay geometry
- * matches `KeyboardDock` identically across software, hardware, floating, and interactive states.
- */
 export function useCapsuleGeometry(keyboardEnabled = true) {
   const keyboardHeight = useKeyboardHeight();
   const insets = useScreenInsets();

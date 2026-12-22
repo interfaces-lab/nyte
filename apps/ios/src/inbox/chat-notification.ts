@@ -11,7 +11,6 @@ import type { RunState } from "../ui/run-state.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { useServerFeeds, withPinned } from "./server-feeds.tsx";
 
-/** A chat that finished or failed while the app was in front, shown as a card above the tabs. */
 export interface ChatNotification {
   readonly id: string;
   readonly chat: IdChat;
@@ -26,12 +25,6 @@ let serial = 0;
 
 const listeners = new Set<() => void>();
 
-/**
- * Tells the person, while the app is in front, when a chat they aren't looking at finishes or
- * fails, as the server's `notifications.*` settings choose. A chat that waits on the person is
- * the waiting banner's to tell. Nothing is told until every feed has been read once, so what was
- * already so when the app connected says nothing.
- */
 export function useChatNotifications(): void {
   const { connection } = useHost();
   const { chats, activity } = useServerFeeds();
@@ -83,7 +76,6 @@ export function useChatNotifications(): void {
   useMountEffect(() => () => show(undefined));
 }
 
-/** The card to show, until it is dismissed or another replaces it. */
 export function useChatNotification(): ChatNotification | undefined {
   return useSyncExternalStore(subscribe, () => shown);
 }

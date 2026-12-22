@@ -8,11 +8,6 @@ import { answerFelt } from "./chat-asks.tsx";
 import { OwnAnswerField, QuestionChoices } from "./question-choices.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * The questions an agent waits on, one step at a time: pick options, or type an answer in the
- * chat's composer, then Send Answer, or Dismiss them. Where no composer shows, as in a subagent's
- * chat, the card takes the typed answer itself. The caller keys it by record.
- */
 export function QuestionCard({
   dock,
   origin,
@@ -20,11 +15,8 @@ export function QuestionCard({
   away,
 }: {
   dock: QuestionDock;
-  /** The subagent that asks, or undefined for this chat's own question. */
   origin: string | undefined;
-  /** Whether the owner types their own answer here instead of in the composer. */
   typedInCard: boolean;
-  /** Why the server can't take answers now. */
   away: string | undefined;
 }) {
   const titleId = useId();

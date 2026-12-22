@@ -4,7 +4,8 @@ import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import type { TerminalsTerminal } from "@nyte-ai/sdk/server";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
-import { folderLabel, projectName, useProjects } from "../composer/projects.ts";
+import { folderLabel, projectName } from "../composer/projects.ts";
+import { useProjects } from "../inbox/server-feeds.tsx";
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
@@ -24,17 +25,11 @@ import { Text } from "@nyte-ai/ui/text";
 
 const MINUTE = 60_000;
 
-/**
- * A folder's or a chat's terminals, live from `terminals.watch`, running ones first. A row opens
- * its terminal; hold or swipe it to stop a running one, rerun an exited shell or close a shell.
- * New Terminal starts a shell in `folder`, for the chat in a chat's list, and opens it.
- */
 export function TerminalsScreen({
   scope,
   folder,
 }: {
   scope: TerminalScope;
-  /** Where New Terminal starts: the chat's folder; a folder's list starts in the folder itself. */
   folder: string | undefined;
 }) {
   const theme = useTheme();

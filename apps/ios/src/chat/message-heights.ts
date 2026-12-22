@@ -3,6 +3,7 @@ import { Value } from "typebox/value";
 import { savedRecord } from "../store/saved.ts";
 import type { KeyValue } from "../store/saved.ts";
 import type { TranscriptItem } from "./transcript-items.ts";
+import { transcript } from "./transcript-sizes.ts";
 
 export type MeasuredItem = TranscriptItem;
 
@@ -40,9 +41,8 @@ const heights = savedRecord<readonly ChatHeights[]>("chat-heights", (value) =>
     : undefined,
 );
 
-/** Scoped within a server's own store. Width includes any pane and reading-column constraints. */
 export function heightScope(chat: string, width: number, fontScale: number, font: string) {
-  return JSON.stringify([chat, width, fontScale, font]);
+  return JSON.stringify([chat, width, fontScale, font, transcript.bubbleBlock]);
 }
 
 function revision({ row, afterWork }: MeasuredItem): number | undefined {
@@ -60,7 +60,6 @@ function revision({ row, afterWork }: MeasuredItem): number | undefined {
   return hash;
 }
 
-/** Only retain measured heights for settled text. In-flight rows and attachments always measure afresh. */
 export function createMessageHeights() {
   const measured = new Map<string, Measurement>();
   let current: string | undefined;
@@ -96,7 +95,6 @@ export function createMessageHeights() {
   };
 }
 
-/** Estimates are restored by message ID, even when earlier history changed the index. */
 export function matchingHeights(
   storage: KeyValue,
   scope: string,

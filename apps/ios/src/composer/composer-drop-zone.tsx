@@ -9,11 +9,6 @@ const RING = 2;
 
 const FADE_MS = 160;
 
-/**
- * The native view around the capsule that takes attachments: images, videos and files dropped on
- * it from another app, and the ones its field pastes. A ring lights the capsule while a drop it can
- * take hovers. It takes no more than the strip has room for; the rest is refused with the limit.
- */
 export function ComposerDropZone({ children }: { children: ReactNode }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
@@ -49,7 +44,14 @@ export function ComposerDropZone({ children }: { children: ReactNode }) {
 }
 
 const frame = StyleSheet.create({
-  zone: { flexGrow: 1, flexShrink: 1, flexBasis: 0, flexDirection: "row", alignItems: "flex-end" },
+  zone: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    pointerEvents: "box-none",
+  },
   pill: { borderRadius: radii.capsule, borderCurve: "circular" },
   ring: {
     ...StyleSheet.absoluteFill,

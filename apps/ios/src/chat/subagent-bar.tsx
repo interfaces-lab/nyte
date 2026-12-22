@@ -14,10 +14,6 @@ import { space, textStyles, textTones } from "../ui/theme.ts";
 import { agentStatus, runAgentState, running, spokenStatus } from "./agent-status.ts";
 import { useStopRun } from "./chat-tasks.tsx";
 
-/**
- * Where a subagent's composer would be: how its latest run stands and for how long, Stop while it
- * runs, and the way back to the chat that started it.
- */
 export function SubagentBar({
   chat,
   parent,
@@ -25,7 +21,6 @@ export function SubagentBar({
 }: {
   chat: IdChat;
   parent: IdChat;
-  /** The chat's latest run, from `turns.watch`. */
   run: ChatsRunView | undefined;
 }) {
   const focused = useIsFocused();
@@ -69,10 +64,10 @@ export function SubagentBar({
   );
 }
 
-function stopLabel(control: StopControl): string {
+export function stopLabel(control: StopControl, idle = "Stop"): string {
   switch (control) {
     case "stop":
-      return "Stop";
+      return idle;
     case "stopping":
       return "Stopping…";
     case "force":

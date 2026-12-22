@@ -50,21 +50,15 @@ import {
 } from "./photo-viewer-geometry.ts";
 import type { DragMode, Frame, Point, Size, Zoom } from "./photo-viewer-geometry.ts";
 
-/** One photo the viewer pages through. */
 export interface ViewerPhoto {
   readonly key: string;
-  /** The full image, or undefined while it loads. */
   readonly uri: string | undefined;
-  /** The name it was sent with, used when it is shared or saved. */
   readonly name: string | undefined;
-  /** What VoiceOver reads for it. */
   readonly label: string;
 }
 
-/** Where each photo's thumbnail is, in window coordinates; undefined where none is on screen. */
 export type ThumbnailFrames = readonly (Frame | undefined)[];
 
-/** Where `view` is on screen, as a thumbnail with `radius` corners, or undefined when it isn't laid out. */
 export function measureFrame(
   view: ViewInstance | null | undefined,
   radius: number,
@@ -115,20 +109,11 @@ interface ViewerMotion {
   readonly closing: SharedValue<boolean>;
 }
 
-/**
- * A message's photos full screen. The photo expands out of its thumbnail as the background dims,
- * or fades in where it has none on screen and under Reduce Motion. Pinch or double-tap to zoom,
- * drag to pan a zoomed photo, swipe sideways between photos, and drag down to put it back: it
- * follows the finger, and a long enough drag or a fling shrinks it into its thumbnail. A tap hides
- * the buttons. Every gesture runs on the UI thread.
- */
 export function PhotoViewer(props: {
   photos: readonly ViewerPhoto[];
   start: number;
   thumbnails: ThumbnailFrames;
-  /** Measures the thumbnails again, once the keyboard has gone and before shrinking into one. */
   measure: () => Promise<ThumbnailFrames>;
-  /** The photo whose thumbnail the viewer stands in for, which its owner hides meanwhile. */
   onStandIn: (index: number | undefined) => void;
   onClosed: () => void;
 }) {

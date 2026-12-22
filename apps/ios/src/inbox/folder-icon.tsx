@@ -3,7 +3,6 @@ import { SymbolView } from "expo-symbols";
 import { NotificationDot } from "../ui/notification-dot.tsx";
 import { iconSizes, sizes, useTheme } from "../ui/theme.ts";
 
-/** A fixed icon frame keeps the badge on the folder as its neighboring text grows. */
 export function FolderIcon({
   unavailable,
   waiting,

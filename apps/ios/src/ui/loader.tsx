@@ -11,7 +11,6 @@ import { useMountEffect } from "./use-mount-effect.ts";
 
 const TURN_MS = 800;
 
-/** The desktop's arc: anything loading that isn't AI work. */
 export function Loader({ size, color }: { size: number; color: string }) {
   const reduced = useReducedMotion();
   const turn = useSharedValue(0);

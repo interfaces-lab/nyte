@@ -8,10 +8,6 @@ import type { TerminalActions } from "./terminal-actions.ts";
 import { terminalsHref, terminalsIn, terminalsSummary } from "./terminal-list.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * A folder page's way into its terminals: "Terminals", with how many run and how many exited, opens
- * the folder's list. Hold it for New Terminal, which starts a shell in the folder and opens it.
- */
 export function FolderTerminalsRow({
   workspace,
   workspaces,

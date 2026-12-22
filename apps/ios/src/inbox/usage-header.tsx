@@ -12,12 +12,6 @@ import { Text as NdsText } from "@nyte-ai/ui/text";
 
 type Report = ReturnType<typeof usageReport>;
 
-/**
- * The top of the Usage tab: the period picker, the total in `measure` with the other measure
- * under it, a bar chart of `report` whose bars select a day or week, the share of each model, and
- * the picker that splits the list below by folder or by chat. Tapping the total switches between
- * cost and tokens. `notice`, when set, says why the numbers may be old and offers Retry.
- */
 export function UsageHeader({
   range,
   onRangeChange,
@@ -64,12 +58,12 @@ export function UsageHeader({
   return (
     <Inset start="composer" end="composer">
       <html.div style={styles.header}>
-        <html.h1 style={[textStyles.greeting, styles.title]}>Usage</html.h1>
+        <html.h1 style={[textStyles.greeting, styles.title]}>Spending</html.h1>
         <Host matchContents={{ vertical: true }}>
           <Picker
             selection={range}
             onSelectionChange={onRangeChange}
-            modifiers={[pickerStyle("segmented"), accessibilityLabel("Usage period")]}
+            modifiers={[pickerStyle("segmented"), accessibilityLabel("Spending period")]}
           >
             {[7, 30, 90].map((n) => (
               <Text key={n} modifiers={[tag(n)]}>

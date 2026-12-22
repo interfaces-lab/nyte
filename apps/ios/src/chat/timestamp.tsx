@@ -6,7 +6,6 @@ import { Text } from "@nyte-ai/ui/text";
 
 const DAY = 24 * 60 * 60_000;
 
-/** The muted date over a prompt that comes 15 minutes or more after the one before it. */
 export function Timestamp({ at }: { at: number }) {
   const now = useState(Date.now)[0];
 

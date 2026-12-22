@@ -15,11 +15,6 @@ type InsetStop = "screen" | "sheet" | "text" | "composer";
 
 const READING_WIDTH = 768;
 
-/**
- * The physical window space reserved below the current scene by persistent outer chrome (such as
- * the bottom navigation tray plus physical bottom safe area). Zero outside tab scenes and inside
- * sheets or modals.
- */
 export const BottomChrome = createContext(0);
 
 const DockHeight = createContext(0);
@@ -27,27 +22,16 @@ const DockHeight = createContext(0);
 const ColumnMargin = createContext(0);
 
 export interface ScreenInsets {
-  /** True physical window safe area insets. Never poisoned by outer chrome. */
   readonly safe: EdgeInsets;
-  /** Native stack header height (`0` when header is hidden or outside a stack). */
   readonly header: number;
-  /** Top inset to clear the navigation bar or status bar. */
   readonly top: number;
-  /** Bottom inset inside this scene's viewport (`BottomChrome || safe.bottom`). */
   readonly bottom: number;
-  /** Measured height of an overlay dock inside this screen. */
   readonly dock: number;
-  /** Bottom clearance for scrollable content (`max(bottom, dock)`). */
   readonly contentBottom: number;
-  /** Horizontal safe area insets. */
   readonly left: number;
   readonly right: number;
 }
 
-/**
- * Single source of truth for vertical & horizontal screen geometry: physical safe area, native
- * stack header height, persistent outer bottom chrome, and overlay dock height.
- */
 export function useScreenInsets(): ScreenInsets {
   const safe = useSafeAreaInsets();
   const rawHeader: unknown = use(HeaderHeightContext);
@@ -68,10 +52,6 @@ export function useScreenInsets(): ScreenInsets {
   };
 }
 
-/**
- * Resets outer bottom-chrome, dock, and column contexts for sheets and full-screen modals that
- * present over the window instead of inside a tab viewport.
- */
 export function LayoutModalBoundary({ children }: { children: ReactNode }) {
   return (
     <BottomChrome value={0}>
@@ -117,14 +97,6 @@ function DockBody({ box, children }: { box: HeightBox; children: ReactNode }) {
   return <DockHeight value={height}>{children}</DockHeight>;
 }
 
-/**
- * Unified page container for React Native screens.
- *
- * Cleanly separates top navigation clearance, local bottom safe area, reading column width, and an
- * optional bottom dock (floating overlay or flex footer) with clamped keyboard tracking. Overlay
- * dock height updates propagate only to the body subtree via `DockHeight` so measuring the dock
- * never re-renders the `KeyboardDock` wrapper during a keyboard animation.
- */
 export function Screen({
   top = "inset",
   bottom,
@@ -132,45 +104,28 @@ export function Screen({
   readingColumn = false,
   background = "paper",
   dock,
-  dockMode = "overlay",
   dockKeyboard = false,
   dockKeyboardEnabled = true,
   dockColumn = false,
   initialDockHeight = 0,
   children,
 }: {
-  /** `"inset"` pads below header/status bar; `"under-header"` lets scroll views go behind the bar; `"none"` is full-bleed. */
   top?: "inset" | "under-header" | "none";
-  /** `"inset"` applies remaining local bottom safe area; defaults to `"inset"` when no dock is passed. */
   bottom?: "inset" | "none";
-  /** Vertically centres static/empty-state content inside the safe region. */
   centered?: boolean;
-  /** Constrains `Inset` / `Bar` descendants to the 768pt reading column. */
   readingColumn?: boolean;
-  /** Screen canvas fill. Use `"transparent"` for nested containers whose parent already owns the fill. */
   background?: "paper" | "transparent";
-  /** Optional bottom chrome (composer, subagent bar, action footer). */
   dock?: ReactNode;
-  /** `"overlay"` floats above scrollable content and reports its measured height via `DockHeight`; `"flow"` sits below the body in flex order. */
-  dockMode?: "overlay" | "flow";
-  /** Moves the dock above the software keyboard using clamped `KeyboardDock`. */
   dockKeyboard?: boolean;
-  /** Gates keyboard lift when the screen is inactive or covered. */
   dockKeyboardEnabled?: boolean;
-  /** Wraps the dock in `DockColumn` (768pt max width on wide panes). */
   dockColumn?: boolean;
-  /** Initial `DockHeight` before the first `onLayout`, avoiding a first-frame clearance jump. */
   initialDockHeight?: number;
   children: ReactNode;
 }) {
   const theme = useTheme();
   const insets = useScreenInsets();
   const [dockBox] = useState(() =>
-    createHeightBox(
-      dockMode === "overlay" && initialDockHeight > 0
-        ? initialDockHeight + insets.bottom
-        : initialDockHeight,
-    ),
+    createHeightBox(initialDockHeight > 0 ? initialDockHeight + insets.bottom : 0),
   );
   const applyBottom = (bottom ?? (dock === undefined ? "inset" : "none")) === "inset";
   const bodyContent = readingColumn ? <ReadingColumn>{children}</ReadingColumn> : children;
@@ -183,14 +138,10 @@ export function Screen({
   const dockInner = dockColumn ? <DockColumn>{dock}</DockColumn> : dock;
 
   const wrappedDock =
-    dock === undefined ? null : dockMode === "overlay" ? (
+    dock === undefined ? null : (
       <OverlayDockSurface onLayout={(event) => dockBox.write(event.nativeEvent.layout.height)}>
         {dockInner}
       </OverlayDockSurface>
-    ) : (
-      <View pointerEvents="box-none" style={{ paddingBottom: insets.bottom }}>
-        {dockInner}
-      </View>
     );
 
   const renderedDock =
@@ -198,15 +149,12 @@ export function Screen({
       <KeyboardDock
         bottomInset={insets.bottom}
         enabled={dockKeyboardEnabled}
-        style={dockMode === "overlay" ? screenFrame.overlayDock : undefined}
+        style={screenFrame.overlayDock}
       >
         {wrappedDock}
       </KeyboardDock>
     ) : (
-      <View
-        pointerEvents="box-none"
-        style={dockMode === "overlay" ? screenFrame.overlayDock : undefined}
-      >
+      <View pointerEvents="box-none" style={screenFrame.overlayDock}>
         {wrappedDock}
       </View>
     );
@@ -224,28 +172,18 @@ export function Screen({
         background === "paper" ? { backgroundColor: theme.paper } : undefined,
       ]}
     >
-      {dock !== undefined && dockMode === "overlay" ? (
-        <DockBody box={dockBox}>{body}</DockBody>
-      ) : (
-        body
-      )}
+      {dock !== undefined ? <DockBody box={dockBox}>{body}</DockBody> : body}
       {renderedDock}
     </View>
   );
 }
 
-/**
- * Shared scroll container props derived from `useScreenInsets()`, guaranteeing consistent top
- * header clearance, bottom dock/safe-area clearance, scroll indicator insets, and `flexGrow: 1`
- * centering across `ScrollView` and `LegendList`.
- */
 export function useScrollLayout({
   header = "padding",
   extraTop = 0,
   extraBottom = 0,
   fill = true,
 }: {
-  /** `"padding"` uses explicit `insets.top` padding (for custom scroll offset math); `"automatic"` lets UIKit adjust insets natively (for `Stack.SearchBar` and native sheets). */
   header?: "automatic" | "padding";
   extraTop?: number;
   extraBottom?: number;
@@ -293,20 +231,14 @@ export function useReadingColumn(): { width: number; margin: number } {
   return { width, margin: (windowWidth - width) / 2 };
 }
 
-/**
- * Keeps scrolling content to a 768pt reading column in a wider pane. The scroll view still spans
- * the pane, so its indicator stays at the edge; every `Inset` and `Bar` inside stands in instead.
- */
 export function ReadingColumn({ children }: { children: ReactNode }) {
   return <ColumnMargin value={useReadingColumn().margin}>{children}</ColumnMargin>;
 }
 
-/** Spans the whole window again inside a reading column, for a full-screen layer opened from it. */
 export function WholeWindow({ children }: { children: ReactNode }) {
   return <ColumnMargin value={0}>{children}</ColumnMargin>;
 }
 
-/** Centres a dock, such as the composer's, on the reading column of a wide pane. */
 export function DockColumn({ children }: { children: ReactNode }) {
   const width = useReadingColumn().width;
 
@@ -317,7 +249,6 @@ export function DockColumn({ children }: { children: ReactNode }) {
   );
 }
 
-/** Floating dock wrapper with the bottom scroll edge, soft gradient scrim, and bottom inset. */
 export function OverlayDockSurface({
   ref,
   onLayout,
@@ -356,7 +287,6 @@ export function OverlayDockSurface({
   );
 }
 
-/** The one way content meets the screen's sides. A feature never writes its own edge inset. */
 export function Inset({
   start = "screen",
   end = "screen",
@@ -367,7 +297,6 @@ export function Inset({
   start?: InsetStop;
   end?: InsetStop;
   align?: "stretch" | "start" | "center" | "end";
-  /** Fills the height of its parent, a native view with that height to itself, for content with none of its own. */
   grow?: boolean;
   children: ReactNode;
 }) {
@@ -393,7 +322,6 @@ export function Inset({
   );
 }
 
-/** A horizontal run of controls at the screen gutter. Passes touches through transparent gaps. */
 export function Bar({
   justify = "start",
   align = "center",

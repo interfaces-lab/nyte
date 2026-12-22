@@ -1,10 +1,6 @@
 import type { Theme } from "./theme.ts";
 import { typeScale } from "./theme.ts";
 
-/**
- * What every native stack's bar looks like: transparent over a soft scroll edge, no title until a
- * screen sets one, and Back as a bare chevron. The root stack and each Inbox tab's stack share it.
- */
 export function stackScreenOptions(theme: Theme) {
   return {
     title: "",

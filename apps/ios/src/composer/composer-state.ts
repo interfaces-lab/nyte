@@ -1,10 +1,6 @@
 import type { StoreDelivery as Delivery } from "@nyte-ai/sdk/server";
 import type { StopControl } from "@nyte-ai/sdk/view";
 
-/**
- * What the composer is doing: waiting for input, taking dictation over `base`, or handing a
- * message over. Photos on their way into the strip aren't a phase; they only hold Send back.
- */
 export type ComposerPhase =
   | { readonly kind: "idle" }
   | { readonly kind: "dictating"; readonly base: string }
@@ -31,7 +27,6 @@ const IDLE: ComposerPhase = { kind: "idle" };
 
 export const INITIAL_COMPOSER: ComposerState = { phase: IDLE, message: undefined };
 
-/** Each new step clears the last message; settling keeps it, so a command's output stays. */
 export function composerReducer(state: ComposerState, action: ComposerAction): ComposerState {
   switch (action.kind) {
     case "dictate":
@@ -52,7 +47,6 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
   }
 }
 
-/** The capsule's trailing control. The mic is its resting state; Send or Stop replaces it. */
 export type Trailing =
   | { readonly kind: "stop-dictation" }
   | { readonly kind: "busy"; readonly label: string }
@@ -63,15 +57,12 @@ export type Trailing =
 export function trailingAction(input: {
   phase: ComposerPhase;
   hasContent: boolean;
-  /** Whether a photo is still on its way into the strip, which Send waits for. */
   preparing: boolean;
   blocked: boolean;
   running: boolean;
   stop: StopControl;
   delivery: Delivery;
-  /** Whether Send saves a message open for editing instead of sending the draft. */
   editing: boolean;
-  /** The question Send answers instead, with whether this is its last step. */
   answer?: { readonly last: boolean };
 }): Trailing {
   const label = input.editing
@@ -113,7 +104,6 @@ function sendLabel(running: boolean, delivery: Delivery): string {
   return delivery === "queue" ? "Queue message" : "Steer response";
 }
 
-/** The status line above the capsule, the most pressing one first. */
 export type ComposerStatus =
   | { readonly kind: "error"; readonly text: string }
   | { readonly kind: "blocked"; readonly text: string }

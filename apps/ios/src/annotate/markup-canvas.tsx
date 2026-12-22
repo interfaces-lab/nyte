@@ -26,11 +26,6 @@ const TAP_TOLERANCE = 8;
 
 const REACH = sizes.target / 2;
 
-/**
- * The photo with its marks. A tap adds a point or picks the one under the finger, a drag draws in
- * the chosen ink, and a drag that starts on the picked point moves it. VoiceOver moves a point
- * with its actions instead. Only the photo and marks go into the saved image.
- */
 export function MarkupCanvas({
   uri,
   size,

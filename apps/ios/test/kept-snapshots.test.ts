@@ -390,6 +390,35 @@ describe("warming the newest chats' transcripts", () => {
     expect(asked).toEqual(["chat_a", "chat_b", "chat_a"]);
   });
 
+  it("reads nothing again after a relaunch, except a chat that changed or whose transcript is gone", async () => {
+    const store = storage();
+    const { asked, read } = reader();
+    const rows = [row("chat_a"), row("chat_b"), row("chat_c")];
+    await createTranscriptWarmer({ storage: store, read }).warm(rows);
+    asked.length = 0;
+    store.remove("kept:transcript:chat_c");
+
+    await createTranscriptWarmer({ storage: store, read }).warm([
+      row("chat_a"),
+      row("chat_b", AT, { sequence: "2" }),
+      row("chat_c"),
+    ]);
+
+    expect(asked).toEqual(["chat_b", "chat_c"]);
+  });
+
+  it("leaves a kept chat alone while its agent works, and reads it once the run ends", async () => {
+    const store = storage();
+    const { asked, read } = reader();
+    const warmer = createTranscriptWarmer({ storage: store, read });
+
+    await warmer.warm([row("chat_a")]);
+    await warmer.warm([row("chat_a", AT, { sequence: "2", status: "running" })]);
+    await warmer.warm([row("chat_a", AT, { sequence: "3", status: "completed" })]);
+
+    expect(asked).toEqual(["chat_a", "chat_a"]);
+  });
+
   it("drops what an earlier list still had to read", async () => {
     const store = storage();
     const asked: IdChat[] = [];

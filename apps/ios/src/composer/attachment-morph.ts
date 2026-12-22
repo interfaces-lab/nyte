@@ -15,19 +15,6 @@ import { space, sizes } from "../ui/theme.ts";
 import { addCenter } from "./composer-geometry.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 
-/**
- * The attachment surface's sizes, measured from the reference recording on a 402pt-wide iPhone
- * and from expo-morphing-menu. The menu is as wide as its widest row, between `menuMinWidth` and
- * `menuMaxWidth`, and hangs so the + sits `plusDrop` of the way down it. Its rows lead with a
- * symbol on a filled circle; `menuPadding` above the first row and below the last sets those
- * circles about as far from the glass's top and bottom as from its leading edge, and
- * `menuRadius` is concentric with them. The panel keeps `edge` from the sides
- * and the bottom, is never shorter than `panelMinShare` of the screen, and ends on a corner
- * concentric with the display's. The glass starts materializing at `materializeAt`, early enough
- * that UIKit's own fade has it showing with the rows once the shape is half grown, as in the
- * reference. `controlsHeight` is what the panel's controls take at its bottom, so its content can
- * scroll clear of them.
- */
 export const ATTACHMENT_SURFACE = {
   menuMinWidth: 220,
   menuMaxWidth: 260,
@@ -43,11 +30,6 @@ export const ATTACHMENT_SURFACE = {
   controlsHeight: sizes.target + space.turn,
 } as const;
 
-/**
- * The surface's springs, fitted to the reference frame by frame. Opening settles in about 300ms
- * with a 1-2% overshoot, closing is critically damped and gone in under 200ms, and the menu and a
- * panel trade places critically damped in about 300ms.
- */
 export const SURFACE_SPRINGS = {
   open: { mass: 1, stiffness: 225, damping: 23 },
   close: { mass: 1, stiffness: 1225, damping: 70 },
@@ -56,20 +38,13 @@ export const SURFACE_SPRINGS = {
 
 const DISPLAY_RADIUS = { iPhone: 55, iPad: 18 } as const;
 
-/**
- * The panel's fixed edges. Its top is the menu's, so growing into a panel only moves the trailing
- * and bottom edges, unless the menu sits so low that the panel would be shorter than its floor.
- * It covers the keyboard rather than following it.
- */
 export interface PanelEdges {
   readonly left: number;
   readonly width: number;
   readonly bottom: number;
-  /** The highest the menu or the panel may reach, under the status bar. */
   readonly ceiling: number;
   readonly minHeight: number;
   readonly bottomRadius: number;
-  /** How far the panel's controls sit in from its sides and bottom, concentric with its corners. */
   readonly controlInset: number;
 }
 
@@ -93,7 +68,6 @@ export function panelEdges(
   };
 }
 
-/** The menu's width bounds in a composer capsule `cardWidth` wide. */
 export function menuWidthBounds(cardWidth: number): { min: number; max: number } {
   const max = Math.min(ATTACHMENT_SURFACE.menuMaxWidth, cardWidth);
 
@@ -109,12 +83,6 @@ function surfaceTops(card: CardGeometry, menuHeight: number, panel: PanelEdges) 
   return { menu, panel: Math.max(Math.min(menu, panel.bottom - panel.minHeight), panel.ceiling) };
 }
 
-/**
- * The attachment surface's geometry. `progress` opens the short-width menu out of `+` about its
- * leading edge while the composer stays intact underneath. `extend` transforms the menu into the
- * full Photos or Camera panel (and suppresses/transforms the composer underneath only during that
- * transform). Content keeps its laid-out size throughout and never reflows.
- */
 export function useSurfaceMorph({
   progress,
   extend,

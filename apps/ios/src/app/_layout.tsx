@@ -2,7 +2,6 @@ import "../runtime/polyfills.ts";
 import { useState } from "react";
 import { AppState, ScrollView, StatusBar, StyleSheet, useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import {
   focusManager,
@@ -16,7 +15,7 @@ import { css, html } from "react-strict-dom";
 import { HostProvider, retryHostRestore, useActiveHost } from "../computers/host-context.tsx";
 import { ServerFeedsProvider } from "../inbox/server-feeds.tsx";
 import type { ActiveHostState, HostRuntime } from "../computers/host-context.tsx";
-import type { SavedHost } from "../computers/connection.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
 import { KeyboardMetricsProvider } from "../ui/keyboard.tsx";
@@ -43,11 +42,6 @@ onlineManager.setEventListener((setOnline) =>
   network.subscribe(() => setOnline(network.snapshot().kind === "online")),
 );
 
-/**
- * Startup, providers and the gate. The gate asks only whether a server is paired: with one, the
- * app draws at once from what it saved and its connection dials in the background. Whether the
- * server answers is status, never a reason to leave the app.
- */
 export default function RootLayout() {
   useAppliedAppearance();
   const theme = useTheme();
@@ -68,24 +62,22 @@ export default function RootLayout() {
   };
 
   return (
-    <SafeAreaProvider>
-      <GestureHandlerRootView style={layoutRoot.fill}>
-        <KeyboardProvider>
-          <KeyboardMetricsProvider>
-            <ThemeProvider value={navigationTheme}>
-              {__DEV__ ? (
-                <DevelopmentMenu
-                  connection={active.kind === "ready" ? active.runtime.connection : undefined}
-                />
-              ) : null}
-              <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
-              <Gate active={active} />
-              <Toaster />
-            </ThemeProvider>
-          </KeyboardMetricsProvider>
-        </KeyboardProvider>
-      </GestureHandlerRootView>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={layoutRoot.fill}>
+      <KeyboardProvider>
+        <KeyboardMetricsProvider>
+          <ThemeProvider value={navigationTheme}>
+            {__DEV__ ? (
+              <DevelopmentMenu
+                connection={active.kind === "ready" ? active.runtime.connection : undefined}
+              />
+            ) : null}
+            <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+            <Gate active={active} />
+            <Toaster />
+          </ThemeProvider>
+        </KeyboardMetricsProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -137,7 +129,6 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
           <Stack screenOptions={stackScreenOptions(theme)}>
             <Stack.Screen name="(inbox)" options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="new" options={{ title: "New Agent" }} />
-            <Stack.Screen name="settings" options={formSheet(theme, [1])} />
             <Stack.Screen
               name="model"
               options={{
@@ -146,6 +137,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
                 contentStyle: { backgroundColor: theme.elevated },
               }}
             />
+            <Stack.Screen name="settings" options={formSheet(theme, [1])} />
             <Stack.Screen name="connection" options={formSheet(theme, [0.4, 1])} />
             <Stack.Screen name="connect" options={formSheet(theme, [1])} />
             <Stack.Screen name="pair" options={formSheet(theme, [0.4, 1])} />
@@ -181,7 +173,6 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
   );
 }
 
-// WARNING: PairingStack must guard every route that needs a host, or a link opens it with none saved.
 function PairingStack() {
   const theme = useTheme();
 
@@ -194,8 +185,8 @@ function PairingStack() {
       <Stack.Protected guard={false} redirectTo="/welcome">
         <Stack.Screen name="(inbox)" />
         <Stack.Screen name="new" />
-        <Stack.Screen name="settings" />
         <Stack.Screen name="model" />
+        <Stack.Screen name="settings" />
         <Stack.Screen name="connection" />
         <Stack.Screen name="hosts/[id]" />
         <Stack.Screen name="canvas/[id]" />

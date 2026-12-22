@@ -11,16 +11,12 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
+import { GlassDisc } from "../ui/glass.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { tokens, useTheme, sizes, iconSizes, radii, opacities } from "../ui/theme.ts";
+import { useTheme, sizes, iconSizes, opacities } from "../ui/theme.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { FIELD } from "./composer-geometry.ts";
 
-const BUSY_OPACITY = 0.5;
-
-const BLOCKED_OPACITY = 0.2;
-
-/** The capsule's trailing slot: the mic at rest, Send once there is something to send, Stop while the agent runs. */
 export function TrailingAction() {
   const theme = useTheme();
   const composer = useComposerContext();
@@ -34,29 +30,30 @@ export function TrailingAction() {
           onClick={composer.stopDictation}
           style={styles.slot}
         >
-          <html.div style={[styles.disc, styles.dictating]}>
-            <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnSolid} />
-          </html.div>
+          <GlassDisc diameter={FIELD.trailingDisc}>
+            <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.link} />
+          </GlassDisc>
         </html.button>
       );
     case "busy":
       return (
         <html.button aria-label={trailing.label} aria-busy disabled style={styles.slot}>
-          <html.div style={[styles.disc, styles.strong, styles.busy]}>
-            <Loader size={iconSizes.activity} color={theme.inkOnStrong} />
-          </html.div>
+          <GlassDisc diameter={FIELD.trailingDisc}>
+            <Loader size={iconSizes.activity} color={theme.label} />
+          </GlassDisc>
         </html.button>
       );
     case "send": {
       const disc = (
-        <html.div style={[styles.disc, styles.strong, trailing.blocked && styles.blocked]}>
+        <GlassDisc diameter={FIELD.trailingDisc}>
           <SymbolView
             name="arrow.up"
             size={FIELD.arrow}
             weight="bold"
-            tintColor={theme.inkOnStrong}
+            tintColor={theme.label}
+            style={trailing.blocked && { opacity: opacities.disabled }}
           />
-        </html.div>
+        </GlassDisc>
       );
 
       if (!composer.chooses || trailing.blocked) {
@@ -121,13 +118,13 @@ export function TrailingAction() {
           onClick={composer.stop}
           style={styles.slot}
         >
-          <html.div style={[styles.disc, styles.strong, stopping && styles.busy]}>
+          <GlassDisc diameter={FIELD.trailingDisc}>
             {stopping ? (
-              <Loader size={iconSizes.activity} color={theme.inkOnStrong} />
+              <Loader size={iconSizes.activity} color={theme.label} />
             ) : (
-              <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnStrong} />
+              <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.label} />
             )}
-          </html.div>
+          </GlassDisc>
         </html.button>
       );
     }
@@ -137,7 +134,7 @@ export function TrailingAction() {
           aria-label="Dictate"
           disabled={trailing.disabled}
           onClick={composer.dictate}
-          style={[styles.slot, trailing.disabled && styles.muted]}
+          style={[styles.slot, styles.plain, trailing.disabled && styles.muted]}
         >
           <SymbolView
             name="mic"
@@ -165,20 +162,8 @@ const styles = css.create({
     borderWidth: 0,
     padding: 0,
     backgroundColor: "transparent",
-    opacity: { default: 1, ":active": opacities.pressed },
   },
+  plain: { opacity: { default: 1, ":active": opacities.pressed } },
   muted: { opacity: opacities.disabled },
-  disc: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: FIELD.trailingDisc,
-    height: FIELD.trailingDisc,
-    borderRadius: radii.capsule,
-  },
-  strong: { backgroundColor: tokens.strongAction },
-  dictating: { backgroundColor: tokens.link },
-  busy: { opacity: BUSY_OPACITY },
   anchor: { position: "relative" },
-  blocked: { opacity: BLOCKED_OPACITY },
 });

@@ -11,7 +11,6 @@ import { openActivity } from "./open-activity.ts";
 import { ReplyIsland } from "./reply-island.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
-/** An answer as plain full-width text at the gutter, with no fill. */
 export function AnswerText({
   text,
   segments,
@@ -20,11 +19,9 @@ export function AnswerText({
   fork,
 }: {
   text: string;
-  /** The text cut at its `ui` islands, which draw in place, when it holds any. */
   segments?: readonly ReplySegment[] | undefined;
   streaming: boolean;
   activity: IdEntry | undefined;
-  /** The entry Fork From Here goes up to, for a turn's final answer. */
   fork?: IdEntry | undefined;
 }) {
   const { chat, fresh } = useChatPresentation();
@@ -64,7 +61,6 @@ export function AnswerText({
   );
 }
 
-/** A report a subagent sent into this chat, as answer text under its sender. */
 export function RelayedMessage({ from, text }: { from: IdChat; text: string }) {
   const sender = useChatTasks().agents.find((agent) => agent.id === from)?.title ?? "Subagent";
 

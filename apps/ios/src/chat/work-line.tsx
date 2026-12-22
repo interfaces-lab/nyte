@@ -23,10 +23,6 @@ import type { WorkRow, WorkWords } from "./transcript-items.ts";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * A turn's one quiet line, which opens its steps. While the run works and the pane shows, its
- * label is paced and it keeps time; decisions and endings appear at once.
- */
 export function WorkLine({ row }: { row: WorkRow }) {
   const shown = useIsFocused();
 
@@ -149,7 +145,6 @@ function ActivityLine({ words, turn }: { words: WorkWords; turn: IdEntry }) {
   );
 }
 
-/** The line itself. One that `opens` ends in a chevron. */
 export function WorkLineBody({
   words,
   pressed,

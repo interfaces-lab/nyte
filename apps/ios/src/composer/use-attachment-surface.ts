@@ -18,16 +18,6 @@ const FAILURES: Record<Handoff, string> = {
   paste: "Couldn't paste.",
 };
 
-/**
- * The attachment surface's steps. Camera and Photos grow the menu into their panel on the tap
- * when access is already known; otherwise they check it first, letting iOS ask the first time,
- * then grow either way and say so there when access is off. Files,
- * Paste and managing shared photos hand over to something iOS presents, which the surface's window
- * over the keyboard would cover, so the surface first shrinks back into the + and the system
- * takes over once it is gone. A photo picked in the panel goes straight into the strip and the
- * panel stays open; a photo taken with the camera goes into the strip and the surface closes.
- * `onExtended` runs once a panel has finished growing.
- */
 export function useAttachmentSurface(attachments: Attachments, onExtended: () => void) {
   const initialMode = attachments.surface.initialMode;
   const initialState: SurfaceState =

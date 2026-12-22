@@ -17,7 +17,6 @@ import { settingsTile, tileTints, useTheme } from "../ui/theme.ts";
 import type { TileTint } from "../ui/theme.ts";
 import type { Setting } from "./preferences.ts";
 
-/** Only the top-level form uses a colored tile. */
 export function TileLabel({
   title,
   symbol,
@@ -58,7 +57,6 @@ export function TileLabel({
   );
 }
 
-/** Short choices stay in place and show their current value on the row. */
 export function ChoicePicker<Value extends string>({
   label,
   setting,

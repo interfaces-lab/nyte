@@ -51,10 +51,6 @@ export interface TrayMetrics {
   readonly centerY: number;
 }
 
-/**
- * The tray is one row of tiles above the capsule, which spans `width` from `left`. The row's
- * leading edge sits just inside the capsule's, and its bottom edge `bottom` points down the window.
- */
 export function trayMetrics(
   count: number,
   capsule: { left: number; width: number },
@@ -73,7 +69,6 @@ export function trayMetrics(
   };
 }
 
-/** The tray's metrics above `card` as it stands this frame, so the row rides the keyboard with it. */
 export function trayAbove(count: number, card: CardGeometry): TrayMetrics {
   "worklet";
 
@@ -86,7 +81,6 @@ export function tileCenterX(index: number, tray: TrayMetrics): number {
   return tray.startX + tray.size / 2 + index * (tray.size + HOLD_TRAY.tileGap);
 }
 
-/** The tile under the finger at (`fingerX`, `fingerY`) in the window, or -1 for none. */
 export function findTile(
   fingerX: number,
   fingerY: number,
@@ -105,7 +99,6 @@ export function findTile(
   return -1;
 }
 
-/** How far a spreading tile bows out of line: 0 at either end of the spread, 1 halfway. */
 export function spreadPeak(move: number): number {
   "worklet";
 

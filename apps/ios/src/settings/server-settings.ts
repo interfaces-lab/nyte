@@ -2,12 +2,10 @@ import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
 
 interface SettingsGroup {
-  /** What the form section is headed with, or nothing on a page of one group from the server. */
   readonly title: string | undefined;
   readonly settings: readonly SettingsSetting[];
 }
 
-/** One page of server settings, pushed from Settings. */
 export interface SettingsPage {
   readonly title: string;
   readonly groups: readonly SettingsGroup[];
@@ -15,12 +13,10 @@ export interface SettingsPage {
 
 const UNSECTIONED_PAGE = "General";
 
-/** The page that shows the notification switches. */
 export const NOTIFICATIONS_PAGE = "Notifications";
 
 const NOTIFICATIONS_SWITCH = "notifications.enabled";
 
-/** What a page's row in Settings says: whether notifications are on, for the Notifications page. */
 export function pageSummary(page: SettingsPage): string {
   if (page.title !== NOTIFICATIONS_PAGE) return "";
   const enabled = page.groups
@@ -43,11 +39,6 @@ const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
   "secret",
 ]);
 
-/**
- * The pages `settings.watch`'s settings show on, as the desktop places its own: one page per
- * `section`, in the order first named, each grouped by source in the order the server sent them.
- * A setting of a type the phone draws no field for is left out.
- */
 export function settingPages(settings: readonly SettingsSetting[]): readonly SettingsPage[] {
   const pages = new Map<string, { source: string; settings: SettingsSetting[] }[]>();
 
@@ -73,12 +64,10 @@ export function settingPages(settings: readonly SettingsSetting[]): readonly Set
   }));
 }
 
-/** A switch's state. */
 export function switchValue(setting: SettingsSetting): boolean {
   return settingValue(setting) === true;
 }
 
-/** What a text, number or choice setting shows in its field. */
 export function fieldText(setting: SettingsSetting): string {
   const value = settingValue(setting);
 

@@ -7,6 +7,7 @@ import { awaitingHost } from "../computers/host-status.ts";
 import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
 import { useReduceTransparency } from "../ui/glass.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
+import { LateLoader } from "../ui/late-loader.tsx";
 import { ReadingColumn, Screen, useScreenInsets } from "../ui/layout.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { space, tokens, useTheme } from "../ui/theme.ts";
@@ -18,9 +19,7 @@ import { ChatHeader } from "./chat-header.tsx";
 import { ChatTasksProvider } from "./chat-tasks.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
-import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 
-/** One chat: its header, its transcript and the dock with the composer. */
 export function ChatScreen({ chat }: { chat: IdChat }) {
   const focused = useIsFocused();
   const canGoBack = focused && router.canGoBack();
@@ -86,7 +85,9 @@ function ChatContent({ loading = false }: { loading?: boolean }) {
   return (
     <html.div style={styles.screen}>
       <MessageScrollerContext value={scroller}>
-        <ReadingColumn>{loading ? <TranscriptSkeleton /> : <Transcript />}</ReadingColumn>
+        <ReadingColumn>
+          {loading ? <LateLoader label="Loading chat" /> : <Transcript />}
+        </ReadingColumn>
         {opaque ? (
           <View
             pointerEvents="none"

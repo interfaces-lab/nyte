@@ -36,21 +36,14 @@ import { ToolOutput } from "./tool-output.tsx";
 
 const LINE = 36;
 
-/** What every row of one run sheet shares: its chat, folder, run snapshots, subagents and whether it is live. */
 export interface RunSheetScope {
   readonly chat: IdChat;
   readonly folder: string | undefined;
-  /** The run's snapshots, once it ended with both. */
   readonly comparison: GitComparison | undefined;
   readonly agents: readonly ChildTask[];
-  /** The server isn't live, so running steps are only as last seen. */
   readonly frozen: boolean;
 }
 
-/**
- * One step in the run sheet: a thought in muted text, what the agent wrote between its tools, a
- * compaction, or a tool line with its output folded.
- */
 export function RunSheetRow({ part, scope }: { part: TurnPart; scope: RunSheetScope }) {
   switch (part.kind) {
     case "tool":

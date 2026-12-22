@@ -26,10 +26,6 @@ import { useTheme } from "../ui/theme.ts";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 
-/**
- * The phone's route, Tailscale account and host reachability share one detail page. The Mac's
- * Tailscale shows read-only: Remote Access is managed on the Mac.
- */
 export function TailscalePage() {
   const theme = useTheme();
   const { host, connection } = useHost();

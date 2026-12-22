@@ -36,14 +36,18 @@ const FULL_SWIPE_SHARE = 0.5;
 let openRow: SwipeableMethods | null = null;
 
 interface SwipeActionsProps {
+  recycledFor?: string;
   leading?: SwipeAction;
   trailing?: SwipeAction;
   children: ReactNode;
 }
 
-/** Full-width drawer gestures leave the entire row stationary, including on a cancelled drag. */
 export function SwipeActions(props: SwipeActionsProps) {
-  return use(DrawerSwipeContext) ? props.children : <SwipeableRow {...props} />;
+  return use(DrawerSwipeContext) ? (
+    props.children
+  ) : (
+    <SwipeableRow key={props.recycledFor} {...props} />
+  );
 }
 
 function SwipeableRow({ leading, trailing, children }: SwipeActionsProps) {

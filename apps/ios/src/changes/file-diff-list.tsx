@@ -27,10 +27,6 @@ interface FileSection {
   readonly data: readonly DiffLine[];
 }
 
-/**
- * Changed files, each a row whose diff opens beneath it. `initialPath` starts open and scrolled
- * to. Rows stick to the top while their diff scrolls, unless the files are grouped.
- */
 export function FileDiffList({
   header,
   groups,

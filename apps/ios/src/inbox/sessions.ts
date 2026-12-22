@@ -23,7 +23,6 @@ const statusLabels: Record<TaskState, string> = {
   done: "Ready",
 };
 
-/** Each row's mark, as the desktop sidebar draws it: its own run, then the work it started. */
 export function chatMarks(
   rows: readonly ChatsRow[],
   records: readonly ActivityRecord[],
@@ -35,12 +34,10 @@ export function chatMarks(
   return (row) => rowMark(taskStateForChat(row, blocked, jobs), background.get(row.id));
 }
 
-/** When the chat last moved, in milliseconds. */
 export function activityAt(row: ChatsRow): number {
   return parseTimestampMs(row.updated_at);
 }
 
-/** The inbox, sidebar and search all describe work last seen on a server that isn't live as such. */
 export function sessionSummary(row: ChatsRow, mark: TaskState, stale: boolean) {
   const state = runState(mark);
   const label = mark === "done" ? "Finished" : statusLabels[mark];
@@ -53,7 +50,6 @@ export function sessionSummary(row: ChatsRow, mark: TaskState, stale: boolean) {
   return { title, state, label };
 }
 
-/** How old something is, such as "Updated 3h ago". */
 export function updatedLabel(at: number, now: number, label = "Updated"): string {
   const ago = formatTimeAgo(at, now);
 
@@ -62,7 +58,6 @@ export function updatedLabel(at: number, now: number, label = "Updated"): string
   return /^\d/u.test(ago) ? `${label} ${ago} ago` : `${label} ${ago}`;
 }
 
-/** The tray's mark: a chat waiting on the person wins over failures and work. */
 export function trayActivity(rows: readonly ChatsRow[], marks: ChatMarks) {
   let status: RunState | undefined;
   let waiting = 0;
@@ -87,7 +82,6 @@ export interface FolderRow {
   readonly latest: number;
 }
 
-/** The folder list and tray menu rank folders by urgency, then by their newest chat. */
 export function foldersByActivity(
   folders: readonly WorkspacesWorkspace[],
   rows: readonly ChatsRow[],

@@ -18,8 +18,7 @@ const SHOWN_MS = 4000;
 
 const STACK_GAP = 10;
 
-const TRAY_AND_COMPOSER_CLEARANCE = sizes.target + space.control + sizes.target + space.control * 3;
-const TRAY_OFFSET = sizes.target + space.control;
+const COMPOSER_CLEARANCE = sizes.target + space.control * 3;
 
 let toasts: Toast[] = [];
 
@@ -43,7 +42,6 @@ function showError(title: string, body?: string) {
   emit();
 }
 
-/** Shows a failure the person should know about but can't act on here, above the composer. */
 export const toast = { error: showError };
 
 function subscribe(listener: () => void) {
@@ -52,7 +50,6 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** Draws the toasts. Mount it once, above the navigation stack, riding above tray, composer, and keyboard. */
 export function Toaster() {
   const insets = useSafeAreaInsets();
   const shown = useSyncExternalStore(subscribe, () => toasts);
@@ -61,11 +58,11 @@ export function Toaster() {
 
   return (
     <KeyboardDock
-      bottomInset={insets.bottom + TRAY_OFFSET}
+      bottomInset={insets.bottom}
       style={[
         stack.host,
         {
-          bottom: insets.bottom + TRAY_AND_COMPOSER_CLEARANCE,
+          bottom: insets.bottom + COMPOSER_CLEARANCE,
           left: space.gutter + insets.left,
           right: space.gutter + insets.right,
         },

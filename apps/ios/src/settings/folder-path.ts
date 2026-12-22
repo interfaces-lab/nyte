@@ -1,14 +1,9 @@
-/** A typed folder as the absolute path `workspaces.add` takes, or why it can't be one. */
 export type TypedFolder =
   | { readonly kind: "path"; readonly path: string }
   | { readonly kind: "invalid"; readonly message: string };
 
 const HOME = /^\/(?:Users|home)\/[^/]+/;
 
-/**
- * Reads a folder typed on the phone. `~` stands for the home the server's other folders are in, as
- * folder labels show it; a path that is neither absolute nor under a known home is refused.
- */
 export function typedFolder(typed: string, known: readonly string[]): TypedFolder {
   const text = typed.trim();
 

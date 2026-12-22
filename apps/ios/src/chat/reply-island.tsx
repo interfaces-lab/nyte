@@ -12,20 +12,12 @@ import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
 import { Markdown } from "./markdown.tsx";
 
-/**
- * A `ui` island in a reply, drawn in place with no chrome, at the reply's width. While its text
- * streams it shows the drafts canvas.watch lists for it, and once its message is saved the same web
- * view loads the canvas the island was kept as, so what the owner set carries over. The transcript's
- * list mounts it only near the screen. An island that fails to compile or render shows its source
- * with a line saying why, and a render failure is reported to the server.
- */
 export function ReplyIsland({
   source,
   draftKey,
   call,
 }: {
   source: string;
-  /** The key canvas.watch lists its drafts by, while its text streams. */
   draftKey: string | undefined;
   call: string | undefined;
 }) {

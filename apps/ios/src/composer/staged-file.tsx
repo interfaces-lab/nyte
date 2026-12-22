@@ -21,12 +21,6 @@ const POSTER = STRIP.thumb - space.control * 2;
 
 const PREPARING_OPACITY = 0.55;
 
-/**
- * A staged file that isn't a photo, beside the strip's thumbnails and as tall as one: what it
- * holds, its name and its size, with the same remove button. A video leads with its poster frame
- * and adds how long it runs. A video still exporting shows its progress, and removing it cancels
- * the export. VoiceOver reads the chip as one element with a Remove action.
- */
 export function StagedFileChip({
   file,
   disabled,

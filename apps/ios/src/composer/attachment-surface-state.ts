@@ -1,22 +1,14 @@
-/** The panels the surface grows into past its menu. */
 export type PanelMode = "camera" | "photos";
 
-/**
- * What a menu row hands to the system first: a permission prompt, the Files picker, the
- * shared-photos sheet or the pasteboard.
- */
 export type Handoff = PanelMode | "manage" | "files" | "paste";
 
-/** The one thing the surface is busy with: a system prompt or picker for `handoff`, or the shutter. */
 export type SurfaceTask =
   | { readonly kind: "asking"; readonly handoff: Handoff }
   | { readonly kind: "capturing" };
 
 export interface SurfaceState {
-  /** The panel that is mounted, and whether it is grown or shrinking back to the menu. */
   readonly panel: { readonly mode: PanelMode; readonly extended: boolean } | undefined;
   readonly task: SurfaceTask | undefined;
-  /** Why the panel can't show what it should. */
   readonly notice: string | undefined;
 }
 
@@ -62,7 +54,6 @@ export function surfaceReducer(state: SurfaceState, action: SurfaceAction): Surf
   }
 }
 
-/** The menu row whose spinner shows while the system has its prompt or picker up. */
 export function busyHandoff(task: SurfaceTask | undefined): Handoff | undefined {
   return task?.kind === "asking" ? task.handoff : undefined;
 }

@@ -29,12 +29,6 @@ import { VideoBadge } from "./video-badge.tsx";
 
 const MARK = { duration: 180, easing: cubicBezier(0.23, 1, 0.32, 1) } as const;
 
-/**
- * One recent photo or video in the hold tray; a video carries how long it runs. It lifts off the + and spreads into its place in the row, and
- * grows under a finger. A chosen one carries a ring and a check until it is taken back out of the
- * strip. The row's gestures handle its touches; VoiceOver activates it directly. Under Reduce
- * Motion the tiles fade in place instead.
- */
 export function HoldTrayTile({
   photo,
   index,
@@ -51,11 +45,8 @@ export function HoldTrayTile({
   count: number;
   hold: HoldState;
   card: CardGeometry;
-  /** Whether the photo is in the strip, or on its way there. */
   selected: boolean;
-  /** Whether the tray is open, so VoiceOver reads the tile. */
   interactive: boolean;
-  /** Whether the strip is full, so an unchosen tile can't be added. */
   disabled: boolean;
   onToggle: () => void;
 }) {

@@ -30,11 +30,6 @@ import {
 } from "./drafts.ts";
 import { useAttachments, errorText } from "./use-attachments.ts";
 
-/**
- * The composer's one model: the draft and its staged photos and files, kept in the server's store,
- * the message open for editing in the draft's place, if any, and a reducer for what the composer
- * is doing and the one message it shows. Everything the capsule and its notes draw is derived here.
- */
 export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
   const { connection, host, store } = useHost();
   const drawer = useDrawer();

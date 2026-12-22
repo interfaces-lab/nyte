@@ -1,8 +1,7 @@
-import { sizes } from "../ui/theme.ts";
+import { sizes, space } from "../ui/theme.ts";
 
-/** Sizes the transcript's bubbles, photos, timestamps and muted lines share. */
 export const transcript = {
-  bubbleBlock: 10,
+  bubbleBlock: space.control,
   photo: 180,
   timestamp: 36,
   pendingOpacity: 0.6,
@@ -11,5 +10,4 @@ export const transcript = {
 
 const LINE_SLOP = (sizes.target - transcript.line) / 2;
 
-/** Grows a muted transcript line's touch area to the 44pt target. */
 export const lineHitSlop = { top: LINE_SLOP, bottom: LINE_SLOP } as const;

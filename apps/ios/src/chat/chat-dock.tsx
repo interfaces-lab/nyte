@@ -21,12 +21,6 @@ const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as co
 
 const spacer = { flexGrow: 1 } as const;
 
-/**
- * What floats at the bottom of a chat and rides the keyboard: the agents and terminals pills and
- * jump to latest, and the composer, or a subagent's bar. The measured part is the transcript's
- * bottom inset. The pills' row counts toward it while it shows. Jump to latest on its own floats
- * above the measured part, so it never moves the end of the transcript.
- */
 export function ChatDock() {
   const focused = useIsFocused();
   const insets = useScreenInsets();

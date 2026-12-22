@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -9,9 +10,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
+import { GlassSurface, useReduceTransparency } from "./glass.tsx";
 import { Glyph } from "./glyph.tsx";
 import { crossfadeTiming } from "./motion.ts";
-import { radii, sizes, space, textStyles, tokens } from "./theme.ts";
+import { sizes, space, textStyles } from "./theme.ts";
 import { useMountEffect } from "./use-mount-effect.ts";
 import { Text } from "@nyte-ai/ui/text";
 
@@ -27,12 +29,6 @@ const RESISTANCE = 0.15;
 
 const CARD_HEIGHT = 56;
 
-/**
- * A floating card for a short notice, shared by error toasts and the waiting banner. It enters
- * from its `edge`, leaves by itself after `shownFor`, and goes when swiped toward that edge. With
- * `onPress` a tap runs it and a chevron trails; without, a tap or the × dismisses it. The parent
- * positions it.
- */
 export function NoticeCard({
   edge,
   leading,
@@ -50,15 +46,17 @@ export function NoticeCard({
   shownFor: number;
   accessibilityHint?: string;
   onPress?: () => void;
-  /** Called once the card has left, by any route. */
   onDismissed: () => void;
 }) {
   const reduceMotion = useReducedMotion();
+  const opaque = useReduceTransparency();
+  const [shown, setShown] = useState(true);
   const outward = edge === "top" ? -1 : 1;
   const offset = useSharedValue(reduceMotion ? 0 : ENTER_OFFSET * outward);
   const opacity = useSharedValue(0);
 
   function dismiss() {
+    setShown(false);
     opacity.set(
       withTiming(0, crossfadeTiming, (finished) => {
         "worklet";
@@ -113,9 +111,13 @@ export function NoticeCard({
     }),
   );
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
+  // WARNING: UIKit drops the glass effect under a parent with low opacity, so only the content fades over glass.
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: opaque ? opacity.get() : 1,
     transform: [{ translateY: offset.get() }],
+  }));
+  const contentStyle = useAnimatedStyle(() => ({
+    opacity: opaque ? 1 : Math.max(0, opacity.get() * 2 - 1),
   }));
 
   return (
@@ -127,29 +129,37 @@ export function NoticeCard({
         accessibilityHint={accessibilityHint}
         onAccessibilityTap={onPress === undefined ? undefined : press}
         onAccessibilityEscape={dismiss}
-        style={animatedStyle}
+        style={cardStyle}
       >
-        <html.div
-          role={onPress === undefined ? "alert" : undefined}
-          style={[styles.card, onPress !== undefined && styles.pressable]}
-        >
-          {leading}
-          <html.div style={styles.text}>
-            <html.span style={[textStyles.content, styles.title]}>{title}</html.span>
-            {body === undefined ? null : (
-              <Text size="base" tone="secondary" tabular style={styles.body}>
-                {body}
-              </Text>
-            )}
-          </html.div>
-          {onPress === undefined ? (
-            <html.button aria-label={`Dismiss ${title}`} onClick={dismiss} style={styles.dismiss}>
-              <Glyph name="xmark" size="chip" tone="secondaryLabel" />
-            </html.button>
-          ) : (
-            <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
-          )}
-        </html.div>
+        <GlassSurface variant="card" shown={shown}>
+          <Animated.View style={contentStyle}>
+            <html.div
+              role={onPress === undefined ? "alert" : undefined}
+              style={[styles.card, onPress !== undefined && styles.pressable]}
+            >
+              {leading}
+              <html.div style={styles.text}>
+                <html.span style={[textStyles.content, styles.title]}>{title}</html.span>
+                {body === undefined ? null : (
+                  <Text size="base" tone="secondary" tabular style={styles.body}>
+                    {body}
+                  </Text>
+                )}
+              </html.div>
+              {onPress === undefined ? (
+                <html.button
+                  aria-label={`Dismiss ${title}`}
+                  onClick={dismiss}
+                  style={styles.dismiss}
+                >
+                  <Glyph name="xmark" size="chip" tone="secondaryLabel" />
+                </html.button>
+              ) : (
+                <Glyph name="chevron.right" size="chevron" tone="tertiaryLabel" />
+              )}
+            </html.div>
+          </Animated.View>
+        </GlassSurface>
       </Animated.View>
     </GestureDetector>
   );
@@ -165,10 +175,6 @@ const styles = css.create({
     paddingInlineEnd: space.control,
     paddingBlock: space.glyphLabel,
     minHeight: CARD_HEIGHT,
-    borderRadius: radii.bubble,
-    borderCurve: "continuous",
-    backgroundColor: tokens.elevated,
-    boxShadow: tokens.elevatedShadow,
   },
   pressable: { paddingInlineEnd: space.gutter },
   text: { display: "flex", flexDirection: "column", flexGrow: 1, flexShrink: 1, minWidth: 0 },

@@ -3,6 +3,7 @@ import {
   Button,
   Form,
   Host,
+  Image,
   LabeledContent,
   NavigationDestination,
   NavigationLink,
@@ -12,47 +13,73 @@ import {
   Toolbar,
   ToolbarItem,
 } from "@expo/ui/swift-ui";
+import { refreshable } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
 import { useSettingsFeed } from "@nyte-ai/sdk/react";
 import { tailnetRowLabel } from "../computers/connect-copy.ts";
+import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { useTailnet } from "../computers/tailnet.ts";
-import { useProjects } from "../composer/projects.ts";
+import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
+import { useProjects } from "../inbox/server-feeds.tsx";
 import { useModels } from "../composer/remote-models.ts";
-import { closeSheet, formModifiers } from "../ui/form-sheet.tsx";
-import { useTheme } from "../ui/theme.ts";
+import { closeSheet, firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
+import { iconSizes, useTheme } from "../ui/theme.ts";
+import { toast } from "../ui/toast.tsx";
 import type { TileTint } from "../ui/theme.ts";
 import { HostsSection } from "./hosts-screen.tsx";
 import { listingLabel, providerModels } from "./model-listing.ts";
 import { ModelsPage } from "./models-page.tsx";
-import { useAppearance, useDelivery, useTranscriptFont } from "./preferences.ts";
+import { useAppearance, useDelivery, useHomeBar, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
 import { ServerSettingsPage } from "./server-settings-page.tsx";
 import { NOTIFICATIONS_PAGE, pageSummary, settingPages } from "./server-settings.ts";
 import type { SettingsPage } from "./server-settings.ts";
 import { ChoicePicker, TileLabel } from "./setting-rows.tsx";
+import { SubscriptionSections, useSubscriptions } from "./subscriptions-section.tsx";
 import { TailscalePage } from "./tailscale-screen.tsx";
 
 const fill = { flex: 1 } as const;
 
 const DELIVERY_FOOTER = "Steer adjusts the current response. Queue waits until the agent finishes.";
 
-/** Settings owns one form and a single level of details. Each preference is edited in place. */
 export function SettingsScreen() {
   const theme = useTheme();
   const projects = useProjects();
   const appearance = useAppearance();
+  const homeBar = useHomeBar();
   const delivery = useDelivery();
   const transcriptFont = useTranscriptFont();
   const route = useTailnet();
   const version = Constants.expoConfig?.version ?? "0.0.0";
   const server = useServerPages();
+  const { connection } = useHost();
+  const subscriptions = useSubscriptions();
+  const refresh = refreshable(async () => {
+    await connection
+      .call("models.refresh", {})
+      .catch((cause: unknown) => toast.error("Couldn’t refresh usage", describeError(cause)));
+  });
 
   return (
     <Host style={fill}>
       <NavigationStack>
         <Toolbar>
-          <Form modifiers={formModifiers("Settings", theme)}>
+          <Form modifiers={[...formModifiers("Settings", theme), refresh]}>
+            <SubscriptionSections accounts={subscriptions} />
+            <Section modifiers={subscriptions.length === 0 ? [firstSectionMargin] : []}>
+              <Button onPress={() => openInInbox("/spending")}>
+                <LabeledContent
+                  label={<TileLabel title="Spending" symbol="chart.bar.fill" tile="green" />}
+                >
+                  <Image
+                    systemName="chevron.right"
+                    size={iconSizes.chevron}
+                    color={theme.tertiaryLabel}
+                  />
+                </LabeledContent>
+              </Button>
+            </Section>
             <HostsSection />
             <Section>
               <NavigationLink value="tailscale">
@@ -81,6 +108,10 @@ export function SettingsScreen() {
                   <TileLabel title="Appearance" symbol="circle.lefthalf.filled" tile="black" />
                 }
                 setting={appearance}
+              />
+              <ChoicePicker
+                label={<TileLabel title="Home Bar" symbol="dock.rectangle" tile="blue" />}
+                setting={homeBar}
               />
               <ChoicePicker
                 label={<TileLabel title="Message Font" symbol="textformat" tile="indigo" />}

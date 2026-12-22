@@ -6,7 +6,6 @@ import { textStyles } from "../ui/theme.ts";
 import { changesHref } from "./changes-scope.ts";
 import { DiffStat } from "./diff-stat.tsx";
 
-/** A full-width transcript row with a run's change card, which opens that turn's Changed Files. */
 export function ChangesStrip({ card, chat }: { card: ChatsCard; chat: IdChat }) {
   const { added, removed } = card;
   const count = card.files.length + (card.more ?? 0);

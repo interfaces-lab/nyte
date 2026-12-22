@@ -25,21 +25,15 @@ import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 
-/** The subagents and background jobs of the chat a screen shows. */
 export interface ChatTasks {
   readonly chat: IdChat;
   readonly agents: readonly ChildTask[];
   readonly jobs: readonly JobTask[];
-  /** The server isn't live, so work in progress is only as last seen. */
   readonly frozen: boolean;
 }
 
 const NO_RECORDS: readonly ActivityRecord[] = [];
 
-/**
- * The chats `chat`'s agents started, from the live chat list and `chats.list{parent}`, each in the
- * state its own row says; one waiting on an ask in `activity.watch` waits on the owner.
- */
 export function useChildTasks(chat: IdChat): {
   readonly agents: readonly ChildTask[];
   readonly frozen: boolean;
@@ -68,10 +62,6 @@ function useRecords(): readonly ActivityRecord[] {
 
 const Tasks = createContext<ChatTasks | undefined>(undefined);
 
-/**
- * Watches the chat's subagents and its terminals once for every part of its screen: the agent
- * rows, the dock's pills, the subagent bar and the job reports.
- */
 export function ChatTasksProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
   const connection = useConnection();
   const { agents, frozen } = useChildTasks(chat);
@@ -93,7 +83,6 @@ export function useChatTasks(): ChatTasks {
   return tasks;
 }
 
-/** Whether a subagent or a background job still goes, so the dock shows its pills. */
 export function tasksGoing(tasks: ChatTasks): boolean {
   return (
     tasks.jobs.some((job) => !taskEnded(job.state)) ||
@@ -101,18 +90,11 @@ export function tasksGoing(tasks: ChatTasks): boolean {
   );
 }
 
-/** Stop for one run, as the composer, the run sheet and the subagent bar offer it. */
 export interface RunStop {
-  /** What Stop does for `run` now. */
   readonly control: (run: Pick<ChatsRunView, "id" | "status">) => StopControl;
   readonly stop: (chat: IdChat, run: Pick<ChatsRunView, "id" | "status">) => void;
 }
 
-/**
- * Stops a chat's run with `runs.stop`, or says why it can't while the server is out of reach. A
- * message the stop takes back returns to the chat's draft. A run still stopping after 10 seconds
- * reads unresponsive and the server answers conflict, and the next Stop forces it.
- */
 export function useStopRun(): RunStop {
   const connection = useConnection();
   const records = useHost().store.data;

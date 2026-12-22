@@ -47,8 +47,6 @@ function infoPlist(
     : base;
 }
 
-const PREVIEW_UPDATE_WAIT_MS = 5000;
-
 const VARIANT_PLUGINS = new Set<string | undefined>([
   "@use-voltra/ios-client",
   "expo-dev-client",
@@ -69,10 +67,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug ?? "nyte-ios",
     scheme: variant.scheme,
     runtimeVersion: runtimeVersion(variantName),
-    updates: {
-      ...config.updates,
-      fallbackToCacheTimeout: variantName === "preview" ? PREVIEW_UPDATE_WAIT_MS : 0,
-    },
     ios: {
       ...config.ios,
       bundleIdentifier,

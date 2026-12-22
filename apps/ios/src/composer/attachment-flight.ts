@@ -26,13 +26,6 @@ const TRAVEL = { duration: 560, easing: Easing.out(Easing.cubic) };
 
 const LIFT_MS = 60;
 
-/**
- * Flies a copy of a photo from the grid cell or tray tile it was tapped on into its slot in the
- * composer's strip. The slot's thumbnail, keyed `key`, stays hidden under the copy until it lands.
- * One copy flies at a time: a second tap lands the first at once. Under Reduce Motion the copy
- * fades in on its slot instead. While the attachment surface covers the strip, `landOn` names
- * what the copy lands on in its place.
- */
 export function useAttachmentFlight(card: CardGeometry) {
   const reduced = useReducedMotion();
   const [photo, setPhoto] = useState<{ key: string; uri: string }>();

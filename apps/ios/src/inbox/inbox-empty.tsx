@@ -2,11 +2,11 @@ import type { ComponentProps } from "react";
 import { StyleSheet, View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
+import { LateLoader } from "../ui/late-loader.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { InboxContent } from "./inbox-data.ts";
-import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
 
 export function InboxEmpty({
   content,
@@ -20,7 +20,7 @@ export function InboxEmpty({
 
   switch (content.kind) {
     case "loading":
-      return <SessionRowsSkeleton />;
+      return <LateLoader label="Loading chats" />;
     case "unreachable":
       return <OfflineEmptyState resource="chats" />;
     case "failed":

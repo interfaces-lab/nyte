@@ -19,10 +19,6 @@ import { projectName } from "./projects.ts";
 import type { Projects } from "./projects.ts";
 import { chosenModel, modelChipLabel, useModels } from "./remote-models.ts";
 
-/**
- * The model and thinking a new chat starts with: the one picked here for it, else the server's
- * default, which is the model used last. Starting the chat makes its model that default.
- */
 export function useStartOptions() {
   const models = useModels();
   const [picked] = useStartChoice();
@@ -42,11 +38,6 @@ export function useStartOptions() {
 
 export type StartOptions = ReturnType<typeof useStartOptions>;
 
-/**
- * New Agent's controls above the composer's input: the project it starts in, then the model and its
- * thinking, which open the model sheet. The project takes the room it needs and truncates its
- * name before the model's.
- */
 export function NewAgentOptions({ projects, start }: { projects: Projects; start: StartOptions }) {
   return (
     <>

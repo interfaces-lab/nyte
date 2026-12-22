@@ -14,11 +14,6 @@ const WORKING_ANIMATION = {
   variableAnimationSpec: { iterative: true, nonReversing: true, dimInactiveLayers: true },
 } as const;
 
-/**
- * A run state's mark, sized with Dynamic Type. Only working moves, and not under Reduce Motion.
- * It is decoration: the row beside it says the state in words. A `quiet` mark drops its colour,
- * for a list where only the states that want attention should stand out.
- */
 export function StatusGlyph({
   status,
   size = "row",

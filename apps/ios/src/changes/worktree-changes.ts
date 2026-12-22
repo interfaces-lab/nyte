@@ -12,7 +12,6 @@ import { fileChange } from "./diff-lines.ts";
 import type { FileChange, FileGroup } from "./diff-lines.ts";
 import { comparisonPatches } from "./run-patches.ts";
 
-/** What the files the chat changed look like on the Mac now, whoever changed them since. */
 export async function loadChatFiles({
   connection,
   folder,
@@ -46,7 +45,6 @@ const GROUPS = [
   { title: "Untracked", scope: "unstaged" },
 ] as const satisfies readonly { title: string; scope: WorktreeScope }[];
 
-/** Every change on the Mac since the last commit, as Staged, Unstaged and Untracked. */
 export async function loadAllChanges({
   connection,
   folder,

@@ -16,10 +16,6 @@ import { Text } from "@nyte-ai/ui/text";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
-/**
- * The person's message: a compact bubble on the right, its files, and how its delivery stands.
- * Holding the bubble or a file opens the message's choices in a context menu.
- */
 export function UserMessage({ row }: { row: UserRow }) {
   const presentation = useChatPresentation();
   const label = deliveryLabel(row.delivery);
@@ -50,7 +46,7 @@ export function UserMessage({ row }: { row: UserRow }) {
               <HumanBubble
                 pending={row.delivery.kind !== "sent" && row.delivery.kind !== "refused"}
               >
-                <html.p style={[textStyles.body, textTones.inkOnSolid]}>{row.text}</html.p>
+                <html.p style={[textStyles.body, textTones.label]}>{row.text}</html.p>
               </HumanBubble>
             </View>
           </MessageContextMenu>

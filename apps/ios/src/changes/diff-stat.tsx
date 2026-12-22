@@ -3,7 +3,6 @@ import { textStyles, textTones } from "../ui/theme.ts";
 
 const MINUS = "\u2212";
 
-/** Lines added and removed, as `+18 −3` in the diff colours. */
 export function DiffStat({ added, removed }: { added: number; removed: number }) {
   return (
     <html.span style={[textStyles.code, styles.tabular]}>

@@ -24,10 +24,6 @@ export function formModifiers(title: string, theme: Theme) {
   ];
 }
 
-/**
- * A form-sheet route's content: a SwiftUI `Form` under a native inline title, with the system
- * close button, which dismisses the route. Its children are the form's sections.
- */
 export function FormSheet({ title, children }: { title: string; children: ReactNode }) {
   const theme = useTheme();
 
@@ -48,7 +44,6 @@ export function FormSheet({ title, children }: { title: string; children: ReactN
   );
 }
 
-/** Dismisses the sheet on top. A sheet a link opened onto an empty stack goes to the Inbox instead. */
 export function closeSheet(): void {
   if (router.canGoBack()) {
     router.back();

@@ -9,12 +9,10 @@ import type { InboxActions } from "./inbox-actions.ts";
 import { inboxItems } from "./inbox-data.ts";
 import type { Inbox } from "./inbox-data.ts";
 import { InboxEmpty } from "./inbox-empty.tsx";
-import { useCommandPull } from "./command-pull-view.tsx";
 import { SectionCount, SectionHeader, SectionName } from "./section-header.tsx";
 import { useSessionActions } from "./session-actions.ts";
 import { SessionRow } from "./session-row.tsx";
 
-/** Headers and sessions each get their own virtualized row. A folder filter never regroups work. */
 export function InboxList({
   inbox,
   actions,
@@ -29,7 +27,6 @@ export function InboxList({
     extraTop: space.slot,
     extraBottom: space.turn,
   });
-  const scroll = useCommandPull(actions.openPalette, scrollLayout.insets.top);
   const { content, paging, filter } = inbox;
   const sessionActions = useSessionActions(inbox.status);
 
@@ -40,7 +37,9 @@ export function InboxList({
         data={inboxItems(inbox)}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.kind}
-        estimatedItemSize={rowHeights.chat}
+        estimatedItemSize={rowHeights.single}
+        recycleItems
+        showImmediately
         renderItem={({ item, index }) =>
           item.kind === "section" ? (
             <SectionHeader
@@ -56,7 +55,7 @@ export function InboxList({
               now={inbox.now}
               staleSince={inbox.staleSince}
               project={
-                filter.search || filter.show === "archived" ? inbox.folderName(item.row) : undefined
+                filter.search || filter.show === "archived" ? inbox.rowFolder(item.row) : undefined
               }
               last={item.last}
             />
@@ -91,11 +90,9 @@ export function InboxList({
           scrollLayout.automaticallyAdjustsScrollIndicatorInsets
         }
         scrollIndicatorInsets={scrollLayout.scrollIndicatorInsets}
-        alwaysBounceVertical
+        alwaysBounceVertical={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        scrollEventThrottle={16}
-        onScroll={scroll}
       />
       {scrollLayout.insets.dock === 0 ? <BottomFade /> : null}
     </ReadingColumn>

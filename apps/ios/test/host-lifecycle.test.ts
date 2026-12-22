@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
-import type { Connection, Dial } from "@nyte-ai/sdk/connect";
+import type { Connection, Dial, SavedHost } from "@nyte-ai/sdk/connect";
 import type { TailnetStatus } from "../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import { controlUrl } from "../src/computers/connection.ts";
-import type { SavedHost } from "../src/computers/connection.ts";
 import { createResume } from "../src/computers/resume.ts";
 import {
-  AWAKE_WAIT_MS,
   dialReady,
+  NODE_WAKE_BUDGET_MS,
   sameStatus,
   tailnetGate,
 } from "../src/computers/tailnet-gate.ts";
@@ -147,7 +146,7 @@ describe("the host connection's gate", () => {
   });
 });
 
-function resumeWith(wakeNode: () => Promise<void> = () => Promise.resolve()) {
+function resumeWith(wakeNode: (awayMs: number) => Promise<void> = () => Promise.resolve()) {
   const node = vi.fn(wakeNode);
   const connections = vi.fn();
   const wake = vi.fn();
@@ -196,6 +195,24 @@ describe("resume", () => {
     woken.resolve();
     await flush();
     expect(wake).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the node how long the app was away, and a change of network that it wasn't", async () => {
+    vi.useFakeTimers();
+    try {
+      const { resume, node } = resumeWith();
+      resume.appState("background");
+      await vi.advanceTimersByTimeAsync(60_000);
+      resume.appState("active");
+      await vi.advanceTimersByTimeAsync(0);
+      resume.path({ satisfied: true, interfaces: "wifi:en0" });
+      resume.path({ satisfied: true, interfaces: "cellular:pdp_ip0" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(node.mock.calls).toEqual([[60_000], [0]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("wakes the connections even when the node fails to wake", async () => {
@@ -254,14 +271,14 @@ describe("the return to the foreground", () => {
     expect(sockets).toHaveLength(2);
   });
 
-  it("dials without the node's wake once it has run for 5 s", async () => {
+  it("dials without the node's wake once it has run for 1.5 s", async () => {
     vi.useFakeTimers();
     try {
       const tailnet = fakeTailnet();
       tailnet.set(RUNNING);
       void tailnet.wake();
       openHost(tailnet, STUDIO);
-      await vi.advanceTimersByTimeAsync(AWAKE_WAIT_MS - 1);
+      await vi.advanceTimersByTimeAsync(NODE_WAKE_BUDGET_MS - 1);
       expect(sockets).toEqual([]);
       await vi.advanceTimersByTimeAsync(1);
       expect(sockets).toHaveLength(1);

@@ -8,10 +8,6 @@ import {
 } from "expo-media-library";
 import { photoAccess } from "../../modules/nyte-photo-access/src/nyte-photo-access.ts";
 
-/**
- * A recent item from the library. A photo's `uri` is its file. A video's is its `ph://` id, which
- * React Native's image loader draws as its poster frame and the exporter reads.
- */
 export type RecentPhoto =
   | { readonly kind: "photo"; readonly id: string; readonly uri: string }
   | { readonly kind: "video"; readonly id: string; readonly uri: string; readonly seconds: number };
@@ -22,7 +18,6 @@ export type PhotoAccess =
   | { readonly kind: "undetermined" }
   | { readonly kind: "denied" };
 
-/** The newest `limit` photos and videos the library shares with the app, or its access state. */
 export async function readRecentPhotos(limit: number): Promise<PhotoAccess> {
   const permission = await getPermissionsAsync(false, ["photo"]);
 
@@ -61,7 +56,6 @@ export async function requestPhotoAccess(limit: number): Promise<PhotoAccess> {
   return readRecentPhotos(limit);
 }
 
-/** Shows the system sheet that changes which photos a limited library shares. */
 export function chooseSharedPhotos(): Promise<void> {
   return photoAccess.presentLimitedPicker();
 }

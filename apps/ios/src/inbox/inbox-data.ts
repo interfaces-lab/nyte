@@ -1,21 +1,16 @@
 import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
-import { AppState } from "react-native";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { ChatsRow, IdWorkspace, Params } from "@nyte-ai/sdk/server";
-import {
-  chatDisplayTitle,
-  findWorkspace,
-  folderBasename,
-  parseTimestampMs,
-} from "@nyte-ai/sdk/view";
-import type { ChatMarks } from "@nyte-ai/sdk/view";
+import type { ChatsRow, IdWorkspace, Params, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle, findWorkspace, folderBasename } from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import { useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
 import { awaitingHost } from "../computers/host-status.ts";
-import { projectName, useProjects } from "../composer/projects.ts";
+import { projectName } from "../composer/projects.ts";
+import { useClockValue } from "../ui/second-clock.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
-import { activityAt, chatMarks, updatedLabel } from "./sessions.ts";
+import { activityAt, updatedLabel } from "./sessions.ts";
 
 const NO_FOLDER = "No folder";
 
@@ -30,7 +25,6 @@ export interface InboxFilter {
 
 export type Paging = "complete" | "more" | "loading" | "retry";
 
-/** What the Inbox shows under its status line. */
 export type InboxContent =
   | { readonly kind: "loading" }
   | { readonly kind: "unreachable" }
@@ -43,17 +37,12 @@ export type InboxContent =
 
 export type Inbox = ReturnType<typeof useInbox>;
 
-/**
- * The Inbox's chats as `chats.watch` follows them, marked the way the desktop sidebar marks them;
- * the archived ones and search matches come a page of `chats.list` at a time.
- */
 export function useInbox(filter: InboxFilter) {
   const { search, project, show } = filter;
   const feeds = useServerFeeds();
-  const folders = useProjects();
+  const { roots: chats, marks, projects: folders } = feeds;
   const workspaces = folders.kind === "ready" ? folders.all : [];
   const watched = feeds.shownChats;
-  const { chats, marks } = useWatchedChats();
   const request: Params<"chats.list"> | undefined = search
     ? { query: search }
     : show === "archived"
@@ -70,7 +59,10 @@ export function useInbox(filter: InboxFilter) {
         ? { ...request, before: { sequence: last.sequence, chat: last.id } }
         : undefined;
     },
-    select: ({ pages }) => pages.flatMap((page) => page.chats),
+    select: ({ pages }) =>
+      pages
+        .flatMap((page) => page.chats)
+        .toSorted((left, right) => activityAt(right) - activityAt(left)),
     retry: false,
   });
   const members =
@@ -89,15 +81,10 @@ export function useInbox(filter: InboxFilter) {
 
   const { status, copy } = useHostStatus(feeds.chats.status === "ready");
   const staleSince = useHostPresentation((shown) => shown.since);
-  const now = useInboxClock();
+  const now = useInboxClock(useIsFocused());
   const findChatWorkspace = (row: ChatsRow) =>
     findWorkspace(row.project ?? row.folder, workspaces)?.id;
-  const nameProject = (workspace: IdWorkspace | null) => {
-    const found = workspaces.find((candidate) => candidate.id === workspace);
-
-    return found === undefined ? NO_FOLDER : projectName(found);
-  };
-  const folderName = (row: ChatsRow) => {
+  const rowFolder = (row: ChatsRow) => {
     const found = findWorkspace(row.project ?? row.folder, workspaces);
 
     return found === undefined
@@ -150,7 +137,11 @@ export function useInbox(filter: InboxFilter) {
   else if (!lost && (paging === "loading" || seek)) content = { kind: "loading" };
   else if (search) content = { kind: "noMatches" };
   else if (project !== undefined) {
-    content = { kind: "emptyProject", name: nameProject(project), active: show === "active" };
+    content = {
+      kind: "emptyProject",
+      name: folderName(workspaces, project),
+      active: show === "active",
+    };
   } else if (show !== "all") content = { kind: "nothingShown", show };
   else content = { kind: "empty" };
 
@@ -160,8 +151,7 @@ export function useInbox(filter: InboxFilter) {
     paging,
     chats,
     marks,
-    nameProject,
-    folderName,
+    rowFolder,
     projects: workspaces.map((workspace) => ({
       workspace: workspace.id,
       name: projectName(workspace),
@@ -187,59 +177,17 @@ export function useInbox(filter: InboxFilter) {
   };
 }
 
-function useInboxClock(): number {
-  const [now, setNow] = useState(() => Date.now());
+export function folderName(
+  folders: readonly WorkspacesWorkspace[],
+  id: IdWorkspace | null,
+): string {
+  const found = folders.find((folder) => folder.id === id);
 
-  const shown = useIsFocused();
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the clock runs only while the Inbox is in front, as the top screen or as the sidebar
-  useEffect(() => {
-    if (!shown) return;
-
-    const tick = () => setNow(Date.now());
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const pause = () => {
-      clearInterval(timer);
-      timer = undefined;
-    };
-    const resume = () => {
-      tick();
-      if (timer === undefined) timer = setInterval(tick, TICK_MS);
-    };
-
-    if (AppState.currentState === "active") resume();
-    else tick();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") resume();
-      else pause();
-    });
-
-    return () => {
-      pause();
-      subscription.remove();
-    };
-  }, [shown]);
-
-  return now;
+  return found === undefined ? NO_FOLDER : projectName(found);
 }
 
-/**
- * The unarchived root chats `chats.watch` follows, pinned ones included, and the mark each row
- * shows, counting the subagents and jobs it started and what waits on the owner.
- */
-export function useWatchedChats(): {
-  readonly chats: readonly ChatsRow[];
-  readonly marks: ChatMarks;
-  readonly ready: boolean;
-} {
-  const { chats, listed: all, activity } = useServerFeeds();
-  const records = activity.status === "ready" ? activity.data.records : [];
-
-  return {
-    chats: all.filter((row) => row.parent === undefined && row.archived !== true),
-    marks: chatMarks(all, records),
-    ready: chats.status === "ready",
-  };
+export function useInboxClock(ticking: boolean): number {
+  return useClockValue(ticking, (time) => time - (time % TICK_MS));
 }
 
 type InboxItem =
@@ -248,78 +196,48 @@ type InboxItem =
 
 export function inboxItems({ content, filter, now, marks }: Inbox) {
   if (content.kind !== "rows") return [];
+  const byDay = filter.show === "archived";
+  const sections = new Map<string, ChatsRow[]>(
+    (byDay ? DAY_SECTIONS : STATE_SECTIONS).map((title) => [title, []]),
+  );
+
+  for (const row of content.rows) {
+    sections.get(byDay ? daySection(row, now) : stateSection(row, marks(row)))?.push(row);
+  }
+
   const items: InboxItem[] = [];
-  const section = (title: string, rows: readonly ChatsRow[]) => {
-    if (!rows.length) return;
+  for (const [title, rows] of sections) {
+    if (rows.length === 0) continue;
     items.push({ kind: "section", key: `section/${title}`, title, count: rows.length });
     rows.forEach((row, index) => {
       items.push({ kind: "session", key: row.id, row, last: index === rows.length - 1 });
     });
-  };
-
-  if (filter.show === "active") {
-    const waiting: ChatsRow[] = [];
-    const running: ChatsRow[] = [];
-    for (const row of content.rows.toSorted((a, b) => activityAt(b) - activityAt(a))) {
-      const mark = marks(row);
-      if (mark === "waiting" || mark === "failed") waiting.push(row);
-      else running.push(row);
-    }
-    section("Needs you", waiting);
-    section("Running", running);
-  } else {
-    for (const group of groupByDay(content.rows, now)) {
-      section(daySectionTitles[group.section], group.items);
-    }
   }
 
   return items;
 }
 
-type DaySection = "pinned" | "today" | "yesterday" | "week" | "earlier";
+const STATE_SECTIONS = ["Needs You", "Working", "Pinned", "Finished"];
 
-const daySectionTitles = {
-  pinned: "Pinned",
-  today: "Today",
-  yesterday: "Yesterday",
-  week: "This week",
-  earlier: "Earlier",
-} as const satisfies Record<DaySection, string>;
+function stateSection(row: ChatsRow, mark: TaskState): string {
+  if (mark === "waiting" || mark === "failed") return "Needs You";
+  if (mark !== "done") return "Working";
 
-const SECTION_ORDER: readonly DaySection[] = ["pinned", "today", "yesterday", "week", "earlier"];
+  return row.pinned === true ? "Pinned" : "Finished";
+}
+
+const DAY_SECTIONS = ["Pinned", "Today", "Yesterday", "This week", "Earlier"];
+
+function daySection(row: ChatsRow, now: number): string {
+  if (row.pinned === true) return "Pinned";
+  const at = activityAt(row);
+  if (at >= startOfDay(now, 0)) return "Today";
+  if (at >= startOfDay(now, 1)) return "Yesterday";
+
+  return at >= startOfDay(now, WEEK_DAYS - 1) ? "This week" : "Earlier";
+}
 
 const WEEK_DAYS = 7;
-
-interface Dated {
-  readonly pinned?: boolean;
-  readonly updated_at: string;
-}
-
-function groupByDay<T extends Dated>(
-  items: readonly T[],
-  now: number,
-): readonly { readonly section: DaySection; readonly items: readonly T[] }[] {
-  const at = (item: T) => parseTimestampMs(item.updated_at);
-  const newest = items.toSorted((left, right) => at(right) - at(left));
-  const today = startOfDay(now, 0);
-  const yesterday = startOfDay(now, 1);
-  const week = startOfDay(now, WEEK_DAYS - 1);
-
-  const daySection = (item: T): DaySection => {
-    if (item.pinned === true) return "pinned";
-
-    if (at(item) >= today) return "today";
-
-    if (at(item) >= yesterday) return "yesterday";
-
-    return at(item) >= week ? "week" : "earlier";
-  };
-
-  return SECTION_ORDER.map((section) => ({
-    section,
-    items: newest.filter((item) => daySection(item) === section),
-  })).filter((group) => group.items.length > 0);
-}
 
 function startOfDay(now: number, daysBack: number): number {
   const day = new Date(now);

@@ -6,27 +6,15 @@ import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
 import { ACCESSIBILITY_FONT_SCALE, Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import { ProviderTile } from "../ui/provider-tile.tsx";
-import { SkeletonLine } from "../ui/skeleton.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
-import { litTile, swipeTints, textStyles, textTones, typeScale } from "../ui/theme.ts";
+import { space, swipeTints, textStyles, textTones, tokens } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { activityAt, sessionSummary } from "./sessions.ts";
-import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 const SUBTITLE_GAP = 2;
 
-const STATUS_WEIGHT = 500;
-
-const STAMP_WIDTH = 22;
-
-/**
- * A chat in the list, marked by `mark`. Hold for Pin, Rename, Mark as Read, Archive and Delete. On
- * detail screens, where the drawer does not own the horizontal gesture, row swipes also expose Pin
- * and Archive. Its status line
- * ends with `project` when given. A waiting chat keeps its status text and marks the tile.
- */
 export function SessionRow({
   row,
   mark,
@@ -46,15 +34,17 @@ export function SessionRow({
 }) {
   const singleLine = useWindowDimensions().fontScale < ACCESSIBILITY_FONT_SCALE && styles.line;
   const { title, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
-  const quiet = state === "finished";
+  const unread = row.unread === true;
+  const plain = state === "working" || state === "finished";
   const ago =
     state === "stale" && staleSince !== undefined ? formatTimeAgo(staleSince, now) : undefined;
   const detail = ago === undefined || ago === "now" ? undefined : ago;
-  const trail = [detail, project].filter(Boolean).join(" \u00B7 ");
+  const trail = [plain ? undefined : status, detail, project].filter(Boolean).join(" \u00B7 ");
   const time = formatTimeAgo(activityAt(row), now);
 
   return (
     <SwipeActions
+      recycledFor={row.id}
       leading={{
         label: row.pinned === true ? "Unpin" : "Pin",
         icon: row.pinned === true ? "pin.slash.fill" : "pin.fill",
@@ -73,20 +63,20 @@ export function SessionRow({
       <Row
         href={`/chat/${row.id}`}
         menu={sessionMenu(row, actions)}
-        accessibilityLabel={[title, status, detail, time, project]
+        onPressIn={() => actions.warm(row)}
+        accessibilityLabel={[title, status, unread ? "Unread" : undefined, detail, time, project]
           .filter((part) => part !== undefined)
           .join(", ")}
-        size="chat"
+        size={trail === "" ? "single" : "chat"}
         inset="composer"
         separator={!last}
-        leading={
-          <ProviderTile provider={undefined} status={row.archived === true ? undefined : state} />
-        }
+        leading={<StatusGlyph status={state} size="row" quiet={state === "finished"} />}
         label={
           <html.span
             style={[
               textStyles.listTitle,
               row.title.trim() === "" && textTones.secondaryLabel,
+              unread && styles.unread,
               singleLine,
             ]}
           >
@@ -94,60 +84,24 @@ export function SessionRow({
           </html.span>
         }
         description={
-          <Text size="base" tone="tertiary" style={[styles.subtitle, singleLine]}>
-            <html.span
-              style={[
-                styles.status,
-                quiet ? textTones.secondaryLabel : textTones[runStateTones[state]],
-              ]}
-            >
-              {status}
-            </html.span>
-            {trail === "" ? null : ` \u00B7 ${trail}`}
-          </Text>
+          trail === "" ? undefined : (
+            <Text size="base" tone="tertiary" style={[styles.subtitle, singleLine]}>
+              <html.span style={plain ? undefined : textTones[runStateTones[state]]}>
+                {trail}
+              </html.span>
+            </Text>
+          )
         }
         meta={
-          <Text size="sm" tone="tertiary" tabular style={styles.meta}>
-            {time}
-          </Text>
+          <html.div style={styles.meta}>
+            {unread ? <html.div style={styles.dot} /> : null}
+            <Text size="sm" tone="tertiary" tabular>
+              {time}
+            </Text>
+          </html.div>
         }
       />
     </SwipeActions>
-  );
-}
-
-/**
- * A chat row's placeholder: the row's own frame, its tile, and bars on its title, status and time
- * lines. `title` and `detail` set how wide the first two bars are, so a list of them looks uneven
- * like real chats.
- */
-export function SessionRowPlaceholder({
-  title,
-  detail,
-  last,
-}: {
-  title: `${number}%`;
-  detail: `${number}%`;
-  last: boolean;
-}) {
-  return (
-    <Row
-      size="chat"
-      inset="composer"
-      separator={!last}
-      leading={<Skeleton variant="block" style={styles.tile} />}
-      label={<SkeletonLine line={typeScale.listTitle} width={title} />}
-      description={
-        <html.div style={styles.subtitle}>
-          <SkeletonLine line={typeScale.listDetail} width={detail} />
-        </html.div>
-      }
-      meta={
-        <html.div style={styles.meta}>
-          <SkeletonLine line={typeScale.stamp} width={STAMP_WIDTH} />
-        </html.div>
-      }
-    />
   );
 }
 
@@ -185,7 +139,13 @@ function sessionMenu(row: ChatsRow, actions: SessionActions) {
 const styles = css.create({
   line: { lineClamp: 1, textAlign: "start" },
   subtitle: { paddingTop: SUBTITLE_GAP, textAlign: "start" },
-  status: { fontWeight: STATUS_WEIGHT },
-  meta: { flexShrink: 0, textAlign: "end" },
-  tile: { width: litTile.size, height: litTile.size, borderRadius: litTile.radius },
+  unread: { fontWeight: 600 },
+  meta: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: space.glyphLabel,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: tokens.link },
 });

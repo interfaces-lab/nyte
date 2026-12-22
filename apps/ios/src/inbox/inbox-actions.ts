@@ -6,7 +6,7 @@ import { openHost } from "../computers/host-actions.ts";
 import type { Projects } from "../composer/projects.ts";
 import { INBOX_TAB_PATHS } from "./inbox-show.ts";
 import type { InboxShow } from "./inbox-show.ts";
-import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
+import { INBOX_TAB } from "./inbox-navigation.ts";
 
 export type InboxActions = ReturnType<typeof useInboxActions>;
 
@@ -14,8 +14,8 @@ export function openProject(workspace?: IdWorkspace) {
   Keyboard.dismiss();
   router.navigate(
     workspace === undefined
-      ? "/(projects)/projects"
-      : { pathname: "/(projects)/project/[id]", params: { id: workspace } },
+      ? "/spending"
+      : { pathname: "/project/[id]", params: { id: workspace } },
     { withAnchor: true },
   );
 }
@@ -36,7 +36,6 @@ export function useInboxActions({
   chooseProject?: (project: IdWorkspace | undefined) => void;
   setScope?: (scope: "all" | "active") => void;
 }) {
-  const { newHref } = useInboxTabNavigation();
   const canStartAgent = (workspace?: IdWorkspace) =>
     workspace === undefined ||
     (folders.kind === "ready" && folders.available.some((folder) => folder.id === workspace));
@@ -46,7 +45,7 @@ export function useInboxActions({
     startAgent(workspace?: IdWorkspace) {
       if (!canStartAgent(workspace)) return;
       if (workspace !== undefined && folders.kind === "ready") folders.choose(workspace);
-      push(newHref);
+      push(INBOX_TAB.newHref);
     },
     openSettings: () => push("/settings"),
     openConnection: () => push("/connection"),

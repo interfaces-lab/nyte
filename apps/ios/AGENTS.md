@@ -18,7 +18,8 @@
 - Use native libraries for keyboard handling, lists, Markdown, and system controls, and native sheets via Expo UI or Expo Router. Preserve swipe dismissal and wait for dismissal to complete before pushing another screen.
 - Use semantic SwiftUI text styles and support Dynamic Type. Touch targets must be at least `sizes.target` (44pt).
 - Screen actions use `Stack.Toolbar` items. Do not wrap bar items in glass.
-- Restrict glass materials to four surfaces: `GlassButton` (floating where no bar exists), `HomeTray`'s `GlassLens`, `Drawer`'s panel, and `GlassSurface` (composer capsule, completion menu, and attachment surface). `HomeTray` stays on every screen and never becomes a system tab bar.
+- Restrict glass to controls and navigation that float over content, through four components: `GlassButton` (floating where no bar exists), `GlassSurface` (composer capsule, chat title, completion menu, attachment surface, command palette, and `NoticeCard`), `Drawer`'s panel, and `GlassDisc` (the composer's Send and Stop, and `HomeBar`'s buttons). The chat list has no tab bar: `HomeBar` holds separate Settings, Search and New chat buttons, and the composer opens over it.
+- Message bubbles, cards, and code keep solid fills. Never fade a parent of glass: change `shown` on the `card` variant and fade its content.
 - Content-layer actions use `Button`. Empty, error, and not-found states use `Unavailable`.
 - Only `Inset`, `Bar`, and `Row` place content flush with the screen edge.
 - Read spacing, sizes, and corner radii from theme tokens (`space`, `sizes`, `radii`).

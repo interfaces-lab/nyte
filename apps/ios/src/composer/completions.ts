@@ -27,14 +27,11 @@ type Loaded<T> =
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "ready"; readonly value: T };
 
-/** A row of the `@` or `/` menu: a file or folder, a server command, or a skill. */
 export type Suggestion =
   | {
       readonly kind: "file";
       readonly id: string;
-      /** The file's name, or a folder's with its trailing `/`. */
       readonly label: string;
-      /** The folder it's in, empty at the folder's root. */
       readonly description: string;
       readonly file: MentionPath;
     }
@@ -53,7 +50,6 @@ export type Suggestion =
       readonly skill: ResourcesSkill;
     };
 
-/** The menu for the word at the caret: what it completes and the rows it offers. */
 export interface Completion {
   readonly trigger: CompletionTrigger;
   readonly list: Loaded<readonly Suggestion[]>;
@@ -61,11 +57,9 @@ export interface Completion {
 
 export interface Completions {
   readonly completion: Completion | undefined;
-  /** The server's commands, which a draft starting with `/name` runs instead of sending. */
   readonly commands: readonly ExtensionsListed[];
 }
 
-/** Where the composer completes from: the folder whose files and skills `@` and `/` offer. */
 export interface CompletionSource {
   readonly folder: string | undefined;
 }
@@ -78,11 +72,6 @@ function fileRanking(listed: WorkspaceFilesChange): FileRanking {
   return createMentionRanking(mentionPaths(listed.root, listed.files ?? []));
 }
 
-/**
- * What `@` and `/` offer, as on the desktop: the server's commands from `commands.list`, read once,
- * the folder's skills from `catalog.watch`, which follows the folder, and its files from the
- * first `files.watch` event, read when `@` is first typed. They rank as the desktop's menu ranks them.
- */
 export function useCompletions(
   connection: Connection,
   source: CompletionSource,
@@ -195,12 +184,10 @@ function slashSuggestions(
   return { kind: "ready", value: rankSlashChoices(choices, typed) };
 }
 
-/** How a row reads in the menu: a command with its `/`, a file or skill by its name. */
 export function suggestionLabel(suggestion: Suggestion): string {
   return suggestion.kind === "command" ? `/${suggestion.label}` : suggestion.label;
 }
 
-/** What the menu says instead of rows: while they load, why they didn't, or that none match. */
 export function suggestionNotice(completion: Completion): string | undefined {
   const files = completion.trigger.kind === "@";
 
@@ -237,10 +224,6 @@ function suggestionText(suggestion: Suggestion): string {
   }
 }
 
-/**
- * The draft with the word at `trigger` replaced by what the row names, written as the desktop
- * sends it, and the caret just past it and the space that follows.
- */
 export function acceptSuggestion(
   draft: string,
   trigger: CompletionTrigger,

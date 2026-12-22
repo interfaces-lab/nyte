@@ -1,17 +1,11 @@
 import type { ComponentProps } from "react";
 import { Stack } from "expo-router/stack";
-import { CommandPullContent } from "./command-pull-view.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
-import { PRIMARY_TAB_ROUTES } from "./inbox-navigation.ts";
+import { CHATS_ROUTE } from "./inbox-navigation.ts";
 import { twoLevelTabRouter } from "./inbox-stack-policy.tsx";
 import { LayoutModalBoundary } from "../ui/layout.tsx";
 import { useTheme } from "../ui/theme.ts";
 
-/**
- * The stack inside each tab. A chat pushes here, inside the tab it was opened from, so the tab bar
- * stays where it is: it is part of the layout, not something a chat covers. The chat's work opens
- * as a sheet over it.
- */
 export function InboxTabStack() {
   const theme = useTheme();
 
@@ -19,7 +13,7 @@ export function InboxTabStack() {
     <Stack
       screenOptions={({ route }) => ({
         ...stackScreenOptions(theme),
-        gestureEnabled: !PRIMARY_TAB_ROUTES.has(route.name),
+        gestureEnabled: route.name !== CHATS_ROUTE,
       })}
       screenLayout={tabScreenLayout}
       UNSTABLE_router={twoLevelTabRouter}
@@ -53,12 +47,9 @@ export function InboxTabStack() {
 const tabScreenLayout: NonNullable<ComponentProps<typeof Stack>["screenLayout"]> = ({
   options,
   children,
-}) => (
-  <CommandPullContent>
-    {options.presentation === undefined || options.presentation === "card" ? (
-      children
-    ) : (
-      <LayoutModalBoundary>{children}</LayoutModalBoundary>
-    )}
-  </CommandPullContent>
-);
+}) =>
+  options.presentation === undefined || options.presentation === "card" ? (
+    children
+  ) : (
+    <LayoutModalBoundary>{children}</LayoutModalBoundary>
+  );

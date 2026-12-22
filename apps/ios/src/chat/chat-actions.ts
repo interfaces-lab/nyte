@@ -20,28 +20,14 @@ type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
 const STALE_INBOX = "This chat is still updating.";
 
-/** One thing the person can do to a message, from its long press or VoiceOver's actions. */
 export interface MessageChoice {
-  /** A stable key for the choice, such as `copy` or `send-now`. */
   readonly name: string;
-  /** The menu item's title. */
   readonly label: string;
-  /** The SF Symbol drawn beside the label. */
   readonly systemImage: SFSymbol;
-  /** Set when the choice deletes something, so the menu draws it in red. */
   readonly destructive?: true;
   readonly run: () => void;
 }
 
-/**
- * What the person can do to one of their messages, by where it stands. A sent one opens in the
- * composer to edit, which goes on from there as a new branch. One waiting in the server's inbox
- * can go now, open in the composer to edit, move ahead in the queue or be removed. When it waits
- * to join the running turn, Send Now stops that run, and whatever the stop takes back returns to
- * the draft. One still in this iPhone's outbox can be removed, or, once refused, taken back into
- * the draft. The inbox's choices need the server and its current inbox, not the one kept from the
- * last visit. The rest work while the server is away.
- */
 export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
   const { store } = useHost();
@@ -236,10 +222,6 @@ function outboxChoices(
   ];
 }
 
-/**
- * Forks the chat into a new one, whole or up to `entry`, and opens it once the server made it.
- * Says why not while the server is away.
- */
 export function useFork(): (entry?: IdEntry) => void {
   const chat = useChatPresentation();
 

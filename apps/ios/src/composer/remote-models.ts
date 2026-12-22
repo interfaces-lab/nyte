@@ -8,13 +8,11 @@ import {
 import type { ModelCatalog, ModelChoice, SessionModel } from "@nyte-ai/sdk/view";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 
-/** The server's models from `models.watch`, as pickers read them. */
 export type ModelsRead =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "ready"; readonly catalog: ModelCatalog; readonly defaults: StoreDefault };
 
-/** The server's models and the default new chats start on, from the one shared `models.watch`. */
 export function useModels(): ModelsRead {
   const models = useServerFeeds().models;
 
@@ -34,18 +32,15 @@ export function useModels(): ModelsRead {
   }
 }
 
-/** The catalog's option for `choice`, with the switches its variant turns on. */
 export function chosenModel(models: ModelsRead, choice: ModelChoice | undefined): SessionModel {
   return sessionModel(models.kind === "ready" ? models.catalog : undefined, choice);
 }
 
-/** What a model chip says: the model's name and, as the desktop's picker words it, its effort and switches. */
 export interface ModelChipLabel {
   readonly name: string;
   readonly detail: string | undefined;
 }
 
-/** The chip's words for `choice`, or undefined while the models load. A model the catalog lacks shows its id. */
 export function modelChipLabel(
   models: ModelsRead,
   choice: ModelChoice | undefined,

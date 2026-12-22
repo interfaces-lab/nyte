@@ -7,15 +7,10 @@ import type { ModelChipLabel } from "./remote-models.ts";
 
 const RULE = { width: 1, height: 14 } as const;
 
-/**
- * The composer's model control on its controls line: the model's name and, for a model that thinks
- * at more than one level or runs with a switch on, how. A tap opens the model sheet, which sets them.
- */
 export function ModelChip({
   label,
   onPress,
 }: {
-  /** What the chip says, or undefined while the server's models load. */
   label: ModelChipLabel | undefined;
   onPress: () => void;
 }) {
@@ -47,7 +42,6 @@ export function ModelChip({
   );
 }
 
-/** The hairline that parts two chips on the composer's controls line. */
 export function ChipRule() {
   const largeText = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
 

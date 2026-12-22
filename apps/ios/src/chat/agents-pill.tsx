@@ -23,12 +23,6 @@ const AGENT_SYMBOL = "sparkles";
 
 const MINUTE = 60_000;
 
-/**
- * The dock's pill while subagents run: how many need the person and how many work, as
- * "1 needs you · 2 working". It turns the needs-you colour while one waits on the person. Its menu
- * lists those that need the person, then those working, each with its state and time, then any
- * that failed; finished ones fold into a submenu. Hidden while none runs.
- */
 export function AgentsPill() {
   const theme = useTheme();
   const focused = useIsFocused();

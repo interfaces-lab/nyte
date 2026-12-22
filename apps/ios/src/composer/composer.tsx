@@ -11,11 +11,6 @@ import { ComposerNotes } from "./composer-notes.tsx";
 import type { ComposerTarget } from "./composer-target.ts";
 import { SuggestionMenu } from "./suggestion-menu.tsx";
 
-/**
- * One stable editor, its attachment controls and the suggestions above it. Model and project
- * options appear above the input row while composing. The transparent dock passes touches to
- * the navigation tray below it.
- */
 export function Composer({
   target,
   placeholder,

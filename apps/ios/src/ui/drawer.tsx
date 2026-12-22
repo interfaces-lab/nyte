@@ -52,6 +52,7 @@ interface DrawerMotion {
 }
 
 const DrawerContext = createContext<DrawerControl | undefined>(undefined);
+const DrawerAwake = createContext(false);
 const MotionContext = createContext<DrawerMotion | undefined>(undefined);
 export const DrawerSwipeContext = createContext(false);
 
@@ -60,15 +61,15 @@ function singlePointer(event: GestureTouchEvent) {
   if (event.numberOfTouches > 1) GestureStateManager.fail(event.handlerTag);
 }
 
-/** The authenticated sidebar's current visibility and navigation operations. */
 export function useDrawer(): DrawerControl | undefined {
   return use(DrawerContext);
 }
 
-/**
- * Only the primary screen's scrollable body owns the opening gesture. The native header,
- * composer and tray sit outside this view, so their actual frames define the exclusions.
- */
+/** Whether the panel is on screen or a drag has begun to bring it there. */
+export function useDrawerAwake(): boolean {
+  return use(DrawerAwake);
+}
+
 export function DrawerSwipeArea({ children, active }: { children: ReactNode; active: boolean }) {
   const motion = use(MotionContext);
   const owner = useSharedValue(-1);
@@ -87,7 +88,6 @@ export function DrawerSwipeArea({ children, active }: { children: ReactNode; act
     },
     onActivate: (event) => {
       "worklet";
-      // WARNING: failing a left drag here can let a full-width native link treat it as a tap.
       if (event.absoluteX <= downX.get()) {
         owner.set(-1);
         return;
@@ -119,7 +119,6 @@ export function DrawerSwipeArea({ children, active }: { children: ReactNode; act
   );
 }
 
-/** One window-level sidebar above authenticated native stacks, with a stationary material. */
 export function Drawer({ panel, children }: { panel: ReactNode; children: ReactNode }) {
   const theme = useTheme();
   const scheme = useForcedScheme();
@@ -127,6 +126,7 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
   const reduced = useReducedMotion();
   const opaque = useReduceTransparency();
   const [view, setView] = useState<DrawerView>({ kind: "hidden" });
+  const [dragged, setDragged] = useState(false);
   const progress = useSharedValue(0);
   const target = useSharedValue(false);
   const tracking = useSharedValue(false);
@@ -160,8 +160,12 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
       return;
     }
     setView({ kind: "hidden" });
+    setDragged(false);
   };
-  const dismissKeyboard = () => Keyboard.dismiss();
+  const dragBegan = () => {
+    Keyboard.dismiss();
+    setDragged(true);
+  };
 
   const transition = (shown: boolean, velocity: number, instant: boolean, command: number) => {
     "worklet";
@@ -192,8 +196,7 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
     origin.set(target.get());
     tracking.set(true);
     cancelAnimation(progress);
-    scheduleOnRN(dismissKeyboard);
-    // WARNING: handing touches to FullWindowOverlay here cancels the initiating pan on iOS.
+    scheduleOnRN(dragBegan);
     return generation;
   };
   const update = (translation: number, owner: number) => {
@@ -226,8 +229,10 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
   const hide = (instant = false) => {
     if (view.kind === "hidden" && !tracking.get()) return;
     Keyboard.dismiss();
-    if (instant) setView({ kind: "hidden" });
-    else {
+    if (instant) {
+      setView({ kind: "hidden" });
+      setDragged(false);
+    } else {
       setView((current) =>
         current.kind === "hidden" ? current : { kind: "presented", open: false },
       );
@@ -359,7 +364,7 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
                     onAccessibilityEscape={() => hide()}
                     style={[StyleSheet.absoluteFill, content]}
                   >
-                    {panel}
+                    <DrawerAwake value={dragged || presented}>{panel}</DrawerAwake>
                   </Animated.View>
                 </View>
               </GestureDetector>

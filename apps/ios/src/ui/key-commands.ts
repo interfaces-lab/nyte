@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent } from "react";
 import type { EventSubscription } from "expo";
 import { nyteNative } from "../../modules/nyte-native/src/nyte-native.ts";
 
-/** ⌘N starts a new agent, ⌘K opens the command palette, ⌘Return sends, Esc or ⌘. stops, and ⌘[ goes back, on a hardware keyboard. */
 type KeyCommand =
   | "newAgent"
   | "palette"
@@ -25,7 +24,6 @@ function press(event: { command: string }) {
   runKeyCommand(event.command);
 }
 
-/** Keyboard and accessibility actions share the frontmost screen's command bindings. */
 export function runKeyCommand(command: string) {
   bindings.findLast((binding) => binding.command === command)?.run();
 }
@@ -34,11 +32,6 @@ function publish() {
   nyteNative.setKeyCommands([...new Set(bindings.map((binding) => binding.command))]);
 }
 
-/**
- * Runs `handler` when the command's keys are pressed, even while a text field has focus.
- * The command shows in the ⌘-hold overlay only while some handler is bound. The latest
- * mounted binding wins, so pass `undefined` while the screen isn't focused.
- */
 export function useKeyCommand(command: KeyCommand, handler: (() => void) | undefined) {
   const run = useEffectEvent(() => handler?.());
   const bound = handler !== undefined;

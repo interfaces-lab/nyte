@@ -37,11 +37,6 @@ import type { SettingsPage } from "./server-settings.ts";
 
 type Apply = (value: ApiJSON) => Promise<unknown>;
 
-/**
- * A page of the server's settings, each drawn by its type as the desktop draws them: switches,
- * choices, text and number fields that save on return, and secrets with Remove. `settings.watch`
- * brings each change back.
- */
 export function ServerSettingsPage({ page }: { page: SettingsPage }) {
   const theme = useTheme();
 

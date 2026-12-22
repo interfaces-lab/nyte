@@ -54,10 +54,6 @@ import { chosenModel, useModels } from "./remote-models.ts";
 import type { ModelsRead } from "./remote-models.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * Whose model the picker sets: the chat New Agent starts next, or one chat's. A chat's becomes the
- * server's default too, so the next new chat starts on it.
- */
 export type ModelPickerTarget =
   | { readonly kind: "start" }
   | { readonly kind: "chat"; readonly chat: IdChat };
@@ -75,14 +71,6 @@ const WHEEL_FADE = {
   scale: [1, 1, 0.82],
 } as const;
 
-/**
- * The model sheet, in two pages that slide within it. Models lists the server's models in one run,
- * the chosen one held in the middle on a highlight and the rest shrinking and fading toward the
- * list's edges like a wheel's. Scrolling doesn't choose; a tap does, since every choice applies at
- * once. The chosen row carries its effort in a chip, and tapping it slides to Effort, where a
- * track sets how hard the model thinks. The sheet stays up until it is closed or swiped away, and
- * the rows keep their places while it is up.
- */
 export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const reduced = useReducedMotion();
   const insets = useScreenInsets();

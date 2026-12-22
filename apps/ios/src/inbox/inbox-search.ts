@@ -3,7 +3,6 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 
 const DEBOUNCE_MS = 250;
 
-/** The Search tab's field: the text the list asks for, a moment after typing stops. */
 export interface InboxSearch {
   readonly query: string;
   readonly type: (text: string) => void;

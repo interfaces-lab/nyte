@@ -5,8 +5,8 @@ import type { Href } from "expo-router";
 import { Stack } from "expo-router/stack";
 
 /**
- * A `Stack.Toolbar.MenuAction` that dismisses the keyboard and pushes `href`. It is a function, not
- * a component, because the toolbar keeps only children whose type is exactly its own items.
+ * It is a function, not a component, because the toolbar keeps only children whose type is exactly
+ * its own items.
  */
 export function pushMenuAction({
   href,

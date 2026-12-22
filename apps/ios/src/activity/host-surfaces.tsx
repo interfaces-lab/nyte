@@ -1,18 +1,12 @@
 import { useEffect } from "react";
 import { useHost, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
-import { useProjects } from "../composer/projects.ts";
 import { useChatNotifications } from "../inbox/chat-notification.ts";
-import { useWatchedChats } from "../inbox/inbox-data.ts";
 import { useServerFeeds, withPinned } from "../inbox/server-feeds.tsx";
 import { glanceWork } from "./activity-glance.ts";
 import { useWorkActivity } from "./activity-sync.ts";
 import { openPendingLink } from "./host-link.tsx";
 import { publishIntentCatalog } from "./intent-catalog.ts";
 
-/**
- * The active server's system surfaces, from the feeds the app already watches: its Live
- * Activity, the chat cards, the Shortcuts catalog and the link held across a server switch.
- */
 export function HostSurfaces() {
   const { host, hosts, store } = useHost();
   const open = useHostLive();
@@ -21,8 +15,8 @@ export function HostSurfaces() {
       status.kind === "offline" || status.kind === "away" || status.kind === "blocked",
   );
   const feeds = useServerFeeds();
-  const { chats, ready } = useWatchedChats();
-  const folders = useProjects();
+  const { roots, projects } = feeds;
+  const ready = feeds.chats.status === "ready";
 
   useWorkActivity(
     host.id,
@@ -39,10 +33,10 @@ export function HostSurfaces() {
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- shares the current server's chats and folders with App Intents
   useEffect(() => {
-    if (ready && folders.kind === "ready") {
-      publishIntentCatalog({ connection: host, hosts, chats, projects: folders.available });
+    if (ready && projects.kind === "ready") {
+      publishIntentCatalog({ host, hosts, chats: roots, projects: projects.available });
     }
-  }, [host, hosts, ready, chats, folders]);
+  }, [host, hosts, ready, roots, projects]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- opens the deep link held across a native host switch
   useEffect(() => {

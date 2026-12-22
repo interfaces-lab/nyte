@@ -4,10 +4,6 @@ import { diffLineCount, lineDiffHunks } from "@nyte-ai/sdk/view";
 import type { FileStatus } from "@nyte-ai/sdk/view";
 import type { FileChange } from "./diff-lines.ts";
 
-/**
- * One edit's change to `path`, from the blobs `git.blob` reads for each side. A side that is
- * binary or was cut short leaves the diff out and says why.
- */
 export async function loadEditFile({
   connection,
   folder,
@@ -17,7 +13,6 @@ export async function loadEditFile({
 }: {
   connection: Connection;
   folder: string;
-  /** From the repository's root. */
   path: string;
   old: string | undefined;
   new: string | undefined;

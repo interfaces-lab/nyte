@@ -25,4 +25,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) =>
     platform,
   );
 
+const transformOptions = config.transformer.getTransformOptions;
+
+config.transformer.getTransformOptions = async (...args) => {
+  const options = await transformOptions(...args);
+
+  return { ...options, transform: { ...options.transform, inlineRequires: true } };
+};
+
 module.exports = withVoltra(wrapWithReanimatedMetroConfig(config));

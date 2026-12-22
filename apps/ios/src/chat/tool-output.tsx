@@ -25,16 +25,11 @@ const OVERLONG_BLOCK = new RegExp(String.raw`[\s\S]{1,${String(BLOCK_CHARACTERS)
 
 type OutputReach = "line" | "block" | "whole";
 
-/**
- * A tool's output, folded to one line with Show output. Opened, it shows one block of 40 lines,
- * the last one while the tool still runs, then all of it on request.
- */
 export function ToolOutput({
   command,
   text,
   tail,
 }: {
-  /** The full command a shell call ran, shown above its output once it opens. */
   command: string | undefined;
   text: string;
   tail: boolean;

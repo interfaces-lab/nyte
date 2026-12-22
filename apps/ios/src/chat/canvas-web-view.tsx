@@ -52,10 +52,6 @@ export interface CanvasFit {
   readonly scrolls: boolean;
 }
 
-/**
- * A canvas in a web view of the shell. It starts from the state its version was saved with, and
- * hands what the owner sets to `onSave` once it has settled for 300 ms.
- */
 export function CanvasWebView({
   canvas,
   size,
@@ -67,7 +63,6 @@ export function CanvasWebView({
   size: CanvasFit;
   onResize: (fit: CanvasFit) => void;
   onSave: (state: CanvasState) => void;
-  /** Hears what failed to load or render, which the view shows below the canvas too. */
   onError?: (message: string) => void;
 }) {
   const theme = useTheme();

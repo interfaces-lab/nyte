@@ -27,10 +27,6 @@ interface Size {
   readonly height: number;
 }
 
-/**
- * Markup for a photo staged in a chat's composer, or New Agent's without `chat`. Saving draws the
- * markup into a new copy of the photo, and the copy it replaces is deleted.
- */
 export function AnnotateScreen({ chat, photoId }: { chat: IdChat | undefined; photoId: string }) {
   const staged = useStagedPhotos(chat);
   const photo = staged.photos.find((candidate) => candidate.id === photoId);

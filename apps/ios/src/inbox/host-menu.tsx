@@ -18,12 +18,6 @@ import type { InboxActions } from "./inbox-actions.ts";
 const BAR_MARGINS = space.sheet * 2;
 const BUTTON_GAP = space.gutter;
 
-/**
- * The header's host chip: the host's kind of computer, guessed from the name the server last gave,
- * and its name, opening the host menu. A brief loss changes nothing here. The chip is React Native,
- * so the bar sizes its glass from the first layout. A SwiftUI menu with an empty label lies over it
- * to open the native menu, since a native bar item can't show a symbol and a title together.
- */
 export function HostMenu({ actions, hasFilter }: { actions: InboxActions; hasFilter: boolean }) {
   const { host, hosts } = useHost();
   const machine = useHostPresentation((shown) => machineSymbol(shown.server));

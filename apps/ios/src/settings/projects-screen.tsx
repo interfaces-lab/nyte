@@ -27,7 +27,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { useHost, useHostPresentation } from "../computers/host-context.tsx";
-import { useSecondClock } from "../ui/second-clock.ts";
+import { useClockValue } from "../ui/second-clock.ts";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
@@ -41,20 +41,17 @@ import {
   setFolderPinned,
 } from "./folder-actions.ts";
 
+const TICK_MS = 10_000;
+
 const PROJECTS_FOOTER =
   "Tap an available folder to start a new agent there. Swipe one to pin, trust, rename or remove it.";
 
-/**
- * Settings › Folders: the server's folders, each starting a new agent in it. A swipe pins, trusts,
- * renames or removes one, and Add Folder adds one by its path. While the host isn't answering it
- * lists the saved folders and says how old they are.
- */
 export function ProjectsPage({ projects }: { projects: Projects }) {
   const theme = useTheme();
   const { host, connection } = useHost();
-  const now = useSecondClock(false);
   const folders = projects.kind === "ready" ? projects.all : [];
   const savedAt = useHostPresentation((shown) => shown.since);
+  const now = useClockValue(savedAt !== undefined, (time) => time - (time % TICK_MS));
   const footer =
     savedAt === undefined ? PROJECTS_FOOTER : `${PROJECTS_FOOTER} ${updatedLabel(savedAt, now)}.`;
   const addFolder = () =>

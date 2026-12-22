@@ -1,9 +1,7 @@
-/** Whether a file is a video, which the composer exports smaller before it stages it. */
 export function needsVideoExport(mime: string): boolean {
   return mime.startsWith("video/");
 }
 
-/** How long a video runs, as its tile and chip show it: `0:07`, `12:30`, `1:02:05`. */
 export function formatDuration(seconds: number): string {
   const total = Math.max(Math.round(seconds), 0);
   const hours = Math.floor(total / 3600);
@@ -15,7 +13,6 @@ export function formatDuration(seconds: number): string {
   return `${String(hours)}:${String(minutes).padStart(2, "0")}:${rest}`;
 }
 
-/** How long a video runs, as VoiceOver reads it: `7 seconds`, `2 minutes 5 seconds`. */
 export function spokenDuration(seconds: number): string {
   const total = Math.max(Math.round(seconds), 0);
   const hours = Math.floor(total / 3600);

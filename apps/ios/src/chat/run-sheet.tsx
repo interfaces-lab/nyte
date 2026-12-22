@@ -1,3 +1,4 @@
+import { StyleSheet, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { LegendList } from "@legendapp/list/react-native";
@@ -19,9 +20,9 @@ import {
 } from "@nyte-ai/sdk/view";
 import type { TurnPart } from "@nyte-ai/sdk/view";
 import { useConnection, useHostUnavailable } from "../computers/host-context.tsx";
-import { Button } from "../ui/button.tsx";
 import { DEVICE } from "../ui/device.ts";
-import { Inset, Screen } from "../ui/layout.tsx";
+import { GlassButton } from "../ui/glass-button.tsx";
+import { Inset, Screen, useScrollLayout } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { useSecondClock } from "../ui/second-clock.ts";
@@ -33,6 +34,7 @@ import { useChildTasks, useStopRun } from "./chat-tasks.tsx";
 import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
 import type { RunSheetScope } from "./run-sheet-row.tsx";
+import { stopLabel } from "./subagent-bar.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 const STEP_ESTIMATE = 48;
@@ -46,10 +48,6 @@ type RunSheetLoad =
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/**
- * Every step of one turn, as its run took them, with how the run stands: opened from the live
- * status, it stays after the compact activity line is gone. Stop ends the run while it goes.
- */
 export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) {
   const connection = useConnection();
   const turns = useTurnsFeed(connection, chat, 0, { brief: true });
@@ -63,6 +61,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
   const load = runSheetLoad(work, run, info?.answer?.id, away);
   const live = run !== undefined && runIsActive(run) && !frozen;
   const stop = useStopRun();
+  const control = live ? stop.control(run) : "stop";
   const scope: RunSheetScope = {
     chat,
     folder: snapshot?.chat.folder,
@@ -71,32 +70,27 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
     frozen,
   };
 
-  const stopFooter =
-    load.kind === "content" && live ? (
-      <Inset>
-        <html.div style={styles.footer}>
-          <Button
-            icon="stop.fill"
-            size="xl"
-            variant="outline"
-            tone="danger"
-            loading={stop.control(run) === "stopping"}
-            onClick={() => stop.stop(chat, run)}
-          >
-            {stop.control(run) === "force" ? "Force stop" : "Stop agent"}
-          </Button>
-        </html.div>
-      </Inset>
-    ) : undefined;
-
   return (
     <ChatFolder value={scope.folder}>
       <Screen
         top={load.kind === "content" ? "under-header" : "inset"}
         centered={load.kind !== "content"}
         background="transparent"
-        dock={stopFooter}
-        dockMode="flow"
+        bottom={load.kind === "content" ? "none" : "inset"}
+        dock={
+          <View pointerEvents="box-none" style={frame.dock}>
+            {load.kind === "content" && live ? (
+              <GlassButton
+                label={stopLabel(control, "Stop Agent")}
+                systemImage="stop.fill"
+                size="target"
+                tone="danger"
+                disabled={control === "stopping"}
+                onPress={() => stop.stop(chat, run)}
+              />
+            ) : null}
+          </View>
+        }
       >
         <Stack.Screen options={{ title: "Activity" }} />
         <Stack.Toolbar placement="left">
@@ -107,44 +101,64 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
           />
         </Stack.Toolbar>
         {load.kind === "content" ? (
-          <LegendList
-            data={load.parts}
-            ListHeaderComponent={
-              run === undefined ? undefined : (
-                <Inset start="sheet" end="sheet">
-                  <RunStatus run={run} frozen={frozen} />
-                </Inset>
-              )
-            }
-            ListEmptyComponent={
-              <Inset start="sheet" end="sheet">
-                <html.div style={styles.empty}>
-                  <Text size="base" tone="secondary" tabular>
-                    {live ? "No steps yet" : "No steps recorded"}
-                  </Text>
-                </html.div>
-              </Inset>
-            }
-            keyExtractor={(part) => part.id}
-            getItemType={(part) => part.kind}
-            extraData={scope}
-            estimatedItemSize={STEP_ESTIMATE}
-            recycleItems={false}
-            contentInsetAdjustmentBehavior="automatic"
-            keyboardShouldPersistTaps="handled"
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingBottom: space.turn }}
-            renderItem={({ item }) => (
-              <Inset start="sheet" end="sheet">
-                <RunSheetRow part={item} scope={scope} />
-              </Inset>
-            )}
-          />
+          <RunSteps parts={load.parts} run={run} live={live} scope={scope} />
         ) : (
           <RunSheetPlaceholder load={load} />
         )}
       </Screen>
     </ChatFolder>
+  );
+}
+
+function RunSteps({
+  parts,
+  run,
+  live,
+  scope,
+}: {
+  parts: readonly TurnPart[];
+  run: ChatsRunView | undefined;
+  live: boolean;
+  scope: RunSheetScope;
+}) {
+  const scroll = useScrollLayout({ header: "automatic", extraBottom: space.turn, fill: false });
+
+  return (
+    <LegendList
+      data={parts}
+      ListHeaderComponent={
+        run === undefined ? undefined : (
+          <Inset start="sheet" end="sheet">
+            <RunStatus run={run} frozen={scope.frozen} />
+          </Inset>
+        )
+      }
+      ListEmptyComponent={
+        <Inset start="sheet" end="sheet">
+          <html.div style={styles.empty}>
+            <Text size="base" tone="secondary" tabular>
+              {live ? "No steps yet" : "No steps recorded"}
+            </Text>
+          </html.div>
+        </Inset>
+      }
+      keyExtractor={(part) => part.id}
+      getItemType={(part) => part.kind}
+      extraData={scope}
+      estimatedItemSize={STEP_ESTIMATE}
+      recycleItems={false}
+      contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
+      automaticallyAdjustsScrollIndicatorInsets={scroll.automaticallyAdjustsScrollIndicatorInsets}
+      scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+      keyboardShouldPersistTaps="handled"
+      style={{ flex: 1 }}
+      contentContainerStyle={scroll.contentContainerStyle}
+      renderItem={({ item }) => (
+        <Inset start="sheet" end="sheet">
+          <RunSheetRow part={item} scope={scope} />
+        </Inset>
+      )}
+    />
   );
 }
 
@@ -238,9 +252,10 @@ function RunSheetPlaceholder({ load }: { load: Exclude<RunSheetLoad, { kind: "co
   );
 }
 
+const frame = StyleSheet.create({ dock: { alignItems: "center" } });
+
 const styles = css.create({
   empty: { display: "flex", justifyContent: "center", paddingBlock: space.turn },
-  footer: { display: "flex", flexDirection: "column", paddingTop: space.slot },
   status: {
     display: "flex",
     flexDirection: "row",

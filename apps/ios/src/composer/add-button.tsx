@@ -22,13 +22,6 @@ const TAP_AFTER_HOLD_MS = 220;
 
 const ANY_TAP_MS = 60_000;
 
-/**
- * The + inside the capsule. A tap opens the attachment surface out of it, and the + fades away
- * under the glass while it is up. Holding it fans recent photos out above the capsule, and the
- * finger can slide onto one and let go to choose it. Lifting anywhere else leaves the tray open.
- * While the tray is open the + is a ×, and a tap on it puts the tray away. The hold stays enabled
- * while the tray is open, since the finger that opened it is still down on this gesture.
- */
 export function AddButton() {
   const theme = useTheme();
   const { attachments, card } = useComposerContext();

@@ -1,8 +1,3 @@
-/**
- * Where a link in the transcript leads. Pure, so the tests can run it without native modules.
- * Agent links name a chat, web links go to a browser, and anything without a scheme names a file
- * in the chat's folder.
- */
 export type LinkTarget =
   | { readonly kind: "agent"; readonly session: string }
   | { readonly kind: "web"; readonly url: string }
@@ -10,7 +5,6 @@ export type LinkTarget =
   | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "unsupported" };
 
-/** Links that name a file: `file:` URLs and anything with no scheme that isn't a fragment. */
 export const FILE_LINK = String.raw`^(file:|(?![a-zA-Z][a-zA-Z\d+.-]*:|#))`;
 
 /**
@@ -39,7 +33,6 @@ export function linkTarget(url: string): LinkTarget {
   return { kind: "unsupported" };
 }
 
-/** Whether `url` is an http(s) address on the machine that wrote it: localhost, `*.localhost`, 127.0.0.0/8, `[::1]` or 0.0.0.0. */
 export function onLoopback(url: string): boolean {
   const host = AUTHORITY.exec(url)?.[1]?.toLowerCase().replace(/\.$/u, "");
 
@@ -56,7 +49,6 @@ export function onLoopback(url: string): boolean {
   );
 }
 
-/** The host and port of a web link, such as `localhost:5173`, for naming it in a message. */
 export function webAddress(url: string): string {
   const match = AUTHORITY.exec(url);
 
@@ -65,29 +57,21 @@ export function webAddress(url: string): string {
   return `${match[1] ?? ""}${match[2] ?? ""}`;
 }
 
-/** The path a file link names, decoded, without its `file://` prefix, fragment, or `:line` suffix. */
 export function fileLinkPath(url: string): string {
   const bare = url.replace(/^file:(?:\/\/[^/]*)?/iu, "").replace(/[?#].*$/u, "");
 
   return safeDecode(bare).replace(LINE_SUFFIX, "");
 }
 
-/** The path a file link shows, as Copy Path puts it on the clipboard: decoded, line suffix kept. */
 export function copiedFilePath(url: string): string {
   return safeDecode(url.replace(/^file:(?:\/\/[^/]*)?/iu, ""));
 }
 
-/** Where a linked file sits relative to the chat's folder. */
 export type FolderPlace =
   | { readonly kind: "inside"; readonly path: string }
   | { readonly kind: "folder" }
   | { readonly kind: "outside" };
 
-/**
- * Places `path` in the folder at `root`. A relative path is read from the folder; an absolute one
- * counts only when it is under `root`. `root` is undefined when the chat's folder isn't known,
- * which leaves only relative paths placeable.
- */
 export function placeInFolder(path: string, root: string | undefined): FolderPlace {
   if (path.startsWith("~")) return { kind: "outside" };
 
@@ -101,7 +85,6 @@ export function placeInFolder(path: string, root: string | undefined): FolderPla
   return { kind: "inside", path: relative };
 }
 
-/** The last part of a path, such as `a.ts` for `src/a.ts`. */
 export function fileName(path: string): string {
   return path.split("/").findLast(Boolean) ?? path;
 }
@@ -135,7 +118,6 @@ function normalize(path: string): string | undefined {
   return parts.join("/");
 }
 
-/** A stretch of plain text, cut into its words and the web addresses in it. */
 export type TextRun =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "link"; readonly url: string };
@@ -144,7 +126,6 @@ const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/giu;
 
 const TRAILING_PUNCTUATION = /[.,;:!?'"]+$/u;
 
-/** Splits `text` into plain runs and http(s) links, leaving trailing punctuation out of each link. */
 export function textRuns(text: string): TextRun[] {
   const runs: TextRun[] = [];
   let from = 0;

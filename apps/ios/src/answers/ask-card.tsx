@@ -4,7 +4,6 @@ import { Inset } from "../ui/layout.tsx";
 import { cards, radii, sizes, space, tokens } from "../ui/theme.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/** The card an ask draws in the transcript's footer, labelled by its heading. */
 export function AskCard({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
   return (
     <Inset start="composer" end="composer">
@@ -15,10 +14,6 @@ export function AskCard({ labelledBy, children }: { labelledBy: string; children
   );
 }
 
-/**
- * The line under an ask's actions: why the answer didn't go, else why the server can't take one
- * now, until it has gone.
- */
 export function AskNote({
   error,
   away,
@@ -45,7 +40,6 @@ export function AskNote({
   );
 }
 
-/** Pieces every ask card lays out the same way. */
 export const askStyles = css.create({
   heading: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   asker: { fontWeight: 500 },

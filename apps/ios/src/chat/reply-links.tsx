@@ -23,30 +23,16 @@ import {
 } from "./link-targets.ts";
 import { folderFileUrl, quickLookServerFile } from "./server-files.ts";
 
-/**
- * The folder on the server's disk a chat's file links name files in, its row's `folder`.
- * Undefined until the chat's row says which.
- */
 export const ChatFolder = createContext<string | undefined>(undefined);
 
-/** What a Markdown block does with its links. */
 export interface ReplyLinks {
-  /** Follows a tapped link. */
   readonly open: (url: string) => void;
-  /** The long-press menus of file and loopback links. */
   readonly menus: Record<string, LinkContextMenuItem[]>;
-  /** The link whose file is downloading for Quick Look, and that file's path. */
   readonly loading: { readonly url: string; readonly path: string } | undefined;
 }
 
 const CHAT_ID = /^[\w-]+$/u;
 
-/**
- * Opens an http(s) link and refuses any other. One on a loopback address belongs to the server's
- * computer: it opens as it is when the server is on this device, and otherwise in Safari inside
- * the app, with its port forwarded from the server while the page is open. Resolves whether the
- * link opened.
- */
 export function useOpenWebLink(): (url: string) => Promise<boolean> {
   const { host, connection } = useHost();
 
@@ -63,7 +49,6 @@ export function useOpenWebLink(): (url: string) => Promise<boolean> {
   };
 }
 
-/** Taps, menus and the busy link for one Markdown block in a chat. */
 export function useReplyLinks(): ReplyLinks {
   const { host } = useHost();
   const folder = use(ChatFolder);

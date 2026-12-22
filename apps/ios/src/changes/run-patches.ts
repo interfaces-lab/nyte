@@ -25,12 +25,6 @@ const runIndex = savedRecord<readonly SavedRun[]>("comparison-patches", (value) 
     : undefined,
 );
 
-/**
- * The patches between each pair of run snapshots, in order: saved ones from the host store, the
- * rest from the host in parallel, then saved for next time. Snapshots never change, so a saved
- * comparison stays right. While the host is out of reach, `refusal` says why one that isn't saved
- * can't load.
- */
 export async function loadRunPatches({
   connection,
   storage,
@@ -64,7 +58,6 @@ export async function loadRunPatches({
   );
 }
 
-/** Every file that changed between the comparison's two states, each with its patch. */
 export async function comparisonPatches(
   connection: Connection,
   folder: string,

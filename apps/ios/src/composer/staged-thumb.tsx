@@ -27,11 +27,6 @@ const ENTER = { damping: 16, stiffness: 140, mass: 0.7 } as const;
 
 const COLLAPSE = { duration: 240, easing: Easing.inOut(Easing.cubic) } as const;
 
-/**
- * A photo in the capsule's strip. It springs in, or appears at once under a copy flying into its
- * slot, and folds away once `leaving`. While `pending` it shows the library's copy under a spinner
- * until its JPEG is ready. Tapping a ready one opens markup.
- */
 export function StagedThumb({
   uri,
   index,
@@ -45,15 +40,12 @@ export function StagedThumb({
 }: {
   uri: string;
   index: number;
-  /** Whether a flying copy covers it, which also skips its entrance. */
   hidden: boolean;
   pending: boolean;
   leaving: boolean;
   disabled: boolean;
   onMarkUp: () => void;
-  /** Asks for the photo to leave; the strip answers with `leaving`. */
   onRemove: () => void;
-  /** The thumbnail has folded away. */
   onRemoved: () => void;
 }) {
   const theme = useTheme();

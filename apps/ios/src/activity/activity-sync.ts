@@ -26,18 +26,10 @@ let shown: { readonly content: string; readonly renewal: number } | undefined;
 
 let lastLive: WorkProps | undefined;
 
+let ended: string | undefined;
+
 let queue: Promise<void> = Promise.resolve();
 
-/**
- * Keeps the Lock Screen and Dynamic Island activity of `server`, the active server, in line with
- * `work` while the app runs. `work` is undefined until the server's feeds load, and the activity
- * waits for it.
- *
- * The activity goes stale, keeping its last chats and stopping its clocks, when `reachable` turns
- * false or when the app sits in the background for 15 minutes without an update. It ends when
- * nothing runs or waits, and when the hook unmounts because the app switched to another server or
- * no server is saved.
- */
 export function useWorkActivity(
   server: string,
   work: WorkProps | undefined,
@@ -75,7 +67,6 @@ export function useWorkActivity(
   }, [reachable, work, renewal]);
 }
 
-/** Starts the activity on made-up chats, for the development menu, under its own name. */
 export function startActivityPreview(kind: "needsYou" | "working"): void {
   const now = Math.floor(Date.now() / 1000);
   const chat = { chat: "preview", title: "Live Activity preview" };
@@ -121,6 +112,7 @@ function showWork(work: WorkProps, renewal: number): void {
   }
 
   lastLive = work;
+  ended = undefined;
   const props = workPropsJson(work);
   const content = JSON.stringify(props);
   const previous = shown;
@@ -167,7 +159,10 @@ function dimActivity(): void {
   });
 }
 
+// WARNING: asking ActivityKit blocks the JS thread for milliseconds, and every inbox update lands here while idle.
 function endActivity(server: string): void {
+  if (ended === server) return;
+  ended = server;
   shown = undefined;
   lastLive = undefined;
 
@@ -181,5 +176,6 @@ function endActivity(server: string): void {
 function enqueue(task: () => Promise<void>): void {
   queue = queue.then(task).catch(() => {
     shown = undefined;
+    ended = undefined;
   });
 }

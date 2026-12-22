@@ -3,7 +3,6 @@ import { accessibilityHidden, font, foregroundStyle } from "@expo/ui/swift-ui/mo
 import type { StatusCopy } from "../computers/host-status.ts";
 import { space, useTheme } from "./theme.ts";
 
-/** The same connection label appears in Settings, host details and Tailscale. */
 export function HostStatusBadge({ copy }: { copy: StatusCopy }) {
   const theme = useTheme();
   const warns = copy.glyph === "warning" || copy.glyph === "blocked";

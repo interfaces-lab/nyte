@@ -13,14 +13,12 @@ function activityElapsed(startedAt: number, now: number): number {
   return elapsed - (elapsed % MINUTE);
 }
 
-/** One shared clock, with no re-render until the next whole minute. */
 export function useActivityElapsed(startedAt: number | undefined): number {
   return useClockValue(startedAt !== undefined, (time) =>
     startedAt === undefined ? 0 : activityElapsed(startedAt, time),
   );
 }
 
-/** Only routine work uses this hook. Skip superseded labels without delaying the next deadline. */
 export function useActivityLabel(label: string): string {
   const [shown, setShown] = useState(() => ({ label, at: performance.now() }));
   const pending = label !== shown.label;

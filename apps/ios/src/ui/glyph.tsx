@@ -3,7 +3,6 @@ import type { SFSymbol } from "expo-symbols";
 import { iconSizes, useTheme } from "./theme.ts";
 import type { IconSize, Tone } from "./theme.ts";
 
-/** An SF Symbol drawn in one of the palette's text tones. */
 export function Glyph({
   name,
   size = "row",

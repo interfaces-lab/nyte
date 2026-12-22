@@ -163,6 +163,25 @@ describe("the host's presentation", () => {
     expect(studio.seen).toHaveLength(2);
   });
 
+  it("ends a shown loss the moment the connection opens, and shows the next drop at once", () => {
+    const studio = settled();
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+
+    studio.state.set(OPEN);
+    expect(studio.status()).toEqual({ kind: "live" });
+
+    vi.advanceTimersByTime(200);
+    studio.state.set(away());
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    studio.state.set(OPEN);
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    vi.advanceTimersByTime(1);
+    expect(studio.status()).toEqual({ kind: "live" });
+  });
+
   it("shows refused and unstable at once, and offline only once the connection drops and stays down", () => {
     const refused = settled();
     refused.state.set({ kind: "refused", reason: "unpaired", message: "Pair again." });

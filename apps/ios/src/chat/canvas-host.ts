@@ -13,7 +13,6 @@ import type {
   JsonRpcId,
 } from "@nyte-ai/canvas/protocol";
 
-/** A message for the shell inside the web view. */
 export type ShellBound = Json;
 
 export type CanvasEffect =

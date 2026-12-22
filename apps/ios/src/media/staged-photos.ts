@@ -37,39 +37,26 @@ const StagedPhotoSchema = Type.Object({
   markup: Type.Optional(Type.Object({ drawn: PreparedImageSchema, marks: Type.Array(MarkSchema) })),
 });
 
-/** A place on a photo, as fractions of its width and height. */
 export type Spot = Static<typeof SpotSchema>;
 
-/** A numbered point with a comment, or a drawn stroke, on a staged photo. */
 export type Mark = Static<typeof MarkSchema>;
 
 export type PointMark = Extract<Mark, { kind: "point" }>;
 
-/**
- * A photo in the composer, with the markup drawn on it, if any. `source` is the library photo it
- * came from, which marks that photo as chosen in the tray and the grid.
- */
 export type StagedPhoto = Static<typeof StagedPhotoSchema>;
 
-/** The staged photos the text holds, or none when it is missing or unreadable. */
 export const parseStagedPhotos = listParser(StagedPhotoSchema);
 
-/** The image a staged photo sends: its markup when drawn on, else the photo itself. */
 export function sentImage(photo: StagedPhoto): PreparedImage {
   return photo.markup?.drawn ?? photo.original;
 }
 
-/** Every file this app keeps for a staged photo: the photo, and its markup when drawn on. */
 export function photoCopies(photo: StagedPhoto): readonly string[] {
   return photo.markup === undefined
     ? [photo.original.uri]
     : [photo.original.uri, photo.markup.drawn.uri];
 }
 
-/**
- * The comments on a photo's numbered points, headed by the name the photo is sent under, or
- * nothing when it has none.
- */
 export function markupNotes(photo: StagedPhoto, name: string): string | undefined {
   const marks = photo.markup?.marks ?? [];
   const lines = marks

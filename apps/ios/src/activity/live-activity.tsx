@@ -34,15 +34,6 @@ const MOON = [
   ["none", "disc", "lit", "disc", "none"],
 ] as const;
 
-/**
- * The `nyte_work` Dynamic Live Activity: the Lock Screen and Dynamic Island views of the chats that
- * wait on the owner or work, from the props the app last sent. It draws nothing until every field
- * of {@link WorkProps} is present.
- *
- * Voltra bundles it for the widget extension. It uses system colours because iOS 26 hands a Live
- * Activity an unreliable colour scheme. A stale activity, one nobody updates any more, stops its
- * clocks.
- */
 // oxlint-disable-next-line import/no-default-export -- Voltra renders the entry's default export
 export default function WorkActivity(
   props: Partial<WorkProps>,
@@ -207,7 +198,6 @@ function Detail({ text }: { text: string }) {
   );
 }
 
-// WARNING: SwiftUI Text(timerInterval:) expands to fill proposed width unless bounded.
 function Clock({ startAt }: { startAt: number }) {
   return (
     <Voltra.Timer

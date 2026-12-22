@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { SavedHost } from "../computers/connection.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { switchHost, useHost } from "../computers/host-context.tsx";
 import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
 import { PROJECT_KEY } from "../composer/projects.ts";
@@ -29,10 +29,6 @@ let pending:
     }
   | undefined;
 
-/**
- * Opens a `host/<server>/<path>` link from a Live Activity, an alert or an intent: on the active
- * server at once, on another saved server once it connects.
- */
 export function HostLinkScreen() {
   const theme = useTheme();
   const { host: active, hosts, store } = useHost();
@@ -84,7 +80,6 @@ export function HostLinkScreen() {
   );
 }
 
-/** Opens the link held for `host`, once `host` is active and connected. */
 export function openPendingLink(host: SavedHost, store: HostStore): void {
   const link = pending;
 

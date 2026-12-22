@@ -7,15 +7,9 @@ import { useForcedScheme, useTheme } from "./theme.ts";
 export interface UnavailableAction {
   label: string;
   onPress: () => void;
-  /** Draws the action filled, for the one thing to do next. */
   prominent?: boolean;
 }
 
-/**
- * Why there is nothing to show — empty, failed or not found — drawn as SwiftUI's
- * `ContentUnavailableView`. It takes its parent's width and its content's height; the parent
- * centres it.
- */
 export function Unavailable({
   title,
   description,

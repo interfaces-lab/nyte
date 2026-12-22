@@ -1,39 +1,20 @@
-import { useState } from "react";
-import { Keyboard, StyleSheet, View, useWindowDimensions } from "react-native";
-import { router, useIsFocused } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { router, useIsFocused, usePathname } from "expo-router";
 import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
 import { Drawer, useDrawer } from "../ui/drawer.tsx";
-import { haptic } from "../ui/haptics.ts";
-import { BottomChrome } from "../ui/layout.tsx";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import { sizes, space } from "../ui/theme.ts";
 import { dismissChatNotification, useChatNotification } from "./chat-notification.ts";
-import { CommandPullHost } from "./command-pull-view.tsx";
-import { CHATS_TAB_INDEX, INBOX_TABS } from "./inbox-navigation.ts";
+import { INBOX_TAB } from "./inbox-navigation.ts";
 import { HomeSidebar } from "./home-sidebar.tsx";
-import { openProject } from "./inbox-actions.ts";
-import { useInbox } from "./inbox-data.ts";
-import type { InboxFilter } from "./inbox-data.ts";
-import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
-import { trayMenuCenter } from "./tray-geometry.ts";
-import { HomeTray, TRAY_HEIGHT } from "./home-tray.tsx";
-import { trayActivity } from "./sessions.ts";
-import { buildTabContextItems } from "./tab-context-items.ts";
-import type { TabContextItem } from "./tab-context-items.ts";
-import { TabContextMenu } from "./tab-context-menu.tsx";
+import { useServerFeeds } from "./server-feeds.tsx";
 
 const TOAST_SHOWN_MS = 5000;
 
-const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
-
-/**
- * The app's primary sections: Chats, Home, and Usage, picked with the tray at the bottom of
- * every screen. Each tab's screen runs under the tray to the bottom edge, so lists scroll behind
- * it. Screens read `useScreenInsets()` for the room to leave above the tray and the keyboard.
- */
 export function InboxTabs() {
   const shown = useIsFocused();
 
@@ -43,10 +24,7 @@ export function InboxTabs() {
         <InboxTabsFrame shown={shown} />
       </Drawer>
       <TabList style={frame.hidden}>
-        {INBOX_TABS.map((tab) => (
-          <TabTrigger key={tab.name} name={tab.name} href={tab.href} />
-        ))}
-        <TabTrigger name="search" href="/search" />
+        <TabTrigger name={INBOX_TAB.name} href={INBOX_TAB.href} />
       </TabList>
     </Tabs>
   );
@@ -54,130 +32,54 @@ export function InboxTabs() {
 
 function InboxTabsFrame({ shown }: { shown: boolean }) {
   const insets = useSafeAreaInsets();
-  const reserved = insets.bottom + TRAY_HEIGHT;
-  const { width: windowWidth } = useWindowDimensions();
-  const navigation = useInboxTabNavigation();
   const drawer = useDrawer();
-  const [menu, setMenu] = useState<{ index: number; openedAt: number }>();
   const notification = useChatNotification();
-  const inbox = useInbox(EVERY_CHAT);
-  const { status, copy } = inbox;
+  const { chats, roots: sessions } = useServerFeeds();
+  const { status, copy } = useHostStatus(chats.status === "ready");
+  const savedAt = useHostPresentation((host) => host.since);
   const live = status.kind === "live" || status.kind === "syncing";
   const top = copy.shown ? 0 : insets.top;
-  const sessions = inbox.chats;
-  const workspaces = inbox.folders.kind === "ready" ? inbox.folders.all : [];
-
-  const activity = status.kind === "live" ? trayActivity(sessions, inbox.marks) : undefined;
-  const savedAt = inbox.staleSince;
-
+  const onChats = usePathname() === "/";
   const activeToast = shown && !drawer?.open ? notification : undefined;
-
-  const menuTab = menu && shown && drawer?.open !== true ? INBOX_TABS[menu.index] : undefined;
-  const handleLongPress = (index: number) => {
-    Keyboard.dismiss();
-    setMenu({ index, openedAt: Date.now() });
-  };
-
-  const handleSelectItem = (item: TabContextItem) => {
-    haptic("selection");
-    setMenu(undefined);
-    if (item.target.kind === "chat") {
-      Keyboard.dismiss();
-      router.push(`/chat/${item.target.sessionId}`);
-
-      return;
-    }
-
-    openProject(item.target.workspaceId);
-  };
-
-  const handleSelectTab = (index: number) => {
-    setMenu(undefined);
-    navigation.select(index);
-  };
 
   return (
     <View style={frame.column}>
       <StatusLine
         copy={copy}
         topBleed={insets.top}
-        savedAt={
-          !live &&
-          navigation.current === CHATS_TAB_INDEX &&
-          navigation.primary &&
-          sessions.length > 0
-            ? savedAt
-            : undefined
-        }
+        savedAt={!live && onChats && sessions.length > 0 ? savedAt : undefined}
       />
       <View style={frame.fill}>
-        <BottomChrome value={reserved}>
-          <CommandPullHost top={top}>
-            <TabSlot detachInactiveScreens={false} style={frame.fill} />
-          </CommandPullHost>
-          {activeToast === undefined ? null : (
-            <View
-              pointerEvents="box-none"
-              style={[
-                frame.toastHost,
-                {
-                  top: top + sizes.target + space.slot,
-                  left: space.gutter + insets.left,
-                  right: space.gutter + insets.right,
-                },
-              ]}
-            >
-              <NoticeCard
-                key={activeToast.id}
-                edge="top"
-                leading={<StatusGlyph status={activeToast.status} size="activity" />}
-                title={activeToast.title}
-                body={activeToast.body}
-                shownFor={TOAST_SHOWN_MS}
-                accessibilityHint="Opens the chat"
-                onPress={() => {
-                  dismissChatNotification();
-                  router.push(`/chat/${activeToast.chat}`);
-                }}
-                onDismissed={dismissChatNotification}
-              />
-            </View>
-          )}
-        </BottomChrome>
+        <TabSlot detachInactiveScreens={false} style={frame.fill} />
+        {activeToast === undefined ? null : (
+          <View
+            pointerEvents="box-none"
+            style={[
+              frame.toastHost,
+              {
+                top: top + sizes.target + space.slot,
+                left: space.gutter + insets.left,
+                right: space.gutter + insets.right,
+              },
+            ]}
+          >
+            <NoticeCard
+              key={activeToast.id}
+              edge="top"
+              leading={<StatusGlyph status={activeToast.status} size="activity" />}
+              title={activeToast.title}
+              body={activeToast.body}
+              shownFor={TOAST_SHOWN_MS}
+              accessibilityHint="Opens the chat"
+              onPress={() => {
+                dismissChatNotification();
+                router.push(`/chat/${activeToast.chat}`);
+              }}
+              onDismissed={dismissChatNotification}
+            />
+          </View>
+        )}
       </View>
-      <View style={[frame.tray, { height: reserved, paddingBottom: insets.bottom }]}>
-        <HomeTray
-          selected={navigation.current}
-          active={shown && !menuTab && !drawer?.open}
-          onOpenSidebar={navigation.primary ? drawer?.show : undefined}
-          activity={activity}
-          onLongPress={handleLongPress}
-          onRequest={handleSelectTab}
-        />
-      </View>
-      {menu === undefined || menuTab === undefined ? null : (
-        <View style={frame.contextOverlay} pointerEvents="box-none">
-          <TabContextMenu
-            key={menuTab.name}
-            anchor={{
-              tab: menuTab.name,
-              label: menuTab.section.label,
-              centerX: trayMenuCenter(menu.index, INBOX_TABS.length, windowWidth),
-            }}
-            items={buildTabContextItems({
-              tab: menuTab.name,
-              sessions,
-              marks: inbox.marks,
-              workspaces,
-              now: menu.openedAt,
-              stale: !live,
-            })}
-            bottomOffset={reserved + space.control}
-            onSelect={handleSelectItem}
-            onDismiss={() => setMenu(undefined)}
-          />
-        </View>
-      )}
     </View>
   );
 }
@@ -187,13 +89,4 @@ const frame = StyleSheet.create({
   column: { flex: 1, flexDirection: "column" },
   hidden: { display: "none" },
   toastHost: { position: "absolute", zIndex: 5 },
-  contextOverlay: { ...StyleSheet.absoluteFill, zIndex: 4 },
-  tray: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    justifyContent: "center",
-    zIndex: 2,
-  },
 });

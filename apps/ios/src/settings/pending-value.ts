@@ -5,10 +5,6 @@ interface Pending<T> {
   readonly base: T;
 }
 
-/**
- * A control's value while its change is on the way: what was chosen, until the server's watch
- * sends a new value or the change fails.
- */
 export function usePendingValue<T>(current: T): {
   readonly shown: T;
   readonly change: (next: T, save: () => Promise<unknown>) => void;

@@ -7,19 +7,12 @@ import { debounced } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { readKeptTranscript, sameSettledSnapshot, writeKeptTranscript } from "./kept-transcript.ts";
-import { WARM_CHATS, createTranscriptWarmer } from "./warm-transcripts.ts";
+import { createTranscriptWarmer, transcriptMark, warmableChats } from "./warm-transcripts.ts";
 
 const KEEP_WAIT_MS = 1500;
 
 const KEEP_MAX_WAIT_MS = 5000;
 
-/**
- * Returns the snapshot kept for `chat` on its last visit, read once as the chat opens. It also
- * keeps what `feed` shows for the next visit: once the settled part has been quiet a moment, at
- * most every few seconds while turns settle, and whenever the screen goes away or the app leaves
- * the foreground. A change to the live stream alone schedules no write, since it isn't kept.
- * Nothing is kept until the server's snapshot arrives.
- */
 export function useKeptTranscript(
   chat: IdChat,
   feed: FeedState<ChatsChange>,
@@ -55,10 +48,6 @@ export function useKeptTranscript(
   return kept;
 }
 
-/**
- * Reads the newest of `rows` in the background and keeps their transcripts, so they open at once.
- * It runs while the server answers, and starts over when one of the newest rows changes.
- */
 export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
   const { connection, store } = useHost();
   const live = useHostLive();
@@ -68,9 +57,8 @@ export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
       read: (chat, signal) => first(connection, "turns.watch", { chat, brief: true }, { signal }),
     }),
   );
-  const key = rows
-    .slice(0, WARM_CHATS)
-    .map((row) => `${row.id}@${row.updated_at}`)
+  const key = warmableChats(rows)
+    .map((row) => `${row.id}@${row.status === "running" ? "running" : transcriptMark(row)}`)
     .join(",");
   const start = useEffectEvent(() => warmer.warm(rows));
 

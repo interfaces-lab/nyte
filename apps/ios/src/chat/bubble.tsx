@@ -3,7 +3,6 @@ import { css, html } from "react-strict-dom";
 import { tokens, space, radii } from "../ui/theme.ts";
 import { transcript } from "./transcript-sizes.ts";
 
-/** The person's message bubble; faded while the message waits to land. */
 export function HumanBubble({ pending, children }: { pending: boolean; children: ReactNode }) {
   return <html.div style={[styles.human, pending && styles.pending]}>{children}</html.div>;
 }

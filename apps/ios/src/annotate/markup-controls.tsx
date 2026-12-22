@@ -61,7 +61,6 @@ export function InkSwatches({
   );
 }
 
-/** Add Point, then a chip per point that opens its comment. */
 export function PointChips({
   points,
   selected,
@@ -117,7 +116,6 @@ export function PointChips({
   );
 }
 
-/** The open point's comment. Return closes it. */
 export function CommentField({
   point,
   disabled,
@@ -151,7 +149,6 @@ export function CommentField({
   );
 }
 
-/** What to do next, or that saving is under way, or why it failed. */
 export function MarkupHint({ saving, error }: { saving: boolean; error: string | undefined }) {
   const theme = useTheme();
 

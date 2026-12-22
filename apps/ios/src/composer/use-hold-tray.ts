@@ -6,22 +6,13 @@ import { crossfadeTiming } from "../ui/motion.ts";
 import { HOLD_MOTION } from "./hold-tray-geometry.ts";
 import { trayReducer } from "./hold-tray-state.ts";
 
-/** What the tray's gestures drive on the UI thread, shared by the + and the tiles. */
 export interface HoldState {
-  /** 0 with the tiles on the +, 1 with them fanned out. */
   readonly open: SharedValue<number>;
   readonly isOpen: SharedValue<boolean>;
-  /** The tile under the finger, or -1. */
   readonly hovered: SharedValue<number>;
-  /** How far a swipe has pulled the row down. */
   readonly drag: SharedValue<number>;
 }
 
-/**
- * The hold tray's phase and motion. The + opens it with a hold; it then stays open through every
- * finger-up, and only `close` puts it away. `fan` is a worklet, so the hold gesture opens the tray
- * in the frame it fires, and `show` opens it without a hold, for VoiceOver.
- */
 export function useHoldTray() {
   const reduced = useReducedMotion();
   const [phase, dispatch] = useReducer(trayReducer, "hidden");

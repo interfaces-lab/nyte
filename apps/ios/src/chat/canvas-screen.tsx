@@ -28,11 +28,6 @@ type CanvasLoad =
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/**
- * A canvas on its own, dark, under a native header with close. It shows the version it was
- * opened at and stays on it when the agent adds newer ones. Opened without a version, it follows
- * the chat's `canvas.watch` to the latest.
- */
 export function CanvasScreen({
   connection,
   chat,

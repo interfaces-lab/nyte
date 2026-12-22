@@ -1,7 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { statusDot, useTheme } from "./theme.ts";
 
-/** The owner names the pending request. This dot stays attached to its icon at any text size. */
 export function NotificationDot({ ring, symbol }: { ring?: string; symbol?: boolean }) {
   const theme = useTheme();
 

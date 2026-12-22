@@ -16,46 +16,37 @@ import type {
   ModelsView,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
+import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useWarmTranscripts } from "../chat/transcript-keeper.ts";
+import { useChosenProject } from "../composer/projects.ts";
+import type { Projects } from "../composer/projects.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { debounced } from "../store/kept.ts";
 import { saveWhenBackgrounded } from "../store/quiet.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { readKeptChats, writeKeptChats } from "./kept-chats.ts";
 import type { WatchedChats } from "./kept-chats.ts";
+import { activityAt, chatMarks } from "./sessions.ts";
 
-/**
- * The server's chat list, what waits on the owner, the folders and the models, each watched once
- * for every screen, the sidebar, the tray, the banner and the composer.
- */
 export interface ServerFeeds {
   readonly connection: Connection;
   readonly chats: FeedState<ChatsListChange & { readonly limit: number }>;
-  /**
-   * The chats list to draw: the watched one, or until it arrives the one kept from the last time
-   * the server sent it. Only `chats` says what the server holds now.
-   */
   readonly shownChats: WatchedChats | undefined;
-  /** The shown chats with the pinned ones the page leaves out, or none before any list. */
   readonly listed: readonly ChatsRow[];
+  readonly roots: readonly ChatsRow[];
+  readonly marks: ChatMarks;
+  readonly projects: Projects;
   readonly activity: FeedState<ActivityListed>;
   readonly workspaces: FeedState<WorkspacesWorkspaceList>;
-  /** The providers, their models and the default new chats start on. */
   readonly models: FeedState<ModelsView>;
-  /** How many root chats the watch asks for; the snapshot's own `limit` trails it while more load. */
   readonly limit: number;
-  /** Watches more of the older chats once the current page is in. */
   readonly loadMore: () => void;
 }
 
 const Feeds = createContext<ServerFeeds | undefined>(undefined);
 
-/**
- * Watches the feeds for everything under it. The root layout mounts it just inside `HostProvider`,
- * around the surfaces, the stack and the waiting banner, so they share one watch of each.
- */
 export function ServerFeedsProvider({ children }: { children: ReactNode }) {
-  const { connection } = useHost();
+  const { connection, store } = useHost();
   const watch = useWatchLimit();
   const chats = useChatsFeed(connection, watch.limit);
   const kept = useKeptChats(chats, watch.limit);
@@ -64,6 +55,11 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
   const workspaces = useWorkspacesFeed(connection);
   const models = useModelsFeed(connection);
   const listed = shownChats === undefined ? NO_CHATS : withPinned(shownChats);
+  const roots = listed
+    .filter((row) => row.parent === undefined && row.archived !== true)
+    .toSorted((left, right) => activityAt(right) - activityAt(left));
+  const marks = chatMarks(listed, activity.status === "ready" ? activity.data.records : []);
+  const projects = useChosenProject(store, workspaces, roots);
   useWarmTranscripts(chats.status === "ready" ? listed : NO_CHATS);
 
   return (
@@ -73,6 +69,9 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
         chats,
         shownChats,
         listed,
+        roots,
+        marks,
+        projects,
         activity,
         workspaces,
         models,
@@ -122,7 +121,10 @@ export function useServerFeeds(): ServerFeeds {
   return feeds;
 }
 
-/** The page of chats with the pinned ones it leaves out. */
+export function useProjects(): Projects {
+  return useServerFeeds().projects;
+}
+
 export function withPinned({ chats, pinned }: ChatsListChange): readonly ChatsRow[] {
   const ids = new Set(chats.map((row) => row.id));
 

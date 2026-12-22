@@ -23,11 +23,6 @@ type SettledKey =
 
 type SettledSnapshot = ChatsChange & Record<Exclude<keyof ChatsChange, SettledKey | "live">, never>;
 
-/**
- * Whether two snapshots hold the same objects in every field but `live`, the part still streaming.
- * The kept copy leaves `live` out, so a change there alone needs no write. The parameter type
- * stops compiling when `ChatsChange` gains a field this doesn't compare.
- */
 export function sameSettledSnapshot(a: SettledSnapshot, b: SettledSnapshot): boolean {
   return (
     a === b ||
@@ -47,23 +42,42 @@ export function sameSettledSnapshot(a: SettledSnapshot, b: SettledSnapshot): boo
 const transcripts = keptGroup<ChatsChange>({
   name: "transcript",
   version: `${String(FORMAT)}:${String(api.revision)}`,
-  limit: 20,
+  limit: 40,
   maxBytes: KEPT_TRANSCRIPT_BYTES,
 });
 
+const marks = keptGroup<Readonly<Record<string, string>>>({
+  name: "transcript-marks",
+  version: `${String(FORMAT)}:${String(api.revision)}`,
+  limit: 1,
+  maxBytes: 16 * 1024,
+});
+
+const MARKS = "marks";
+
 const EARLIER_KEY_BYTES = ',"earlier":'.length;
 
-/** The snapshot kept for `chat`, or undefined when none is kept in the current format. */
+export function hasKeptTranscript(storage: KeptStorage, chat: IdChat): boolean {
+  return transcripts.has(storage, chat);
+}
+
+export function readTranscriptMarks(storage: KeptStorage): ReadonlyMap<IdChat, string> {
+  return new Map(Object.entries(marks.read(storage, MARKS) ?? {}));
+}
+
+export function writeTranscriptMarks(
+  storage: KeptStorage,
+  read: ReadonlyMap<IdChat, string>,
+): void {
+  const held = [...read].filter(([chat]) => transcripts.has(storage, chat));
+
+  marks.write(storage, MARKS, Object.fromEntries(held));
+}
+
 export function readKeptTranscript(storage: KeptStorage, chat: IdChat): ChatsChange | undefined {
   return transcripts.read(storage, chat);
 }
 
-/**
- * Keeps `snapshot` for `chat` without its live stream, dropping its oldest turns until it fits
- * `maxBytes`. With older turns left out, the kept snapshot offers no earlier page, since its cursor
- * no longer meets the turns kept. Each turn is turned into JSON once, and that same text is both
- * measured and written. Returns false when the snapshot is too big to keep even without turns.
- */
 export function writeKeptTranscript(
   storage: KeptStorage,
   chat: IdChat,

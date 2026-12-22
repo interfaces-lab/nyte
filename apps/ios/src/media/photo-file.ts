@@ -12,11 +12,6 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 
 const DATA_URI = /^data:([^;,]+)(;[^,]*)?,(.*)$/su;
 
-/**
- * The name a photo is written under to share or save it: its own name without its extension, made
- * safe for a file URL, then the extension its MIME type calls for. Photos picks the media type from
- * that extension, so it has to match the bytes.
- */
 export function photoFileName(name: string | undefined, mime: string): string {
   const extension = EXTENSIONS[mime.toLowerCase()] ?? "jpg";
   const stem = (name ?? "")
@@ -27,7 +22,6 @@ export function photoFileName(name: string | undefined, mime: string): string {
   return `${stem === "" ? "Photo" : stem}.${extension}`;
 }
 
-/** The MIME type and bytes a base64 `data:` URI holds, or undefined for any other URI. */
 export function dataUriBytes(uri: string): { mime: string; bytes: Uint8Array } | undefined {
   const match = DATA_URI.exec(uri);
 

@@ -1,5 +1,3 @@
-/** Pure scroll-away state machine for `MessageScroller`. */
-
 export interface ScrollAwayState {
   readonly away: boolean;
   readonly dragging: boolean;

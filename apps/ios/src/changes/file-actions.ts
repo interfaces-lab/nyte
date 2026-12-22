@@ -17,12 +17,10 @@ interface FileAction {
   readonly title: string;
   readonly systemImage: SFSymbol;
   readonly destructive: boolean;
-  /** Whether it reads or changes the host, so it waits while the host is out of reach. */
   readonly needsHost: boolean;
   readonly run: () => void;
 }
 
-/** A file row's context menu: its items, and why those that need the host can't run now. */
 export interface FileMenu {
   readonly actions: readonly FileAction[];
   readonly refusal: string | undefined;
@@ -30,11 +28,9 @@ export interface FileMenu {
 
 export interface FileActions {
   readonly menu: (file: FileChange) => FileMenu;
-  /** The file Quick Look is downloading, which shows busy. */
   readonly previewing: string | undefined;
 }
 
-/** The screen's file actions, which every file row reads. */
 export const FileActionsContext = createContext<FileActions | undefined>(undefined);
 
 export function useFileActionsContext(): FileActions {
@@ -45,18 +41,12 @@ export function useFileActionsContext(): FileActions {
   return actions;
 }
 
-/**
- * Quick Look, Copy Path and, for a file the working tree changed, Discard Changes, for the files of
- * the repository at `root` that the chat's `folder` sits in. Quick Look and Discard need the host,
- * so they refuse while it is out of reach.
- */
 export function useFileActions({
   folder,
   root,
   away,
 }: {
   folder: string | undefined;
-  /** The repository's root, which the listed paths start from. */
   root: string | undefined;
   away: string | undefined;
 }): FileActions {

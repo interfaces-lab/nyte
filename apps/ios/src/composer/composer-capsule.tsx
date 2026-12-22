@@ -15,12 +15,17 @@ import Animated, {
   interpolate,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
+  useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import { useKeyboardHandler } from "react-native-keyboard-controller";
 import { scheduleOnRN } from "react-native-worklets";
 import { html, css } from "react-strict-dom";
+import { useComposerFold } from "../inbox/composer-fold.tsx";
 import { GlassSurface } from "../ui/glass.tsx";
 import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
 import {
@@ -36,7 +41,7 @@ import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
 import { useComposerContext } from "./composer-context.ts";
-import { ADD, CAPSULE, FIELD, STRIP, cardTop } from "./composer-geometry.ts";
+import { ADD, CAPSULE, FIELD, OPEN, STRIP, cardTop } from "./composer-geometry.ts";
 import { WAVEFORM_LEVELS, formatElapsed, waveHeight } from "./dictation.ts";
 import { HoldTray } from "./hold-tray.tsx";
 import { StagedFileChip } from "./staged-file.tsx";
@@ -49,13 +54,16 @@ const WAVE_INDICES = Array.from({ length: WAVEFORM_LEVELS }, (_, index) => index
 
 const REMEASURE_NUDGE = 0.01;
 
+const SHRUNK = sizes.target + space.tight;
+
+const SHRINK_FADE = 0.3;
+
 const MAX_INPUT_VIEWPORT_SHARE = 0.28;
 
-/**
- * The input, with + and the trailing control on its line at rest. While composing, the text takes
- * the whole line and +, the model and folder chips and Send share the line under it. The field
- * stays the first child of one view either way, so it keeps focus as the layout changes.
- */
+const FIELD_INSET = (sizes.target - ADD.glyph - space.tight) / 2;
+
+const SLIDE = sizes.target + space.tight - FIELD_INSET;
+
 export function ComposerCapsule({
   placeholder,
   options,
@@ -100,21 +108,103 @@ export function ComposerCapsule({
   // WARNING: never set pointerEvents="none" on an ancestor of Field; RCTViewComponentView maps it to userInteractionEnabled=NO, which forces RCTUITextView to resign first responder and dismisses the keyboard hosting OverKeyboardView.
   const panelSuppressed = surface.shown && panelTransforming;
 
+  const { expanded } = composer;
+  const fold = useComposerFold();
+  const amount = fold?.amount;
+  const folded = fold?.folded === true;
+  const foldedWidth = fold?.width ?? 0;
+  const busy = expanded || composer.status !== undefined || surface.shown;
+
+  const holdOpen = useEffectEvent((held: boolean) => fold?.hold(held));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a draft, an open panel or a note keeps the composer open over the home bar
+  useEffect(() => {
+    if (!screenFocused || !busy) return;
+    holdOpen(true);
+
+    return () => holdOpen(false);
+  }, [screenFocused, busy]);
+
+  const rest = fieldRestHeight(window.fontScale);
+  const drop = space.control + (rest + SHRUNK) / 2;
+  const open = useSharedValue(expanded ? 1 : 0);
+  const pressed = useSharedValue(0);
+  const touched = useSharedValue(0);
+  const text = useSharedValue(rest);
+  const controls = useSharedValue<number>(sizes.target);
+
+  const target = useRef(expanded);
+
+  const spring = (opens: boolean) => {
+    if (target.current === opens) return;
+    target.current = opens;
+    const to = opens ? 1 : 0;
+    open.set(reduced ? to : withSpring(to, OPEN.spring));
+  };
+
+  const follow = useEffectEvent(spring);
+
+  useKeyboardHandler(
+    {
+      onStart: (event) => {
+        "worklet";
+        if (event.height <= 0 || Date.now() - touched.get() > OPEN.touchMs) return;
+        touched.set(0);
+        open.set(reduced ? 1 : withSpring(1, OPEN.spring));
+      },
+    },
+    [reduced],
+  );
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows a draft, a dictation or a blur; focus springs it open before this render
+  useLayoutEffect(() => follow(expanded), [expanded]);
+
+  const height = useDerivedValue(() =>
+    interpolate(open.get(), [0, 1], [rest, text.get() + controls.get()]),
+  );
+
+  useAnimatedReaction(
+    () => height.get(),
+    (next) => body.set(next),
+  );
+
   const transformScaleStyle = useAnimatedStyle(() => {
     const ext = surface.extend.get();
+    const swell = interpolate(pressed.get(), [0, 1], [1, OPEN.pressedScale]);
+
+    const by = amount?.get() ?? 0;
 
     return {
-      transform: [{ scale: reduced ? 1 : 1 - 0.04 * ext }],
+      marginStart: by * (card.width - foldedWidth),
+      transform: [{ translateY: by * drop }, { scale: reduced ? 1 : (1 - 0.04 * ext) * swell }],
     };
   });
 
+  const bodyStyle = useAnimatedStyle(() => ({ height: height.get() }));
+
+  const fieldStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: interpolate(open.get(), [0, 1], [I18nManager.isRTL ? -SLIDE : SLIDE, 0]) },
+    ],
+  }));
+
+  const optionsStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(open.get(), [OPEN.optionsFrom, 1], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const swell = (down: boolean) => {
+    touched.set(Date.now());
+    pressed.set(withTiming(down ? 1 : 0, OPEN.press));
+  };
+
   const innerFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      surface.extend.get(),
-      reduced ? [0, 0.5] : [0, 0.35],
-      [1, 0],
-      Extrapolation.CLAMP,
-    ),
+    opacity:
+      interpolate(
+        surface.extend.get(),
+        reduced ? [0, 0.5] : [0, 0.35],
+        [1, 0],
+        Extrapolation.CLAMP,
+      ) * interpolate(amount?.get() ?? 0, [0, SHRINK_FADE], [1, 0], Extrapolation.CLAMP),
   }));
 
   const windowStyle = useAnimatedStyle(() => ({
@@ -125,6 +215,7 @@ export function ComposerCapsule({
   return (
     <View
       ref={capsule}
+      pointerEvents="box-none"
       style={frame.capsule}
       onAccessibilityEscape={composer.attachments.dismiss}
       onLayout={() =>
@@ -138,34 +229,34 @@ export function ComposerCapsule({
         importantForAccessibility={panelSuppressed ? "no-hide-descendants" : "auto"}
         style={transformScaleStyle}
       >
-        <GlassSurface
-          variant={composer.expanded ? "capsule" : "compact"}
-          suppressed={panelSuppressed}
-        >
+        <GlassSurface suppressed={panelSuppressed || folded}>
           <Animated.View style={[frame.inside, innerFadeStyle]}>
             <AttachmentStrip />
-            <View onLayout={(event) => body.set(event.nativeEvent.layout.height)}>
-              {composer.dictation.recording ? <DictationLine /> : null}
-              <View style={composer.expanded ? undefined : frame.inline}>
-                <Field placeholder={placeholder} />
-                {composer.expanded ? (
-                  <View style={frame.controls}>
-                    <AddButton />
-                    <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
-                    <TrailingAction />
-                  </View>
-                ) : (
-                  <>
-                    <View style={frame.leading}>
-                      <AddButton />
-                    </View>
-                    <View style={frame.trailing}>
-                      <TrailingAction />
-                    </View>
-                  </>
-                )}
+            <Animated.View style={[frame.body, bodyStyle]}>
+              <Animated.View
+                onLayout={(event) => text.set(event.nativeEvent.layout.height)}
+                style={[frame.text, fieldStyle]}
+              >
+                {composer.dictation.recording ? <DictationLine /> : null}
+                <Field placeholder={placeholder} onPress={swell} onFocus={() => spring(true)} />
+              </Animated.View>
+              <View
+                pointerEvents="box-none"
+                onLayout={(event) => controls.set(event.nativeEvent.layout.height)}
+                style={[frame.controls, largeText && frame.controlsLarge]}
+              >
+                <AddButton />
+                <Animated.View
+                  pointerEvents={expanded ? "auto" : "none"}
+                  accessibilityElementsHidden={!expanded}
+                  importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
+                  style={[frame.options, largeText && frame.optionsColumn, optionsStyle]}
+                >
+                  {options}
+                </Animated.View>
+                <TrailingAction />
               </View>
-            </View>
+            </Animated.View>
           </Animated.View>
         </GlassSurface>
       </Animated.View>
@@ -271,7 +362,19 @@ function WaveBar({
   return <Animated.View style={[frame.waveBar, { backgroundColor: color }, barStyle]} />;
 }
 
-function Field({ placeholder }: { placeholder: string }) {
+function fieldRestHeight(fontScale: number): number {
+  return Math.max(sizes.target, typeScale.body.lineHeight * fontScale + FIELD.textBlock * 2);
+}
+
+function Field({
+  placeholder,
+  onPress,
+  onFocus,
+}: {
+  placeholder: string;
+  onPress: (down: boolean) => void;
+  onFocus: () => void;
+}) {
   const theme = useTheme();
   const dark = useColorScheme() === "dark";
   const window = useWindowDimensions();
@@ -281,16 +384,26 @@ function Field({ placeholder }: { placeholder: string }) {
   const dictating = composer.phase.kind === "dictating";
   const lineHeight = typeScale.body.lineHeight * fontScale;
   const verticalPad = FIELD.textBlock;
-  const minHeight = Math.max(sizes.target, lineHeight + verticalPad * 2);
+  const minHeight = fieldRestHeight(fontScale);
   const maxTextHeight = Math.min(
     lineHeight * CAPSULE.maxLines,
     Math.max(lineHeight * 2, window.height * MAX_INPUT_VIEWPORT_SHARE),
   );
   const maxHeight = maxTextHeight + verticalPad * 2;
   const input = useRef<TextInputInstance>(null);
+  const fold = useComposerFold();
   const placed = field.placedCaret;
   const typed = useRef(field.value);
   const [remeasure, setRemeasure] = useState(false);
+
+  const offerField = useEffectEvent((focus: () => void) => fold?.offerField(focus));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the home bar's compose button focuses the field on screen
+  useEffect(() => {
+    if (!field.screenFocused) return;
+
+    return offerField(() => input.current?.focus());
+  }, [field.screenFocused]);
 
   const clearPlacedCaret = useEffectEvent(() => field.onPlacedCaret());
 
@@ -336,7 +449,7 @@ function Field({ placeholder }: { placeholder: string }) {
   return (
     <Pressable
       accessible={false}
-      style={[frame.field, composer.expanded && frame.fieldStacked]}
+      style={[frame.field, !composer.expanded && frame.fieldResting]}
       onPress={focusField}
     >
       <TextInput
@@ -349,12 +462,7 @@ function Field({ placeholder }: { placeholder: string }) {
             height: composer.expanded ? undefined : minHeight,
             minHeight: minHeight + (remeasure ? REMEASURE_NUDGE : 0),
             maxHeight,
-            textAlign:
-              !composer.expanded && field.value === ""
-                ? "center"
-                : I18nManager.isRTL
-                  ? "right"
-                  : "left",
+            textAlign: I18nManager.isRTL ? "right" : "left",
             color: dictating ? theme.link : theme.label,
           },
         ]}
@@ -364,7 +472,12 @@ function Field({ placeholder }: { placeholder: string }) {
           field.onChangeText(text);
         }}
         onSelectionChange={(event) => field.onSelectionChange(event.nativeEvent.selection.end)}
-        onFocus={field.onFocus}
+        onPressIn={() => onPress(true)}
+        onPressOut={() => onPress(false)}
+        onFocus={() => {
+          onFocus();
+          field.onFocus();
+        }}
         onBlur={field.onBlur}
         placeholder={placeholder}
         placeholderTextColor={theme.secondaryLabel}
@@ -410,13 +523,18 @@ const frame = StyleSheet.create({
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
-  inline: {
-    paddingStart: sizes.target + space.tight,
-    paddingEnd: sizes.target + space.tight,
+  body: { overflow: "hidden" },
+  text: { position: "absolute", top: 0, start: 0, end: 0 },
+  controls: {
+    position: "absolute",
+    start: 0,
+    end: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.tight,
   },
-  leading: { position: "absolute", start: 0, bottom: 0 },
-  trailing: { position: "absolute", end: 0, bottom: 0 },
-  controls: { flexDirection: "row", alignItems: "center", gap: space.tight },
+  controlsLarge: { alignItems: "flex-end" },
   options: {
     flex: 1,
     minWidth: 0,
@@ -431,14 +549,14 @@ const frame = StyleSheet.create({
     gap: space.control,
     paddingVertical: space.control,
   },
-  fieldStacked: { paddingHorizontal: (sizes.target - ADD.glyph - space.tight) / 2 },
   field: {
     alignSelf: "stretch",
     minWidth: 0,
     minHeight: sizes.target,
     justifyContent: "center",
-    paddingHorizontal: space.tight / 2,
+    paddingHorizontal: FIELD_INSET,
   },
+  fieldResting: { paddingEnd: SLIDE + sizes.target },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,

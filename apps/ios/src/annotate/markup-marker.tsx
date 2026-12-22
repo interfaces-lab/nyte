@@ -19,13 +19,11 @@ const NUDGES = [
   { name: "down", label: "Move down", x: 0, y: NUDGE },
 ] as const;
 
-/** The photo's size in points. */
 export interface Size {
   readonly width: number;
   readonly height: number;
 }
 
-/** A numbered point. It follows the finger while dragged, and VoiceOver moves it with its actions. */
 export function Marker({
   point,
   size,
@@ -73,7 +71,6 @@ export function Marker({
   );
 }
 
-/** The dashed ring round the point whose comment is open, drawn outside the saved image. */
 export function SelectionRing({
   point,
   size,
@@ -97,7 +94,6 @@ export function SelectionRing({
   return <Animated.View pointerEvents="none" style={[frame.ring, placed]} />;
 }
 
-/** A point's number in a filled disc, on the photo and in the point's chip. */
 export function PointNumber({ number }: { number: number }) {
   return (
     <Text size="base" tone="secondary" tabular style={[textTones.inkOnSolid, styles.number]}>

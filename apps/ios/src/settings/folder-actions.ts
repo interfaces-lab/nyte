@@ -9,10 +9,6 @@ import { typedFolder } from "./folder-path.ts";
 
 const BUSY = "A chat in this folder is still working. Stop it, then try again.";
 
-/**
- * Asks for a folder's path on the server's machine and adds it. A path that can't be one, or one
- * the server refuses, asks again with what was typed.
- */
 export function promptAddFolder({
   connection,
   host,
@@ -63,7 +59,6 @@ export function promptAddFolder({
   );
 }
 
-/** Asks for a folder's new name. An empty name keeps the one it has. */
 export function promptRenameFolder(connection: Connection, folder: WorkspacesWorkspace): void {
   const current = projectName(folder);
 
@@ -92,7 +87,6 @@ export function promptRenameFolder(connection: Connection, folder: WorkspacesWor
   );
 }
 
-/** Asks before removing a folder from the server's list. Its chats and its files stay. */
 export function confirmRemoveFolder(connection: Connection, folder: WorkspacesWorkspace): void {
   const name = projectName(folder);
 
@@ -117,7 +111,6 @@ export function confirmRemoveFolder(connection: Connection, folder: WorkspacesWo
   );
 }
 
-/** Pins a folder to the top of the list, or unpins it. */
 export function setFolderPinned(
   connection: Connection,
   folder: WorkspacesWorkspace,
@@ -133,10 +126,6 @@ export function setFolderPinned(
     );
 }
 
-/**
- * Trusts a folder after asking, since its context files and skills then go into every run's prompt,
- * or stops trusting it.
- */
 export function changeFolderTrust(
   connection: Connection,
   folder: WorkspacesWorkspace,

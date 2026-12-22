@@ -18,7 +18,6 @@ const BANNERS = {
   blocked: { icon: "lock.fill", tone: "link" },
 } as const satisfies Record<StatusIcon, { icon: SFSymbol; tone: Tone }>;
 
-/** One passive connection announcement for the whole tab stack. */
 export function StatusLine({
   copy,
   topBleed,

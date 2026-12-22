@@ -32,17 +32,16 @@ import type { ChatsRow } from "@nyte-ai/sdk/server";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { useDrawer } from "../ui/drawer.tsx";
+import { GlassSurface } from "../ui/glass.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
 import { ACCESSIBILITY_FONT_SCALE, rowHeights } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import type { RunState } from "../ui/run-state.ts";
-import { LitTile } from "../ui/lit-tile.tsx";
-import { ProviderTile } from "../ui/provider-tile.tsx";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { SymbolTile } from "../ui/symbol-tile.tsx";
 import {
   commandPanel,
   iconSizes,
-  litTile,
   opacities,
   radii,
   sizes,
@@ -51,7 +50,6 @@ import {
   textTones,
   tokens,
   typeScale,
-  useIconTint,
   useTheme,
 } from "../ui/theme.ts";
 import { commandLabel, paletteItems, paletteCommands } from "./palette-commands.ts";
@@ -65,8 +63,6 @@ import { sessionSummary } from "./sessions.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 const PLACEHOLDER = "Search chats and commands";
-
-const QUIET_STATES: ReadonlySet<RunState> = new Set(["finished", "stale"]);
 
 const DROP = {
   offset: space.slot,
@@ -84,7 +80,6 @@ function drop(): LayoutAnimation {
 
 type PaletteSelection = Exclude<PaletteItem, { kind: "header" }>;
 
-/** Pull and keyboard shortcuts all open the same focused search. */
 export function useCommandPalette(shown: boolean) {
   const drawer = useDrawer();
   const [open, setOpen] = useState(false);
@@ -96,7 +91,6 @@ export function useCommandPalette(shown: boolean) {
   return { open, show, close: () => setOpen(false) };
 }
 
-/** Native command search. Selected actions run only after the presentation has dismissed. */
 export function CommandPalette({
   palette,
   inbox,
@@ -295,7 +289,7 @@ function PaletteContent({
   return (
     <GestureHandlerRootView style={layout.fill}>
       <Host style={StyleSheet.absoluteFill} pointerEvents="none" ignoreSafeArea="all">
-        <Rectangle modifiers={[foregroundStyle({ type: "material", material: "regular" })]} />
+        <Rectangle modifiers={[foregroundStyle({ type: "material", material: "ultraThin" })]} />
       </Host>
       <Pressable
         style={StyleSheet.absoluteFill}
@@ -326,39 +320,41 @@ function PaletteContent({
                 accessibilityViewIsModal
                 onAccessibilityEscape={onClose}
               >
-                <html.div style={[styles.panel, styles.room(height)]}>
-                  <GestureDetector gesture={flingUp}>
-                    <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-                      <html.div style={styles.grabberRow} aria-hidden>
-                        <html.div style={styles.grabber} />
-                      </html.div>
-                      <PaletteSearch
-                        searchInput={searchInput}
-                        query={query}
-                        onChange={typeQuery}
-                        onSubmit={chooseSelected}
-                        onCancel={onClose}
-                        closing={closing}
-                      />
-                      {inbox.copy.shown ? (
-                        <Text size="base" tone="secondary" tabular style={styles.connection}>
-                          {[inbox.copy.title, inbox.updated]
-                            .filter((part) => part !== undefined)
-                            .join(" · ")}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </GestureDetector>
-                  <PaletteResults
-                    items={items}
-                    onHeight={setResultsHeight}
-                    needle={needle}
-                    selected={highlighted}
-                    staleSince={shownStaleSince}
-                    onChoose={chooseItem}
-                    results={results}
-                  />
-                </html.div>
+                <GlassSurface>
+                  <html.div style={[styles.panel, styles.room(height)]}>
+                    <GestureDetector gesture={flingUp}>
+                      <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
+                        <html.div style={styles.grabberRow} aria-hidden>
+                          <html.div style={styles.grabber} />
+                        </html.div>
+                        <PaletteSearch
+                          searchInput={searchInput}
+                          query={query}
+                          onChange={typeQuery}
+                          onSubmit={chooseSelected}
+                          onCancel={onClose}
+                          closing={closing}
+                        />
+                        {inbox.copy.shown ? (
+                          <Text size="base" tone="secondary" tabular style={styles.connection}>
+                            {[inbox.copy.title, inbox.updated]
+                              .filter((part) => part !== undefined)
+                              .join(" · ")}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </GestureDetector>
+                    <PaletteResults
+                      items={items}
+                      onHeight={setResultsHeight}
+                      needle={needle}
+                      selected={highlighted}
+                      staleSince={shownStaleSince}
+                      onChoose={chooseItem}
+                      results={results}
+                    />
+                  </html.div>
+                </GlassSurface>
               </Animated.View>
             </Inset>
           </View>
@@ -493,7 +489,7 @@ function PaletteResults({
             return (
               <PaletteChoice
                 accessibilityLabel={commandLabel(item.command)}
-                leading={<CommandTile command={item.command} />}
+                leading={<SymbolTile symbol={item.command.icon} tile={item.command.tile} />}
                 title={item.command.label}
                 needle={needle}
                 highlighted={item.key === selected}
@@ -551,45 +547,31 @@ function ChatChoice({
   staleSince: number | undefined;
   onPress: () => void;
 }) {
-  const theme = useTheme();
   const large = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
   const { title: name, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
-  const quiet = QUIET_STATES.has(state);
+  const plain = state === "working" || state === "finished";
 
   return (
     <PaletteChoice
       accessibilityLabel={`${name}, ${status}`}
-      leading={
-        <ProviderTile
-          provider={undefined}
-          status={state}
-          ring={highlighted ? theme.buttonFill : theme.elevated}
-        />
-      }
+      leading={<StatusGlyph status={state} size="row" quiet={state === "finished"} />}
       title={name}
       needle={needle}
       highlighted={highlighted}
       trailing={
-        <Text
-          size="sm"
-          tone="secondary"
-          weight="medium"
-          style={[!quiet && textTones[runStateTones[state]], !large && styles.state]}
-        >
-          {status}
-        </Text>
+        plain ? undefined : (
+          <Text
+            size="sm"
+            tone="secondary"
+            weight="medium"
+            style={[textTones[runStateTones[state]], !large && styles.state]}
+          >
+            {status}
+          </Text>
+        )
       }
       onPress={onPress}
     />
-  );
-}
-
-function CommandTile({ command }: { command: PaletteCommand }) {
-  const tint = useIconTint(command.tint);
-  return (
-    <LitTile tint={tint}>
-      <SymbolView name={command.icon} size={litTile.glyph} tintColor={tint.ink} weight="semibold" />
-    </LitTile>
   );
 }
 
@@ -698,10 +680,8 @@ const styles = css.create({
     paddingTop: space.control,
     paddingInline: commandPanel.inset,
     paddingBottom: space.slot,
-    borderRadius: commandPanel.radius,
+    borderRadius: radii.composer,
     borderCurve: "continuous",
-    backgroundColor: tokens.elevated,
-    boxShadow: tokens.elevatedShadow,
   },
   room: (height: number) => ({ height, maxHeight: height }),
   connection: { margin: 0, paddingInline: space.tight, paddingBottom: space.control },

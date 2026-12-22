@@ -3,7 +3,6 @@ import type { ChatsListChange } from "@nyte-ai/sdk/server";
 import { keptGroup } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
 
-/** The chats list as `chats.watch` sent it, with the number of root chats it asked for. */
 export type WatchedChats = ChatsListChange & { readonly limit: number };
 
 const KEPT_ROWS = 100;
@@ -21,7 +20,6 @@ const lists = keptGroup<WatchedChats>({
   maxBytes: KEPT_CHATS_BYTES,
 });
 
-/** The chats list kept from the last time the server sent it, cut to the `limit` the watch asks for now. */
 export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats | undefined {
   const kept = lists.read(storage, LIST);
 
@@ -35,7 +33,6 @@ export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats
   };
 }
 
-/** Keeps the chats list the server sent, up to its first hundred chats. */
 export function writeKeptChats(storage: KeptStorage, list: WatchedChats): boolean {
   const kept: WatchedChats =
     list.chats.length > KEPT_ROWS

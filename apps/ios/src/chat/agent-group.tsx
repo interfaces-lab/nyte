@@ -22,11 +22,6 @@ import type { Agent } from "./agent-status.ts";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * Subagents this chat started together, from the calls that started them. Each one still working,
- * waiting on the person or failed has its own row; finished ones fold into one line that opens to
- * them, once there are two.
- */
 export function AgentGroup({ calls }: { calls: readonly ToolPart[] }) {
   const tasks = useChatTasks();
   const [open, setOpen] = useState(false);
@@ -54,7 +49,6 @@ export function AgentGroup({ calls }: { calls: readonly ToolPart[] }) {
   );
 }
 
-/** One subagent: its state's mark, its title, and how it stands. It opens the subagent's chat. */
 export function AgentRow({ agent }: { agent: Agent }) {
   const shown = useIsFocused();
   const startedAt = running(agent.state) ? agent.startedAt : undefined;

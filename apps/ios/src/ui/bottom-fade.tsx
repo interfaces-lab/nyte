@@ -4,7 +4,6 @@ import { useReduceTransparency } from "./glass.tsx";
 import { useScreenInsets } from "./layout.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
-/** Soft progressive scroll edge at the bottom of a scrolling list behind the tray. */
 export function BottomFade() {
   const { paper } = useTheme();
   const opaque = useReduceTransparency();

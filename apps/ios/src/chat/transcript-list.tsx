@@ -18,11 +18,6 @@ import { createTranscriptItems } from "./transcript-items.ts";
 
 const NO_REPORTS: ReadonlySet<IdRun> = new Set();
 
-/**
- * The chat's rows in a list that follows new ones, with older turns read as it nears the top. The
- * reply the person hadn't read when the chat opened gets a divider, and the chat is marked read
- * while its end shows.
- */
 export function Transcript() {
   const insets = useScreenInsets();
   const active = useActiveChat();

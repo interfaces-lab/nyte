@@ -7,7 +7,8 @@ import { css, html } from "react-strict-dom";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { formatTimeAgo, groupByWorkspace } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
-import { useDrawer } from "../ui/drawer.tsx";
+import { useHostPresentation } from "../computers/host-context.tsx";
+import { useDrawer, useDrawerAwake } from "../ui/drawer.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset, LayoutModalBoundary } from "../ui/layout.tsx";
@@ -17,39 +18,56 @@ import {
   opacities,
   radii,
   sidebarMetrics,
-  sizes,
   space,
   textStyles,
   textTones,
   tokens,
 } from "../ui/theme.ts";
-import type { InboxFilter } from "./inbox-data.ts";
-import { useInbox } from "./inbox-data.ts";
-import { INBOX_TABS } from "./inbox-navigation.ts";
-import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
+import { folderName, useInboxClock } from "./inbox-data.ts";
+import { INBOX_TAB } from "./inbox-navigation.ts";
+import { useServerFeeds } from "./server-feeds.tsx";
+import type { ServerFeeds } from "./server-feeds.tsx";
 import { activityAt, sessionSummary } from "./sessions.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 const PAGE = 5;
 
 const HOME = "home";
 
-const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
-
 export function HomeSidebar() {
+  const awake = useDrawerAwake();
+  const feeds = useServerFeeds();
+  const [held, setHeld] = useState(feeds);
+  const [mounted, setMounted] = useState(false);
+
+  if (awake && held !== feeds) setHeld(feeds);
+
+  useMountEffect(() => {
+    const idle = requestIdleCallback(() => setMounted(true));
+
+    return () => cancelIdleCallback(idle);
+  });
+
+  return mounted || awake ? <SidebarPanel feeds={held} awake={awake} /> : null;
+}
+
+function SidebarPanel({ feeds, awake }: { feeds: ServerFeeds; awake: boolean }) {
   const insets = useSafeAreaInsets();
-  const inbox = useInbox(EVERY_CHAT);
+  const { roots, marks, projects } = feeds;
+  const now = useInboxClock(awake);
+  const staleSince = useHostPresentation((host) => host.since);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<ReadonlyMap<string, number>>(new Map());
 
-  const recent = inbox.chats.toSorted((left, right) => activityAt(right) - activityAt(left));
-  const pinned = recent.filter((row) => row.pinned === true);
+  const folders = projects.kind === "ready" ? projects.all : [];
+  const pinned = roots.filter((row) => row.pinned === true);
   const workspaces = groupByWorkspace(
-    recent.filter((row) => row.pinned !== true),
-    inbox.folders.kind === "ready" ? inbox.folders.all : [],
+    roots.filter((row) => row.pinned !== true),
+    folders,
   ).map((group) => ({
     key: group.workspace ?? HOME,
-    workspace: group.workspace,
+    name: folderName(folders, group.workspace),
     rows: group.sessions,
   }));
 
@@ -80,15 +98,14 @@ export function HomeSidebar() {
                     <SidebarRow
                       key={row.id}
                       row={row}
-                      mark={inbox.marks(row)}
-                      now={inbox.now}
-                      staleSince={inbox.staleSince}
+                      mark={marks(row)}
+                      now={now}
+                      staleSince={staleSince}
                     />
                   ))}
                 </html.section>
               )}
               {workspaces.map((group) => {
-                const name = inbox.nameProject(group.workspace);
                 const open = !folded.has(group.key);
                 const limit = shown.get(group.key) ?? PAGE;
                 const hidden = group.rows.length - limit;
@@ -97,7 +114,7 @@ export function HomeSidebar() {
                   <html.section key={group.key}>
                     <SectionHeader
                       symbol="folder"
-                      name={name}
+                      name={group.name}
                       fold={{ open, toggle: () => fold(group.key) }}
                     />
                     {open
@@ -107,9 +124,9 @@ export function HomeSidebar() {
                             <SidebarRow
                               key={row.id}
                               row={row}
-                              mark={inbox.marks(row)}
-                              now={inbox.now}
-                              staleSince={inbox.staleSince}
+                              mark={marks(row)}
+                              now={now}
+                              staleSince={staleSince}
                             />
                           ))
                       : null}
@@ -137,33 +154,9 @@ export function HomeSidebar() {
 
 function SidebarNavigation() {
   const drawer = useDrawer();
-  const navigation = useInboxTabNavigation();
 
   return (
     <html.div style={styles.navigation}>
-      <html.div style={styles.destinations}>
-        {INBOX_TABS.map((tab, index) => {
-          const selected = navigation.current === index;
-
-          return (
-            <Pressable
-              key={tab.name}
-              accessibilityRole="button"
-              accessibilityLabel={tab.section.label}
-              accessibilityState={{ selected }}
-              onPress={() => drawer?.navigate(() => navigation.select(index))}
-            >
-              {({ pressed }) => (
-                <NavigationRow
-                  symbol={selected ? tab.section.chosenIcon : tab.section.icon}
-                  label={tab.section.label}
-                  pressed={pressed}
-                />
-              )}
-            </Pressable>
-          );
-        })}
-      </html.div>
       <html.div style={styles.close}>
         <GlassButton
           label="Close sidebar"
@@ -177,44 +170,17 @@ function SidebarNavigation() {
   );
 }
 
-function NavigationRow({
-  symbol,
-  label,
-  pressed,
-}: {
-  symbol: SFSymbol;
-  label: string;
-  pressed: boolean;
-}) {
-  return (
-    <html.div style={[styles.navRow, pressed && styles.pressedRow]} aria-hidden>
-      <html.div style={styles.navGlyph}>
-        <Glyph name={symbol} size="navigation" tone="label" />
-      </html.div>
-      <html.span style={[textStyles.sidebarNav, styles.navLabel]}>{label}</html.span>
-    </html.div>
-  );
-}
-
 function SidebarActions() {
   const drawer = useDrawer();
-  const navigation = useInboxTabNavigation();
 
   return (
     <html.div style={styles.actions}>
-      <GlassButton
-        label="Settings"
-        iconOnly
-        systemImage="gearshape"
-        size="target"
-        onPress={() => drawer?.navigate(() => router.push("/settings"))}
-      />
       <GlassButton
         label="New"
         systemImage="square.and.pencil"
         size="target"
         prominent
-        onPress={() => drawer?.navigate(() => router.push(navigation.newHref))}
+        onPress={() => drawer?.navigate(() => router.push(INBOX_TAB.newHref))}
       />
     </html.div>
   );
@@ -359,6 +325,7 @@ const styles = css.create({
     display: "flex",
     flexDirection: "row",
     alignItems: "flex-start",
+    justifyContent: "flex-end",
     paddingTop: sidebarMetrics.navTop,
     paddingBottom: sidebarMetrics.navBelow,
     gap: space.slot,
@@ -369,29 +336,6 @@ const styles = css.create({
     justifyContent: "center",
     minHeight: sidebarMetrics.navRow,
   },
-  destinations: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  navRow: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: sidebarMetrics.navRow,
-    gap: sidebarMetrics.navGap,
-    borderRadius: radii.code,
-  },
-  navGlyph: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.glyphSlot,
-    flexShrink: 0,
-  },
-  navLabel: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   lists: {
     display: "flex",
     flexDirection: "column",
@@ -463,13 +407,7 @@ const styles = css.create({
     flexShrink: 0,
     paddingTop: space.control,
   },
-  actions: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.gutter,
-  },
+  actions: { display: "flex", flexDirection: "row", justifyContent: "flex-end" },
   pressedRow: { backgroundColor: tokens.translucentCard },
   pressedButton: { opacity: opacities.pressed },
 });

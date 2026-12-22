@@ -4,26 +4,21 @@ import { useTheme } from "../ui/theme.ts";
 import { HostMenu } from "./host-menu.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox } from "./inbox-data.ts";
-import type { InboxSearch } from "./inbox-search.ts";
 
-/** Folder selection narrows either scope. The eye changes scope with one tap. */
 export function InboxToolbar({
   inbox,
   actions,
-  search,
   primary,
   chatScope,
   workspace,
 }: {
   inbox: Inbox;
   actions: InboxActions;
-  search?: InboxSearch;
   primary: boolean;
   chatScope?: "all" | "active";
   workspace?: IdWorkspace;
 }) {
   const theme = useTheme();
-  const active = chatScope === "active";
   const selected = inbox.projects.find((project) => project.workspace === workspace);
 
   return (
@@ -70,19 +65,6 @@ export function InboxToolbar({
             </Stack.Toolbar.Menu>
           </Stack.Toolbar.Menu>
         )}
-        {chatScope === undefined ? null : (
-          <Stack.Toolbar.Button
-            icon={active ? "eye.fill" : "eye"}
-            selected={active}
-            tintColor={active ? theme.link : theme.label}
-            separateBackground
-            accessibilityLabel="Active chats only"
-            accessibilityHint={active ? "Show all chats" : "Show active chats"}
-            onPress={() => actions.show(active ? "all" : "active")}
-          >
-            Active chats only
-          </Stack.Toolbar.Button>
-        )}
         {chatScope === undefined ? (
           <Stack.Toolbar.Button
             icon="square.and.pencil"
@@ -97,13 +79,6 @@ export function InboxToolbar({
           </Stack.Toolbar.Button>
         ) : null}
       </Stack.Toolbar>
-      {search === undefined ? null : (
-        <Stack.SearchBar
-          placeholder="Search chats"
-          onCancelButtonPress={search.cancel}
-          onChangeText={(event) => search.type(event.nativeEvent.text)}
-        />
-      )}
     </>
   );
 }

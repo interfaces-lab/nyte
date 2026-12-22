@@ -165,14 +165,6 @@ function measureCell(cell: ViewInstance | undefined): Promise<AttachmentFrame | 
   });
 }
 
-/**
- * The library's recent photos and videos inside the grown capsule. A video carries how long it
- * runs, and goes into the strip as a chip that exports it small enough to send. Tapping one puts it in the strip below,
- * flying there from its cell, and marks the cell with its place in the strip; tapping it again
- * takes it back out. Holding one lifts it out full size over a blur, with Add or Remove under it. Nothing waits for a confirmation, so the field and Send stay live throughout.
- * A cell's tap is a Gesture Handler gesture, not a responder, so the list keeps the keyboard up for
- * every touch rather than only the ones a responder handles.
- */
 export function AttachmentPhotoGrid({
   photos,
   width,

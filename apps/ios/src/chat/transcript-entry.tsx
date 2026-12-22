@@ -13,7 +13,6 @@ import type { TranscriptRow } from "./transcript-items.ts";
 import { UserMessage } from "./user-message.tsx";
 import { WorkLine } from "./work-line.tsx";
 
-/** One transcript row. An answer sits close under the work line that produced it. */
 export function TranscriptEntry({ row, afterWork }: { row: TranscriptRow; afterWork: boolean }) {
   return (
     <html.div style={[styles.entry, afterWork && row.kind === "answer" && styles.underWork]}>

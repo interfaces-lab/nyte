@@ -16,17 +16,10 @@ import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { ImageRemoved, attachmentQueryKey, loadAttachment } from "./reply-images.ts";
 import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
-import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 const THUMB = 180;
 
-/**
- * The files a message carries, each as a square thumbnail, read from the server's
- * `/api/attachments`. Tapping an image opens the message's images full screen from that one, and
- * tapping another file opens it in Quick Look. Holding any of them opens the message's context
- * menu with `choices`, which VoiceOver offers as actions too.
- */
 export function MessagePhotos({
   chat,
   files,
@@ -175,7 +168,7 @@ export function MessagePhotos({
               accessibilityRole="image"
               accessibilityLabel={`${file.name}, loading`}
             >
-              <Skeleton variant="block" style={styles.box} />
+              <html.div style={[styles.tile, styles.box]} />
             </View>
           );
         }

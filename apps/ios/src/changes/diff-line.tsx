@@ -6,7 +6,6 @@ const LINE_NUMBER = 36;
 
 const SIGNS = { added: "+", removed: "\u2212", context: " " } as const;
 
-/** One line of a diff: a hunk header, or a numbered line with its sign, tinted when added or removed. */
 export function DiffLineView({ line }: { line: DiffLine }) {
   if (line.kind === "hunk") {
     return (

@@ -7,7 +7,6 @@ import { Glyph } from "./glyph.tsx";
 import { opacities, sizes, space, textStyles, tokens } from "./theme.ts";
 import { Text } from "@nyte-ai/ui/text";
 
-/** The font scale where Dynamic Type's accessibility sizes start, and a row may take more lines. */
 export const ACCESSIBILITY_FONT_SCALE = 1.6;
 
 const LANES = {
@@ -17,61 +16,36 @@ const LANES = {
   circle: { slot: sizes.target, separated: false },
 } as const;
 
-/** Minimum row heights; content taller than these grows the row. */
 export const rowHeights = {
   compact: 44,
   single: 52,
   detail: 56,
   double: 60,
-  /** A chat in a card: a 15pt title over a 13pt status line. */
   chat: 64,
   tall: 68,
 } as const;
 
-/**
- * A row's props, named after NDS's `Row` and its parts: `leading`, `label`, `description` and
- * `meta` hold what `Row.Leading`, `Row.Label`, `Row.Description` and `Row.Meta` hold on the web,
- * `size` is its least height and `onClick` its main action.
- */
 export interface RowProps {
   leading?: ReactNode;
   label: ReactNode;
   description?: ReactNode;
-  /** Short text on the title line, such as a time; it moves under the text at accessibility sizes. */
   meta?: ReactNode;
-  /** The row's end: a `Disclosure` or a loader. */
   trailing?: ReactNode;
-  /**
-   * Where the content sits: `list` leads with a glyph in the 28pt slot, `menu` with a 20pt slot and
-   * no hairline, and `circle` with a 44pt slot, for a glyph on a filled circle, and no hairline.
-   * `text` omits the leading glyph column.
-   */
   lane?: keyof typeof LANES;
-  /**
-   * The least height of the row's content, inside its padding. `line` is one line in a floating
-   * menu, where the whole row, its padding included, is `rowHeights.single` tall.
-   */
   size?: keyof typeof heights;
-  /** Horizontal edge padding: `"screen"` (16pt) or `"composer"` (24pt). */
   inset?: "screen" | "composer";
-  /** Vertical placement of the leading glyph slot (`"top"` aligns with the title line on multi-line rows). */
   align?: "center" | "top";
-  /** Whether a hairline follows the row. Leave it off the last row of a group. */
   separator?: boolean;
   disabled?: boolean;
   busy?: boolean;
   expanded?: boolean;
   accessibilityLabel?: string;
-  /** Runs on touch down so rows can warm a destination before navigation mounts. */
   onPressIn?: () => void;
-  /** A `Link.Menu` the row opens on a long press. Only a row with an `href` shows it. */
   menu?: ReactNode;
 }
 
-/** Where the row goes when pressed: a route, an action, or nowhere. */
 export type RowTarget = { href: Href; onClick?: never } | { href?: never; onClick?: () => void };
 
-/** One line in a long or live list. Short fixed groups use a SwiftUI `Form` instead. */
 export function Row(props: RowProps & RowTarget) {
   const disabled = props.disabled === true;
   const busy = props.busy === true;
@@ -136,7 +110,6 @@ export function Row(props: RowProps & RowTarget) {
   return <RowBody {...props} pressed={false} />;
 }
 
-/** A row's trailing chevron: pressing it opens another page. */
 export function Disclosure() {
   return (
     <html.div style={styles.trailing} aria-hidden>

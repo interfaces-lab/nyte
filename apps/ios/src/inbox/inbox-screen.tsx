@@ -1,42 +1,29 @@
 import { useState } from "react";
 import { router, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { ComposerTab } from "../composer/new-agent-screen.tsx";
 import { DrawerSwipeArea } from "../ui/drawer.tsx";
+import { BottomChrome, useReadingColumn } from "../ui/layout.tsx";
+import { space } from "../ui/theme.ts";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
+import { ComposerFoldProvider } from "./composer-fold.tsx";
+import { HomeBar, homeBarReserve } from "./home-bar.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
-import { useInboxSearch } from "./inbox-search.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 
-/**
- * The route owns the scope so a deep link, the eye and the palette all select the same list.
- * The folder filter stays local to Chats and survives a change of scope.
- */
-export function InboxScreen({
-  show,
-  searchable,
-  composer,
-}: {
-  show: InboxShow;
-  searchable?: boolean;
-  composer?: boolean;
-}) {
+export function InboxScreen({ show, composer = false }: { show: InboxShow; composer?: boolean }) {
   const shown = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const width = useReadingColumn().width - space.gutter * 2;
   const palette = useCommandPalette(shown);
-  const search = useInboxSearch();
   const [project, setProject] = useState<IdWorkspace>();
-  const filter = {
-    search: searchable ? search.query : "",
-    project,
-    show,
-    seekMatches: shown,
-  };
-  const inbox = useInbox(filter);
+  const inbox = useInbox({ search: "", project, show, seekMatches: shown });
 
   const actions = useInboxActions({
     folders: inbox.folders,
@@ -49,7 +36,6 @@ export function InboxScreen({
 
   useKeyCommand("newAgent", shown ? () => actions.startAgent(project) : undefined);
 
-  const primary = composer === true || searchable === true;
   const list = <InboxList inbox={inbox} actions={actions} />;
   const page = (
     <>
@@ -59,16 +45,24 @@ export function InboxScreen({
         <InboxToolbar
           inbox={inbox}
           actions={actions}
-          search={searchable ? search : undefined}
           workspace={project}
-          primary={primary}
+          primary={composer}
           chatScope={composer ? show : undefined}
         />
       )}
-      {primary ? <DrawerSwipeArea active={shown && !palette.open}>{list}</DrawerSwipeArea> : list}
+      {composer ? <DrawerSwipeArea active={shown && !palette.open}>{list}</DrawerSwipeArea> : list}
       <CommandPalette palette={palette} inbox={inbox} actions={actions} show={show} />
     </>
   );
 
-  return composer ? <ComposerTab>{page}</ComposerTab> : page;
+  if (!composer) return page;
+
+  return (
+    <BottomChrome value={homeBarReserve(insets.bottom)}>
+      <ComposerFoldProvider width={width}>
+        <ComposerTab>{page}</ComposerTab>
+        <HomeBar width={width} onSettings={actions.openSettings} onSearch={palette.show} />
+      </ComposerFoldProvider>
+    </BottomChrome>
+  );
 }

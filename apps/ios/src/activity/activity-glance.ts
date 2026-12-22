@@ -10,11 +10,6 @@ const LIVE: ReadonlySet<ChatsRow["status"]> = new Set([
   "unresponsive",
 ]);
 
-/**
- * What the Live Activity shows from the feeds the app already watches, by the server's own rule
- * for its pushes, so the activity reads the same whichever of them last drew it: the chats a
- * blocked record that isn't late waits on, then the top-level chats whose runs are going.
- */
 export function glanceWork({
   server,
   rows,

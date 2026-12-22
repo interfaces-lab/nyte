@@ -7,7 +7,6 @@ import { opacities, space, textStyles, textTones } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
 
-/** The summary a compaction wrote of the context before it, folded to one muted line that opens to the text. */
 export function SummaryLine({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
 

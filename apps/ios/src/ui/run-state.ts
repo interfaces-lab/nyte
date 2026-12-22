@@ -2,10 +2,6 @@ import type { TaskState } from "@nyte-ai/sdk/view";
 import type { SFSymbol } from "expo-symbols";
 import type { Tone } from "./theme.ts";
 
-/**
- * Where a chat or run stands. `stale` is work last seen running on a host that isn't live, so
- * nobody knows whether it still is.
- */
 export type RunState =
   | "working"
   | "retrying"
@@ -15,7 +11,6 @@ export type RunState =
   | "neutral"
   | "stale";
 
-/** The text tone that goes with each run state, so a label matches its glyph. */
 export const runStateTones = {
   working: "link",
   retrying: "warningInk",
@@ -26,11 +21,6 @@ export const runStateTones = {
   stale: "secondaryLabel",
 } as const satisfies Record<RunState, Tone>;
 
-/**
- * One mark per state, the same in every list: indeterminate progress while AI works, an arrow
- * going round while it retries, a bubble with a question when it waits on the person, a check when
- * it's done and a cross when it failed. Stale work keeps the progress mark, still and dimmed.
- */
 export const runStateSymbols = {
   working: "progress.indicator",
   retrying: "arrow.clockwise",
@@ -41,7 +31,6 @@ export const runStateSymbols = {
   stale: "progress.indicator",
 } as const satisfies Record<RunState, SFSymbol>;
 
-/** How urgent each state is, most first, for lists that rank by it. */
 export const STATE_PRIORITY: Record<RunState, number> = {
   needsYou: 0,
   failed: 1,
@@ -52,7 +41,6 @@ export const STATE_PRIORITY: Record<RunState, number> = {
   neutral: 6,
 };
 
-/** The run state the presentation's task state maps to. */
 export function runState(task: TaskState): RunState {
   switch (task) {
     case "working":

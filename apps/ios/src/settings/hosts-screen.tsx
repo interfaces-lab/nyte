@@ -22,24 +22,19 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { displayAddress } from "../computers/connection.ts";
 import type { StatusCopy } from "../computers/host-status.ts";
-import type { SavedHost } from "../computers/connection.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { confirmForget, openHost } from "../computers/host-actions.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { tileTints, useTheme } from "../ui/theme.ts";
-import { firstSectionMargin } from "../ui/form-sheet.tsx";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { TileLabel } from "./setting-rows.tsx";
 
-/**
- * Host actions are available on the Settings form. Forget always requires confirmation. Rename
- * is the active host's alone: the name is the host's, so only a connected one can take a new one.
- */
 export function HostsSection() {
   const { host: active, hosts } = useHost();
   const { copy } = useHostStatus();
 
   return (
-    <Section title="Hosts" modifiers={[firstSectionMargin]}>
+    <Section title="Hosts">
       {hosts.map((host) => (
         <SwipeActions key={host.id}>
           <HostRow host={host} active={host.id === active.id ? copy : undefined} />

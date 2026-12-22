@@ -21,7 +21,6 @@ function editKey(chat: IdChat): string {
   return JSON.stringify(["edit", chat]);
 }
 
-/** The composer's text for a chat, or for New Agent without one, kept in the active server's store. */
 export function useChatDraft(chat?: IdChat): [string, Dispatch<SetStateAction<string>>] {
   const store = useHost().store;
   const [draft, save] = useMMKVString(draftKey(chat), store.data);
@@ -37,10 +36,6 @@ export function useChatDraft(chat?: IdChat): [string, Dispatch<SetStateAction<st
   return [draft ?? "", setDraft];
 }
 
-/**
- * The message open for editing in `chat`'s composer, in its draft's place, kept beside the draft so
- * the transcript can open one and the composer shows it.
- */
 export function useTextEdit(
   chat: IdChat | undefined,
 ): [TextEdit | undefined, (next: TextEdit | undefined) => void] {
@@ -51,16 +46,11 @@ export function useTextEdit(
   return [edit, (next) => save(next === undefined ? undefined : JSON.stringify(next))];
 }
 
-/**
- * Opens `message` in `chat`'s composer. An edit already open closes first, its change joining the
- * draft.
- */
 export function openTextEdit(records: KeyValue, chat: IdChat, message: EditedMessage): void {
   closeTextEdit(records, chat);
   records.set(editKey(chat), JSON.stringify(beginTextEdit(message)));
 }
 
-/** Closes the edit open in `chat`'s composer, if any, keeping its change in the draft. */
 export function closeTextEdit(records: KeyValue, chat: IdChat): void {
   const open = parseTextEdit(records.getString(editKey(chat)));
 
@@ -73,7 +63,6 @@ export function closeTextEdit(records: KeyValue, chat: IdChat): void {
   records.remove(editKey(chat));
 }
 
-/** Puts `text` back ahead of the draft of `chat`, or of New Agent's for none. */
 export function returnToDraft(records: KeyValue, chat: IdChat | undefined, text: string): void {
   const key = draftKey(chat);
   const draft = draftWithReturned(records.getString(key) ?? "", text);
@@ -132,11 +121,6 @@ const StartChoiceSchema = Type.Object({
 
 type StartChoice = Static<typeof StartChoiceSchema>;
 
-/**
- * The model picked for New Agent's next chat, kept beside its draft in the active server's store.
- * Undefined until one is picked, while the chat starts on the server's default. The pick becomes
- * that default once the chat starts.
- */
 export function useStartChoice(): [StartChoice | undefined, (next: StartChoice) => void] {
   const store = useHost().store;
   const [text, save] = useMMKVString(START_KEY, store.data);
@@ -148,31 +132,20 @@ export function useStartChoice(): [StartChoice | undefined, (next: StartChoice) 
   ];
 }
 
-/** Forgets New Agent's pick once its chat has started, so the next one starts on the default. */
 export function clearStartChoice(records: KeyValue): void {
   records.remove(START_KEY);
 }
 
-/** Changes a list of staged photos into the next one. */
 export type PhotosUpdate = (current: readonly StagedPhoto[]) => readonly StagedPhoto[];
 
-/** Changes a list of staged files into the next one. */
 export type FilesUpdate = (current: readonly StagedFile[]) => readonly StagedFile[];
 
-/**
- * The photos staged beside a draft, with their markup, kept in the active server's store next to
- * the text. Markup writes here too, so it reaches the composer after it unmounts.
- */
 export function useStagedPhotos(chat?: IdChat) {
   const { items, update } = useStagedList("photos", chat, parseStagedPhotos);
 
   return { photos: items, update };
 }
 
-/**
- * The files staged beside a draft, kept in the active server's store like its photos. The store
- * holds each file's name, type and the URI of this app's copy, never its bytes.
- */
 export function useStagedFiles(chat?: IdChat) {
   const { items, update } = useStagedList("files", chat, parseStagedFiles);
 

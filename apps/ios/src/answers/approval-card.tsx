@@ -15,11 +15,6 @@ type Submission =
   | { readonly kind: "done" }
   | { readonly kind: "failed"; readonly message: string };
 
-/**
- * An agent asks for permission or a sign-in: what it wants, and the actions the record offers,
- * the first one prominent. A record without actions takes a typed reply. The caller keys it by
- * record.
- */
 export function ApprovalCard({
   record,
   origin,
@@ -27,7 +22,6 @@ export function ApprovalCard({
   onAct,
 }: {
   record: ActivityRecord;
-  /** The subagent that asks, or undefined for this chat's own request. */
   origin: string | undefined;
   away: string | undefined;
   onAct: (params: Params<"activity.act">) => Promise<void>;

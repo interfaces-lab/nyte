@@ -29,10 +29,6 @@ const STATUSES: Record<FileStatus, { word: string | undefined; tone: Tone }> = {
 
 const ACTIVATE = "activate";
 
-/**
- * A changed file: name, folder and status, and its diff stat. A file with a diff expands and
- * collapses on tap; a long press opens Quick Look, Copy Path and, for a working-tree change, Discard.
- */
 export function FileRow({
   file,
   expanded,
@@ -40,7 +36,6 @@ export function FileRow({
   onToggle,
 }: {
   file: FileChange;
-  /** Whether the diff shows, or undefined for a file without one. */
   expanded: boolean | undefined;
   separator: boolean;
   onToggle: () => void;

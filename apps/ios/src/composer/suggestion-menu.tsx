@@ -38,14 +38,6 @@ const rowsFadeIn = FadeIn.delay(ROWS_FADE.delay)
   .duration(ROWS_FADE.duration)
   .reduceMotion(ReduceMotion.Never);
 
-/**
- * The `@` and `/` completion menu: one glass panel just above the capsule, across the same gutters
- * and on the same glass, with a line per suggestion, `label · detail`, the detail quieter, or two
- * lines at accessibility sizes. It shows five rows before it scrolls, and never reaches past the
- * header. It scales up out of the capsule as its glass materializes, and its rows fade in once the
- * glass has mostly formed, so they never sit on the sharp transcript. Under Reduce Motion
- * Reanimated skips the scale, and the glass and the rows still fade.
- */
 export function SuggestionMenu({
   completion,
   onAccept,
@@ -54,9 +46,7 @@ export function SuggestionMenu({
 }: {
   completion: Completion;
   onAccept: (suggestion: Suggestion) => void;
-  /** How far the composer reaches up from `dock`, notes included. */
   composerHeight: SharedValue<number>;
-  /** The capsule's bottom edge, measured up from the window's. */
   dock: SharedValue<number>;
 }) {
   const { height: windowHeight, fontScale } = useWindowDimensions();

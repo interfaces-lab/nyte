@@ -1,17 +1,11 @@
 import { useMMKVString } from "react-native-mmkv";
-import type { ChatsRow, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
-import { findWorkspace, parseTimestampMs } from "@nyte-ai/sdk/view";
-import { useHost } from "../computers/host-context.tsx";
-import { useServerFeeds } from "../inbox/server-feeds.tsx";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import type { ChatsRow, WorkspacesWorkspace, WorkspacesWorkspaceList } from "@nyte-ai/sdk/server";
+import { findWorkspace } from "@nyte-ai/sdk/view";
+import type { HostStore } from "../store/host-store.ts";
 
-/** The host store key of the folder New Agent starts in. */
 export const PROJECT_KEY = "project";
 
-/**
- * The server's folders, from `workspaces.watch`. `available` holds the ones still on disk, and
- * `chosen` the one New Agent starts in: the person's choice, else the folder of the newest chat,
- * else the first one.
- */
 export type Projects =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string }
@@ -23,10 +17,12 @@ export type Projects =
       readonly choose: (id: string) => void;
     };
 
-export function useProjects(): Projects {
-  const { store } = useHost();
-  const { workspaces, chats } = useServerFeeds();
-  const [chosenId, setChosenId] = useMMKVString(PROJECT_KEY, store.data);
+export function useChosenProject(
+  { data }: HostStore,
+  workspaces: FeedState<WorkspacesWorkspaceList>,
+  newestFirst: readonly ChatsRow[],
+): Projects {
+  const [chosenId, choose] = useMMKVString(PROJECT_KEY, data);
 
   if (workspaces.status === "error") return { kind: "failed", message: workspaces.message };
 
@@ -40,36 +36,29 @@ export function useProjects(): Projects {
     available,
     chosen:
       available.find((project) => project.id === chosenId) ??
-      newestChatProject(available, chats.status === "ready" ? chats.data.chats : []) ??
+      newestChatProject(available, newestFirst) ??
       available[0],
-    choose: setChosenId,
+    choose,
   };
 }
 
 function newestChatProject(
   available: readonly WorkspacesWorkspace[],
-  rows: readonly ChatsRow[],
+  newestFirst: readonly ChatsRow[],
 ): WorkspacesWorkspace | undefined {
-  let newest: { project: WorkspacesWorkspace; at: number } | undefined;
-
-  for (const row of rows) {
+  for (const row of newestFirst) {
     const project = findWorkspace(row.project ?? row.folder, available);
-    const at = parseTimestampMs(row.updated_at);
 
-    if (project !== undefined && (newest === undefined || at > newest.at)) {
-      newest = { project, at };
-    }
+    if (project !== undefined) return project;
   }
 
-  return newest?.project;
+  return undefined;
 }
 
-/** A folder's name: the one the owner gave it, else the last part of its path. */
 export function projectName(project: WorkspacesWorkspace): string {
   return project.name.trim() || folderLabel(project.path).name;
 }
 
-/** Split a local folder label from its location without repeating the basename. */
 export function folderLabel(path: string) {
   const parts = path.replaceAll("\\", "/").split("/").filter(Boolean);
   const name = parts.pop() ?? path;

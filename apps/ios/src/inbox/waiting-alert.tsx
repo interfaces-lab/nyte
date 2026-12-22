@@ -8,27 +8,21 @@ import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
-import { useWatchedChats } from "./inbox-data.ts";
 import { openInInbox } from "./inbox-tab-navigation.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 
 const SHOWN_MS = 5000;
 
-/**
- * Chats and Folders already show persistent request dots. Announce each new ask once there, a
- * second question in a chat that already waited included, and offer a shortcut to the waiting
- * chat when the person is elsewhere.
- */
 export function WaitingAlert() {
-  const { chats, marks, ready } = useWatchedChats();
+  const { roots, marks, chats } = useServerFeeds();
   const asked = useAskKeys();
   const path = usePathname();
   const open = /^\/chat\/([^/]+)/u.exec(path)?.[1];
-  const onList =
-    path === "/" || path === "/projects" || path === "/search" || path.startsWith("/project/");
+  const onList = path === "/" || path === "/settings" || path.startsWith("/project/");
   const [alert, setAlert] = useState<{ serial: number; session: ChatsRow }>();
   const seen = useRef<ReadonlySet<string>>(undefined);
-  const waiting = ready ? chats.filter((row) => marks(row) === "waiting") : undefined;
+  const waiting =
+    chats.status === "ready" ? roots.filter((row) => marks(row) === "waiting") : undefined;
   const waitingKeys = waiting?.map(asked).join();
 
   const noteArrivals = useEffectEvent(() => {

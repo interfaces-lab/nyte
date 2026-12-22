@@ -4,14 +4,8 @@ import { MAX_FILE_BYTES } from "./attachment-limits.ts";
 
 export type { ExportedVideo };
 
-/** How a video export ended when it didn't: too large even at the lowest quality, or cancelled. */
 export type ExportFailure = "too-large" | "cancelled" | "failed";
 
-/**
- * Makes a Photos video (`ph://` id) or a kept video file fit the upload limit, reporting progress
- * from 0 to 1. It resolves with the copy to stage, in an attachment folder of its own, and
- * `cancelVideoExport(job)` stops it.
- */
 export async function exportVideo(
   job: string,
   uri: string,
@@ -32,7 +26,6 @@ export function cancelVideoExport(job: string): void {
   nyteAttach.cancelVideoExport(job);
 }
 
-/** Why `exportVideo` rejected. */
 export function exportFailure(cause: unknown): ExportFailure {
   const code =
     typeof cause === "object" && cause !== null && "code" in cause ? cause.code : undefined;

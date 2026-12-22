@@ -35,10 +35,6 @@ import { usePendingValue } from "./pending-value.ts";
 const MODELS_FOOTER =
   "Starred models show first in the model menu. Turn a model off to leave it out of the menu.";
 
-/**
- * Settings › Models: each signed-in provider's models, starred or hidden in the model menu, and the
- * account it uses. Providers are signed in to on the Mac.
- */
 export function ModelsPage() {
   const theme = useTheme();
   const { host } = useHost();

@@ -14,11 +14,6 @@ import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * A canvas the agent drew, at the call that drew it. The latest version is live; one the agent has
- * since updated is a line that points to the newer one, with no web view. While the call runs, its
- * draft streams into one web view, which then loads the version the call kept.
- */
 export function CanvasCard({
   view,
   draft,

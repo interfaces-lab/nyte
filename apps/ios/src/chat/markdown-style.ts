@@ -8,21 +8,13 @@ export type TranscriptFont = "system" | "monospaced";
 
 const AGENT_LINK = "^agent:.";
 
-/** The ink of a Markdown block's prose: the label colour, or secondary for muted text such as thoughts. */
 export type MarkdownInk = "label" | "secondaryLabel";
 
-/** The file links of one Markdown block that look different from the rest. */
 export interface MarkedLinks {
-  /** The link whose file is downloading, dimmed until it opens. */
   readonly busy?: string | undefined;
-  /** Links to skill files, drawn as skill pills. */
   readonly skills?: readonly string[];
 }
 
-/**
- * The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`,
- * and the busy and skill links in `marked` set apart.
- */
 export function markdownStyle(
   theme: Theme,
   transcriptFont: TranscriptFont,

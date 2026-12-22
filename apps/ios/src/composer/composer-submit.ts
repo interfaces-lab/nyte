@@ -24,16 +24,6 @@ interface Submitted {
   readonly files: readonly StagedFile[];
 }
 
-/**
- * Sends the draft through the connection's outbox, which keeps it, files and all, until the server
- * takes it, across drops and relaunches: into the chat, or into a new chat New Agent starts, which
- * opens at once. A slash command runs on the server instead, and a message open for editing saves:
- * a sent one through the outbox as a new branch, a queued one with `inbox.edit`. Those two need the
- * server now, so they say why not while it is away.
- *
- * The returned function sends. Its optional delivery, `steer` or `queue`, overrides the person's
- * saved choice for a message sent into a chat while a run goes.
- */
 export function useSubmit({
   target,
   draft,
@@ -56,7 +46,6 @@ export function useSubmit({
   edit: TextEdit | undefined;
   commands: readonly ExtensionsListed[];
   delivery: StoreDelivery;
-  /** Why the server can't act now, or undefined while it can. */
   away: string | undefined;
   dispatch: (action: ComposerAction) => void;
   setDraft: (text: string) => void;

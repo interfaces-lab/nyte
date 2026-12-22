@@ -1,23 +1,16 @@
 import { fileLinkPath, fileName, linkTarget } from "./link-targets.ts";
 
-/** A link as native Markdown reports it: where it goes and the text it shows. */
 export interface ShownLink {
   readonly url: string;
   readonly label: string;
 }
 
-/** The skill links of one reply: each skill file's URL and the skill name its pill shows. */
 export type SkillLinks = Readonly<Record<string, string>>;
 
 const SKILL_FILE = "SKILL.md";
 
 const SKILL_TEXT = /^\$([^\s$[\]()]+)$/u;
 
-/**
- * The skill `link` names, or undefined when it names none. A skill link is the one the composer
- * writes, `[$name](path/to/SKILL.md)`: text of `$` and a name, pointing at a skill file. A `$word`
- * that links anywhere else, or a skill file linked under other text, is an ordinary link.
- */
 export function skillName(link: ShownLink): string | undefined {
   const name = SKILL_TEXT.exec(link.label.trim())?.[1];
 

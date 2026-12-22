@@ -3,7 +3,6 @@ import { useTheme } from "./theme.ts";
 
 const SHACKLE = "M96 59V44C96 20 111 8 128 14Q151 22 151 49V58";
 
-/** An open lock marks the step where this device needs permission to join the tailnet. */
 export function TailnetIllustration() {
   const theme = useTheme();
   return (

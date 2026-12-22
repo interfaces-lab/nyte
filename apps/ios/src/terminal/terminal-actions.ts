@@ -11,7 +11,6 @@ import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 import { newTerminalId, START_SIZE } from "./terminal-list.ts";
 
-/** Every terminal on the server, live from `terminals.watch`. */
 export function useTerminals(): FeedState<TerminalsListed> {
   const connection = useConnection();
 
@@ -22,24 +21,16 @@ export function useTerminals(): FeedState<TerminalsListed> {
   );
 }
 
-/**
- * Opens a terminal's screen. `take` makes this phone ask for the size once its view has measured,
- * for a shell it just started, which no other device has sized.
- */
 export function openTerminal(id: IdTerminal, take = false): void {
   Keyboard.dismiss();
   router.push({ pathname: "/terminal/[id]", params: take ? { id, take: "1" } : { id } });
 }
 
 export interface TerminalActions {
-  /** A shell is being started, so New Terminal waits. */
   readonly starting: boolean;
-  /** Starts a shell in `folder`, for `chat` when given, and opens it sized for this phone. */
   readonly start: (place: { readonly folder: string; readonly chat?: IdChat }) => void;
   readonly stop: (terminal: TerminalsTerminal) => void;
-  /** Runs an exited terminal's shell or command again, in place. */
   readonly rerun: (terminal: TerminalsTerminal) => void;
-  /** Stops a terminal if it runs and removes it from the server. */
   readonly close: (terminal: TerminalsTerminal, then?: () => void) => void;
 }
 

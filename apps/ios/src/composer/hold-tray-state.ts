@@ -1,15 +1,5 @@
-/**
- * Where the hold tray is. `holding` is a finger on the + before the hold fires, `open` stays
- * through every finger-up until something dismisses it, and `closing` is the tiles going back.
- */
 export type TrayPhase = "hidden" | "holding" | "open" | "closing";
 
-/**
- * What moves the tray: a finger lands on the + (`press`), the hold fires (`activate`), the finger
- * lifts (`release`), VoiceOver asks for it (`show`), anything puts it away (`dismiss`), and the
- * closing animation ends (`settle`). A `release` only ends a hold that never fired: an open tray
- * stays open.
- */
 export type TrayEvent = "press" | "activate" | "release" | "show" | "dismiss" | "settle";
 
 export function trayReducer(phase: TrayPhase, event: TrayEvent): TrayPhase {
@@ -36,12 +26,10 @@ export function trayReducer(phase: TrayPhase, event: TrayEvent): TrayPhase {
   }
 }
 
-/** Whether the tray's tiles take taps and VoiceOver reads them. */
 export function trayInteractive(phase: TrayPhase): boolean {
   return phase === "open";
 }
 
-/** Whether a swipe that moved the tray `distance` down at `velocity` puts it away. */
 export function swipeDismisses(distance: number, velocity: number, tileSize: number): boolean {
   "worklet";
 

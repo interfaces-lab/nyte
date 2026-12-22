@@ -7,7 +7,6 @@ const PATHS = {
     "M5.5 7A2.5 2.5 0 1 1 5.5 2A2.5 2.5 0 1 1 5.5 7ZM5.5 17V7M5.5 22A2.5 2.5 0 1 1 5.5 17A2.5 2.5 0 1 1 5.5 22ZM18.5 9A2.5 2.5 0 1 1 18.5 4A2.5 2.5 0 1 1 18.5 9ZM18.5 9C18.5 16 5.5 11 5.5 17",
 };
 
-/** Unboxed marks for tool calls and the changed-files summary. The adjacent text names the action. */
 export function ActivityIcon({ kind }: { kind: keyof typeof PATHS }) {
   const theme = useTheme();
   return (

@@ -56,11 +56,6 @@ const CHOICES: readonly Choice[] = [
 
 const PASTE: Choice = { label: "Paste", symbol: "doc.on.clipboard", handoff: "paste" };
 
-/**
- * The attachment surface: short-width Liquid Glass menu opening out of `+` while the composer
- * remains visible behind it, then morphing cleanly into the full Photos grid or Camera panel
- * on transform (`extend: 0 -> 1`).
- */
 export function AttachmentSurface() {
   const opaque = useReduceTransparency();
   const { attachments, card } = useComposerContext();
@@ -385,10 +380,6 @@ function ChoiceRow({
   );
 }
 
-/**
- * The copy of a photo on its way into the strip, or, while this surface covers the strip, into
- * the Done button. It draws in whichever window is on top.
- */
 export function FlyingPhoto() {
   const theme = useTheme();
   const flight = useComposerContext().attachments.flight;

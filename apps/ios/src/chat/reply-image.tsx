@@ -21,7 +21,6 @@ import { fileName } from "./link-targets.ts";
 import { ReplyImageRefusal, hostImageQueryKey, loadHostImage } from "./reply-images.ts";
 import type { HostImage } from "./reply-images.ts";
 import { ChatFolder } from "./reply-links.tsx";
-import { Skeleton } from "@nyte-ai/ui/skeleton";
 import { Text } from "@nyte-ai/ui/text";
 
 type Shown =
@@ -34,25 +33,15 @@ type Shown =
       readonly aspect: number | undefined;
     };
 
-/** What a Markdown block needs to draw its images: from the chat's folder, the web, or inline data. */
 export interface ReplyImages {
-  /** Draws an image on a line of its own as a `ReplyImage`. */
   readonly renderers: MarkdownRenderers;
-  /** Points an image inside text, a list or a table at its cached copy when it names a file. */
   readonly resolveSource: (
     image: MarkdownImageOccurrence,
   ) => Promise<MarkdownImageSource | undefined> | undefined;
-  /** Opens an image inside text full screen. */
   readonly press: (event: ImagePressEvent) => void;
-  /** The full-screen viewer while one is open. */
   readonly viewer: ReactNode;
 }
 
-/**
- * The images of one Markdown block. One on a line of its own is a `ReplyImage`, which expands from
- * where it sits; one inside text keeps the renderer's drawing, loads from the same cache, and
- * fades into the viewer.
- */
 export function useReplyImages(): ReplyImages {
   const { host } = useHost();
   const folder = use(ChatFolder);
@@ -256,7 +245,7 @@ function ReplyImage({
           accessibilityLabel={`${label}, loading`}
           style={{ width: size.width, height: size.height }}
         >
-          <Skeleton variant="block" width={size.width} height={size.height} />
+          <html.div style={styles.waiting} />
           {shown.kind === "ready" ? (
             <Image
               key={attempt}
@@ -298,6 +287,7 @@ const frame = {
 } as const;
 
 const styles = css.create({
+  waiting: { flexGrow: 1, borderRadius: radii.code, backgroundColor: tokens.opaqueCard },
   failed: {
     display: "flex",
     flexDirection: "row",

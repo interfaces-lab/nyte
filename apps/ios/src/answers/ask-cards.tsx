@@ -4,10 +4,6 @@ import { useChatAsks } from "./chat-asks.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { SecretCard } from "./secret-card.tsx";
 
-/**
- * The cards for what the open chat waits on, in the transcript's footer: an approval, a secret
- * request and the questions, each its own card. Undefined while nothing waits.
- */
 export function AskCards() {
   const asks = useChatAsks();
   const composed = useChatStructure().parent === undefined;
@@ -48,7 +44,6 @@ export function AskCards() {
   );
 }
 
-/** Whether the open chat waits on the owner for an answer a card takes. */
 export function useAsking(): boolean {
   const { approval, secret, dock } = useChatAsks();
 

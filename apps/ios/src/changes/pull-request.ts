@@ -16,11 +16,6 @@ import { toast } from "../ui/toast.tsx";
 
 const PENDING_CHECKS_EVERY_MS = 15_000;
 
-/**
- * Changed Files' pull request item: hidden until `github.status` answers, disabled with the reason
- * the desktop gives when `gh` or the branch can't open one, the open pull request when the branch
- * has one, else Create Pull Request.
- */
 export type PullRequestAction =
   | { readonly kind: "hidden" }
   | { readonly kind: "blocked"; readonly reason: string }
@@ -36,10 +31,6 @@ function branchBlocker(repository: WorkspaceRepository): string | undefined {
   return repository.head === undefined ? "This branch has no commits yet" : undefined;
 }
 
-/**
- * The folder's GitHub pull request, read again when the branch moves and every 15 seconds while one
- * of its checks is pending. Creating one pushes the branch first, as the desktop does.
- */
 export function usePullRequest({
   connection,
   folder,

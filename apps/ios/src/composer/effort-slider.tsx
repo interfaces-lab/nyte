@@ -22,12 +22,6 @@ const SETTLE = { duration: 220, easing: Easing.out(Easing.cubic) } as const;
 
 const NOT_DRAGGING = -1;
 
-/**
- * A capsule track cut into one segment per level, filled up to the chosen one, with a thumb at the
- * fill's end and a dot on every other level. A finger drags the fill, which snaps to the segment it ends in on release; a tap picks
- * the segment under it. `onPreview` names the level under the finger as it moves; `onChange` runs
- * once, on release. VoiceOver adjusts it a level at a time.
- */
 export function EffortSlider({
   count,
   index,
@@ -38,7 +32,6 @@ export function EffortSlider({
 }: {
   count: number;
   index: number;
-  /** What VoiceOver reads for the chosen level. */
   label: string;
   disabled: boolean;
   onPreview: (index: number) => void;
@@ -147,7 +140,6 @@ export function EffortSlider({
   );
 }
 
-/** The level the chosen model's chip shows: a dot per level, a bar at the chosen one. */
 export function EffortDots({ count, index }: { count: number; index: number }) {
   const theme = useTheme();
 

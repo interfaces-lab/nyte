@@ -14,11 +14,6 @@ import { lineHitSlop } from "./transcript-sizes.ts";
 import type { WorkWords } from "./transcript-items.ts";
 import { WorkLineBody } from "./work-line.tsx";
 
-/**
- * The reports of the jobs `run`'s agent started in the background, once each has ended: one muted
- * line, "Done npm run build", with how its terminal exited under it and what it printed last folded
- * below, as the desktop draws it. The line opens the job's terminal while the server keeps it.
- */
 export function JobReportLine({ run }: { run: IdRun }) {
   const jobs = useChatTasks().jobs.filter((job) => job.run === run && taskEnded(job.state));
 

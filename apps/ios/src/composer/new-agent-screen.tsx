@@ -11,15 +11,11 @@ import { useTheme, space, iconSizes } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { INITIAL_DOCK_HEIGHT } from "./composer-geometry.ts";
 import { Composer } from "./composer.tsx";
-import { useProjects } from "./projects.ts";
+import { useProjects } from "../inbox/server-feeds.tsx";
 import type { Projects } from "./projects.ts";
 import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
-/**
- * New Agent as a pushed page: the composer, with project and model choices while composing. Its
- * chat opens in its place. Home and Chats dock the same composer with `ComposerTab`.
- */
 export function NewAgentScreen() {
   const projects = useProjects();
   const focused = useIsFocused();
@@ -42,11 +38,6 @@ export function NewAgentScreen() {
   );
 }
 
-/**
- * A section's page with New Agent's composer docked just above the tray. `<Screen>` owns the
- * clamped `KeyboardDock` and reports the measured dock height to `{children}` through `DockHeight`
- * without re-rendering the dock wrapper during keyboard animations.
- */
 export function ComposerTab({ children }: { children: ReactNode }) {
   const projects = useProjects();
   const focused = useIsFocused();
@@ -90,10 +81,6 @@ function NewAgentComposer({
   );
 }
 
-/**
- * What New Agent shows above its composer: `idle` once there is a project to start in, else why
- * there isn't one yet.
- */
 export function NewAgentState({ projects, idle }: { projects: Projects; idle: ReactNode }) {
   const theme = useTheme();
   const host = useHost().host.name;

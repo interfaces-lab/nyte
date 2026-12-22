@@ -6,7 +6,6 @@ import { fileName, placeInFolder } from "./link-targets.ts";
 import { REPLY_IMAGE, hostFileKey, imageExtension } from "./reply-image-source.ts";
 import { attachmentFileUrl, folderFileUrl, keepServerFile } from "./server-files.ts";
 
-/** An image kept in Caches: the whole file, a copy to draw, and its size. */
 export interface HostImage {
   readonly full: string;
   readonly display: string;
@@ -14,13 +13,10 @@ export interface HostImage {
   readonly height: number;
 }
 
-/** Why an image in a reply can't show, worded for the line under its placeholder. */
 export class ReplyImageRefusal extends Error {}
 
-/** The server no longer keeps an image a message carried: storage maintenance removed it. */
 export class ImageRemoved extends Error {}
 
-/** The query key an image from the chat's folder is cached under while the app runs. */
 export function hostImageQueryKey(
   host: string,
   folder: string | undefined,
@@ -29,16 +25,10 @@ export function hostImageQueryKey(
   return ["reply-image", host, folder, path];
 }
 
-/** The query key an image a message or a tool carried is cached under while the app runs. */
 export function attachmentQueryKey(host: string, chat: string, path: string): readonly unknown[] {
   return ["attachment", host, chat, path];
 }
 
-/**
- * Reads the image at `path` in the chat's folder, placed the way file links are. It is kept in
- * Caches keyed by server, folder, path and the file's version, so it downloads once until it
- * changes. Rejects with a `ReplyImageRefusal` that says why when it can't show.
- */
 export async function loadHostImage({
   host,
   folder,
@@ -82,11 +72,6 @@ export async function loadHostImage({
   return drawable(await keepServerFile(url, key, fileName(place.path)));
 }
 
-/**
- * Reads an image a message in `chat` carried, or a tool returned, from `/api/attachments`. It is
- * kept in Caches, since the server never changes a kept file. Rejects with `ImageRemoved` when
- * the server answers 404, as it does once it no longer keeps the file.
- */
 export async function loadAttachment({
   host,
   chat,

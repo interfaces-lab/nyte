@@ -36,7 +36,6 @@ import type {
 } from "@nyte-ai/sdk/view";
 import { sameFiles, sameRetry } from "./chat-structure.ts";
 
-/** How a message of the person's stands: landed, on its way, refused, or waiting in the inbox. */
 export type UserDelivery =
   | { readonly kind: "sent" }
   | { readonly kind: "sending" }
@@ -49,15 +48,12 @@ type Waiting = "inbox" | "outbox";
 
 type WorkTone = "working" | "retrying" | "needsYou" | "done" | "stopped" | "failed" | "stale";
 
-/** A work line's words: its lead, a detail after it, and a note under it. */
 export interface WorkWords {
   readonly tone: WorkTone;
   readonly lead: string;
   readonly detail: string | undefined;
   readonly note: string | undefined;
-  /** What gets a failed run going again, when a reply alone won't. */
   readonly recovery?: Recovery;
-  /** The provider error a working run waits out, which the line counts down. */
   readonly retry?: ChatsRetry;
 }
 
@@ -72,9 +68,7 @@ export type TranscriptRow =
       readonly text: string;
       readonly files: readonly StoreFile[];
       readonly delivery: UserDelivery;
-      /** Where the message waits, while it does; a landed one is a turn. */
       readonly waiting?: Waiting;
-      /** The queued message this one can move ahead of, while it waits in the queue. */
       readonly queuedBefore?: IdEntry;
     }
   | {
@@ -89,11 +83,8 @@ export type TranscriptRow =
       readonly id: string;
       readonly text: string;
       readonly streaming: boolean;
-      /** The text cut at its `ui` islands, when it holds any. */
       readonly segments?: readonly ReplySegment[];
-      /** The turn whose steps View Activity opens. */
       readonly activity?: IdEntry;
-      /** The entry a fork from this answer goes up to. */
       readonly fork?: IdEntry;
     }
   | {
@@ -101,7 +92,6 @@ export type TranscriptRow =
       readonly id: string;
       readonly turn: IdEntry;
       readonly words: WorkWords;
-      /** When the run started, while the line keeps its time. */
       readonly startedAt: number | undefined;
     }
   | { readonly kind: "agents"; readonly id: string; readonly calls: readonly ToolPart[] }
@@ -117,30 +107,21 @@ export type TranscriptRow =
 
 export type WorkRow = Extract<TranscriptRow, { kind: "work" }>;
 
-/** One list item: its row, keyed by the row's id, and whether it sits under a work line. */
 export interface TranscriptItem {
   readonly messageId: string;
   readonly row: TranscriptRow;
   readonly afterWork: boolean;
 }
 
-/** What the transcript draws from: the shared turn views and the messages still waiting. */
 export interface TranscriptSource {
   readonly turns: readonly TurnView[];
   readonly inbox: readonly StoreItem[];
-  /** The chat holds its inbox since a run was stopped. */
   readonly held: boolean;
-  /** This chat's messages in the outbox, oldest first. */
   readonly unsent: readonly Unsent[];
-  /** The chat whose agent started this one; its messages here are that agent's, not the person's. */
   readonly parent: IdChat | undefined;
-  /** Older turns are left to read. */
   readonly earlier: boolean;
-  /** The row the first unread reply is in. */
   readonly unread: string | undefined;
-  /** Whether the turns are current with the server. */
   readonly fresh: boolean;
-  /** The runs whose background jobs have ended, with reports to show after their turns. */
   readonly reports?: ReadonlySet<IdRun>;
 }
 
@@ -224,6 +205,14 @@ function workingWords(
   return { words: words("working", PLANNING_LABEL) };
 }
 
+function steeredWords(view: TurnView): WorkWords | undefined {
+  const parts = view.groups.flatMap((group) => (group.kind === "step" ? group.parts : []));
+  if (parts.length === 0) return undefined;
+  const line = stepGroupLine({ parts, durationMs: 0, running: false });
+
+  return words("done", line.detail === undefined ? line.verb : `${line.verb} ${line.detail}`);
+}
+
 function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
   const failure = view.lastOfRun ? runFailure(view.run) : undefined;
   if (failure !== undefined && failure.class !== "aborted") {
@@ -249,6 +238,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
       view.run?.error,
     );
   }
+  if (!view.lastOfRun) return replied ? undefined : steeredWords(view);
   const worked =
     view.groups.some((group) => group.kind === "step" || group.kind === "agents") ||
     (view.turn.work.calls ?? 0) > 0;
@@ -348,10 +338,11 @@ function turnRows(
 } {
   const rows: TranscriptRow[] = [];
   const shown = replyGroup(view);
+  const settled = view.state === "completed";
   for (let i = 0; i < view.groups.length; i += 1) {
     const group = view.groups[i];
     if (group === undefined || group.kind === "step") continue;
-    if (group.kind === "response" && group !== shown) continue;
+    if (settled && group.kind === "response" && group !== shown) continue;
     const row = groupRow(group);
     if (row !== null) rows.push(row);
   }
@@ -375,7 +366,7 @@ function turnRows(
     lead = working.words;
     stepGroup = working.stepGroup;
   } else {
-    const replied = rows.some((row) => row.kind === "answer" && /\S/u.test(row.text));
+    const replied = shown !== undefined || /\S/u.test(answer?.text ?? "");
     lead = endedWords(view, replied);
   }
   if (lead !== undefined) {
@@ -634,12 +625,6 @@ function sliceContainsId(items: readonly TranscriptItem[], id: string): boolean 
   return false;
 }
 
-/**
- * One transcript's items across renders. An item whose row draws the same as before stays the
- * same object, so the list doesn't render it again or lose its measured height. A turn whose view
- * is the same object as last time, in the same place, reuses its items without building its rows
- * again, so a token streaming into the last turn rebuilds only that turn.
- */
 export function createTranscriptItems(): (source: TranscriptSource) => readonly TranscriptItem[] {
   const previous = new Map<string, TranscriptItem>();
   const prevById = new Map<IdEntry, CachedTurnSlice>();
@@ -765,7 +750,9 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
       for (let j = 0; j < turn.rows.length; j += 1) {
         const row = turn.rows[j];
         if (row === undefined) continue;
-        if (unread !== undefined && row.id === unread) {
+        const reply =
+          row.kind === "answer" && row.fork !== undefined ? `answer:${row.fork}` : row.id;
+        if (unread !== undefined && reply === unread) {
           containsUnread = true;
           pushRow(UNREAD_ROW);
         }
@@ -833,6 +820,19 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     }
     prevSlices = nextSlices;
 
+    if (live !== undefined) {
+      const liveItem = resolveItem(live, prevWasWork);
+      items.push(liveItem);
+      if (prevLive !== undefined && prevLive.messageId !== liveItem.messageId) {
+        stale.push(prevLive);
+      }
+      prevLive = liveItem;
+      prevWasWork = true;
+    } else if (prevLive !== undefined) {
+      stale.push(prevLive);
+      prevLive = undefined;
+    }
+
     const nextWaiting: TranscriptItem[] = [];
     for (const row of waitingRows(source)) {
       const item = resolveItem(row, prevWasWork);
@@ -844,18 +844,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
       if (!sliceContainsId(nextWaiting, oldItem.messageId)) stale.push(oldItem);
     }
     prevWaiting = nextWaiting;
-
-    if (live !== undefined) {
-      const liveItem = resolveItem(live, prevWasWork);
-      items.push(liveItem);
-      if (prevLive !== undefined && prevLive.messageId !== liveItem.messageId) {
-        stale.push(prevLive);
-      }
-      prevLive = liveItem;
-    } else if (prevLive !== undefined) {
-      stale.push(prevLive);
-      prevLive = undefined;
-    }
 
     if (stale.length > 0) {
       const activeSet = stale.length > 4 ? new Set(items) : undefined;

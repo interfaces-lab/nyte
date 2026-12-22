@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
+import { warmTurnsFeed } from "@nyte-ai/sdk/react";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
@@ -8,14 +9,12 @@ import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus } from "../computers/host-status.ts";
 import { toast } from "../ui/toast.tsx";
 
-/** What a swipe or a long press on a row can do to its chat. Each says why not while the server is out of reach. */
 export interface SessionActions {
+  readonly warm: (row: ChatsRow) => void;
   readonly togglePin: (row: ChatsRow) => void;
   readonly rename: (row: ChatsRow) => void;
-  /** Archives the chat, or brings an archived one back. */
   readonly toggleArchived: (row: ChatsRow) => void;
   readonly markRead: (row: ChatsRow) => void;
-  /** Asks, then deletes the chat; `onRemoved` runs once the server has. */
   readonly remove: (row: ChatsRow, onRemoved?: () => void) => void;
 }
 
@@ -42,6 +41,7 @@ export function useSessionActions(status: HostStatus): SessionActions {
   };
 
   return {
+    warm: (row) => warmTurnsFeed(connection, row.id, { brief: true }),
     togglePin: (row) =>
       run(row.pinned === true ? "Couldn't unpin" : "Couldn't pin", () =>
         connection.call("chats.update", { chat: row.id, pinned: row.pinned !== true }),

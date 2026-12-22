@@ -1,7 +1,6 @@
 import type { Mark, PointMark, Spot } from "../media/staged-photos.ts";
 import type { MarkupInk } from "../ui/theme.ts";
 
-/** The marks being drawn on one photo, and the point whose comment is open. */
 export interface Markup {
   readonly marks: readonly Mark[];
   readonly selected: number | undefined;
@@ -15,7 +14,6 @@ export type MarkupAction =
   | { readonly kind: "comment"; readonly number: number; readonly comment: string }
   | { readonly kind: "undo" };
 
-/** How far a point moves for one accessibility nudge, as a fraction of the photo. */
 export const NUDGE = 0.05;
 
 export function markupReducer(markup: Markup, action: MarkupAction): Markup {
@@ -67,7 +65,6 @@ export function pointMarks(marks: readonly Mark[]): readonly PointMark[] {
   return marks.filter((mark): mark is PointMark => mark.kind === "point");
 }
 
-/** The point nearest `spot` within `reach` points on a photo of `size`, if any. */
 export function nearestPoint(
   marks: readonly Mark[],
   spot: Spot,
@@ -82,7 +79,6 @@ export function nearestPoint(
     .toSorted((first, second) => distance(first) - distance(second))[0];
 }
 
-/** Marks as saved: comments trimmed. */
 export function savedMarks(marks: readonly Mark[]): Mark[] {
   return marks.map((mark) =>
     mark.kind === "point" ? { ...mark, comment: mark.comment.trim() } : mark,

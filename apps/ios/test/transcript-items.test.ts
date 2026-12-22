@@ -10,6 +10,7 @@ import type {
   ChatsStep,
   ChatsTurn,
   IdEntry,
+  StoreItem,
 } from "@nyte-ai/sdk/server";
 import { transcriptTurns } from "@nyte-ai/sdk/view";
 import type { TurnSteps } from "@nyte-ai/sdk/view";
@@ -142,6 +143,70 @@ describe("createTranscriptItems incremental derivation", () => {
       }
     }
     expect(changed).toBe(1);
+  });
+
+  it("keeps running work above a message sent after it started, and says what it did once that message lands", () => {
+    const select = createTranscriptItems();
+    const shared = {
+      held: false,
+      unsent: [],
+      parent: undefined,
+      earlier: false,
+      unread: undefined,
+    };
+    const first = makeTurn(0, { answer: undefined });
+    const running = makeStep("call_1", 2, { ended_at: undefined, outcome: undefined });
+    const run = makeRun(0, "running");
+    const steer: StoreItem = {
+      id: "entry_steer",
+      delivery: "steer",
+      text: "O2 first",
+    };
+
+    const sent = select({
+      ...shared,
+      turns: transcriptTurns({
+        turns: [first],
+        runs: [run],
+        work: buildWork([first], new Map([[first.id, [running]]])),
+        live: { run: run.id, items: [] },
+      }),
+      inbox: [steer],
+      fresh: true,
+    });
+
+    expect(sent.map((item) => item.messageId)).toEqual([
+      `time:${first.id}`,
+      `prompt:${first.id}`,
+      `work:${first.id}`,
+      "inbox:entry_steer",
+    ]);
+
+    const second = makeTurn(1, { id: steer.id, run: run.id, answer: undefined });
+    const landed = select({
+      ...shared,
+      turns: transcriptTurns({
+        turns: [first, second],
+        runs: [run],
+        work: buildWork([first, second], new Map([[first.id, [makeStep("call_1", 2)]]])),
+        live: { run: run.id, items: [] },
+      }),
+      inbox: [],
+      fresh: true,
+    });
+
+    expect(landed.map((item) => item.messageId)).toEqual([
+      `time:${first.id}`,
+      `prompt:${first.id}`,
+      `work:${first.id}`,
+      `prompt:${second.id}`,
+      `work:${second.id}`,
+    ]);
+    const did = landed[2]?.row;
+    expect(did?.kind === "work" && did.words).toMatchObject({
+      tone: "done",
+      lead: "Explored a.ts",
+    });
   });
 
   it("detects answer fork changes and canvas/agents/work field changes without JSON.stringify", () => {

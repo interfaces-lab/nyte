@@ -42,13 +42,6 @@ const ALBUM_PILL_GAP = space.control;
 
 const ACCESS_CARD_HEIGHT = 160;
 
-/**
- * The recent photos a held + fans out above the capsule, drawn in the capsule's window-sized
- * overlay. It stays open after the finger lifts. A tap on a tile puts that photo in the strip or
- * takes it back out, a swipe down on the row or a touch above it puts the tray away, and everything
- * else falls through: the band of paper behind the tiles takes no touches, so the transcript
- * scrolls under it and the field and Send below stay live.
- */
 export function HoldTray() {
   const theme = useTheme();
   const reduced = useReducedMotion();
