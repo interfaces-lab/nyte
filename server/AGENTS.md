@@ -1,12 +1,12 @@
 # Server guidelines
 
-- Three layers. The root holds the core: `cmd/nyte`, `cli`, `app`, `api`, `connections`, `client`, `broker`, `chats`, `store` and `workspace`. `modules/` holds the features that `app` registers methods for, one package each. `internal/` holds the plumbing they share and the test helpers (`nytetest`, `gittest`); nothing there imports a module. A new feature gets a package in `modules/`. A new package goes in `internal/` only when it serves several packages and knows no feature.
-- Go links libghostty-vt, so run it through `sh scripts/vt.sh` from `server/`: `sh scripts/vt.sh go test -race -tags ts_omit_peerapiserver ./<package>/` and `sh scripts/vt.sh golangci-lint run`. `.golangci.yml` holds the import layering and the CLI's output rules.
-- Never touch `~/.nyte`. A server you start gets a home of its own and a binary you built, never the `nyte` on PATH. Stop every server you start.
-- Never kill by name pattern. Find the PID first.
-- Keep anything that must survive out of `/tmp`.
-- Load the cli-design skill before changing `server/cli`.
-- Go style follows Tailscale. No boolean flag parameters, no checks for states the code can't reach, no helper used once.
-- A test protects a named contract and goes through the real API on a real socket: `nytetest.New` starts a server in a home of its own. It never sleeps for a fixed time; it waits on the server's events, or passes the server's own waits with `Clock().Pass`.
-- A test never puts anything in the owner's Trash. `files.remove` runs the `trash` on PATH, so a test that removes files puts a fake one first on PATH.
-- Git answers come from the user's git. Tests that touch git make their repo with `gittest` and compare with real git.
+- **Three-layer layout.** Root packages hold the core (`cmd/nyte`, `cli`, `app`, `api`, `connections`, `client`, `broker`, `chats`, `store`, `workspace`). `modules/` holds feature packages registered by `app`, one package per feature. `internal/` holds shared utilities and test helpers (`nytetest`, `gittest`) and must never import `modules/`. Put new features in `modules/`; add to `internal/` only for feature-agnostic code shared by multiple packages.
+- **libghostty-vt linking.** Run Go commands via `sh scripts/vt.sh` from `server/`: `sh scripts/vt.sh go test -race -tags ts_omit_peerapiserver ./<package>/` and `sh scripts/vt.sh golangci-lint run`. Import layering and CLI output rules are enforced in `.golangci.yml`.
+- **Isolation.** Never touch `~/.nyte`. Always run self-built binaries with an isolated `--home`, never the `nyte` binary on `PATH`. Stop every server you start.
+- **Process cleanup.** Never kill processes by name pattern. Resolve the exact PID first.
+- **Scratch storage.** Keep files that must persist out of `/tmp`.
+- **CLI changes.** Read `.agents/skills/cli-design/SKILL.md` before modifying `server/cli`.
+- **Go style.** Follow Tailscale conventions: no boolean flag parameters, no defensive checks for unreachable states, no single-use helpers.
+- **API tests.** Test named contracts against the real API over a Unix socket using `nytetest.New` with an isolated home directory. Never sleep for fixed durations; wait on server events or advance fake timers with `Clock().Pass`.
+- **Trash isolation.** `files.remove` invokes the `trash` binary on `PATH`. Tests that delete files must prepend a fake `trash` binary to `PATH` so nothing lands in the host Trash.
+- **Git tests.** Git operations call the host `git` binary. Construct test repositories with `gittest` and verify behavior against real `git`.

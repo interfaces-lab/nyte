@@ -1,91 +1,75 @@
 ---
 title: Editor
-description: Browse, edit, split and review your project's files in the desktop app's workbench.
+description: File tree, split editors, inline git gutter diffs, and chat references in the desktop workbench.
 ---
 
-The Editor tab has a file tree, editors you can split side by side, and the agent's changes marked
-in the margin. Open it from the workbench with **New workbench tab** › **Editor**. Shortcuts below are for macOS; use `Ctrl` for `⌘` on Linux.
+The Editor tab provides a file tree, split editor groups, and inline git change indicators. Open it from the workbench via **New workbench tab › Editor**. Shortcuts below assume macOS; substitute `Ctrl` for `⌘` on Linux.
 
-## Open files [#open]
+## Opening files and navigation [#open]
 
-Click a file in the tree to open it as a preview, shown in italics. The next file you click
-replaces the preview. Double-click a file or its tab, or start editing, to keep it open.
+Single-clicking a file in the tree opens a preview tab (italicized) that is replaced by the next single-click. Double-click the file or tab, or edit the buffer, to pin it open.
 
-| Shortcut    | What it does                                     |
-| ----------- | ------------------------------------------------ |
-| `⌘P`        | Go to a file by name                             |
-| `⌃G`        | Go to a line; type `:12` or `:12:4` for column 4 |
-| `⇧⌘O`       | Go to a symbol in the open file                  |
-| `⌘[` / `⌘]` | Go back and forward through where you've been    |
-| `⌘S`        | Save                                             |
-| `⌘W`        | Close the file                                   |
-| `⌘F`        | Search the workspace                             |
+| Shortcut    | Action                                   |
+| ----------- | ---------------------------------------- |
+| `⌘P`        | Quick Open by filename                   |
+| `⌃G`        | Go to line (`:12` or `:12:4` for column) |
+| `⇧⌘O`       | Go to symbol in current file             |
+| `⌘[` / `⌘]` | Navigate location history back / forward |
+| `⌘S`        | Save file                                |
+| `⌘W`        | Close active tab                         |
+| `⌘F`        | Search workspace                         |
 
-All three go-to shortcuts open the same box: type `:` for a line or `@` for a symbol. Click
-**Ln, Col** at the bottom right of the editor to go to a line too.
+`⌘P`, `⌃G`, and `⇧⌘O` share the same picker: prefix with `:` for line navigation or `@` for symbols. Clicking **Ln, Col** in the status bar also opens line navigation.
 
-Symbols come from the lines that start declarations, such as functions, classes, types and
-variables, and from headings in Markdown. The **Outline** under the
-tree lists them; click one to go there.
+Symbols are extracted from top-level declarations (functions, classes, types, variables) and Markdown headings, and appear in the **Outline** panel below the file tree.
 
-## The file tree [#tree]
+## File tree [#tree]
 
-- **All** shows every file, **Changed** only the files git reports as changed, with their count.
-- **Filter files** narrows the tree to paths that contain what you type.
-- A letter beside a file shows its git status: `M` modified, `A` added, `U` untracked, `D` deleted.
+- **All** lists all workspace files; **Changed** filters to git-modified files with a count badge.
+- **Filter files** filters the tree by path substring.
+- Git status badges: `M` modified, `A` added, `U` untracked, `D` deleted.
 
-Right-click a file or folder for these actions:
+Context menu actions (desktop app; web supports rename via `F2`):
 
-| Action               | What it does                                            |
-| -------------------- | ------------------------------------------------------- |
-| New File, New Folder | Creates it inside the folder; type its name in the tree |
-| Rename (`F2`)        | Renames in place, a folder with everything in it        |
-| Delete               | Moves it to the Trash, where you can put it back from   |
-| Add File to Chat     | Mentions the file in the message you're writing         |
-| Copy Path            | Copies the absolute path                                |
-| Copy Relative Path   | Copies the path inside the workspace                    |
-| Reveal in Finder     | Shows it in Finder                                      |
+| Action               | Behavior                                 |
+| -------------------- | ---------------------------------------- |
+| New File, New Folder | Create entry inside the target directory |
+| Rename (`F2`)        | Rename file or directory in place        |
+| Delete               | Move to system Trash                     |
+| Add File to Chat     | Insert file reference in composer        |
+| Copy Path            | Copy absolute path                       |
+| Copy Relative Path   | Copy workspace-relative path             |
+| Reveal in Finder     | Show in Finder                           |
 
-A rename or move never replaces what's already at the new name. Renaming a folder moves
-it in one step with everything in it, including files git ignores such as `.env`, links, empty
-folders and file permissions. Open tabs and unsaved edits under it follow it to the new path.
-
-The right-click menu is part of the desktop app; in a browser, rename with `F2`.
+Renames and moves refuse to overwrite existing destinations. Directory renames execute atomically, preserving gitignored files (such as `.env`), symlinks, empty subdirectories, and file permissions while updating open tabs and unsaved buffers to the new paths.
 
 ## Split editors [#split]
 
-Click **Split Editor Right** or press `⌘\` to open the current file in a new editor group beside
-it. Right-click a tab for **Split Right** or **Split Left**.
+Click **Split Editor Right** or press `⌘\` to open the active file in an adjacent editor group. Right-click a tab for **Split Right** or **Split Left**.
 
-- With two or more groups, each has its own row of tabs. The workbench's tab strip shows the
-  files of the group you last clicked.
-- Drag a tab or a file from the tree onto a group to open it there, or onto a group's left or right
-  edge to open it in a new group beside it.
-- A file open in two groups is one file: an edit in one shows in the other.
-- **Close Group** closes a group's tabs. A group closes once its last tab does.
+- Each group maintains its own tab strip; the workbench tab bar reflects the most recently focused group.
+- Drag tabs or tree entries onto a group to move them, or onto its left/right edge to create a new split.
+- A file open in multiple groups shares a single buffer, so edits synchronize immediately.
+- **Close Group** closes all tabs in a group; empty groups close automatically.
 
-Splits last until you quit; the next start opens every file in one group.
+Split layout resets on app restart, reopening files in a single group.
 
-## Review changes in the margin [#changes]
+## Inline git diff gutter [#changes]
 
-Lines that differ from the last commit are marked in the gutter: green for added, blue for changed,
-red for removed. Click a mark to see what the lines were before, and **Revert** to put them back.
-`⌥F3` and `⇧⌥F3` step through the changes.
+Lines differing from `HEAD` are marked in the gutter: green for added, blue for modified, red for deleted. Click a gutter mark to inspect the previous version and optionally **Revert**. Step between hunks with `⌥F3` and `⇧⌥F3`.
 
-## Add code to the chat [#add-to-chat]
+## Sending code to chat [#add-to-chat]
 
-Select lines and choose **Add to Chat** in the popover that appears, or press `⇧⌘L`. The message
-you're writing gets a mention of those lines, such as `date.ts:12-18`, which the agent reads from
-the file. Right-click the editor or a tab for **Add File to Chat**.
+Select lines and click **Add to Chat** in the selection popover (or press `⇧⌘L`) to insert a line-range reference (such as `date.ts:12-18`) into the composer. Right-click the editor or a tab for **Add File to Chat**.
 
-## Options [#options]
+## Editor options [#options]
 
-**File options** (`…`) in the toolbar has:
+Open **File options** (`…`) in the toolbar to configure:
 
-- **Line Numbers**, **Word Wrap**, **Git Blame**, **Auto Save** and **Format on Save**
-- **Move Side Panel Left** or **Right**, for the tree and search
-- **Discard Changes** to reload the file from disk
+- **Line Numbers**, **Word Wrap**, **Git Blame**, **Auto Save**, and **Format on Save**
+- **Move Side Panel Left** or **Right** (relocates file tree and search)
+- **Discard Changes** (reloads buffer from disk)
 
-For a Markdown file, the toolbar switches between **Document** and **Source**, or press `⇧⌘V`.
+For Markdown files, toggle between **Document** and **Source** view in the toolbar or with `⇧⌘V`.
 
-Code folding and choosing the indentation or language by hand aren't available yet.
+Code folding and manual indentation/language overrides are not yet implemented.

@@ -72,18 +72,37 @@ function check(module, label, constants, invariants, violates) {
   }
 }
 
-const ROWS = { HideDrafted: true, KeepDraftWhileStarting: true };
-const ROW_INVARIANTS = ["TypeOK", "NoDoubleRow", "NoVanishedChat"];
+const ROWS = {
+  MatchClaimedChat: true,
+  PublishClaim: true,
+  PublishForget: true,
+  KeepDraftWhileStarting: true,
+};
+const ROW_INVARIANTS = ["TypeOK", "NoDoubleRow", "NoVanishedChat", "NoStaleDraft"];
 const BATCH = { ByMicrotask: true, ClearBeforePresent: true, MaxChanges: 4 };
 
 const results = [
   check("DraftRows", "the design", ROWS, ROW_INVARIANTS, undefined),
   check(
     "DraftRows",
-    "host row shown beside the draft",
-    { ...ROWS, HideDrafted: false },
+    "host row matched by the draft's own id",
+    { ...ROWS, MatchClaimedChat: false },
     ROW_INVARIANTS,
     "NoDoubleRow",
+  ),
+  check(
+    "DraftRows",
+    "claimed chat published by the debounce",
+    { ...ROWS, PublishClaim: false },
+    ROW_INVARIANTS,
+    "NoDoubleRow",
+  ),
+  check(
+    "DraftRows",
+    "forgotten draft published by the debounce",
+    { ...ROWS, PublishForget: false },
+    ROW_INVARIANTS,
+    "NoStaleDraft",
   ),
   check(
     "DraftRows",

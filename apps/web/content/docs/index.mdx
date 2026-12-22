@@ -1,55 +1,49 @@
 ---
 title: Installation
-description: Nyte runs on your Mac as a desktop app, or in a terminal on macOS and Linux.
+description: Install Nyte on macOS or Linux and connect clients to the local server.
 ---
 
-Both talk to the Nyte server on your machine, which keeps every chat in a local SQLite database.
+Nyte is an agent multiplexer and coding harness. Both the desktop app and the terminal client connect to the local Nyte server, which stores all chats in a local SQLite database.
 
 ## <PlatformIcon name="imac" /> macOS [#macos]
 
 <DesktopDownload />
 
 <small>
-  Open the disk image and drag Nyte to Applications. Older versions are on the [releases
+  Open the disk image and drag Nyte to Applications. Previous builds are on the [releases
   page](https://github.com/interfaces-lab/nyte/releases).
 </small>
 
 ## <PlatformIcon name="console" /> Terminal [#terminal]
 
-For macOS on Apple silicon, and Linux on arm64 or x64. The installer puts `nyte` in
-`~/.local/bin` and adds that folder to your PATH.
+Supported on macOS (Apple silicon) and Linux (arm64, x64). The installer places `nyte` in `~/.local/bin` and updates your shell `PATH`.
 
 ```sh
 curl -fsSL https://nyte.sh/install | sh
 ```
 
 <small>
-  Add `-s -- --version 0.2.0` after `sh` for a specific release, or `-s -- --no-modify-path` to
-  leave your shell files alone.
+  Pass `-s -- --version 0.2.0` after `sh` to pin a release, or `-s -- --no-modify-path` to leave
+  shell config files untouched.
 </small>
 
-Start the server, then open a chat:
+Start the server and open a chat:
 
 ```sh
 nyte server start
 nyte
 ```
 
-The server keeps running after you quit. To sign in to a provider, press Ctrl+K and choose **Sign
-in to a provider**. The desktop app and `nyte` use the same server, `~/.nyte/server/nyte.sock`, so
-the same chats show in both.
+The server remains running after you exit the client. Press Ctrl+K and choose **Sign in to a provider** to authenticate. The desktop app and `nyte` connect to the same socket (`~/.nyte/server/nyte.sock`), so chats are shared between both clients.
 
-[Terminal client](/docs/cli) covers the commands, options and keys, and print mode for a single
-answer in a script.
+See [Terminal client](/docs/cli) for subcommands, options, keybindings, and print mode.
 
 ## Updates [#updates]
 
-The desktop app follows one of two channels: **stable** releases, or **nightly** builds of every
-change on `main`. It downloads updates in the background and installs them when you restart. To
-change its channel, open **Settings > Developer** and pick an **Update channel**.
+The desktop app tracks either the **stable** channel or **nightly** builds from `main`. Updates download in the background and apply on restart. Switch channels under **Settings › Developer › Update channel**.
 
 <small>
-  A nightly can upgrade the database to a format the stable release can't read yet. Stable then
-  refuses to open it until the next stable release, so keep everything on nightly once anything uses
-  it.
+  Nightly builds may migrate the SQLite schema to a version that stable cannot read. Once migrated,
+  stable will refuse to open the database until the next stable release catches up, so keep all
+  clients on nightly if any client uses it.
 </small>

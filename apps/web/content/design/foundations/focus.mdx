@@ -3,13 +3,13 @@ title: Focus and keyboard
 description: "Focus rings, modality, and Base UI keyboard behavior"
 ---
 
-## The ring
+## Focus ring
 
-| Style             | Use                            |
-| ----------------- | ------------------------------ |
-| `focus.ring`      | Standalone control             |
-| `focus.ringInset` | Rows where an outer ring clips |
-| `srOnly`          | Visually hidden label          |
+| Style             | Usage                               |
+| ----------------- | ----------------------------------- |
+| `focus.ring`      | Standalone controls                 |
+| `focus.ringInset` | Rows where an outer ring would clip |
+| `srOnly`          | Visually hidden labels              |
 
 ```tsx
 import { create, props } from "@stylexjs/stylex";
@@ -41,9 +41,9 @@ export const pointerFocus = createTheme(focusModality, {
 
 ## Keyboard defaults
 
-| Component            | Keys                                                                                                     |
-| -------------------- | -------------------------------------------------------------------------------------------------------- |
-| Button, Toggle       | Enter and Space activate                                                                                 |
-| Dialog, Alert dialog | Focus enters, stays inside, then returns. Escape requests closing. Alert dialog ignores outside presses. |
-| Menu                 | Arrows move, Home/End jump, typing matches labels, Enter/Space activate, Escape closes                   |
-| Input                | Native                                                                                                   |
+| Component            | Keys                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| Button, Toggle       | Enter and Space activate                                                                      |
+| Dialog, Alert dialog | Traps focus and restores on close; Escape requests close; Alert dialog ignores outside clicks |
+| Menu                 | Arrows move, Home/End jump, typeahead matches labels, Enter/Space activate, Escape closes     |
+| Input                | Native                                                                                        |

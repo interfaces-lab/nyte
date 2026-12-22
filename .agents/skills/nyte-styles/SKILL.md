@@ -1,11 +1,10 @@
 ---
 name: nyte-styles
 description: >
-  How Nyte's own code writes StyleX: what lint checks, how `@nyte-ai/ui` authors custom
-  properties, materials and themes, and what StyleX supports. Load it with the NDS skill
-  (`packages/ui/skills/nds/SKILL.md`), which has the general styling rules and the tokens, before
-  writing StyleX `create()`, tokens, themes, or `base.css` in `packages/` or `apps/`. Not for
-  marketing site visual direction.
+  StyleX conventions for Nyte's codebase: lint rules, `@nyte-ai/ui` custom properties, materials,
+  theming, and verified StyleX compiler capabilities. Pair with `packages/ui/skills/nds/SKILL.md`
+  before writing StyleX `create()`, tokens, themes, or `base.css` in `packages/` or `apps/`. Not
+  for marketing site styling.
 paths:
   - "packages/*/src/**/*.{ts,tsx}"
   - "apps/*/src/**/*.{ts,tsx}"
@@ -14,26 +13,26 @@ contains: "@stylexjs/stylex"
 
 # Nyte styles
 
-Read visual values from tokens; add a token only for a new reusable decision. Lint (`nyte-design/*`) rejects literal colours, off-scale space and sizes, raw weights, `light-dark()` outside tokens, faded ink, `contentDisabled` off a disabled state, `!important`, a hand-written backdrop blur, and an import from a `.stylex` module that isn't a `defineVars`, `defineConsts` or `defineMarker` handle. Its messages name what to use instead. Take line heights from the `text` presets or `type.leading*`.
+Source all visual values from tokens; introduce a new token only for a reusable design decision. Lint (`nyte-design/*`) blocks literal colors, off-scale spacing/sizes, raw font weights, `light-dark()` outside token files, opacity-faded ink, `contentDisabled` on enabled controls, `!important`, hand-written backdrop blurs, and non-token imports (`defineVars`, `defineConsts`, `defineMarker`) from `.stylex` modules. Read line heights from `text` presets or `type.leading*`.
 
-The NDS skill at `packages/ui/skills/nds/SKILL.md` has the general rules for styling with NDS: style order, `xstyle`, hairlines and raised boxes. Its `foundations/` pages list the tokens, with the colour steps in `foundations/colour.md`. This file adds what holds for code inside this repo. What StyleX supports, `stylex.when.*` markers included, is at the end.
+See `packages/ui/skills/nds/SKILL.md` for general NDS rules (style ordering, `xstyle`, hairlines, elevation) and `packages/ui/skills/nds/foundations/` for token tables. This file covers repo-internal StyleX authoring and verified compiler support.
 
-## Writing `@nyte-ai/ui`
+## Authoring `@nyte-ai/ui`
 
-- Give a conditional ui custom property no default (`{ default: null, ":not(<state>)": value }`): unconditional custom properties compile outside cascade layers, while conditional ones land inside a layer.
-- Preview dynamic styles through `props(fn(value)).style`, never a raw custom property name (StyleX rewrites keys).
-- A real border, not a hairline, is right for a control's own outline (slider thumb, checkbox), a focus or forced-colours outline, and a renderer without box shadows, such as the OG cards.
-- StyleX merges per property with ui's layer below app's, so a hairline's forced-colours edge (`borderImage`, `outline*`) loses to an app style that sets the same property.
+- Give conditional UI custom properties `default: null` (`{ default: null, ":not(<state>)": value }`): unconditional custom properties emit outside cascade layers, whereas conditional ones emit inside the layer.
+- Pass dynamic styles through `props(fn(value)).style`, never raw custom property names (StyleX hashes variable keys).
+- Use real CSS borders (not hairlines) for control outlines (slider thumb, checkbox), focus/forced-colors outlines, and renderers without box-shadow support (such as OG image generation).
+- StyleX merges per property with the UI layer below the app layer, so an app style setting `borderImage` or `outline*` will override a hairline's forced-colors edge.
 
 ## Materials
 
-**Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial` and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast), which turns each material opaque (`bgChrome`, `bgBase`, `bgElevated`). Never add a second set of surface colours.
+**Glass and Classic are a single toggle, not separate themes.** Glass reads `windowWash`, `sidebarMaterial`, `surfaceMaterial`, `surfaceRecessedMaterial` (unfocused panes), and `popupMaterial`. Setting `--nyte-reduce-transparency: 1` (via `preferences.reduceTransparency`, Reduce Transparency, or Increase Contrast) switches all materials to opaque roles (`bgChrome`, `bgBase`, `bgElevated`). Do not introduce a parallel surface color set.
 
 ## Tokens and themes
 
-- Put new values in the right `defineVars` group with a handle in `vars` or `schema`. Run `pnpm --dir packages/ui sync:tokens` and `sync:skill` after.
-- `createTheme` re-declares every var in its group and masks ancestor values. Group only the vars a theme changes (`roles` is the intentional exception). Keep runtime vars written on `<html>`, such as chat width, out of themed groups.
-- Verify visible changes in both light and dark mode.
+- Place new tokens in the matching `defineVars` group with a handle in `vars` or `schema`, then run `pnpm --dir packages/ui sync:tokens` and `pnpm --dir packages/ui sync:skill`.
+- `createTheme` redeclares every variable in its group and shadows ancestor overrides. Group only variables that themes actually override (`roles` is the intentional exception). Keep runtime variables written to `<html>` (such as chat width) out of themed groups.
+- Verify visual changes in both light and dark modes.
 
 ## What StyleX supports
 

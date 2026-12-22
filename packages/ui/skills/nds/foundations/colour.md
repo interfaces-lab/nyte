@@ -1,6 +1,6 @@
 # Colour
 
-Colour stairs, surfaces, hue scopes, and intents.
+Color scales, surfaces, hue scopes, and intents.
 
 Import `role` from `@nyte-ai/ui/styles/vars.stylex`, and `surfaceTheme` and `intent` from `@nyte-ai/ui/surface-theme`.
 
@@ -40,7 +40,7 @@ Import `role` from `@nyte-ai/ui/styles/vars.stylex`, and `surfaceTheme` and `int
 | Role | Light | Dark |
 | --- | --- | --- |
 | `role.bgBase` | `#ffffff` | `#1b1b1b` |
-| `role.bgChrome` | `#fbfbfa` | `#191919` |
+| `role.bgChrome` | `#f0efed` | `#151515` |
 | `role.bgMuted` | `#f9f8f7` | `#202020` |
 | `role.bgElevated` | `#ffffff` | `#202020` |
 | `role.bgMutedTranslucent` | `#40200008` | `#ffffff08` |
@@ -52,8 +52,9 @@ Import `role` from `@nyte-ai/ui/styles/vars.stylex`, and `surfaceTheme` and `int
 | Role | Light | Dark |
 | --- | --- | --- |
 | `role.windowWash` | `#ffffff29` | `#0000006b` |
-| `role.sidebarMaterial` | `#fbfbfa6b` | `#1919195c` |
-| `role.surfaceMaterial` | `#ffffffd6` | `#1b1b1bb8` |
+| `role.sidebarMaterial` | `#f0efeda3` | `#151515a3` |
+| `role.surfaceMaterial` | `#ffffffd6` | `#1b1b1bd6` |
+| `role.surfaceRecessedMaterial` | `#f9f8f7d6` | `#181818d6` |
 | `role.popupMaterial` | `#ffffff` | `#202020` |
 
 ## Action
@@ -102,19 +103,19 @@ Each hue scopes the colour roles of what's inside it, such as `surfaceTheme.blue
 | `intent.warning` | yellow | `#714410` | `#ffb95d` |
 | `intent.danger` | red | `#7c2527` | `#f0a5a0` |
 
-## How to use the steps
+## Token usage
 
-| Step | Use |
+| Step | Usage |
 | --- | --- |
-| `contentPrimary` | Body text and values |
-| `contentSecondary` | Labels, navigation, tool rows |
-| `contentTertiary` | Details, hints, placeholders, chevrons |
-| `contentQuaternary` | Separators and idle icons, never text |
+| `contentPrimary` | Body text and primary values |
+| `contentSecondary` | Labels, navigation items, tool rows |
+| `contentTertiary` | Secondary metadata, hints, placeholders, chevrons |
+| `contentQuaternary` | Separators and idle icons (never text) |
 | `contentDisabled` | Disabled controls only |
 
-- Icons take their label's step. Only decoration drops to `contentQuaternary`.
-- Fills are translucent and step up with state: `fillTertiary` at rest or on hover, `fillSecondary` when selected, open or pressed, and `fillPrimary` for a strong active state. Hover steps up one, pressed steps up two.
-- Strokes: `strokePrimary` for a control boundary that needs 3:1 contrast, `strokeSecondary` for a strong or hovered border, `strokeTertiary` for a default border and `strokeQuaternary` for a hairline divider.
-- Use `intent.danger` for errors. `surfaceTheme.red` is for decoration and data.
-- An intent scope doesn't recolour text that inherits its colour. Check which role the element reads, and measure contrast on the fills behind it.
-- Check every change in light and dark.
+- Icons inherit their label's content step; use `contentQuaternary` for purely decorative or idle icons.
+- Fills are translucent and step up with interaction state: `fillTertiary` (rest or hover), `fillSecondary` (selected, open, or pressed), `fillPrimary` (strong active state). Hover steps up one level; pressed steps up two.
+- Strokes: `strokePrimary` for control boundaries requiring 3:1 contrast, `strokeSecondary` for strong/hovered borders, `strokeTertiary` for default borders, and `strokeQuaternary` for hairline dividers.
+- Use `intent.danger` for errors; reserve `surfaceTheme.red` for categorical decoration and data series.
+- Intent scopes do not recolor text that inherits color from an outer scope. Verify which token the element reads and check contrast against its actual background fill.
+- Verify changes in both light and dark modes.

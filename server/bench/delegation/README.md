@@ -1,16 +1,16 @@
-# delegation
+# Delegation benchmark
 
-Measures what a model does before it hands work to another model: the tool calls it makes to find out what to name (lookups), the calls the server refuses, how long until an agent starts, and whether that agent runs on the model the owner asked for. It builds only with `-tags delegation` and drives real models, so it costs money and runs by hand.
+Measures subagent delegation accuracy and latency against real model providers: model lookup tool calls, rejected server calls, time to start a delegated agent, and whether the spawned agent runs on the requested model. Guarded behind `-tags delegation` and run manually because it incurs API costs.
 
-Each case is a line the owner might type, such as "spin up neon 4 on antigravity…". A trial sends it to a new chat on one of `-agents`, waits until that chat's run starts an agent or ends, stops both, and records one JSON line. The verdict is:
+Each test case is a user prompt requesting delegation (for example, `"spin up neon 4 on antigravity…"`). A trial submits the prompt to a new chat for each agent in `-agents`, waits until a subagent starts or the run finishes, stops both, and appends a JSON result line:
 
-- `exact` or `close`: an agent started on the model asked for, or on it without its mode or through another provider. Nyte starts it as a chat, or the agent starts its own, such as Claude Code's Task, which Nyte shows in the agent's chat.
-- `wrong`: an agent started on another model.
-- `cli`: it ran an agent's CLI from the shell, such as `agy -p`, outside Nyte.
-- `gave-up`: the server refused the model it named, and it did the work itself.
-- `none`: it started nothing.
+- `exact` or `close`: started a subagent on the requested model (or matching model without mode / via alternate provider), either as a Nyte chat or an agent-native subagent (such as Claude Code's Task).
+- `wrong`: started a subagent on a different model.
+- `cli`: shelled out directly to an agent CLI (e.g. `agy -p`) instead of using Nyte delegation.
+- `gave-up`: server rejected the requested model name and the parent performed the task itself.
+- `none`: no subagent started.
 
-Give it a server of its own, in a home of its own, signed in to the providers the cases name. Point `-folder` at a clone, never at a checkout others work in. Never use `~/.nyte`. A shell tool's processes end when its call returns, so start the server and the bench under launchd:
+Run against an isolated server and home directory signed in to the required providers, targeting a separate git clone (never `~/.nyte` or a shared working tree). Because subshell processes terminate when a tool call exits, launch the server via `launchctl`:
 
 ```sh
 cd server && sh scripts/build.sh -o ~/nyte-scratch/deleg/bin/base/nyte && go build -tags delegation -o ~/nyte-scratch/deleg/bin/delegation ./bench/delegation
@@ -21,4 +21,4 @@ bin/delegation -home home -folder $PWD/repo -reps 2 -variant base -out base.json
 launchctl remove ai.nyte.deleg-bench.server
 ```
 
-Build the server again with a change, run with another `-variant`, and compare the summaries. `-rescore base.jsonl` judges the recorded trials again from their chats, after a change to how they are judged.
+Rebuild with changes, run under a new `-variant` label, and compare summaries. Pass `-rescore base.jsonl` to re-evaluate recorded trials after scoring logic changes.

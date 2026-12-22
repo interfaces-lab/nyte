@@ -1,6 +1,6 @@
 ---
 name: verify-chat-orderings
-description: "Checks two chat orderings with TLC: a draft becoming its chat shows exactly one sidebar row, and the transcript never paints a frame it has not presented. Load it when changing how the sidebar lists drafts beside the host's rows, how a draft starts its chat, or how the transcript queues its present. Not for scroll rules themselves; the transcript's movement rules and frame tests own those."
+description: "Model-checks two chat ordering invariants with TLC: promoting a draft to a chat renders exactly one sidebar row, and the transcript never paints an unpresented frame. Load when modifying sidebar draft/host list merging, draft-to-chat promotion, or transcript present batching. Scroll rules are covered by transcript movement and frame tests."
 paths:
   - "apps/desktop/src/renderer/sidebar/lists.tsx"
   - "apps/desktop/src/renderer/composer/drafts.ts"
@@ -9,12 +9,12 @@ paths:
 
 # Verify chat orderings
 
-Run the check from the repository root. It exits 0 when every run gets the result it expects, 1 when one doesn't, and 2 when TLC didn't finish.
+Run from the repository root. Exits `0` if all checks match expectations, `1` on mismatch, and `2` if TLC fails to complete.
 
 ```sh
 node .agents/skills/verify-chat-orderings/check.mjs
 ```
 
-Some runs must find a counterexample: each turns off one design choice to prove the model can see the defect it guards against.
+Negative self-test runs deliberately disable individual guards to confirm TLC catches the defects they prevent.
 
-The models never read TypeScript. A passing check says the design holds, not that the code matches it. When you change the code, compare it against the actions in `DraftRows.tla` and `PresentBatch.tla`, and add a constant and a self-test run to `check.mjs` for any new design choice.
+TLA+ models do not parse TypeScript; a passing run verifies the specification, not code conformance. After modifying implementation logic, verify it still matches the actions in `DraftRows.tla` and `PresentBatch.tla`, and add a corresponding constant and negative self-test to `check.mjs` for any new invariant.

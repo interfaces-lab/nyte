@@ -1,16 +1,13 @@
 ---
 title: Skills
-description: Teach agents a task once, in a folder they read when the task comes up.
+description: Package reusable agent instructions as on-demand SKILL.md directories.
 ---
 
-A skill is a folder with a `SKILL.md` that explains how to do one kind of task: cut a release,
-write a migration, review a design. The agent sees each skill's name and description in its system
-prompt, and reads the whole file when a task matches. A skill costs one line of context until it's
-used.
+A skill is a directory containing a `SKILL.md` file with instructions for a specific task (cutting a release, writing a migration, reviewing a UI). The system prompt lists only each skill's name and description; the agent reads the full `SKILL.md` when a request matches, keeping unused skills to one line of prompt context.
 
-## Write a skill [#write]
+## Authoring a skill [#write]
 
-Make a folder named after the skill, with a `SKILL.md` inside:
+Create a directory named after the skill with a `SKILL.md` file inside:
 
 ```md title=".agents/skills/release-notes/SKILL.md"
 ---
@@ -23,27 +20,24 @@ description: Write release notes from the commits since the last tag.
 3. ...
 ```
 
-| Field         | What it does                                                           |
-| ------------- | ---------------------------------------------------------------------- |
-| `name`        | The skill's name. Default, the folder's name                           |
-| `description` | When to use it. The agent decides from this line, so say when, not how |
+| Field         | Description                                                          |
+| ------------- | -------------------------------------------------------------------- |
+| `name`        | Skill identifier (defaults to the directory name)                    |
+| `description` | Trigger condition used by the agent to decide when to load the skill |
 
-The rest of the file is yours. Files next to `SKILL.md`, such as scripts or templates, are there for
-the agent to read when the skill points to them.
+Additional files alongside `SKILL.md` (scripts, templates, reference docs) can be referenced from the instructions and read on demand.
 
-## Where skills live [#locations]
+## Lookup paths [#locations]
 
-| Folder                                                                  | Skills for                                                                     |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `.nyte/skills`, `.agents/skills`, `.gemini/skills` in the chat's folder | Chats in that folder, once you [trust it](/docs/configure/context-files#trust) |
-| `~/.nyte/skills`, `~/.agents/skills`, `~/.gemini/skills`                | Every chat                                                                     |
+| Directory                                                                | Scope                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `.nyte/skills`, `.agents/skills`, `.gemini/skills` in the chat directory | That directory, once [trusted](/docs/configure/context-files#trust) |
+| `~/.nyte/skills`, `~/.agents/skills`, `~/.gemini/skills`                 | All chats                                                           |
 
-Each skill is a folder directly inside one of these, holding `SKILL.md`. A symlink to a skill folder
-works too. Folders above the chat's aren't searched for skills.
+Each skill must be a direct child directory (or symlink to a directory) containing `SKILL.md`. Parent directories above the chat directory are not searched.
 
-When two skills share a name, the project's wins and yours is left out.
+If a project skill and a global skill share the same `name`, the project skill overrides the global one.
 
-## Use a skill [#use]
+## Activation [#use]
 
-The agent picks a skill on its own when your request matches its description. A new or edited
-skill applies from the next message, without a restart.
+The agent loads a matching skill automatically based on its `description`. New or edited skills take effect on the next message with no restart required.

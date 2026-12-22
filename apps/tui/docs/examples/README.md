@@ -1,18 +1,15 @@
 # Examples
 
-Shell scripts that run one `nyte` prompt and return its exit status. Copy and adapt them as you
-like. They don't change your shell settings.
+Shell scripts that run a single `nyte` prompt and propagate its exit code. Copy and modify as needed; none of these scripts modify shell configuration.
 
-| Script | What it does |
+| Script | Behavior |
 | --- | --- |
-| [ask.sh](ask.sh) | Passes its arguments to `nyte` as the prompt, without shell evaluation |
-| [prompt-file.sh](prompt-file.sh) | Reads the prompt from a UTF-8 text file through stdin |
+| [ask.sh](ask.sh) | Passes arguments directly to `nyte` as the prompt without shell evaluation |
+| [prompt-file.sh](prompt-file.sh) | Pipes a UTF-8 prompt file into `nyte` over stdin |
 
-## Run them
+## Usage
 
-Put `nyte` on your `PATH`, start the server with `nyte server start`, and sign in from the chat. Then run the scripts from the folder you
-want Nyte to inspect. Replace `/path/to/docs` with the directory that holds this guide. The
-[guide](../README.md) lists where each install puts it.
+Ensure `nyte` is on `PATH`, start the server with `nyte server start`, and sign in to a provider in the TUI. Run the scripts from the target working directory, replacing `/path/to/docs` with the installed guide path listed in [README.md](../README.md):
 
 ```sh
 sh /path/to/docs/examples/ask.sh "Summarize this project's README"

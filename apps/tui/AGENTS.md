@@ -1,31 +1,31 @@
 # TUI
 
-- This package builds `nyte-tui`, the full-screen chat and print mode. The `nyte` command is the Go binary in `server/cli`, which execs `nyte-tui` beside it when its first argument is an option.
-- The TUI is a client of a running `nyte server`. It owns only pixels, keystrokes and device-only work: the clipboard, the external editor, opening a browser, and the servers this Mac paired with. Anything else saved or shared is a call to the server.
-- The TUI is a Solid app on `@opentui/solid`. `runTui` (`src/app/main.tsx`) owns process-long resources; `mountApp` (`src/app/mount.ts`) builds what a reload replaces.
-- `pnpm dev:tui` builds `server/nyte`, starts it on `$NYTE_HOME` or `~/.nyte-dev`, runs the TUI from source against it, and restarts the server when a Go file changes. `pnpm dev:server` and `pnpm dev:server:stop` do only the server part. The TUI uses the server of `--home`, `$NYTE_HOME` or `~/.nyte`. It starts that server only when it has `NYTE_EXECUTABLE`, which `nyte` and `pnpm dev:tui` pass; otherwise it says the server isn't running.
-- From source the TUI runs through Vite (`dev/`). A saved component swaps in place and keeps its state. Any other saved file mounts the app again on the same renderer and connection, on the same chat. A save that breaks the app says why on the notice line and keeps the last good app. A change to what `runTui` sets up before it mounts the app needs a restart.
+- This package builds `nyte-tui` (interactive chat UI and print mode). The Go `nyte` binary in `server/cli` execs the sibling `nyte-tui` binary when invoked bare or with an option as the first argument.
+- `nyte-tui` is a client of a running `nyte server`. It owns only rendering, input handling, and local device actions (clipboard, external editor, opening URLs, and paired server records). Any persistent or shared state belongs on the server.
+- Built with Solid on `@opentui/solid`. `runTui` (`src/app/main.tsx`) owns process-lifetime resources; `mountApp` (`src/app/mount.ts`) builds the reloadable UI tree.
+- `pnpm dev:tui` builds `server/nyte`, starts it against `$NYTE_HOME` (default `~/.nyte-dev`), launches the TUI from source, and restarts the server on Go file changes. `pnpm dev:server` and `pnpm dev:server:stop` manage only the server. At runtime, the TUI resolves the server from `--home`, `$NYTE_HOME`, or `~/.nyte`. It auto-starts the server only when `NYTE_EXECUTABLE` is set (passed by `nyte` and `pnpm dev:tui`); otherwise it reports that no server is running.
+- Source runs use Vite (`dev/`). Component edits hot-swap in place while preserving state; other edits remount the app on the same renderer, connection, and chat. Broken saves display the error on the notice line and retain the last working build. Changes to pre-mount setup in `runTui` require a restart.
 
 ## Architecture
 
-One loop: `dispatch(msg) → reduce(state, msg) → { state, effects }`. `reduce` (`src/model/reduce.ts`) is the only writer of `State`. Components render `deriveScreen(state)` and dispatch. The runner (`src/effects/runner.ts`) carries out effects through `Ports` and dispatches what comes back. `test/boundaries.test.ts` and the lint keep the model pure and the UI free of I/O.
+Unidirectional state loop: `dispatch(msg) -> reduce(state, msg) -> { state, effects }`. `reduce` (`src/model/reduce.ts`) is the sole writer of `State`. Components render `deriveScreen(state)` and dispatch messages. `src/effects/runner.ts` executes effects via `Ports` and dispatches results. `test/boundaries.test.ts` and lint enforce model purity and keep I/O out of UI components.
 
-- Build a server call in the model with `call(method, params)` from `src/model/steps.ts`. Types and method names come from `@nyte-ai/sdk/server`; don't restate them.
-- A new dialog is a new `ListPurpose` or `PromptPurpose` in `src/model/state.ts`, drawn by the dialogs that exist. Don't add a dialog component.
-- A capability the server doesn't have gets no screen. Don't fake it on the client.
+- Construct server RPCs in the model with `call(method, params)` from `src/model/steps.ts`. Import types and method names from `@nyte-ai/sdk/server`; do not duplicate them.
+- Add new dialogs as a `ListPurpose` or `PromptPurpose` variant in `src/model/state.ts` using existing dialog components. Do not create bespoke dialog components.
+- Do not render UI for capabilities the server does not advertise.
 
 ## Terminal protocols
 
-- Every entry point takes the resume token with `takeResumeToken` before it spawns anything: `runTui` for the chat, `src/index.ts` for print mode. No child may inherit `OSC7577_TOKEN`.
-- Terminals run a saved resume command later, so every option `resumeCommand` has ever written must keep parsing.
-- A status report names the Nyte server whose chat it reports (`server=`). A terminal of that server leaves the report out, since it already lists the chat's asks; other terminals ignore the key.
+- Every entry point must consume the resume token with `takeResumeToken` before spawning child processes: `runTui` for interactive mode and `src/index.ts` for print mode. Never leak `OSC7577_TOKEN` to child processes.
+- Terminals execute saved resume commands across versions, so maintain backward-compatible parsing for every option `resumeCommand` has emitted.
+- Status reports include the originating server identifier (`server=`). A terminal connected to that server suppresses the report because it already displays the chat's prompts; other terminals ignore the field.
 
 ## CLI
 
-Load the cli-design skill before changing print mode's output, options, help, errors or exit codes. Fail with `CliError`; anything else that reaches `src/index.ts` is reported as an internal error.
+Read `.agents/skills/cli-design/SKILL.md` before changing print mode output, options, help text, errors, or exit codes. Throw `CliError` for expected failures; any other error reaching `src/index.ts` is reported as an internal error.
 
 ## Tests
 
-- `INTERACTIONS` (`e2e/interactions.ts`) keeps a row for each core flow: a chat drawn whole, sending, stopping, Ctrl+O, the branch tree and the palette. Don't add a row per key, command or dialog.
-- By hand, run `pnpm fake` in this package, or a server built to its own binary on its own `--home`. Never `~/.nyte` or the `nyte` on PATH. Set `VISUAL` and `EDITOR` to a script before pressing Ctrl+G.
+- `INTERACTIONS` (`e2e/interactions.ts`) covers core flows only: initial chat render, sending, stopping, Ctrl+O, branch tree, and command palette. Do not add one row per key, command, or dialog.
+- For manual testing, run `pnpm fake` in this package or launch a self-built server with an isolated `--home`. Never target `~/.nyte` or the `nyte` binary on `PATH`. Set `VISUAL` and `EDITOR` to a stub script before testing Ctrl+G.
 - Stop every server and session you start.

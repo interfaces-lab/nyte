@@ -1,37 +1,35 @@
-# Nyte guide
+# Nyte CLI guide
 
-This guide and its examples ship with the Nyte release you installed. Keep the guide that matches
-the `nyte` version you use.
+This guide and its example scripts ship with the installed `nyte` release and match that version.
 
-## Get started
+## Quick start
 
-Start the Nyte server, then open a chat in the folder you want the agent to work in:
+Start the local server, then open an interactive chat in your working directory:
 
 ```sh
 nyte server start
 nyte
 ```
 
-In the chat, Ctrl+K lists every command. Sign in to a model provider and choose a model there.
+Press Ctrl+K inside the chat to open the command palette, sign in to a model provider, and select a model.
 
-To run one prompt and print the answer:
+Run a single prompt and print the response:
 
 ```sh
 nyte -p "Summarize this project's README"
 ```
 
-Run `nyte --help` to list every option.
+Run `nyte --help` for the full option list.
 
 ## Examples
 
-The [examples](examples/README.md) are shell scripts that run `nyte` on a prompt. They use only the
-installed `nyte` command, so they need no other packages.
+The [examples](examples/README.md) directory contains shell scripts that invoke `nyte -p` with no external dependencies beyond the `nyte` binary.
 
-## Where to find this guide
+## Guide locations
 
-| Install | Guide location |
+| Installation method | Guide path |
 | --- | --- |
-| Install script | `<install-directory>/../share/nyte/<version>/docs/README.md`, by default `~/.local/share/nyte/<version>/docs/README.md` |
-| Unpacked archive | `docs/README.md` beside the `nyte` executable |
+| Install script | `<install-dir>/../share/nyte/<version>/docs/README.md` (default: `~/.local/share/nyte/<version>/docs/README.md`) |
+| Unpacked archive | `docs/README.md` alongside the `nyte` binary |
 
-A release archive records its version in `VERSION` beside the executable.
+Release archives record their version in `VERSION` beside the binary.

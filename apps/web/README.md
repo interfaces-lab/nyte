@@ -1,52 +1,52 @@
 # @nyte-ai/web
 
-One TanStack Start app serves Nyte's documentation at nyte.sh and its design-system reference at design.nyte.sh. The guides describe what ships. Experiments belong in `packages/lab`.
+TanStack Start application serving Nyte documentation (`nyte.sh`) and the NDS design system reference (`design.nyte.sh`). Documentation describes shipped behavior; experiments belong in `packages/lab`.
 
-## Run it
+## Local development
 
 ```sh
 pnpm --dir apps/web dev
 ```
 
-`src/lib/hosts.ts` maps the design host onto the `/design` routes. Locally, `design.localhost` on the dev server's port plays design.nyte.sh. Hosts without a design subdomain, such as Vercel previews, serve the design site at `/design`.
+`src/lib/hosts.ts` rewrites the `design.*` host onto `/design` routes. Locally, `design.localhost:<port>` emulates `design.nyte.sh`. Hosts without a `design` subdomain (such as Vercel previews) serve the design site under `/design`.
 
-## Page order
+## Page ordering
 
-Each content folder's `meta.json` sets its page order:
+Each content directory's `meta.json` controls sidebar order:
 
-- The root `meta.json` lists the pages and folders.
-- `---Label---` starts a sidebar section.
-- `...folder` inlines a folder in the order of its own `meta.json`.
+- Root `meta.json` lists top-level pages and directories.
+- `---Label---` defines a sidebar section heading.
+- `...folder` inlines a subdirectory in the order of its own `meta.json`.
 
-The server fails at startup when a page appears in no `meta.json`.
+The server fails at startup if any page is omitted from `meta.json`.
 
 ## Search
 
-`/api/search` answers full-text queries over every page. The site's search palette and the MCP server's `search_docs` share its index, which the server builds on the first query. Each page is tagged with its site, so `?tag=docs` or `?tag=design` limits the results.
+`/api/search` handles full-text search across all pages. The site search palette and the MCP `search_docs` tool share the same index, built lazily on the first query. Filter by site with `?tag=docs` or `?tag=design`.
 
 ## MCP server
 
-The site serves its docs as an MCP server at `/mcp`, built on the official MCP SDK in `src/lib/docs-mcp.ts`. It has three read-only tools: `list_docs`, `search_docs` and `read_doc`. It deploys with the site, needs no environment variables, and also runs under `pnpm --dir apps/web dev`. It answers clients on MCP protocol 2026-07-28 and on the 2025 versions.
+`/mcp` exposes the documentation as a read-only MCP server (`src/lib/docs-mcp.ts`) built on the official MCP SDK, with three tools: `list_docs`, `search_docs`, and `read_doc`. It requires no environment variables, runs in both production and `pnpm --dir apps/web dev`, and supports MCP protocol 2026-07-28 and 2025 versions.
 
-The examples below use `$DOCS`. Set it to the address the dev server prints:
+Set `$DOCS` to the dev server URL:
 
 ```sh
 DOCS=http://localhost:<port>
 ```
 
-To try the server, run the MCP inspector, choose Streamable HTTP and enter `$DOCS/mcp`:
+Inspect with MCP Inspector (Streamable HTTP at `$DOCS/mcp`):
 
 ```sh
 npx @modelcontextprotocol/inspector@latest
 ```
 
-Or add it to Nyte:
+Or register with Nyte:
 
 ```sh
 nyte mcp add nyte-docs-local --url "$DOCS/mcp"
 ```
 
-A raw request needs both content types in `Accept`. The answer arrives as a server-sent event:
+Raw HTTP requests must include both content types in `Accept` (responses stream as SSE):
 
 ```sh
 curl -s "$DOCS/mcp" -H 'content-type: application/json' \
@@ -54,12 +54,12 @@ curl -s "$DOCS/mcp" -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_docs","arguments":{"query":"part views"}}}'
 ```
 
-Links in its answers use the address the request came in on, so a local or preview server links to its own pages. A request to design.nyte.sh gets nyte.sh links.
+Returned links use the request origin, so local and preview servers link to themselves. Requests to `design.nyte.sh` return `nyte.sh` links.
 
-## Development
+## Typecheck
 
 ```sh
 pnpm exec turbo typecheck --filter=@nyte-ai/web
 ```
 
-Read [AGENTS.md](AGENTS.md) before changing the site.
+Read [AGENTS.md](AGENTS.md) before making changes.

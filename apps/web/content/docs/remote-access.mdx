@@ -1,80 +1,60 @@
 ---
 title: Remote access
-description: Use the Nyte server on your computer from another device on your tailnet.
+description: Connect to your local Nyte server from other devices on your Tailscale tailnet.
 ---
 
-Your computer does the work. Another device sends messages and shows the answers. Chats, folders
-and model credentials stay on the computer, so closing the client on the other device doesn't stop
-work the computer already accepted. The computer has to stay awake, with the server running.
+Execution, repositories, chats, and credentials stay on the host machine. Remote clients send prompts and render output; disconnecting a remote client does not interrupt an active run. The host machine must stay awake with the Nyte server running.
 
-Remote access runs over [Tailscale](https://tailscale.com). The server runs a Tailscale device of
-its own, so the computer doesn't need the Tailscale app. The device you connect from has to be on
-the same tailnet, and the tailnet needs MagicDNS and HTTPS certificates turned on.
+Remote access uses [Tailscale](https://tailscale.com). The server embeds its own Tailscale node (`tsnet`), so the Tailscale desktop app is not required on the host. Client devices must belong to the same tailnet, with MagicDNS and HTTPS certificates enabled.
 
-## Turn it on [#tailscale]
+## Enable remote access [#tailscale]
 
-In `nyte`, press Ctrl+K and choose **Remote access over Tailscale**, then **Turn remote access on**.
-The first time, it offers the Tailscale sign-in page; sign in there. If your tailnet approves new
-devices, an admin approves it in the Tailscale admin console.
+In `nyte`, press Ctrl+K, choose **Remote access over Tailscale**, and select **Turn remote access on**. On first setup, complete the Tailscale sign-in link in your browser (and approve the device in the Tailscale admin console if your tailnet requires device approval).
 
-Or call the server directly:
+Or enable via the server API:
 
 ```sh
 nyte api call server.tailscale.enable
 nyte api call server.tailscale.watch --first
 ```
 
-Once the device runs, the server answers at `https://<hostname>.<your tailnet>.ts.net`. Remote
-access stays on across restarts of the server until you turn it off.
+Once connected, the server listens at `https://<hostname>.<tailnet>.ts.net`. Remote access persists across server restarts until disabled.
 
-The hostname starts as the computer's name and `-nyte`, such as `studio-nyte`. A server in
-another home adds what that home is called, so the one in `~/.nyte-dev` asks for
-`studio-nyte-dev` and two servers on one computer each get an address of their own. To choose
-the hostname yourself, pass it:
+The default hostname is `<machine-name>-nyte` (for example, `studio-nyte`). Servers using a non-default home directory append the home name (for example, `~/.nyte-dev` requests `studio-nyte-dev`) so multiple instances on one machine receive distinct addresses. To specify a hostname explicitly:
 
 ```sh
 nyte api call server.tailscale.enable '{"hostname":"studio"}'
 ```
 
-Changing the hostname changes the address. Devices connected at the time are told the new one and
-move to it. A device that was away pairs again with a new link. A server that joined your tailnet
-before it had a hostname of its own keeps the one it has until you change it.
+Renaming updates the server URL. Connected clients migrate automatically; disconnected clients must re-pair with the new URL. Existing tailnet nodes keep their assigned hostname until explicitly changed.
 
-| To                                                 | Call                       |
-| -------------------------------------------------- | -------------------------- |
-| Take the server off the tailnet, staying signed in | `server.tailscale.disable` |
-| Take it off and sign its device out                | `server.tailscale.logout`  |
+| Action                                            | API method                 |
+| ------------------------------------------------- | -------------------------- |
+| Disconnect from the tailnet while preserving auth | `server.tailscale.disable` |
+| Disconnect and sign out the Tailscale node        | `server.tailscale.logout`  |
 
-## Name the server [#name]
+## Display name [#name]
 
-A device shows the server under its name, not its address. The name starts as the computer's
-name, with the home after it for a server outside `~/.nyte`, such as `Studio (dev)`. Change it on
-the computer, or from any paired device:
+Clients display the server's friendly name rather than its hostname. By default this is the machine name, with the home suffix for non-default homes (for example, `Studio (dev)`). Change it from the host or any paired device:
 
 ```sh
 nyte server rename Studio
 ```
 
-Every paired device shows the new name at once. An empty name puts back the one the server
-started with.
+Updates propagate immediately to paired clients. Passing an empty string restores the default name.
 
-## Who can connect [#access]
+## Access control [#access]
 
-The server admits a caller by its Tailscale identity. There is no password or token. Only devices
-signed in to Tailscale as the server's owner can connect. Other members of the tailnet, tagged
-devices, and callers the server can't identify are refused, and so is a request addressed to any
-name but the server's own.
+Authentication relies on Tailscale identity with no separate password or bearer token. Only devices authenticated to Tailscale as the server owner are admitted. Other tailnet users, tagged nodes, unauthenticated callers, and requests targeting another hostname are rejected.
 
-## Connect a device [#connect]
+## Connect from another machine [#connect]
 
-On another computer on your tailnet, open a chat against the server's address:
+Point `nyte` at the server's tailnet URL:
 
 ```sh
 nyte --host-url https://studio-nyte.example.ts.net
 ```
 
-`nyte forward` reaches a port on the server's machine, such as a dev server an agent started. See
-[Forward a port](/docs/cli#forward).
+Use `nyte forward` to tunnel TCP ports (such as agent-started dev servers) from the host. See [Forward a port](/docs/cli#forward).
 
-The server keeps its Tailscale device in the `tailscale` folder of its home, `~/.nyte/server` by
-default.
+Tailscale node state is stored under `<home>/server/tailscale` (`~/.nyte/server/tailscale` by default).

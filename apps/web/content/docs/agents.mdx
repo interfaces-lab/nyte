@@ -1,37 +1,36 @@
 ---
 title: Docs for agents
-description: Let your coding agent search and read these docs through MCP, or give it the docs as Markdown.
+description: Connect coding agents to Nyte documentation via MCP or raw Markdown endpoints.
 ---
 
-## Add the MCP server [#mcp]
+## MCP server [#mcp]
 
-The docs are an MCP server at `https://nyte.sh/mcp`. It needs no sign-in and only reads.
+Nyte serves read-only documentation over MCP at `https://nyte.sh/mcp` with no authentication required.
 
-In Claude Code:
+Register in Claude Code:
 
 ```sh
 claude mcp add --transport http nyte-docs https://nyte.sh/mcp
 ```
 
-Other agents take the same URL as a streamable HTTP server.
+Other MCP clients accept the same URL over Streamable HTTP.
 
 ## Tools [#tools]
 
-| Tool          | What it does                                                                  |
-| ------------- | ----------------------------------------------------------------------------- |
-| `search_docs` | Finds the pages that match a query, with the sections that matched and links. |
-| `read_doc`    | Answers one page as Markdown. Takes a path such as `cli`.                     |
-| `list_docs`   | Lists every page by sidebar section, with its path and description.           |
+| Tool          | Behavior                                                                          |
+| ------------- | --------------------------------------------------------------------------------- |
+| `search_docs` | Full-text search across documentation pages, returning matching sections and URLs |
+| `read_doc`    | Returns a single page as Markdown for a path such as `cli`                        |
+| `list_docs`   | Lists all pages grouped by sidebar section with path and description              |
 
-## Markdown [#markdown]
+## Markdown endpoints [#markdown]
 
-Without MCP, point the agent at the Markdown versions:
+For clients without MCP support, fetch the documentation directly as Markdown:
 
-| URL                                               | What it holds                         |
-| ------------------------------------------------- | ------------------------------------- |
-| `https://nyte.sh/llms.txt`                        | Every page's title, link and summary. |
-| `https://nyte.sh/llms-full.txt`                   | Every page in full, in one file.      |
-| `https://nyte.sh/llms.mdx/docs/<path>/content.md` | One page, such as `cli`.              |
+| URL                                               | Contents                                             |
+| ------------------------------------------------- | ---------------------------------------------------- |
+| `https://nyte.sh/llms.txt`                        | Index of all pages with titles, links, and summaries |
+| `https://nyte.sh/llms-full.txt`                   | Full documentation concatenated into one file        |
+| `https://nyte.sh/llms.mdx/docs/<path>/content.md` | Single page by path (for example, `cli`)             |
 
-The server's own API isn't in these docs: it describes itself. `nyte api list` and `nyte api
-describe <METHOD>` print it from the running server, and `nyte server schema` prints it without one.
+The server API is self-describing rather than duplicated here: run `nyte api list` and `nyte api describe <METHOD>` against a running server, or `nyte server schema` offline.

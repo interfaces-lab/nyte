@@ -2,13 +2,13 @@
 
 Token overrides, className, and xstyle.
 
-| Layer         | Owns                                                      |
-| ------------- | --------------------------------------------------------- |
-| Base UI       | Interaction, focus, ARIA, state attributes                |
-| `@nyte-ai/ui` | Component styling through StyleX tokens |
-| App           | Layout, typography, identity, composites                  |
+| Layer         | Owns                                                  |
+| ------------- | ----------------------------------------------------- |
+| Base UI       | Interaction, focus, ARIA, state attributes            |
+| `@nyte-ai/ui` | Component styling via StyleX tokens |
+| App           | Layout, typography, identity, composites              |
 
-## Colour scopes
+## Color scopes
 
 ```tsx
 import { create, props } from "@stylexjs/stylex";
@@ -26,7 +26,7 @@ export function PreviewPanel() {
 
 ## Styling a component
 
-| Prop        | Takes                                                  |
+| Prop        | Accepts                                                |
 | ----------- | ------------------------------------------------------ |
 | `xstyle`    | `create()` styles within the part's `Restyle` contract |
 | `className` | String or supported state function                     |
@@ -66,4 +66,4 @@ applyDisplayMode("dark");
 
 ## Accent
 
-`intent.primary` reads the `--nyte-accent-*` ramp, which defaults to the blue ramp, and focus rings read `--nyte-accent-focus`. Set those variables on the root to recolour primary buttons, switches, links and focus together; the desktop app generates them from the accent picked in Appearance.
+`intent.primary` reads the `--nyte-accent-*` ramp (defaulting to blue) and focus rings read `--nyte-accent-focus`. Override these variables on `:root` to recolor primary buttons, switches, links, and focus rings together. The desktop app derives them automatically from the accent color selected in Appearance settings.

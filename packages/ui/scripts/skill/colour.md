@@ -1,16 +1,16 @@
-## How to use the steps
+## Token usage
 
-| Step | Use |
+| Step | Usage |
 | --- | --- |
-| `contentPrimary` | Body text and values |
-| `contentSecondary` | Labels, navigation, tool rows |
-| `contentTertiary` | Details, hints, placeholders, chevrons |
-| `contentQuaternary` | Separators and idle icons, never text |
+| `contentPrimary` | Body text and primary values |
+| `contentSecondary` | Labels, navigation items, tool rows |
+| `contentTertiary` | Secondary metadata, hints, placeholders, chevrons |
+| `contentQuaternary` | Separators and idle icons (never text) |
 | `contentDisabled` | Disabled controls only |
 
-- Icons take their label's step. Only decoration drops to `contentQuaternary`.
-- Fills are translucent and step up with state: `fillTertiary` at rest or on hover, `fillSecondary` when selected, open or pressed, and `fillPrimary` for a strong active state. Hover steps up one, pressed steps up two.
-- Strokes: `strokePrimary` for a control boundary that needs 3:1 contrast, `strokeSecondary` for a strong or hovered border, `strokeTertiary` for a default border and `strokeQuaternary` for a hairline divider.
-- Use `intent.danger` for errors. `surfaceTheme.red` is for decoration and data.
-- An intent scope doesn't recolour text that inherits its colour. Check which role the element reads, and measure contrast on the fills behind it.
-- Check every change in light and dark.
+- Icons inherit their label's content step; use `contentQuaternary` for purely decorative or idle icons.
+- Fills are translucent and step up with interaction state: `fillTertiary` (rest or hover), `fillSecondary` (selected, open, or pressed), `fillPrimary` (strong active state). Hover steps up one level; pressed steps up two.
+- Strokes: `strokePrimary` for control boundaries requiring 3:1 contrast, `strokeSecondary` for strong/hovered borders, `strokeTertiary` for default borders, and `strokeQuaternary` for hairline dividers.
+- Use `intent.danger` for errors; reserve `surfaceTheme.red` for categorical decoration and data series.
+- Intent scopes do not recolor text that inherits color from an outer scope. Verify which token the element reads and check contrast against its actual background fill.
+- Verify changes in both light and dark modes.

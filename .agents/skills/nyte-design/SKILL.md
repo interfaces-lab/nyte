@@ -1,11 +1,11 @@
 ---
 name: nyte-design
 description: >
-  The design rules that apply only inside Nyte's apps: which surface a screen sits on and its
-  rhythm, the desktop's settings and usage parts, and Nyte's words and review habits. Load it with
-  the NDS skill (`packages/ui/skills/nds/SKILL.md`), which has the general rules, before
-  designing, building or reviewing a screen, panel, dialog, settings page, dashboard, chart or
-  empty state in `apps/` or `packages/`. Token values and StyleX mechanics are in `nyte-styles`.
+  App-specific design rules for Nyte: surface taxonomy and spacing rhythm, desktop settings and
+  usage components, UI copy conventions, and visual review steps. Pair with the NDS skill
+  (`packages/ui/skills/nds/SKILL.md`) before building or reviewing any screen, panel, dialog,
+  settings page, dashboard, chart, or empty state in `apps/` or `packages/`. See `nyte-styles` for
+  tokens and StyleX mechanics.
 paths:
   - "packages/ui/src/**/*.tsx"
   - "packages/lab/src/**/*.tsx"
@@ -15,52 +15,52 @@ paths:
 
 # Nyte design
 
-Lint checks values: the space and size scales, colour roles, weights, hover guards, faded and disabled ink, container insets, all-caps, custom blur, restyled `@nyte-ai/ui` parts, clickable non-controls, and copy (Title Case labels, specific confirm labels, captions on disabled controls, em dashes and exclamation marks). Types make an icon-only `Button` or `Toggle` take an `aria-label`. When a rule here can be checked, it becomes a `nyte-design/*` or `nyte-copy/*` rule and leaves this file.
+Lint (`nyte-design/*` and `nyte-copy/*`) enforces spacing/size scales, color roles, font weights, hover media guards, disabled ink usage, container insets, all-caps restrictions, custom blur bans, `@nyte-ai/ui` restyling contracts, clickable non-controls, and copy rules (Title Case labels, specific confirm labels, disabled captions, no em dashes or exclamation marks). TypeScript enforces `aria-label` on icon-only `Button` and `Toggle` instances. Promote any future mechanical check into a lint rule rather than keeping it here.
 
-Read the NDS skill first, at `packages/ui/skills/nds/SKILL.md`. It has the general rules: what wins when rules compete, hierarchy, spacing, when a frame, border, colour or icon is earned, numbers and charts, words, motion, what to refuse and the review pass. This file adds what only holds inside Nyte's apps. Pair it with `nyte-styles` for how to write the styles.
+Read `packages/ui/skills/nds/SKILL.md` first for general NDS layout, hierarchy, spacing, data visualization, and accessibility rules. This file specifies rules unique to Nyte's first-party apps. Pair with `nyte-styles` when writing StyleX.
 
-## Name the surface first
+## Surface taxonomy
 
-Nyte has one visual language. Surfaces change density and chrome, never the language. Decide which one you're on before you lay anything out. Inside `apps/desktop`, use the surface's named rhythm from `apps/desktop/src/renderer/theme/schema.stylex.ts` before raw `space.*` steps. Everywhere else those names don't exist; pick `space.*` steps by relationship, as the NDS skill's spacing table says.
+Nyte uses a single visual language; surfaces vary density and chrome, not vocabulary. Identify the target surface before designing layout. Inside `apps/desktop`, prefer semantic desktop spacing tokens from `apps/desktop/src/renderer/theme/schema.stylex.ts` over raw `space.*` values. Outside desktop, select `space.*` steps by relationship per the NDS spacing table.
 
-| Surface | How it's used | What leads | Rhythm and frame |
+| Surface | Usage | Primary focus | Rhythm and framing |
 | --- | --- | --- | --- |
-| Chrome: titlebar, tab strip, sidebar | Glanced at while working; scanned, never read | The current place and the next click | `sidebar.*`, `tab.*`, `text.base` rows, no headings, `sidebarMaterial` |
-| Transcript | Read top to bottom, often while it streams | The latest answer and anything that needs the user | `conversation.measure`, `conversation.rowGap`, `turnGap`, `text.prose` |
-| Workbench panes: editor, browser, diff, terminal | Worked in for minutes | The content itself; chrome stays out of the way | `shell.*`, `diffView.*`, minimal bars |
-| Popups: menu, select, tooltip, preview card, command | Opened for one choice, then gone | The options, in the order they're used | `menu.*`, `command.*`, `floatingSurfaceStyles`, `popupMaterial` |
-| Dialogs | Interrupts for one decision | The question and the specific confirm label | `Dialog` / `AlertDialog` parts, one primary action |
-| Settings | Visited to change one thing, then left | The setting's name and its control | `settings.*`: one `settings.contentWidth` column, section title, card of rows |
-| Data views: usage, limits, dashboards | Checked to answer "how much, and where did it go" | The answer and the breakdown that proves it | `BarChart`, `Meter`, `Table`; `settings/usage-*` for figures, `Empty` and `Bone`, but `Table` for tabular data, not the `role="table"` divs in `usage-tables.tsx`. Outside Settings, one centred column no wider than `conversation.measure` |
-| Docs (`apps/web`) | Read alone to learn or look something up | The thing being documented, with a live `<Preview>` | See `apps/web/AGENTS.md` |
-| Lab prototypes | One question, tested in a card | The behaviour under test | See `packages/lab/AGENTS.md` |
+| Chrome (titlebar, tab strip, sidebar) | Scanned at a glance | Current location and next navigation target | `sidebar.*`, `tab.*`, `text.base` rows, no headings, `sidebarMaterial` |
+| Transcript | Read sequentially, including live streams | Latest response and pending user prompts | `conversation.measure`, `conversation.rowGap`, `turnGap`, `text.prose` |
+| Workbench panes (editor, browser, diff, terminal) | Sustained focus | Content first; minimal chrome | `shell.*`, `diffView.*`, minimal toolbars |
+| Popups (menu, select, tooltip, preview card, command) | Transient single choice | Options ordered by frequency | `menu.*`, `command.*`, `floatingSurfaceStyles`, `popupMaterial` |
+| Dialogs | Blocking single decision | Prompt and explicit confirm action | `Dialog` / `AlertDialog` parts, one primary action |
+| Settings | Quick lookup and toggle | Setting label and control | `settings.*`, single `settings.contentWidth` column, section titles, row cards |
+| Data views (usage, limits, dashboards) | Quantitative breakdown | Summary metric and supporting breakdown | `BarChart`, `Meter`, `Table`; reuse `settings/usage-*` (`Empty`, `Bone`), use `Table` (not `role="table"` divs from `usage-tables.tsx`). Outside Settings, single centered column <= `conversation.measure` |
+| Docs (`apps/web`) | Reference reading | Documented API with live `<Preview>` | See `apps/web/AGENTS.md` |
+| Lab prototypes | Isolated interaction test | Behavior under evaluation | See `packages/lab/AGENTS.md` |
 
-Don't carry one surface's habits to another. A settings page is not a dashboard, a popup is not a small page, and the transcript isn't a card feed. A dashboard inside the app is still the app: same materials, same 13px base, no marketing hero.
+Do not mix surface conventions across contexts. Settings pages are not dashboards, popups are not miniature pages, transcripts are not card feeds, and in-app data views stay on the 13px base with standard app materials (no marketing heroes).
 
-## Nyte's rhythm and type
+## Rhythm and typography
 
-- The spacing levels have desktop names: `row.gap` inside one unit, `sidebar.listGap` and `conversation.rowGap` between items, `settings.cardGap` between groups, and `settings.sectionGap` and `conversation.turnGap` between sections.
-- A title that leads by size takes `type.weightMedium` (`settingsPatterns.pageTitle`). A section heading at body size takes `type.weightSemibold` (`settingsPatterns.sectionTitle`), as does the one large lead figure (`amount` in `settings/usage-spend.tsx`).
-- Prose stays inside its surface's measure, `conversation.measure` or `settings.contentWidth`.
-- Inside a card, divide rows with `hairline.tableCell`.
+- Use desktop rhythm tokens: `row.gap` (within a unit), `sidebar.listGap` and `conversation.rowGap` (list items), `settings.cardGap` (groups), and `settings.sectionGap` / `conversation.turnGap` (sections).
+- Titles leading by font size use `type.weightMedium` (`settingsPatterns.pageTitle`). Body-size section headings and primary lead metrics (`amount` in `settings/usage-spend.tsx`) use `type.weightSemibold` (`settingsPatterns.sectionTitle`).
+- Constrain prose to the surface measure (`conversation.measure` or `settings.contentWidth`).
+- Separate rows inside a card with `hairline.tableCell`.
 
-## Settings and usage parts
+## Settings and usage components
 
-- `ShareBar`, `Bone` and the data view's `Empty` live in `apps/desktop/src/renderer/settings/usage-parts.tsx`. Use `ShareBar` for a share of a whole inside `apps/desktop`. Outside the app, copy the one you need whole rather than designing another.
-- An empty view in the usage pages uses that `Empty`, and loading keeps the final layout with `Bone` and `SpendBone`.
+- Reuse `ShareBar`, `Bone`, and usage `Empty` from `apps/desktop/src/renderer/settings/usage-parts.tsx` inside `apps/desktop`. Outside desktop, copy the required primitive rather than inventing a divergent component.
+- Preserve final layout geometry during loading using `Bone` and `SpendBone`.
 
-## Words in Nyte
+## Copy conventions
 
-- Title Case follows macOS, for settings sections and rows that name a thing ("Paired Devices", "Preferred Hostname") as well as buttons, menus and tabs.
-- A control keeps Title Case inside a data view: the usage view's tab "Chat Cost" opens the section "Chat cost" (`MODEL_DETAILS` in `settings/usage-tables.tsx`).
-- A window title keeps the macOS `Name — App` separator.
-- The `clean-copy` skill has the full list of copy to cut.
+- Follow macOS Title Case for buttons, menu items, tabs, and noun-phrase settings sections/rows ("Paired Devices", "Preferred Hostname").
+- Controls in data views use Title Case while section headings use sentence case (for example, tab "Chat Cost" opens section "Chat cost" in `settings/usage-tables.tsx`).
+- Window titles keep the macOS `Name — App` separator.
+- Apply the `clean-copy` skill to remove redundant captions and defensive hints.
 
-## Motion in Nyte
+## Motion
 
-Popups take `floatingMotion`. For craft, load `animate`.
+Popups use `floatingMotion`. Follow the `animate` skill for custom transitions.
 
-## Review in Nyte
+## Review checklist
 
-- Never start a dev server. Capture the running app or lab window read-only, or ask the user for a capture.
-- Check Glass and Classic (Reduce Transparency) as well as light and dark, Increase Contrast and forced colours.
+- Never start a dev server. Inspect existing running windows read-only or request screenshots from the user.
+- Verify Glass and Classic (Reduce Transparency), light and dark modes, Increase Contrast, and forced colors.

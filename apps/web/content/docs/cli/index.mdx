@@ -1,127 +1,114 @@
 ---
 title: Terminal client
-description: Chat with an agent in your terminal, script one prompt with print mode, and run and call the Nyte server with the nyte command.
+description: Interactive TUI chat, scripted print mode, server management, API calls, and port forwarding via the nyte CLI.
 ---
 
-`nyte` with no command opens the chat in the terminal app, `nyte-tui`, and passes its options
-along. The commands run the server, call its API and forward ports.
+Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, and forward ports.
 
-| Command                        | What it does                                                        |
-| ------------------------------ | ------------------------------------------------------------------- |
-| `nyte [options]`               | Open the chat                                                       |
-| `nyte -p [options] <PROMPT>`   | Send one prompt, print the answer and exit                          |
-| `nyte server <command>`        | Run, start, stop and inspect this machine's server                  |
-| `nyte api <command>`           | Call the running server's API directly                              |
-| `nyte forward [<HOST>:]<PORT>` | Reach a TCP port on the server's machine through a port on this one |
-| `nyte version`                 | Print the version                                                   |
+| Command                        | Behavior                                              |
+| ------------------------------ | ----------------------------------------------------- |
+| `nyte [options]`               | Open the interactive TUI chat                         |
+| `nyte -p [options] <PROMPT>`   | Send one prompt, print the response, and exit         |
+| `nyte server <command>`        | Run, start, stop, and inspect the local server        |
+| `nyte api <command>`           | Call the running server API directly                  |
+| `nyte forward [<HOST>:]<PORT>` | Forward a local port to a TCP port on the server host |
+| `nyte version`                 | Print the CLI version                                 |
 
-`nyte <command> --help` describes each one.
+Run `nyte <command> --help` for subcommand details.
 
 ## Open a chat [#chat]
 
-The chat needs a running server. `nyte` never starts one; when none answers, it says so and exits
-with code 2. Start it with `nyte server start`.
+Interactive and print modes require a running server. `nyte` does not auto-start the server; if unreachable, it prints an error and exits with code `2`. Start it with `nyte server start`.
 
-| Option               | What it does                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `--chat <CHAT_ID>`   | Open this chat. An ID reads `chat_` and a UUID                                                   |
-| `-c`, `--resume`     | Open the latest chat                                                                             |
-| `--model <MODEL>`    | Start a new chat on this model, as `<PROVIDER>/<MODEL>`                                          |
-| `--thinking <LEVEL>` | Start a new chat thinking this hard: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |
-| `--home <DIR>`       | Use the server of this home. Default `$NYTE_HOME`, then `~/.nyte`                                |
-| `--host-url <URL>`   | Use the server at this address on your tailnet. See [Remote access](/docs/remote-access)         |
-| `-p`, `--print`      | Use [print mode](#print)                                                                         |
-| `--version`          | Print the version                                                                                |
+| Option               | Behavior                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `--chat <CHAT_ID>`   | Open a specific chat (`chat_<uuid>`)                                                              |
+| `-c`, `--resume`     | Open the most recent chat                                                                         |
+| `--model <MODEL>`    | Start a new chat with `<PROVIDER>/<MODEL>`                                                        |
+| `--thinking <LEVEL>` | Set reasoning effort for a new chat: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` |
+| `--home <DIR>`       | Target the server for `<DIR>` (default: `$NYTE_HOME`, then `~/.nyte`)                             |
+| `--host-url <URL>`   | Target a remote server on your tailnet (see [Remote access](/docs/remote-access))                 |
+| `-p`, `--print`      | Run in [print mode](#print)                                                                       |
+| `--version`          | Print the CLI version                                                                             |
 
-`--chat` and `--resume` don't go together, and `--model` and `--thinking` only start a new chat.
-`--home` and `--host-url` don't go together either.
+`--chat` and `--resume` are mutually exclusive, as are `--home` and `--host-url`. `--model` and `--thinking` apply only when creating a new chat.
 
-## Keys [#keys]
+## Keybindings [#keys]
 
-| Key                   | What it does                                           |
-| --------------------- | ------------------------------------------------------ |
-| Enter                 | Send. While the agent works, steer it with the message |
-| Ctrl+Enter or Tab     | Queue the message until the run ends                   |
-| Shift+Enter or Ctrl+J | New line                                               |
-| Esc                   | Interrupt the run                                      |
-| Ctrl+C                | Clear the draft, or quit when it's empty               |
-| Ctrl+K                | Commands                                               |
-| Ctrl+R                | Switch chat                                            |
-| Ctrl+Q                | Waiting messages: deliver or remove them               |
-| Ctrl+O                | Show or hide tool output                               |
-| Ctrl+G                | Edit the draft in your editor                          |
-| Page Up, Page Down    | Scroll                                                 |
-| Ctrl+End              | Jump to the latest message                             |
+| Key                   | Action                                       |
+| --------------------- | -------------------------------------------- |
+| Enter                 | Send message, or steer an active run         |
+| Ctrl+Enter or Tab     | Queue message until the active run completes |
+| Shift+Enter or Ctrl+J | Insert newline                               |
+| Esc                   | Interrupt the active run                     |
+| Ctrl+C                | Clear composer draft, or quit if empty       |
+| Ctrl+K                | Open command palette                         |
+| Ctrl+R                | Switch chat                                  |
+| Ctrl+Q                | Manage queued messages (deliver or remove)   |
+| Ctrl+O                | Toggle tool output visibility                |
+| Ctrl+G                | Edit draft in `$VISUAL` / `$EDITOR`          |
+| Page Up, Page Down    | Scroll transcript                            |
+| Ctrl+End              | Jump to latest message                       |
 
-Ctrl+K holds everything else: a new chat, renaming it, the model and thinking level for new
-chats, signing in to a provider, editing a message, switching branch, reviewing what a run changed,
-git, searching the folder's files, and [remote access](/docs/remote-access).
+The command palette (`Ctrl+K`) exposes all remaining actions: new chat, rename, model and thinking level for new chats, provider authentication, message editing, branch switching, change review, git operations, workspace file search, and [remote access](/docs/remote-access).
 
 ## Print mode [#print]
 
-`-p` sends one prompt, prints the answer and exits. The prompt is the arguments after the options,
-joined by spaces, or stdin when there are none:
+`-p` executes a single prompt, prints the result, and exits. The prompt is taken from positional arguments (joined by spaces) or from stdin when no positional arguments are passed:
 
 ```sh
 nyte -p "What does this folder build?"
 git diff | nyte -p
 ```
 
-Without `--chat` or `--resume`, it starts a new chat in the current folder. With them, it sends to
-that chat, in the chat's own folder. While that chat's run is going, the prompt steers it;
-`--queue` waits for the run to end instead.
+Without `--chat` or `--resume`, `-p` starts a new chat in the current working directory. With either flag, it sends to that existing chat in its original directory. If that chat has an active run, the prompt steers it unless `--queue` is passed to wait for completion.
 
-The text of each finished message goes to stdout. The name and outcome of each tool result, and
-any error, go to stderr.
+Final assistant text writes to stdout. Tool result summaries and errors write to stderr.
 
-With `--json`, stdout has one JSON document per line:
+With `--json`, stdout emits newline-delimited JSON events:
 
-| Document                                          | When                 |
-| ------------------------------------------------- | -------------------- |
-| `{"type":"text","text"}`                          | For each message     |
-| `{"type":"tool","name","outcome"}`                | For each tool result |
-| `{"type":"result","outcome","chat","run","next"}` | Last                 |
+| Event                                             | Emitted               |
+| ------------------------------------------------- | --------------------- |
+| `{"type":"text","text"}`                          | Per assistant message |
+| `{"type":"tool","name","outcome"}`                | Per tool result       |
+| `{"type":"result","outcome","chat","run","next"}` | Final event           |
 
-`outcome` is `completed`, `failed`, `stopped` or `asked`, so check it and the exit code, not only
-that a `result` arrived. A failure is one document on stderr: `{"status","reason","message","next"}`.
+`outcome` is `completed`, `failed`, `stopped`, or `asked`. Check both `outcome` and the process exit code rather than assuming presence of `result` implies success. Failures emit a single JSON object on stderr: `{"status","reason","message","next"}`.
 
-| Exit code | Meaning                                                                         |
-| --------- | ------------------------------------------------------------------------------- |
-| 0         | The run completed                                                               |
-| 1         | The run failed or was stopped, or the connection closed before it ended         |
-| 2         | Wrong options, an empty prompt, no server, or a question nobody can answer here |
-| 130       | You pressed Ctrl+C. The run is stopped first                                    |
+| Exit code | Meaning                                                                           |
+| --------- | --------------------------------------------------------------------------------- |
+| `0`       | Run completed                                                                     |
+| `1`       | Run failed, was stopped, or connection closed before completion                   |
+| `2`       | Invalid arguments, empty prompt, unreachable server, or unanswered agent question |
+| `130`     | Interrupted via Ctrl+C (active run is stopped before exit)                        |
 
-When stdin and stderr are a terminal and `--json` isn't set, a question from the agent is asked
-on stderr and answered on stdin. Otherwise `nyte` exits with code 2 and the run keeps waiting for
-an answer.
+When stdin and stderr are both TTYs and `--json` is not set, agent questions prompt interactively on stderr/stdin. Otherwise `nyte` exits with code `2` while the run waits for an answer from another client.
 
-## The server [#server]
+## Server management [#server]
 
-| Command               | What it does                                                    |
-| --------------------- | --------------------------------------------------------------- |
-| `nyte server start`   | Start the server in the background and wait until it answers    |
-| `nyte server run`     | Run it in the foreground until it gets SIGINT or SIGTERM        |
-| `nyte server stop`    | Stop it and wait until it has exited                            |
-| `nyte server restart` | Stop it, then start this build. Runs in progress fail           |
-| `nyte server status`  | Show whether it's running, and where. `--json` for JSON         |
-| `nyte server schema`  | Print this build's API as JSON Schema, without a running server |
+| Command               | Behavior                                                     |
+| --------------------- | ------------------------------------------------------------ |
+| `nyte server start`   | Start the server in the background and wait until ready      |
+| `nyte server run`     | Run the server in the foreground until `SIGINT` or `SIGTERM` |
+| `nyte server stop`    | Stop the server and wait for exit                            |
+| `nyte server restart` | Stop and restart with this binary (in-progress runs fail)    |
+| `nyte server status`  | Report server status and paths (`--json` for JSON)           |
+| `nyte server schema`  | Print this build's API JSON Schema without a running server  |
 
-`run`, `start` and `restart` start the agent engine with the server; `--engine=false` leaves it
-to you.
+`run`, `start`, and `restart` launch the agent engine alongside the server; pass `--engine=false` to manage the engine separately.
 
-Everything the server keeps is in the `server` folder of its home, `~/.nyte/server` by default:
+Server state lives under `<home>/server` (`~/.nyte/server` by default):
 
-| Path         | What it is                    |
-| ------------ | ----------------------------- |
-| `nyte.sock`  | The socket clients connect to |
-| `nyte.db`    | Chats and their history       |
-| `server.log` | The log                       |
-| `tailscale`  | The server's Tailscale device |
+| Path         | Contents                              |
+| ------------ | ------------------------------------- |
+| `nyte.sock`  | Local Unix domain socket              |
+| `nyte.db`    | SQLite database for chats and history |
+| `server.log` | Server log output                     |
+| `tailscale`  | Embedded Tailscale node state         |
 
-## The API [#api]
+## Server API [#api]
 
-The server describes its own API. `nyte api` asks the running server:
+Query and invoke methods on the running server directly:
 
 ```sh
 nyte api list
@@ -130,15 +117,8 @@ nyte api call chats.read '{"chat":"<CHAT_ID>"}'
 nyte api call chats.send - < params.json
 ```
 
-`call` sends `{}` when you give no params, and reads them from stdin when you give `-`. A method
-that sends events, such as `turns.watch`, prints each one as a JSON document until you press Ctrl+C,
-or with `--first` prints the first and stops: `nyte api call terminals.watch --first` lists the
-terminals once.
-A call the server refuses as malformed exits with code 2, and any other failure with code 1.
+`call` defaults to `{}` when params are omitted and reads JSON from stdin when passed `-`. Streaming methods such as `turns.watch` emit one JSON object per event until `Ctrl+C`; pass `--first` to print only the first event and exit (for example, `nyte api call terminals.watch --first`). Malformed requests exit with code `2`; all other failures exit with code `1`.
 
 ## Forward a port [#forward]
 
-`nyte forward 5173` listens on a free port on `127.0.0.1`, prints its address, and carries each
-connection to port 5173 on the server's machine until you press Ctrl+C. `--local-port` chooses the
-port here. With a host, as in `nyte forward db.internal:5432`, the server connects to that host
-instead of its own `localhost`.
+`nyte forward 5173` binds an available port on `127.0.0.1`, prints the local address, and forwards TCP connections to port `5173` on the server host until `Ctrl+C`. Use `--local-port` to bind a specific local port. Prefix a target host (for example, `nyte forward db.internal:5432`) to connect from the server to that host instead of `localhost`.

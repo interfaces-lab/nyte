@@ -1,25 +1,21 @@
 ---
 title: Context files
-description: Give agents standing instructions with AGENTS.md, and replace or extend the system prompt.
+description: Provide standing instructions via AGENTS.md and customize or replace the system prompt.
 ---
 
-A context file holds instructions every chat should follow: how to run the tests, which package
-manager to use, what not to touch. Write it once as `AGENTS.md` and Nyte adds it to the system
-prompt of every chat in that folder.
+Context files inject repository-specific instructions (test commands, package manager, architecture constraints) into the system prompt of every chat in that directory.
 
-## Where Nyte looks [#lookup]
+## Discovery order [#lookup]
 
-Nyte reads one context file from each of these folders, in this order:
+Nyte loads at most one context file per directory, in this order:
 
-1. `~/.nyte`, for instructions you want everywhere.
-2. Each folder above the chat's folder, starting from `/`.
-3. The chat's folder.
+1. `~/.nyte` (global instructions)
+2. Ancestor directories of the chat directory, from `/` downward
+3. The chat directory itself
 
-The model reads them in that order and is told that later files are more specific. A monorepo can
-keep shared rules in its root `AGENTS.md` and package rules next to each package, and a chat opened
-in a package gets both.
+Files are appended in that order, with later files treated as higher precedence. In a monorepo, a chat opened inside a package receives both the repository root `AGENTS.md` and the package's `AGENTS.md`.
 
-In each folder, Nyte takes the first of these names that exists:
+Within each directory, Nyte selects the first matching filename:
 
 1. `AGENTS.override.md`
 2. `AGENTS.md`
@@ -27,45 +23,33 @@ In each folder, Nyte takes the first of these names that exists:
 4. `CLAUDE.md`
 5. `CLAUDE.MD`
 
-So a folder with both `AGENTS.md` and `CLAUDE.md` contributes only `AGENTS.md`. To use your own
-instructions in a folder without editing its shared `AGENTS.md`, write `AGENTS.override.md` next to
-it. Nyte reads it instead.
+If a directory contains both `AGENTS.md` and `CLAUDE.md`, only `AGENTS.md` is loaded. Create `AGENTS.override.md` next to a tracked `AGENTS.md` to override it locally without modifying the tracked file.
 
-A file reached twice, through a symlink or because `~/.nyte` sits above the folder, loads once. In a
-git worktree nested inside its main checkout, the main checkout's file is left out, since the
-worktree has its own copy of it.
+Duplicate paths (via symlinks or when `~/.nyte` is an ancestor of the workspace) load once. Inside a git worktree nested under its main checkout, the main checkout's context file is skipped because the worktree contains its own copy.
 
-## When changes apply [#updates]
+## Reloading [#updates]
 
-The server reads the files when a run starts, that is, when you send a message. An edit applies
-from the next message; a run already going keeps what it started with.
+Context files are read when a run starts (when a message is submitted). Edits take effect on the next message; active runs keep the prompt they started with.
 
-Context files load in every folder, [trusted](#trust) or not.
+Context files load regardless of directory [trust](#trust).
 
-## Replace or extend the system prompt [#system-prompt]
+## System prompt overrides [#system-prompt]
 
-Two more files change the system prompt itself. Nyte reads each from `~/.nyte` and from the
-folder's `.nyte`, and the folder's copy wins. The folder's copies load only once you
-[trust the folder](#trust).
+Two optional files modify the base system prompt. Nyte checks `~/.nyte` and `<chat-dir>/.nyte`, with the workspace copy taking precedence. Workspace copies load only after you [trust the directory](#trust).
 
-| File               | What it does                                  |
-| ------------------ | --------------------------------------------- |
-| `SYSTEM.md`        | Replaces Nyte's system prompt                 |
-| `APPEND_SYSTEM.md` | Adds its text to the end of the system prompt |
+| File               | Effect                                                |
+| ------------------ | ----------------------------------------------------- |
+| `SYSTEM.md`        | Replaces Nyte's entire built-in system prompt         |
+| `APPEND_SYSTEM.md` | Appends text to the end of the built-in system prompt |
 
-`SYSTEM.md` replaces all of it: Nyte's built-in instructions, the context files and the list of
-[skills](/docs/configure/skills). The agent keeps its tools, but loses the text that tells it about
-skills. Reach for `APPEND_SYSTEM.md` first.
+`SYSTEM.md` replaces Nyte's default instructions, context file injection, and the [skills](/docs/configure/skills) index. Tools remain available, but skill discovery instructions are removed. Prefer `APPEND_SYSTEM.md` unless you need full replacement.
 
-## Trust a folder [#trust]
+## Directory trust [#trust]
 
-A folder's own skills and its `.nyte/SYSTEM.md` and `.nyte/APPEND_SYSTEM.md` load only once you
-trust it. A folder nobody has decided on is untrusted. Context files load either way, and trust
-doesn't limit what the agent may run or edit.
+Workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. Directories are untrusted by default. Trust does not gate context file loading or restrict agent tool execution.
 
 ```sh
 nyte api call workspace.trust '{"folder":"/Users/you/code/app","trusted":true}'
 ```
 
-A decision covers the folders below it that have none of their own. Your home folder can't be
-trusted: its files are yours already. Runs started after the call see the decision.
+Trust inherits down to subdirectories without an explicit setting of their own. Your home directory cannot be marked trusted directly. Changes apply to subsequent runs.
