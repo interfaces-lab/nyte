@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ApiJSONObject, ChatsWrite } from "@nyte-ai/sdk/server";
 import type { AgentWriter } from "../agents/writer.ts";
 import type { TurnSink } from "../harness/harness.ts";
@@ -130,7 +131,6 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
   const terminals = new Map<string, ActiveTerminal>();
   const compactions = new Map<string, ActiveCompaction>();
   const subagents = new Map<string, ActiveSubagent>();
-  let planSeq = 0;
 
   const hasActiveTools = (): boolean => activeCalls.size > 0;
 
@@ -247,7 +247,7 @@ export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUp
     if (lastPlans.get(key) === signature) return;
     lastPlans.set(key, signature);
 
-    const callId = `plan_${++planSeq}`;
+    const callId = `plan_${randomUUID()}`;
     const plan = entries.map((entry) => ({ step: entry.content, status: entry.status }));
 
     writer.tool({ id: callId, name: "update_plan", input: { plan } });

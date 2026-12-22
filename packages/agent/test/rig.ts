@@ -31,8 +31,11 @@ export interface Rig {
   stop(): Promise<void>;
 }
 
-export async function startRig(engines: (link: Link) => readonly ProviderEngine[]): Promise<Rig> {
-  const test = await startServer();
+export async function startRig(
+  engines: (link: Link) => readonly ProviderEngine[],
+  running?: TestServer,
+): Promise<Rig> {
+  const test = running ?? (await startServer());
   const stopping = new AbortController();
   const link = createLink();
   const log: string[] = [];

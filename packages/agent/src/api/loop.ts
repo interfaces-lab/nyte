@@ -93,6 +93,13 @@ export async function runLoop(
   let shouldCompactBeforeNext = false;
   const added: Message[] = [];
 
+  // WARNING: A run the server stopped after it saved its answer comes back with that answer last. Asking again would answer it twice, and Anthropic refuses a chat that ends in the model's own message.
+  const last = history.at(-1);
+
+  if (last?.role === "assistant" && last.content.every((part) => part.type !== "tool_call")) {
+    return added;
+  }
+
   for (;;) {
     signal.throwIfAborted();
     if (shouldCompactBeforeNext && host.compact !== undefined) {

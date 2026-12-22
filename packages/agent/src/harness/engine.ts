@@ -22,6 +22,7 @@ import {
   createWarmPool,
   followsEntry,
   formatReplayPreamble,
+  GO_ON,
   HISTORY_CHARS,
   readCheckpoint,
   runTurnWithSteering,
@@ -263,8 +264,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         if (warm !== undefined) {
           await session.configure(model.id, pickThinking(turn.thinking, model.thinking), signal);
         }
-        const prompt = await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
-        const replay = opened.fresh ? formatReplayPreamble(turn) : undefined;
+        const prompt =
+          turn.cutOff === true
+            ? { text: GO_ON, images: [] }
+            : await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
+        const replay =
+          opened.fresh || turn.cutOff === true ? formatReplayPreamble(turn) : undefined;
 
         return runTurnWithSteering({
           turn,

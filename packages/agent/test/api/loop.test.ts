@@ -105,6 +105,12 @@ test("a response's tools run after it is saved, and the model is asked again wit
   expect(added.map((m) => m.role)).toEqual(["assistant", "tool", "assistant"]);
 });
 
+test("a run stopped after it saved its answer ends without asking the model again", async () => {
+  const model = host([]);
+  expect(await runLoop([user("go"), says("done")], model, going)).toEqual([]);
+  expect(model.seen).toEqual([]);
+});
+
 test("a response's calls are started together", async () => {
   const started: string[] = [];
   const both = Promise.withResolvers<void>();

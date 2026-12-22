@@ -103,14 +103,19 @@ export function treeTag(session: string, env: NodeJS.ProcessEnv): string {
   return parent === undefined || parent === "" ? `nyte-agent/${session}` : `${parent}/${session}`;
 }
 
+/** What an agent is asked when a server stop cut its run off, in place of the user's message. */
+export const GO_ON =
+  "The Nyte server restarted and cut you off while you worked on the user's last message above. Go on from where you were. The last thing you did may not be shown, and a tool that was still running may have done part of its work, so check before you do it again.";
+
 /**
- * The chat before the turn's input as text, framed for a fresh session to go on from, or
- * undefined when nothing came before it.
+ * The chat before the turn's input as text, or all of it for a run that was cut off, framed for a
+ * session to go on from. Undefined when nothing came before.
  */
 export function formatReplayPreamble(turn: Turn): string | undefined {
   const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
+  const end = turn.cutOff === true ? turn.history.length : Math.max(inputIndex, 0);
   const replay = renderHistory(
-    (inputIndex > 0 ? turn.history.slice(0, inputIndex) : []).map((entry) => entry.message),
+    turn.history.slice(0, end).map((entry) => entry.message),
     { partChars: REPLAY_PART_CHARS, totalChars: HISTORY_CHARS },
   );
 

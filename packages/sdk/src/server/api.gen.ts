@@ -2259,6 +2259,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
+      cut_off?: boolean;
       tools?: ChatsToolKind[];
     };
     result: {
@@ -2289,6 +2290,7 @@ export interface Methods {
       instructions?: ResourcesInstructions;
       compact?: StoreCompaction;
       untitled?: boolean;
+      cut_off?: boolean;
       tools?: ChatsToolKind[];
     };
     result: {

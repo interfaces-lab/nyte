@@ -92,6 +92,8 @@ export interface Turn {
   readonly instructions?: ResourcesInstructions;
   readonly compaction?: StoreCompaction;
   readonly untitled?: boolean;
+  /** A server stop cut this run off. What it did last may be missing from `history`. */
+  readonly cutOff?: boolean;
   readonly toolKinds?: readonly ChatsToolKind[];
   lastEntry(): IdEntry;
   tools(): Promise<ExtensionsTool[]>;
@@ -186,6 +188,7 @@ export function openTurn(
       instructions: claimed.instructions,
       compaction: claimed.compact,
       untitled: claimed.untitled,
+      cutOff: claimed.cut_off,
       toolKinds: claimed.tools,
 
       lastEntry: () => latestEntry?.id ?? claimed.run.input,
