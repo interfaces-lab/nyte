@@ -512,8 +512,9 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     const messages = turn.history.map((entry) => entry.message);
     let liveItems = new Map<string, string>();
     const showDelta: DeltaHandler = (kind, index, text, call) => {
-      if (kind === "tool_input") {
-        if (call !== undefined && streaming.has(call.name)) {
+      if (call !== undefined) {
+        if (text === "") turn.progress(call.id, "tool", "", { name: call.name });
+        else if (streaming.has(call.name)) {
           turn.progress(call.id, "tool_input", text, { name: call.name });
         }
         return;
@@ -812,13 +813,11 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       }
       const system = systemPrompt(turn);
       const offered = (await turn.tools()).filter((tool) => tool.exposure !== "code");
-      const tools = offered.map(
-        (tool): Tool => ({
-          name: tool.name,
-          description: tool.description,
-          input: tool.input,
-        }),
-      );
+      const tools = offered.map((tool): Tool => ({
+        name: tool.name,
+        description: tool.description,
+        input: tool.input,
+      }));
       const streaming = new Set(
         offered.filter((tool) => tool.streams_input === true).map((tool) => tool.name),
       );

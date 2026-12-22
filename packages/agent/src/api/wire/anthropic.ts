@@ -311,7 +311,11 @@ export function anthropicWire(fetcher: typeof fetch): Wire {
           mergeAnthropicUsage(tokens, usage);
           isFast = usage?.["speed"] === "fast";
         } else if (type === "content_block_start") {
-          blocks.set(index, createContentBlockAccumulator(record(event["content_block"])));
+          const block = createContentBlockAccumulator(record(event["content_block"]));
+          blocks.set(index, block);
+          if (block.type === "tool_call") {
+            onDelta?.("tool_input", index, "", { id: block.id, name: restoreToolName(block.name) });
+          }
         } else if (type === "content_block_delta") {
           applyContentBlockDelta(
             blocks.get(index),

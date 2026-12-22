@@ -163,10 +163,15 @@ function anthropic(reply: Reply, send: Send): void {
   }
   for (const call of reply.calls ?? []) {
     const json = callJson(call.input);
-    block({ type: "tool_use", id: call.id, name: call.name, input: {} }, [
-      { type: "input_json_delta", partial_json: json.slice(0, 3) },
-      { type: "input_json_delta", partial_json: json.slice(3) },
-    ]);
+    block(
+      { type: "tool_use", id: call.id, name: call.name, input: {} },
+      [
+        { type: "input_json_delta", partial_json: json.slice(0, 3) },
+        { type: "input_json_delta", partial_json: json.slice(3) },
+      ],
+      reply.hang === true,
+    );
+    if (reply.hang === true) return;
   }
   send({
     type: "message_delta",

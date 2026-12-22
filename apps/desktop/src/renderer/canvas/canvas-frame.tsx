@@ -271,6 +271,7 @@ function CanvasShell({
             hold(effect.state);
             break;
           case "act":
+          case "layout":
             break;
           case "error":
             failed(effect.message);

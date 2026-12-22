@@ -6,8 +6,6 @@ export const CANVAS_GLOBAL = "__nyteCanvas";
 
 export const CANVAS_STARTUP_CONTEXT = "__nyteCanvasContext";
 
-export const CANVAS_LAYOUT_GLOBAL = "__nyteCanvasLayout";
-
 export const CANVAS_MIN_HEIGHT = 48;
 
 export const CANVAS_MAX_HEIGHT = 2000;
@@ -107,6 +105,20 @@ export interface CanvasModule {
    * last draft that rendered when one fails to load or render, and reports no error for it.
    */
   readonly draft?: boolean;
+  /** The host will ask for a layout check, so the shell notes where each element is written. */
+  readonly check?: boolean;
+}
+
+/** A problem the shell's layout check found, such as text that runs past the canvas. */
+export interface CanvasLayoutFinding {
+  readonly rule: string;
+  readonly component: string;
+  /** Where in the source the component is used, or null when that isn't known. */
+  readonly at: string | null;
+  readonly measured: number;
+  readonly floor: number;
+  readonly message: string;
+  readonly fix: string;
 }
 
 // oxlint-disable-next-line typescript/consistent-type-definitions -- stored as Json, which needs the implicit index signature only a type alias has
@@ -124,6 +136,7 @@ export type ShellMessage =
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
   | { readonly kind: "library"; readonly name: CanvasLibrary }
   | { readonly kind: "state"; readonly state: CanvasState }
+  | { readonly kind: "layout"; readonly findings: readonly CanvasLayoutFinding[] }
   | {
       readonly kind: "act";
       readonly id: JsonRpcId;
@@ -145,6 +158,7 @@ export type HostMessage =
       readonly hostContext: CanvasHostContext;
     }
   | { readonly kind: "render"; readonly module: CanvasModule }
+  | { readonly kind: "check-layout" }
   | { readonly kind: "context-changed"; readonly context: Partial<CanvasHostContext> }
   | { readonly kind: "open-link-result"; readonly id: JsonRpcId; readonly isError: boolean }
   | { readonly kind: "library-result"; readonly name: CanvasLibrary; readonly source: string }
@@ -170,6 +184,10 @@ const RENDER = "nyte/notifications/render";
 const PART_STATE = "nyte/notifications/part-state";
 
 const STATE = "nyte/notifications/state";
+
+const CHECK_LAYOUT = "nyte/notifications/check-layout";
+
+const LAYOUT = "nyte/notifications/layout";
 
 const ACT = "nyte/act";
 
@@ -253,7 +271,22 @@ export function renderNotification(module: CanvasModule): Json {
       title: module.title,
       ...(module.state === undefined ? {} : { state: module.state }),
       ...(module.draft === true ? { draft: true } : {}),
+      ...(module.check === true ? { check: true } : {}),
     },
+  };
+}
+
+/** Asks the shell to check the layout of the canvas it shows, at the width it has now. */
+export function checkLayoutNotification(): Json {
+  return { jsonrpc: "2.0", method: CHECK_LAYOUT, params: {} };
+}
+
+/** The shell's answer to {@link checkLayoutNotification}. */
+export function layoutNotification(findings: readonly CanvasLayoutFinding[]): Json {
+  return {
+    jsonrpc: "2.0",
+    method: LAYOUT,
+    params: { findings: findings.map((finding) => ({ ...finding })) },
   };
 }
 
@@ -327,6 +360,14 @@ export function readShellMessage(data: unknown): ShellMessage | undefined {
     const state = readState(params?.["state"]);
 
     return state === undefined ? undefined : { kind: "state", state };
+  }
+
+  if (method === LAYOUT) {
+    const findings = params?.["findings"];
+
+    return Array.isArray(findings)
+      ? { kind: "layout", findings: findings.flatMap((each) => readFinding(each) ?? []) }
+      : undefined;
   }
 
   if (method === ACT && id !== undefined) {
@@ -408,6 +449,7 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
     const title = params?.["title"];
     const state = readState(params?.["state"]);
     const draft = params?.["draft"] === true;
+    const check = params?.["check"] === true;
 
     return Number.isInteger(runtime) &&
       typeof runtime === "number" &&
@@ -422,10 +464,13 @@ export function readHostMessage(data: unknown): HostMessage | undefined {
             title,
             ...(state === undefined ? {} : { state }),
             ...(draft ? { draft } : {}),
+            ...(check ? { check } : {}),
           },
         }
       : undefined;
   }
+
+  if (method === CHECK_LAYOUT) return { kind: "check-layout" };
 
   if (method === HOST_CONTEXT_CHANGED) {
     const context = readPartialContext(params);
@@ -609,6 +654,23 @@ export function readState(value: unknown): CanvasState | undefined {
   const json = readJson(value);
 
   return json !== undefined && keyed(json) ? json : undefined;
+}
+
+function readFinding(value: unknown): CanvasLayoutFinding | undefined {
+  const finding = record(value);
+
+  if (finding === undefined) return undefined;
+  const { rule, component, at, measured, floor, message, fix } = finding;
+
+  return typeof rule === "string" &&
+    typeof component === "string" &&
+    (typeof at === "string" || at === null) &&
+    typeof measured === "number" &&
+    typeof floor === "number" &&
+    typeof message === "string" &&
+    typeof fix === "string"
+    ? { rule, component, at, measured, floor, message, fix }
+    : undefined;
 }
 
 function keyed(json: Json): json is CanvasState {

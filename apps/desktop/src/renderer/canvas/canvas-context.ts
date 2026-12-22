@@ -37,9 +37,8 @@ export type CanvasSave = (canvas: string, version: number, state: CanvasState) =
 /** The drafts by call, the same map for the same list, so the transcript rebuilds only when they change. */
 export const draftsByCall = cachedIndex((draft: CanvasDraftView) => draft.call);
 
-export function canvasesByCall(canvases: readonly CanvasView[]): ReadonlyMap<string, CanvasView> {
-  return new Map(canvases.map((view) => [view.call, view]));
-}
+/** The canvases by the call that drew each, the same map for the same list. */
+export const canvasesByCall = cachedIndex((view: CanvasView) => view.call);
 
 /** The islands by {@linkcode islandDraftKey}, the same map for the same list. */
 export const islandsByKey = cachedIndex<CanvasIslandView>(islandDraftKey);

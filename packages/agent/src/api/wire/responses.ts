@@ -314,6 +314,10 @@ export function responsesWire(fetcher: typeof fetch): Wire {
         const current = state.parts.get(index);
         if (type === "response.output_item.added") {
           handleOutputItemAdded(state, index, record(event["item"]));
+          const added = state.parts.get(index);
+          if (added?.type === "tool_call") {
+            onDelta?.("tool_input", index, "", { id: added.id, name: added.name });
+          }
         } else if (type === "response.output_text.delta" || type === "response.refusal.delta") {
           if (current?.type !== "text") return;
           state.parts.set(index, { ...current, text: current.text + delta });

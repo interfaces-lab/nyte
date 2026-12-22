@@ -110,6 +110,9 @@ test.each(APIS)(
 
     expect(streamed(first.deltas, "thinking")).toBe("Let me think.");
     expect(streamed(first.deltas, "text")).toBe("Running it.");
+    const [start, ...input] = first.deltas.filter(({ kind }) => kind === "tool_input");
+    expect(start?.text).toBe("");
+    expect(input.map(({ text }) => text).join("")).toBe('{"command":"ls -a"}');
     expect(first.message.failure).toBeUndefined();
     expect(first.message).toMatchObject({
       stop: "tool_use",

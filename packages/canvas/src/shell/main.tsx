@@ -19,6 +19,7 @@ import {
   errorNotification,
   initializeRequest,
   initializedNotification,
+  layoutNotification,
   libraryRequest,
   locateCanvasStack,
   openLinkRequest,
@@ -36,7 +37,7 @@ import type {
 import { kit } from "../kit/index.ts";
 import { SchemeContext } from "../kit/scheme.ts";
 import { canvasState, reportCanvasState, seedCanvasState } from "../kit/state.ts";
-import { installLayoutCheck } from "./layout-check.ts";
+import { checkLayout, traceElements, tracedRuntime } from "./layout-check.ts";
 
 interface Failure {
   readonly phase: "load" | "render";
@@ -127,7 +128,7 @@ Object.defineProperty(globalThis, CANVAS_GLOBAL, {
   value: {
     runtime: CANVAS_RUNTIME,
     react: React,
-    jsxRuntime: installLayoutCheck(jsxRuntime, () => moduleCode),
+    jsxRuntime: tracedRuntime(jsxRuntime),
     reactDom: ReactDom,
     kit,
     library,
@@ -389,8 +390,13 @@ function receive(data: unknown): void {
       return;
     case "render":
       drafting = message.module.draft === true;
+      if (message.module.check === true) traceElements();
       if (message.module.state !== undefined) seedCanvasState(message.module.state);
       void load(message.module);
+
+      return;
+    case "check-layout":
+      post(layoutNotification(checkLayout(moduleCode)));
 
       return;
     case "context-changed":

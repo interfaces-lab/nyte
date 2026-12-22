@@ -140,7 +140,7 @@ export interface DeltaCall {
 
 /**
  * Takes one streamed delta of the block at `index`. A `tool_input` delta always comes with `call`,
- * and its `text` is the next fragment of the call's arguments JSON.
+ * and its `text` is the next fragment of the call's arguments JSON, or empty when the call starts.
  */
 export type DeltaHandler = (kind: DeltaKind, index: number, text: string, call?: DeltaCall) => void;
 

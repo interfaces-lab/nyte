@@ -1,17 +1,9 @@
 import type jsxRuntime from "react/jsx-runtime";
-import { CANVAS_LAYOUT_GLOBAL, locateCanvasStack } from "../protocol/canvas-protocol.ts";
+import { locateCanvasStack } from "../protocol/canvas-protocol.ts";
+import type { CanvasLayoutFinding } from "../protocol/canvas-protocol.ts";
 import { KIT_ROLES, LAYOUT_FLOOR, findKitName } from "../kit/floor.ts";
 import type { FloorRule } from "../kit/floor.ts";
-
-interface CanvasLayoutFinding {
-  readonly rule: string;
-  readonly component: string;
-  readonly at: string | null;
-  readonly measured: number;
-  readonly floor: number;
-  readonly message: string;
-  readonly fix: string;
-}
+import { unknownIcons } from "../kit/icon.tsx";
 
 type Runtime = typeof jsxRuntime;
 
@@ -52,20 +44,14 @@ const RULE_ORDER: readonly FloorRule[] = ["overflow", "overlap", "clip", "gap", 
 
 const traces = new WeakMap<object, Error>();
 
-const armed = { on: false };
+const tracing = { on: false };
 
-export function installLayoutCheck(runtime: Runtime, readCode: () => string): Runtime {
-  Object.defineProperty(globalThis, CANVAS_LAYOUT_GLOBAL, {
-    value: {
-      arm: () => {
-        armed.on = true;
-      },
-      check: () => checkLayout(readCode()),
-    },
-    writable: false,
-    configurable: false,
-  });
+/** Notes from now on where each element is written, so {@link checkLayout} can say so. */
+export function traceElements(): void {
+  tracing.on = true;
+}
 
+export function tracedRuntime(runtime: Runtime): Runtime {
   return {
     ...runtime,
     jsx: (type, props, key) => trace(runtime.jsx(type, props, key)),
@@ -74,14 +60,15 @@ export function installLayoutCheck(runtime: Runtime, readCode: () => string): Ru
 }
 
 function trace<Made extends { readonly props: unknown }>(element: Made): Made {
-  if (armed.on && typeof element.props === "object" && element.props !== null) {
+  if (tracing.on && typeof element.props === "object" && element.props !== null) {
     traces.set(element.props, new Error("canvas element"));
   }
 
   return element;
 }
 
-function checkLayout(code: string): CanvasLayoutFinding[] {
+/** Measures the canvas on show and lists what breaks the layout floor, worst first. */
+export function checkLayout(code: string): CanvasLayoutFinding[] {
   const root = document.getElementById("root") ?? document.body;
 
   const unit = Number.parseFloat(
@@ -128,13 +115,22 @@ function checkLayout(code: string): CanvasLayoutFinding[] {
     }
   }
 
-  return [...worst.values()]
+  const icons = [...unknownIcons.values()].map((message) => ({
+    rule: "icon",
+    component: "Icon",
+    at: null,
+    measured: 0,
+    floor: 0,
+    message,
+    fix: "Use a name from the icon set",
+  }));
+
+  const layout = [...worst.values()]
     .toSorted(
       (left, right) =>
         RULE_ORDER.indexOf(left.rule) - RULE_ORDER.indexOf(right.rule) ||
         severity(right) - severity(left),
     )
-    .slice(0, FINDINGS_KEPT)
     .map((draft) => ({
       rule: draft.rule,
       component: draft.owner.component,
@@ -144,6 +140,8 @@ function checkLayout(code: string): CanvasLayoutFinding[] {
       message: draft.what,
       fix: LAYOUT_FLOOR[draft.rule].fix,
     }));
+
+  return [...icons, ...layout].slice(0, FINDINGS_KEPT);
 }
 
 function severity(draft: Draft): number {

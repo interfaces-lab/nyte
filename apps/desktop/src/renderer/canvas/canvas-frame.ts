@@ -8,6 +8,7 @@ import {
 import type {
   CanvasHostContext,
   CanvasHostInfo,
+  CanvasLayoutFinding,
   CanvasLibrary,
   CanvasMeasuredHeight,
   CanvasModule,
@@ -32,6 +33,7 @@ type CanvasFrameEffect =
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
   | { readonly kind: "library"; readonly name: CanvasLibrary }
   | { readonly kind: "state"; readonly state: SavedState }
+  | { readonly kind: "layout"; readonly findings: readonly CanvasLayoutFinding[] }
   | { readonly kind: "act"; readonly id: JsonRpcId; readonly action: string; readonly input: Json }
   | { readonly kind: "error"; readonly phase: "load" | "render"; readonly message: string };
 
@@ -76,6 +78,8 @@ export function canvasFrameEffects(
       return [{ kind: "library", name: message.name }];
     case "state":
       return [{ kind: "state", state: message.state }];
+    case "layout":
+      return [{ kind: "layout", findings: message.findings }];
     case "act":
       return [{ kind: "act", id: message.id, action: message.action, input: message.input }];
     case "error":

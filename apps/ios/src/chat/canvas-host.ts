@@ -66,6 +66,7 @@ export function shellEffect(data: string): CanvasEffect | undefined {
     case "error":
       return { kind: "error", message: message.message };
     case "act":
+    case "layout":
       return undefined;
     default: {
       const exhaustive: never = message;

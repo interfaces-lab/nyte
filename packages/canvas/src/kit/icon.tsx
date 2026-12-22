@@ -4,6 +4,9 @@ import type { ReactElement } from "react";
 
 const CLOSE_NAMES = 6;
 
+/** What the layout check says of each name a canvas gave an Icon that the set lacks. */
+export const unknownIcons = new Map<string, string>();
+
 export function Icon(props: {
   readonly name: IconName;
   readonly size?: GlyphSize;
@@ -12,7 +15,7 @@ export function Icon(props: {
   const name = ICON_NAMES.find((candidate) => candidate === props.name);
 
   if (name === undefined) {
-    console.error(unknownIcon(props.name));
+    unknownIcons.set(props.name, unknownIcon(props.name));
 
     return null;
   }
@@ -28,6 +31,6 @@ function unknownIcon(name: string): string {
   ).slice(0, CLOSE_NAMES);
 
   return close.length === 0
-    ? `Icon has no glyph named "${name}". The names are: ${ICON_NAMES.join(", ")}.`
-    : `Icon has no glyph named "${name}". Close names: ${close.join(", ")}.`;
+    ? `Icon has no glyph named "${name}". The names are: ${ICON_NAMES.join(", ")}`
+    : `Icon has no glyph named "${name}". Close names: ${close.join(", ")}`;
 }

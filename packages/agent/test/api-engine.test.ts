@@ -11,7 +11,7 @@ import { apiEngine } from "../src/api/engine.ts";
 import type { Clock } from "../src/api/loop.ts";
 import { dig, fakeProvider } from "./api/fake-provider.ts";
 import type { Asked, FakeProvider, Reply } from "./api/fake-provider.ts";
-import { settle } from "./chats.ts";
+import { sendTo, settle } from "./chats.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
@@ -38,6 +38,9 @@ function answer(asked: Asked): Reply {
   }
   if (asked.said === "overloaded twice" && overloads-- > 0) {
     return { status: 529, error: "Overloaded" };
+  }
+  if (asked.said === "write forever") {
+    return { calls: [{ id: "call_slow", name: "edit", input: { path: "a.ts" } }], hang: true };
   }
   if (asked.said === "refused") return { status: 400, error: "The model refused the request." };
   if (asked.said === "out of credit") {
@@ -345,6 +348,17 @@ test("the model's tool call runs on the server, and a later run replays the chat
   expect(second.run).toMatchObject({ status: "completed" });
   expect(replayed).toContain("run echo from-the-server");
   expect(replayed).toContain("The tool said: from-the-server");
+});
+
+test("a call shows as its tool while the model still writes its input", async () => {
+  const { chat, events } = await chatOn("acme-messages", "m-1");
+  await sendTo(rig.server, chat, "write forever");
+
+  let live = (await events.next()).live;
+  while (live === undefined) live = (await events.next()).live;
+  expect(live).toMatchObject({ items: [{ id: "call_slow", kind: "tool", name: "edit" }] });
+
+  await rig.server.call("runs.stop", { chat, run: live.run });
 });
 
 test("a passing failure is retried and shown, and a failure for good fails with the provider's reason", async () => {

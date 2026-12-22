@@ -195,6 +195,9 @@ export function completionsWire(fetcher: typeof fetch): Wire {
             name: existing.name + (str(fn?.["name"]) ?? ""),
             argumentsJson: existing.argumentsJson + argumentsDelta,
           };
+          if (!toolCalls.has(index)) {
+            onDelta?.("tool_input", index, "", { id: next.id, name: next.name });
+          }
           toolCalls.set(index, next);
           if (argumentsDelta !== "") {
             onDelta?.("tool_input", index, argumentsDelta, { id: next.id, name: next.name });

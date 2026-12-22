@@ -93,12 +93,10 @@ async function act(script: Script, line: string): Promise<void> {
     case "ask":
       return ask(script, rest);
     case "delegate":
-    case "background":
-    case "isolate": {
+    case "background": {
       const input = {
         task: rest.replaceAll("; ", "\n"),
         background: verb === "background" ? true : undefined,
-        isolated: verb === "isolate" ? true : undefined,
       };
 
       return call(script, "delegate", input, verb);
@@ -147,7 +145,6 @@ const VERBS = new Set([
   "ask",
   "delegate",
   "background",
-  "isolate",
   "await",
   "retry",
   "sleep",
