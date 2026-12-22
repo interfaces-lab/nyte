@@ -16,10 +16,9 @@ import { Type } from "typebox";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { persisted, usePersisted } from "../lib/persisted.ts";
 import { useWindowActive } from "../lib/window-active.ts";
-import { useRevealHold } from "../lib/window-reveal.tsx";
-import { titlebarStyles } from "../shell/titlebar.stylex.ts";
-import { SidebarHead } from "../shell/titlebar.tsx";
-import { WindowShell } from "../shell/window-shell.tsx";
+import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
+import { SidebarHead } from "../chrome/titlebar.tsx";
+import { WindowShell } from "../chrome/window-shell.tsx";
 import { shell } from "../theme/schema.stylex.ts";
 import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
@@ -33,7 +32,6 @@ import { settingsStyles as page } from "./settings.stylex.ts";
 import { readOpenSection, sectionPage, settingsNavigation, shownPage } from "./sections.ts";
 import type { NavigationEntry, SettingsSection } from "./sections.ts";
 
-/** The page the Settings window shows, kept for the next time it opens. */
 export const settingsPage = persisted("nyte.desktop.settings.page.v1", Type.String(), "");
 
 const SIDEBAR_WIDTH = 222;
@@ -172,11 +170,6 @@ function SettingsPage({
   );
 }
 
-/**
- * The Settings window that Nyte and Nyte Code share. The sidebar lists the Nyte Server entry, with
- * its status, above the app's pages. The picked page shows beside it on a surface ruled off from
- * the sidebar, under a bar with Back, Forward and the page's title.
- */
 export function SettingsApp({ connection }: { readonly connection: Connection }): ReactElement {
   const kept = usePersisted(settingsPage);
   const settingsFeed = useSettingsFeed(connection);
@@ -186,8 +179,6 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const mac = getShellBridge().platform === "darwin";
   const active = useWindowActive();
   const [history, setHistory] = useState(NO_HISTORY);
-
-  useRevealHold(settingsFeed.status === "loading");
 
   const server = useServerState(connection);
   const settings = settingsFeed.status === "ready" ? settingsFeed.data.settings : [];
@@ -213,7 +204,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     settingsPage.set(next.to);
   };
 
-  const onAskedPage = useEffectEvent((page: string) => {
+  const onAskedPage = useEffectEvent((page?: string) => {
     const opened = readOpenSection(page);
 
     if (opened !== undefined) {
@@ -233,7 +224,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     walk(event.key === back ? "back" : "forward");
   });
 
-  useMountEffect(() => getShellBridge().onSettingsPage((page) => onAskedPage(page)));
+  useMountEffect(() => getShellBridge().onSettingsOpen((page) => onAskedPage(page)));
 
   useMountEffect(() => {
     const listener = (event: KeyboardEvent): void => onKeyDown(event);

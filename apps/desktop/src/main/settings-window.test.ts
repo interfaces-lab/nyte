@@ -10,21 +10,36 @@ class FakeWindow implements SettingsWindowHandle {
   readonly sent: [string, ...unknown[]][] = [];
   readonly calls: string[] = [];
   destroyed = false;
+  visible = false;
   minimized = false;
+  fullscreen = false;
   bounds: Rect = { x: 100, y: 80, width: 1000, height: 720 };
-  private readonly listeners = new Map<string, (() => void)[]>();
+  private readonly listeners = new Map<string, ((event: { preventDefault(): void }) => void)[]>();
   readonly webContents = {
     send: (channel: string, ...args: unknown[]): void => {
       this.sent.push([channel, ...args]);
     },
   };
 
-  isDestroyed(): boolean {
-    return this.destroyed;
+  isVisible(): boolean {
+    return this.visible;
   }
 
   isMinimized(): boolean {
     return this.minimized;
+  }
+
+  isFullScreen(): boolean {
+    return this.fullscreen;
+  }
+
+  setFullScreen(fullscreen: boolean): void {
+    this.calls.push(fullscreen ? "enter-full-screen" : "leave-full-screen");
+  }
+
+  leftFullScreen(): void {
+    this.fullscreen = false;
+    this.emit("leave-full-screen");
   }
 
   restore(): void {
@@ -34,6 +49,12 @@ class FakeWindow implements SettingsWindowHandle {
 
   show(): void {
     this.calls.push("show");
+    this.visible = true;
+  }
+
+  hide(): void {
+    this.calls.push("hide");
+    this.visible = false;
   }
 
   focus(): void {
@@ -44,22 +65,45 @@ class FakeWindow implements SettingsWindowHandle {
     return this.bounds;
   }
 
-  on(event: string, listener: () => void): this {
+  center(): void {
+    this.calls.push("center");
+  }
+
+  on(event: string, listener: (event: { preventDefault(): void }) => void): this {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
 
     return this;
   }
 
+  once(event: string, listener: () => void): this {
+    return this.on(event, listener);
+  }
+
+  private emit(event: string): boolean {
+    let prevented = false;
+
+    for (const listener of this.listeners.get(event) ?? []) {
+      listener({
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+    }
+
+    return prevented;
+  }
+
   close(): void {
-    for (const listener of this.listeners.get("close") ?? []) listener();
+    if (this.emit("close")) return;
     this.destroyed = true;
-    for (const listener of this.listeners.get("closed") ?? []) listener();
+    this.emit("closed");
   }
 }
 
 function settingsWindow(kept?: string) {
   const made: { readonly start: SettingsWindowStart; readonly window: FakeWindow }[] = [];
   const store = { text: kept };
+  const app = { staysWarm: true };
   const settings = startSettingsWindow({
     create: (start) => {
       const window = new FakeWindow();
@@ -73,67 +117,163 @@ function settingsWindow(kept?: string) {
       store.text = text;
     },
     workAreas: () => [SCREEN],
+    staysWarm: () => app.staysWarm,
   });
+  const only = (): FakeWindow => {
+    const [first, ...others] = made;
 
-  return { settings, made, store };
+    if (first === undefined || others.length > 0) throw new Error("not one window");
+
+    return first.window;
+  };
+
+  return { settings, made, store, app, only };
 }
 
-test("opening it again brings the one window to the front, on the page asked for", () => {
-  const { settings, made } = settingsWindow();
+function asked(window: FakeWindow): unknown[] {
+  return window.sent
+    .filter(([channel]) => channel === SHELL_CHANNELS.onSettingsOpen)
+    .map(([, page]) => page);
+}
+
+test("a warm window loads hidden, and opening it shows it once its page has drawn", () => {
+  const { settings, made, only } = settingsWindow();
+
+  settings.warm();
+  settings.warm();
+  const window = only();
+
+  expect(made[0]?.start.title).toBe("Settings");
+  expect(made[0]?.start.bounds).toEqual({ width: 1000, height: 720 });
+  settings.ready(window);
+  expect(window.calls).toEqual([]);
+  expect(window.sent).toEqual([]);
+  expect(settings.parked(window)).toBe(true);
 
   settings.open("providers");
-  const [first] = made;
-
-  expect(first?.start.query).toEqual({ page: "providers" });
-  expect(first?.start.title).toBe("Settings");
-  expect(first?.start.bounds).toEqual({ width: 1000, height: 720 });
-  if (first === undefined) throw new Error("no window");
-
-  settings.ready(first.window);
-  first.window.minimized = true;
-  settings.open("server");
-  settings.open();
-
-  expect(made).toHaveLength(1);
-  expect(first.window.calls).toEqual(["restore", "show", "focus", "show", "focus"]);
-  expect(first.window.sent).toEqual([[SHELL_CHANNELS.onSettingsPage, "server"]]);
-  expect(settings.has(first.window)).toBe(true);
-});
-
-test("a page asked for while the window loads reaches it once it is ready", () => {
-  const { settings, made } = settingsWindow();
-
-  settings.open();
-  settings.open("usage");
-  const window = made[0]?.window;
-
-  if (window === undefined) throw new Error("no window");
-  expect(made[0]?.start.query).toEqual({});
-  expect(window.sent).toEqual([]);
+  expect(window.sent).toEqual([
+    [SHELL_CHANNELS.onActiveChange, true],
+    [SHELL_CHANNELS.onSettingsOpen, "providers"],
+  ]);
   expect(window.calls).toEqual([]);
 
   settings.ready(window);
-
-  expect(window.sent).toEqual([[SHELL_CHANNELS.onSettingsPage, "usage"]]);
+  expect(window.calls).toEqual(["show", "focus"]);
+  expect(settings.parked(window)).toBe(false);
 });
 
-test("closing it keeps its bounds, and the next one opens where it was", () => {
-  const { settings, made, store } = settingsWindow();
+test("opened before it has loaded, it shows once on the last page asked for", () => {
+  const { settings, only } = settingsWindow();
 
+  settings.open("general");
+  settings.open("usage");
+  settings.open();
+  const window = only();
+
+  expect(window.sent).toEqual([]);
+  settings.ready(window);
+  expect(asked(window)).toEqual(["usage"]);
+  expect(window.calls).toEqual([]);
+
+  settings.ready(window);
+  expect(window.calls).toEqual(["show", "focus"]);
+});
+
+test("opening it while it is up brings it to the front, on the page asked for", () => {
+  const { settings, only } = settingsWindow();
+
+  settings.open();
+  const window = only();
+
+  settings.ready(window);
+  settings.ready(window);
+  window.calls.length = 0;
+  window.visible = false;
+  window.minimized = true;
+  settings.open("server");
+  settings.open();
+
+  expect(window.calls).toEqual(["restore", "show", "focus", "show", "focus"]);
+  expect(asked(window)).toEqual([undefined, "server", undefined]);
+});
+
+test("closing it hides it with its bounds kept, and the next open shows the same window", () => {
+  const { settings, store, only } = settingsWindow();
+
+  settings.open();
+  const window = only();
+
+  settings.ready(window);
+  settings.ready(window);
+  window.bounds = { x: 200, y: 120, width: 900, height: 640 };
+  window.calls.length = 0;
+  window.close();
+
+  expect(window.destroyed).toBe(false);
+  expect(window.calls).toEqual(["hide"]);
+  expect(window.sent.at(-1)).toEqual([SHELL_CHANNELS.onSettingsClose]);
+  expect(settings.parked(window)).toBe(true);
+  expect(JSON.parse(store.text ?? "")).toEqual(window.bounds);
+
+  settings.open("models");
+  settings.ready(window);
+  expect(only()).toBe(window);
+  expect(asked(window)).toEqual([undefined, "models"]);
+  expect(window.calls).toEqual(["hide", "show", "focus"]);
+});
+
+test("closing it full screen leaves full screen before it hides", () => {
+  const { settings, only } = settingsWindow();
+
+  settings.open();
+  const window = only();
+
+  settings.ready(window);
+  settings.ready(window);
+  window.fullscreen = true;
+  window.calls.length = 0;
+  window.close();
+  expect(window.calls).toEqual(["leave-full-screen"]);
+
+  window.leftFullScreen();
+  expect(window.calls).toEqual(["leave-full-screen", "hide"]);
+  expect(settings.parked(window)).toBe(true);
+});
+
+test("as the app quits it closes for good, whether it is up or hidden", () => {
+  const { settings, made, app } = settingsWindow();
+
+  app.staysWarm = false;
   settings.open();
   const first = made[0]?.window;
 
   if (first === undefined) throw new Error("no window");
-  first.bounds = { x: 200, y: 120, width: 900, height: 640 };
+  settings.ready(first);
+  settings.ready(first);
   first.close();
-
+  expect(first.destroyed).toBe(true);
   expect(settings.has(first)).toBe(false);
-  expect(JSON.parse(store.text ?? "")).toEqual(first.bounds);
 
-  settings.open("agents");
+  app.staysWarm = true;
+  settings.warm();
+  const second = made[1]?.window;
 
-  expect(made).toHaveLength(2);
-  expect(made[1]?.start.bounds).toEqual(first.bounds);
+  second?.close();
+  expect(second?.destroyed).toBe(true);
+});
+
+test("a hidden window whose display went away opens on one that is there", () => {
+  const { settings, only } = settingsWindow();
+
+  settings.warm();
+  const window = only();
+
+  settings.ready(window);
+  window.bounds = { x: 4000, y: 100, width: 1000, height: 720 };
+  settings.open();
+  settings.ready(window);
+
+  expect(window.calls).toEqual(["center", "show", "focus"]);
 });
 
 test("kept bounds come back only when they parse, fit the minimum and sit on a display", () => {
@@ -153,37 +293,36 @@ test("kept bounds come back only when they parse, fit the minimum and sit on a d
 });
 
 test("a page asked for after the window's renderer crashed waits for the page that loads again", () => {
-  const { settings, made } = settingsWindow();
+  const { settings, only } = settingsWindow();
 
   settings.open("general");
-  const window = made[0]?.window;
+  const window = only();
 
-  if (window === undefined) throw new Error("no window");
+  settings.ready(window);
   settings.ready(window);
   settings.lost(window);
   settings.open("updates");
-  expect(window.sent).toEqual([]);
+  expect(asked(window)).toEqual(["general"]);
 
   settings.ready(window);
-  expect(window.sent).toEqual([[SHELL_CHANNELS.onSettingsPage, "updates"]]);
+  expect(asked(window)).toEqual(["general", "updates"]);
 });
 
 test("closing it while minimized off every display keeps the bounds it had before", () => {
-  const { settings, made, store } = settingsWindow();
+  const { settings, store, only } = settingsWindow();
 
   settings.open();
-  const first = made[0]?.window;
+  const window = only();
 
-  if (first === undefined) throw new Error("no window");
-  first.bounds = { x: 200, y: 120, width: 900, height: 640 };
-  first.close();
+  settings.ready(window);
+  settings.ready(window);
+  window.bounds = { x: 200, y: 120, width: 900, height: 640 };
+  window.close();
   settings.open();
-  const second = made[1]?.window;
-
-  if (second === undefined) throw new Error("no second window");
-  second.minimized = true;
-  second.bounds = { x: -32_000, y: -32_000, width: 900, height: 640 };
-  second.close();
+  settings.ready(window);
+  window.minimized = true;
+  window.bounds = { x: -32_000, y: -32_000, width: 900, height: 640 };
+  window.close();
 
   expect(JSON.parse(store.text ?? "")).toEqual({ x: 200, y: 120, width: 900, height: 640 });
 });

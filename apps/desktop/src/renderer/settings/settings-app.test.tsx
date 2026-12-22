@@ -11,7 +11,7 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-const OPEN = { kind: "open", sameSchema: true } as const;
+const OPEN = { kind: "open", fit: "fits" } as const;
 
 function declared(change: Record<string, unknown>): SettingsSetting {
   return { id: "", title: "", type: "switch", source: "server", ...change };

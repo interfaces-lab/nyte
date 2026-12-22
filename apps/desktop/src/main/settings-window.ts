@@ -4,66 +4,58 @@ import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { fitBounds, insideRect } from "./code-window-layout.ts";
 import type { Rect, Size } from "./code-window-layout.ts";
 
-/** The Settings window's size the first time it opens, and the least it shrinks to. */
 export const SETTINGS_WINDOW = { width: 1000, height: 720, minWidth: 720, minHeight: 480 } as const;
 
-/** How the main process creates the Settings window: the page it loads, and where it goes. */
 export interface SettingsWindowStart {
-  /** The renderer page the window loads. */
   readonly html: "settings.html";
   readonly title: "Settings";
-  /** The page's query, with `page` naming the settings page to open on. */
-  readonly query: Readonly<Record<string, string>>;
-  /** Where the window was when it last closed, or only a size, so the system centres it. */
   readonly bounds: Rect | Size;
   readonly minWidth: number;
   readonly minHeight: number;
 }
 
-/** The part of a `BrowserWindow` the Settings window uses. */
 export interface SettingsWindowHandle {
-  isDestroyed(): boolean;
+  isVisible(): boolean;
   isMinimized(): boolean;
+  isFullScreen(): boolean;
+  setFullScreen(fullscreen: boolean): void;
   restore(): void;
   show(): void;
+  hide(): void;
   focus(): void;
+  center(): void;
   getNormalBounds(): Rect;
-  on(event: "close", listener: () => void): unknown;
+  on(event: "close", listener: (event: { preventDefault(): void }) => void): unknown;
   on(event: "closed", listener: () => void): unknown;
+  once(event: "leave-full-screen", listener: () => void): unknown;
   readonly webContents: { send(channel: string, ...args: unknown[]): void };
 }
 
-/** What {@link startSettingsWindow} needs from the main process. */
 export interface SettingsWindowPorts<W extends SettingsWindowHandle> {
-  /** Creates a hidden window on the renderer's Settings page. It shows once its page is ready. */
   readonly create: (start: SettingsWindowStart) => W;
-  /** Returns what `keep` last saved, or `undefined` when nothing was saved. */
   readonly kept: () => string | undefined;
-  /** Saves the window's bounds, as JSON text, for the next time it opens. */
   readonly keep: (text: string) => void;
-  /** Returns the work area of each display connected now. */
   readonly workAreas: () => readonly Rect[];
+  /** Whether closing the window hides it, still loaded, for the next time it opens. */
+  readonly staysWarm: () => boolean;
 }
 
-/** The one Settings window that Nyte and Nyte Code share. */
 export interface SettingsWindow<W> {
-  /**
-   * Opens the window on `page`, or on the page it last showed. When it is open already, it comes
-   * to the front and turns to `page`.
-   */
+  /** Loads the window hidden, so opening it only has to show it. */
+  warm(): void;
   open(page?: string): void;
-  /**
-   * Tells the Settings window that its page has drawn and the window shows. It then turns to any
-   * page asked for while it loaded.
-   */
+  /** The page answers once when it has loaded, and once each time it has drawn itself to open. */
   ready(window: W): void;
-  /**
-   * Tells the Settings window that its renderer is gone. A page asked for until the reloaded page
-   * calls {@link SettingsWindow.ready} waits for it.
-   */
   lost(window: W): void;
-  /** Reports whether `window` is the Settings window. */
   has(window: W): boolean;
+  parked(window: W): boolean;
+}
+
+interface Entry<W> {
+  readonly window: W;
+  loaded: boolean;
+  open: boolean;
+  asked: string | undefined;
 }
 
 const KeptBounds = Type.Object({
@@ -73,10 +65,6 @@ const KeptBounds = Type.Object({
   height: Type.Number({ minimum: SETTINGS_WINDOW.minHeight }),
 });
 
-/**
- * Reads the bounds the window had when it last closed, and fits them to the display its centre was
- * on. Returns `undefined` when nothing was kept, the text doesn't parse, or that display is gone.
- */
 export function keptBounds(text: string | undefined, workAreas: readonly Rect[]): Rect | undefined {
   let parsed: unknown;
 
@@ -88,21 +76,19 @@ export function keptBounds(text: string | undefined, workAreas: readonly Rect[])
 
   if (!Value.Check(KeptBounds, parsed)) return undefined;
   const { x, y, width, height } = parsed;
+
   const centre = { x: x + width / 2, y: y + height / 2 };
   const area = workAreas.find((each) => insideRect(centre, each));
 
   return area === undefined ? undefined : fitBounds({ x, y, width, height }, area);
 }
 
-/** Manages the Settings window. At most one is open, and its bounds carry over to the next launch. */
 export function startSettingsWindow<W extends SettingsWindowHandle>(
   ports: SettingsWindowPorts<W>,
 ): SettingsWindow<W> {
-  let shown: { readonly window: W; ready: boolean; asked: string | undefined } | undefined =
-    undefined;
+  let held: Entry<W> | undefined;
 
-  const turnTo = (window: W, page: string): void =>
-    window.webContents.send(SHELL_CHANNELS.onSettingsPage, page);
+  const up = (window: W): boolean => window.isVisible() || window.isMinimized();
 
   const reveal = (window: W): void => {
     if (window.isMinimized()) window.restore();
@@ -110,11 +96,24 @@ export function startSettingsWindow<W extends SettingsWindowHandle>(
     window.focus();
   };
 
-  const create = (page: string | undefined): void => {
+  const askToDraw = (entry: Entry<W>): void => {
+    const { asked, window } = entry;
+
+    entry.asked = undefined;
+    window.webContents.send(SHELL_CHANNELS.onActiveChange, true);
+    window.webContents.send(SHELL_CHANNELS.onSettingsOpen, asked);
+  };
+
+  const park = (entry: Entry<W>): void => {
+    entry.open = false;
+    entry.window.hide();
+    entry.window.webContents.send(SHELL_CHANNELS.onSettingsClose);
+  };
+
+  const create = (): Entry<W> => {
     const window = ports.create({
       html: "settings.html",
       title: "Settings",
-      query: page === undefined ? {} : { page },
       bounds: keptBounds(ports.kept(), ports.workAreas()) ?? {
         width: SETTINGS_WINDOW.width,
         height: SETTINGS_WINDOW.height,
@@ -122,49 +121,61 @@ export function startSettingsWindow<W extends SettingsWindowHandle>(
       minWidth: SETTINGS_WINDOW.minWidth,
       minHeight: SETTINGS_WINDOW.minHeight,
     });
-    const entry = { window, ready: false, asked: undefined };
+    const entry: Entry<W> = { window, loaded: false, open: false, asked: undefined };
 
-    shown = entry;
-    window.on("close", () => {
-      if (window.isDestroyed()) return;
+    window.on("close", (event) => {
+      if (!entry.open) return;
       const bounds = JSON.stringify(window.getNormalBounds());
 
       if (keptBounds(bounds, ports.workAreas()) !== undefined) ports.keep(bounds);
+      if (!ports.staysWarm()) return;
+      event.preventDefault();
+
+      if (window.isFullScreen()) {
+        window.once("leave-full-screen", () => park(entry));
+        window.setFullScreen(false);
+      } else {
+        park(entry);
+      }
     });
     window.on("closed", () => {
-      if (shown === entry) shown = undefined;
+      held = undefined;
     });
+
+    return entry;
   };
 
   return {
+    warm() {
+      held ??= create();
+    },
     open(page) {
-      if (shown === undefined || shown.window.isDestroyed()) {
-        create(page);
-
-        return;
-      }
-
-      if (!shown.ready) {
-        shown.asked = page ?? shown.asked;
-
-        return;
-      }
-
-      reveal(shown.window);
-      if (page !== undefined) turnTo(shown.window, page);
+      held ??= create();
+      if (held.open && up(held.window)) reveal(held.window);
+      held.open = true;
+      held.asked = page ?? held.asked;
+      if (held.loaded) askToDraw(held);
     },
     ready(window) {
-      if (shown?.window !== window || shown.ready) return;
-      shown.ready = true;
+      if (held?.window !== window) return;
 
-      const { asked } = shown;
+      if (!held.loaded) {
+        held.loaded = true;
+        if (held.open) askToDraw(held);
 
-      shown.asked = undefined;
-      if (asked !== undefined) turnTo(window, asked);
+        return;
+      }
+
+      if (!held.open || up(window)) return;
+      if (keptBounds(JSON.stringify(window.getNormalBounds()), ports.workAreas()) === undefined) {
+        window.center();
+      }
+      reveal(window);
     },
     lost(window) {
-      if (shown?.window === window) shown.ready = false;
+      if (held?.window === window) held.loaded = false;
     },
-    has: (window) => shown?.window === window,
+    has: (window) => held?.window === window,
+    parked: (window) => held?.window === window && !held.open,
   };
 }
