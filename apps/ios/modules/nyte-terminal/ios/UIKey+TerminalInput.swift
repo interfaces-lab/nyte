@@ -1,8 +1,6 @@
 import UIKit
 
 extension UIKey {
-  /// The key as a structured terminal key, for keys a text field can't type: arrows, escape,
-  /// function keys, and letters held with control or option. nil leaves it to text input.
   var terminalInput: TerminalInput? {
     var mods: [String] = []
     if modifierFlags.contains(.shift) { mods.append("shift") }

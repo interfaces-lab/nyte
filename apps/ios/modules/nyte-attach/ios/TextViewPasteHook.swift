@@ -1,13 +1,7 @@
 import ObjectiveC
 import UIKit
 
-/// Lets a composer field paste an image, a video or a file, as Messages does. React Native's
-/// multiline text view, `RCTUITextView`, pastes only text and has no paste event, so this replaces
-/// its `paste:` and `canPerformAction:withSender:` once. In a field inside an accepting
-/// `AttachDropZoneView`, Paste shows when the pasteboard holds an attachment, and choosing it hands
-/// the pasteboard's items to the zone. Plain text, and every field outside a zone, keep React
-/// Native's own behaviour. The check reads only the pasteboard's types, so it never asks the person
-/// to allow pasting; reading the items happens in `paste:`, which the person chose.
+/// React Native's multiline text view, `RCTUITextView`, pastes only text and has no paste event.
 enum TextViewPasteHook {
   private static let installation: Void = {
     guard let textView = NSClassFromString("RCTUITextView") else { return }

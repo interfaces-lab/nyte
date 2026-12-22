@@ -4,25 +4,12 @@ import type { Reachability } from "./network.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
 import { DEVICE } from "../ui/device.ts";
 
-/**
- * Why a host won't connect until someone acts: the server refused this iPhone, or this iPhone's
- * own node on the tailnet needs a sign-in, an admin's approval, or a fresh start after it stopped.
- */
 export type BlockedReason =
   | RefusedReason
   | "tailscale-sign-in"
   | "tailscale-approval"
   | "tailscale-stopped";
 
-/**
- * How the active host stands, the one answer every connection indicator draws. `live` and
- * `syncing` have the host's answer; `syncing` is still loading what the screen shows. `connecting`
- * is the first dial since launch or a host switch, unannounced for its first second. `offline` is
- * this iPhone without a network. `away` is a host that stopped answering, which the connection
- * keeps redialling: `unreachable` once it has been gone a while, `unstable` when the host kept
- * closing the connection soon after it opened. `blocked` needs the person: nothing retries it on
- * its own.
- */
 export type HostStatus =
   | { readonly kind: "live" }
   | { readonly kind: "syncing" }
@@ -31,11 +18,6 @@ export type HostStatus =
   | { readonly kind: "away"; readonly phase: "reconnecting" | "unreachable" | "unstable" }
   | { readonly kind: "blocked"; readonly reason: BlockedReason };
 
-/**
- * The host as the connection, the network and the tailnet say it stands this instant, with no
- * grace: a drop reads `away` at once. A host that answers is live whatever the network path or the
- * tailnet says, since a VPN reconfiguring reports the path unsatisfied for a moment.
- */
 export function rawStatus(
   state: ConnectionState,
   path: Reachability,
@@ -78,18 +60,12 @@ export function rawStatus(
   }
 }
 
-/** Whether indicators announce `status`. Live and syncing say nothing, nor does a dial's first second. */
 export function statusShown(status: HostStatus): boolean {
   return status.kind === "connecting"
     ? status.shown
     : status.kind !== "live" && status.kind !== "syncing";
 }
 
-/**
- * Whether the host may answer any moment: live, syncing, a first dial or a redial still in its
- * grace. A screen with nothing saved keeps its placeholder then; its empty state is for a host
- * that is gone or needs the person.
- */
 export function awaitingHost(status: HostStatus): boolean {
   switch (status.kind) {
     case "live":
@@ -109,17 +85,12 @@ export function awaitingHost(status: HostStatus): boolean {
   }
 }
 
-/** The connection sheet’s symbol and the banner’s tone. */
 export type StatusIcon = "progress" | "offline" | "warning" | "blocked";
 
 export interface StatusCopy {
-  /** Whether indicators say anything. Live and syncing say nothing, and a dial or a drop only after a second. */
   readonly shown: boolean;
-  /** The status line's words, such as "Offline" or "Reconnecting to Studio…". */
   readonly title: string;
-  /** The Connection sheet's headline, such as "You’re offline". */
   readonly headline: string;
-  /** A short form for a row's trailing text, such as Settings' host row. */
   readonly label: string;
   readonly detail: string | undefined;
   readonly glyph: StatusIcon | undefined;
@@ -127,7 +98,6 @@ export interface StatusCopy {
 
 const SAVED_STAY = "Your saved chats stay readable.";
 
-/** The wording of `status` for the host named `host`. */
 export function statusCopy(status: HostStatus, host: string): StatusCopy {
   switch (status.kind) {
     case "live":
@@ -187,7 +157,6 @@ export function statusCopy(status: HostStatus, host: string): StatusCopy {
   }
 }
 
-/** Says why an action that needs the host can't run now, or undefined when it can. */
 export function hostUnavailableReason(status: HostStatus, host: string): string | undefined {
   switch (status.kind) {
     case "live":
@@ -215,14 +184,12 @@ const MAC_MODELS = [
   ["imac", "desktopcomputer"],
 ] as const satisfies readonly (readonly [string, SFSymbol])[];
 
-/** The host's kind of computer, guessed from the name its server gives, if it gave one yet. */
 export function machineSymbol(server: string | undefined): SFSymbol {
   const model = server?.toLowerCase().replaceAll(/[^a-z]/g, "") ?? "";
 
   return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? "desktopcomputer";
 }
 
-/** What a message waiting in the outbox says until the host has it. */
 export function queuedSendCopy(host: string): string {
   return `Will send when ${host} is back`;
 }
@@ -285,7 +252,6 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
 
 export type MissingContent = "chats" | "chat" | "folders";
 
-/** What an empty screen says when there is no usable local copy. Setup issues need different guidance from a temporary loss of contact with the Mac. */
 export function missingContentCopy(
   resource: MissingContent,
   status: HostStatus,

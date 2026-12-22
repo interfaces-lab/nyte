@@ -3,23 +3,19 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import type { OutboxStore, Saved as Unsent } from "@nyte-ai/sdk/connect";
 
-/** The part of an MMKV instance the host store reads and writes. */
 export interface KeyValue {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
   remove(key: string): boolean;
 }
 
-/** A value the host confirmed at `savedAt`, by this iPhone's clock. */
 export interface Saved<T> {
   readonly savedAt: number;
   readonly value: T;
 }
 
-/** Reads a stored value's JSON, or returns undefined when it isn't a `T`. */
 export type Decode<T> = (value: unknown) => T | undefined;
 
-/** One key's saved value, read once per store and then served from memory until it is written. */
 export interface SavedRecord<T> {
   read(storage: KeyValue): Saved<T> | undefined;
   write(storage: KeyValue, saved: Saved<T>): void;
@@ -31,7 +27,6 @@ export function encodeSaved<T>(saved: Saved<T>): string {
   return JSON.stringify({ v: VERSION, savedAt: saved.savedAt, value: saved.value });
 }
 
-/** `text` as a saved `T`, or undefined when it is missing, unreadable, from another version or not a `T`. */
 export function decodeSaved<T>(text: string | undefined, decode: Decode<T>): Saved<T> | undefined {
   if (text === undefined) return undefined;
   const stored = parseJson(text);
@@ -81,10 +76,6 @@ export function parseJson(text: string): unknown {
   }
 }
 
-/**
- * Reads a stored JSON list of `schema`, or none when the text is missing or unreadable. The
- * composer asks again on every keystroke, so the last text read is kept.
- */
 export function listParser<T extends TSchema>(
   schema: T,
 ): (text: string | undefined) => readonly Static<T>[] {
@@ -105,10 +96,6 @@ export function listParser<T extends TSchema>(
 
 const OUTBOX_KEY = "outbox";
 
-/**
- * An {@link OutboxStore} on one key: the messages as a list, oldest first. A saved message keeps
- * its place when it is saved again, such as after one of its uploads lands.
- */
 export function outboxStore(records: KeyValue): OutboxStore {
   let saved: readonly Unsent[] | undefined;
 

@@ -19,17 +19,10 @@ const NativeTerminal = requireNativeView<NativeProps>("NyteTerminal");
 
 export interface TerminalProps extends ViewProps {
   readonly terminal: TerminalConnection;
-  /** Point size of the terminal's text. */
   readonly fontSize?: number;
-  /** Shows the terminal without taking typing, as for a job an agent started. */
   readonly readOnly?: boolean;
 }
 
-/**
- * A terminal on the host, drawn by this phone's own libghostty from the raw bytes of its lane on
- * `/api/data`. While another device owns the size it is drawn at that size, scaled to fit, with
- * pinch and pan; once this phone takes the size it reflows to the phone's grid and takes typing.
- */
 export function Terminal({ terminal, fontSize, readOnly = false, ...view }: TerminalProps) {
   const status = useSyncExternalStore(terminal.subscribe, terminal.snapshot);
   const live = status.phase === "live" && !readOnly;

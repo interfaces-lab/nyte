@@ -1,16 +1,22 @@
 import type { SFSymbol } from "expo-symbols";
 import type { BlockedReason } from "./host-status.ts";
-import type { PairResult } from "./pairing.ts";
+import type { PairOutcome } from "@nyte-ai/sdk/connect";
 import type { TailnetRoute } from "./tailnet-gate.ts";
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import { DEVICE } from "../ui/device.ts";
+
+export type PairResult =
+  | PairOutcome
+  | { readonly kind: "signIn" }
+  | { readonly kind: "approval" }
+  | { readonly kind: "tailnetStopped"; readonly message: string }
+  | { readonly kind: "notSaved" };
 
 export interface ConnectCopy {
   readonly title: string;
   readonly body: string;
 }
 
-/** What to do about a blocked host, beside the symbol of the device to do it on. */
 export interface FixCopy extends ConnectCopy {
   readonly symbol: SFSymbol;
 }
@@ -24,7 +30,6 @@ export const PAIR_COPY: ConnectCopy = {
 
 export const CONFIRM_ON_MAC = "Confirm this code on your Mac";
 
-/** The route choices, as the pairing form and Settings word them. */
 export const ROUTE_CHOICES = [
   { value: "builtIn", label: "Built-in Tailscale" },
   { value: "app", label: "Tailscale App" },
@@ -36,7 +41,6 @@ export function routeFooter(route: TailnetRoute): string {
     : `Turn on the Tailscale app on this ${DEVICE} and use the same tailnet as your Mac.`;
 }
 
-/** This iPhone's own node in a word or two, as Settings shows it. */
 export function nodeStatusLabel(status: TailnetStatus): string {
   switch (status.state) {
     case "stopped":
@@ -59,7 +63,6 @@ export function nodeStatusLabel(status: TailnetStatus): string {
   }
 }
 
-/** Settings' Tailscale row: the route, or the node's status when the route is Nyte's own. */
 export function tailnetRowLabel(route: TailnetRoute, status: TailnetStatus): string {
   return route === "app" ? "Tailscale App" : nodeStatusLabel(status);
 }
@@ -84,7 +87,6 @@ export function forgetConfirm(name: string): ConnectCopy {
   };
 }
 
-/** What a pairing that didn't end paired says, or undefined for one the person cancelled. */
 export function pairFailure(outcome: PairResult, name: string): ConnectCopy | undefined {
   switch (outcome.kind) {
     case "paired":
@@ -129,7 +131,6 @@ export function pairFailure(outcome: PairResult, name: string): ConnectCopy | un
   }
 }
 
-/** The "To fix" step the Connection sheet shows for a host that won't connect until someone acts. */
 export function blockedFix(reason: BlockedReason, host: string): FixCopy {
   switch (reason) {
     case "unpaired":

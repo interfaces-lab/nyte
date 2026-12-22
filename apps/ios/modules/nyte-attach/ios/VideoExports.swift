@@ -1,5 +1,3 @@
-/// The video exports running, by the job id the app gave each, so removing a chip can cancel its
-/// export. A cancel that arrives before its export starts stops it from starting.
 actor VideoExports {
   private var running: [String: Task<ExportedVideo, Error>] = [:]
   private var cancelledEarly: Set<String> = []

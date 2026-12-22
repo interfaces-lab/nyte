@@ -1,13 +1,11 @@
 import Foundation
 
-/// One part of a `terminals.input` call, as the server encodes it for the program's modes.
 enum TerminalInput {
   case text(String)
   case paste(String)
   case key(name: String, mods: [String] = [], text: String = "")
   case wheel(lines: Int, column: Int, row: Int)
 
-  /// The part as `terminals.input` takes it.
   var part: [String: Any] {
     switch self {
     case .text(let text):
@@ -24,7 +22,6 @@ enum TerminalInput {
     }
   }
 
-  /// A letter or a few punctuation keys pressed with ctrl, as the key bar's sticky ctrl sends them.
   static func control(_ character: Character) -> TerminalInput? {
     let lower = character.lowercased()
     guard lower.count == 1, let scalar = lower.unicodeScalars.first else { return nil }

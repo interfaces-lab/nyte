@@ -1,21 +1,13 @@
 import ExpoModulesCore
 import UIKit
 
-/// A view that sits over the top or bottom edge of a scroll view and blurs the content that
-/// scrolls under it.
-///
-/// It finds the largest scroll view on its screen and attaches UIKit's
-/// `UIScrollEdgeElementContainerInteraction`, so iOS 26 draws its own soft edge effect behind
-/// the floating controls placed inside this view. On earlier systems it draws nothing.
 final class ScrollEdgeView: ExpoView {
   private var edge: UIRectEdge = .bottom
   /// The `UIScrollEdgeElementContainerInteraction`, typed as `AnyObject` because that class
   /// exists only on iOS 26.
   private var interactionBox: AnyObject?
   private weak var boundScrollView: UIScrollView?
-  /// A transparent image that fills the view and sits behind its children.
   private let anchor = UIImageView()
-  /// Whether a retry to find the scroll view is waiting on the main queue.
   private var rebindScheduled = false
 
   required init(appContext: AppContext? = nil) {
@@ -44,8 +36,6 @@ final class ScrollEdgeView: ExpoView {
     }
   }
 
-  /// Sets which edge of the scroll view gets the effect. `"top"` picks the top edge, and any
-  /// other value picks the bottom.
   func setEdge(_ value: String) {
     let next: UIRectEdge = value == "top" ? .top : .bottom
     guard edge != next else { return }
@@ -67,7 +57,6 @@ final class ScrollEdgeView: ExpoView {
     applyBinding()
   }
 
-  /// Tries once more on the next main-queue turn, for when the scroll view mounts after this view.
   private func scheduleRebind() {
     guard !rebindScheduled, window != nil else { return }
     rebindScheduled = true
@@ -115,8 +104,6 @@ final class ScrollEdgeView: ExpoView {
     #endif
   }
 
-  /// Walks up to the enclosing screen, the first `RNSScreen` or view controller's view, and
-  /// returns the largest visible scroll view inside it. Text views don't count.
   private func findTargetScrollView() -> UIScrollView? {
     var cursor = superview
     var container: UIView?

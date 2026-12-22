@@ -1,5 +1,4 @@
 #!/bin/sh
-# After updating ghostty-vt.json, run this on a Mac and commit ios/Vendor.
 set -eu
 
 module=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,7 +14,6 @@ curl -fsSL --retry 3 -o vt.zip \
   "https://release.files.ghostty.org/libghostty-vt/$version/ghostty-vt-$version.xcframework.zip"
 printf '%s  vt.zip\n' "$sha" | shasum -a 256 -c -
 
-# Rebuild only the wrapper so its Info.plist doesn't advertise the macOS slice.
 unzip -q vt.zip 'ghostty-vt.xcframework/ios-arm64/*' 'ghostty-vt.xcframework/ios-arm64-simulator/*'
 device=ghostty-vt.xcframework/ios-arm64
 simulator=ghostty-vt.xcframework/ios-arm64-simulator

@@ -2,16 +2,14 @@ import { followServer } from "@nyte-ai/sdk/connect";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { parseJson } from "../store/saved.ts";
-import type { SavedHost } from "./connection.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 
-/** Where the saved hosts live as text, such as a Keychain item. */
 export interface SavedHostStorage {
   readonly read: () => Promise<string | null>;
   readonly write: (text: string) => Promise<void>;
   readonly remove: () => Promise<void>;
 }
 
-/** The saved hosts: still loading, unavailable, none, unreadable (such as hosts an older build saved), or saved with one active. */
 export type SavedHosts =
   | { readonly kind: "loading" }
   | { readonly kind: "unavailable" }
@@ -23,13 +21,8 @@ export interface SavedHostStore {
   readonly getSnapshot: () => SavedHosts;
   readonly subscribe: (listener: () => void) => () => void;
   readonly load: () => Promise<void>;
-  /** Saves `host` as the active host, in the place of a saved one with its id. Rejects when the storage does. */
   readonly save: (host: SavedHost) => Promise<void>;
   readonly select: (id: string) => Promise<void>;
-  /**
-   * Keeps the saved host `id` under the name and the address its server now says it has. The
-   * active host stays the active one.
-   */
   readonly follow: (id: string, said: Parameters<typeof followServer>[1]) => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
 }
@@ -123,7 +116,6 @@ const StoredHostsSchema = Type.Object({
   active: Type.String(),
 });
 
-/** The saved hosts the text holds, or `unreadable` for anything else, including an older build's format. */
 export function parseStoredHosts(text: string): SavedHosts {
   const value = parseJson(text);
 

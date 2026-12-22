@@ -1,14 +1,9 @@
 import UIKit
 
-/// The text input the keyboard types into. It is a `UITextField`, so input methods compose in
-/// it as anywhere else in iOS; each committed piece of text leaves it as one `.text` input, and
-/// the keys a field can't type (return, delete on an empty field, arrows and control keys on a
-/// hardware keyboard) leave as structured keys for the server to encode.
 final class TerminalInputField: UITextField, UITextFieldDelegate {
   var onInput: (TerminalInput) -> Void = { _ in }
   var onLatch: (Bool) -> Void = { _ in }
 
-  /// Control held for the next key, from the key bar.
   var controlLatched = false {
     didSet { onLatch(controlLatched) }
   }

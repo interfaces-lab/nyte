@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { setStringAsync } from "expo-clipboard";
 import { router } from "expo-router";
 import {
   Button,
@@ -29,12 +30,10 @@ import { openHost } from "./host-actions.ts";
 import { lastSeen, useHost, useHostPresentation, useHostStatus } from "./host-context.tsx";
 import { DEVICE } from "../ui/device.ts";
 import { useSecondClock } from "../ui/second-clock.ts";
+import { recoveries } from "./recoveries.ts";
+import { describeRecovery } from "./recovery-log.ts";
 import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
 
-/**
- * Host diagnostics and setup, available from the host menu and Settings. The words are the app's,
- * and the rows under them follow the connection as it is this instant.
- */
 export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const theme = useTheme();
   const open = fromSettings ? router.replace : router.push;
@@ -46,6 +45,8 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const now = useSecondClock(state.kind === "away");
   const retryAt = useSyncExternalStore(connection.retry.subscribe, connection.retry.get);
   const seen = state.kind === "away" && opened ? state.since : lastSeen(store);
+  const recovered = useSyncExternalStore(recoveries.subscribe, recoveries.get);
+  const lastRecovery = recovered.findLast((each) => each.steps.open !== undefined);
   const others = hosts.filter((saved) => saved.id !== host.id);
   const signInTitle = tailnetSignInLabel(status);
   const pairAgain =
@@ -93,6 +94,13 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             <Text modifiers={[monospacedDigit()]}>{nextTryLabel(retryAt, now)}</Text>
           </LabeledContent>
         ) : null}
+        {lastRecovery?.steps.open === undefined ? null : (
+          <LabeledContent label="Last reconnect">
+            <Text modifiers={[monospacedDigit()]}>
+              {`${(lastRecovery.steps.open / 1000).toFixed(1)} s`}
+            </Text>
+          </LabeledContent>
+        )}
       </Section>
       <Section>
         {fix ? (
@@ -118,6 +126,13 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             onPress={() => open("/scan")}
           />
         ) : null}
+        {recovered.length === 0 ? null : (
+          <Button
+            label="Copy Reconnect Log"
+            systemImage="doc.on.doc"
+            onPress={() => void setStringAsync(recovered.map(describeRecovery).join("\n"))}
+          />
+        )}
         <Button label="Rename" systemImage="pencil" onPress={() => open(`/hosts/${host.id}`)} />
         <Menu
           label={<Label title="Switch Host" systemImage="arrow.left.arrow.right" />}

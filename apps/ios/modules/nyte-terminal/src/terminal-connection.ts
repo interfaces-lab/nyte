@@ -4,13 +4,10 @@ import type { LanePosition, LaneSocket, TerminalFrame } from "@nyte-ai/sdk/serve
 
 export type InputParts = Params<"terminals.input">["parts"];
 
-/** The terminal's size and whose it is, as the last SIZE said. */
 export interface TerminalSize {
   readonly columns: number;
   readonly rows: number;
-  /** This phone owns the size. */
   readonly yours: boolean;
-  /** The device the terminal is sized for, or the host's machine when no device owns it. */
   readonly owner: string;
 }
 
@@ -29,7 +26,6 @@ export type TerminalStatus =
       readonly exitedAt: number | null;
     };
 
-/** The native view, fed in stream order. */
 export interface TerminalSurface {
   restore(snapshot: Uint8Array): Promise<void>;
   write(bytes: Uint8Array): Promise<void>;
@@ -42,28 +38,15 @@ export interface TerminalSurface {
 export interface ConnectionOptions {
   readonly terminal: string;
   readonly server: Pick<Server, "call">;
-  /** Opens a WebSocket on the host at path with protocol, the way the app reaches its host. */
   readonly open: (path: string, protocol: string) => LaneSocket;
-  /** Names this view; the same across launches, so it gets its size back when it returns. */
   readonly client: string;
-  /** This device's name for people. */
   readonly name: string;
-  /**
-   * Ask for the size once the view has measured, as for a shell this phone started: it becomes
-   * the owner unless another device has claimed the size.
-   */
   readonly claim?: boolean;
 }
 
 const RETRY_FIRST_MS = 250;
 const RETRY_MOST_MS = 5000;
 
-/**
- * One terminal on the host, followed over `/api/data` while a `<Terminal>` shows it, with what
- * it types sent over the control socket. It resumes after a drop from the last byte it applied
- * and reclaims the size it held. It stops reconnecting once the terminal exits, until `rerun`.
- * Read its status with `useSyncExternalStore(connection.subscribe, connection.snapshot)`.
- */
 export class TerminalConnection {
   private readonly options: ConnectionOptions;
   private readonly listeners = new Set<() => void>();
@@ -95,7 +78,6 @@ export class TerminalConnection {
 
   readonly snapshot = (): TerminalStatus => this.status;
 
-  /** The native view's ref: it follows the terminal while the view is mounted, from a fresh screen. */
   readonly mount = (surface: TerminalSurface | null): (() => void) | undefined =>
     surface === null ? undefined : this.attach(surface);
 
@@ -126,27 +108,23 @@ export class TerminalConnection {
     void this.surface?.blur();
   }
 
-  /** The grid this phone's view fits, which it asks for while it owns the size. */
   fitted(columns: number, rows: number): void {
     this.fit = { columns, rows };
     if (this.claimed && this.live) this.lane?.want(columns, rows, "request");
   }
 
-  /** Makes this phone own the size, so the terminal reflows to its grid. */
   take(): void {
     if (this.fit === undefined) return;
     this.claimed = true;
     if (this.live) this.lane?.want(this.fit.columns, this.fit.rows, "take");
   }
 
-  /** Hands the size back to the device that owned it before. */
   giveBack(): void {
     this.claimed = false;
     const size = this.fit ?? this.size;
     if (size !== undefined && this.live) this.lane?.want(size.columns, size.rows, "give");
   }
 
-  /** Starts an exited terminal's command again and follows the new run. */
   async rerun(): Promise<void> {
     await this.options.server.call("terminals.rerun", { id: this.options.terminal });
     this.exited = false;
@@ -154,7 +132,6 @@ export class TerminalConnection {
     await this.connect();
   }
 
-  /** Sends typing in order: parts typed while a call is out go together in the next one. */
   type(parts: InputParts): void {
     this.typing = [...this.typing, ...parts];
     if (!this.sending) void this.flush();

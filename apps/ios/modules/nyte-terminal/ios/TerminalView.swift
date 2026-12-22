@@ -1,14 +1,6 @@
 import ExpoModulesCore
 import UIKit
 
-/// A terminal as React Native mounts it. JavaScript follows the terminal's lane on `/api/data`
-/// and hands this view the snapshot, the raw output and each size in stream order; the view keeps
-/// its own libghostty emulator, draws it, and reports typing as structured input.
-///
-/// While another device owns the size, the grid is drawn at the owner's size, scaled down to fit
-/// the width, with pinch to zoom and drag to pan. While this phone owns it, the grid is this
-/// phone's, and a vertical drag scrolls back: wheel events to a program that tracks the mouse,
-/// arrow keys to a full-screen program, and the phone's own history otherwise.
 final class TerminalView: ExpoView, UIScrollViewDelegate {
   let onInput = EventDispatcher()
   let onFit = EventDispatcher()
@@ -22,7 +14,6 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
   private var fitted: (columns: Int, rows: Int)?
   private var scrolled: CGFloat = 0
 
-  /// This phone owns the terminal's size, so it is typed on rather than watched.
   var typing = false {
     didSet {
       guard typing != oldValue else { return }
@@ -95,8 +86,6 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
     fitZoom()
   }
 
-  // MARK: Fed from the lane, in stream order
-
   func restore(_ snapshot: Data) {
     guard let screen, screen.restore(snapshot) else { return }
     layoutGrid()
@@ -126,8 +115,6 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
     field.resignFirstResponder()
   }
 
-  // MARK: Layout
-
   private func layoutGrid() {
     guard let screen else { return }
     let size = CGSize(
@@ -141,7 +128,6 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
     canvas.setNeedsDisplay()
   }
 
-  /// Watching, the owner's grid starts scaled to the width; typing, it is drawn at its own size.
   private func fitZoom() {
     guard canvas.bounds.width > 0, bounds.width > 0 else { return }
     let fit = min(1, bounds.width / canvas.bounds.width)
@@ -177,12 +163,9 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
   }
 
   func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-    // Redraw sharp at the zoom it settled on.
     canvas.contentScaleFactor = (window?.screen.scale ?? 3) * max(scale, 1)
     canvas.setNeedsDisplay()
   }
-
-  // MARK: Gestures
 
   @objc private func tapped() {
     if typing { focus() }
@@ -207,7 +190,6 @@ final class TerminalView: ExpoView, UIScrollViewDelegate {
       let lines = Int(scrolled / canvas.cell.height)
       guard lines != 0 else { return }
       scrolled -= CGFloat(lines) * canvas.cell.height
-      // Dragging down reads further back, as a scroll view does.
       if screen.tracksMouse || screen.isAlternateScreen {
         let cell = canvas.cellPosition(at: gesture.location(in: canvas))
         onInput(["parts": [TerminalInput.wheel(lines: -lines, column: cell.column, row: cell.row).part]])

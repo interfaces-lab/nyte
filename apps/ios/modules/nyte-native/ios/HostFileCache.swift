@@ -3,20 +3,16 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
-/// Files the app has read from a host and keeps in Caches, one folder per key. iOS may empty
-/// Caches when space runs low, so every entry is a copy the host can give again.
 enum HostFileCache {
   static let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("NyteHostFiles", isDirectory: true)
 
-  /// The kept file for `key`, or nil while nothing has been kept under it.
   static func kept(key: String, name: String) -> URL? {
     guard let file = try? entry(key: key, name: name) else { return nil }
 
     return FileManager.default.fileExists(atPath: file.path) ? file : nil
   }
 
-  /// Starts an empty file to fill with `append`; `commit` puts it in place.
   static func start(key: String, name: String) throws -> URL {
     let folder = try entry(key: key, name: name).deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -36,7 +32,6 @@ enum HostFileCache {
     try handle.write(contentsOf: bytes)
   }
 
-  /// Moves a filled file to the name it was started for, replacing an older copy.
   static func commit(_ partial: URL, name: String) throws -> URL {
     let partial = try inside(partial)
     let file = partial.deletingLastPathComponent().appendingPathComponent(safeName(name))
@@ -51,8 +46,6 @@ enum HostFileCache {
     try? FileManager.default.removeItem(at: partial)
   }
 
-  /// A cached image's pixel size, upright, and a copy at most `maxPixels` on its long side to
-  /// draw, made once beside it. Throws for a file ImageIO can't read as an image.
   static func image(_ file: URL, maxPixels: Int) throws -> [String: Any] {
     let file = try inside(file)
 

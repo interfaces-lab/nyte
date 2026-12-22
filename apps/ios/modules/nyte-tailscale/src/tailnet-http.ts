@@ -1,21 +1,10 @@
 import type { TailnetAnswer } from "./nyte-tailscale.ts";
 
-/**
- * HTTP to a host on the tailnet through this iPhone's own node, for the built-in route, where the
- * app's `fetch` can't reach the tailnet. The host's gate knows the caller by its node, so a
- * paired iPhone is the owner on `/api/attachments` and `/api/files` with no token.
- *
- * Every call throws `TailnetHttpError` when the host answers outside 2xx, and the signal's reason
- * when it is aborted. The app uses `tailnetHttp` from `nyte-tailscale.ts`, made on the native
- * `TailnetTransfer`.
- */
 export interface TailnetHttp {
-  /** A request whose body and answer fit in memory, such as an image to show. */
   fetch(
     url: string,
     options?: TailnetRequest & { readonly method?: string; readonly body?: Uint8Array | string },
   ): Promise<TailnetResponse>;
-  /** Sends the file at a `file://` URI as the body, `PUT` unless `method` says otherwise. */
   upload(
     url: string,
     file: string,
@@ -24,10 +13,6 @@ export interface TailnetHttp {
       readonly onProgress?: (progress: TailnetProgress) => void;
     },
   ): Promise<TailnetResponse>;
-  /**
-   * GETs `url` into the file at `destination`, replacing it, or into a new file in the app's
-   * caches named with the extension of the answer's media type.
-   */
   download(
     url: string,
     options?: TailnetRequest & {
@@ -37,7 +22,6 @@ export interface TailnetHttp {
   ): Promise<TailnetFile>;
 }
 
-/** The surface of one native `TailnetTransfer` that `makeTailnetHttp` drives. */
 export interface NativeTransfer {
   fetch(
     url: string,
@@ -71,7 +55,6 @@ export interface TailnetRequest {
 
 export interface TailnetProgress {
   readonly bytes: number;
-  /** Undefined when the size isn't known yet. */
   readonly total: number | undefined;
 }
 
@@ -86,11 +69,9 @@ export interface TailnetResponse {
 export interface TailnetFile {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
-  /** The `file://` URI the body was written to. */
   readonly uri: string;
 }
 
-/** A host's refusal. `code` and `message` are the host's `{code, message}` body when it sent one. */
 export class TailnetHttpError extends Error {
   readonly status: number;
   readonly code: string | undefined;
@@ -173,7 +154,6 @@ function response(answer: TailnetAnswer): TailnetResponse {
   };
 }
 
-/** The error for an answer outside 2xx, read from its `{code, message}` body when it has one. */
 export function answerRefusal(answer: Pick<TailnetAnswer, "status" | "body">): TailnetHttpError {
   const fallback = `The server answered ${String(answer.status)}.`;
   let said: unknown;

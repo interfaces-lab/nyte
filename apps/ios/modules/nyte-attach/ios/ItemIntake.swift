@@ -1,10 +1,8 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Copies the attachments among some item providers into `AttachmentFolder`. Every load starts in
-/// the call, as a drop requires, and each copy is made inside its load's callback, before the
-/// system deletes the file it handed over. The results gather on one serial queue and `done` gets
-/// them on the main queue, in the items' order.
+/// Every load starts in the call, as a drop requires, and each copy is made inside its load's
+/// callback, before the system deletes the file it handed over.
 enum ItemIntake {
   private static let queue = DispatchQueue(label: "sh.nyte.attach.intake")
 
@@ -46,7 +44,6 @@ enum ItemIntake {
     }
   }
 
-  /// The name the item offers, with its type's extension when it has none, else the loaded file's.
   private static func name(of provider: NSItemProvider, type: UTType, loaded: URL) -> String {
     guard let suggested = provider.suggestedName, !suggested.isEmpty else { return loaded.lastPathComponent }
 

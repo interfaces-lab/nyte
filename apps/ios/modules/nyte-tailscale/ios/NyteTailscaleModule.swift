@@ -1,13 +1,9 @@
 import ExpoModulesCore
 
-/// Nyte's own device on the tailnet: the node's status and its lifecycle, sign-in, and the sockets
-/// and HTTP transfers that reach a host through it. The Go core holds the node's state; this module holds none.
 public final class NyteTailscaleModule: Module {
-  /// Runs the calls that wait on the core or the coordination server, one at a time.
   private let control = DispatchQueue(label: "dev.nyte.tailscale.control")
   private let watcher = TailnetWatcher()
   private let waker = TailnetWaker()
-  /// Main thread only.
   private let signIn = TailnetSignIn()
 
   public func definition() -> ModuleDefinition {
@@ -37,8 +33,8 @@ public final class NyteTailscaleModule: Module {
       TailnetCore.stop()
     }.runOnQueue(control)
 
-    AsyncFunction("wake") { (promise: Promise) in
-      self.waker.wake(promise, on: self.control)
+    AsyncFunction("wake") { (awayMillis: Double, promise: Promise) in
+      self.waker.wake(away: .milliseconds(awayMillis), promise, on: self.control)
     }
 
     AsyncFunction("signIn") { (controlURL: String, promise: Promise) in
@@ -111,7 +107,6 @@ public final class NyteTailscaleModule: Module {
     }
   }
 
-  /// Runs on the watcher's queue.
   private func report(_ status: TailnetStatus) {
     sendEvent("onStatus", status.payload)
 
@@ -120,7 +115,6 @@ public final class NyteTailscaleModule: Module {
     }
   }
 
-  /// Runs on the main thread. The node may have signed in while the page was being fetched.
   private func present(_ page: URL, _ promise: Promise) {
     if TailnetCore.status().isSignedIn {
       promise.resolve(TailnetSignIn.Outcome.signedIn.rawValue)

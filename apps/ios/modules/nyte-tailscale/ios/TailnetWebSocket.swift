@@ -1,26 +1,10 @@
 import Foundation
 
-/// One WebSocket to a host on the tailnet, dialled through the node's proxy.
-///
-/// It opens as soon as it is made. Everything it learns arrives through `handler`, in order, on
-/// the socket's own queue, and the last event is always `closed`. TLS, certificate checks and
-/// framing are URLSession's, end to end with the host: the proxy only carries the bytes.
-///
-/// A socket made with `inflates` asked its host for deflated messages, with `deflate=1` in its URL.
-/// It inflates each deflated message with its `FrameInflater`, in order, before `handler` sees it,
-/// so `bytes` is always the message the host meant, and closes with 1002 on one it can't inflate.
-///
-/// A failed receive or send only records why. The task's completion, its last delegate event,
-/// decides how the socket ended, so a receive failure that races the peer's close frame can't
-/// hide the peer's code.
 final class TailnetWebSocket: @unchecked Sendable {
   enum Event: Sendable {
     case opened
     case text(String)
     case bytes(Data)
-    /// The socket ended. `code` and `reason` are the peer's close frame, or what this side closed
-    /// with. Without either, `code` is 1006 and `reason` is the error that ended it, as
-    /// `Error.closeReason` words it.
     case closed(code: Int, reason: String)
   }
 
@@ -36,20 +20,15 @@ final class TailnetWebSocket: @unchecked Sendable {
   /// the UTF-8 reason.
   private static let maxCloseReasonBytes = 123
 
-  /// Set when the socket asked for deflated messages. Touched only on `queue`.
   private let inflater: FrameInflater?
 
   private let queue: DispatchQueue
   private let handler: @Sendable (Event) -> Void
 
-  // Touched only on `queue`.
   private var task: URLSessionWebSocketTask?
   private var opened = false
   private var closing: (code: Int, reason: String)?
-  /// The peer's close frame. `handleComplete` reports it after the messages that came before it
-  /// have drained through `receive`.
   private var peerClose: (code: Int, reason: String)?
-  /// The first receive or send failure, reported if nothing better explains the end.
   private var failure: Error?
   private var ended = false
 
@@ -69,7 +48,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     queue.async { self.shut(code: code, reason: reason) }
   }
 
-  /// Sends a close frame, or ends at once when there is no task yet. Runs on `queue`.
   private func shut(code: Int, reason: String) {
     guard !ended else {
       return
@@ -86,9 +64,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     task.cancel(with: closeCode, reason: reasonBytes)
   }
 
-  /// The close code to send for `code`. A code RFC 6455 lets an endpoint send passes through,
-  /// including application codes from 3000 to 4999 such as 4012. Any other code becomes
-  /// `.normalClosure` (1000).
   private static func wireCloseCode(_ code: Int) -> URLSessionWebSocketTask.CloseCode {
     let valid: Int
     switch code {
@@ -101,7 +76,6 @@ final class TailnetWebSocket: @unchecked Sendable {
       ?? unsafeBitCast(valid, to: URLSessionWebSocketTask.CloseCode.self)
   }
 
-  /// Truncates `reason` to at most `maxCloseReasonBytes` bytes on a UTF-8 scalar boundary.
   private static func clampedCloseReason(_ reason: String) -> Data {
     let utf8 = reason.utf8
     if utf8.count <= maxCloseReasonBytes {
@@ -168,8 +142,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// The message the host meant by `bytes`: inflated when this socket asked for deflated messages and
-  /// `bytes` is one, else as it arrived. `nil` when it can't be inflated. Runs on `queue`.
   private func original(of bytes: Data) -> Data? {
     guard let inflater, bytes.first == FrameInflater.tag else {
       return bytes
@@ -178,7 +150,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     return inflater.inflate(bytes, limit: Self.largestMessage)
   }
 
-  /// Runs on `queue`.
   private func write(_ message: URLSessionWebSocketTask.Message) {
     guard !ended, let task else {
       return
@@ -191,8 +162,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// Keeps the first failure and ends the task unless this side is closing it, so its completion
-  /// follows and ends the socket. Runs on `queue`.
   private func fail(_ error: Error) {
     guard !ended else {
       return
@@ -205,7 +174,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// Reports the end once, and releases the task registration. Runs on `queue`.
   private func end(code: Int, reason: String) {
     guard !ended else {
       return
@@ -229,9 +197,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// Keeps the peer's close frame, or the echo of this side's, without cancelling the task.
-  /// Messages that arrived before the close frame still drain through `receive`, and
-  /// `handleComplete` ends the socket with this code and reason.
   func handleClose(code: Int, reason: String) {
     queue.async {
       guard !self.ended else {
@@ -243,8 +208,6 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// The task's last event. A socket that never opened leaves its session behind, so the next
-  /// dial starts on fresh connections.
   func handleComplete(error: Error?, session: URLSession) {
     queue.async {
       guard !self.ended else {

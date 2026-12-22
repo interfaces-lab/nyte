@@ -3,20 +3,11 @@ import ExpoModulesCore
 import Photos
 import UIKit
 
-/// A photo or video in the composer's grid that a long press previews full size: it lifts out of
-/// its cell over a blur, with one action under it that adds it to the message or takes it out. A
-/// tap outside, a swipe down or VoiceOver's escape puts it back into the cell.
-///
-/// The grid draws in a view keyboard-controller puts straight on the window, outside any view
-/// controller, where UIKit's context menu doesn't present. So the preview is a view of its own on
-/// the same window, above the panel.
 final class PhotoPeekView: ExpoView {
   let onPeekAction = EventDispatcher()
 
-  /// The library item, as the `ph://<local identifier>` URI expo-media-library hands out.
   var asset = ""
 
-  /// The action under the preview, such as "Add to Message"; none shows while it is empty.
   var actionTitle = ""
 
   var actionSymbol = ""
@@ -56,7 +47,6 @@ final class PhotoPeekView: ExpoView {
   }
 }
 
-/// The lifted preview, its blur and its action button.
 private final class PhotoPeekOverlay: UIView {
   struct Action {
     let title: String
@@ -177,7 +167,6 @@ private final class PhotoPeekOverlay: UIView {
     addSubview(button)
   }
 
-  /// The item at its own aspect ratio, as large as fits above its button.
   private func fittedFrame() -> CGRect {
     let insets = safeAreaInsets
     let room = bounds.inset(by: insets).insetBy(dx: 16, dy: 16)
@@ -279,7 +268,6 @@ private final class PhotoPeekOverlay: UIView {
     }
   }
 
-  /// Puts the item back into its cell, or fades it under Reduce Motion, then runs `then`.
   private func close(then: (() -> Void)?) {
     guard !closing else { return }
     closing = true

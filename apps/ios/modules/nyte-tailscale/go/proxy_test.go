@@ -45,7 +45,6 @@ func TestProxyEndpointCachesLiveListenerAndRecoversOnSuspect(t *testing.T) {
 		t.Fatalf("cached endpoint changed: got %+v, want %+v", second, first)
 	}
 
-	// Marking suspect while the listener is still alive reuses the same port.
 	p.markSuspect()
 	afterWake, err := p.endpoint()
 	if err != nil {
@@ -55,7 +54,6 @@ func TestProxyEndpointCachesLiveListenerAndRecoversOnSuspect(t *testing.T) {
 		t.Fatalf("live listener rebound unnecessarily: got port %d, want %d", afterWake.Port, first.Port)
 	}
 
-	// Simulate iOS revoking the listening socket while suspended.
 	p.mu.Lock()
 	dead := p.listener
 	p.mu.Unlock()
@@ -98,9 +96,6 @@ func BenchmarkProxyEndpointFastPath(b *testing.B) {
 	}
 }
 
-// hookedListener runs onAddr whenever its address is read. A probe reads it
-// after endpoint has read whether the listener is suspect, so onAddr runs in
-// the middle of the probe.
 type hookedListener struct {
 	net.Listener
 	onAddr func()
@@ -112,8 +107,6 @@ func (l *hookedListener) Addr() net.Addr {
 	return l.Listener.Addr()
 }
 
-// greeter answers every connection the way a SOCKS5 server that takes a
-// password does, and counts the connections.
 func greeter(t *testing.T) (net.Listener, *atomic.Int32) {
 	t.Helper()
 
@@ -173,8 +166,6 @@ func TestMarkSuspectDuringProbeIsKept(t *testing.T) {
 		t.Fatalf("second endpoint: %v", err)
 	}
 
-	// The first call probes once. The markSuspect that landed during that
-	// probe must make the second call probe again.
 	deadline := time.Now().Add(time.Second)
 	for accepted.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -188,7 +179,6 @@ func TestMarkSuspectDuringProbeIsKept(t *testing.T) {
 func TestAnswersNeedsSOCKS5(t *testing.T) {
 	t.Parallel()
 
-	// Each serves one accepted connection and then returns.
 	impostors := map[string]func(net.Conn){
 		"silent":         func(net.Conn) { time.Sleep(2 * time.Second) },
 		"closes at once": func(net.Conn) {},
@@ -247,8 +237,6 @@ func TestAnswersNeedsSOCKS5(t *testing.T) {
 	})
 }
 
-// TestEndpointRefusesWhileNodeIsNotRunning drives the app's own proxy and
-// node, as NyteTailscaleProxy sees them.
 func TestEndpointRefusesWhileNodeIsNotRunning(t *testing.T) {
 	defer func() {
 		phone.mu.Lock()

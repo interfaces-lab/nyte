@@ -10,7 +10,6 @@ const SCANNED_TYPES: ScannedObjectType[] = ["qr"];
 
 const reticle = { size: 240, corner: 44, stroke: 4, radius: 28 } as const;
 
-/** The live camera filling the scanner, with the reticle over it. It stops in the background and while `paused`. */
 export function CameraFeed({
   device,
   paused,

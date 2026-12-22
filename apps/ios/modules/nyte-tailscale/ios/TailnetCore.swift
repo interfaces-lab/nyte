@@ -1,22 +1,17 @@
 import Foundation
 import NyteTailscaleCore
 
-/// The Go core's C functions as Swift calls. Each may block, so none is called on the main thread
-/// except `status`, which only reads memory.
 enum TailnetCore {
   private static let unreadable = "Tailscale sent a status Nyte can't read."
 
-  /// Starts the node with the identity kept in `directory`, or without one. Returns at once.
   static func start(directory: URL, hostname: String, controlURL: String) throws {
     try check(NyteTailscaleStart(directory.path, hostname, controlURL))
   }
 
-  /// Takes the node off the tailnet and waits until it has left. Its identity stays.
   static func stop() {
     NyteTailscaleStop()
   }
 
-  /// Asks the coordination server for a sign-in page, which the status then carries.
   static func login() throws {
     try check(NyteTailscaleLogin())
   }
@@ -25,18 +20,14 @@ enum TailnetCore {
     try check(NyteTailscaleLogout())
   }
 
-  /// Readies the node after iOS suspended the app: the proxy greets its listener and replaces it
-  /// when iOS took it, and a running node rebinds its sockets and re-STUNs. Blocks until both are done.
-  static func wake() throws {
-    try check(NyteTailscaleWake())
+  static func wake(away: Duration) throws {
+    try check(NyteTailscaleWake(Int64(away / .milliseconds(1))))
   }
 
-  /// The status now.
   static func status() -> TailnetStatus {
     (try? watch(after: 0, timeout: 0).status) ?? .failed(message: unreadable)
   }
 
-  /// Waits up to `timeout` seconds for a status newer than generation `after`, and returns the status then.
   static func watch(after generation: UInt64, timeout: TimeInterval) throws -> TailnetSnapshot {
     let json = take(NyteTailscaleWatch(generation, Int32(timeout * 1000))) ?? ""
 
@@ -47,9 +38,6 @@ enum TailnetCore {
     return snapshot
   }
 
-  /// The loopback proxy onto the tailnet. Ask before each connection: iOS takes a suspended app's
-  /// listener away, and the answer has a new port when it did. Throws at once while the node isn't
-  /// running, since the proxy would refuse the dial.
   static func proxy() throws -> TailnetProxyEndpoint {
     let json = Data((take(NyteTailscaleProxy()) ?? "").utf8)
 
@@ -68,7 +56,6 @@ enum TailnetCore {
     }
   }
 
-  /// Reads a string the core allocated, and frees it.
   private static func take(_ text: UnsafeMutablePointer<CChar>?) -> String? {
     guard let text else {
       return nil

@@ -3,31 +3,20 @@ import { answerRefusal, TailnetHttpError } from "../../modules/nyte-tailscale/sr
 import { tailnet } from "./tailnet.ts";
 import { usesTailnet } from "./tailnet-gate.ts";
 
-/** An empty file the app made to download into. */
 export interface DownloadFile {
-  /** Its `file://` URI or path. Through Nyte's own node, the answer is moved here. */
   readonly file: string;
-  /** Appends bytes to it. Through the Tailscale app, the answer is written with this. */
   readonly append: (bytes: Uint8Array) => Promise<void>;
 }
 
-/** What a server says about a file before sending it. */
 export interface HostFileHead {
   readonly size: number | undefined;
-  /** Its `Last-Modified`, which changes when the file does. */
   readonly modified: string | undefined;
 }
 
-/** `path`, such as an `attachmentUrl`, under the server at `address`. */
 export function serverUrl(address: string, path: string): string {
   return `${address.replace(/\/+$/u, "")}${path}`;
 }
 
-/**
- * GETs `url` from the server into `into`, on the route this iPhone uses, as `hostSocket` dials.
- * Throws `TailnetHttpError` when the server answers outside 2xx, such as 404 for a file it no
- * longer keeps.
- */
 export async function hostDownload(
   url: string,
   into: DownloadFile,
@@ -46,17 +35,11 @@ export async function hostDownload(
   await into.append(body);
 }
 
-/** A server's answer: its status, and its body parsed as JSON or `undefined` when it wasn't JSON. */
 export interface HostAnswer {
   readonly status: number;
   readonly body: unknown;
 }
 
-/**
- * PUTs the file at the `file://` URI `file` to `url`, on the route this iPhone uses, and answers
- * whatever the server said, a refusal included. Rejects only when the server wasn't reached or
- * `signal` aborted.
- */
 export async function hostUpload(
   url: string,
   file: string,
@@ -80,7 +63,6 @@ export async function hostUpload(
   return { status: response.status, body: parsed(await response.text()) };
 }
 
-/** HEADs `url`. Throws `TailnetHttpError` when the server answers outside 2xx. */
 export async function hostHead(url: string, signal?: AbortSignal): Promise<HostFileHead> {
   const header = throughNode(url)
     ? await tailnetHttp.fetch(url, { method: "HEAD", signal }).then(

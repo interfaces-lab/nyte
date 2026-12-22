@@ -2,12 +2,9 @@ import ExpoModulesCore
 import SafariServices
 import UIKit
 
-/// Opens a web server on the host's own machine from this phone: `LoopbackListener` takes the
-/// browser's connections on this phone's loopback, JavaScript carries them to the host, and
 /// `browse` shows the page in Safari inside the app, which keeps the app in front, and so its
 /// listeners up, while the page is open.
 public final class NyteForwardModule: Module {
-  /// Main thread only.
   private var browser: BrowserSession?
 
   public func definition() -> ModuleDefinition {
@@ -66,7 +63,6 @@ public final class NyteForwardModule: Module {
   }
 }
 
-/// Reports when the person closes the page.
 private final class BrowserSession: NSObject, SFSafariViewControllerDelegate {
   private var finished: (() -> Void)?
 

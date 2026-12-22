@@ -1,7 +1,6 @@
 import Foundation
 
 extension TailnetStatus {
-  /// The status as JavaScript reads it: a `state`, and the fields that state has.
   var payload: [String: Any] {
     switch self {
     case .stopped:

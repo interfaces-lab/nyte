@@ -18,9 +18,6 @@ var errNotStarted = errors.New("the tailnet node isn't started")
 
 var errNotRunning = errors.New("the tailnet node isn't running")
 
-// rewatchAfter are the waits before following the node again after its IPN
-// bus fails. A bus that keeps failing through all of them stops the node with
-// the error.
 var rewatchAfter = []time.Duration{
 	250 * time.Millisecond,
 	500 * time.Millisecond,
@@ -29,12 +26,12 @@ var rewatchAfter = []time.Duration{
 	4 * time.Second,
 }
 
-// steadyWatch is how long a watch runs before its failure counts as a new
-// one rather than one more of a run.
 const steadyWatch = 30 * time.Second
 
-// options are what a node starts with. Dir holds its identity across
-// launches. ControlURL is the coordination server, empty for Tailscale's.
+const relaysStaleAfter = 15 * time.Second
+
+var redialAfter = []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond}
+
 type options struct {
 	Dir        string
 	Hostname   string
@@ -42,11 +39,7 @@ type options struct {
 	Logf       logger.Logf
 }
 
-// node is this phone's one device on the tailnet, running or not. The app
-// talks to it through start, stop, login, logout and watch, and its sockets
-// reach the tailnet through dial.
 type node struct {
-	// lifecycle serializes start and stop, which wait on each other.
 	lifecycle sync.Mutex
 
 	mu      sync.Mutex
@@ -65,9 +58,6 @@ func newNode() *node {
 	return &node{status: Status{State: stateStopped}, generation: 1, woken: make(chan struct{})}
 }
 
-// start joins the tailnet with the identity kept in o.Dir, or asks for a
-// login when there is none. It returns at once; watch follows the rest. A
-// node that is already on stays as it is.
 func (n *node) start(o options) error {
 	n.lifecycle.Lock()
 	defer n.lifecycle.Unlock()
@@ -101,8 +91,6 @@ func (n *node) start(o options) error {
 	return nil
 }
 
-// halt takes the node off the tailnet. Its identity stays on disk, so the
-// next start needs no login.
 func (n *node) halt() {
 	n.lifecycle.Lock()
 	defer n.lifecycle.Unlock()
@@ -123,12 +111,8 @@ func (n *node) halt() {
 	n.mu.Unlock()
 }
 
-// login asks the coordination server for a sign-in page. The status then
-// says needsLogin with its authURL, or running once the person has signed in.
-//
 // A logout resets the node's preferences: it no longer wants to run, and it
-// forgets its name and coordination server. login starts the backend again
-// with them, as tsnet does the first time, and then asks.
+// forgets its name and coordination server.
 func (n *node) login(ctx context.Context) error {
 	client, err := n.local()
 	if err != nil {
@@ -146,7 +130,6 @@ func (n *node) login(ctx context.Context) error {
 	return client.StartLoginInteractive(ctx)
 }
 
-// wanted is the node's preferences as tsnet first sets them.
 func wanted(o options) *ipn.Prefs {
 	prefs := ipn.NewPrefs()
 	prefs.Hostname = o.Hostname
@@ -159,8 +142,6 @@ func wanted(o options) *ipn.Prefs {
 	return prefs
 }
 
-// logout signs the node out of the tailnet and forgets its identity. The
-// node stays on, waiting for the next login.
 func (n *node) logout(ctx context.Context) error {
 	client, err := n.local()
 	if err != nil {
@@ -170,15 +151,7 @@ func (n *node) logout(ctx context.Context) error {
 	return client.Logout(ctx)
 }
 
-// wake has a running node open its sockets again and look for the best
-// path to its peers. iOS takes sockets away from a suspended app, so the
-// app calls it on every return to the foreground.
-//
-// The rebind also closes each DERP connection whose local address is gone,
-// and pings the rest, closing any that don't answer. Tailscale's only other
-// way, break-derp-conns, closes healthy ones too, stalling every socket
-// relayed through one while it reconnects.
-func (n *node) wake(ctx context.Context) error {
+func (n *node) wake(ctx context.Context, away time.Duration) error {
 	n.mu.Lock()
 	client, state := n.client, n.status.State
 	n.mu.Unlock()
@@ -191,11 +164,15 @@ func (n *node) wake(ctx context.Context) error {
 		return err
 	}
 
+	if away >= relaysStaleAfter {
+		if err := client.DebugAction(ctx, "break-derp-conns"); err != nil {
+			return err
+		}
+	}
+
 	return client.DebugAction(ctx, "restun")
 }
 
-// watch waits until the status is newer than generation after, or until
-// within passes, and returns the status then with its generation.
 func (n *node) watch(after uint64, within time.Duration) (uint64, Status) {
 	timer := time.NewTimer(within)
 	defer timer.Stop()
@@ -217,9 +194,6 @@ func (n *node) watch(after uint64, within time.Duration) (uint64, Status) {
 	}
 }
 
-// dial connects to an address on the tailnet, failing at once while the
-// node isn't running, so a socket that can't get through says so instead
-// of waiting.
 func (n *node) dial(ctx context.Context, network, address string) (net.Conn, error) {
 	n.mu.Lock()
 	server, err := n.server, n.readiness()
@@ -229,10 +203,52 @@ func (n *node) dial(ctx context.Context, network, address string) (net.Conn, err
 		return nil, err
 	}
 
-	return server.Dial(ctx, network, address)
+	return hedgedDial(ctx, redialAfter, func(ctx context.Context) (net.Conn, error) {
+		return server.Dial(ctx, network, address)
+	})
 }
 
-// ready says why the node can't carry a dial now, or nil when it can.
+type dialed struct {
+	conn net.Conn
+	err  error
+}
+
+func hedgedDial(ctx context.Context, after []time.Duration, dial func(context.Context) (net.Conn, error)) (net.Conn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	results := make(chan dialed, len(after))
+	for _, wait := range after {
+		go func() { results <- dialAfter(ctx, wait, dial) }()
+	}
+
+	first := <-results
+	go func() {
+		for range len(after) - 1 {
+			if late := <-results; late.err == nil {
+				_ = late.conn.Close()
+			}
+		}
+	}()
+
+	return first.conn, first.err
+}
+
+func dialAfter(ctx context.Context, wait time.Duration, dial func(context.Context) (net.Conn, error)) dialed {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return dialed{err: ctx.Err()}
+	case <-timer.C:
+	}
+
+	conn, err := dial(ctx)
+
+	return dialed{conn, err}
+}
+
 func (n *node) ready() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -240,7 +256,6 @@ func (n *node) ready() error {
 	return n.readiness()
 }
 
-// readiness is ready for a caller that holds mu.
 func (n *node) readiness() error {
 	if n.server == nil {
 		return errNotStarted
@@ -264,9 +279,6 @@ func (n *node) local() (*local.Client, error) {
 	return n.client, nil
 }
 
-// run is one node's life: it starts the node, follows what Tailscale says
-// of it, and leaves when ctx ends. A node that fails is closed, so the next
-// start makes a new one.
 func (n *node) run(ctx context.Context, server *tsnet.Server, stopped chan<- struct{}) {
 	defer close(stopped)
 
@@ -304,8 +316,6 @@ func (n *node) follow(ctx context.Context, server *tsnet.Server) error {
 	}
 	n.mu.Unlock()
 
-	// A failed watch keeps the status it last showed while it starts again,
-	// and a new watch reads the node's state afresh.
 	failures := 0
 
 	for {
@@ -336,8 +346,6 @@ func (n *node) follow(ctx context.Context, server *tsnet.Server) error {
 	}
 }
 
-// watchBus shows the node's status each time Tailscale says something about
-// it, until the bus fails or ctx ends.
 func (n *node) watchBus(ctx context.Context, server *tsnet.Server, client *local.Client) error {
 	notices, err := client.WatchIPNBus(ctx, ipn.NotifyInitialState)
 	if err != nil {
@@ -364,8 +372,6 @@ func (n *node) watchBus(ctx context.Context, server *tsnet.Server, client *local
 	}
 }
 
-// show makes status the current one and wakes its watchers. The caller
-// holds mu.
 func (n *node) show(status Status) {
 	if status == n.status {
 		return

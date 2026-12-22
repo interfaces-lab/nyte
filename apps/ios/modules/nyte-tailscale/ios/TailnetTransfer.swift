@@ -2,19 +2,10 @@ import ExpoModulesCore
 import Foundation
 import UniformTypeIdentifiers
 
-/// One HTTP request to a host on the tailnet, dialled through the node's proxy, as JavaScript
-/// holds it. A transfer runs once: `fetch` keeps both bodies in memory, `upload` sends a local
-/// file, and `download` writes the answer to a file. Each resolves with the status whatever it is;
-/// JavaScript decides what a refusal means. Releasing the object cancels what it is running.
-///
-/// The caller is identified by the node itself: a host's tailnet gate looks up who is dialling and
-/// treats a paired device as the owner, so a request carries no token of its own.
 final class TailnetTransfer: SharedObject, @unchecked Sendable {
-  /// How often `progress` is reported at most, besides the last report.
   private static let reportEvery: TimeInterval = 0.05
 
   private let lock = NSLock()
-  // Touched under `lock`.
   private var task: URLSessionTask?
   private var session: URLSession?
   private var started = false
@@ -47,8 +38,6 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
     }
   }
 
-  /// Writes a successful answer to `destination`, replacing a file there, or to a new file in the
-  /// app's caches when there is none. Any other answer comes back in memory as `body`.
   func download(url: URL, headers: [String: String], destination: URL?, promise: Promise) {
     if let destination, !destination.isFileURL {
       promise.reject(TailnetError("\(destination.absoluteString) isn't a file to download to."))
@@ -140,8 +129,6 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
     emit(event: "progress", payload: ["bytes": bytes, "total": total > 0 ? total : -1])
   }
 
-  /// Settles the promise once the task ended, then lets the task go. A request that failed before
-  /// any answer leaves its session behind, so the next dial starts on fresh connections.
   private func finish(
     _ promise: Promise,
     _ response: URLResponse?,
@@ -215,8 +202,6 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
     return destination
   }
 
-  /// A new file under the caches' `tailnet` folder, with the extension of the answer's name or
-  /// media type, so image and Quick Look views can tell its type.
   private static func cached(_ url: URL, _ response: URLResponse?) -> URL {
     let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("tailnet", isDirectory: true)

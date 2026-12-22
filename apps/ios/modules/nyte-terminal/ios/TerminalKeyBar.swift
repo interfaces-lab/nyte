@@ -1,7 +1,5 @@
 import UIKit
 
-/// The row above the keyboard: esc, tab, a sticky ctrl, the arrows, Paste from this phone's
-/// clipboard, and a button that puts the keyboard away.
 final class TerminalKeyBar: UIInputView {
   var onInput: (TerminalInput) -> Void = { _ in }
   var onControl: () -> Void = {}
@@ -54,7 +52,6 @@ final class TerminalKeyBar: UIInputView {
     nil
   }
 
-  /// Lights ctrl while it is held for the next key.
   func showControl(latched: Bool) {
     control.configuration = latched ? .filled() : .gray()
     control.configuration?.title = "ctrl"

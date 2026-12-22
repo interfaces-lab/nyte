@@ -1,11 +1,9 @@
-/** What a native tailnet socket says: binary messages arrive as `Uint8Array`, and a connection that ended without a close code closes with 1006. */
 export interface TailnetSocketEvents {
   open(): void;
   message(event: { readonly data: string | Uint8Array }): void;
   close(event: { readonly code: number; readonly reason: string }): void;
 }
 
-/** The native socket's surface. `TailnetSocket` of the nyte-tailscale module has it. */
 export interface TailnetSocketLike {
   ready?(): void;
   sendText(text: string): void;
@@ -18,16 +16,11 @@ export interface TailnetSocketLike {
   release(): void;
 }
 
-/** Why a socket closed: the peer's code and reason, or 1006 with the native error. */
 export interface SocketClose {
   readonly code?: number;
   readonly reason?: string;
 }
 
-/**
- * A socket to the host as the SDK reads one: `webSocketDial`'s `WebSocketLike`, a terminal's
- * `LaneSocket` and a `ServerSocket` all fit it. React Native's `WebSocket` fits it too.
- */
 export interface HostSocket {
   readonly readyState: number;
   binaryType: string;
@@ -44,12 +37,6 @@ const OPEN = 1;
 const CLOSING = 2;
 const CLOSED = 3;
 
-/**
- * A native tailnet socket as a {@link HostSocket}: binary messages arrive as `ArrayBuffer`, and
- * nothing is sent or heard once `close()` is called. `ready()` flushes the events the native side
- * buffered, on a microtask, once the caller has added its listeners. The native object is
- * released when it closes.
- */
 export function tailnetSocket(native: TailnetSocketLike): HostSocket {
   const opens = new Set<() => void>();
   const messages = new Set<(event: { readonly data: unknown }) => void>();

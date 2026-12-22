@@ -78,27 +78,20 @@ const STREAM_TOKENS = [
   "loss. ",
 ];
 
-/**
- * A streamed text delta tagged with «#marker», so the phone can tell which delta it has shown.
- * The words after the tag vary with the marker.
- */
 export function tokenDelta(marker: number): string {
   const a = STREAM_TOKENS[(marker * 3) % STREAM_TOKENS.length] ?? "";
   const b = STREAM_TOKENS[(marker * 5 + 7) % STREAM_TOKENS.length] ?? "";
   return `«#${marker}» ${a}${b}`;
 }
 
-/** A new entry ID, as a client makes one for a message it sends. */
 export function newEntryId(): IdEntry {
   return `entry_${randomUUIDv7()}`;
 }
 
-/** Resolves after `ms` milliseconds. */
 export function sleep(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms));
 }
 
-/** The median of `values`, or 0 when there are none. */
 export function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -107,7 +100,6 @@ export function median(values: readonly number[]): number {
   return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
-/** The `p`th percentile of `values`, from 0 to 100, by the nearest-rank method. Returns 0 when there are none. */
 export function percentile(values: readonly number[], p: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -115,7 +107,6 @@ export function percentile(values: readonly number[], p: number): number {
   return sorted[idx] ?? 0;
 }
 
-/** The mean of `values`, or 0 when there are none. */
 export function mean(values: readonly number[]): number {
   if (values.length === 0) return 0;
   let total = 0;
@@ -123,7 +114,6 @@ export function mean(values: readonly number[]): number {
   return total / values.length;
 }
 
-/** The highest «#n» marker in `texts`, or 0. */
 export function highestMarker(texts: Iterable<string | undefined>): number {
   let highest = 0;
   for (const text of texts) {
@@ -133,7 +123,6 @@ export function highestMarker(texts: Iterable<string | undefined>): number {
   return highest;
 }
 
-/** The highest marker in a turns.watch snapshot: in its live items and its latest turn. */
 export function highestMarkerInSnapshot(snap: ChatsChange): number {
   const latest = snap.turns.at(-1);
   return highestMarker([
@@ -143,9 +132,7 @@ export function highestMarkerInSnapshot(snap: ChatsChange): number {
   ]);
 }
 
-/** Builds the phone's transcript rows from a chat snapshot, as the iOS app does. */
 export interface DerivationTracker {
-  /** Returns the rows for `snap` and how long building them took. */
   derive(snap: ChatsChange): {
     readonly items: readonly TranscriptItem[];
     readonly deriveMs: number;
@@ -157,11 +144,6 @@ interface CachedStepFeed {
   readonly state: FeedState<ChatsWorkChange>;
 }
 
-/**
- * Makes a {@link DerivationTracker}. It caches work by the snapshot arrays it is given, so a
- * snapshot that keeps its older turns rebuilds only what changed, as the app's memoized selectors
- * do.
- */
 export function createDerivationTracker(): DerivationTracker {
   const selectItems = createTranscriptItems();
   const workMapCache = new WeakMap<
@@ -280,33 +262,21 @@ function createInflater(): (frame: Uint8Array) => { payload: Uint8Array; inflate
   };
 }
 
-/** What the fake phone counted on the wire. The phone adds to it as frames arrive. */
 export interface PhoneWireStats {
-  /** Bytes read from the socket, WebSocket framing included. */
   rawSocketBytes: number;
-  /** Bytes of WebSocket message payload, before inflating. */
   compressedFrameBytes: number;
-  /** Payload bytes of event and patch messages, before inflating. */
   eventCompressedBytes: number;
   frames: number;
-  /** How many times the socket closed. */
   closes: number;
-  /** How long inflating each binary frame took, 0 for one that wasn't compressed. */
   inflateMs: number[];
-  /** How long the SDK took to handle each message once it arrived. */
   patchDecodeMs: number[];
 }
 
-/** A fake iPhone client on the owner's socket, whose network can be made slow or cut. */
 export interface Phone {
-  /** Dials the owner's socket as the phone does, with `deflate=1`. */
   readonly dial: ReturnType<typeof webSocketDial>;
   readonly stats: PhoneWireStats;
-  /** Reads one frame per 1/hz seconds and leaves the rest in the kernel, or reads freely with null. */
   setSlowReaderHz(hz: number | null): void;
-  /** Destroys the socket, as a network that drops does. */
   hardDrop(): void;
-  /** Stops reading and writing without closing, as a suspended app's socket goes half-open. */
   blackhole(): void;
 }
 
@@ -316,7 +286,6 @@ type Listener = (event: {
   readonly reason?: string;
 }) => void;
 
-/** Makes a fake phone that reaches the server through the Unix socket at `socketPath`. */
 export function createPhone(socketPath: string): Phone {
   const stats: PhoneWireStats = {
     rawSocketBytes: 0,

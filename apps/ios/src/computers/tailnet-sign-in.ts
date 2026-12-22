@@ -2,7 +2,6 @@ import { toast } from "../ui/toast.tsx";
 import type { HostStatus } from "./host-status.ts";
 import { tailnet } from "./tailnet.ts";
 
-/** The action that unblocks a host waiting on Tailscale, or `undefined` while it waits on nothing Tailscale can fix. */
 export function tailnetSignInLabel(status: HostStatus): string | undefined {
   if (status.kind !== "blocked") return undefined;
 
@@ -16,7 +15,6 @@ export function tailnetSignInLabel(status: HostStatus): string | undefined {
   }
 }
 
-/** Signs in to Tailscale, which also starts it, then redials the host. A failure shows as a toast. */
 export async function signInToTailnet(retry: () => void): Promise<void> {
   const result = await tailnet.signIn();
 

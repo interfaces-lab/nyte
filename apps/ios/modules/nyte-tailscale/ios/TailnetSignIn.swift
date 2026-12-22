@@ -1,10 +1,6 @@
 import AuthenticationServices
 import UIKit
 
-/// Tailscale's sign-in page in the system's authentication sheet. Main thread only.
-///
-/// The page never redirects back to the app. The sheet ends when the node reports that it is
-/// signed in, which the owner passes on through `complete`, or when the person closes it.
 final class TailnetSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
   enum Outcome: String {
     case signedIn
@@ -21,14 +17,12 @@ final class TailnetSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     session != nil
   }
 
-  /// Shows `page`, and calls `finish` once on the main thread when the sheet has ended.
   func present(_ page: URL, finish: @escaping (Outcome) -> Void) {
     let session = ASWebAuthenticationSession(url: page, callback: .customScheme(Self.callbackScheme)) {
       [weak self] _, _ in
       DispatchQueue.main.async { self?.settle(.cancelled) }
     }
     session.presentationContextProvider = self
-    // The shared Safari session lets a person already signed in to their identity provider skip it.
     session.prefersEphemeralWebBrowserSession = false
     self.session = session
     self.finish = finish
@@ -38,7 +32,6 @@ final class TailnetSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     }
   }
 
-  /// The node says the person has signed in: closes the sheet and reports it.
   func complete() {
     settle(.signedIn)
   }

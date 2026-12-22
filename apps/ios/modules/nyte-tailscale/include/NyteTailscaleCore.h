@@ -44,7 +44,7 @@ extern char *NyteTailscaleLogout(void);
 // to the foreground. It does nothing to a node that isn't running.
 //
 // Returns NULL, or why it couldn't.
-extern char *NyteTailscaleWake(void);
+extern char *NyteTailscaleWake(int64_t awayMillis);
 
 // Waits up to timeout_millis for a status newer than generation `after`,
 // then returns the current one as JSON:

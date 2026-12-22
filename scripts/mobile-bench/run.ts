@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 /* oxlint-disable nyte-code/no-cross-package-relative-imports -- Standalone benchmark script run directly under Node outside workspace packages. */
 import type { TranscriptItem } from "../../apps/ios/src/chat/transcript-items.ts";
@@ -20,12 +21,14 @@ import {
   tokenDelta,
 } from "./phone.ts";
 import type { Phone } from "./phone.ts";
+import { openLink } from "./link.ts";
 import { printReport } from "./report.ts";
 import type {
   BenchReport,
   DeltaMetric,
   OpenMetric,
   ReconnectMetric,
+  RoamMetric,
   StallMetric,
 } from "./report.ts";
 import { claimLiveRun, startServer } from "./server.ts";
@@ -453,6 +456,129 @@ async function measureReconnect(server: BenchServer, seeded: SeededChat): Promis
   return { hardDropMs, backgroundWakeMs, idleReconnectBytes };
 }
 
+interface RoamCase {
+  readonly name: string;
+  readonly freezeMs: number;
+  readonly signal: (conn: Connection) => void;
+}
+
+const ROAM_TRIALS = 3;
+const ROAM_QUIET_MS = 10_500;
+
+const ROAM_CASES: readonly RoamCase[] = [
+  { name: "no signal", freezeMs: 1650, signal: () => undefined },
+  {
+    name: "resume, wake after 0.2 s",
+    freezeMs: 400,
+    signal: (conn) => {
+      conn.resume();
+      setTimeout(() => conn.wake(), 200);
+    },
+  },
+  {
+    name: "resume, wake after 1.5 s",
+    freezeMs: 1650,
+    signal: (conn) => {
+      conn.resume();
+      setTimeout(() => conn.wake(), 1500);
+    },
+  },
+  { name: "path change, wake at once", freezeMs: 1000, signal: (conn) => conn.wake() },
+];
+
+async function measureRoaming(
+  server: BenchServer,
+  seeded: SeededChat,
+  dir: string,
+): Promise<RoamMetric[]> {
+  const run = await claimLiveRun(server, seeded.id);
+  const { id: chat } = seeded;
+  const ac = new AbortController();
+  const { signal } = ac;
+  const phones = await Promise.all(
+    ROAM_CASES.flatMap((roam, at) =>
+      Array.from({ length: ROAM_TRIALS }, async (_, trial) => {
+        const link = await openLink(join(dir, `link-${at}-${trial}.sock`), server.nyteSocket, {
+          roundTripMs: 160,
+          downKbps: 2000,
+        });
+        const conn = open(createPhone(link.path).dial);
+        const phone = { roam, link, conn, marker: 0, heardAt: 0, dropped: false };
+        for (const stream of [
+          tap(conn.watch("turns.watch", { chat, brief: true }, { signal }), (snap) => {
+            const marker = highestMarkerInSnapshot(snap);
+            if (marker > phone.marker) phone.heardAt = performance.now();
+            phone.marker = Math.max(phone.marker, marker);
+            changed();
+          }),
+          conn.watch("chats.watch", { limit: 50 }, { signal }),
+          conn.watch("activity.watch", {}, { signal }),
+          conn.watch("canvas.watch", { chat }, { signal }),
+          conn.watch("models.watch", {}, { signal }),
+          conn.watch("workspaces.watch", {}, { signal }),
+          conn.watch("settings.watch", {}, { signal }),
+        ]) {
+          void (async () => {
+            for await (const _event of stream);
+          })().catch(() => undefined);
+        }
+        return phone;
+      }),
+    ),
+  );
+  const progress = (marker: number) =>
+    run.engine.call("runs.progress", {
+      run: run.runId,
+      item: "roam",
+      kind: "text",
+      text: tokenDelta(marker),
+    });
+
+  await progress(1);
+  if (!(await until(() => phones.every((phone) => phone.marker >= 1), 15_000))) {
+    throw new Error("a roaming phone never saw the live run");
+  }
+  await sleep(ROAM_QUIET_MS);
+
+  const before = phones.map(({ link }) => ({ dials: link.dials(), down: link.downBytes() }));
+  const startedAt = performance.now();
+  for (const phone of phones) {
+    phone.conn.state.subscribe(() => {
+      if (!signal.aborted && phone.conn.state.get().kind === "away") phone.dropped = true;
+    });
+    phone.link.freeze(phone.roam.freezeMs);
+    phone.roam.signal(phone.conn);
+  }
+  await progress(2);
+  const arrived = await until(() => phones.every((phone) => phone.marker >= 2), 30_000);
+  await sleep(2000);
+  const results = ROAM_CASES.map((roam): RoamMetric => {
+    const mine = phones.flatMap((phone, at) =>
+      phone.roam === roam ? [{ phone, was: before[at] }] : [],
+    );
+
+    return {
+      name: roam.name,
+      freezeMs: roam.freezeMs,
+      trials: mine.length,
+      lateMs: median(mine.map(({ phone }) => phone.heardAt - startedAt - roam.freezeMs)),
+      dropped: mine.filter(({ phone }) => phone.dropped).length,
+      extraDials: median(mine.map(({ phone, was }) => phone.link.dials() - (was?.dials ?? 0))),
+      downBytes: median(mine.map(({ phone, was }) => phone.link.downBytes() - (was?.down ?? 0))),
+    };
+  });
+  ac.abort();
+  for (const { conn, link } of phones) {
+    conn.close();
+    link.close();
+  }
+  await run.release();
+  if (!arrived) {
+    throw new Error("a roaming phone never got the text sent while its link was frozen");
+  }
+  return results;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const quick = args.includes("--quick");
@@ -501,6 +627,9 @@ async function main(): Promise<void> {
       console.log("Measuring Metric 6 (Reconnect)...");
       const reconnect = await measureReconnect(server, chat(200));
 
+      console.log("Measuring Metric 7 (Roaming)...");
+      const roam = await measureRoaming(server, chat(200), dir);
+
       const progressCount = quick ? 60 : 150;
       const appendCount = quick ? 15 : 30;
       const delta: DeltaMetric[] = [];
@@ -509,7 +638,7 @@ async function main(): Promise<void> {
         const progress = await measureDelta(server, chat(turns), "progress", progressCount);
         delta.push(progress, await measureDelta(server, chat(turns), "append", appendCount));
       }
-      report = { quick, open, delta, stall: [stallNormal, stallSlow], reconnect };
+      report = { quick, open, delta, stall: [stallNormal, stallSlow], reconnect, roam };
     } finally {
       await server.stop();
     }

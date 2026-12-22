@@ -16,15 +16,12 @@ import { iconSizes, sizes, space, textStyles, textTones, tokens, useTheme } from
 import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { CAMERA_OFF, INVALID_CODE, NO_CAMERA, SCAN_HINT } from "./connect-copy.ts";
-import { pairingParams, parsePairingLink } from "./connection.ts";
+import { parsePairingLink } from "@nyte-ai/sdk/connect";
+import { pairingParams } from "./connection.ts";
 import { CameraFeed } from "./scan-camera.tsx";
 
 type ScanPhase = "looking" | "invalid" | "connecting";
 
-/**
- * The pairing-code scanner, full screen over the camera in the dark scheme. A code that holds a
- * pairing link opens pairing with its server, which shows the code to confirm on the Mac.
- */
 export function ScanScreen() {
   const insets = useSafeAreaInsets();
   const device = useCameraDevice("back");

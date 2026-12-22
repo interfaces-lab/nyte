@@ -1,41 +1,24 @@
 import { parseJson } from "./saved.ts";
 import type { KeyValue } from "./saved.ts";
 
-/** A host store's records with the keys they hold, so a new format can drop every kept entry. */
 export interface KeptStorage extends KeyValue {
   getAllKeys(): string[];
 }
 
-/**
- * Server snapshots this iPhone draws while the server is still out of reach, one entry per id,
- * the `limit` most recently written. An entry whose JSON is over `maxBytes` isn't kept. A group
- * last written under another `version` is dropped whole on first use, so an entry read back has
- * the shape it was written with.
- */
 export interface KeptGroup<T> {
+  has(storage: KeptStorage, id: string): boolean;
   read(storage: KeptStorage, id: string): T | undefined;
-  /** Keeps `value` as the most recent entry, dropping the oldest past the limit. False when it is too big to keep. */
   write(storage: KeptStorage, id: string, value: T): boolean;
-  /**
-   * Keeps `text`, a `T` the caller has already turned into JSON, the same way `write` does. Pass
-   * `bytes` when the caller already knows the text's UTF-8 size. False when it is too big to keep.
-   */
   writeSerialized(storage: KeptStorage, id: string, text: string, bytes?: number): boolean;
 }
 
 export interface KeptGroupOptions {
-  /** Names the group's keys: `kept:<name>` for its index, `kept:<name>:<id>` for each entry. */
   readonly name: string;
-  /** The entries' format, such as the API's schema hash. */
   readonly version: string;
   readonly limit: number;
   readonly maxBytes: number;
 }
 
-/**
- * The UTF-8 size of `text`, as MMKV stores it, counted without encoding it. A lone surrogate counts
- * as the 3 bytes of the replacement character that takes its place.
- */
 export function utf8Bytes(text: string): number {
   let bytes = 0;
   const length = text.length;
@@ -70,24 +53,21 @@ function trustKept<T>(_witness: T | undefined, _value: unknown): asserts _value 
 export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOptions): KeptGroup<T> {
   const indexKey = `kept:${name}`;
   const prefix = `${indexKey}:`;
-  const opened = new WeakSet<KeptStorage>();
-  const lastWritten = new WeakMap<KeptStorage, Map<string, string>>();
+  const opened = new WeakMap<
+    KeptStorage,
+    { ids: readonly string[]; readonly written: Map<string, string> }
+  >();
 
-  const writtenFor = (storage: KeptStorage): Map<string, string> => {
-    let cache = lastWritten.get(storage);
-    if (cache === undefined) {
-      cache = new Map();
-      lastWritten.set(storage, cache);
+  const open = (storage: KeptStorage) => {
+    let group = opened.get(storage);
+    if (group === undefined) {
+      group = { ids: readIndex(storage), written: new Map() };
+      opened.set(storage, group);
     }
-    return cache;
+    return group;
   };
 
-  const writeIds = (storage: KeptStorage, ids: readonly string[]) => {
-    if (ids.length === 0) storage.remove(indexKey);
-    else storage.set(indexKey, JSON.stringify({ v: version, ids }));
-  };
-
-  const open = (storage: KeptStorage): readonly string[] => {
+  const readIndex = (storage: KeptStorage): readonly string[] => {
     const text = storage.getString(indexKey);
     const index = text === undefined ? undefined : parseJson(text);
     if (
@@ -98,11 +78,8 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
       "ids" in index &&
       Array.isArray(index.ids)
     ) {
-      return index.ids.filter((id: unknown): id is string => typeof id === "string");
+      return index.ids;
     }
-    if (opened.has(storage)) return [];
-    opened.add(storage);
-    lastWritten.delete(storage);
 
     for (const key of storage.getAllKeys()) {
       if (key === indexKey || key.startsWith(prefix)) storage.remove(key);
@@ -111,91 +88,80 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
     return [];
   };
 
-  const remove = (storage: KeptStorage, ids: readonly string[], id: string) => {
-    lastWritten.get(storage)?.delete(id);
-    storage.remove(`${prefix}${id}`);
+  const setIds = (storage: KeptStorage, ids: readonly string[]) => {
+    open(storage).ids = ids;
+    if (ids.length === 0) storage.remove(indexKey);
+    else storage.set(indexKey, JSON.stringify({ v: version, ids }));
+  };
+
+  const remove = (storage: KeptStorage, id: string) => {
+    const { ids, written } = open(storage);
     if (ids.includes(id)) {
-      writeIds(
+      setIds(
         storage,
         ids.filter((one) => one !== id),
       );
     }
+    written.delete(id);
+    storage.remove(`${prefix}${id}`);
   };
 
-  const writeText = (
+  const writeSerialized = (
     storage: KeptStorage,
     id: string,
     text: string,
     bytes = utf8Bytes(text),
   ): boolean => {
-    const ids = open(storage);
-
     if (bytes > maxBytes) {
-      remove(storage, ids, id);
+      remove(storage, id);
 
       return false;
     }
 
-    const cache = writtenFor(storage);
-    const known = cache.get(id);
-    if (known !== text) {
-      if (known !== undefined || storage.getString(`${prefix}${id}`) !== text) {
-        storage.set(`${prefix}${id}`, text);
-      }
-      cache.set(id, text);
+    const { ids, written } = open(storage);
+    if (written.get(id) !== text) {
+      storage.set(`${prefix}${id}`, text);
+      written.set(id, text);
     }
 
     if (ids[0] !== id) {
       const next = [id, ...ids.filter((one) => one !== id)];
-
+      setIds(storage, next.slice(0, limit));
       for (const dropped of next.slice(limit)) {
-        cache.delete(dropped);
+        written.delete(dropped);
         storage.remove(`${prefix}${dropped}`);
       }
-      writeIds(storage, next.slice(0, limit));
     }
 
     return true;
   };
 
   return {
+    has: (storage, id) =>
+      open(storage).ids.includes(id) && storage.getString(`${prefix}${id}`) !== undefined,
     read(storage, id) {
-      const ids = open(storage);
-      const text = storage.getString(`${prefix}${id}`);
+      const { ids, written } = open(storage);
+      const text = ids.includes(id) ? storage.getString(`${prefix}${id}`) : undefined;
+      const value = text === undefined ? undefined : parseJson(text);
 
-      if (text === undefined) {
-        lastWritten.get(storage)?.delete(id);
-        return undefined;
-      }
-      const value = ids.includes(id) ? parseJson(text) : undefined;
-
-      if (value === undefined) {
-        remove(storage, ids, id);
+      if (text === undefined || value === undefined) {
+        remove(storage, id);
 
         return undefined;
       }
 
-      writtenFor(storage).set(id, text);
+      written.set(id, text);
       trustKept<T>(undefined, value);
 
       return value;
     },
-    write(storage, id, value) {
-      return writeText(storage, id, JSON.stringify(value));
-    },
-    writeSerialized(storage, id, text, bytes) {
-      return writeText(storage, id, text, bytes);
-    },
+    write: (storage, id, value) => writeSerialized(storage, id, JSON.stringify(value)),
+    writeSerialized,
   };
 }
 
-/**
- * Runs the latest scheduled write once `wait` passes without another, or once `maxWait` has
- * passed since the first one still pending, so a stream of changes writes at most that often.
- */
 export interface Debounced {
   schedule(write: () => void): void;
-  /** Runs the pending write now, if there is one. */
   flush(): void;
   cancel(): void;
 }

@@ -1,26 +1,12 @@
 #!/bin/sh
-# Builds ios/Frameworks/NyteTailscaleCore.xcframework from go/: Tailscale's
-# tsnet as a static library for the iPhone and for both Simulator
-# architectures.
-#
-# It needs Xcode and Go. Without Go on PATH, as on an EAS builder, it
-# downloads the pinned toolchain and checks its SHA-256 first.
-#
-# The build is skipped when nothing it depends on has changed. FORCE=1
-# builds anyway.
-#
-#   sh modules/nyte-tailscale/scripts/build-core.sh
 set -eu
 
 GO_VERSION=1.27.4
 GO_SHA256_ARM64=91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
 GO_SHA256_AMD64=2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
 
-# The app's deployment target, from app.json.
 IOS_MIN=26.0
 
-# Parts of Tailscale a phone that only dials out never runs. Leaving them
-# out makes the library smaller.
 OMIT="ts_omit_aws ts_omit_bird ts_omit_capture ts_omit_completion ts_omit_drive \
 ts_omit_kube ts_omit_ssh ts_omit_synology ts_omit_systray ts_omit_taildrop \
 ts_omit_tap ts_omit_tpm ts_omit_webclient ts_omit_wakeonlan ts_omit_relayserver \
@@ -40,7 +26,6 @@ fail() {
   exit 1
 }
 
-# Prints the Go to build with, downloading the pinned one when PATH has none.
 find_go() {
   if command -v go >/dev/null 2>&1; then
     command -v go
@@ -69,7 +54,6 @@ find_go() {
   echo "$cache/go/bin/go"
 }
 
-# Hashes everything the framework is built from.
 fingerprint() {
   {
     echo "$GO_TOOLCHAIN $IOS_MIN $OMIT"
@@ -79,7 +63,6 @@ fingerprint() {
   } | shasum -a 256 | cut -d ' ' -f 1
 }
 
-# build_slice <sdk> <GOARCH> <clang arch> <clang version flag> <output>
 build_slice() {
   sdk_path="$(xcrun --sdk "$1" --show-sdk-path)"
   clang="$(xcrun --sdk "$1" --find clang)"
@@ -93,7 +76,6 @@ build_slice() {
   )
 }
 
-# framework <static library> <platform> <directory>
 framework() {
   mkdir -p "$3/$NAME.framework/Headers" "$3/$NAME.framework/Modules"
   cp "$1" "$3/$NAME.framework/$NAME"

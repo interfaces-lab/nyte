@@ -2,9 +2,6 @@ import CoreText
 import GhosttyVt
 import UIKit
 
-/// Draws a `TerminalScreen` from libghostty's render state with CoreText: backgrounds first, then
-/// glyphs batched by font and color, then text the primary font can't fit in one cell, then the
-/// cursor. Its size is the grid's, in points; the view around it scales it.
 final class TerminalCanvas: UIView {
   weak var screen: TerminalScreen?
 
@@ -68,12 +65,10 @@ final class TerminalCanvas: UIView {
       height: ceil(regular.lineHeight * scale) / scale)
   }
 
-  /// How many columns and rows fit in size at this font.
   func grid(fitting size: CGSize) -> (columns: Int, rows: Int) {
     (max(1, Int(size.width / cell.width)), max(1, Int(size.height / cell.height)))
   }
 
-  /// The cell under a point in this view.
   func cellPosition(at point: CGPoint) -> (column: Int, row: Int) {
     (max(0, Int(point.x / cell.width)), max(0, Int(point.y / cell.height)))
   }
@@ -283,8 +278,6 @@ final class TerminalCanvas: UIView {
     return String(text)
   }
 
-  /// The primary font's glyph for a codepoint, or nil when the font has none and the system
-  /// has to find one.
   private func glyph(_ codepoint: UInt32, font index: Int) -> CGGlyph? {
     if let cached = glyphCache[index][codepoint] { return cached == 0 ? nil : cached }
     var glyph: CGGlyph = 0

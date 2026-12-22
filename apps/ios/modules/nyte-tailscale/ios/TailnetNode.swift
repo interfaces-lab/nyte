@@ -1,12 +1,8 @@
 import Foundation
 
-/// The steps that take the node from off to signed in. Each blocks, so the module runs them on
-/// its control queue.
 enum TailnetNode {
-  /// How long the coordination server may take to hand out a sign-in page.
   private static let pageWithin: TimeInterval = 20
 
-  /// Starts the node with the identity this phone kept. A node that is already on stays as it is.
   static func start(controlURL: String) throws {
     try TailnetCore.start(
       directory: TailnetStateDirectory.prepare(),
@@ -15,7 +11,6 @@ enum TailnetNode {
     )
   }
 
-  /// The page the person signs in on, or nil when the node is signed in already.
   static func signInPage() throws -> URL? {
     let deadline = Date().addingTimeInterval(pageWithin)
     var snapshot = try TailnetCore.watch(after: 0, timeout: 0)

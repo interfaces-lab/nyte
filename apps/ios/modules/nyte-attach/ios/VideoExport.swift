@@ -1,13 +1,7 @@
 import AVFoundation
 import UniformTypeIdentifiers
 
-/// Makes one video small enough to send. A video already under `limit` is copied as it is.
-/// Anything else exports as an MP4 at the best preset whose estimate leaves room under `limit`,
-/// trying the next one down when an export still comes out over it. When none fits, it fails with
-/// `tooLarge`, usually from the estimates alone, before any export runs. A cancelled task stops
-/// the export and leaves nothing behind.
 struct VideoExport {
-  /// Best first: 720p and 540p H.264, then Apple's medium and low quality H.264 presets.
   static let presets = [
     AVAssetExportPreset1280x720,
     AVAssetExportPreset960x540,
@@ -15,7 +9,6 @@ struct VideoExport {
     AVAssetExportPresetLowQuality,
   ]
 
-  /// The share of the limit an estimate may use, since the estimate can come in under the result.
   private static let estimateShare = 0.9
 
   let uri: String

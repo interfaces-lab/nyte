@@ -36,7 +36,6 @@ const MONO_MOONS = [
 
 const MONO_VIEWBOX = "129.244 129.244 765.513 765.513";
 
-/** The app icon, `size` points square, on its plate: the welcome screen's. */
 export function AppMark({ size = appMark.size }: { size?: number }) {
   const scale = size / appMark.size;
 
@@ -87,7 +86,6 @@ const shadow = {
   boxShadow: appMark.plateShadow,
 } as const;
 
-/** The Nyte mark in the label colour with no plate, `size` points square: Home's, over the greeting. */
 export function NyteMark({ size, color }: { size: number; color?: string }) {
   const theme = useTheme();
 

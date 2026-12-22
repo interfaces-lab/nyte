@@ -38,18 +38,17 @@ import { closeSheet, firstSectionMargin, FormSheet } from "../ui/form-sheet.tsx"
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { ROUTE_CHOICES } from "./connect-copy.ts";
-import { describeError, displayAddress, pairingParams, parsePairingLink } from "./connection.ts";
-import type { SavedHost } from "./connection.ts";
+import { parsePairingLink } from "@nyte-ai/sdk/connect";
+import { describeError, displayAddress, pairingParams } from "./connection.ts";
+import type { SavedHost } from "@nyte-ai/sdk/connect";
 import { useConnection, useHostUnavailable } from "./host-context.tsx";
 import { tailnet, useTailnet } from "./tailnet.ts";
 import type { TailnetRoute } from "./tailnet-gate.ts";
 
-/** Pair by pasting the link the Mac shows, or rename the active host on the host itself. */
 export type HostFormMode =
   | { readonly kind: "paste" }
   | { readonly kind: "rename"; readonly host: SavedHost };
 
-/** The pasted-link form and the rename form, as native forms with one full-width button. */
 export function HostFormScreen({ mode }: { mode: HostFormMode }) {
   return mode.kind === "paste" ? <PasteLinkForm /> : <RenameForm host={mode.host} />;
 }

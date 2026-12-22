@@ -1,12 +1,8 @@
 import ExpoModulesCore
 
-/// Why a video couldn't be made ready to send. Each maps to an error code the app words itself.
 enum VideoExportError: Error {
-  /// Even the smallest export is over the limit.
   case tooLarge
-  /// The video couldn't be found or opened.
   case source(String)
-  /// The removal of its chip cancelled it.
   case cancelled
 
   var exception: Exception {

@@ -8,11 +8,6 @@ import { describeError } from "./connection.ts";
 import { forwardPort, localUrl, loopbackPort } from "./port-forward.ts";
 import { hostSocket } from "./tailnet.ts";
 
-/**
- * Opens `url`, a loopback link the host's agent wrote, in Safari inside the app: the port it names
- * on the host at `address` is open on this phone while the page is, and closes with it. Resolves
- * once the page shows, or with false and a toast when it can't.
- */
 export async function openForwardedPage(
   url: string,
   address: string,

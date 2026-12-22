@@ -49,6 +49,7 @@ public final class NyteNativeModule: Module {
     }
 
     OnCreate {
+      self.appContext?.constants = LaunchConstants()
       self.observer = NotificationCenter.default.addObserver(
         forName: keyCommandPressed, object: nil, queue: .main
       ) { [weak self] notification in

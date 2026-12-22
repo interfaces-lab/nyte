@@ -1,19 +1,14 @@
 import Foundation
 import Synchronization
 
-/// Follows the node's status on a queue of its own, where waiting on the core blocks nothing else.
 final class TailnetWatcher: Sendable {
-  /// How long one wait on the core lasts. A cancelled watcher ends within it.
   private static let wait: TimeInterval = 30
 
-  /// The waits before reading the status again after a read fails, the last repeating. A read
-  /// that still fails after all of them is reported as a failed node.
   private static let retryAfter: [TimeInterval] = [0.25, 0.5, 1, 2, 4]
 
   private let queue = DispatchQueue(label: "dev.nyte.tailscale.watch")
   private let cancelled = Atomic<Bool>(false)
 
-  /// Calls `changed` on the watcher's queue with the status now, and again whenever it changes.
   func start(_ changed: @escaping @Sendable (TailnetStatus) -> Void) {
     queue.async { self.follow(after: 0, failures: 0, changed) }
   }
@@ -22,7 +17,6 @@ final class TailnetWatcher: Sendable {
     cancelled.store(true, ordering: .relaxed)
   }
 
-  /// Waits for one status newer than `seen`, then follows again. Runs on `queue`.
   private func follow(after seen: UInt64, failures: Int, _ changed: @escaping @Sendable (TailnetStatus) -> Void) {
     guard !cancelled.load(ordering: .relaxed) else {
       return
@@ -42,8 +36,6 @@ final class TailnetWatcher: Sendable {
     queue.async { self.follow(after: snapshot.generation, failures: 0, changed) }
   }
 
-  /// Reads again after a wait. Once the reads have failed through every wait, it reports the
-  /// failure and forgets the generation it saw, so the first good read is reported too.
   private func retry(
     after seen: UInt64,
     failures: Int,

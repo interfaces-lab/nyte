@@ -1,8 +1,6 @@
 import ExpoModulesCore
 import UIKit
 
-/// Attachments the composer takes without a picker: what its field pastes, what a drop brings, and
-/// videos made small enough to send.
 public final class NyteAttachModule: Module {
   private let exports = VideoExports()
 

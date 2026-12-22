@@ -1,9 +1,6 @@
 import Foundation
 import GhosttyVt
 
-/// The phone's own libghostty emulator for one terminal. It is restored from the server's
-/// snapshot and fed the same raw bytes the server's emulator read, so both hold the same screen.
-/// It is only touched on the main thread, where it is drawn.
 final class TerminalScreen {
   private(set) var terminal: GhosttyTerminal?
   private var state: GhosttyRenderState?
@@ -36,8 +33,6 @@ final class TerminalScreen {
 
   var tracksMouse: Bool { read(GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, as: Bool.self) ?? false }
 
-  /// Replaces the screen with a GHOSTSNP snapshot. An empty one, from a terminal an earlier server
-  /// ran, leaves a blank screen of the same size.
   func restore(_ snapshot: Data) -> Bool {
     guard !snapshot.isEmpty else {
       ghostty_terminal_reset(terminal)
@@ -75,7 +70,6 @@ final class TerminalScreen {
       UInt32((cell.width * scale).rounded()), UInt32((cell.height * scale).rounded()))
   }
 
-  /// Scrolls the viewport through history; up is negative.
   func scroll(rows: Int) {
     var scroll = GhosttyTerminalScrollViewport()
     scroll.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA
@@ -89,7 +83,6 @@ final class TerminalScreen {
     ghostty_terminal_scroll_viewport(terminal, scroll)
   }
 
-  /// The screen and its history as plain text, wrapped lines joined, as Ghostty copies it.
   func text() -> String {
     var formatter: GhosttyFormatter?
     guard ghostty_formatter_terminal_new(nil, &formatter, terminal) == GHOSTTY_SUCCESS else { return "" }
@@ -107,8 +100,6 @@ final class TerminalScreen {
     return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
   }
 
-  /// Brings the render state up to date and walks the viewport's rows. `prepare` sees the
-  /// screen's colors and cursor before the first row.
   @discardableResult
   func visitRows(
     prepare: (GhosttyRenderStateColors, GhosttyRenderStateCursor) -> Void,

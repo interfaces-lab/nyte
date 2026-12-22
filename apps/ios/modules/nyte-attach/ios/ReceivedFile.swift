@@ -1,8 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// An attachment kept in `AttachmentFolder`, described the way the Files picker describes its
-/// copies: the URI, the name, the MIME type and the byte count.
 struct ReceivedFile {
   let file: URL
   let mime: String
@@ -18,8 +16,6 @@ struct ReceivedFile {
     ["uri": file.absoluteString, "name": file.lastPathComponent, "mime": mime, "size": size]
   }
 
-  /// The MIME type of the type it arrived as, else of its extension. Text without a registered
-  /// MIME type is `text/plain`, anything else unknown `application/octet-stream`.
   private static func mime(of file: URL, type: UTType?) -> String {
     let named = UTType(filenameExtension: file.pathExtension)
 

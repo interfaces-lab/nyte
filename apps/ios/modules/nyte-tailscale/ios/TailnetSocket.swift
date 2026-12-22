@@ -1,8 +1,6 @@
 import ExpoModulesCore
 import Foundation
 
-/// A `TailnetWebSocket` as JavaScript holds it. It starts dialling on construction, buffers early
-/// events until JavaScript calls `ready()` after attaching listeners, and closes when released.
 final class TailnetSocket: SharedObject {
   private let lock = NSLock()
   private var listening = false
@@ -18,7 +16,6 @@ final class TailnetSocket: SharedObject {
     }
   }
 
-  /// Flushes any events that arrived before JavaScript bound its listeners and switches to direct delivery.
   func ready() {
     lock.lock()
     if listening {

@@ -19,7 +19,6 @@ public final class NyteTerminalModule: Module {
         view.fontSize = CGFloat(size)
       }
 
-      // The lane's frames arrive in order on the main queue, which these keep.
       AsyncFunction("restore") { (view: TerminalView, snapshot: Data) in
         view.restore(snapshot)
       }.runOnQueue(.main)

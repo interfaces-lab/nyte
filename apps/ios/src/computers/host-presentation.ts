@@ -4,26 +4,15 @@ import type { HostStatus } from "./host-status.ts";
 import type { Reachability } from "./network.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
 
-/**
- * How long a loss shows nothing, from its first drop; and how long an open must hold to end one on
- * screen. A redial over a relayed tailnet path takes about this long, and the screen keeps what it
- * had meanwhile.
- */
 export const STATUS_GRACE_MS = 3000;
 
-/** How long a lost host reads as reconnecting before it reads as unreachable. */
 export const UNREACHABLE_MS = 10_000;
 
-/** How long an open must hold to end a loss, so a quick reopen and drop can't restart its clock. */
 export const HELD_MS = 5000;
 
-/** The active host as the screen shows it, which a brief loss leaves as it was. */
 export interface HostPresentation {
-  /** Never `syncing`: a screen knows whether its own data is current. */
   readonly status: HostStatus;
-  /** When what the screen shows was last current, while it shows a loss. */
   readonly since: number | undefined;
-  /** The name the host's server last gave, kept through every loss. */
   readonly server: string | undefined;
 }
 
@@ -35,23 +24,12 @@ export interface PresentationSources {
   readonly state: Live<ConnectionState>;
   readonly path: Live<Reachability>;
   readonly gate: Live<TailnetGate>;
-  /** Whether the app is in front. Nobody sees a loss in the background, so its clock waits for the return. */
   readonly foreground: Live<boolean>;
-  /** Keeps when the host last held a connection, after a loss the person saw. */
   readonly seen: (at: number) => void;
 }
 
 export const selectLive = (shown: HostPresentation): boolean => shown.status.kind === "live";
 
-/**
- * The host as indicators draw it, publishing only when that changes. Blocked and an unstable
- * connection show at once. Any other loss, offline included, leaves the screen as it was for three
- * seconds from its first drop, then reads reconnecting or offline, and unreachable at ten. Only an
- * open that holds five seconds ends the loss, so a flapping connection reads as one loss; and a
- * loss on screen stays until an open has held three seconds. In the background the screen keeps
- * what it showed, and a loss there is timed from the return to the foreground, so coming back
- * never shows a loss that a quick redial ends.
- */
 export function presentHost(sources: PresentationSources): HostPresentationStore {
   const listeners = new Set<() => void>();
   let lostAt: number | undefined = Date.now();
@@ -81,9 +59,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
 
     switch (raw.kind) {
       case "live":
-        if (now - (openedAt ?? now) >= STATUS_GRACE_MS) return raw;
-        if (statusShown(shown.status)) return shown.status;
-        return flapped ? loss : raw;
+        return flapped && now - (openedAt ?? now) < STATUS_GRACE_MS ? loss : raw;
       case "connecting":
         return loss;
       case "away":

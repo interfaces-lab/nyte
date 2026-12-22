@@ -9,11 +9,6 @@ import { PAIR_COPY } from "./connect-copy.ts";
 import { useActiveHost } from "./host-context.tsx";
 import { AppMark } from "./nyte-mark.tsx";
 
-/**
- * The first screen with no host saved: the app mark, how to pair, and the two ways in. A notice
- * explains when saved hosts couldn't be read, such as
- * hosts an older Nyte paired with.
- */
 export function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();

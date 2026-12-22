@@ -1,6 +1,5 @@
 import UIKit
 
-/// The terminal's text in a sheet, to select and copy any part of it, with its links tappable.
 final class TerminalCopySheet: UIViewController {
   private let text: String
   private let font: UIFont
@@ -48,7 +47,6 @@ final class TerminalCopySheet: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    // Open on the newest output, as the terminal shows it.
     guard let textView = view.subviews.first as? UITextView, !text.isEmpty else { return }
     textView.scrollRangeToVisible(NSRange(location: (text as NSString).length - 1, length: 1))
   }

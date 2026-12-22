@@ -15,12 +15,12 @@ import { FormSheet, firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { CONFIRM_ON_MAC, pairFailure } from "./connect-copy.ts";
-import type { ConnectCopy } from "./connect-copy.ts";
+import type { ConnectCopy, PairResult } from "./connect-copy.ts";
+import { requestPairing } from "@nyte-ai/sdk/connect";
+import type { AskToPair, PairingLink } from "@nyte-ai/sdk/connect";
 import { displayAddress } from "./connection.ts";
-import type { PairingLink } from "./connection.ts";
-import { controlDial, DEVICE_NAME, savePairedHost } from "./host-context.tsx";
-import { requestPairing } from "./pairing.ts";
-import type { AskToPair, PairResult } from "./pairing.ts";
+import { DEVICE } from "../ui/device.ts";
+import { controlDial, savePairedHost } from "./host-context.tsx";
 import { tailnet } from "./tailnet.ts";
 import { waitForGate } from "./tailnet-gate.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
@@ -32,11 +32,6 @@ type Stage =
 
 const pairedTokens = new Set<string>();
 
-/**
- * Pairs with the server a link names: dials it on the tailnet, shows the code the Mac shows, and
- * saves the server once the owner confirms it there. The app then opens on it. Closing the sheet
- * gives up.
- */
 export function PairingCodeScreen({ link }: { link: PairingLink }) {
   return pairedTokens.has(link.token) ? <Redirect href="/" /> : <PairingSheet link={link} />;
 }
@@ -128,7 +123,7 @@ async function pairWith(
   let outcome;
 
   try {
-    outcome = await requestPairing(ask, { token: link.token, name: DEVICE_NAME, signal, onCode });
+    outcome = await requestPairing(ask, { token: link.token, name: DEVICE, signal, onCode });
 
     if (
       outcome.kind === "denied" &&

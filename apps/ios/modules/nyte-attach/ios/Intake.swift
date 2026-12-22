@@ -1,5 +1,3 @@
-/// What a paste or a drop brought: the attachments kept, the ones past the room left (`skipped`),
-/// and the ones that couldn't be loaded (`failed`).
 struct Intake {
   let files: [ReceivedFile]
   let skipped: Int

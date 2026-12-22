@@ -98,8 +98,6 @@ private let pickedRoot = (FileManager.default.urls(for: .applicationSupportDirec
   ?? FileManager.default.temporaryDirectory)
   .appendingPathComponent("NyteAttachments", isDirectory: true)
 
-/// Moves a picked file's temporary copy into a folder of its own under `pickedRoot`, so a draft
-/// that holds it survives a relaunch, and describes it. A file that can't be moved is left out.
 private func keepPickedFile(_ source: URL) -> [String: Any]? {
   let manager = FileManager.default
   let folder = pickedRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -123,9 +121,7 @@ private func keepPickedFile(_ source: URL) -> [String: Any]? {
   return ["uri": file.absoluteString, "name": name, "mime": mimeType(file), "size": size]
 }
 
-/// The file's MIME type from its extension. A file whose extension has no registered type, or a
-/// video one it doesn't hold (`.ts` is MPEG transport stream to iOS), is `text/plain` when it reads
-/// as text; anything else unknown is `application/octet-stream`.
+/// `.ts` is MPEG transport stream to iOS.
 private func mimeType(_ file: URL) -> String {
   let type = UTType(filenameExtension: file.pathExtension)
   let mime = type?.preferredMIMEType
@@ -145,7 +141,6 @@ private func readsAsText(_ file: URL) -> Bool {
     return false
   }
 
-  // A multi-byte character may be cut at the end of the sample, so allow up to three stray bytes.
   return (0...3).contains { String(data: head.dropLast($0), encoding: .utf8) != nil }
 }
 

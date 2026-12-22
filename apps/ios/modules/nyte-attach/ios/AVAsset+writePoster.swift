@@ -2,8 +2,6 @@ import AVFoundation
 import UIKit
 
 extension AVAsset {
-  /// Draws a frame a second in, or halfway through a shorter video, as a small JPEG at `file`.
-  /// Returns nil when no frame can be drawn; a video without a poster still sends.
   func writePoster(to file: URL, seconds: Double) async -> URL? {
     let generator = AVAssetImageGenerator(asset: self)
     generator.appliesPreferredTrackTransform = true

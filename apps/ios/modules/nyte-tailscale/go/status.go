@@ -7,8 +7,6 @@ import (
 	"tailscale.com/ipn/ipnstate"
 )
 
-// The states the app draws. They are the backend's states, folded into the
-// ones a person acts on.
 const (
 	stateStopped       = "stopped"
 	stateStarting      = "starting"
@@ -18,13 +16,6 @@ const (
 	stateError         = "error"
 )
 
-// Status is this phone's node on the tailnet, as the app sees it.
-//
-// AuthURL is where the person signs in, once the coordination server has
-// given one; a node that needs a login may not have it yet. Name is the
-// node's MagicDNS name, Tailnet the tailnet it joined, and Login the
-// Tailscale account it is signed in as. They are set while it runs. Error
-// says why the node stopped.
 type Status struct {
 	State   string `json:"state"`
 	AuthURL string `json:"authURL,omitempty"`
@@ -34,7 +25,6 @@ type Status struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// describe reads the backend's status as one of the app's states.
 func describe(now *ipnstate.Status) Status {
 	switch now.BackendState {
 	case ipn.NeedsLogin.String():
@@ -50,9 +40,6 @@ func describe(now *ipnstate.Status) Status {
 	}
 }
 
-// running is a running backend as the app sees it. The backend says Running
-// before its first network map gives it its own node and tailnet, and a dial
-// then fails, so until both are known the node is still starting.
 func running(now *ipnstate.Status) Status {
 	if now.Self == nil || now.CurrentTailnet == nil {
 		return Status{State: stateStarting}

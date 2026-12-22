@@ -1,10 +1,5 @@
 import Foundation
 
-/// Shares one `URLSession` per loopback proxy endpoint so WebSockets and HTTP transfers reuse TLS
-/// session tickets instead of negotiating a fresh session and `OperationQueue` on every dial.
-///
-/// A dial that fails before it opens, and every wake, retires the session in use: the next dial
-/// gets a new one with fresh connections, and tasks already on the old one run to their end.
 final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
   static let shared = TailnetSessionPool()
 
@@ -38,8 +33,6 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     return task
   }
 
-  /// Makes an HTTP task on the shared session. `make` runs under the pool's lock, so a session
-  /// retired by a new endpoint can't be invalidated before the task is on it.
   func makeTask<Task: URLSessionTask>(
     endpoint: TailnetProxyEndpoint,
     _ make: (URLSession) -> Task
@@ -53,7 +46,6 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     return task
   }
 
-  /// The session for `endpoint`, and the one it replaced, if any. Runs under `lock`.
   private func sessionLocked(_ endpoint: TailnetProxyEndpoint) -> (URLSession, retired: URLSession?) {
     if activeEndpoint == endpoint, let existing = activeSession {
       return (existing, nil)
@@ -69,8 +61,6 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     return (created, retired)
   }
 
-  /// Retires `session` if it is still the one in use. A session that already gave way stays
-  /// retired, so failures that land together don't retire its replacement.
   func retire(_ session: URLSession) {
     lock.lock()
     guard activeSession === session else {
@@ -84,7 +74,6 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     session.finishTasksAndInvalidate()
   }
 
-  /// Retires the session in use, if any.
   func retireCurrent() {
     lock.lock()
     let retired = activeSession

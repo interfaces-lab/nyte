@@ -1,11 +1,8 @@
 import AVFoundation
 import Photos
 
-/// A video to export, with the name it goes by: a Photos asset by its `ph://` identifier, which
-/// Photos may first fetch from iCloud, or a file the composer kept.
 struct VideoSource {
   let asset: AVAsset
-  /// The name without its extension, such as `IMG_0042`.
   let name: String
 
   static func resolve(_ uri: String) async throws -> VideoSource {

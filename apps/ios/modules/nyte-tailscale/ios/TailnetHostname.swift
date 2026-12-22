@@ -1,6 +1,5 @@
 import Foundation
 
-/// The name this device asks for on the tailnet. Tailscale adds a number when it is taken.
 enum TailnetHostname {
   static var current: String {
     var system = utsname()
