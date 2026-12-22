@@ -1,5 +1,5 @@
 import electronUpdater from "electron-updater";
-import { app, dialog } from "electron";
+import { app, autoUpdater as nativeUpdater, dialog } from "electron";
 import type { MenuItem } from "electron";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ const NIGHTLY_UPDATE_INTERVAL_MS = 60 * 60_000;
 
 export async function registerUpdates({
   item,
+  staged,
   activity,
   confirmQuit,
   beforeRelaunch,
@@ -24,6 +25,8 @@ export async function registerUpdates({
   publishChannel,
 }: {
   readonly item: MenuItem;
+  /** Whether a build `pnpm install:desktop` staged is waiting; the item then reads Restart to Update. */
+  readonly staged: () => boolean;
   readonly activity: () => Promise<ServerActivity>;
   readonly confirmQuit: () => boolean;
   readonly beforeRelaunch: () => Promise<void>;
@@ -36,6 +39,13 @@ export async function registerUpdates({
     (await settings.read()) ?? (app.getVersion().includes("-nightly.") ? "nightly" : "stable");
 
   const operations = serial();
+
+  const label = (state: UpdateState): void => {
+    item.label = updateLabel(state, staged());
+    item.enabled =
+      staged() ||
+      (state.kind !== "checking" && state.kind !== "downloading" && state.kind !== "installing");
+  };
 
   const saveChannel = async (next: UpdateChannel): Promise<UpdateChannel> => {
     await settings.write(next);
@@ -62,15 +72,20 @@ export async function registerUpdates({
       });
     };
 
-    item.click = () => void click();
+    label({ kind: "idle" });
 
     return {
       state: (): UpdateState => ({ kind: "idle" }),
+      relabel: (): void => label({ kind: "idle" }),
       checkedAt: (): string | undefined => undefined,
       unavailable,
       click,
       check: async (): Promise<void> => undefined,
       installOnQuit: (): boolean => false,
+      installQuietly: (): boolean => false,
+      quittingToInstall: (): boolean => false,
+      postpone: (): void => undefined,
+      log: (_event: string, _details?: UpdateLogDetails): void => undefined,
       channel: (): UpdateChannel => channel,
       setChannel: (next: UpdateChannel) => operations.run(() => saveChannel(next)),
     };
@@ -98,7 +113,10 @@ export async function registerUpdates({
 
   if (localFeed !== undefined) autoUpdater.setFeedURL({ provider: "generic", url: localFeed });
   autoUpdater.logger = { info: () => undefined, warn: logError, error: () => undefined };
-  autoUpdater.on("error", (error: Error) => logError(error.message));
+  autoUpdater.on("error", (error: Error) => {
+    logError(error.message);
+    if (quiet) postpone();
+  });
 
   const updates = createUpdateController({
     updater: autoUpdater,
@@ -107,21 +125,34 @@ export async function registerUpdates({
     confirmQuit,
     beforeInstall: beforeRelaunch,
     publish: (state) => {
-      item.label = updateLabel(state);
-      item.enabled =
-        state.kind !== "checking" && state.kind !== "downloading" && state.kind !== "installing";
+      label(state);
       publish(state);
     },
     message: (options) => dialog.showMessageBox(options),
     log,
   });
 
+  let quiet = false;
+  let squirrelReady = false;
+
+  // WARNING: electron-updater quits the app from its own listener for this event, added later, so this one has to be in place first.
+  nativeUpdater.on("update-downloaded", () => {
+    squirrelReady = true;
+  });
+
+  const postpone = (): void => {
+    quiet = false;
+    autoUpdater.autoRunAppAfterInstall = true;
+    updates.postpone();
+  };
+
   autoUpdater.signals.progress((info) => updates.progress(info.percent));
   log("app-started", { version: app.getVersion(), feed: localFeed ?? "github" });
 
   const check = (): Promise<void> => operations.run(() => updates.check());
   const click = (): Promise<void> => operations.run(() => updates.click());
-  item.click = () => void click();
+
+  label(updates.state());
 
   let periodic: NodeJS.Timeout | undefined;
 
@@ -149,6 +180,7 @@ export async function registerUpdates({
 
   return {
     state: updates.state,
+    relabel: (): void => label(updates.state()),
     checkedAt: updates.checkedAt,
     unavailable: undefined,
     click,
@@ -159,6 +191,18 @@ export async function registerUpdates({
 
       return updates.installOnQuit();
     },
+    installQuietly: (): boolean => {
+      quiet = true;
+      autoUpdater.autoRunAppAfterInstall = false;
+      if (updates.installOnQuit()) return true;
+      quiet = false;
+      autoUpdater.autoRunAppAfterInstall = true;
+
+      return false;
+    },
+    quittingToInstall: (): boolean => quiet && squirrelReady,
+    postpone,
+    log,
     channel: (): UpdateChannel => channel,
     setChannel: (next: UpdateChannel) =>
       operations.run(async () => {

@@ -5,11 +5,15 @@ import type { SettingsSetting, TailscalePairing, TailscaleStatus } from "@nyte-a
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ShellBridge, ShellServerDrift } from "../../shared/bridge-contract.ts";
+import type {
+  ShellBridge,
+  ShellServerDrift,
+  ShellServerUpdate,
+} from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ServerSettings, sleepChanges, sleepChoice } from "./server.tsx";
 import type { ServerState } from "./server-state.ts";
-import { serverStatus } from "./server-state.ts";
+import { serverStatus, STATUS_LABEL } from "./server-state.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -101,11 +105,13 @@ const OPEN_STATE: ConnectionState = {
 function serverState(
   drift: ShellServerDrift | undefined = SAME,
   connection: ConnectionState = OPEN_STATE,
+  update?: ShellServerUpdate,
 ): ServerState {
   return {
-    status: serverStatus(connection, drift),
+    status: serverStatus(connection, drift, update),
     connection,
     drift,
+    update,
     refresh: () => undefined,
   };
 }
@@ -321,19 +327,63 @@ test("the card says how long the server has run and on which build, with no Stat
   expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
 });
 
-test("a server on another build than the installed one offers Restart to Use it", async () => {
+const DRIFTED: ShellServerDrift = {
+  running: { version: "0.4.0", build: "b1" },
+  installed: { version: "0.4.1", build: "b2" },
+};
+
+test("while an update waits, the card says what for and offers Finish Now, with no second version", async () => {
+  const asked = fakeShell();
+  const server = serverState(DRIFTED, OPEN_STATE, {
+    kind: "waiting",
+    on: [{ kind: "chats", count: 1, provider: "claude-code" }],
+  });
+  await render(
+    fakeConnection({
+      runs: [{ chat: "c", model: { provider: "claude-code" }, fate: "fails" }],
+      terminals: [],
+      documents: [{ path: "/work/a.txt" }],
+    }).connection,
+    server,
+  );
+
+  expect(STATUS_LABEL[server.status]).toBe("Update almost done");
+  expect(shown()).toContain("Waiting for 1 claude-code chat");
+  expect(shown()).not.toContain("0.4.1");
+  expect(button("Restart…")).toBeUndefined();
+  expect(button("Stop…")).toBeDefined();
+
+  await press("Finish Now…");
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    "Your unsaved changes in a.txt will be lost. This stops 1 claude-code chat.",
+  );
+  expect(asked).toEqual([]);
+  await press("Finish Now");
+  expect(asked).toEqual(["restart"]);
+});
+
+test("while an update finishes, the card says so though the connection is gone, and nothing can be pressed", async () => {
   fakeShell();
   await render(
     fakeConnection().connection,
-    serverState({
-      running: { version: "0.4.2-nightly.20261218", build: "b1" },
-      installed: { version: "0.4.3-nightly.20261219", build: "b2" },
-    }),
+    serverState(DRIFTED, { kind: "closed" }, { kind: "restarting" }),
   );
 
-  expect(shown()).toContain("Running 0.4.2-nightly.20261218 · 0.4.3-nightly.20261219 is installed");
-  expect(button("Restart to Use 0.4.3-nightly.20261219")).toBeDefined();
-  expect(button("Restart…")).toBeUndefined();
+  expect(shown()).toContain("Finishing the update…");
+  expect(button("Finish Now")).toBeUndefined();
+  expect(button("Restart…")?.disabled).toBe(true);
+  expect(button("Stop…")?.disabled).toBe(true);
+});
+
+test("an older app, which says nothing of the update, gets the running card on any build", async () => {
+  fakeShell();
+  const server = serverState(DRIFTED);
+  await render(fakeConnection().connection, server);
+
+  expect(STATUS_LABEL[server.status]).toBe("Running");
+  expect(shown()).toContain("Running for");
+  expect(shown()).not.toContain("0.4.1");
+  expect(button("Restart…")).toBeDefined();
 });
 
 test("a stopped server offers Start, and nothing that needs it running", async () => {

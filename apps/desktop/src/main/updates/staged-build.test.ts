@@ -145,3 +145,33 @@ test("a staged.json naming a newer build is kept when an older one is swapped in
   expect(readFileSync(join(bundle, "version"), "utf8")).toBe("new");
   expect(parseStagedBuild(readFileSync(stagedJson, "utf8"))?.version).toBe("0.4.5");
 });
+
+test("a quiet install opens the new app with the options that keep it hidden", () => {
+  const { stagedJson, app, bundle } = stagedHome();
+  let swap: readonly string[] = [];
+  let script = "";
+
+  writeFileSync(stagedJson, manifest(app));
+  const staged = readStagedBuild(stagedJson);
+
+  if (staged === undefined) throw new Error("staged.json didn't read");
+  installStagedBuild({
+    staged,
+    bundle,
+    stagedJson,
+    pid: 999_999,
+    openOptions: ["-g", "-j"],
+    quit: () => undefined,
+    run: (body, args) => {
+      script = body;
+      swap = args;
+    },
+  });
+  const opened = execFileSync("/bin/sh", ["-c", script, "nyte-swap", ...swap], {
+    encoding: "utf8",
+    env: { ...process.env, NYTE_SWAP_OPEN: "echo" },
+  });
+
+  expect(opened.trim()).toBe(`-g -j ${bundle}`);
+  expect(readFileSync(join(bundle, "version"), "utf8")).toBe("new");
+});

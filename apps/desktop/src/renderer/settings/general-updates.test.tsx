@@ -11,7 +11,7 @@ import type {
 } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { GeneralSettings } from "./general.tsx";
-import { UpdatesSettings } from "./updates.tsx";
+import { UpdateCard } from "./updates.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -30,9 +30,10 @@ function fakeShell(change: {
   readonly platform?: string;
   readonly defaultApp?: ShellDefaultApp;
   readonly updates?: ShellUpdates;
+  readonly general?: ShellGeneralSettings;
 }): Fake {
   const calls: string[] = [];
-  let general: ShellGeneralSettings = { openIn: "nyte", startWith: "nyte" };
+  let general: ShellGeneralSettings = change.general ?? { openIn: "nyte", startWith: "nyte" };
   let updates: ShellUpdates = change.updates ?? {
     version: "0.4.0",
     channel: "stable",
@@ -171,7 +172,20 @@ test("off macOS the Default app row hides, and in a browser only Developer mode 
   const web = await render(<GeneralSettings />);
 
   expect(web.textContent).not.toContain("Start with");
+  expect(web.textContent).not.toContain("Check Now");
   expect(web.textContent).toContain("Developer mode");
+});
+
+test("General opens on the update card, above the app's rows", async () => {
+  fakeShell({});
+  const host = await render(<GeneralSettings />);
+  const text = host.textContent ?? "";
+
+  expect(text).toContain("Nyte is up to date");
+  expect(button(host, "Check Now")).toBeDefined();
+  expect(text.indexOf("Nyte is up to date")).toBeLessThan(
+    text.indexOf("Open folders and files in"),
+  );
 });
 
 test("a copy where Nyte isn't the default app to claim drops the section", async () => {
@@ -183,7 +197,7 @@ test("a copy where Nyte isn't the default app to claim drops the section", async
 
 test("Updates checks on a click, then offers the restart once the update is ready", async () => {
   const shell = fakeShell({});
-  const host = await render(<UpdatesSettings />);
+  const host = await render(<UpdateCard />);
 
   expect(host.textContent).toContain("Nyte is up to date");
   expect(host.textContent).toContain("Version 0.4.0");
@@ -224,7 +238,7 @@ test("a copy that can't update has no button, only the reason", async () => {
       unavailable: "This is a development build.",
     },
   });
-  const host = await render(<UpdatesSettings />);
+  const host = await render(<UpdateCard />);
 
   expect(host.textContent).toContain("Nyte 0.4.0-dev");
   expect(host.textContent).toContain("This is a development build.");
@@ -248,7 +262,7 @@ test("a staged build is ready to restart into, even where the feed can't update"
       },
     },
   });
-  const host = await render(<UpdatesSettings />);
+  const host = await render(<UpdateCard />);
 
   expect(host.textContent).toContain("Nyte 0.4.3-nightly.20261219 is ready");
   expect(host.textContent).toContain(
@@ -268,7 +282,25 @@ test("an up-to-date copy says when it last checked", async () => {
       checkedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
     },
   });
-  const host = await render(<UpdatesSettings />);
+  const host = await render(<UpdateCard />);
 
   expect(host.textContent).toContain("Version 0.4.0 · Last checked 3 hours ago");
+});
+
+test("the update card turns automatic installs off, and leaves the switch out of an app that has none", async () => {
+  const shell = fakeShell({
+    general: { openIn: "nyte", startWith: "nyte", installUpdates: true },
+  });
+  const host = await render(<UpdateCard />);
+  const toggle = host.querySelector<HTMLElement>('[role="switch"]');
+
+  expect(host.textContent).toContain("Install updates automatically");
+  expect(toggle?.getAttribute("aria-checked")).toBe("true");
+  await click(toggle ?? undefined);
+  expect(shell.calls).toContain('set {"installUpdates":false}');
+
+  fakeShell({});
+  const older = await render(<UpdateCard />);
+
+  expect(older.textContent).not.toContain("Install updates automatically");
 });

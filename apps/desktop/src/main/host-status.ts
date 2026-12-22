@@ -9,7 +9,7 @@ export interface HostProbe {
   readonly connected: boolean;
   /** Whether the server has its engine, when known. */
   readonly engine: boolean | undefined;
-  /** The server runs another build than the one the app ships. */
+  /** The server still has to restart to finish an update. It works meanwhile, so this isn't trouble. */
   readonly stale: boolean;
   /** The app couldn't start the server. */
   readonly failed: boolean;
@@ -30,5 +30,5 @@ export function readHostStatus(probe: HostProbe): HostReading {
     ...(probe.stale ? (["update-host"] as const) : []),
   ];
 
-  return { status: issues.length === 0 ? "running" : "issues", issues };
+  return { status: issues.includes("engine") ? "issues" : "running", issues };
 }

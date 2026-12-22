@@ -1,6 +1,12 @@
 import type { UpdateState } from "./update-state.ts";
 
-export function updateLabel(state: UpdateState): string {
+/**
+ * The label of the menu item that checks for updates. A build `pnpm install:desktop` staged makes
+ * it Restart to Update, whatever the feed's state.
+ */
+export function updateLabel(state: UpdateState, staged: boolean): string {
+  if (staged) return "Restart to Update…";
+
   switch (state.kind) {
     case "idle":
     case "current":

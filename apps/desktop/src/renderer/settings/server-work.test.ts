@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { losesWork, parseServerWork, workSentence } from "./server-work.ts";
+import { finishSentence, losesWork, parseServerWork, workSentence } from "./server-work.ts";
 import type { ServerWork, WorkRun } from "./server-work.ts";
 
 const names: Readonly<Record<string, string>> = { "claude-code": "Claude Code", codex: "Codex" };
@@ -10,10 +10,11 @@ function run(chat: string, fate: WorkRun["fate"], change: Partial<WorkRun> = {})
   return { chat, provider: undefined, waiting: false, fate, ...change };
 }
 
-const work = (runs: WorkRun[], terminals: ServerWork["terminals"] = []): ServerWork => ({
-  runs,
-  terminals,
-});
+const work = (
+  runs: WorkRun[],
+  terminals: ServerWork["terminals"] = [],
+  paths: readonly string[] = [],
+): ServerWork => ({ runs, terminals, documents: paths.map((path) => ({ path })) });
 
 test("the board's sentence: a Claude Code chat, the pnpm dev terminal and a waiting message", () => {
   const counted = work(
@@ -100,7 +101,67 @@ test("server.work's answer is read with care, keeping what the sentence needs", 
   ).toEqual({
     runs: [{ chat: "c1", provider: "claude-code", waiting: true, fate: "fails" }],
     terminals: [{ name: "pnpm dev", resumes: false }],
+    documents: [],
   });
+  expect(
+    parseServerWork({ runs: [], terminals: [], documents: [{ path: "/w/a.txt" }, {}, null] }),
+  ).toEqual({ runs: [], terminals: [], documents: [{ path: "/w/a.txt" }] });
+  expect(parseServerWork({ runs: [], terminals: [], documents: "none" })?.documents).toEqual([]);
   expect(parseServerWork({ runs: [] })).toBeUndefined();
   expect(parseServerWork(null)).toBeUndefined();
+});
+
+test("unsaved files count as lost work, named first, and by path when two share a name", () => {
+  expect(losesWork(work([], [], ["/w/a.txt"]))).toBe(true);
+  expect(workSentence(work([run("c1", "fails")], [], ["/w/a.txt"]), name)).toBe(
+    "Your unsaved changes in a.txt will be lost. This stops 1 chat.",
+  );
+  expect(workSentence(work([], [], ["/w/a/x.ts", "/w/b/x.ts", "/w/y.ts"]), name)).toBe(
+    "Your unsaved changes in /w/a/x.ts, /w/b/x.ts and y.ts will be lost.",
+  );
+});
+
+test("a terminal whose name can't be read is counted", () => {
+  expect(workSentence(work([], [{ name: "", resumes: false }]), name)).toBe(
+    "This stops 1 terminal.",
+  );
+});
+
+test("Finish Now adds what only the app knows: text in an Editor and chats it interrupts", () => {
+  const idle = work([]);
+
+  expect(
+    finishSentence(
+      work([], [], ["/w/a.txt"]),
+      [
+        { kind: "file", name: "a.txt" },
+        { kind: "file", name: "" },
+      ],
+      name,
+    ),
+  ).toBe("Your unsaved changes in a.txt and the Editor will be lost.");
+  expect(finishSentence(work([run("c1", "waits")]), [{ kind: "chats", count: 1 }], name)).toBe(
+    "This interrupts 1 working chat.",
+  );
+  expect(
+    finishSentence(
+      work([
+        run("c1", "fails", { provider: "codex" }),
+        run("c2", "resumes"),
+        run("c3", "resumes"),
+        run("c4", "resumes"),
+      ]),
+      [
+        { kind: "chats", count: 1, provider: "codex" },
+        { kind: "chats", count: 2 },
+      ],
+      name,
+    ),
+  ).toBe(
+    "This stops 1 Codex chat. It also interrupts 2 working chats. Other chats pick up where they left off.",
+  );
+  expect(finishSentence(undefined, [{ kind: "file", name: "a.txt" }], name)).toBe(
+    "Your unsaved changes in a.txt will be lost. Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.",
+  );
+  expect(finishSentence(idle, [{ kind: "unknown" }], name)).toBe(workSentence(undefined, name));
 });

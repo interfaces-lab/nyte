@@ -101,6 +101,18 @@ test("an install on quit that fails lets the app quit as it is", async () => {
   });
 });
 
+test("an install that is called off leaves the update ready to install again", async () => {
+  const harness = setup();
+
+  await harness.controller.check();
+  expect(harness.controller.installOnQuit()).toBe(true);
+  harness.controller.postpone();
+  expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
+
+  await harness.controller.click();
+  expect(harness.installs).toEqual(["install", "install"]);
+});
+
 test("an update whose download has gone is downloaded again before it installs", async () => {
   const harness = setup();
 

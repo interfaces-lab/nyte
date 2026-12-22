@@ -26,7 +26,7 @@ export interface ServerCommand {
    */
   readonly nyte: string;
   readonly nyteHome: string;
-  /** The Electron that runs the engine as Node. */
+  /** The Electron that runs the engine as Node, outside the app bundle for the same reason. */
   readonly node: string;
 }
 
@@ -68,10 +68,33 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
+async function serverVerb(
+  command: ServerCommand,
+  verb: string,
+  flags: readonly string[],
+): Promise<void> {
+  await execute(command.nyte, ["server", verb, "--home", command.nyteHome, ...flags], {
+    env: environment(command),
+    timeout: 60_000,
+  });
+}
+
+function said(cause: unknown): Error {
+  const stderr =
+    typeof cause === "object" &&
+    cause !== null &&
+    "stderr" in cause &&
+    typeof cause.stderr === "string"
+      ? cause.stderr.trim()
+      : "";
+
+  return new Error(stderr === "" ? String(cause) : stderr, { cause });
+}
+
 /**
- * Runs `nyte server <verb>` for the app's Nyte home. `start` and `restart` run the engine with the
- * app's Electron as Node. Rejects with what the command printed to stderr when it fails, or after
- * a minute.
+ * Runs `nyte server <verb>` for the app's Nyte home. `start` and `restart` run the engine with
+ * {@link ServerCommand.node}. Rejects with what the command printed to stderr when it fails, or
+ * after a minute.
  */
 export async function runServer(
   command: ServerCommand,
@@ -79,20 +102,30 @@ export async function runServer(
 ): Promise<void> {
   const node = verb === "stop" ? [] : ["--node", command.node];
 
-  await execute(command.nyte, ["server", verb, "--home", command.nyteHome, ...node], {
-    env: environment(command),
-    timeout: 60_000,
-  }).catch((cause: unknown) => {
-    const stderr =
-      typeof cause === "object" &&
-      cause !== null &&
-      "stderr" in cause &&
-      typeof cause.stderr === "string"
-        ? cause.stderr.trim()
-        : "";
-
-    throw new Error(stderr === "" ? String(cause) : stderr, { cause });
+  await serverVerb(command, verb, node).catch((cause: unknown) => {
+    throw said(cause);
   });
+}
+
+const REFUSED = 3;
+
+/**
+ * Restarts the server on this app's build unless that would lose something. Resolves to whether it
+ * restarted: the server refuses, and keeps running, while a chat can't pause, a terminal's command
+ * would end or a file has unsaved text, and when it is too old to tell.
+ */
+export async function restartServerIfSafe(command: ServerCommand): Promise<boolean> {
+  try {
+    await serverVerb(command, "restart", ["--node", command.node, "--if-safe"]);
+
+    return true;
+  } catch (cause) {
+    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === REFUSED) {
+      return false;
+    }
+
+    throw said(cause);
+  }
 }
 
 /**
@@ -111,8 +144,8 @@ export function drifted(status: ServerStatus): boolean {
 
 /**
  * Makes sure the app's server runs. When none runs, it starts one with the app's `nyte`. A server
- * that already runs is left alone, whatever its build, and keeps running until the person restarts
- * it. The answer carries its status, so the app can show when it runs another build. The server
+ * that already runs is left alone, whatever its build. The answer carries its status, so the app can
+ * move it onto its own build when that loses nothing. The server
  * outlives the app. Never rejects: a failure comes back as `failed`.
  *
  * Only a server that answers `server.version` is taken as one: the old app's host listens on the

@@ -10,7 +10,14 @@ export type SettingsSection = keyof typeof SETTINGS_PAGES;
  * A page id Settings retired. A window, a link or a stored page that names one opens the page its
  * settings moved to.
  */
-type RetiredSection = "themes" | "chats" | "developer" | "agents" | "providers" | "secrets";
+type RetiredSection =
+  | "themes"
+  | "chats"
+  | "developer"
+  | "agents"
+  | "providers"
+  | "secrets"
+  | "updates";
 
 /**
  * A server settings section written as `page:<section>`, the form older links use. It opens the
@@ -28,6 +35,7 @@ const RETIRED: Readonly<Record<RetiredSection, SettingsSection>> = {
   agents: "models",
   providers: "models",
   secrets: "models",
+  updates: "general",
 };
 
 /**

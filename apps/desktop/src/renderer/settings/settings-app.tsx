@@ -15,8 +15,11 @@ import type { ReactElement, ReactNode } from "react";
 import { Type } from "typebox";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { persisted, usePersisted } from "../lib/persisted.ts";
+import { useWindowActive } from "../lib/window-active.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
+import { titlebarStyles } from "../shell/titlebar.stylex.ts";
 import { SidebarHead } from "../shell/titlebar.tsx";
+import { WindowShell } from "../shell/window-shell.tsx";
 import { shell } from "../theme/schema.stylex.ts";
 import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
@@ -181,6 +184,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const workspacesFeed = useWorkspacesFeed(connection);
 
   const mac = getShellBridge().platform === "darwin";
+  const active = useWindowActive();
   const [history, setHistory] = useState(NO_HISTORY);
 
   useRevealHold(settingsFeed.status === "loading");
@@ -252,8 +256,8 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   return (
     <TooltipProvider>
       <ToastProvider>
-        <div {...props(styles.window)}>
-          <aside {...props(styles.sidebar)}>
+        <WindowShell xstyle={styles.window}>
+          <aside {...props(styles.sidebar, !active && titlebarStyles.windowInactive)}>
             <SidebarHead open width={SIDEBAR_WIDTH} />
             <SettingsNavigation
               section={shown}
@@ -281,7 +285,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
             )}
           </main>
           <ToastStack />
-        </div>
+        </WindowShell>
       </ToastProvider>
     </TooltipProvider>
   );

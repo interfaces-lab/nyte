@@ -62,7 +62,7 @@ export function readStagedBuild(
   return staged !== undefined && exists(staged.app) ? staged : undefined;
 }
 
-/** What the Updates page shows of a staged build: everything but where it lies. */
+/** What the update card shows of a staged build: everything but where it lies. */
 export function shownStagedBuild(staged: StagedBuild | undefined): ShellStagedBuild | undefined {
   if (staged === undefined) return undefined;
   const { app: _app, ...shown } = staged;
@@ -97,20 +97,21 @@ export function watchStagedBuild(
 
 // WARNING: it runs after the app has quit, so it can't ask anything; a failed swap puts the old bundle back.
 const SWAP = String.raw`
-while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-old="$2.replaced-$$"
+pid="$1"; bundle="$2"; app="$3"; json="$4"; shift 4
+while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+old="$bundle.replaced-$$"
 opener="$NYTE_SWAP_OPEN"
 [ -n "$opener" ] || opener=open
-if [ -e "$2" ]; then mv "$2" "$old" || { "$opener" "$2"; exit 1; }; fi
-if mv "$3" "$2"; then
+if [ -e "$bundle" ]; then mv "$bundle" "$old" || { "$opener" "$@" "$bundle"; exit 1; }; fi
+if mv "$app" "$bundle"; then
   rm -rf "$old"
-  folder="$(dirname "$3")"
-  if [ "$(dirname "$folder")" = "$(dirname "$4")" ]; then rm -rf "$folder"; fi
-  if grep -qF "\"$3\"" "$4" 2>/dev/null; then rm -f "$4"; fi
+  folder="$(dirname "$app")"
+  if [ "$(dirname "$folder")" = "$(dirname "$json")" ]; then rm -rf "$folder"; fi
+  if grep -qF "\"$app\"" "$json" 2>/dev/null; then rm -f "$json"; fi
 elif [ -e "$old" ]; then
-  mv "$old" "$2"
+  mv "$old" "$bundle"
 fi
-"$opener" "$2"
+"$opener" "$@" "$bundle"
 `;
 
 export interface StagedInstall {
@@ -120,6 +121,8 @@ export interface StagedInstall {
   readonly stagedJson: string;
   /** Quits the app; the helper swaps the bundles once this process has exited. */
   readonly quit: () => void;
+  /** Options for `open`, such as those that bring the app back hidden. */
+  readonly openOptions?: readonly string[];
   readonly pid?: number;
   readonly run?: (script: string, args: readonly string[]) => void;
 }
@@ -140,9 +143,10 @@ export function installStagedBuild({
   bundle,
   stagedJson,
   quit,
+  openOptions = [],
   pid = process.pid,
   run = runDetached,
 }: StagedInstall): void {
-  run(SWAP, [String(pid), bundle, staged.app, stagedJson]);
+  run(SWAP, [String(pid), bundle, staged.app, stagedJson, ...openOptions]);
   quit();
 }

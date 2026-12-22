@@ -1,5 +1,5 @@
 import { nyteVersion } from "./native/cli.ts";
-import { ensureServer, runServer, serverStatus } from "./server-process.ts";
+import { ensureServer, restartServerIfSafe, runServer, serverStatus } from "./server-process.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 /** One build of the Nyte server. */
@@ -12,7 +12,7 @@ export interface ServerBuild {
 
 /**
  * The server build that runs beside the one this app would start. They differ after an update
- * until the person restarts the server.
+ * until the server restarts.
  */
 export interface ServerDrift {
   /** The build that runs, or `undefined` while no server answers. */
@@ -36,6 +36,18 @@ export interface ServerControl {
 export async function restartServer(control: ServerControl): Promise<void> {
   await runServer(control.command, "restart");
   control.reload();
+}
+
+/**
+ * Does what {@link restartServer} does unless the server refuses because something would be lost.
+ * Resolves to whether it restarted.
+ */
+export async function restartIfSafe(control: ServerControl): Promise<boolean> {
+  const restarted = await restartServerIfSafe(control.command);
+
+  if (restarted) control.reload();
+
+  return restarted;
 }
 
 /** Stops the server and waits until it has exited. */

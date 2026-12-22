@@ -10,12 +10,12 @@ function setting(id: string, change: Record<string, unknown> = {}): SettingsSett
 const titles = (navigation: ReturnType<typeof settingsNavigation>): string[][] =>
   navigation.map((group) => group.entries.map((entry) => entry.title));
 
-test("the sidebar has the server, then General · Appearance · Editor | Models · Notifications | Usage · Updates", () => {
+test("the sidebar has the server, then General · Appearance · Editor | Models · Notifications | Usage", () => {
   expect(titles(settingsNavigation(placeSettings([])))).toEqual([
     ["Nyte Server"],
     ["General", "Appearance", "Editor"],
     ["Models", "Notifications"],
-    ["Usage", "Updates"],
+    ["Usage"],
   ]);
 });
 
@@ -43,7 +43,7 @@ test("search finds every setting by its old page's name and by the titles the se
     expect.arrayContaining(["providers", "secrets", "agents", "web search", "web search timeout"]),
   );
   expect(keywords("Appearance")).toEqual(expect.arrayContaining(["themes", "chats", "terminal"]));
-  expect(keywords("General")).toEqual(expect.arrayContaining(["developer"]));
+  expect(keywords("General")).toEqual(expect.arrayContaining(["developer", "update", "nightly"]));
   expect(keywords("Nyte Server")).toEqual(expect.arrayContaining(["storage", "agents"]));
   expect(keywords("Notifications")).toEqual(expect.arrayContaining(["push"]));
 });
@@ -57,6 +57,7 @@ test("a page an earlier Settings had opens the page its settings moved to", () =
   expect(sectionPage("providers")).toBe("models");
   expect(sectionPage("themes")).toBe("appearance");
   expect(sectionPage("developer")).toBe("general");
+  expect(sectionPage("updates")).toBe("general");
   expect(sectionPage("page:Storage")).toBe("server");
   expect(sectionPage("page:Push")).toBe("notifications");
   expect(sectionPage("page:Deploy")).toBe("extensions");

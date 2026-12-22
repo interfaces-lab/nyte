@@ -4,7 +4,7 @@ import { shownStagedBuild } from "./staged-build.ts";
 import type { StagedBuild } from "./staged-build.ts";
 
 /**
- * What the Updates page shows: the feed's update state as the controller has it, and beside it,
+ * What the update card in General shows: the feed's update state as the controller has it, and beside it,
  * never in it, a build `pnpm install:desktop` staged. A staged build has no archive for the
  * updater to install, so it must never read as `ready`.
  */

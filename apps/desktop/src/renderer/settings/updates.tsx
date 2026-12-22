@@ -9,7 +9,13 @@ import type { UpdateChannel } from "../../shared/update-state.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { NyteAppIcon } from "./app-icon.tsx";
-import { OptionSelect, SettingsCardHead, SettingsRow, SettingsSection } from "./rows.tsx";
+import {
+  OptionSelect,
+  SettingsCardHead,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitchRow,
+} from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "./shell-value.ts";
 
@@ -147,11 +153,11 @@ function useMinuteClock(): number {
 }
 
 /**
- * The Updates page. A card says where this copy's next update stands: a build an install staged,
- * or one the update feed downloaded. It offers Restart to Update or Check Now, and the channel the
- * copy follows.
+ * The card at the top of General that says where this copy's next update stands: a build an
+ * install staged, or one the update feed downloaded. It offers Restart to Update or Check Now, and
+ * the channel the copy follows, and whether updates install on their own.
  */
-export function UpdatesSettings(): ReactElement {
+export function UpdateCard(): ReactElement {
   const bridge = getShellBridge();
   const now = useMinuteClock();
   const updates = useShellValue(
@@ -162,6 +168,15 @@ export function UpdatesSettings(): ReactElement {
     mutationFn: (next: UpdateChannel) => bridge.setUpdateChannel(next),
     onError: (cause) =>
       toast.add({ type: "error", title: `Couldn't change the channel: ${errorMessage(cause)}` }),
+  });
+  const general = useShellValue(
+    () => bridge.getGeneralSettings(),
+    (listener) => bridge.onGeneralSettingsChange(listener),
+  );
+  const install = useMutation({
+    mutationFn: (installUpdates: boolean) => bridge.setGeneralSettings({ installUpdates }),
+    onError: (cause) =>
+      toast.add({ type: "error", title: `Couldn't change the setting: ${errorMessage(cause)}` }),
   });
   const summary = updates === undefined ? undefined : updateSummary(updates, now);
 
@@ -187,6 +202,14 @@ export function UpdatesSettings(): ReactElement {
           onValueChange={(next) => channel.mutate(next)}
         />
       </SettingsRow>
+      {general?.installUpdates !== undefined && (
+        <SettingsSwitchRow
+          title="Install updates automatically"
+          description="Restarts Nyte once its windows are hidden, minimized or closed"
+          checked={install.isPending ? install.variables : general.installUpdates}
+          onCheckedChange={(next) => install.mutate(next)}
+        />
+      )}
     </SettingsSection>
   );
 }

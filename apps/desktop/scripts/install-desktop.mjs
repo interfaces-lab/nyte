@@ -160,8 +160,8 @@ try {
   } else {
     const app = stage(built, { version, tree, parts: plan.parts });
     const restart = plan.parts.some((part) => part !== "app")
-      ? "Settings → Updates restarts the app into it, then Settings → Server restarts the server into the new version."
-      : `Settings → Updates restarts the app into it; the server stays on ${version}.`;
+      ? "Settings → General restarts the app into it, then Settings → Server restarts the server into the new version."
+      : `Settings → General restarts the app into it; the server stays on ${version}.`;
     process.stderr.write(
       `\nStaged Nyte ${version} (${plan.parts.join(", ")}) in ${seconds()}s, and stopped nothing:\n  ${app}\n${restart}\n`,
     );

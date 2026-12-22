@@ -10,12 +10,11 @@ import { ModelsSettings } from "./models.tsx";
 import { NotificationsSettings } from "./notifications.tsx";
 import { ServerSettings } from "./server.tsx";
 import type { ServerState } from "./server-state.ts";
-import { UpdatesSettings } from "./updates.tsx";
 import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
 
 /**
  * Where a page sits in the sidebar, which draws its groups apart with no headings: the server,
- * this Mac's pages, the pages every device shares, usage and updates, and extensions.
+ * this Mac's pages, the pages every device shares, usage, and extensions.
  */
 export type SettingsGroupName = "server" | "this-mac" | "shared" | "data" | "more";
 
@@ -103,6 +102,15 @@ export const SETTINGS_PAGES = {
     icon: "settings",
     group: "this-mac",
     keywords: [
+      "update",
+      "updates",
+      "version",
+      "upgrade",
+      "release",
+      "channel",
+      "nightly",
+      "stable",
+      "restart",
       "open with",
       "open in",
       "finder",
@@ -164,10 +172,7 @@ export const SETTINGS_PAGES = {
     group: "shared",
     keywords: [
       "model",
-      "default model",
       "agents",
-      "reasoning",
-      "thinking",
       "providers",
       "api key",
       "sign in",
@@ -185,10 +190,9 @@ export const SETTINGS_PAGES = {
       "web search",
       "search provider",
     ],
-    View: ({ connection, modelsView, catalog, catalogError, settings }) => (
+    View: ({ connection, catalog, catalogError, settings }) => (
       <ModelsSettings
         connection={connection}
-        modelsView={modelsView}
         catalog={catalog}
         catalogError={catalogError}
         settings={settings}
@@ -225,22 +229,6 @@ export const SETTINGS_PAGES = {
       <UsageSettings connection={connection} modelsView={modelsView} workspaces={workspaces} />
     ),
     Actions: () => <UsageRangePicker />,
-  },
-  updates: {
-    title: "Updates",
-    icon: "refresh",
-    group: "data",
-    keywords: [
-      "update",
-      "version",
-      "upgrade",
-      "release",
-      "channel",
-      "nightly",
-      "stable",
-      "restart",
-    ],
-    View: () => <UpdatesSettings />,
   },
   extensions: {
     title: "Extensions",

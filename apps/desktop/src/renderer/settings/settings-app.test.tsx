@@ -140,7 +140,7 @@ async function open(host: HTMLElement, title: string): Promise<void> {
   await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 }
 
-test("the sidebar has the Nyte Server entry with its status, then eight pages in three groups and no headings", async () => {
+test("the sidebar has the Nyte Server entry with its status, then seven pages in three groups and no headings", async () => {
   settingsPage.set("editor");
   const host = await render(fakeConnection(WITH_PAGES).connection);
 
@@ -148,7 +148,7 @@ test("the sidebar has the Nyte Server entry with its status, then eight pages in
     ["Nyte ServerRunning"],
     ["General", "Appearance", "Editor"],
     ["Models", "Notifications"],
-    ["Usage", "Updates"],
+    ["Usage"],
   ]);
   expect(host.querySelector("nav h2")).toBeNull();
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
@@ -160,7 +160,7 @@ test("a server from before pages places its settings by section, and an unknown 
 
   expect(groups(host).at(-1)).toEqual(["Extensions"]);
   expect(host.querySelector("h1")?.textContent).toBe("Notifications");
-  expect(host.textContent).toContain("Notify me when a chat");
+  expect(host.textContent).toContain("Notify Me When a Chat");
   expect(host.textContent).not.toContain("Show notifications");
   expect(host.textContent).toContain("Badge the Dock icon");
 
@@ -175,10 +175,18 @@ test("a server from before pages places its settings by section, and an unknown 
   expect(host.textContent).not.toContain("Keep run snapshots for (days)");
 });
 
-function toggle(host: HTMLElement, name: string): HTMLButtonElement | undefined {
-  return [
-    ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Notify me when a chat"] button'),
-  ].find((node) => node.textContent === name);
+function row(host: HTMLElement, name: string): HTMLElement | undefined {
+  return [...host.querySelectorAll<HTMLElement>("[data-settings-row]")].find(
+    (node) => node.textContent === name,
+  );
+}
+
+function checked(host: HTMLElement, name: string): string | null | undefined {
+  return row(host, name)?.querySelector('[role="switch"]')?.getAttribute("aria-checked");
+}
+
+async function flip(host: HTMLElement, name: string): Promise<void> {
+  await act(async () => row(host, name)?.querySelector("label")?.click());
 }
 
 test("Notify me when a chat writes the four switches to a server from before notifications.when", async () => {
@@ -186,11 +194,11 @@ test("Notify me when a chat writes the four switches to a server from before not
   const fake = fakeConnection();
   const host = await render(fake.connection);
 
-  expect(toggle(host, "Needs you")?.getAttribute("aria-pressed")).toBe("true");
-  expect(toggle(host, "Fails")?.getAttribute("aria-pressed")).toBe("false");
-  expect(toggle(host, "Finishes")?.getAttribute("aria-pressed")).toBe("true");
+  expect(checked(host, "Needs you")).toBe("true");
+  expect(checked(host, "Fails")).toBe("false");
+  expect(checked(host, "Finishes")).toBe("true");
 
-  await act(async () => toggle(host, "Fails")?.click());
+  await flip(host, "Fails");
 
   expect(fake.sets).toEqual([
     { id: "notifications.waiting", value: true },
@@ -205,8 +213,8 @@ test("Notify me when a chat writes notifications.when, and settings with a page 
   const fake = fakeConnection(WITH_PAGES);
   const host = await render(fake.connection);
 
-  expect(toggle(host, "Fails")?.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => toggle(host, "Fails")?.click());
+  expect(checked(host, "Fails")).toBe("true");
+  await flip(host, "Fails");
   expect(fake.sets).toEqual([{ id: "notifications.when", value: ["waiting"] }]);
 
   await open(host, "General");

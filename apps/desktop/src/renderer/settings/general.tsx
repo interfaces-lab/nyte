@@ -16,6 +16,7 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { OptionSelect, SettingsRow, SettingsSection, SwitchRow } from "./rows.tsx";
 import { settingsStyles } from "./settings.stylex.ts";
 import { useShellValue } from "./shell-value.ts";
+import { UpdateCard } from "./updates.tsx";
 
 /**
  * Whether Developer Mode is on. It shows the server's local API socket and other tools for working
@@ -122,15 +123,17 @@ function AppRows({ platform }: { readonly platform: string }): ReactElement {
 }
 
 /**
- * The General page: where folders and files opened from Finder go, the window a launch opens,
- * whether Finder opens code and text files in Nyte, and Developer Mode. Only the Nyte app has the
- * first three. In a browser the page holds Developer Mode and the server's general settings.
+ * The General page: the update card, where folders and files opened from Finder go, the window a
+ * launch opens, whether Finder opens code and text files in Nyte, and Developer Mode. Only the Nyte
+ * app has the first four. In a browser the page holds Developer Mode and the server's general
+ * settings.
  */
 export function GeneralSettings(): ReactElement {
   const platform = getShellBridge().platform;
 
   return (
     <>
+      {platform !== "web" && <UpdateCard />}
       {platform !== "web" && <AppRows platform={platform} />}
       <SettingsSection>
         <SwitchRow

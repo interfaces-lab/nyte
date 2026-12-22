@@ -6,8 +6,15 @@ import type { ShellGeneralSettings } from "../shared/bridge-contract.ts";
 import { serial } from "../shared/serial.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
-/** The General settings of a fresh install: files open in Nyte, and the app starts on Nyte. */
-export const GENERAL_DEFAULTS: ShellGeneralSettings = { openIn: "nyte", startWith: "nyte" };
+/**
+ * The General settings of a fresh install: files open in Nyte, the app starts on Nyte, and updates
+ * install on their own.
+ */
+export const GENERAL_DEFAULTS = {
+  openIn: "nyte",
+  startWith: "nyte",
+  installUpdates: true,
+} as const satisfies ShellGeneralSettings;
 
 const App = Type.Union([Type.Literal("nyte"), Type.Literal("code")]);
 
@@ -16,13 +23,18 @@ const App = Type.Union([Type.Literal("nyte"), Type.Literal("code")]);
  * a change with any other field is refused.
  */
 export const GeneralChange = Type.Object(
-  { openIn: Type.Optional(App), startWith: Type.Optional(App) },
+  {
+    openIn: Type.Optional(App),
+    startWith: Type.Optional(App),
+    installUpdates: Type.Optional(Type.Boolean()),
+  },
   { additionalProperties: false },
 );
 
 const Kept = Type.Object({
   openIn: App,
   startWith: App,
+  installUpdates: Type.Optional(Type.Boolean()),
   codeFolder: Type.Optional(Type.String()),
 });
 
@@ -73,6 +85,7 @@ export function generalSettingsStore(
   const settings = (): ShellGeneralSettings => ({
     openIn: kept.openIn,
     startWith: kept.startWith,
+    installUpdates: kept.installUpdates ?? GENERAL_DEFAULTS.installUpdates,
   });
 
   const save = (): Promise<void> => {

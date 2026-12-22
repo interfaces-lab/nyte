@@ -210,6 +210,9 @@ export function createUpdateController({
 
       return install(version, true);
     },
+    postpone: (): void => {
+      if (state.kind === "installing") set({ kind: "ready", version: state.version });
+    },
     check: async (): Promise<void> => {
       await find();
     },

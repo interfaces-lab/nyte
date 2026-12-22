@@ -29,7 +29,7 @@ const STATUS_COLORS = {
 const ISSUE_LABELS = {
   engine: "The server's engine isn't running",
   unreachable: "Nyte couldn't start the server",
-  "update-host": "Nyte Server updates once nothing runs on it",
+  "update-host": "Update almost done",
 } as const satisfies Readonly<Record<HostIssue, string>>;
 
 interface HostTrayOptions {
@@ -40,6 +40,8 @@ interface HostTrayOptions {
   start?(): void;
   checkForUpdates(): void;
   updateState(): UpdateState;
+  /** Whether a build `pnpm install:desktop` staged is waiting to be restarted into. */
+  staged(): boolean;
   openApp(): void;
   openChat(id: string): void;
   openSettings(): void;
@@ -173,7 +175,10 @@ function items(
         ),
     },
     { type: "separator" },
-    { label: updateLabel(options.updateState()), click: () => options.checkForUpdates() },
+    {
+      label: updateLabel(options.updateState(), options.staged()),
+      click: () => options.checkForUpdates(),
+    },
     {
       label: "Settings…",
       accelerator: "CommandOrControl+,",

@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ShellServerWait } from "../../shared/bridge-contract.ts";
 
 /** What a restart or stop does to a run: it picks up again, waits, fails, or stops. */
 export type RunFate = "resumes" | "waits" | "fails" | "stops";
@@ -21,10 +22,17 @@ export interface WorkTerminal {
   readonly resumes: boolean;
 }
 
+/** An open file whose text isn't on disk yet, as `server.work` reports it. */
+export interface WorkDocument {
+  readonly path: string;
+}
+
 /** The work `server.work` counts on the server, which a restart or stop pauses or loses. */
 export interface ServerWork {
   readonly runs: readonly WorkRun[];
   readonly terminals: readonly WorkTerminal[];
+  /** Files with unsaved text. Empty from a server that doesn't report them. */
+  readonly documents: readonly WorkDocument[];
 }
 
 const FATES: ReadonlySet<string> = new Set<RunFate>(["resumes", "waits", "fails", "stops"]);
@@ -65,7 +73,12 @@ export function parseServerWork(value: unknown): ServerWork | undefined {
       : [],
   );
 
-  return { runs, terminals };
+  const listed: readonly unknown[] = Array.isArray(value["documents"]) ? value["documents"] : [];
+  const documents = listed.flatMap((document): WorkDocument[] =>
+    record(document) && typeof document["path"] === "string" ? [{ path: document["path"] }] : [],
+  );
+
+  return { runs, terminals, documents };
 }
 
 /**
@@ -83,13 +96,14 @@ export async function readServerWork(connection: Connection): Promise<ServerWork
 }
 
 /**
- * Whether a restart or stop loses anything: a run that fails, or a terminal command that doesn't
- * come back.
+ * Whether a restart or stop loses anything: a run that fails, a terminal command that doesn't come
+ * back, or a file's unsaved text.
  */
 export function losesWork(work: ServerWork): boolean {
   return (
     work.runs.some((run) => run.fate === "fails") ||
-    work.terminals.some((terminal) => !terminal.resumes)
+    work.terminals.some((terminal) => !terminal.resumes) ||
+    work.documents.length > 0
   );
 }
 
@@ -110,17 +124,21 @@ function countChats(runs: readonly WorkRun[]): number {
 const GENERIC =
   "Chats that can pause pick up where they left off. The others stop, and so do commands running in terminals.";
 
-/**
- * Writes what the restart or stop confirmation says: the chats that stop, counted by provider, the
- * terminals whose commands end, the waiting messages that then start, and that the other chats go
- * on. When `work` is `undefined` it says what happens in general. `providerName` turns a provider
- * id into the name shown.
- */
-export function workSentence(
-  work: ServerWork | undefined,
-  providerName: (provider: string) => string,
-): string {
-  if (work === undefined) return GENERIC;
+function fileNames(documents: readonly WorkDocument[]): readonly string[] {
+  const named = documents.map(({ path }) => ({ path, name: path.split(/[\\/]/u).at(-1) ?? path }));
+
+  return named.map(({ path, name }) =>
+    named.some((other) => other.name === name && other.path !== path) ? path : name,
+  );
+}
+
+function lostText(files: readonly string[]): string | undefined {
+  return files.length === 0
+    ? undefined
+    : `Your unsaved changes in ${series([...new Set(files)])} will be lost.`;
+}
+
+function stopped(work: ServerWork, providerName: (provider: string) => string): string | undefined {
   const failing = work.runs.filter((run) => run.fate === "fails");
   const providers = [...new Set(failing.map((run) => run.provider ?? ""))];
   const chats = providers.map((provider) => {
@@ -133,7 +151,7 @@ export function workSentence(
   const terminals =
     ended.length === 0
       ? []
-      : ended.length <= 2
+      : ended.length <= 2 && !ended.includes("")
         ? [`the ${series(ended)} ${ended.length === 1 ? "terminal" : "terminals"}`]
         : [plural(ended.length, "terminal", "terminals")];
   const waiting = countChats(failing.filter((run) => run.waiting));
@@ -143,9 +161,73 @@ export function workSentence(
       : waiting === 1
         ? ", and 1 chat's waiting message will start"
         : `, and ${String(waiting)} chats' waiting messages will start`;
-  const others = work.runs.some((run) => run.fate === "resumes" || run.fate === "waits")
-    ? " Other chats pick up where they left off."
-    : "";
 
-  return `This stops ${series([...chats, ...terminals])}${starts}.${others}`;
+  return chats.length + terminals.length === 0
+    ? undefined
+    : `This stops ${series([...chats, ...terminals])}${starts}.`;
+}
+
+function goingOn(work: ServerWork): number {
+  return countChats(work.runs.filter((run) => run.fate === "resumes" || run.fate === "waits"));
+}
+
+const OTHERS = "Other chats pick up where they left off.";
+
+function sentences(parts: readonly (string | undefined)[]): string {
+  return parts.filter((part) => part !== undefined).join(" ");
+}
+
+/**
+ * Writes what the restart or stop confirmation says: the files whose unsaved text is lost, the
+ * chats that stop, counted by provider, the terminals whose commands end, the waiting messages that
+ * then start, and that the other chats go on. When `work` is `undefined` it says what happens in
+ * general. `providerName` turns a provider id into the name shown.
+ */
+export function workSentence(
+  work: ServerWork | undefined,
+  providerName: (provider: string) => string,
+): string {
+  if (work === undefined) return GENERIC;
+
+  return sentences([
+    lostText(fileNames(work.documents)),
+    stopped(work, providerName),
+    goingOn(work) > 0 ? OTHERS : undefined,
+  ]);
+}
+
+/**
+ * Writes what Finish Now asks: what {@link workSentence} says, with what only the main process
+ * knows from `on`. That is unsaved text in a window's Editor, and chats a restart interrupts though
+ * the server could pause them.
+ */
+export function finishSentence(
+  work: ServerWork | undefined,
+  on: readonly ShellServerWait[],
+  providerName: (provider: string) => string,
+): string {
+  const lost = lostText([
+    ...fileNames(work?.documents ?? []),
+    ...on.flatMap((wait) =>
+      wait.kind !== "file" || work?.documents.some(({ path }) => path.endsWith(`/${wait.name}`))
+        ? []
+        : [wait.name === "" ? "the Editor" : wait.name],
+    ),
+  ]);
+
+  if (work === undefined) return sentences([lost, GENERIC]);
+  const stops = stopped(work, providerName);
+  const interrupted = on.reduce(
+    (sum, wait) => (wait.kind === "chats" && wait.provider === undefined ? sum + wait.count : sum),
+    0,
+  );
+  const interrupts =
+    interrupted === 0
+      ? undefined
+      : `${stops === undefined ? "This" : "It also"} interrupts ${plural(interrupted, "working chat", "working chats")}.`;
+
+  return (
+    sentences([lost, stops, interrupts, goingOn(work) > interrupted ? OTHERS : undefined]) ||
+    GENERIC
+  );
 }

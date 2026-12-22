@@ -23,10 +23,10 @@ test("a change tells every listener at once and is written whole, after the one 
   const starting = store.set({ startWith: "code" });
 
   expect(heard).toEqual([
-    { openIn: "code", startWith: "nyte" },
-    { openIn: "code", startWith: "code" },
+    { openIn: "code", startWith: "nyte", installUpdates: true },
+    { openIn: "code", startWith: "code", installUpdates: true },
   ]);
-  expect(store.get()).toEqual({ openIn: "code", startWith: "code" });
+  expect(store.get()).toEqual({ openIn: "code", startWith: "code", installUpdates: true });
   release();
   await Promise.all([opening, starting]);
   expect(writes.map((text) => JSON.parse(text))).toEqual([
@@ -37,6 +37,23 @@ test("a change tells every listener at once and is written whole, after the one 
   stop();
   await store.set({ openIn: "nyte" });
   expect(heard).toHaveLength(2);
+});
+
+test("updates install on their own until the owner turns that off, and the choice is kept", async () => {
+  const writes: string[] = [];
+  const store = generalSettingsStore(
+    "/userData/general.json",
+    () => JSON.stringify({ openIn: "nyte", startWith: "code" }),
+    async (_path, text) => {
+      writes.push(text);
+    },
+  );
+
+  expect(store.get().installUpdates).toBe(true);
+  await store.set({ installUpdates: false });
+  const reopened = generalSettingsStore("/userData/general.json", () => writes[0] ?? "");
+
+  expect(reopened.get()).toEqual({ openIn: "nyte", startWith: "code", installUpdates: false });
 });
 
 test("the Code folder is kept only when it changes, and isn't a setting windows see", async () => {

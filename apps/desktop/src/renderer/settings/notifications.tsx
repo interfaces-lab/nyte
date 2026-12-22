@@ -1,13 +1,11 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ApiJSON as Json, SettingsSetting } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
-import { Toggle } from "@nyte-ai/ui/toggle";
-import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { toast } from "@nyte-ai/ui/toast";
 import type { ReactElement } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
+import { SettingsSection, SettingsSwitchRow } from "./rows.tsx";
 import { chosenValues } from "./server-settings.tsx";
 
 /** A setting to change and its new value, as `settings.set` takes it. */
@@ -97,40 +95,46 @@ export function NotificationsSettings({
   if (when === undefined && subagents === undefined && dock === undefined) return null;
 
   return (
-    <SettingsSection>
+    <>
       {when !== undefined && (
-        <SettingsRow
-          title="Notify me when a chat"
-          description="Pick none to turn notifications off"
-        >
-          <ToggleGroup
-            multiple
-            aria-label="Notify me when a chat"
-            value={[...when]}
-            onValueChange={(values) => change.mutate(notifyWhenChanges(settings, values))}
-          >
-            {WHEN.map((entry) => (
-              <Toggle key={entry.value} value={entry.value} size="sm">
-                {entry.label}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-        </SettingsRow>
+        <SettingsSection title="Notify Me When a Chat">
+          {WHEN.map((entry) => (
+            <SettingsSwitchRow
+              key={entry.value}
+              title={entry.label}
+              checked={when.includes(entry.value)}
+              onCheckedChange={(checked) =>
+                change.mutate(
+                  notifyWhenChanges(
+                    settings,
+                    checked
+                      ? [...when, entry.value]
+                      : when.filter((value) => value !== entry.value),
+                  ),
+                )
+              }
+            />
+          ))}
+        </SettingsSection>
       )}
-      {subagents !== undefined && (
-        <SettingsSwitchRow
-          title="Include subagent chats"
-          checked={on(subagents)}
-          onCheckedChange={(value) => change.mutate([{ id: subagents.id, value }])}
-        />
+      {(subagents !== undefined || dock !== undefined) && (
+        <SettingsSection>
+          {subagents !== undefined && (
+            <SettingsSwitchRow
+              title="Include subagent chats"
+              checked={on(subagents)}
+              onCheckedChange={(value) => change.mutate([{ id: subagents.id, value }])}
+            />
+          )}
+          {dock !== undefined && (
+            <SettingsSwitchRow
+              title="Badge the Dock icon"
+              checked={on(dock)}
+              onCheckedChange={(value) => change.mutate([{ id: dock.id, value }])}
+            />
+          )}
+        </SettingsSection>
       )}
-      {dock !== undefined && (
-        <SettingsSwitchRow
-          title="Badge the Dock icon"
-          checked={on(dock)}
-          onCheckedChange={(value) => change.mutate([{ id: dock.id, value }])}
-        />
-      )}
-    </SettingsSection>
+    </>
   );
 }

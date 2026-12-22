@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { stageCli } from "./native/cli.ts";
-import { readServerDrift, restartServer, startServer, stopServer } from "./server-control.ts";
+import {
+  readServerDrift,
+  restartIfSafe,
+  restartServer,
+  startServer,
+  stopServer,
+} from "./server-control.ts";
 import type { ServerControl } from "./server-control.ts";
 
 const folders: string[] = [];
@@ -26,6 +32,7 @@ function fakeNyteScript(version: string, build: string): string {
     "#!/bin/sh",
     'echo "$0 $*" >> "$NYTE_HOME/calls"',
     `if [ "$1" = --version ]; then echo ${version}; exit 0; fi`,
+    'if [ -f "$NYTE_HOME/refuses" ]; then case "$*" in *--if-safe*) exit "$(cat "$NYTE_HOME/refuses")" ;; esac; fi',
     'case "$2" in',
     `  status) sed 's/"this_build":"[^"]*"/"this_build":"${build}"/' "$NYTE_HOME/status.json" ;;`,
     `  start|restart) echo '${running}' > "$NYTE_HOME/status.json" ;;`,
@@ -119,6 +126,28 @@ describe("server control", () => {
       `${app.nyte} server stop --home ${app.control.command.nyteHome}`,
     ]);
     await expect(readServerDrift(app.control)).resolves.toEqual({ running: undefined, installed });
+  });
+
+  test("a safe restart leaves a server that refuses running, and tells a refusal from a failure", async () => {
+    const running = { version: "1.1.0", build: "bbb" };
+    const app = await setUp(installed, running);
+    const refuses = join(app.control.command.nyteHome, "refuses");
+
+    await writeFile(refuses, "3");
+    await expect(restartIfSafe(app.control)).resolves.toBe(false);
+    await expect(readServerDrift(app.control)).resolves.toEqual({ running, installed });
+    expect(app.reload).not.toHaveBeenCalled();
+
+    await writeFile(refuses, "1");
+    await expect(restartIfSafe(app.control)).rejects.toThrow("Command failed");
+    expect(app.reload).not.toHaveBeenCalled();
+
+    await rm(refuses);
+    await expect(restartIfSafe(app.control)).resolves.toBe(true);
+    expect(app.reload).toHaveBeenCalledOnce();
+    expect(await app.calls()).toContain(
+      `${app.nyte} server restart --home ${app.control.command.nyteHome} --node ${process.execPath} --if-safe`,
+    );
   });
 
   test("drift names the build that runs and the one this app would start", async () => {

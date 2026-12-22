@@ -31,9 +31,9 @@ const rows: readonly {
     tray: { status: "issues", issues: ["engine"] },
   },
   {
-    name: "another build, busy, left until nothing runs on it",
+    name: "another build that works on until it can restart, which is no trouble",
     probe: { ...RUNNING, stale: true },
-    tray: { status: "issues", issues: ["update-host"] },
+    tray: { status: "running", issues: ["update-host"] },
   },
   {
     name: "a server the app is starting or replacing",

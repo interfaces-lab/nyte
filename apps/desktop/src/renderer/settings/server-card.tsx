@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { Popover } from "@nyte-ai/ui/popover";
+import { Row } from "@nyte-ai/ui/row";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -15,11 +16,12 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { useMutation } from "../lib/use-mutation.ts";
+import { useFinishUpdate } from "../sidebar/finish-update.tsx";
+import { waitSentence } from "../sidebar/server-update.ts";
 import { developerMode } from "./general.tsx";
 import { NyteAppIcon } from "./app-icon.tsx";
 import { SettingsCardHead, SettingsSection } from "./rows.tsx";
 import type { ServerState, ServerStatus } from "./server-state.ts";
-import { drifted } from "./server-state.ts";
 import { losesWork, readServerWork, workSentence } from "./server-work.ts";
 
 /** What `server.watch` says of the running server. */
@@ -153,19 +155,23 @@ function ServerFacts({
   );
 }
 
-function serverDetail(server: ServerState, info: ServerInfo | undefined, now: number): string {
-  const running = server.drift?.running;
-  const installed = server.drift?.installed;
-
+function serverDetail(
+  server: ServerState,
+  info: ServerInfo | undefined,
+  now: number,
+  providerName: (provider: string) => string,
+): string {
   switch (server.status) {
     case "update":
-      return `Running ${running?.version ?? ""} · ${installed?.version ?? ""} is installed`;
+      return server.update?.kind === "waiting"
+        ? waitSentence(server.update.on, providerName)
+        : "Finishing the update…";
     case "starting":
       return "Connecting…";
     case "stopped":
       return "Stopped";
     case "running": {
-      const version = info?.version ?? running?.version;
+      const version = info?.version ?? server.drift?.running?.version;
       const uptime =
         info?.started_at === undefined ? undefined : formatUptime(info.started_at, now);
 
@@ -204,7 +210,9 @@ export function ServerStatusDot({ status }: { readonly status: ServerStatus }): 
 /**
  * The card at the top of the Server page: the app's icon, how long the server has run and on which
  * build, and Restart, Stop or Start, over the rows in `children`. Restart and Stop ask first only
- * when the server says work would be lost. `providerName` names the providers in that question.
+ * when the server says work would be lost. While the server has an update to finish, the card says
+ * what it waits for instead, with Finish Now in Restart's place. `providerName` names the providers
+ * in the questions and the wait.
  */
 export function ServerCard({
   connection,
@@ -257,8 +265,9 @@ export function ServerCard({
     });
   };
 
-  const busy = act.isPending || weighing;
-  const installed = server.drift?.installed;
+  const finish = useFinishUpdate({ connection, update: server.update, providerName });
+  const waiting = server.status === "update" && server.update?.kind === "waiting";
+  const busy = act.isPending || weighing || finish.busy || server.update?.kind === "restarting";
   const web = bridge.platform === "web";
 
   return (
@@ -269,11 +278,11 @@ export function ServerCard({
         detail={
           <>
             <ServerStatusDot status={server.status} />
-            <span {...props(styles.status)}>
+            <Row.Description xstyle={styles.status}>
               {act.isPending && act.variables !== undefined
                 ? PENDING[act.variables]
-                : serverDetail(server, info, now)}
-            </span>
+                : serverDetail(server, info, now, providerName)}
+            </Row.Description>
             {server.status !== "stopped" && <ServerFacts server={server} info={info} />}
           </>
         }
@@ -291,15 +300,16 @@ export function ServerCard({
         )}
         {!web && server.status !== "stopped" && (
           <>
-            {drifted(server.drift) && installed !== undefined ? (
+            {waiting ? (
               <Button
                 variant="solid"
                 tone="primary"
                 pill
+                loading={finish.busy}
                 disabled={busy}
-                onClick={() => weigh("restart")}
+                onClick={finish.press}
               >
-                Restart to Use {installed.version}
+                {finish.label}
               </Button>
             ) : (
               <Button variant="outline" pill disabled={busy} onClick={() => weigh("restart")}>
@@ -319,6 +329,7 @@ export function ServerCard({
         )}
       </SettingsCardHead>
       {children}
+      {finish.dialog}
       {asking !== undefined && (
         <ConfirmDialog
           open

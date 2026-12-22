@@ -1,5 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ModelsView, SettingsSetting, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import type { SettingsSetting } from "@nyte-ai/sdk/server";
 import { settingValue } from "@nyte-ai/sdk/view";
 import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
@@ -11,8 +11,6 @@ import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { errorMessage } from "../../shared/error-message.ts";
-import { useMutation } from "../lib/use-mutation.ts";
-import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { ProvidersSettings } from "./providers.tsx";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 import { SavedSecretsSection } from "./secrets.tsx";
@@ -26,50 +24,6 @@ const styles = create({
   secrets: { width: 640, maxWidth: "calc(100vw - 48px)" },
   key: { display: "flex", flexDirection: "column", gap: space.s3 },
 });
-
-function DefaultModel({
-  connection,
-  modelsView,
-  catalog,
-  catalogError,
-}: {
-  readonly connection: Connection;
-  readonly modelsView: ModelsView | undefined;
-  readonly catalog: ModelCatalog | undefined;
-  readonly catalogError: string | undefined;
-}): ReactElement {
-  const setPreference = useMutation({
-    mutationFn: (input: { readonly model: StoreModel; readonly thinking: StoreThinking }) =>
-      connection.call("models.set_default", input),
-    onError: () =>
-      toast.add({ type: "error", title: "Couldn't save model preferences. Try again." }),
-  });
-  const listed = catalog?.models.some((option) => option.listed) ?? false;
-
-  return (
-    <SettingsSection>
-      <SettingsRow
-        title="Default model"
-        controlWidth="wide"
-        description={
-          catalogError !== undefined
-            ? "Couldn't load the model catalog. Try again"
-            : catalog !== undefined && !listed
-              ? "Add a provider below to choose one"
-              : "For chats that don't pick their own"
-        }
-      >
-        <ChatModelChip
-          modelsView={modelsView}
-          model={undefined}
-          thinking={undefined}
-          disabled={setPreference.isPending}
-          onSelect={(model, thinking) => setPreference.mutate({ model, thinking })}
-        />
-      </SettingsRow>
-    </SettingsSection>
-  );
-}
 
 /**
  * Where web search goes and whether its key is saved, read from the provider and key settings.
@@ -217,30 +171,22 @@ function SavedSecretsRow({ connection }: { readonly connection: Connection }): R
 }
 
 /**
- * The Models page: the model new chats start on, the providers that serve them, where web search
- * goes, and the secrets agents saved. The server keeps them, so every device shares them.
+ * The Models page: the providers that serve models, where web search goes, and the secrets agents
+ * saved. The server keeps them, so every device shares them.
  */
 export function ModelsSettings({
   connection,
-  modelsView,
   catalog,
   catalogError,
   settings,
 }: {
   readonly connection: Connection;
-  readonly modelsView: ModelsView | undefined;
   readonly catalog: ModelCatalog | undefined;
   readonly catalogError: string | undefined;
   readonly settings: readonly SettingsSetting[];
 }): ReactElement {
   return (
     <>
-      <DefaultModel
-        connection={connection}
-        modelsView={modelsView}
-        catalog={catalog}
-        catalogError={catalogError}
-      />
       <ProvidersSettings connection={connection} catalog={catalog} error={catalogError} />
       <SettingsSection>
         <WebSearchRow connection={connection} settings={settings} />

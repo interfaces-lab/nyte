@@ -40,7 +40,7 @@ export const USAGE = `Usage:
   pnpm install:desktop [--head]  build the app around the installed server, engine and TUI, and stage it
   pnpm install:server [--head]   build the app, server, engine and TUI, and stage them
 
-Nothing stops. Settings → Updates restarts the app into the staged build, and
+Nothing stops. Settings → General restarts the app into the staged build, and
 Settings → Server restarts the server into its new version. With no app or no
 server running, the build goes straight to /Applications.
 

@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import {
   appendFile,
   chmod,
-  copyFile,
   mkdir,
   readFile,
   readdir,
@@ -16,6 +15,13 @@ import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { compareVersions } from "../../shared/versions.ts";
+import {
+  cloneTree,
+  heldTemporary,
+  removeLeftovers,
+  removeWhole,
+  temporaryBeside,
+} from "./clone.ts";
 
 const execute = promisify(execFile);
 
@@ -56,6 +62,7 @@ export function stagedNyte(stages: string, version: string): string {
  * `stages`, and resolves to the staged `nyte`. The server and the login agent run from that copy,
  * so replacing the app's bundle never pulls files out from under a running server. Each version is
  * staged once. An existing stage is never written again, because a server may be running from it.
+ * On macOS the files are clones, which take no disk until an update replaces the bundle.
  */
 export async function stageCli(options: {
   readonly resources: string;
@@ -67,13 +74,14 @@ export async function stageCli(options: {
 
   if ((await stat(staged).catch(() => undefined))?.isFile() === true) return staged;
   await mkdir(directory, { recursive: true });
+  await removeLeftovers(directory);
 
   for (const name of STAGED) {
     const target = join(directory, name);
-    const temporary = `${target}.tmp`;
+    const temporary = temporaryBeside(target);
 
     try {
-      await copyFile(join(options.resources, name), temporary);
+      await cloneTree(join(options.resources, name), temporary);
       await chmod(temporary, 0o755);
       await rename(temporary, target);
     } catch (cause) {
@@ -95,7 +103,8 @@ export async function stageCli(options: {
  * user installs it.
  *
  * Then every stage is removed except this app's, the one `~/.nyte/bin/nyte` points at, and those of
- * the `nyte` paths in `keep`, such as the running server's and the login agent's.
+ * the `nyte` paths in `keep`, such as the running server's and the login agent's. A stage goes with
+ * the runtime in it.
  */
 export async function adoptStagedCli(
   nyteHome: string,
@@ -118,8 +127,8 @@ export async function adoptStagedCli(
   );
 
   for (const entry of await readdir(stages)) {
-    if (!kept.has(join(stages, entry))) {
-      await rm(join(stages, entry), { recursive: true, force: true });
+    if (!kept.has(join(stages, entry)) && !heldTemporary(entry)) {
+      await removeWhole(join(stages, entry));
     }
   }
 }
