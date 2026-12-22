@@ -32,14 +32,6 @@ async function callReply(connection: Connection, effect: RepliedCall): Promise<F
   const rpc = connection.call.bind(connection);
 
   switch (effect.method) {
-    case "work.list":
-      return {
-        kind: "work-event",
-        chat: effect.params.chat,
-        turn: effect.params.turn,
-        generation: effect.reply.generation,
-        event: await rpc(effect.method, effect.params),
-      };
     case "turns.list":
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     case "entries.read":
@@ -209,20 +201,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
     "watch-chats": ({ limit }) => watchChats(limit),
 
-    async "watch-work"({ chat, turn, generation }) {
-      const signal = onlyStream("work");
-
-      if (turn === null) return;
-
-      await unlessChatMovedOn(async () => {
-        const events = connection.watch("work.watch", { chat, turn }, { signal });
-
-        for await (const event of events) {
-          dispatch({ kind: "work-event", chat, generation, turn, event });
-        }
-      });
-    },
-
     async "read-whole"({ chat, entries }) {
       const texts = await Promise.all(
         entries.map((entry) =>
@@ -274,7 +252,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
       const send = async (): Promise<void> => dispatch(await callReply(connection, effect));
 
-      if (effect.method === "turns.list" || effect.method === "work.list") {
+      if (effect.method === "turns.list") {
         await unlessChatMovedOn(send);
       } else {
         await send();

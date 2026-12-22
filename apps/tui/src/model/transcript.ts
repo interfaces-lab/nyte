@@ -13,7 +13,7 @@ import type { Span } from "../lib/mentions.ts";
 import { toolCard } from "../lib/tool-card.ts";
 import type { ToolCardModel } from "../lib/tool-card.ts";
 import { liveRun } from "./chat.ts";
-import type { ChatView, TurnWork } from "./chat.ts";
+import type { ChatView } from "./chat.ts";
 
 export type Block =
   | {
@@ -130,21 +130,11 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
       latest === undefined
         ? undefined
         : (active?.id ?? view.runs.get(latest.run)?.id ?? latest.run);
-    const latestWork = latest === undefined ? undefined : view.work.get(latest.id);
-    const workLive = latestWork?.live ?? undefined;
-    const viewLive = view.live ?? undefined;
-    const live =
-      latest === undefined
-        ? undefined
-        : workLive?.run === latestRunId
-          ? workLive
-          : viewLive?.run === latestRunId
-            ? viewLive
-            : undefined;
+    const live = view.live !== null && view.live.run === latestRunId ? view.live : undefined;
     const work = new Map<IdEntry, TurnSteps>();
 
     for (const turn of visible) {
-      work.set(turn.id, { status: "ready", data: { steps: view.work.get(turn.id)?.steps ?? [] } });
+      work.set(turn.id, { status: "ready", data: { steps: turn.steps } });
     }
 
     const views = transcriptTurns({
@@ -155,11 +145,9 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
     });
 
     for (const turnView of views) {
-      const turnWork = view.work.get(turnView.turn.id) ?? null;
-
       turns.push({
         key: turnView.turn.id,
-        blocks: turnBlocks(turnView, turnWork, input),
+        blocks: turnBlocks(turnView, input),
         status: turnView.lastOfRun
           ? turnStatus(
               turnView,
@@ -192,11 +180,7 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
   return model;
 }
 
-function turnBlocks(
-  turnView: TurnView,
-  work: TurnWork | null,
-  input: TranscriptInput,
-): readonly Block[] {
+function turnBlocks(turnView: TurnView, input: TranscriptInput): readonly Block[] {
   const { turn } = turnView;
   const blocks: Block[] = [];
 
@@ -210,7 +194,7 @@ function turnBlocks(
     });
   }
 
-  if (work !== null && work.earlier !== null) {
+  if (turn.earlier_steps !== undefined) {
     blocks.push({
       kind: "note",
       key: `${turn.id}:earlier`,

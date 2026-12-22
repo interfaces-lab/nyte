@@ -500,8 +500,6 @@ function chosenChat(state: State, closed: State, id: string): Step {
 
 /** Puts the chat `id`, which the server has, on screen in place of the open one. */
 export function openChat(state: State, id: string): Step {
-  const view = state.chat.view;
-
   return stay(
     {
       ...emptied(state),
@@ -514,7 +512,6 @@ export function openChat(state: State, id: string): Step {
     ...discardSent(state),
     CLEAR,
     { kind: "follow", chat: id },
-    { kind: "watch-work", chat: state.chat.id, turn: null, generation: view?.generation ?? 0 },
     FOCUS,
   );
 }

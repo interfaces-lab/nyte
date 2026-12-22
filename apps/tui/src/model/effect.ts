@@ -32,7 +32,6 @@ interface CallWith<M extends Method, Meta = null> {
  */
 export type RepliedCall =
   | CallWith<"turns.list", { readonly generation: number }>
-  | CallWith<"work.list", { readonly generation: number }>
   | CallWith<"entries.read", { readonly purpose: EntryPurpose }>
   | CallWith<"entries.list">
   | CallWith<"catalog.watch">
@@ -60,12 +59,6 @@ export type CallEffect =
 export type Effect =
   | { readonly kind: "follow"; readonly chat: IdChat }
   | { readonly kind: "watch-chats"; readonly limit: number }
-  | {
-      readonly kind: "watch-work";
-      readonly chat: IdChat;
-      readonly turn: IdEntry | null;
-      readonly generation: number;
-    }
   | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "new-chat"; readonly draft: string }
   | {

@@ -17,7 +17,7 @@ import {
   runState,
   takenBack,
 } from "@nyte-ai/sdk/view";
-import { applyChatEvent, applyTurnsPage, applyWorkEvent, liveRun, userTurns } from "./chat.ts";
+import { applyChatEvent, applyTurnsPage, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import { dialogItems } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
@@ -46,7 +46,6 @@ import {
   editWith,
   emptied,
   FOCUS,
-  followWork,
   interrupt,
   mentionable,
   readEarlier,
@@ -103,8 +102,6 @@ function fact(state: State, msg: Fact): Step {
       return chatsArrived(state, msg.event.chats, msg.event.more === true);
     case "chat-event":
       return msg.chat === state.chat.id ? landed(chatArrived(state, msg)) : stay(state);
-    case "work-event":
-      return workArrived(state, msg);
     case "replied":
       return replied(state, msg);
     case "chat-missing":
@@ -251,12 +248,6 @@ function fact(state: State, msg: Fact): Step {
         CLEAR,
         FOCUS,
         ...(state.folderResolved ? [{ kind: "watch-git", folder: state.cwd } as const] : []),
-        {
-          kind: "watch-work",
-          chat: state.chat.id,
-          turn: null,
-          generation: state.chat.view?.generation ?? 0,
-        },
       );
     case "outbox":
       return outboxChanged(state, msg.unsent);
@@ -597,9 +588,7 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     });
   }
 
-  effects.push(...workToFollow(state.chat.id, before, view));
-
-  return stay(
+  return readWhole(
     {
       ...state,
       chat: { id: state.chat.id, created: true, view },
@@ -607,27 +596,6 @@ function chatArrived(state: State, msg: Extract<Fact, { readonly kind: "chat-eve
     },
     ...effects,
   );
-}
-
-function workToFollow(chat: string, before: ChatView | null, view: ChatView): readonly Effect[] {
-  if (before === null || before.generation !== view.generation) return followWork(chat, view);
-  const was = before.turns.at(-1);
-  const latest = view.turns.at(-1);
-
-  if (latest === undefined || was?.id === latest.id) return [];
-  const held = new Set(before.turns.map((turn) => turn.id));
-  const generation = view.generation;
-
-  const reads = view.turns
-    .filter((turn) => turn !== latest && (!held.has(turn.id) || turn.id === was?.id))
-    .map((turn): Effect => ({
-      kind: "call",
-      method: "work.list",
-      params: { chat, turn: turn.id },
-      reply: { generation },
-    }));
-
-  return [...reads, { kind: "watch-work", chat, turn: latest.id, generation }];
 }
 
 function viewFor(state: State, chat: string, generation: number): ChatView | null {
@@ -647,25 +615,8 @@ function turnsArrived(
   const view = viewFor(state, msg.params.chat, msg.reply.generation);
 
   if (view === null || view.earlier !== msg.params.before) return stay(state);
-  const reads = msg.result.turns.map((turn): Effect => ({
-    kind: "call",
-    method: "work.list",
-    params: { chat: msg.params.chat, turn: turn.id },
-    reply: { generation: msg.reply.generation },
-  }));
 
-  return stay(withView(state, applyTurnsPage(view, msg.result)), ...reads);
-}
-
-function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-event" }>): Step {
-  const view = viewFor(state, msg.chat, msg.generation);
-
-  if (view === null || !view.turns.some((turn) => turn.id === msg.turn)) return stay(state);
-  const work = new Map(view.work);
-  const turnWork = applyWorkEvent(msg.event);
-  work.set(msg.turn, turnWork);
-
-  return readWhole(withView(state, { ...view, work }));
+  return readWhole(withView(state, applyTurnsPage(view, msg.result)));
 }
 
 function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-read" }>): Step {

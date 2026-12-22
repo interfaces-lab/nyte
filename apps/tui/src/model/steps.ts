@@ -9,7 +9,6 @@ import type { MentionPath, RankedMention } from "@nyte-ai/sdk/view";
 import { shownMentions } from "../lib/mentions.ts";
 import type { Mentionable } from "../lib/mentions.ts";
 import { liveRun, userTurns } from "./chat.ts";
-import type { ChatView } from "./chat.ts";
 import { NO_PASTES } from "./pastes.ts";
 import { listDialog, offered } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
@@ -312,25 +311,6 @@ export function editWith(state: State, turn: string, sent: string): Step {
   );
 }
 
-/** Follows the work of every turn held: one read per turn, and a watch on the latest. */
-export function followWork(chat: string, view: ChatView): readonly Effect[] {
-  const latest = view.turns.at(-1);
-  const generation = view.generation;
-
-  return [
-    ...view.turns
-      .filter((turn) => turn !== latest)
-      .map((turn): Effect => ({
-        kind: "call",
-        method: "work.list",
-        params: { chat, turn: turn.id },
-        reply: { generation },
-      })),
-    { kind: "watch-work", chat, turn: latest?.id ?? null, generation },
-  ];
-}
-
-/** Shows tool output and diffs whole, or as previews again. */
 export function toggleExpanded(state: State): Step {
   const expanded = !state.expanded;
 
@@ -349,8 +329,8 @@ export function readWhole(state: State, ...effects: Effect[]): Step {
 
   const unread = [
     ...new Set(
-      [...view.work.values()]
-        .flatMap((work) => work.steps)
+      view.turns
+        .flatMap((turn) => turn.steps)
         .flatMap((step) =>
           step.kind === "tool" &&
           step.clipped !== undefined &&

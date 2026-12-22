@@ -100,9 +100,6 @@ test("a settled command's multi-line output stays on its own card and never leak
       inbox: [],
     };
 
-    mounted.store.dispatch({ kind: "chat-event", chat: CHAT, event: chatEvent });
-    const generation = mounted.store.state().chat.view?.generation ?? 1;
-
     const branch: ChatsStep = {
       key: "call:a",
       created_at: AT,
@@ -146,11 +143,9 @@ test("a settled command's multi-line output stays on its own card and never leak
       [branch, doneLs, pwd],
     ]) {
       mounted.store.dispatch({
-        kind: "work-event",
+        kind: "chat-event",
         chat: CHAT,
-        generation,
-        turn: TURN,
-        event: { steps },
+        event: { ...chatEvent, turns: chatEvent.turns.map((turn) => ({ ...turn, steps })) },
       });
       await mounted.setup.renderOnce();
     }
@@ -201,24 +196,6 @@ test("ctrl+o expand and collapse resyncs DiffView gutters to match a fresh mount
   afterLines[104] = "const x105 = 999;";
   afterLines[105] = "const x106 = 999;";
 
-  const chatEvent: ChatsChange = {
-    chat: { id: CHAT, title: "Gutter", folder: "/work", held: false },
-    head: TURN,
-    read_through: "1",
-    turns: [
-      {
-        id: TURN,
-        created_at: AT,
-        sequence: "1",
-        run: RUN,
-        text: "Edit",
-        work: { steps: 1, calls: 1 },
-        steps: [],
-      },
-    ],
-    runs: [{ id: RUN, created_at: AT, ended_at: AT, status: "completed" }],
-    inbox: [],
-  };
   const step: ChatsStep = {
     key: "call:edit-multi",
     created_at: AT,
@@ -235,6 +212,24 @@ test("ctrl+o expand and collapse resyncs DiffView gutters to match a fresh mount
     outcome: "ok",
     edits: [{ path: "/work/src/big.txt", status: "modified", added: 2, removed: 2 }],
   };
+  const chatEvent: ChatsChange = {
+    chat: { id: CHAT, title: "Gutter", folder: "/work", held: false },
+    head: TURN,
+    read_through: "1",
+    turns: [
+      {
+        id: TURN,
+        created_at: AT,
+        sequence: "1",
+        run: RUN,
+        text: "Edit",
+        work: { steps: 1, calls: 1 },
+        steps: [step],
+      },
+    ],
+    runs: [{ id: RUN, created_at: AT, ended_at: AT, status: "completed" }],
+    inbox: [],
+  };
 
   const toggled = await mountTranscript({ expanded: false });
   const freshExpanded = await mountTranscript({ expanded: true });
@@ -242,15 +237,6 @@ test("ctrl+o expand and collapse resyncs DiffView gutters to match a fresh mount
   try {
     for (const mounted of [toggled, freshExpanded]) {
       mounted.store.dispatch({ kind: "chat-event", chat: CHAT, event: chatEvent });
-      const generation = mounted.store.state().chat.view?.generation ?? 1;
-
-      mounted.store.dispatch({
-        kind: "work-event",
-        chat: CHAT,
-        generation,
-        turn: TURN,
-        event: { steps: [step] },
-      });
       await mounted.setup.renderOnce();
     }
 

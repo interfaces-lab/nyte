@@ -3,23 +3,13 @@ import type {
   ChatsChatHeader,
   ChatsLive,
   ChatsRunView,
-  ChatsStep,
   ChatsTurn,
   ChatsTurns,
-  ChatsWorkChange,
   IdEntry,
   IdRun,
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import { runIsActive } from "@nyte-ai/sdk/view";
-
-/** The steps one turn's run took, as `work.list` or `work.watch` last sent them. */
-export interface TurnWork {
-  readonly steps: readonly ChatsStep[];
-  readonly earlier: string | null;
-  /** What the run is streaming now, before it becomes a step. Null when nothing streams. */
-  readonly live: ChatsLive | null;
-}
 
 export interface ChatView {
   readonly info: ChatsChatHeader;
@@ -34,7 +24,6 @@ export interface ChatView {
   readonly waitingIds: readonly IdEntry[];
   /** What the chat's run is streaming now. Null when nothing streams. */
   readonly live: ChatsLive | null;
-  readonly work: ReadonlyMap<IdEntry, TurnWork>;
   readonly generation: number;
 }
 
@@ -70,7 +59,6 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
       older: [],
       runs: new Map(sentRuns.map((run) => [run.id, run])),
       earlier: event.earlier ?? null,
-      work: new Map(),
       generation: (view?.generation ?? 0) + 1,
     };
   }
@@ -90,7 +78,6 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
     older: view.older,
     runs,
     earlier: view.older.length === 0 ? (event.earlier ?? null) : view.earlier,
-    work: view.work,
     generation: view.generation,
   };
 }
@@ -109,16 +96,6 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-/** Reads a `work.list` reply or `work.watch` event as a turn's work. Each event holds the whole work. */
-export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
-  return {
-    steps: event.steps ?? [],
-    earlier: event.earlier ?? null,
-    live: event.live ?? null,
-  };
-}
-
-/** The newest run in the view that is still going: queued, running, stopping or unresponsive. */
 export function liveRun(view: ChatView | null): ChatsRunView | null {
   if (view === null) return null;
   let found: ChatsRunView | null = null;

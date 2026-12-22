@@ -2,7 +2,6 @@ import type {
   ActivityRecord,
   ChatsChange,
   ChatsListChange,
-  ChatsWorkChange,
   IdChat,
   IdEntry,
   Method,
@@ -53,8 +52,7 @@ type ReplyFactOf<C extends RepliedCall> = C extends {
     }
   : never;
 
-/** The result of a {@link RepliedCall}, with the method, params and `reply` it was made with. */
-export type ReplyFact = ReplyFactOf<Exclude<RepliedCall, { readonly method: "work.list" }>>;
+export type ReplyFact = ReplyFactOf<RepliedCall>;
 
 /** Something that happened outside the person's hands: a server event, a call's result, the connection or the terminal. */
 export type Fact =
@@ -62,13 +60,6 @@ export type Fact =
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
   | { readonly kind: "chat-event"; readonly chat: IdChat; readonly event: ChatsChange }
-  | {
-      readonly kind: "work-event";
-      readonly chat: IdChat;
-      readonly generation: number;
-      readonly turn: IdEntry;
-      readonly event: ChatsWorkChange;
-    }
   | ReplyFact
   | { readonly kind: "chat-missing"; readonly chat: IdChat; readonly message: string }
   | { readonly kind: "git-event"; readonly folder: string; readonly event: WorkspaceChange }

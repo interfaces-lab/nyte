@@ -99,19 +99,21 @@ function turn(t: number, run: typeof RUN_DONE | typeof RUN_LIVE): ChatsTurn {
     run,
     text: `Please fix @file:///work/src/file${String(t)}.ts and run [$test](/skills/test)`,
     work: { steps: 10 },
-    steps: [],
+    steps: steps(t),
     ...(run === RUN_DONE ? { answer: { id: id(50_000 + t), created_at: AT, text: ANSWER } } : {}),
   };
 }
+
+const SHOWN = Array.from({ length: TURNS }, (_, i) =>
+  turn(i + 1, i + 1 === TURNS ? RUN_LIVE : RUN_DONE),
+);
 
 function snapshot(live: string): ChatsChange {
   return {
     chat: { id: CHAT, title: "Long chat", folder: "/work", held: false },
     head: id(TURNS),
     read_through: "0",
-    turns: Array.from({ length: TURNS }, (_, i) =>
-      turn(i + 1, i + 1 === TURNS ? RUN_LIVE : RUN_DONE),
-    ),
+    turns: SHOWN,
     runs: [
       { id: RUN_DONE, created_at: AT, ended_at: "2026-12-05T00:01:00Z", status: "completed" },
       { id: RUN_LIVE, created_at: AT, status: "running" },
@@ -137,12 +139,6 @@ function build(): State {
   };
 
   apply({ kind: "chat-event", chat: CHAT, event: snapshot("Starting") });
-  const generation = state.chat.view?.generation ?? 0;
-
-  for (let t = 1; t <= TURNS; t++) {
-    apply({ kind: "work-event", chat: CHAT, generation, turn: id(t), event: { steps: steps(t) } });
-  }
-
   apply({
     kind: "replied",
     method: "files.watch",
