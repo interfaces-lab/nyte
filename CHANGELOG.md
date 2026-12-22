@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.4.2 — 2026-12-22
+
+Nyte 0.4.2 gives Settings its own window, lets agents draw interactive canvases in a reply, and adds language features to Nyte Code.
+
+### Chats
+
+- A Stop before the agent has answered gives your message back to the composer.
+- Chats can start in a worktree, and one in a worktree belongs to its repository's project. The sidebar shows projects, and an eye shows every chat by status.
+- Replies draw interactive canvases in place while they stream. A canvas keeps every version and what you set in it.
+- A background job reports to its chat when it ends, and a chat is told when a server restart ended its job.
+- A run the server cut off goes on from where it was. An agent taking over a chat is told what it missed.
+- The last model used is the default for new chats.
+
+### Nyte Code
+
+- Language features: Go to Symbol, Type Definition and Implementations, Show Call Hierarchy, parameter hints, snippets, and moving a file updates its imports.
+- A Markdown file shows as an editable document or as source.
+- Agent edits are reviewed inline, and Changes takes comments on lines.
+- Nyte Code and the main window share unsaved text, so one file has one version in both.
+
+### Desktop
+
+- Settings is a window of its own, with themes made from an accent color and presets.
+- Quitting Nyte stops its server, and nothing starts at login. Text typed while the server stops is kept.
+- Updates install in the background, and the server restarts only when you say so.
+- A reload keeps each window's panes, browser tabs, terminals and folder.
+- The browser opens local files, shows pages at a device's size, and shares a page with a chat.
+
+### iPhone
+
+- This release works with the new Nyte for iPhone. The iPhone app says which side needs an update when the two are too far apart.
+
+### Server
+
+- Memory is bounded and reported in `nyte server status`, and a power cut can't damage the database.
+- `nyte server restart --if-safe` restarts only when nothing would be lost, and otherwise leaves the server running.
+
 ## v0.4.1 — 2026-12-16
 
 Nyte 0.4.1 replaces chat tabs with one layout of panes, and makes Nyte Code's terminals editor tabs.
