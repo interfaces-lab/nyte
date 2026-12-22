@@ -52,12 +52,6 @@ export function spaceFlow(items: readonly FlowItem[], axis: "block" | "inline"):
   });
 }
 
-/**
- * Lays its children out in a column or a row.
- *
- * `gap` is in steps of 4 px and snaps to the nearest step on the scale. Kit parts that need more
- * room between them, such as two cards, get it even when `gap` asks for less.
- */
 export function Stack({
   direction = "column",
   gap: asked = 2,
@@ -97,13 +91,6 @@ export function Stack({
 
 const COLUMN_FLOOR = `calc(${space.s1} * ${String(GRID_COLUMN_FLOOR)})`;
 
-/**
- * Lays its children out in equal columns.
- *
- * With `columns="auto"` the grid fits as many columns of at least `minWidth` px as the width
- * allows. With a number it keeps that many columns until each would be narrower than the kit's
- * column floor, then wraps. `gap` snaps to the scale and widens to what the children need.
- */
 export function Grid({
   columns: askedColumns = "auto",
   minWidth = 160,

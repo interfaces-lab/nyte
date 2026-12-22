@@ -133,7 +133,6 @@ const chartTheme = (scheme: Scheme): RechartsTheme => ({
 
 const THEMES = { light: chartTheme("light"), dark: chartTheme("dark") };
 
-/** The kit's chart styling for a hand-built Recharts chart: `<RechartsThemeProvider value={useChartTheme()}>`. */
 export function useChartTheme(): RechartsTheme {
   return THEMES[useColorScheme()];
 }
@@ -164,7 +163,6 @@ const nivoTheme = {
   },
 };
 
-/** @deprecated Charts draw with Recharts now. Use {@link useChartTheme}. */
 export function useNivoTheme(): { readonly theme: typeof nivoTheme; readonly colors: string[] } {
   const scheme = useColorScheme();
 

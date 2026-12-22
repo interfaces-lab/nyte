@@ -31,12 +31,6 @@ function direction(value: string | number): "up" | "down" | "flat" {
   return "flat";
 }
 
-/**
- * A change chip with an arrow, green when the change is good and red when it is bad.
- *
- * The direction comes from the sign `value` is written with, and a positive number gets its plus
- * sign added. Set `invert` when a fall is good, as with cost or latency.
- */
 export function Delta({
   value,
   invert = false,

@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 
 const CLOSE_NAMES = 6;
 
-/** What the layout check says of each name a canvas gave an Icon that the set lacks. */
 export const unknownIcons = new Map<string, string>();
 
 export function Icon(props: {

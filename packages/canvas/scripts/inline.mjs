@@ -25,7 +25,14 @@ if (scriptMatch === null || styleMatch === null) {
   throw new Error("dist/shell/index.html has no module script or stylesheet to inline.");
 }
 
-const script = (await readFile(join(shell, scriptMatch[1]), "utf8")).replaceAll(
+// WARNING: Hermes stores a string with any non-ASCII character at two bytes each, which doubled the iPhone bundle.
+const ascii = (code) =>
+  code.replaceAll(
+    /[^\0-\u007F]/g,
+    (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
+const script = ascii(await readFile(join(shell, scriptMatch[1]), "utf8")).replaceAll(
   "</script",
   String.raw`<\/script`,
 );
@@ -84,7 +91,7 @@ for (const name of Object.keys(LIBRARY_VERSIONS)) {
   if (chunks.length !== 1 || chunks[0].type !== "chunk") {
     throw new Error(`The ${name} library did not build to one module.`);
   }
-  libraries[name] = chunks[0].code;
+  libraries[name] = ascii(chunks[0].code);
 }
 
 await writeFile(

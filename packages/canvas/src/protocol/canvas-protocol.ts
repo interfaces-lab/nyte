@@ -63,10 +63,6 @@ function parseSpans(text: string): readonly CanvasFileSpan[] {
   }
 }
 
-/**
- * The CSS custom properties a host may set on a canvas through its context's styles.
- * {@link sanitizeCanvasVariables} drops every other name.
- */
 export const CANVAS_VARIABLES = [
   "--nyte-font-family-sans",
   "--nyte-font-family-mono",
@@ -88,32 +84,20 @@ export interface CanvasHostContext {
   readonly deviceCapabilities: { readonly touch: boolean; readonly hover: boolean };
 }
 
-/** What the owner set in a canvas, by the key `useCanvasState` keeps each value under. */
 export type CanvasState = Readonly<Record<string, Json>>;
 
 export interface CanvasModule {
   readonly runtime: number;
   readonly code: string;
   readonly title: string;
-  /**
-   * The state the version was saved with. The shell seeds its state store from it, keeping a key
-   * it already holds, so a module swapped into a running shell keeps what the owner set.
-   */
   readonly state?: CanvasState;
-  /**
-   * The module is a draft compiled from a canvas still streaming in. The shell keeps showing the
-   * last draft that rendered when one fails to load or render, and reports no error for it.
-   */
   readonly draft?: boolean;
-  /** The host will ask for a layout check, so the shell notes where each element is written. */
   readonly check?: boolean;
 }
 
-/** A problem the shell's layout check found, such as text that runs past the canvas. */
 export interface CanvasLayoutFinding {
   readonly rule: string;
   readonly component: string;
-  /** Where in the source the component is used, or null when that isn't known. */
   readonly at: string | null;
   readonly measured: number;
   readonly floor: number;
@@ -276,12 +260,10 @@ export function renderNotification(module: CanvasModule): Json {
   };
 }
 
-/** Asks the shell to check the layout of the canvas it shows, at the width it has now. */
 export function checkLayoutNotification(): Json {
   return { jsonrpc: "2.0", method: CHECK_LAYOUT, params: {} };
 }
 
-/** The shell's answer to {@link checkLayoutNotification}. */
 export function layoutNotification(findings: readonly CanvasLayoutFinding[]): Json {
   return {
     jsonrpc: "2.0",
@@ -290,7 +272,6 @@ export function layoutNotification(findings: readonly CanvasLayoutFinding[]): Js
   };
 }
 
-/** The shell's whole state store, sent each time a value in it changes, for the host to save. */
 export function stateNotification(state: CanvasState): Json {
   return { jsonrpc: "2.0", method: STATE, params: { state } };
 }
@@ -649,7 +630,6 @@ function readJson(value: unknown): Json | undefined {
   return json.length === entries.length ? Object.fromEntries(json) : undefined;
 }
 
-/** Reads a canvas state: a JSON object, which is what a host saved or a shell sent. */
 export function readState(value: unknown): CanvasState | undefined {
   const json = readJson(value);
 

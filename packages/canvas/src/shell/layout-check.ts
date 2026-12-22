@@ -46,7 +46,6 @@ const traces = new WeakMap<object, Error>();
 
 const tracing = { on: false };
 
-/** Notes from now on where each element is written, so {@link checkLayout} can say so. */
 export function traceElements(): void {
   tracing.on = true;
 }
@@ -67,7 +66,6 @@ function trace<Made extends { readonly props: unknown }>(element: Made): Made {
   return element;
 }
 
-/** Measures the canvas on show and lists what breaks the layout floor, worst first. */
 export function checkLayout(code: string): CanvasLayoutFinding[] {
   const root = document.getElementById("root") ?? document.body;
 

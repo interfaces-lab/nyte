@@ -82,7 +82,6 @@ const kitNames = new Map<unknown, string>();
 
 let named: Readonly<Record<string, unknown>> = {};
 
-/** Tells the floor which components are the kit's, by the names a canvas imports them under. */
 export function nameKit(kit: Readonly<Record<string, unknown>>): void {
   named = kit;
   kitNames.clear();

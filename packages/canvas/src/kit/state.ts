@@ -17,15 +17,10 @@ function publish(): void {
   for (const listener of listeners) listener();
 }
 
-/** Every value the canvas keeps, by key. */
 export function canvasState(): CanvasState {
   return Object.fromEntries(values);
 }
 
-/**
- * Seeds the store from the state a version was saved with. A key the store holds already keeps
- * its value, so a module swapped into a running shell keeps what the owner set in it.
- */
 export function seedCanvasState(state: CanvasState): void {
   let added = false;
 
@@ -38,7 +33,6 @@ export function seedCanvasState(state: CanvasState): void {
   if (added) publish();
 }
 
-/** Sets what hears each change the canvas makes, for the host to save the store. */
 export function reportCanvasState(listener: () => void): void {
   report = listener;
 }
@@ -59,12 +53,6 @@ function fits<T extends Json>(value: Json, initial: T): value is T {
   return jsonType(value) === jsonType(initial);
 }
 
-/**
- * A value the owner sets in a canvas, such as a slider's position, a toggle or a selection, kept
- * by `key` outside React. It outlives a remount and a new version of the canvas loaded in its
- * place, and the host saves it with the version, so the next version starts from it. A key with no
- * saved value, or one saved with another JSON type than `initial`'s, starts at `initial`.
- */
 export function useCanvasState<T extends Json>(
   key: string,
   initial: T,

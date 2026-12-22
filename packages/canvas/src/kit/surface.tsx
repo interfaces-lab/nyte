@@ -21,12 +21,6 @@ const card = create({
   inset: { minWidth: 0, paddingBlock: space.s3, paddingInline: space.s4 },
 });
 
-/**
- * A raised surface for one idea, with an optional header of title, description and actions.
- *
- * With `padding={0}` edge-to-edge parts such as a table or a chart run to the card's edges under
- * a ruled header, and the other children keep the usual inset.
- */
 export function Card({
   title,
   description,
