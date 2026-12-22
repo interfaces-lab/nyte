@@ -7,13 +7,6 @@ import type { ReactElement, ReactNode } from "react";
 import { useWindowActive } from "../lib/window-active.ts";
 import { titlebarStyles as styles } from "./titlebar.stylex.ts";
 
-/**
- * The sidebar toggle, on the row the traffic lights sit on. It and the lights are the only things
- * pinned to the window. They stay where they are while the sidebar opens and closes under them.
- * The toggle lies over the window, so whichever row is first there starts past it.
- *
- * `attention` marks the toggle while the sidebar is hidden, since the chats that wait are listed there.
- */
 export function WindowHead({
   sidebarOpen,
   mac,
@@ -57,20 +50,13 @@ export function WindowHead({
   );
 }
 
-/**
- * The sidebar's first row, under the traffic lights and the toggle: a strip the window moves by,
- * with the sidebar's own controls (the switch to the app's other window, the editor's sidebar
- * views) beside them. They belong to the sidebar, so hiding it hides them.
- */
 export function SidebarHead({
   open,
   width,
   children,
 }: {
   readonly open: boolean;
-  /** The open sidebar's width. The controls keep it while the sidebar closes over them. */
   readonly width: number;
-  /** The sidebar's controls, each one kept clear of the window's drag region. */
   readonly children?: ReactNode;
 }): ReactElement {
   return (

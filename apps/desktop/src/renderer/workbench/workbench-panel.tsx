@@ -1,9 +1,9 @@
 import { workbenchStyles } from "./workbench.stylex.ts";
 import { props } from "@stylexjs/stylex";
-import { use, useRef } from "react";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ChatsRunView } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -22,19 +22,14 @@ import {
   workbenchSeparatorValue,
   workbenchWidthBounds,
 } from "./width.ts";
-import { browserSurface, tabSlot, WORKBENCH_KINDS } from "./model.ts";
-import type { WorkbenchTab, WorkbenchViewKey } from "./model.ts";
+import { describeKind } from "./kinds.ts";
+import { tabSlot } from "./model.ts";
+import type { WorkbenchViewKey } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
-import type { ChangesTabPatch } from "./view-reducer.ts";
 import { WorkbenchWorkspaceContext } from "./workbench-workspace.tsx";
 import type { WorkbenchWorkspace } from "./workbench-workspace.tsx";
 import { WorkbenchLauncher, WorkbenchRail } from "./workbench-rail.tsx";
-import { ChangesPanel } from "./changes-panel.tsx";
-import { EditorPanel } from "../editor/editor-panel.tsx";
-import { openExternal } from "../lib/open-external.ts";
 import { basename } from "@nyte-ai/sdk/view";
-import { SideChatPanel } from "../side-chat/side-chat-panel.tsx";
-import { CanvasPanel } from "../canvas/canvas-panel.tsx";
 import {
   cardSurface,
   groupDrop,
@@ -43,16 +38,10 @@ import {
   PaneActions,
   PaneBody,
   PaneHeader,
-} from "../shell/pane-chrome.tsx";
-import { SideChatHostContext } from "../side-chat/side-chats.ts";
-import { TerminalPanel } from "../terminal/terminal-panel.tsx";
-import { BrowserPanel } from "../browser/browser-panel.tsx";
-import { closeBrowserTabs } from "../browser/browser-surfaces.ts";
-import { terminalHost } from "../terminal/terminal-host.ts";
-import { holdTerminalHost, restoreTerminalTabs } from "../terminal/terminal-tabs.ts";
+} from "../chrome/pane-chrome.tsx";
 import { closeGroup, slotLabel } from "./slot-actions.ts";
 import { SlotMenuItems } from "./slot-menu.tsx";
-import { useTabNames } from "./tab-names.ts";
+import { holdTabs, TabPanel, useTabNames } from "./tab-views.ts";
 import { holdLayoutHandle, updateFrame, useWorkbenchFrame } from "./workbench-frame.ts";
 import { primaryGroup, WORKBENCH_METRICS } from "./workbench-layout.ts";
 import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
@@ -63,109 +52,6 @@ type ReadyWorkspace = Extract<WorkbenchWorkspace, { readonly kind: "ready" }>;
 const STEP = 0.02;
 
 const LARGE_STEP = 0.1;
-
-function PanelContent({
-  tab,
-  viewKey,
-  visible,
-  sidebarVisible,
-  runs,
-  workspace,
-}: {
-  readonly tab: WorkbenchTab;
-  readonly viewKey: WorkbenchViewKey;
-  readonly visible: boolean;
-  readonly sidebarVisible: boolean;
-  readonly runs: readonly ChatsRunView[] | undefined;
-  readonly workspace: ReadyWorkspace;
-}): ReactElement {
-  const toggleSidebar = (): void =>
-    workbench.dispatch(viewKey, { kind: "toggle-sidebar", slot: tabSlot(tab) });
-
-  if (tab.kind === "file" || tab.kind === "editor") {
-    return (
-      <EditorPanel
-        connection={workspace.connection}
-        viewKey={viewKey}
-        workspace={workspace.workspace}
-        visible={visible}
-        sidebarVisible={sidebarVisible}
-        onToggleSidebar={toggleSidebar}
-      />
-    );
-  }
-
-  if (tab.kind === "terminal") {
-    return (
-      <TerminalPanel
-        tabId={tab.id}
-        terminal={tab.terminal}
-        owner={tab.owner}
-        folder={viewKey}
-        host={terminalHost(workspace.connection)}
-        visible={visible}
-      />
-    );
-  }
-
-  if (tab.kind === "browser") {
-    return (
-      <BrowserPanel
-        surface={browserSurface(tab)}
-        visible={visible}
-        url={tab.url}
-        owner={viewKey}
-        onCloseAll={() => closeBrowserTabs(workbench, viewKey)}
-        onUrlChange={(url) =>
-          workbench.dispatch(viewKey, {
-            kind: "patch",
-            id: tab.id,
-            change: { kind: "browser", patch: { url } },
-          })
-        }
-      />
-    );
-  }
-
-  if (tab.kind === "side") return <SideChatPanel visible={visible} />;
-
-  if (tab.kind === "canvas") {
-    return (
-      <CanvasPanel
-        connection={workspace.connection}
-        chat={tab.chat}
-        canvas={tab.canvas}
-        version={tab.version}
-        visible={visible}
-      />
-    );
-  }
-
-  const change = (patch: ChangesTabPatch): void =>
-    workbench.dispatch(viewKey, {
-      kind: "patch",
-      id: tab.id,
-      change: { kind: "changes", patch },
-    });
-
-  return (
-    <ChangesPanel
-      visible={visible}
-      scope={tab.scope}
-      selectedPath={tab.selectedPath ?? undefined}
-      revealPathRevision={tab.pathRevealRevision}
-      scrollTop={tab.scrollTop}
-      fileTreeVisible={sidebarVisible}
-      runs={runs}
-      onScopeChange={(scope) => change({ scope, selectedPath: null, scrollTop: 0 })}
-      onToggleFileTree={toggleSidebar}
-      onScrollTop={(scrollTop, selectedPath) =>
-        change({ scrollTop: Math.max(0, scrollTop), selectedPath: selectedPath ?? null })
-      }
-      onOpenLink={openExternal}
-    />
-  );
-}
 
 function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): ReactElement {
   const pane = usePane();
@@ -202,7 +88,7 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
                         slot === pane.activeTab && workbenchStyles.groupTabActive,
                       ]}
                     >
-                      <Icon name={WORKBENCH_KINDS[kind].icon} size="md" />
+                      <Icon name={describeKind(kind).icon} size="md" />
                       <span {...props(workbenchStyles.groupTabLabel)}>{label(slot)}</span>
                     </Tabs.Tab>
                   }
@@ -258,55 +144,43 @@ function WorkbenchSlot({
         id={`${viewKey}-panel-${slot}`}
         role="tabpanel"
         aria-labelledby={`${viewKey}-tab-${slot}`}
-        aria-label={WORKBENCH_KINDS[tab.kind === "file" ? "editor" : tab.kind].label}
+        aria-label={describeKind(tab.kind === "file" ? "editor" : tab.kind).label}
       >
-        <PanelContent
+        <TabPanel
           tab={tab}
           viewKey={viewKey}
+          connection={workspace.connection}
+          workspace={workspace.workspace}
           visible={pane.shown}
           sidebarVisible={view.sidebars.includes(slot)}
           runs={runs}
-          workspace={workspace}
+          onToggleSidebar={() => workbench.dispatch(viewKey, { kind: "toggle-sidebar", slot })}
         />
       </PaneBody>
     </>
   );
 }
 
-/**
- * One folder's workbench panel beside a chat: a resizable column at the chat's end side, or the
- * whole stage while it covers the chat. Beside chat panes it is a `card` of its own, like each of
- * them. Its first row is its header: the first group's tabs, then Maximize and Close. Its body is
- * a pane tree of the folder's slots, which the layout engine places as groups parted by hairlines
- * inside the one card. Every group but the first has a header of its own, whose buttons name what
- * they ask of the engine, and closing a group closes its tabs. With no tab, the body offers what
- * to open. When the panel is closed, the rail stands in its place. As a `card` it draws nothing
- * when closed, and the stage seats the rail inside the focused chat's card. A chat pane's toggle
- * switches between the two.
- */
 export function WorkbenchPanel({
   connection,
   folder,
+  chat,
   runs,
   stageWidth,
   covering,
   card = false,
 }: {
   readonly connection: Connection;
-  /** The chat's folder; its view keeps the panel's tabs and width. */
   readonly folder: string;
+  readonly chat: IdChat | undefined;
   readonly runs: readonly ChatsRunView[] | undefined;
-  /** The stage's width in pixels, which bounds the panel's. */
   readonly stageWidth: number;
-  /** The panel takes the whole stage and hides the chat. */
   readonly covering: boolean;
-  /** The panel is a card on the window, a gap from the chat's cards, not a column of the card around it. */
   readonly card?: boolean;
 }): ReactElement | null {
   const viewKey: WorkbenchViewKey = folder;
   const view = useWorkbenchViewState(viewKey);
   const frame = useWorkbenchFrame(viewKey);
-  const chat = use(SideChatHostContext)?.parent;
   const panelRef = useRef<HTMLElement | null>(null);
   const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);
   const stage = stageWidth > 0 ? stageWidth : 2 * WORKBENCH_CENTER_WIDTH_MIN;
@@ -314,8 +188,7 @@ export function WorkbenchPanel({
   const panelWidth = clampWorkbenchWidthToBounds(view.width.pixels, bounds);
   const separator = workbenchSeparatorValue(panelWidth, stage, bounds);
 
-  useMountEffect(() => restoreTerminalTabs(viewKey));
-  useMountEffect(() => holdTerminalHost(viewKey, terminalHost(connection)));
+  useMountEffect(() => holdTabs(viewKey, connection));
 
   const workspace = {
     kind: "ready",

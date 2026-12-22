@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { findGroup } from "../layout/tree.ts";
 import { workbench } from "./store.ts";
+import "../shell/workbench-tabs.ts";
 import { WorkbenchStage } from "./workbench-stage.tsx";
 
 declare global {

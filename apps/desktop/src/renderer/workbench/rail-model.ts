@@ -2,11 +2,10 @@ import type { StoreUsage } from "@nyte-ai/sdk/server";
 import { formatTokens } from "@nyte-ai/sdk/view";
 import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
-import { formatUsd } from "../settings/usage-format.ts";
+import { formatUsd } from "../lib/usage-format.ts";
 import type { ChangeTotals } from "./change-scopes.ts";
 import type { WorkbenchViewKey } from "./model.ts";
 
-/** What a chat spent: its tokens by kind, and their cost in dollars at API prices. */
 export interface ChatSpend {
   readonly input: number;
   readonly output: number;
@@ -16,7 +15,6 @@ export interface ChatSpend {
   readonly cost: number;
 }
 
-/** Adds up what runs or usage entries spent; one that recorded nothing adds nothing. */
 export function chatSpend(usages: readonly (StoreUsage | undefined)[]): ChatSpend {
   const sum = (read: (usage: StoreUsage) => number | undefined): number =>
     usages.reduce((total, usage) => total + ((usage && read(usage)) ?? 0), 0);
@@ -36,12 +34,10 @@ export function chatSpend(usages: readonly (StoreUsage | undefined)[]): ChatSpen
   };
 }
 
-/** The rail's cost row: dollars for a priced model, else the tokens. */
 export function spendLabel(spend: ChatSpend): string {
   return spend.cost > 0 ? formatUsd(spend.cost) : `${formatTokens(spend.tokens)} tokens`;
 }
 
-/** The cost row's tooltip, a line per fact: how the figure was reached, then the tokens by kind. */
 export function spendBreakdown(spend: ChatSpend): string {
   const lines = [
     spend.cost > 0 ? "Estimated at API prices" : `${formatTokens(spend.tokens)} tokens`,
@@ -61,10 +57,6 @@ const compact = new Set<WorkbenchViewKey>();
 
 const compactChanges = listenerSet();
 
-/**
- * Switches a folder's rail between its rows and the icon rail, the old `toggle-collapsed`. Like
- * the old `collapsed`, it lasts as long as the window.
- */
 export function toggleRailCompact(folder: WorkbenchViewKey): void {
   if (!compact.delete(folder)) compact.add(folder);
   compactChanges.notify();
@@ -76,7 +68,6 @@ export function useRailCompact(folder: WorkbenchViewKey): boolean {
   return useSyncExternalStore(compactChanges.subscribe, read, read);
 }
 
-/** The rail's changes row: "No changes", "Changes" beside its line counts, or the count of files. */
 export function changesSummary(totals: ChangeTotals): {
   readonly label: string;
   readonly changed: boolean;

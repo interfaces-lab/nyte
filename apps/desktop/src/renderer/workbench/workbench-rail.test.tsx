@@ -7,13 +7,15 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { usePublishedChatStage } from "../screens/published-stage.ts";
-import type { ChatStage } from "../screens/published-stage.ts";
+import { usePublishedChatStage } from "../shared/published-stage.ts";
+import type { ChatStage } from "../shared/published-stage.ts";
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import type { SideChatHost } from "../side-chat/side-chats.ts";
 import { toggleWorkbench } from "./commands.ts";
 import { workbench } from "./store.ts";
+import "../shell/workbench-tabs.ts";
 import { WorkbenchRailSeat, WorkbenchStage } from "./workbench-stage.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -135,14 +137,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function settle(): Promise<void> {
-  for (let turn = 0; turn < 5; turn += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
-
 async function renderStage(connection: Connection, chat: IdChat | undefined): Promise<string> {
   folders += 1;
   const folder = `/work/rail-${String(folders)}`;
@@ -155,7 +149,13 @@ async function renderStage(connection: Connection, chat: IdChat | undefined): Pr
   act(() =>
     root?.render(
       <SideChatHostContext value={host}>
-        <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac>
+        <WorkbenchStage
+          connection={connection}
+          folder={folder}
+          chat={host?.parent}
+          runs={undefined}
+          mac
+        >
           <p>chat</p>
         </WorkbenchStage>
       </SideChatHostContext>,
@@ -296,7 +296,14 @@ test("in a stage of cards the closed rail sits inside the pane that has the focu
     act(() =>
       root?.render(
         <SideChatHostContext value={host}>
-          <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac card>
+          <WorkbenchStage
+            connection={connection}
+            folder={folder}
+            chat={host?.parent}
+            runs={undefined}
+            mac
+            card
+          >
             <SideChatHostContext value={undefined}>
               <span data-draw={draws} />
               <article data-pane="left">

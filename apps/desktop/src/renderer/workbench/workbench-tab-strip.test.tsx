@@ -6,11 +6,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { NO_DESIGN, NO_EMULATION } from "../../shared/browser-contract.ts";
+import { previewUrl } from "../../shared/file-preview.ts";
 import { applyBrowserEvent } from "../browser/browser-surfaces.ts";
 import { resetTerminalStore, terminalActions } from "../terminal/terminal-store.ts";
 import type { TerminalHost } from "../terminal/terminal-host.ts";
 import { workbench } from "./store.ts";
+import "../shell/workbench-tabs.ts";
 import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -67,14 +70,6 @@ function fakeServer() {
   };
 
   return { host, calls, renamed: () => calls.filter((call) => call.method === "terminals.rename") };
-}
-
-async function settle(): Promise<void> {
-  for (let turn = 0; turn < 5; turn += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
 }
 
 async function renderStrip(host: TerminalHost): Promise<HTMLElement> {
@@ -262,11 +257,15 @@ test("Split Right moves a tab out of the titlebar into a group of its own, and A
   expect(stripLabels()).toEqual(["Changes", "Terminal", "Side Chat"]);
 });
 
+const FILE = previewUrl({ folder: "/work", path: "site/index.html" });
+
 test.each([
-  ["Docs", "Docs"],
-  ["", "a.test"],
-  ["a.test/a b", "a.test"],
-])("a Browser tab whose page is titled %j is called %s", async (title, label) => {
+  ["https://www.a.test/a%20b", "Docs", "Docs"],
+  ["https://www.a.test/a%20b", "", "a.test"],
+  ["https://www.a.test/a%20b", "a.test/a b", "a.test"],
+  [FILE, "Home", "Home"],
+  [FILE, FILE, "index.html"],
+])("a Browser tab on %s titled %j is called %s", async (url, title, label) => {
   await renderStrip(fakeServer().host);
 
   act(() =>
@@ -274,7 +273,7 @@ test.each([
       kind: "browser_changed",
       surface: "page",
       state: {
-        url: "https://www.a.test/a%20b",
+        url,
         title,
         loading: false,
         canGoBack: false,

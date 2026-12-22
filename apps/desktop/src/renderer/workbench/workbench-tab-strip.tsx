@@ -1,4 +1,4 @@
-import { create, keyframes, props } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { useRef, useState } from "react";
 import type { PointerEvent, ReactElement } from "react";
@@ -10,38 +10,39 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@nyte-ai/ui/context-menu";
-import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, glyph, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import { useSideChatMark } from "../side-chat/side-chats.ts";
-import { TaskMark } from "../shared/task-mark.tsx";
-import { TerminalCloseDialog } from "../terminal/terminal-close-dialog.tsx";
-import { terminalActions, useTerminalRuntime } from "../terminal/terminal-store.ts";
-import type { ProgramRecord } from "../terminal/terminal-program-status.ts";
 import { dropAt } from "../layout/drop.ts";
 import { shownPane } from "../layout/tree.ts";
 import type { Place } from "../layout/tree.ts";
 import type { DropPreview } from "../layout/pane-layout.tsx";
-import { displayAddress } from "../browser/browser-address.ts";
-import { closeTab } from "./close-tab.ts";
-import { keepSelectedShown, keepTabShown } from "./strip-scroll.ts";
-import { tabStripStyles as stripStyles } from "../shell/tab-strip.stylex.ts";
+import { keepShown, ScrollStrip } from "../shared/scroll-strip.tsx";
+import { tabStripStyles as stripStyles } from "../chrome/tab-strip.stylex.ts";
 import { workbench as workbenchSize } from "./tokens.stylex.ts";
-import { launch } from "./commands.ts";
-import { activeEditorFile, EDITOR_SLOT, LAUNCH_KINDS, tabSlot, WORKBENCH_KINDS } from "./model.ts";
+import { describeKind } from "./kinds.ts";
+import { activeEditorFile, EDITOR_SLOT, tabSlot } from "./model.ts";
 import type { WorkbenchStripTab, WorkbenchViewKey, WorkbenchViewState } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 import { closeSlot, slotFits, slotLabel } from "./slot-actions.ts";
 import { SlotMenuItems } from "./slot-menu.tsx";
-import { useTabNames } from "./tab-names.ts";
+import {
+  closeTab,
+  launch,
+  launchKinds,
+  repeats,
+  tabDialogs,
+  tabFacts,
+  TabMark,
+  useTabNames,
+} from "./tab-views.ts";
 import {
   DRAG_THRESHOLD,
   LEAVE_DISTANCE,
@@ -62,16 +63,6 @@ import {
 } from "./workbench-frame.ts";
 import { foldedGroups, groupSlots, primaryGroup } from "./workbench-layout.ts";
 
-const EDGE_FADE = "24px";
-
-const edgeFades = keyframes({
-  "0%": { maskImage: `linear-gradient(to left, transparent, black ${EDGE_FADE})` },
-  "5%, 95%": {
-    maskImage: `linear-gradient(to right, transparent, black ${EDGE_FADE}, black calc(100% - ${EDGE_FADE}), transparent)`,
-  },
-  "100%": { maskImage: `linear-gradient(to right, transparent, black ${EDGE_FADE})` },
-});
-
 const TAB_CONTENT_FADE =
   "linear-gradient(to right, black calc(100% - 36px), transparent calc(100% - 12px))";
 
@@ -84,28 +75,10 @@ const styles = create({
     minWidth: 0,
     WebkitAppRegion: "drag",
   },
-  scroller: {
-    animationName: edgeFades,
-    animationTimeline: "scroll(self inline)",
-    animationFillMode: "both",
-    display: "flex",
-    minWidth: 0,
-    overflowX: "auto",
-    overflowY: "hidden",
-    overscrollBehaviorX: "contain",
-    scrollbarWidth: "none",
-    scrollPaddingInline: EDGE_FADE,
-    scrollBehavior: {
-      default: "smooth",
-      "@media (prefers-reduced-motion: reduce)": "auto",
-    },
-    WebkitAppRegion: "no-drag",
-  },
   list: {
     display: "flex",
     alignItems: "center",
     gap: space.s0_5,
-    flexShrink: 0,
   },
   slot: { display: "flex" },
   item: {
@@ -165,7 +138,7 @@ const styles = create({
     minWidth: 0,
     maskImage: "var(--_tab-content-mask)",
   },
-  agentTerminal: {
+  agent: {
     color: {
       default: role.contentSecondary,
       ":hover": { [media.hover]: role.contentPrimary },
@@ -175,12 +148,6 @@ const styles = create({
   label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   rename: { width: workbenchSize.tabWidthMax },
   tabIcon: { display: "inline-flex" },
-  running: {
-    display: "inline-flex",
-    width: glyph.md,
-    height: glyph.md,
-    flexShrink: 0,
-  },
   actions: {
     display: "flex",
     alignItems: "center",
@@ -218,43 +185,6 @@ const styles = create({
   },
 });
 
-const PROGRAM_URGENCY = ["blocked", "error", "working", "done"] as const;
-
-const PROGRAM_LABELS = {
-  working: "Working",
-  done: "Done",
-  blocked: "Needs attention",
-  error: "Failed",
-  permission: "Needs approval",
-  question: "Needs an answer",
-  auth: "Sign in required",
-} as const;
-
-function describeProgram(program: ProgramRecord): string {
-  const label = PROGRAM_LABELS[program.kind ?? program.state];
-  const progress = program.progress === undefined ? "" : ` ${String(program.progress)}%`;
-
-  return [program.title ?? program.id, label + progress, program.msg]
-    .filter((part) => part !== undefined && part !== "")
-    .join(" · ");
-}
-
-const PROGRAM_MARKS = {
-  working: <TaskMark state="working" job />,
-  blocked: <TaskMark state="waiting" />,
-  done: <TaskMark state="done" unread />,
-  error: <TaskMark state="failed" />,
-} satisfies Record<ProgramRecord["state"], ReactElement>;
-
-function SideChatMark({ parent }: { readonly parent: IdChat }): ReactElement | null {
-  const mark = useSideChatMark(parent);
-
-  if (mark.working) return <TaskMark state="working" />;
-
-  return mark.unread ? <TaskMark state="done" unread /> : null;
-}
-
-/** The strip's tabs: Changes as it is, and every file as one Editor tab that shows the file it showed last. */
 export function workbenchStripTabs(view: WorkbenchViewState): readonly WorkbenchStripTab[] {
   const editor = view.tabs.find((tab) => tabSlot(tab) === EDITOR_SLOT);
   const target = activeEditorFile(view) ?? editor;
@@ -297,30 +227,19 @@ function dropPlace(
     : undefined;
 }
 
-/**
- * The open workbench's tabs in its panel's header: the main group's Editor, Changes and terminal
- * tabs, a More Tabs menu for the groups folded away, and a + menu that opens new ones. Tabs that
- * don't fit scroll under a fade, and the selected one is always brought into view. While the
- * workbench covers the chat, a Chat tab at the start brings it back. A tab drags along the strip to
- * reorder it, or onto the workbench's body to split it off. Closing the Editor closes its files,
- * and asks first about any with unsaved changes. Closing a shell that is running a program asks
- * first too.
- */
 export function WorkbenchTabStrip({
   viewKey,
   chat,
 }: {
   readonly viewKey: WorkbenchViewKey;
-  /** The chat on screen, whose side chat the Side Chat tab marks. */
   readonly chat?: IdChat;
 }): ReactElement {
   const view = useWorkbenchViewState(viewKey);
   const frame = useWorkbenchFrame(viewKey);
-  const terminals = useTerminalRuntime();
   const name = useTabNames();
   const stripRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const terminalCloseRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const press = useRef<Press | undefined>(undefined);
   const dragRef = useRef<StripDrag | undefined>(undefined);
   const [drag, setDrag] = useState<StripDrag>();
@@ -361,13 +280,11 @@ export function WorkbenchTabStrip({
   };
 
   const close = (tab: WorkbenchStripTab): void => {
-    void (
-      tab.kind === "editor"
-        ? closeSlot(viewKey, EDITOR_SLOT)
-        : closeTab(viewKey, tab.id).then((outcome) => outcome.kind === "closed")
-    ).then((closed) => {
-      if (closed) focusSelectedTab();
-    });
+    void (tab.kind === "editor" ? closeSlot(viewKey, EDITOR_SLOT) : closeTab(viewKey, tab.id)).then(
+      (closed) => {
+        if (closed) focusSelectedTab();
+      },
+    );
   };
 
   const moveBy = (slot: string, by: -1 | 1): void => {
@@ -426,7 +343,7 @@ export function WorkbenchTabStrip({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     const pressed = press.current;
     const list = listRef.current;
-    const scroller = list?.parentElement;
+    const scroller = list?.closest("[data-scroll-strip]");
 
     if (pressed?.pointerId !== event.pointerId || !list || !scroller) return;
     let current = dragRef.current;
@@ -523,201 +440,162 @@ export function WorkbenchTabStrip({
           </Tooltip>
         </span>
       )}
-      <Tabs.Root
-        ref={keepSelectedShown}
-        value={activeValue}
-        xstyle={styles.scroller}
-        onValueChange={activateTab}
-        onWheel={(event) => {
-          if (event.deltaX === 0) {
-            event.currentTarget.scrollBy({ left: event.deltaY, behavior: "instant" });
-          }
-        }}
-      >
-        <Tabs.List ref={listRef} aria-label="Workbench tabs" xstyle={styles.list}>
-          {tabs.map((tab) => {
-            const selected = activeValue === tab.id;
-            const terminal = tab.kind === "terminal" ? terminals.get(tab.id) : undefined;
-            const label = name(tab);
-            const fresh = tab.kind === "terminal" || tab.kind === "browser" ? tab.kind : undefined;
-            const shift = drag === undefined ? 0 : slideDistance(drag, tab.id);
+      <ScrollStrip>
+        <Tabs.Root value={activeValue} onValueChange={activateTab}>
+          <Tabs.List ref={listRef} aria-label="Workbench tabs" xstyle={styles.list}>
+            {tabs.map((tab) => {
+              const selected = activeValue === tab.id;
+              const shownTab = tab.kind === "editor" ? { id: tab.id, kind: tab.kind } : tab;
+              const label = name(shownTab);
+              const { title, agent = false, rename } = tabFacts(shownTab, label);
+              const fresh = repeats(tab.kind) ? describeKind(tab.kind) : undefined;
+              const shift = drag === undefined ? 0 : slideDistance(drag, tab.id);
 
-            if (renaming?.id === tab.id && terminal !== undefined) {
-              const commit = (): void => {
-                if (editing.current !== tab.id) return;
-                const title = renaming.draft.trim();
+              if (renaming?.id === tab.id && rename !== undefined) {
+                const commit = (): void => {
+                  if (editing.current !== tab.id) return;
+                  const renamed = renaming.draft.trim();
 
-                endRename();
-                if (title === label) return;
-                void terminalActions.rename(tab.id, title);
-              };
+                  endRename();
+                  if (renamed !== label) rename(renamed);
+                };
 
-              return (
-                <div key={tab.id} {...props(styles.slot)}>
-                  <Input
-                    aria-label={`Rename ${label}`}
-                    autoFocus
-                    focusRing={false}
-                    size="sm"
-                    xstyle={styles.rename}
-                    value={renaming.draft}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onValueChange={(draft) => setRenaming({ id: tab.id, draft })}
-                    onBlur={commit}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") commit();
-                      if (event.key === "Escape") endRename();
-                    }}
-                  />
-                </div>
-              );
-            }
+                return (
+                  <div key={tab.id} {...props(styles.slot)}>
+                    <Input
+                      aria-label={`Rename ${label}`}
+                      autoFocus
+                      focusRing={false}
+                      size="sm"
+                      xstyle={styles.rename}
+                      value={renaming.draft}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onValueChange={(draft) => setRenaming({ id: tab.id, draft })}
+                      onBlur={commit}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") commit();
+                        if (event.key === "Escape") endRename();
+                      }}
+                    />
+                  </div>
+                );
+              }
 
-            const program = PROGRAM_URGENCY.map((state) =>
-              terminal?.program.findLast((record) => record.state === state),
-            ).find((record) => record !== undefined);
-
-            const agentTerminal = tab.kind === "terminal" && tab.owner === "job";
-
-            const running =
-              program === undefined &&
-              terminal?.kind === "job" &&
-              terminal.state.kind === "running";
-
-            const trigger = (
-              <div
-                ref={selected ? keepTabShown : undefined}
-                role="presentation"
-                {...props(
-                  agentTerminal && surfaceTheme.purple,
-                  styles.item,
-                  agentTerminal && styles.agentTerminal,
-                  selected && [stripStyles.tabActive, hairline.ring],
-                )}
-                onAuxClick={(event) => {
-                  if (event.button === 1) {
-                    event.preventDefault();
-                    close(tab);
-                  }
-                }}
-              >
-                <Tabs.Tab
-                  variant="bare"
-                  id={`${viewKey}-tab-${tab.id}`}
-                  value={tab.id}
-                  title={
-                    terminal === undefined
-                      ? tab.kind === "browser"
-                        ? `${label}\n${displayAddress(tab.url)}`
-                        : undefined
-                      : [
-                          agentTerminal ? `${label} · Agent command · read-only` : terminal.cwd,
-                          program === undefined ? undefined : describeProgram(program),
-                        ]
-                          .filter((part) => part !== undefined && part !== "")
-                          .join("\n")
-                  }
-                  aria-label={label}
-                  aria-controls={`${viewKey}-panel-${tab.id}`}
-                  aria-keyshortcuts={MOVE_SHORTCUTS}
-                  xstyle={styles.tab}
-                  onKeyDown={(event) => {
-                    const by = readMoveStep(event);
-
-                    if (by !== 0) {
+              const trigger = (
+                <div
+                  ref={selected ? keepShown : undefined}
+                  role="presentation"
+                  {...props(
+                    agent && surfaceTheme.purple,
+                    styles.item,
+                    agent && styles.agent,
+                    selected && [stripStyles.tabActive, hairline.ring],
+                  )}
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
                       event.preventDefault();
-                      event.stopPropagation();
-                      moveBy(tab.id, by);
-
-                      return;
+                      close(tab);
                     }
-
-                    if (event.key !== "Delete") return;
-                    event.preventDefault();
-                    close(tab);
                   }}
                 >
-                  <span {...props(styles.content)}>
-                    <span {...props(styles.tabIcon)}>
-                      <Icon name={WORKBENCH_KINDS[tab.kind].icon} size="md" />
-                    </span>
-                    <span {...props(styles.label)}>{label}</span>
-                    {running && (
-                      <span aria-label="Running" {...props(styles.running)}>
-                        <Loader />
-                      </span>
-                    )}
-                    {program !== undefined && PROGRAM_MARKS[program.state]}
-                    {tab.kind === "side" && chat !== undefined && (
-                      <SideChatMark key={chat} parent={chat} />
-                    )}
-                  </span>
-                </Tabs.Tab>
-                <span {...props(styles.close)}>
-                  <Button
-                    size="2xs"
-                    variant="ghost"
-                    iconOnly
-                    icon="x"
-                    aria-label={`Close ${label} tab`}
-                    ref={selected && tab.kind === "terminal" ? terminalCloseRef : undefined}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={(event) => {
-                      if (tab.kind === "terminal") terminalCloseRef.current = event.currentTarget;
+                  <Tabs.Tab
+                    variant="bare"
+                    id={`${viewKey}-tab-${tab.id}`}
+                    value={tab.id}
+                    title={title}
+                    aria-label={label}
+                    aria-controls={`${viewKey}-panel-${tab.id}`}
+                    aria-keyshortcuts={MOVE_SHORTCUTS}
+                    xstyle={styles.tab}
+                    onKeyDown={(event) => {
+                      const by = readMoveStep(event);
 
+                      if (by !== 0) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        moveBy(tab.id, by);
+
+                        return;
+                      }
+
+                      if (event.key !== "Delete") return;
+                      event.preventDefault();
                       close(tab);
                     }}
-                  />
-                </span>
-              </div>
-            );
+                  >
+                    <span {...props(styles.content)}>
+                      <span {...props(styles.tabIcon)}>
+                        <Icon name={describeKind(tab.kind).icon} size="md" />
+                      </span>
+                      <span {...props(styles.label)}>{label}</span>
+                      <TabMark tab={shownTab} chat={chat} />
+                    </span>
+                  </Tabs.Tab>
+                  <span {...props(styles.close)}>
+                    <Button
+                      size="2xs"
+                      variant="ghost"
+                      iconOnly
+                      icon="x"
+                      aria-label={`Close ${label} tab`}
+                      ref={selected ? closeRef : undefined}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={(event) => {
+                        closeRef.current = event.currentTarget;
+                        close(tab);
+                      }}
+                    />
+                  </span>
+                </div>
+              );
 
-            return (
-              <div
-                key={tab.id}
-                data-strip-slot={tab.id}
-                {...props(
-                  styles.slot,
-                  drag !== undefined && styles.sorting,
-                  drag?.slot === tab.id && styles.dragging,
-                  shift !== 0 && styles.shift(shift),
-                )}
-                onPointerDown={(event) => onPointerDown(event, tab.id)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={(event) => endDrag(event.currentTarget, false)}
-              >
-                <ContextMenu>
-                  <ContextMenuTrigger render={trigger} />
-                  <ContextMenuContent aria-label={`${label} actions`}>
-                    {fresh !== undefined && (
-                      <ContextMenuItem
-                        icon={WORKBENCH_KINDS[fresh].icon}
-                        onClick={() => launch(viewKey, fresh)}
-                      >
-                        {`New ${WORKBENCH_KINDS[fresh].label}`}
-                      </ContextMenuItem>
-                    )}
-                    {terminal !== undefined && (
-                      <ContextMenuItem
-                        icon="pencil"
-                        onClick={() => {
-                          editing.current = tab.id;
-                          setRenaming({ id: tab.id, draft: label });
-                        }}
-                      >
-                        Rename Tab…
-                      </ContextMenuItem>
-                    )}
-                    {(fresh !== undefined || terminal !== undefined) && <ContextMenuSeparator />}
-                    <SlotMenuItems viewKey={viewKey} slot={tab.id} onClose={() => close(tab)} />
-                  </ContextMenuContent>
-                </ContextMenu>
-              </div>
-            );
-          })}
-        </Tabs.List>
-      </Tabs.Root>
+              return (
+                <div
+                  key={tab.id}
+                  data-strip-slot={tab.id}
+                  {...props(
+                    styles.slot,
+                    drag !== undefined && styles.sorting,
+                    drag?.slot === tab.id && styles.dragging,
+                    shift !== 0 && styles.shift(shift),
+                  )}
+                  onPointerDown={(event) => onPointerDown(event, tab.id)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                  onPointerCancel={(event) => endDrag(event.currentTarget, false)}
+                >
+                  <ContextMenu>
+                    <ContextMenuTrigger render={trigger} />
+                    <ContextMenuContent aria-label={`${label} actions`}>
+                      {fresh !== undefined && (
+                        <ContextMenuItem
+                          icon={fresh.icon}
+                          onClick={() => launch(viewKey, tab.kind)}
+                        >
+                          {`New ${fresh.label}`}
+                        </ContextMenuItem>
+                      )}
+                      {rename !== undefined && (
+                        <ContextMenuItem
+                          icon="pencil"
+                          onClick={() => {
+                            editing.current = tab.id;
+                            setRenaming({ id: tab.id, draft: label });
+                          }}
+                        >
+                          Rename Tab…
+                        </ContextMenuItem>
+                      )}
+                      {(fresh !== undefined || rename !== undefined) && <ContextMenuSeparator />}
+                      <SlotMenuItems viewKey={viewKey} slot={tab.id} onClose={() => close(tab)} />
+                    </ContextMenuContent>
+                  </ContextMenu>
+                </div>
+              );
+            })}
+          </Tabs.List>
+        </Tabs.Root>
+      </ScrollStrip>
       <span {...props(styles.actions)}>
         {folded.length > 0 && (
           <span {...props(stripStyles.control)}>
@@ -782,24 +660,22 @@ export function WorkbenchTabStrip({
               <TooltipContent>New Workbench Tab</TooltipContent>
             </Tooltip>
             <MenuContent>
-              {LAUNCH_KINDS.map((kind) => (
+              {launchKinds().map((kind) => (
                 <MenuItem
                   key={kind}
-                  icon={WORKBENCH_KINDS[kind].icon}
+                  icon={describeKind(kind).icon}
                   onClick={() => launch(viewKey, kind)}
                 >
-                  {WORKBENCH_KINDS[kind].label}
+                  {describeKind(kind).label}
                 </MenuItem>
               ))}
             </MenuContent>
           </Menu>
         </span>
       </span>
-      <TerminalCloseDialog
-        viewKey={viewKey}
-        finalFocus={terminalCloseRef}
-        onClosed={focusSelectedTab}
-      />
+      {tabDialogs().map(([kind, Dialog]) => (
+        <Dialog key={kind} viewKey={viewKey} finalFocus={closeRef} onClosed={focusSelectedTab} />
+      ))}
     </div>
   );
 }

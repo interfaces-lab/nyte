@@ -1,7 +1,8 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
 import type { Desk, DeskOp, DeskTab } from "../layout/desk.ts";
-import type { LayoutNode, PaneSize, SplitChild } from "../layout/tree.ts";
-import type { DeskStore } from "./desk-store.ts";
+import { sameSize } from "../layout/tree.ts";
+import type { LayoutNode, SplitChild } from "../layout/tree.ts";
+import type { DeskStore } from "../layout/desk-store.ts";
 import { EMPTY_PRESENTATION, windowLayout } from "./chat-layout.ts";
 import { reduceChatLayout } from "./chat-layout-ops.ts";
 import type {
@@ -12,138 +13,75 @@ import type {
   WindowLayout,
 } from "./chat-layout.ts";
 
-/** The desk a native window shows. */
 export interface WindowDesk {
   readonly id: string;
   readonly label: string;
 }
 
-/** The desk every Mac's main window opens, so they all show the same chat layout. */
 export const MAIN_DESK: WindowDesk = { id: "desk_main", label: "Main" };
 
 const WINDOW_DESK_KEY = "nyte.desktop.window:desk";
 
-const MAIN_LEASE_KEY = "nyte.desktop.main-desk";
-
 const HELD_KEY = "nyte.desktop.window:main";
 
-const LEASE_MS = 15_000;
+const MAIN_LOCK = "nyte.desktop.main-desk";
 
-const RENEW_MS = 5000;
+const RELOAD_WAIT_MS = 1000;
 
-type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-/**
- * Whether this native window shows the shared desk: the first window to open does, and keeps it
- * across reloads while it renews a lease every few seconds; a window opened beside a live holder
- * gets a desk of its own, and keeps that one across reloads too, even when the holder reloads at
- * the same moment and its lease is briefly free. A window that stops renewing, closed or crashed,
- * frees it for the next window that opens.
- */
-export function claimMainDesk(input: {
-  readonly local: StorageArea | undefined;
-  readonly session: StorageArea | undefined;
-  readonly window: string;
-  readonly now: number;
-}): boolean {
-  const { local, session } = input;
-
-  if (local === undefined) return true;
-
-  const held = session?.getItem(HELD_KEY) === "1";
-
-  if (!held && (session?.getItem(WINDOW_DESK_KEY) ?? "") !== "") return false;
-
-  if (!held) {
-    const lease = readLease(local.getItem(MAIN_LEASE_KEY));
-
-    if (lease !== undefined && lease.window !== input.window && input.now - lease.at < LEASE_MS) {
-      return false;
-    }
-  }
-
-  try {
-    local.setItem(MAIN_LEASE_KEY, JSON.stringify({ window: input.window, at: input.now }));
-    session?.setItem(HELD_KEY, "1");
-  } catch {
-    return true;
-  }
-
-  return true;
+export interface DeskLocks {
+  request(
+    name: string,
+    options: LockOptions,
+    hold: (lock: Lock | null) => Promise<void>,
+  ): Promise<unknown>;
 }
 
-/** Renews the shared desk's lease while this window lives, and frees it as the window goes. */
-export function keepMainDesk(local: StorageArea, window: string): () => void {
-  const renew = (): void => {
-    try {
-      local.setItem(MAIN_LEASE_KEY, JSON.stringify({ window, at: Date.now() }));
-    } catch {
-      clearInterval(timer);
-    }
-  };
+export async function claimMainDesk(
+  locks: DeskLocks | undefined,
+  session: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+): Promise<boolean> {
+  const held = session.getItem(HELD_KEY) === "1";
 
-  const free = (): void => {
-    if (readLease(local.getItem(MAIN_LEASE_KEY))?.window === window) {
-      local.removeItem(MAIN_LEASE_KEY);
-    }
-  };
+  if (!held && session.getItem(WINDOW_DESK_KEY) !== null) return false;
 
-  const timer = setInterval(renew, RENEW_MS);
+  if (locks === undefined) return true;
 
-  globalThis.addEventListener("pagehide", free);
+  return new Promise((resolve) => {
+    const holdWhileOpen = async (lock: Lock | null): Promise<void> => {
+      if (lock !== null) session.setItem(HELD_KEY, "1");
+      resolve(lock !== null);
+      if (lock === null) return;
+      await new Promise(() => undefined);
+    };
 
-  return () => {
-    clearInterval(timer);
-    globalThis.removeEventListener("pagehide", free);
-    free();
-  };
+    locks
+      .request(
+        MAIN_LOCK,
+        held ? { signal: AbortSignal.timeout(RELOAD_WAIT_MS) } : { ifAvailable: true },
+        holdWhileOpen,
+      )
+      .catch(() => {
+        session.removeItem(HELD_KEY);
+        resolve(false);
+      });
+  });
 }
 
-function readLease(
-  raw: string | null,
-): { readonly window: string; readonly at: number } | undefined {
-  if (raw === null) return undefined;
-
-  try {
-    const value: unknown = JSON.parse(raw);
-
-    if (typeof value !== "object" || value === null) return undefined;
-    const window = "window" in value ? value.window : undefined;
-    const at = "at" in value ? value.at : undefined;
-
-    return typeof window === "string" && typeof at === "number" ? { window, at } : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The main window's desk is the shared one; any other window gets a desk of its own, kept in the
- * window's session storage so a reload comes back to it.
- */
 export function windowDesk(
   main: boolean,
-  area: Pick<Storage, "getItem" | "setItem"> | undefined,
+  area: Pick<Storage, "getItem" | "setItem">,
   createId: () => string,
 ): WindowDesk {
   if (main) return MAIN_DESK;
-  const kept = area?.getItem(WINDOW_DESK_KEY) ?? null;
+  const id = area.getItem(WINDOW_DESK_KEY) ?? `desk_${createId()}`;
 
-  if (kept !== null && kept.length > 0) return { id: kept, label: "Window" };
-  const id = `desk_${createId()}`;
-
-  try {
-    area?.setItem(WINDOW_DESK_KEY, id);
-  } catch {
-    return { id, label: "Window" };
-  }
+  area.setItem(WINDOW_DESK_KEY, id);
 
   return { id, label: "Window" };
 }
 
 const OPENING_PARAM = "open-chat";
 
-/** This window's address for a new window that opens `chat`, or New Chat without one. */
 export function windowUrl(href: string, chat: IdChat | undefined): string {
   const url = new URL(href);
 
@@ -155,9 +93,6 @@ export function windowUrl(href: string, chat: IdChat | undefined): string {
   return url.toString();
 }
 
-/**
- * The chat this window was opened for, taken off its address so a reload doesn't open it again.
- */
 export function takeOpeningChat(
   place: Pick<Location, "href">,
   history: Pick<History, "replaceState" | "state">,
@@ -169,7 +104,7 @@ export function takeOpeningChat(
   url.searchParams.delete(OPENING_PARAM);
   history.replaceState(history.state, "", url.toString());
 
-  return chat === "" ? undefined : chat;
+  return chat;
 }
 
 export type WindowLayoutSnapshot =
@@ -179,33 +114,22 @@ export type WindowLayoutSnapshot =
 export interface WindowLayoutStore {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => WindowLayoutSnapshot;
-  /** Runs an action once the desk is ready; before that there are no panes to act on. */
   readonly dispatch: (
     action: ChatLayoutAction | ((shown: WindowLayout) => ChatLayoutAction | undefined),
   ) => void;
-  /** Resolves once the server has answered every layout change dispatched so far. */
   readonly flushed: () => Promise<void>;
 }
 
 export interface WindowLayoutOptions {
-  /** Opens the window's desk when the first listener comes; it closes with the last. */
   readonly openDesk: () => DeskStore;
-  /** Runs beside the open desk, as the workbench keeps its benches there; returns its cleanup. */
   readonly connect?: (desk: DeskStore) => () => void;
   readonly createId: () => string;
   readonly drafted?: DraftedPane;
-  /** A chat to show once the desk is ready, as a window opened for one does. */
   readonly opening?: IdChat;
   readonly onChange?: (shown: WindowLayout) => void;
 }
 
 const LOADING: WindowLayoutSnapshot = { status: "loading" };
-
-function sameSize(left: PaneSize, right: PaneSize): boolean {
-  if (typeof left === "number" || typeof right === "number") return left === right;
-
-  return left.px === right.px;
-}
 
 function sameContent(left: ChatPane, right: ChatPane): boolean {
   if (left.kind === "chat") return right.kind === "chat" && left.chat === right.chat;
@@ -316,13 +240,6 @@ function oneTab(desk: Desk): readonly DeskOp[] {
   return desk.tabs.slice(1).map((tab): DeskOp => ({ kind: "tab.close", tab: tab.id }));
 }
 
-/**
- * A window's one chat layout, Rex-style: the arrangement lives on the server desk, shared by every
- * device, and this device keeps the focus. The desk models a list of tabs; when it holds none the
- * window opens a New Chat, and when an older version left several, every tab but the first
- * closes, their chats staying in the sidebar and a New Chat's typed text in this device's drafts.
- * Until the desk's first snapshot the window shows no panes at all.
- */
 export function createWindowLayout(options: WindowLayoutOptions): WindowLayoutStore {
   const listeners = new Set<() => void>();
   let desk: DeskStore | undefined;

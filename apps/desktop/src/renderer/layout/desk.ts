@@ -1,4 +1,4 @@
-import type { IdChat, IdRun, IdTerminal } from "@nyte-ai/sdk/server";
+import type { IdChat, IdTerminal } from "@nyte-ai/sdk/server";
 import {
   canPlaceIn,
   findNode,
@@ -19,18 +19,15 @@ import type {
   Place,
 } from "./tree.ts";
 
-/** A layout as the server holds it: the kit's tree with no focus. `zoom` is absent when nothing is zoomed. */
 export interface DeskLayout<C> {
   readonly root: LayoutNode<C>;
   readonly zoom?: string;
 }
 
-/** What a chat tab's pane shows: a chat, or a draft that becomes one. */
 export type ChatPaneContent =
   | { readonly kind: "chat"; readonly chat: IdChat }
   | { readonly kind: "draft"; readonly draft: string; readonly started_at?: number };
 
-/** What a bench pane shows: a slot, which is a bench tab's ID, or `"editor"` for files and the Editor. */
 export type BenchSlot = string;
 
 export interface DeskTab {
@@ -39,49 +36,17 @@ export interface DeskTab {
   readonly layout: DeskLayout<ChatPaneContent>;
 }
 
-/** What a Changes tab compares, as the server spells it. */
-export type DeskScope =
-  | { readonly kind: "uncommitted" }
-  | { readonly kind: "staged" }
-  | { readonly kind: "unstaged" }
-  | { readonly kind: "thread" }
-  | { readonly kind: "turn"; readonly turn_id: IdRun }
-  | { readonly kind: "commit"; readonly oid: string; readonly base: string };
-
-export type BenchTab =
-  | {
-      readonly id: string;
-      readonly kind: "terminal";
-      readonly terminal: IdTerminal;
-      readonly owner: "user" | "job";
-    }
-  | { readonly id: string; readonly kind: "changes"; readonly scope: DeskScope }
-  | { readonly id: string; readonly kind: "editor" }
-  | {
-      readonly id: string;
-      readonly kind: "file";
-      readonly path: string;
-      readonly preview?: boolean;
-    }
-  | {
-      readonly id: string;
-      readonly kind: "browser";
-      readonly url: string;
-      readonly surface?: string;
-    }
-  | { readonly id: string; readonly kind: "side" }
-  | {
-      readonly id: string;
-      readonly kind: "canvas";
-      readonly chat: IdChat;
-      readonly canvas: string;
-      readonly version: number;
-    };
+export interface BenchTab {
+  readonly id: string;
+  readonly kind: string;
+  readonly slot?: string;
+  readonly refs?: { readonly chat?: IdChat; readonly terminal?: IdTerminal };
+  readonly state?: Readonly<Record<string, unknown>>;
+}
 
 export interface Bench {
   readonly folder: string;
   readonly tabs: readonly BenchTab[];
-  /** Absent when the bench has no tabs. */
   readonly layout?: DeskLayout<BenchSlot>;
 }
 
@@ -93,18 +58,12 @@ export interface Desk {
   readonly benches: readonly Bench[];
 }
 
-/** The layout a `pane.*` op changes: a chat tab's, or the bench of a folder. */
 export type DeskLayoutTarget = { readonly tab: string } | { readonly bench: string };
 
-/** The fields `bench.set` may change; each belongs to one kind of tab. */
 export interface BenchTabPatch {
-  readonly scope?: DeskScope;
-  readonly path?: string;
-  readonly preview?: boolean;
-  readonly url?: string;
+  readonly state: Readonly<Record<string, unknown>>;
 }
 
-/** One change to a desk, flat on the wire: `kind` and the fields that kind takes. */
 export type DeskOp =
   | { readonly kind: "tab.open"; readonly new_tab: DeskTab; readonly index?: number }
   | { readonly kind: "tab.close"; readonly tab: string }
@@ -155,7 +114,6 @@ export type DeskOp =
       readonly folder: string;
       readonly bench_tab: BenchTab;
       readonly place?: Place;
-      /** The ID of the pane made when the tab's slot has none; by default `pane-<tab ID>`. */
       readonly pane?: string;
     }
   | { readonly kind: "bench.close"; readonly folder: string; readonly tab: string }
@@ -178,9 +136,6 @@ export type DeskErrorCode =
 export type DeskChangeResult =
   | { readonly kind: "ok"; readonly desk: Desk }
   | { readonly kind: "error"; readonly code: DeskErrorCode; readonly op: number };
-
-/** The slot files and the Editor share. */
-export const EDITOR_SLOT = "editor";
 
 type PaneOp = Extract<DeskOp, { readonly layout: DeskLayoutTarget }>;
 
@@ -206,10 +161,6 @@ const CHAT_RULE: PlaceRule = { groups: 6, into: false };
 
 const BENCH_RULE: PlaceRule = { groups: 4, into: true };
 
-/**
- * Applies a batch in order, all or nothing, as `desks.change` does. The revision stays as it is;
- * the server counts it.
- */
 export function applyDeskOps(desk: Desk, ops: readonly DeskOp[]): DeskChangeResult {
   let current = desk;
 
@@ -223,10 +174,6 @@ export function applyDeskOps(desk: Desk, ops: readonly DeskOp[]): DeskChangeResu
   return { kind: "ok", desk: current };
 }
 
-/**
- * The server's latest desk with a client's unconfirmed batches on top, in order. A batch that no
- * longer applies is left out, and its index is reported.
- */
 export function rebase(confirmed: Desk, pending: readonly (readonly DeskOp[])[]): Desk {
   let desk = confirmed;
 
@@ -239,9 +186,8 @@ export function rebase(confirmed: Desk, pending: readonly (readonly DeskOp[])[])
   return desk;
 }
 
-/** The slot a bench tab shows in: files and the Editor share one. */
 export function benchSlot(tab: BenchTab): BenchSlot {
-  return tab.kind === "editor" || tab.kind === "file" ? EDITOR_SLOT : tab.id;
+  return tab.slot ?? tab.id;
 }
 
 function applyOp(desk: Desk, op: DeskOp): Desk | DeskErrorCode {
@@ -308,7 +254,6 @@ function validSize(size: PaneSize): boolean {
   return Number.isFinite(length) && length >= 0;
 }
 
-/** Every node ID of a tree, the panes of stacks included. */
 export function nodeIds<C>(node: LayoutNode<C>): readonly string[] {
   if (node.kind === "pane") return [node.id];
 
@@ -317,7 +262,6 @@ export function nodeIds<C>(node: LayoutNode<C>): readonly string[] {
   return [node.id, ...node.children.flatMap((child) => nodeIds(child.node))];
 }
 
-/** Every ID a desk holds: its tabs, their nodes, and the benches' tabs and nodes. */
 export function usedIds(desk: Desk): Set<string> {
   return new Set([
     ...desk.tabs.flatMap((tab) => [tab.id, ...nodeIds(tab.layout.root)]),
@@ -709,47 +653,13 @@ function replaceBench(desk: Desk, bench: Bench): Desk {
   };
 }
 
-function benchTabValid(tab: BenchTab): boolean {
-  if (tab.id === "" || tab.id === EDITOR_SLOT) return false;
+const KIND_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
 
-  switch (tab.kind) {
-    case "terminal":
-      return tab.terminal !== "";
-    case "changes":
-      return tab.scope.kind === "turn"
-        ? tab.scope.turn_id !== ""
-        : tab.scope.kind !== "commit" || (tab.scope.oid !== "" && tab.scope.base !== "");
-    case "file":
-      return tab.path.startsWith("/");
-    case "browser":
-      return tab.url !== "";
-    case "canvas":
-      return tab.chat !== "" && tab.canvas !== "" && tab.version > 0;
-    case "editor":
-    case "side":
-      return true;
-    default: {
-      const _exhaustive: never = tab;
-
-      return _exhaustive;
-    }
-  }
-}
-
-function storedTab(tab: BenchTab): BenchTab {
-  if (tab.kind === "file") {
-    const { preview, ...rest } = tab;
-
-    return preview === true ? { ...rest, preview } : rest;
-  }
-
-  if (tab.kind === "browser" && tab.surface === "") {
-    const { surface: _surface, ...rest } = tab;
-
-    return rest;
-  }
-
-  return tab;
+function benchTabsValid(tabs: readonly BenchTab[]): boolean {
+  return tabs.every(
+    (tab) =>
+      tab.id !== "" && KIND_NAME.test(tab.kind) && !tabs.some((other) => other.slot === tab.id),
+  );
 }
 
 function openBench(desk: Desk, bench: Bench): Desk | DeskErrorCode {
@@ -763,16 +673,16 @@ function openBench(desk: Desk, bench: Bench): Desk | DeskErrorCode {
   };
   const used = usedIds(rest);
 
+  if (!benchTabsValid(bench.tabs)) return "invalid";
+
   for (const tab of bench.tabs) {
-    if (!benchTabValid(tab)) return "invalid";
     const taken = checkNewId(tab.id, used);
 
     if (taken !== undefined) return taken;
     used.add(tab.id);
   }
 
-  const { layout } = bench;
-  const tabs = bench.tabs.map(storedTab);
+  const { layout, tabs } = bench;
 
   if (layout === undefined) {
     return bench.tabs.length === 0
@@ -800,31 +710,29 @@ function openBench(desk: Desk, bench: Bench): Desk | DeskErrorCode {
   return { ...rest, benches: [...rest.benches, stored] };
 }
 
-function slotKind(tabs: readonly BenchTab[], slot: BenchSlot): BenchTab["kind"] | undefined {
-  if (slot === EDITOR_SLOT) return "editor";
-
-  return tabs.find((tab) => tab.id === slot)?.kind;
+function slotKind(tabs: readonly BenchTab[], slot: BenchSlot): string | undefined {
+  return tabs.find((tab) => benchSlot(tab) === slot)?.kind;
 }
 
 function addBenchTab(
   desk: Desk,
   op: Extract<DeskOp, { readonly kind: "bench.add" }>,
 ): Desk | DeskErrorCode {
-  const { folder, bench_tab: given, place } = op;
+  const { folder, bench_tab: tab, place } = op;
 
-  if (!folder.startsWith("/") || !benchTabValid(given)) return "invalid";
+  if (!folder.startsWith("/") || !benchTabsValid([tab])) return "invalid";
   const used = usedIds(desk);
 
-  if (used.has(given.id)) return "id_in_use";
-  used.add(given.id);
+  if (used.has(tab.id)) return "id_in_use";
+  used.add(tab.id);
 
   if (op.pane !== undefined && op.pane !== "" && used.has(op.pane)) return "id_in_use";
-  const paneId =
-    op.pane === undefined || op.pane === "" ? freeId(`pane-${given.id}`, used) : op.pane;
-  const tab = storedTab(given);
+  const paneId = op.pane === undefined || op.pane === "" ? freeId(`pane-${tab.id}`, used) : op.pane;
   const existing = desk.benches.find((bench) => bench.folder === folder);
   const bench: Bench = existing ?? { folder, tabs: [] };
   const tabs = [...bench.tabs, tab];
+
+  if (!benchTabsValid(tabs)) return "invalid";
 
   const withBench: Desk =
     existing === undefined
@@ -904,44 +812,17 @@ function setBenchTab(
   if (bench === undefined || tab === undefined) return "not_found";
   const next = patchTab(tab, patch);
 
-  if (next === undefined || !benchTabValid(next)) return "invalid";
-
   return replaceBench(desk, {
     folder,
-    tabs: bench.tabs.map((entry) => (entry.id === tabId ? storedTab(next) : entry)),
+    tabs: bench.tabs.map((entry) => (entry.id === tabId ? next : entry)),
     layout: bench.layout,
   });
 }
 
-function patchTab(tab: BenchTab, patch: BenchTabPatch): BenchTab | undefined {
-  const { scope, path, preview, url } = patch;
+function patchTab({ state, ...tab }: BenchTab, patch: BenchTabPatch): BenchTab {
+  const members = Object.entries({ ...state, ...patch.state }).filter(
+    ([, value]) => value !== null && value !== undefined,
+  );
 
-  if (scope === undefined && path === undefined && preview === undefined && url === undefined) {
-    return undefined;
-  }
-
-  switch (tab.kind) {
-    case "changes":
-      return path !== undefined || preview !== undefined || url !== undefined
-        ? undefined
-        : { ...tab, scope: scope ?? tab.scope };
-    case "file":
-      return scope !== undefined || url !== undefined
-        ? undefined
-        : { ...tab, path: path ?? tab.path, preview: preview ?? tab.preview };
-    case "browser":
-      return scope !== undefined || path !== undefined || preview !== undefined
-        ? undefined
-        : { ...tab, url: url ?? tab.url };
-    case "terminal":
-    case "editor":
-    case "side":
-    case "canvas":
-      return undefined;
-    default: {
-      const _exhaustive: never = tab;
-
-      return _exhaustive;
-    }
-  }
+  return members.length === 0 ? tab : { ...tab, state: Object.fromEntries(members) };
 }

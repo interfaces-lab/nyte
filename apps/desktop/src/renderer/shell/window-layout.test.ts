@@ -1,8 +1,8 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Desk, DeskTab } from "../layout/desk.ts";
-import { createDeskStore } from "./desk-store.ts";
-import type { DeskStore } from "./desk-store.ts";
+import { createDeskStore } from "../layout/desk-store.ts";
+import type { DeskStore } from "../layout/desk-store.ts";
 import { focusedPane, listPanes } from "../layout/tree.ts";
 import {
   claimMainDesk,
@@ -257,38 +257,109 @@ function memory() {
   };
 }
 
-test("the first window takes the shared desk, a second one beside it doesn't, and a reload keeps it", () => {
-  const local = memory();
-  const first = memory();
-  const second = memory();
+function lockManager() {
+  let held = false;
+  const waiting = new Set<() => void>();
 
-  expect(claimMainDesk({ local, session: first, window: "a", now: 1000 })).toBe(true);
-  expect(claimMainDesk({ local, session: second, window: "b", now: 2000 })).toBe(false);
-  expect(claimMainDesk({ local, session: first, window: "a2", now: 3000 })).toBe(true);
+  const request = async (
+    name: string,
+    options: LockOptions,
+    hold: (lock: Lock | null) => Promise<void>,
+  ): Promise<void> => {
+    if (held && options.ifAvailable === true) return hold(null);
+
+    if (held) {
+      await new Promise<void>((resolve, reject) => {
+        waiting.add(resolve);
+        options.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    }
+    held = true;
+
+    return hold({ name, mode: "exclusive" });
+  };
+
+  return {
+    locks: { request },
+    closeHolder: () => {
+      held = false;
+      for (const next of waiting) next();
+      waiting.clear();
+    },
+  };
+}
+
+test("the first window takes the shared desk, and a second one beside it doesn't, however long the first is hidden", async () => {
+  vi.useFakeTimers();
+  const { locks } = lockManager();
+
+  expect(await claimMainDesk(locks, memory())).toBe(true);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(await claimMainDesk(locks, memory())).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
 });
 
-test("windows reloading together each come back to their own desk, though the holder's lease is free between", () => {
-  const local = memory();
+test("a reload waits for its old page to let go of the shared desk, and takes it back", async () => {
+  const { locks, closeHolder } = lockManager();
+  const holder = memory();
+
+  expect(await claimMainDesk(locks, holder)).toBe(true);
+  const reloaded = claimMainDesk(locks, holder);
+
+  closeHolder();
+  expect(await reloaded).toBe(true);
+});
+
+test("windows reloading together each come back to their own desk, though the shared one is free between", async () => {
+  const { locks, closeHolder } = lockManager();
   const holder = memory();
   const beside = memory();
 
-  expect(claimMainDesk({ local, session: holder, window: "a", now: 1000 })).toBe(true);
-  expect(claimMainDesk({ local, session: beside, window: "b", now: 2000 })).toBe(false);
+  expect(await claimMainDesk(locks, holder)).toBe(true);
+  expect(await claimMainDesk(locks, beside)).toBe(false);
   const own = windowDesk(false, beside, () => "beside");
 
-  local.removeItem("nyte.desktop.main-desk");
+  closeHolder();
 
-  expect(claimMainDesk({ local, session: beside, window: "b2", now: 3000 })).toBe(false);
+  expect(await claimMainDesk(locks, beside)).toBe(false);
   expect(windowDesk(false, beside, () => "other")).toEqual(own);
-  expect(claimMainDesk({ local, session: holder, window: "a2", now: 3100 })).toBe(true);
+  expect(await claimMainDesk(locks, holder)).toBe(true);
 });
 
-test("a holder that stopped renewing frees the shared desk for the next window", () => {
-  const local = memory();
+test("a window that lost the shared desk while it reloaded keeps its own from then on", async () => {
+  vi.useFakeTimers();
+  const { locks, closeHolder } = lockManager();
+  const lost = memory();
 
-  claimMainDesk({ local, session: memory(), window: "a", now: 1000 });
+  expect(await claimMainDesk(locks, lost)).toBe(true);
+  closeHolder();
+  expect(await claimMainDesk(locks, memory())).toBe(true);
 
-  expect(claimMainDesk({ local, session: memory(), window: "b", now: 60_000 })).toBe(true);
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), ms);
+
+    return stop.signal;
+  });
+  const reloaded = claimMainDesk(locks, lost);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await reloaded).toBe(false);
+  windowDesk(false, lost, () => "own");
+
+  closeHolder();
+  expect(await claimMainDesk(locks, lost)).toBe(false);
+  timeout.mockRestore();
+  vi.useRealTimers();
+});
+
+test("a window that closed or crashed frees the shared desk for the next one at once", async () => {
+  const { locks, closeHolder } = lockManager();
+
+  await claimMainDesk(locks, memory());
+  closeHolder();
+
+  expect(await claimMainDesk(locks, memory())).toBe(true);
 });
 
 test("a window opened for a chat shows it in its one pane, once", async () => {

@@ -5,7 +5,9 @@ import type { Bench, Desk, DeskOp } from "../layout/desk.ts";
 import { readOp, writeOp } from "../layout/desk-wire.ts";
 import { findGroup } from "../layout/tree.ts";
 import type { LayoutNode } from "../layout/tree.ts";
-import type { DeskSnapshot, DeskStore } from "../shell/desk-store.ts";
+import type { DeskSnapshot, DeskStore } from "../layout/desk-store.ts";
+import "../browser/browser-kind.ts";
+import "../terminal/terminal-kind.ts";
 import type { WorkbenchTab, WorkbenchViewState } from "./model.ts";
 import { createWorkbenchStore } from "./store.ts";
 import type { WorkbenchStore } from "./store.ts";
@@ -142,7 +144,7 @@ describe("workbench actions as desk ops", () => {
         {
           kind: "bench.add",
           folder: FOLDER,
-          bench_tab: { id: "diff", kind: "changes", scope: { kind: "uncommitted" } },
+          bench_tab: { id: "diff", kind: "changes", state: { scope: { kind: "uncommitted" } } },
         },
       ],
     ]);
@@ -156,7 +158,12 @@ describe("workbench actions as desk ops", () => {
         {
           kind: "bench.add",
           folder: FOLDER,
-          bench_tab: { id: "t1", kind: "terminal", terminal: TERMINAL, owner: "user" },
+          bench_tab: {
+            id: "t1",
+            kind: "terminal",
+            refs: { terminal: TERMINAL },
+            state: { owner: "user" },
+          },
           place: { kind: "into", target: "pane-diff" },
         },
       ],
@@ -168,7 +175,7 @@ describe("workbench actions as desk ops", () => {
         {
           kind: "bench.add",
           folder: FOLDER,
-          bench_tab: { id: "page", kind: "browser", url: "about:blank" },
+          bench_tab: { id: "page", kind: "browser", state: { url: "about:blank" } },
           place: { kind: "into", target: "stack-pane-t1" },
         },
         { kind: "pane.activate", layout: bench, pane: "pane-t1" },
@@ -273,23 +280,25 @@ describe("workbench actions as desk ops", () => {
     store.dispatch(FOLDER, {
       kind: "patch",
       id: "diff",
-      change: { kind: "changes", patch: { selectedPath: "a.ts", scrollTop: 40 } },
+      change: (tab) =>
+        tab.kind === "changes" ? { ...tab, selectedPath: "a.ts", scrollTop: 40 } : tab,
     });
     expect(server.batches()).toEqual([]);
     store.dispatch(FOLDER, {
       kind: "patch",
       id: "diff",
-      change: { kind: "changes", patch: { scope: { kind: "turn", turnId: "run_1" } } },
+      change: (tab) =>
+        tab.kind === "changes" ? { ...tab, scope: { kind: "turn", turnId: "run_1" } } : tab,
     });
     store.dispatch(FOLDER, {
       kind: "patch",
       id: "page",
-      change: { kind: "browser", patch: { url: "https://a.test/" } },
+      change: (tab) => (tab.kind === "browser" ? { ...tab, url: "https://a.test/" } : tab),
     });
     store.dispatch(FOLDER, {
       kind: "patch",
       id: "f1",
-      change: { kind: "file", patch: { preview: false } },
+      change: (tab) => (tab.kind === "file" ? { ...tab, preview: false } : tab),
     });
 
     expect(server.takeBatches()).toEqual([
@@ -298,7 +307,7 @@ describe("workbench actions as desk ops", () => {
           kind: "bench.set",
           folder: FOLDER,
           tab: "diff",
-          patch: { scope: { kind: "turn", turn_id: "run_1" } },
+          patch: { state: { scope: { kind: "turn", turn_id: "run_1" } } },
         },
       ],
       [
@@ -306,10 +315,10 @@ describe("workbench actions as desk ops", () => {
           kind: "bench.set",
           folder: FOLDER,
           tab: "page",
-          patch: { url: "https://a.test/" },
+          patch: { state: { url: "https://a.test/" } },
         },
       ],
-      [{ kind: "bench.set", folder: FOLDER, tab: "f1", patch: { preview: false } }],
+      [{ kind: "bench.set", folder: FOLDER, tab: "f1", patch: { state: { preview: null } } }],
     ]);
     expect(store.getView(FOLDER).tabs).toEqual([
       {
@@ -342,14 +351,24 @@ describe("workbench actions as desk ops", () => {
         {
           kind: "bench.add",
           folder: FOLDER,
-          bench_tab: { id: "f1", kind: "file", path: "/repo/a.ts", preview: true },
+          bench_tab: {
+            id: "f1",
+            kind: "file",
+            slot: "editor",
+            state: { path: "/repo/a.ts", preview: true },
+          },
         },
       ],
       [
         {
           kind: "bench.add",
           folder: FOLDER,
-          bench_tab: { id: "f2", kind: "file", path: "/repo/b.ts", preview: true },
+          bench_tab: {
+            id: "f2",
+            kind: "file",
+            slot: "editor",
+            state: { path: "/repo/b.ts", preview: true },
+          },
         },
         { kind: "bench.close", folder: FOLDER, tab: "f1" },
       ],
@@ -504,5 +523,39 @@ describe("two devices on one desk", () => {
     store.dispatch(FOLDER, add(shell));
     expect(server.bench()?.tabs.map((tab) => tab.id)).toEqual(["diff"]);
     expect(store.getView(FOLDER).tabs.map((tab) => tab.id)).toEqual(["diff", "t1"]);
+  });
+
+  test("a kind this version doesn't know shows as unsupported and goes back as it came", () => {
+    const notebook = { id: "n1", kind: "notebook", state: { cells: [1] } };
+    const server = fakeServer({
+      ...EMPTY_DESK,
+      benches: [
+        {
+          folder: FOLDER,
+          tabs: [notebook, { id: "w1", kind: "browser", state: { url: 4 } }],
+          layout: {
+            root: {
+              kind: "stack",
+              id: "s1",
+              panes: [
+                { kind: "pane", id: "p1", content: "n1" },
+                { kind: "pane", id: "p2", content: "w1" },
+              ],
+              active: "p1",
+            },
+          },
+        },
+      ],
+    });
+    const store = connected(server);
+
+    expect(store.getView(FOLDER).tabs).toMatchObject([
+      { id: "n1", kind: "unsupported", stored: notebook },
+      { id: "w1", kind: "unsupported" },
+    ]);
+    store.dispatch(FOLDER, add(diff));
+    expect(server.bench()?.tabs[0]).toEqual(notebook);
+    store.dispatch(FOLDER, { kind: "close", id: "n1" });
+    expect(server.bench()?.tabs.map((tab) => tab.id)).toEqual(["w1", "diff"]);
   });
 });

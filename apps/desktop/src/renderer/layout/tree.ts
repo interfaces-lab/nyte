@@ -1,15 +1,7 @@
-/**
- * The pane tree: panes, stacks of panes that show one at a time, and splits that lay their children
- * in a row or a column. Pure data and pure functions, with no React and no DOM, so the tab state, the
- * workbench and a test hold and change a layout the same way. The shape follows `@pierre/layouts`:
- * an n-ary tree, where no split holds a split of its own direction, and one rule decides every place.
- */
-
 export type Edge = "start" | "end" | "top" | "bottom";
 
 export type Direction = "row" | "column";
 
-/** A weight shared with the split's other weighted children, or a fixed length in pixels. */
 export type PaneSize = number | { readonly px: number };
 
 export interface PaneNode<C> {
@@ -22,17 +14,14 @@ export interface StackNode<C> {
   readonly kind: "stack";
   readonly id: string;
   readonly panes: readonly [PaneNode<C>, PaneNode<C>, ...PaneNode<C>[]];
-  /** The pane that shows. */
   readonly active: string;
 }
 
-/** What gets one box: a pane, or a stack whose panes share its box. */
 export type GroupNode<C> = PaneNode<C> | StackNode<C>;
 
 export interface SplitChild<C> {
   readonly node: LayoutNode<C>;
   readonly size: PaneSize;
-  /** Folded to nothing along the split; its content stays mounted and keeps its size for later. */
   readonly collapsed?: true;
 }
 
@@ -47,31 +36,22 @@ export type LayoutNode<C> = GroupNode<C> | SplitNode<C>;
 
 export interface Layout<C> {
   readonly root: LayoutNode<C>;
-  /** Pane IDs, most recently focused first; the head has the focus. */
   readonly focus: readonly [string, ...string[]];
-  /** The pane whose group fills the layout, or null. */
   readonly zoom: string | null;
 }
 
-/**
- * Where a pane goes: beside a node (a pane of a stack means its stack; the root means an edge of the
- * layout), or into the stack of a pane at an index.
- */
 export type Place =
   | {
       readonly kind: "beside";
       readonly target: string;
       readonly edge: Edge;
-      /** The new child's size; by default it takes half of the target's. */
       readonly size?: PaneSize;
-      /** The ID of the split this place makes when it wraps the target; by default a new one. */
       readonly split?: string;
     }
   | {
       readonly kind: "into";
       readonly target: string;
       readonly index?: number;
-      /** The ID of the stack this place makes when the target is a lone pane; by default a new one. */
       readonly stack?: string;
     };
 
@@ -82,10 +62,8 @@ export interface PlaceRequest<C> {
 }
 
 export interface LayoutRules<C> {
-  /** Content that may show only once; opening it again focuses the pane that has it. */
   readonly identify: (content: C) => string | undefined;
   readonly newId: () => string;
-  /** The one rule for places, asked by every command, drop and menu. It sees only the tree. */
   readonly canPlace: (request: PlaceRequest<C>) => boolean;
 }
 
@@ -94,7 +72,6 @@ export type LayoutAction<C> =
       readonly kind: "open";
       readonly content: C;
       readonly place: Place | null;
-      /** The new pane's ID; by default a new one. */
       readonly id?: string;
     }
   | { readonly kind: "move"; readonly pane: string; readonly place: Place }
@@ -122,7 +99,6 @@ export function sizeWeight(size: PaneSize): number {
   return typeof size === "number" ? size : 0;
 }
 
-/** Every pane, the hidden tabs of stacks included, in tree order. */
 export function listPanes<C>(node: LayoutNode<C>): readonly PaneNode<C>[] {
   if (node.kind === "pane") return [node];
 
@@ -131,7 +107,6 @@ export function listPanes<C>(node: LayoutNode<C>): readonly PaneNode<C>[] {
   return node.children.flatMap((child) => listPanes(child.node));
 }
 
-/** Every group in tree order: a row from start to end, a column from top to bottom. */
 export function listGroups<C>(node: LayoutNode<C>): readonly GroupNode<C>[] {
   return node.kind === "split" ? node.children.flatMap((child) => listGroups(child.node)) : [node];
 }
@@ -162,7 +137,6 @@ export function focusedPane<C>(layout: Layout<C>): PaneNode<C> {
   return findPane(layout, layout.focus[0]) ?? firstPane(layout.root);
 }
 
-/** The groups that show, in visual order: not folded away, and only the zoomed one while zoomed. */
 export function visibleGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
   if (layout.zoom !== null) {
     const zoomed = findGroup(layout.root, layout.zoom);
@@ -178,7 +152,6 @@ export function visibleGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
   return walk(layout.root);
 }
 
-/** The groups along the layout's top edge, from the start: the zoomed one alone while zoomed. */
 export function topGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
   if (layout.zoom !== null) {
     const zoomed = findGroup(layout.root, layout.zoom);
@@ -199,10 +172,6 @@ export function topGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
   return walk(layout.root);
 }
 
-/**
- * The shown pane `step` groups away from a pane in visual order, wrapping around. It steps from
- * the focused pane unless `from` names another.
- */
 export function stepPane<C>(
   layout: Layout<C>,
   step: 1 | -1,
@@ -271,7 +240,6 @@ export function reduceLayout<C>(
   }
 }
 
-/** Whether `place` takes the pane, by the rules and by the tree: a target that exists and isn't the pane itself. */
 export function canPlaceIn<C>(
   layout: Layout<C>,
   source: PaneNode<C>,
@@ -601,7 +569,6 @@ function meanWeight<C>(children: readonly SplitChild<C>[]): number {
   return weights.length === 0 ? 1 : weights.reduce((sum, value) => sum + value, 0) / weights.length;
 }
 
-/** The node with this ID; a pane of a stack finds its stack. */
 export function findNode<C>(node: LayoutNode<C>, id: string): LayoutNode<C> | undefined {
   if (node.id === id) return node;
 
@@ -773,7 +740,7 @@ function replaceChildren<C>(
   return { ...node, children: atLeastTwo(children) };
 }
 
-function sameSize(left: PaneSize, right: PaneSize): boolean {
+export function sameSize(left: PaneSize, right: PaneSize): boolean {
   if (typeof left === "number" || typeof right === "number") return left === right;
 
   return left.px === right.px;

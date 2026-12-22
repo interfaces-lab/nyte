@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { applyDeskOps } from "../layout/desk.ts";
 import type { Bench, Desk, DeskOp } from "../layout/desk.ts";
-import type { DeskStore } from "../shell/desk-store.ts";
+import type { DeskStore } from "../layout/desk-store.ts";
+import "./base-kinds.ts";
 import { benchView, DEFAULT_PRESENTATION } from "./bench-view.ts";
 import type { WorkbenchPresentation } from "./bench-view.ts";
 import type { WorkbenchViewKey, WorkbenchViewState } from "./model.ts";
@@ -20,13 +21,7 @@ export interface WorkbenchStore {
   readonly getSnapshot: () => WorkbenchSnapshot;
   readonly getView: (key: WorkbenchViewKey) => WorkbenchViewState;
   readonly dispatch: (view: WorkbenchViewKey, action: WorkbenchViewAction) => void;
-  /**
-   * Keeps the folders' arrangements on a desk from now on: each folder's bench there, the local
-   * benches moved onto it once it loads. Answers the disconnect, which takes the desk's benches
-   * back to local ones.
-   */
   readonly connect: (desk: DeskStore) => () => void;
-  /** Whether a connected desk holds the folder's tabs, so the server keeps them and not this device. */
   readonly serverHolds: (key: WorkbenchViewKey) => boolean;
 }
 
@@ -72,12 +67,6 @@ function benchIn(desk: Desk | undefined, folder: string): Bench | undefined {
   return desk?.benches.find((bench) => bench.folder === folder);
 }
 
-/**
- * A window's workbench views, one per chat folder. The tabs and their layout are a desk's: the
- * server's once one is connected and loaded, which every device shares, and until then a desk on
- * this device, changed with the same ops. Which tab has the focus, the panel's width and the Changes
- * positions stay on this device. Each folder's width and whether it is maximized are kept in `memory`.
- */
 export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchStore {
   const listeners = listenerSet();
   const local = new Map<WorkbenchViewKey, Desk>();

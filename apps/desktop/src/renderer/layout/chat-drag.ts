@@ -1,17 +1,15 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import type { Point } from "../layout/drop.ts";
+import type { Point } from "./drop.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 
-/** A chat being dragged from the sidebar: what it is and where the pointer is. */
 export interface ChatDrag {
   readonly chatId: IdChat;
   readonly title: string;
   readonly point: Point;
 }
 
-/** Where a dragged chat can land: the window's chat panes. */
 export interface ChatDropTarget {
   readonly hover: (drag: ChatDrag | undefined) => void;
   readonly drop: (drag: ChatDrag) => void;
@@ -93,11 +91,6 @@ function escape(event: KeyboardEvent): void {
   finish(false);
 }
 
-/**
- * Starts watching a press on a chat's row: past a few pixels of movement it becomes a drag of that
- * chat, which the chat panes preview and take on release. Escape cancels. A mouse or a pen only:
- * a finger on the list scrolls it.
- */
 export function beginChatDrag(chatId: IdChat, title: string, event: ReactPointerEvent): void {
   if (event.button !== 0 || event.pointerType === "touch" || pending !== undefined) return;
   pending = {
@@ -112,7 +105,6 @@ export function beginChatDrag(chatId: IdChat, title: string, event: ReactPointer
   window.addEventListener("keydown", escape, true);
 }
 
-/** True once, for the click that ends a drag, so the row it started on doesn't also open. */
 export function takeDragClick(): boolean {
   const swallowed = swallowClick;
 
@@ -121,7 +113,6 @@ export function takeDragClick(): boolean {
   return swallowed;
 }
 
-/** Makes `next` the place drags land; one at a time, the chat panes on screen. */
 export function acceptChatDrops(next: ChatDropTarget): () => void {
   target = next;
 

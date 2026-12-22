@@ -42,12 +42,13 @@ import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import { listGroups, listPanes, reduceLayout } from "../layout/tree.ts";
 import type { PaneNode } from "../layout/tree.ts";
 import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
+import type { ChatScreenProps } from "../screens/chat-screen.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
-import { useChatStage } from "../screens/published-stage.ts";
+import { useChatStage } from "../shared/published-stage.ts";
 import { WorkbenchRailSeat } from "../workbench/workbench-stage.tsx";
 import { WorkbenchToggle } from "../workbench/workbench-toggle.tsx";
-import { acceptChatDrops, useChatDrag } from "./chat-drag.ts";
-import type { ChatDrag } from "./chat-drag.ts";
+import { acceptChatDrops, useChatDrag } from "../layout/chat-drag.ts";
+import type { ChatDrag } from "../layout/chat-drag.ts";
 import {
   CARD_GAP,
   cardDrop,
@@ -57,24 +58,20 @@ import {
   PaneBody,
   PaneHeader,
   PaneTitle,
-} from "./pane-chrome.tsx";
+} from "../chrome/pane-chrome.tsx";
 import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES, paneMenu } from "./chat-layout.ts";
 import type { ChatLayout, ChatLayoutAction, ChatPane } from "./chat-layout.ts";
 import { PaneMenuItems, RenameTitle } from "./pane-menu.tsx";
 import type { PaneChatActions } from "./pane-menu.tsx";
 
-/** What every chat pane of the window needs from it. */
 export interface ChatPaneServices {
   readonly connection: Connection;
   readonly mac: boolean;
   readonly disabled: boolean;
   readonly chats: readonly ChatsRow[];
   readonly rowFor: (chatId: IdChat) => ChatsRow | undefined;
-  /** The chats that wait on the person, whose runs count as going. */
   readonly blockedChatIds: ReadonlySet<IdChat>;
-  /** What the menu on each pane's title does with its chat. */
   readonly chatActions: PaneChatActions;
-  /** The chat that started this one, which its header offers a way back to. */
   readonly findParent: (chatId: IdChat) => IdChat | undefined;
   readonly onOpenParent: (parent: IdChat) => void;
   readonly modelsView: ModelsView | undefined;
@@ -85,8 +82,7 @@ export interface ChatPaneServices {
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
   readonly onOpenChat: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
-  readonly onMarkRead: (chatId: IdChat) => void;
-  /** Moves the pane to a window of its own. */
+  readonly onMarkRead: ChatScreenProps["onMarkRead"];
   readonly onOpenInNewWindow: (pane: PaneNode<ChatPane>) => void;
 }
 
@@ -96,7 +92,6 @@ const METRICS: PaneMetrics = { gap: CARD_GAP, min: { width: CHAT_PANE_MIN_WIDTH,
 
 const PROBE: ChatPane = { kind: "draft", draft: "probe" };
 
-/** The narrowest the chat panes get side by side, for the workbench to leave them. */
 export function chatLayoutMinWidth(layout: ChatLayout): number {
   return minimumLength(layout.root, "row", METRICS);
 }
@@ -152,16 +147,6 @@ function renderChatPane(pane: PaneNode<ChatPane>): ReactNode {
   return <ChatPaneView pane={pane} />;
 }
 
-/**
- * The window's chat panes: one chat or New Chat per pane, split side by side or stacked. The
- * layout engine places them; this owns what a split and a close mean for the window, and dresses
- * each pane as a card on the window. A pane's first row is the one title it has: the chat's name
- * with the chat's menu, its folder, then the pane's actions, which name what they ask of the
- * engine. Under its header the focused pane seats the closed workbench's rail at its end
- * edge. A sidebar chat dragged over the panes shows where it would land, and lands there on
- * release. A chat in a tab its stack doesn't show keeps its rows and scroll but stops following
- * the chat, so a run streaming there costs nothing; shown again, it reads the chat afresh.
- */
 export function ChatPanes({
   layout,
   services,
@@ -435,7 +420,6 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   );
 }
 
-/** The dragged chat's name, following the pointer until it lands. */
 export function ChatDragGhost(): ReactElement | null {
   const drag = useChatDrag();
 

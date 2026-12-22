@@ -1,15 +1,10 @@
-import type { Bench, BenchTabPatch, DeskOp } from "../layout/desk.ts";
+import type { Bench, BenchTab, DeskOp } from "../layout/desk.ts";
 import { findGroup, listPanes, shownPane } from "../layout/tree.ts";
 import type { Layout, LayoutAction, Place } from "../layout/tree.ts";
-import { benchTab, deskNode, deskPane, deskScope, UNREVEALED } from "./bench-view.ts";
+import { deskNode, deskPane, UNREVEALED } from "./bench-view.ts";
 import type { ChangesPresentation, WorkbenchPresentation } from "./bench-view.ts";
-import {
-  activeEditorFile,
-  changesScopeValue,
-  matchingBrowserTab,
-  matchingCanvasTab,
-  tabSlot,
-} from "./model.ts";
+import { matchingTab, writeTab } from "./kinds.ts";
+import { activeEditorFile, tabSlot } from "./model.ts";
 import { addGroup, runLayout, slotTab } from "./workbench-layout.ts";
 import type {
   KindTab,
@@ -22,20 +17,9 @@ import type {
 
 type ChangesTab = KindTab<"changes">;
 
-type WorkbenchTabPatch =
-  | {
-      readonly kind: "changes";
-      readonly patch: Partial<
-        Pick<ChangesTab, "scope" | "selectedPath" | "pathRevealRevision" | "scrollTop">
-      >;
-    }
-  | {
-      readonly kind: "file";
-      readonly patch: Partial<Pick<KindTab<"file">, "path" | "preview">>;
-    }
-  | { readonly kind: "browser"; readonly patch: { readonly url: string } };
-
-export type ChangesTabPatch = Extract<WorkbenchTabPatch, { readonly kind: "changes" }>["patch"];
+export type ChangesTabPatch = Partial<
+  Pick<ChangesTab, "scope" | "selectedPath" | "pathRevealRevision" | "scrollTop">
+>;
 
 export type WorkbenchViewAction =
   | {
@@ -51,7 +35,6 @@ export type WorkbenchViewAction =
   | {
       readonly kind: "open-file";
       readonly tab: KindTab<"file">;
-      /** The preview tab the file takes the place of. */
       readonly replace: WorkbenchTabId | undefined;
     }
   | {
@@ -65,7 +48,7 @@ export type WorkbenchViewAction =
   | {
       readonly kind: "patch";
       readonly id: WorkbenchTabId;
-      readonly change: WorkbenchTabPatch;
+      readonly change: (tab: WorkbenchTab) => WorkbenchTab;
     }
   | { readonly kind: "toggle" }
   | { readonly kind: "set-width"; readonly pixels: number }
@@ -74,46 +57,25 @@ export type WorkbenchViewAction =
   | { readonly kind: "toggle-maximized" }
   | { readonly kind: "move-tab"; readonly id: string; readonly index: number };
 
-/** What an action starts from: the folder's bench on the desk, and this device's view of it. */
 export interface WorkbenchPlanInput {
   readonly folder: WorkbenchViewKey;
   readonly bench: Bench | undefined;
-  /** The bench as this device shows it, `benchView(bench, presentation)`. */
   readonly view: WorkbenchViewState;
   readonly presentation: WorkbenchPresentation;
 }
 
-/** What an action does: the ops that change the shared arrangement, and this device's presentation after them. */
 export interface WorkbenchPlan {
   readonly ops: readonly DeskOp[];
   readonly presentation: WorkbenchPresentation;
 }
 
-/**
- * Turns an action into desk ops and this device's presentation. The tabs and their layout are the
- * desk's, so opening, closing, patching and arranging become ops on the folder's bench; which tab
- * has the focus, the panel and the Changes positions stay here. A focus that has a stack show
- * another tab, or unfolds or unzooms a group, sends `pane.activate`, since that much of the layout
- * is shared. A tab whose slot has no pane yet goes into the group that last had the focus on its
- * kind, else the focused group, resolved to `bench.add`'s place since the focus is this device's;
- * one added behind sends `pane.activate` so its group keeps showing what it showed. Closing a file
- * hands the focus to the file beside it, then to the empty Editor; another tab to its neighbour in
- * its stack, else to the group focused before. A `layout` action runs on the kit first, which
- * decides the focus it leaves; it ignores `open`, `replace` and `close`, which the tabs decide.
- * `move-tab` takes a tab or a slot by ID.
- */
 export function planView(input: WorkbenchPlanInput, action: WorkbenchViewAction): WorkbenchPlan {
   const { view, presentation } = input;
   const unchanged: WorkbenchPlan = { ops: [], presentation };
 
   switch (action.kind) {
     case "open": {
-      const existing =
-        action.tab.kind === "browser"
-          ? matchingBrowserTab(view.tabs, action.tab)
-          : action.tab.kind === "canvas"
-            ? matchingCanvasTab(view.tabs, action.tab)
-            : view.tabs.find((tab) => tab.kind === action.tab.kind);
+      const existing = matchingTab(view.tabs, action.tab);
 
       if (existing === undefined) return addTab(input, action.tab, action.activate);
 
@@ -270,8 +232,8 @@ function addTab(input: WorkbenchPlanInput, tab: WorkbenchTab, activate: boolean)
 
   const add: DeskOp =
     place === undefined
-      ? { kind: "bench.add", folder, bench_tab: benchTab(tab) }
-      : { kind: "bench.add", folder, bench_tab: benchTab(tab), place };
+      ? { kind: "bench.add", folder, bench_tab: writeTab(tab) }
+      : { kind: "bench.add", folder, bench_tab: writeTab(tab), place };
 
   const changes = changesPosition(tab);
   const presentation =
@@ -305,10 +267,9 @@ function openFile(
   if (existing !== undefined) {
     const pinned = tab.preview
       ? { ops: [], presentation: input.presentation }
-      : patch(input, input.presentation, existing.id, {
-          kind: "file",
-          patch: { preview: false },
-        });
+      : patch(input, input.presentation, existing.id, (open) =>
+          open.kind === "file" ? { ...open, preview: false } : open,
+        );
     const focused = focusTab(input, pinned.presentation, view.tabs, existing.id);
 
     return { ops: [...pinned.ops, ...focused.ops], presentation: focused.presentation };
@@ -346,15 +307,13 @@ function openChanges(
     );
   }
 
-  const patched = patch(input, input.presentation, existing.id, {
-    kind: "changes",
-    patch: {
-      scope: action.scope,
-      selectedPath: action.path,
-      pathRevealRevision: existing.pathRevealRevision + reveal,
-      scrollTop: 0,
-    },
-  });
+  const patched = patch(input, input.presentation, existing.id, () => ({
+    ...existing,
+    scope: action.scope,
+    selectedPath: action.path,
+    pathRevealRevision: existing.pathRevealRevision + reveal,
+    scrollTop: 0,
+  }));
   const focused = focusTab(input, patched.presentation, input.view.tabs, existing.id);
 
   return { ops: [...patched.ops, ...focused.ops], presentation: focused.presentation };
@@ -432,64 +391,38 @@ function close(input: WorkbenchPlanInput, id: WorkbenchTabId): WorkbenchPlan {
   };
 }
 
-function patchOps(
-  input: WorkbenchPlanInput,
-  id: WorkbenchTabId,
-  patch: BenchTabPatch,
-): readonly DeskOp[] {
-  return Object.keys(patch).length > 0
-    ? [{ kind: "bench.set", folder: input.folder, tab: id, patch }]
-    : [];
+function changedState(before: BenchTab, after: BenchTab): Readonly<Record<string, unknown>> {
+  const was = before.state ?? {};
+  const is = after.state ?? {};
+
+  return Object.fromEntries(
+    [...new Set([...Object.keys(was), ...Object.keys(is)])]
+      .filter((name) => JSON.stringify(was[name]) !== JSON.stringify(is[name]))
+      .map((name) => [name, is[name] ?? null]),
+  );
 }
 
 function patch(
   input: WorkbenchPlanInput,
   presentation: WorkbenchPresentation,
   id: WorkbenchTabId,
-  change: WorkbenchTabPatch,
+  change: (tab: WorkbenchTab) => WorkbenchTab,
 ): WorkbenchPlan {
   const tab = input.view.tabs.find((candidate) => candidate.id === id);
-  const unchanged = { ops: [], presentation };
 
-  switch (change.kind) {
-    case "changes": {
-      if (tab?.kind !== "changes") return unchanged;
-      const next = { ...tab, ...change.patch };
-      const scoped = changesScopeValue(next.scope) !== changesScopeValue(tab.scope);
-      const moved =
-        next.selectedPath !== tab.selectedPath ||
-        next.pathRevealRevision !== tab.pathRevealRevision ||
-        next.scrollTop !== tab.scrollTop;
+  if (tab === undefined) return { ops: [], presentation };
+  const next = change(tab);
+  const state = changedState(writeTab(tab), writeTab(next));
+  const position = changesPosition(next);
+  const moved = JSON.stringify(position) !== JSON.stringify(changesPosition(tab));
 
-      return {
-        ops: scoped ? patchOps(input, id, { scope: deskScope(next.scope) }) : [],
-        presentation: moved ? withChanges(presentation, id, changesPosition(next)) : presentation,
-      };
-    }
-
-    case "file": {
-      if (tab?.kind !== "file") return unchanged;
-      const { path, preview } = change.patch;
-
-      return {
-        ops: patchOps(input, id, {
-          ...(path === undefined || path === tab.path ? {} : { path }),
-          ...(preview === undefined || preview === tab.preview ? {} : { preview }),
-        }),
-        presentation,
-      };
-    }
-
-    case "browser":
-      return tab?.kind !== "browser" || tab.url === change.patch.url
-        ? unchanged
-        : { ops: patchOps(input, id, { url: change.patch.url }), presentation };
-    default: {
-      const _exhaustive: never = change;
-
-      return _exhaustive;
-    }
-  }
+  return {
+    ops:
+      Object.keys(state).length === 0
+        ? []
+        : [{ kind: "bench.set", folder: input.folder, tab: id, patch: { state } }],
+    presentation: moved ? withChanges(presentation, id, position) : presentation,
+  };
 }
 
 function arrangeOps(

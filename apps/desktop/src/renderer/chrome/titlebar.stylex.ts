@@ -10,7 +10,6 @@ const START_BESIDE_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightM
 const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
 
 export const titlebarStyles = create({
-  /** The sidebar toggle, on the row the traffic lights sit on. Nothing else is pinned there. */
   head: {
     position: "absolute",
     zIndex: layer.chrome,
@@ -20,7 +19,6 @@ export const titlebarStyles = create({
     alignItems: "center",
     height: shell.headerHeight,
   },
-  /** With the sidebar hidden, the top start card's first row starts past the head. */
   leadClear: { "--nyte-shell-lead-clear": `calc(${START_PAST_HEAD} - ${shell.cardInset})` },
   control: {
     position: "relative",
@@ -28,7 +26,6 @@ export const titlebarStyles = create({
     flexShrink: 0,
     WebkitAppRegion: "no-drag",
   },
-  /** Something waits on the person where the list that says so is out of sight. */
   attention: {
     position: "absolute",
     insetBlockStart: space.s0_5,
@@ -40,7 +37,6 @@ export const titlebarStyles = create({
     boxShadow: `0 0 0 ${space.s0_5} ${role.bgChrome}`,
     pointerEvents: "none",
   },
-  /** The sidebar's first row, level with the cards' first row: the window moves by it. */
   sidebarHead: {
     position: "relative",
     flexShrink: 0,
@@ -48,12 +44,6 @@ export const titlebarStyles = create({
     overflow: "clip",
     WebkitAppRegion: "drag",
   },
-  /**
-   * The sidebar's own controls. The first starts right after the window's toggle, so the switch
-   * between Nyte and Nyte Code stands in the same place in both, whatever comes after it. The row
-   * keeps the open sidebar's width while the card slides over it, so its controls are covered where
-   * they stand.
-   */
   sidebarControls: (width: number) => ({
     position: "absolute",
     insetBlockStart: shell.cardInset,
@@ -68,14 +58,12 @@ export const titlebarStyles = create({
     paddingInlineStart: START_BESIDE_HEAD,
     paddingInlineEnd: sidebar.gutter,
   }),
-  /** Hidden once the card has covered them. */
   sidebarControlsHidden: {
     visibility: "hidden",
     transitionProperty: "visibility",
     transitionDuration: "0s",
     transitionDelay: sidebar.resizeDuration,
   },
-  /** The window's own controls and its sidebar, while another window is in front. */
   windowInactive: {
     "--nyte-content-primary": role.contentTertiary,
     "--nyte-content-secondary": role.contentTertiary,

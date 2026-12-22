@@ -297,11 +297,16 @@ describe("replace, resize, zoom, collapse, activate", () => {
 const terminal = (id: string): BenchTab => ({
   id,
   kind: "terminal",
-  terminal: `term-${id}`,
-  owner: "user",
+  refs: { terminal: `term-${id}` },
+  state: { owner: "user" },
 });
 
-const file = (id: string, path: string): BenchTab => ({ id, kind: "file", path });
+const file = (id: string, path: string): BenchTab => ({
+  id,
+  kind: "file",
+  slot: "editor",
+  state: { path },
+});
 
 const add = (
   tabToAdd: BenchTab,
@@ -337,35 +342,27 @@ describe("benches", () => {
     );
   });
 
-  test("bench.set patches only the fields its kind has", () => {
+  test("bench.set sets members of the state, null removes one, and the others stay", () => {
     const desk = applied(makeDesk([]), add(file("b1", "/a")));
-    const set = (patch: Extract<DeskOp, { kind: "bench.set" }>["patch"]): DeskOp => ({
+    const set = (state: Readonly<Record<string, unknown>>): DeskOp => ({
       kind: "bench.set",
       folder: "/repo",
       tab: "b1",
-      patch,
+      patch: { state },
     });
+    const state = (op: DeskOp) => findBench(applied(desk, op)).tabs[0]?.state;
 
-    expect(findBench(applied(desk, set({ path: "/b", preview: true }))).tabs[0]).toEqual({
-      id: "b1",
-      kind: "file",
-      path: "/b",
-      preview: true,
-    });
-    expect(findBench(applied(desk, set({ preview: false }))).tabs[0]).toEqual({
-      id: "b1",
-      kind: "file",
-      path: "/a",
-    });
-    expect(refused(desk, set({ url: "https://x" })).code).toBe("invalid");
-    expect(refused(desk, set({})).code).toBe("invalid");
-    expect(refused(desk, set({ path: "relative" })).code).toBe("invalid");
+    expect(state(set({ preview: true }))).toEqual({ path: "/a", preview: true });
+    expect(state(set({ path: "/b", preview: null }))).toEqual({ path: "/b" });
+    expect(state(set({ path: null }))).toBeUndefined();
   });
 
-  test("bench tabs are checked by kind, and their IDs are unique across the desk", () => {
+  test("a bench tab's kind is a name, its ID is unique across the desk and isn't a slot", () => {
     expect(refused(t1(), add(terminal("p1"))).code).toBe("id_in_use");
-    expect(refused(t1(), add(file("b1", "a.ts"))).code).toBe("invalid");
-    expect(refused(t1(), add({ id: "editor", kind: "editor" })).code).toBe("invalid");
+    expect(refused(t1(), add({ id: "b1", kind: "Not a kind" })).code).toBe("invalid");
+    expect(
+      refused(t1(), add(file("b1", "/a.ts")), add({ id: "editor", kind: "notebook" })).code,
+    ).toBe("invalid");
   });
 
   test("bench.open opens a bench whole, once", () => {

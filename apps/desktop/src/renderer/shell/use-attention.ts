@@ -9,27 +9,14 @@ import type { AttentionDelivery, AttentionSeen } from "@nyte-ai/sdk/view";
 const FAILED_SHOWN_MS = 10_000;
 
 export interface AttentionInput {
-  /** The rows `chats.watch` lists, or undefined until it has. */
   readonly rows: readonly ChatsRow[] | undefined;
-  /** The records `activity.watch` lists, or undefined until it has. */
   readonly records: readonly ActivityRecord[] | undefined;
-  /** The settings `settings.watch` lists, or undefined until it has. */
   readonly settings: readonly SettingsSetting[] | undefined;
-  /** The chat this window shows. */
   readonly looking: IdChat | undefined;
   readonly onOpenChat: (chat: IdChat) => void;
+  readonly onWarmChat: (chat: IdChat) => void;
 }
 
-/**
- * Tells the person when a chat needs them, fails or is done, as the `notifications.*` settings
- * choose: a toast for a failure or an end in a chat this window doesn't show. In the desktop app,
- * main shows the system notifications once for every window; a page in a browser shows its own while
- * it isn't focused, and a click opens the chat. Nothing is told until every feed has been read once,
- * so what was already so at launch says nothing.
- *
- * What waits on the person outside any chat, such as an MCP server that needs a sign-in, has no row
- * in the sidebar, so its toast stays for as long as it waits.
- */
 export function useAttention(input: AttentionInput): void {
   const [since] = useState(() => Date.now());
   const seen = useRef<AttentionSeen | undefined>(undefined);
@@ -39,9 +26,10 @@ export function useAttention(input: AttentionInput): void {
   const openChat = useEffectEvent((chat: IdChat) => input.onOpenChat(chat));
 
   const deliver = useEffectEvent((deliveries: readonly AttentionDelivery[]) => {
-    const { looking, onOpenChat } = input;
+    const { looking, onOpenChat, onWarmChat } = input;
     const inPage = getShellBridge().platform === "web";
     for (const delivery of deliveries) {
+      if (delivery.chat !== looking) onWarmChat(delivery.chat);
       if (inPage) {
         notifyInPage({ title: delivery.title, body: delivery.body, silent: !delivery.sound }, () =>
           onOpenChat(delivery.chat),

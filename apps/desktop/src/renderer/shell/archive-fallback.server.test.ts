@@ -5,7 +5,7 @@ import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { readDesk } from "../layout/desk-wire.ts";
 import { listPanes } from "../layout/tree.ts";
-import { createDeskStore } from "./desk-store.ts";
+import { createDeskStore } from "../layout/desk-store.ts";
 import { createWindowLayout } from "./window-layout.ts";
 
 let server: TestServer;

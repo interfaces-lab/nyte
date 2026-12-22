@@ -1,36 +1,25 @@
-import type { Bench, BenchTab, DeskLayout, DeskScope } from "../layout/desk.ts";
+import type { Bench, BenchTab, DeskLayout } from "../layout/desk.ts";
 import { findGroup, firstPane, listPanes, shownPane } from "../layout/tree.ts";
 import type { Layout, LayoutNode, PaneNode } from "../layout/tree.ts";
+import { readTab } from "./kinds.ts";
 import { EDITOR_SLOT, tabSlot } from "./model.ts";
-import type {
-  WorkbenchChangesScope,
-  WorkbenchTab,
-  WorkbenchTabId,
-  WorkbenchViewState,
-} from "./model.ts";
+import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewState } from "./model.ts";
 import { DEFAULT_WIDTH } from "./width.ts";
 import type { WorkbenchWidth } from "./width.ts";
 
-/** Where this device's Changes tab stands: the file it shows and how far it scrolled. */
 export interface ChangesPresentation {
   readonly selectedPath: string | null;
   readonly pathRevealRevision: number;
   readonly scrollTop: number;
 }
 
-/**
- * What one device keeps of a folder's workbench, beside the arrangement the desk shares: the tab
- * with the focus, whether the panel shows and how wide, and where each Changes tab stands.
- */
 export interface WorkbenchPresentation {
   readonly active: WorkbenchTabId | null;
   readonly expanded: boolean;
   readonly maximized: boolean;
   readonly width: WorkbenchWidth;
   readonly sidebars: readonly string[];
-  /** The file the Editor showed last. */
   readonly file: WorkbenchTabId | null;
-  /** Slots, most recently focused first. */
   readonly focus: readonly string[];
   readonly changes: ReadonlyMap<WorkbenchTabId, ChangesPresentation>;
 }
@@ -52,73 +41,14 @@ export const UNREVEALED: ChangesPresentation = Object.freeze({
   scrollTop: 0,
 });
 
-export function deskScope(scope: WorkbenchChangesScope): DeskScope {
-  return scope.kind === "turn" ? { kind: "turn", turn_id: scope.turnId } : scope;
-}
-
-function viewScope(scope: DeskScope): WorkbenchChangesScope {
-  return scope.kind === "turn" ? { kind: "turn", turnId: scope.turn_id } : scope;
-}
-
-/** A workbench tab as the desk holds it: its kind's shared fields, without this device's. */
-export function benchTab(tab: WorkbenchTab): BenchTab {
-  switch (tab.kind) {
-    case "terminal":
-      return { id: tab.id, kind: "terminal", terminal: tab.terminal, owner: tab.owner };
-    case "changes":
-      return { id: tab.id, kind: "changes", scope: deskScope(tab.scope) };
-    case "file":
-      return { id: tab.id, kind: "file", path: tab.path, preview: tab.preview };
-    case "browser":
-      return tab.surface === null
-        ? { id: tab.id, kind: "browser", url: tab.url }
-        : { id: tab.id, kind: "browser", url: tab.url, surface: tab.surface };
-    case "canvas":
-      return {
-        id: tab.id,
-        kind: "canvas",
-        chat: tab.chat,
-        canvas: tab.canvas,
-        version: tab.version,
-      };
-    case "editor":
-    case "side":
-      return { id: tab.id, kind: tab.kind };
-    default: {
-      const _exhaustive: never = tab;
-
-      return _exhaustive;
-    }
-  }
-}
-
 function viewTab(
-  tab: BenchTab,
+  stored: BenchTab,
   changes: ReadonlyMap<WorkbenchTabId, ChangesPresentation>,
 ): WorkbenchTab {
-  switch (tab.kind) {
-    case "changes":
-      return {
-        id: tab.id,
-        kind: "changes",
-        scope: viewScope(tab.scope),
-        ...(changes.get(tab.id) ?? UNREVEALED),
-      };
-    case "file":
-      return { id: tab.id, kind: "file", path: tab.path, preview: tab.preview === true };
-    case "browser":
-      return { id: tab.id, kind: "browser", url: tab.url, surface: tab.surface ?? null };
-    case "terminal":
-    case "editor":
-    case "side":
-    case "canvas":
-      return tab;
-    default: {
-      const _exhaustive: never = tab;
+  const tab = readTab(stored);
+  const shown = tab.kind === "changes" ? changes.get(tab.id) : undefined;
 
-      return _exhaustive;
-    }
-  }
+  return shown === undefined ? tab : { ...tab, ...shown };
 }
 
 function slotPane(pane: PaneNode<string>): PaneNode<string> {
@@ -145,14 +75,12 @@ function slotNode(node: LayoutNode<string>): LayoutNode<string> {
   return { ...node, children: [first, second, ...rest] };
 }
 
-/** The ID the desk gives the pane that shows `slot`. */
 export function deskPane(bench: Bench | undefined, slot: string): string | undefined {
   const root = bench?.layout?.root;
 
   return root === undefined ? undefined : listPanes(root).find((pane) => pane.content === slot)?.id;
 }
 
-/** A node of the workbench's layout by its ID on the desk: a slot's pane, or a group or split, whose IDs are the desk's. */
 export function deskNode(bench: Bench | undefined, id: string): string {
   return deskPane(bench, id) ?? id;
 }
@@ -189,11 +117,6 @@ function viewLayout(
   return { root, zoom: zoomed, slots: ordered };
 }
 
-/**
- * A folder's workbench as this device shows it: the desk's bench, with this device's focus, panel
- * and Changes positions on top. The tab with the focus is one its stack shows; when another device
- * shows another tab of that stack, or closes the tab, the focus moves to the tab that shows.
- */
 export function benchView(
   bench: Bench | undefined,
   presentation: WorkbenchPresentation,

@@ -3,6 +3,7 @@ import { describe, test } from "vitest";
 import type { ChatsRunView, WorkspaceChange } from "@nyte-ai/sdk/server";
 import {
   branchReadout,
+  branchScopeOption,
   commitScopeOptions,
   turnChangeOptions,
   vcsRequestForScope,
@@ -77,6 +78,21 @@ describe("Changes scopes over the new git methods", () => {
     assert.deepEqual(vcsRequestForScope(child.scope, status), { old: "c1", new: "c2" });
     assert.deepEqual(vcsRequestForScope(root.scope, status), { old: EMPTY_TREE, new: "c1" });
     assert.equal(changesScopeValue(child.scope), "commit:c2:c1");
+  });
+
+  test("a branch compares its merge base with the work tree, and has no scope on its own base", () => {
+    const option = branchScopeOption("origin/main", "topic");
+
+    assert.ok(option !== undefined);
+    assert.equal(option.label, "Since origin/main");
+    assert.equal(changesScopeValue(option.scope), "branch:origin/main");
+    assert.deepEqual(vcsRequestForScope(option.scope, status), {
+      old: "origin/main...",
+      new: "worktree",
+    });
+    assert.equal(resolveChangesScope(option.scope, [], undefined).rows, "commit");
+    assert.equal(branchScopeOption("main", "main"), undefined);
+    assert.equal(branchScopeOption(undefined, "topic"), undefined);
   });
 
   test("git.watch files split into staged and unstaged rows by their parts", () => {

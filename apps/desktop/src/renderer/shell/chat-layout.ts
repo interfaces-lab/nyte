@@ -5,46 +5,34 @@ import type { ChatPaneContent, Desk, DeskLayout, DeskOp, DeskTab } from "../layo
 import { findGroup, firstPane, listGroups, listPanes, visibleGroups } from "../layout/tree.ts";
 import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode } from "../layout/tree.ts";
 
-/** What a chat pane shows, as the desk keeps it: a chat, or a New Chat whose text stays on this device. */
 export type ChatPane = ChatPaneContent;
 
-/** The window's chat panes as it shows them: the desk's tree with this device's focus order. */
 export type ChatLayout = Layout<ChatPane>;
 
-/**
- * The window's one chat layout. The server's desk still holds a list of tabs; the window keeps
- * exactly one of them and works inside it.
- */
 export interface WindowLayout {
-  /** The desk tab that holds the layout, which every desk op names. */
   readonly tabId: string;
   readonly layout: ChatLayout;
 }
 
-/** What the window opens: a chat, a New Chat, or a New Chat draft this device kept. */
 export type OpenPlace =
   | { readonly kind: "chat"; readonly chatId: IdChat }
   | { readonly kind: "blank" }
   | { readonly kind: "draft"; readonly draft: string; readonly startedAt: number };
 
-/** What this device keeps of the layout and never sends: the panes by ID, most recently focused first. */
 export interface LayoutPresentation {
   readonly focus: readonly string[];
 }
 
-/** The window's layout at its source: the desk, shared by every device, and this device's focus. */
 export interface LayoutSource {
   readonly desk: Desk;
   readonly local: LayoutPresentation;
 }
 
-/** An action's effect: the ops for the desk, in order, and this device's new focus. */
 export interface LayoutChange {
   readonly ops: readonly DeskOp[];
   readonly local: LayoutPresentation;
 }
 
-/** A chat dropped on a pane: in its place at the centre, or beside it at an edge. */
 export interface ChatDrop {
   readonly chatId: IdChat;
   readonly pane: string;
@@ -59,28 +47,22 @@ export type ChatLayoutAction =
   | { readonly kind: "pane"; readonly action: LayoutAction<ChatPane> }
   | ({ readonly kind: "drop-chat" } & ChatDrop);
 
-/** The chat actions the menu on a pane's title offers. */
 export interface PaneMenu {
   readonly id: IdChat;
   readonly pinned: boolean;
-  /** A subagent's chat can't be pinned: the sidebar doesn't list it, so a pin would show nowhere. */
   readonly pinnable: boolean;
-  /** A chat whose run is going can't be forked: the copy would end inside that run. */
   readonly forkable: boolean;
   readonly folder: string | undefined;
 }
 
-/** The most chat panes the window shows: past six a chat has too little room to read. */
 export const MAX_CHAT_PANES = 6;
 
-/** The narrowest a chat pane gets before the layout shares a shortage. */
 export const CHAT_PANE_MIN_WIDTH = 320;
 
 export const EMPTY_PRESENTATION: LayoutPresentation = { focus: [] };
 
 const RUNNING: ReadonlySet<TaskState> = new Set(["working", "retrying", "waiting"]);
 
-/** What the menu on a chat pane's title offers, or undefined when the pane shows no listed chat. */
 export function paneMenu(
   row: ChatsRow | undefined,
   blockedChatIds?: ReadonlySet<IdChat>,
@@ -96,13 +78,8 @@ export function paneMenu(
   };
 }
 
-/** Whether a New Chat's draft holds typed text on this device, by its draft ID. */
 export type DraftedPane = (draft: string) => boolean;
 
-/**
- * The one rule for chat panes, the desk's: no stacks, and at most six groups once the pane is
- * placed. A pane already alone in its group adds none when it moves.
- */
 export function chatRules(createId: () => string): LayoutRules<ChatPane> {
   return {
     identify: (content) => (content.kind === "chat" ? content.chat : undefined),
@@ -132,22 +109,11 @@ function withFocus<C>(layout: DeskLayout<C>, focus: readonly string[]): Layout<C
   return { root: layout.root, zoom, focus: [head, ...ordered.filter((id) => id !== head)] };
 }
 
-/** A layout as the desk keeps it: the tree and the zoom, without this device's focus. */
-export function deskLayout<C>(layout: Layout<C>): DeskLayout<C> {
-  return layout.zoom === null ? { root: layout.root } : { root: layout.root, zoom: layout.zoom };
-}
-
 const shownLayouts = new WeakMap<
   DeskTab,
   { readonly focus: readonly string[]; readonly shown: WindowLayout }
 >();
 
-/**
- * The layout a window shows: its desk's first tab, with the panes this device focused, most
- * recent first, then the rest in tree order. The head is always a pane that shows, so a pane
- * another device closed, folded or zoomed away hands the focus to the one focused before it.
- * Undefined while the desk holds no tab.
- */
 export function windowLayout(source: LayoutSource): WindowLayout | undefined {
   const [tab] = source.desk.tabs;
 
@@ -163,12 +129,10 @@ export function windowLayout(source: LayoutSource): WindowLayout | undefined {
   return shown;
 }
 
-/** A pane is a New Chat with nothing typed, which the next New Chat takes. */
 export function untouchedPane(pane: PaneNode<ChatPane>, drafted: DraftedPane): boolean {
   return pane.content.kind === "draft" && !drafted(pane.content.draft);
 }
 
-/** Every New Chat pane of a layout. */
 export function listDraftPanes(layout: ChatLayout): readonly {
   readonly pane: string;
   readonly draft: string;
@@ -181,14 +145,12 @@ export function listDraftPanes(layout: ChatLayout): readonly {
   );
 }
 
-/** The pane that shows a chat, or undefined. */
 export function findChatPane(layout: ChatLayout, chatId: IdChat): string | undefined {
   return listPanes(layout.root).find(
     (pane) => pane.content.kind === "chat" && pane.content.chat === chatId,
   )?.id;
 }
 
-/** ⌘D splits the focused pane to the right and ⌘⇧D splits it down; Ctrl on Windows and Linux. */
 export function resolveLayoutShortcut(
   event: Pick<
     KeyboardEvent,

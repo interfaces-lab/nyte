@@ -18,7 +18,6 @@ export const paneChromeStyles = create({
     "--_card-edge": shell.cardEdge,
     "::after": { boxShadow: `var(--_card-edge), ${RING}` },
   },
-  /** One of several cards: the focused one keeps the surface and the others recede behind it. */
   cardRecedes: {
     backgroundColor: {
       default: role.surfaceMaterial,
@@ -26,7 +25,6 @@ export const paneChromeStyles = create({
     },
     "--_card-edge": { default: shell.cardEdge, [UNFOCUSED]: shell.cardEdgeRecessed },
   },
-  /** Its title starts, and its last button's glyph ends, on the conversation's gutter. */
   header: {
     "--_pane-title-inset": space.s2_5,
     position: "relative",
@@ -40,10 +38,6 @@ export const paneChromeStyles = create({
     paddingInlineEnd: `calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2)`,
   },
   headerTop: { WebkitAppRegion: "drag" },
-  /**
-   * The title starts 16px in, or past the window's head when the sidebar is hidden. It moves
-   * between the two with the sidebar.
-   */
   headerLead: {
     "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2_5} - ${shell.leadClear}), ${space.s2_5})`,
     paddingInlineStart: `max(${space.s1_5}, ${shell.leadClear})`,

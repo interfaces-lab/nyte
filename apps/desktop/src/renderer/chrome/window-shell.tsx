@@ -2,9 +2,8 @@ import { props } from "@stylexjs/stylex";
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { useWindowActive } from "../lib/window-active.ts";
-import { shellLayoutStyles } from "./layout.stylex.ts";
+import { shellLayoutStyles } from "./window.stylex.ts";
 
-/** A window's root, whose material recedes while another window is in front. */
 export function WindowShell({
   xstyle,
   children,

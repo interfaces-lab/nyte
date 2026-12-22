@@ -9,13 +9,12 @@ import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { persisted } from "../lib/persisted.ts";
 import { useWindowActive } from "../lib/window-active.ts";
-import { COMPOSER_ANCHOR } from "../screens/chat-dock.stylex.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
-import { shellLayoutStyles as styles } from "./layout.stylex.ts";
-import { cardSurface } from "./pane-chrome.tsx";
-import { titlebarStyles } from "./titlebar.stylex.ts";
-import { SidebarHead, WindowHead } from "./titlebar.tsx";
-import { WindowShell } from "./window-shell.tsx";
+import { shellLayoutStyles as styles } from "../chrome/window.stylex.ts";
+import { cardSurface } from "../chrome/pane-chrome.tsx";
+import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
+import { SidebarHead, WindowHead } from "../chrome/titlebar.tsx";
+import { WindowShell } from "../chrome/window-shell.tsx";
 
 export const SIDEBAR_DEFAULT_WIDTH = 250;
 const SIDEBAR_MIN_WIDTH = 200;
@@ -32,7 +31,6 @@ const storedWidth = persisted(
   SIDEBAR_DEFAULT_WIDTH,
 );
 
-/** The sidebar's width, kept across launches. */
 export function useSidebarWidth(): readonly [number, (width: number) => void] {
   const width = useSyncExternalStore(storedWidth.subscribe, storedWidth.get, storedWidth.get);
 
@@ -45,11 +43,8 @@ export interface ShellLayoutProps {
   readonly onToggleSidebar: () => void;
   readonly onSidebarWidthChange: (width: number) => void;
   readonly mac: boolean;
-  /** The Nyte | Code switch, where the client has Nyte Code. */
   readonly codeSwitch?: ReactNode;
-  /** Whether a chat waits on the person. It marks the sidebar toggle while the sidebar is hidden. */
   readonly attention?: boolean;
-  /** The content draws its own cards on the window, as chat panes and their workbench do. Otherwise one card holds it. */
   readonly cards?: boolean;
   readonly sidebar: ReactNode;
   readonly banner?: ReactNode;
@@ -59,13 +54,6 @@ export interface ShellLayoutProps {
 }
 
 /**
- * The window: the sidebar, then the stage, whose cards sit straight on the window with no bar
- * above them. The first card row is level with the traffic lights, and the window's head lies
- * over its start.
- *
- * Hiding the sidebar is focus mode: the stage slides over it, and the switch at its head is
- * covered with it. Only the lights and the toggle stay.
- *
  * The head comes last in the tree, after every drag strip it lies over. Where app regions overlap,
  * Electron takes the later one, so a strip after the head would drag the window from its buttons.
  */
@@ -157,7 +145,7 @@ export function ShellLayout({
             onToggleSidebar={onToggleSidebar}
             attention={attention}
           />
-          <ToastStack above={COMPOSER_ANCHOR} />
+          <ToastStack />
           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
         </WindowShell>
       </ToastProvider>
