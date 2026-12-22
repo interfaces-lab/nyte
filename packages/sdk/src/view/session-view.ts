@@ -1,11 +1,14 @@
-import type { ChatsRow, IdWorkspace, WorkspacesWorkspace } from "../server/client.ts";
+import type {
+  ChatsRow,
+  IdWorkspace,
+  SettingsSetting,
+  WorkspacesWorkspace,
+} from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
 import type { TaskState } from "./task-state.ts";
-import { STATUSES } from "./session-settings.ts";
 import type {
   SessionEnvironment,
   SessionGrouping,
-  SessionShelf,
   SessionSort,
   SessionStatus,
   SessionViewSettings,
@@ -49,60 +52,52 @@ export const COLLAPSED_SESSION_LIMIT = 5;
 /** How many more chats each "Show more" reveals. */
 export const SESSION_PAGE_SIZE = 8;
 
-function deriveSessionStatus(
-  session: SessionInfo,
-  chats: ChatMarks,
-): Exclude<SessionStatus, "draft"> {
+const SETTLE_AFTER_SETTING = "chats.settle_after";
+
+/** How the owner's stopped chats settle by themselves. */
+export interface Settling {
+  readonly now: number;
+  /** How long a stopped chat stays quiet before it settles, or `Infinity` for never. */
+  readonly after: number;
+}
+
+/** The `chats.settle_after` setting in milliseconds, `Infinity` while it is unread or says never. */
+export function settleAfter(settings: readonly SettingsSetting[]): number {
+  const setting = settings.find((entry) => entry.id === SETTLE_AFTER_SETTING);
+  const days = Number(setting?.value ?? setting?.default);
+
+  return Number.isFinite(days) && days > 0 ? days * DAY_MS : Infinity;
+}
+
+/** A chat's status, which the status list groups by. */
+export type ChatStatus = Exclude<SessionStatus, "draft">;
+
+/**
+ * What a chat wants of the owner. It needs you while it asks something, and once it is done until
+ * it is read. A run that failed or was stopped leaves it stopped until the owner settles it or it
+ * has been quiet for as long as `settling` says. Any other chat that isn't working is settled.
+ */
+export function chatStatus(session: SessionInfo, chats: ChatMarks, settling: Settling): ChatStatus {
   const mark = chats(session);
 
   switch (mark) {
     case "waiting":
-    case "failed":
-      return "needs-attention";
+      return "needs-you";
     case "retrying":
     case "working":
-      return "working";
     case "background":
-    case "done":
-      return session.unread === true ? "unread" : "done";
+      return "working";
+    case "failed":
+    case "done": {
+      if (session.settled === true) return "settled";
+      if (mark === "failed" || session.status === "stopped") {
+        return settling.now - lastActivityAt(session) >= settling.after ? "settled" : "stopped";
+      }
+
+      return session.unread === true ? "needs-you" : "settled";
+    }
     default: {
       const _exhaustive: never = mark;
-
-      return _exhaustive;
-    }
-  }
-}
-
-/** Keeps one chat on a shelf while the owner acts on it, so it doesn't jump. */
-export interface ShelfHold {
-  readonly sessionId: SessionInfo["id"];
-  readonly shelf: SessionShelf;
-}
-
-/** The shelf a chat sits on, honoring a {@linkcode ShelfHold}. */
-export function deriveShelf(
-  session: SessionInfo,
-  chats: ChatMarks,
-  hold: ShelfHold | undefined,
-): SessionShelf {
-  if (archived(session)) return "archived";
-
-  if (hold?.sessionId === session.id && hold.shelf !== "archived") return hold.shelf;
-
-  if (pinned(session)) return "inbox";
-
-  const status = deriveSessionStatus(session, chats);
-
-  switch (status) {
-    case "needs-attention":
-    case "unread":
-      return "inbox";
-    case "working":
-      return "working";
-    case "done":
-      return "done";
-    default: {
-      const _exhaustive: never = status;
 
       return _exhaustive;
     }
@@ -173,10 +168,8 @@ function groupSessions(
   grouping: SessionGrouping,
   environment: SessionEnvironment,
   now: number,
-  chats: ChatMarks,
 ): readonly SessionViewGroup[] {
   switch (grouping) {
-    case "inbox":
     case "none":
     case "repository":
       return [{ key: grouping, label: undefined, sessions }];
@@ -184,26 +177,6 @@ function groupSessions(
       return sessions.length === 0
         ? []
         : [{ key: environment, label: environment === "cloud" ? "Cloud" : "Local", sessions }];
-    case "status": {
-      const labels: Readonly<Record<SessionStatus, string>> = {
-        "needs-attention": "Needs attention",
-        unread: "Unread",
-        working: "Working",
-        draft: "Draft",
-        done: "Done",
-      };
-
-      return STATUSES.flatMap((status) => {
-        const members = sessions.filter(
-          (session) => deriveSessionStatus(session, chats) === status,
-        );
-
-        return members.length === 0
-          ? []
-          : [{ key: status, label: labels[status], sessions: members }];
-      });
-    }
-
     case "updated": {
       const today = startOfDay(now);
 
@@ -242,7 +215,7 @@ export function sessionsForView(
   sessions: readonly SessionInfo[],
   settings: SessionViewSettings,
   environment: SessionEnvironment,
-  now: number,
+  settling: Settling,
   chats: ChatMarks = NO_CHATS,
 ): readonly SessionViewGroup[] {
   if (settings.environments.length > 0 && !settings.environments.includes(environment)) return [];
@@ -252,26 +225,26 @@ export function sessionsForView(
       session.parent === undefined &&
       archived(session) === settings.archived &&
       (settings.statuses.length === 0 ||
-        settings.statuses.includes(deriveSessionStatus(session, chats))),
+        settings.statuses.includes(chatStatus(session, chats, settling))),
   );
 
   const ordered = filtered.toSorted(sessionOrder(settings.sort, chats));
 
-  return groupSessions(ordered, settings.grouping, environment, now, chats);
+  return groupSessions(ordered, settings.grouping, environment, settling.now);
 }
 
 /** A folder's chats, grouped by the settings, without pinned chats. */
 export function folderView(
   sessions: readonly SessionInfo[],
   settings: SessionViewSettings,
-  now: number,
+  settling: Settling,
   chats: ChatMarks,
 ): readonly SessionViewGroup[] {
   return sessionsForView(
     sessions.filter((session) => !pinned(session)),
     settings,
     "local",
-    now,
+    settling,
     chats,
   );
 }
@@ -409,12 +382,12 @@ export function localSessions(
 export interface ChatListing {
   readonly groups: readonly WorkspaceSessions[];
   readonly view: SessionViewSettings;
-  readonly now: number;
+  readonly settling: Settling;
   readonly chats: ChatMarks;
 }
 
 /** Every chat in the groups that the settings let through, in the settings' order. */
-export function listChats({ groups, view, now, chats }: ChatListing): readonly ListedChat[] {
+export function listChats({ groups, view, settling, chats }: ChatListing): readonly ListedChat[] {
   const order = sessionOrder(view.sort, chats);
 
   return groups
@@ -424,7 +397,7 @@ export function listChats({ groups, view, now, chats }: ChatListing): readonly L
         path: group.workspacePath,
       };
 
-      return sessionsForView(group.sessions, view, "local", now, chats)
+      return sessionsForView(group.sessions, view, "local", settling, chats)
         .flatMap((viewGroup) => viewGroup.sessions)
         .map((session) => ({ place, session }));
     })

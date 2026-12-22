@@ -1,12 +1,14 @@
-import type { ChatsRow, IdChat } from "../../src/server/client.ts";
+import type { ChatsRow, IdChat, SettingsSetting } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
 import {
+  chatStatus,
   findWorkspace,
   groupByWorkspace,
   listChats,
   localSessions,
   sessionPage,
   sessionsForView,
+  settleAfter,
 } from "../../src/view/session-view.ts";
 import type { ChatMarks } from "../../src/view/session-view.ts";
 import { DEFAULT_SESSION_VIEW } from "../../src/view/session-settings.ts";
@@ -34,7 +36,15 @@ function chat(id: IdChat, ageHours: number, overrides: Partial<ChatsRow> = {}): 
 }
 
 const marks: ChatMarks = (row) =>
-  row.status === "running" ? "working" : (row.waiting ?? 0) > 0 ? "waiting" : "done";
+  row.status === "running"
+    ? "working"
+    : row.status === "failed"
+      ? "failed"
+      : (row.waiting ?? 0) > 0
+        ? "waiting"
+        : "done";
+
+const settling = { now: NOW, after: 7 * 24 * HOUR };
 
 test("the flat list puts pinned chats first, leaves out subagents and archived chats, and filters by status", () => {
   const rows = [
@@ -47,13 +57,52 @@ test("the flat list puts pinned chats first, leaves out subagents and archived c
   ];
   const groups = groupByWorkspace(rows, []);
   const ids = (view: SessionViewSettings): readonly string[] =>
-    listChats({ groups, view, now: NOW, chats: marks }).map(({ session }) => session.id);
+    listChats({ groups, view, settling, chats: marks }).map(({ session }) => session.id);
 
   expect(ids(DEFAULT_SESSION_VIEW)).toEqual(["c_pinned", "c_new", "c_unread", "c_work"]);
-  expect(ids({ ...DEFAULT_SESSION_VIEW, statuses: ["unread"] })).toEqual(["c_unread"]);
+  expect(ids({ ...DEFAULT_SESSION_VIEW, statuses: ["needs-you"] })).toEqual(["c_unread"]);
   expect(ids({ ...DEFAULT_SESSION_VIEW, statuses: ["working"] })).toEqual(["c_work"]);
   expect(ids({ ...DEFAULT_SESSION_VIEW, archived: true })).toEqual(["c_archived"]);
   expect(ids({ ...DEFAULT_SESSION_VIEW, environments: ["cloud"] })).toEqual([]);
+});
+
+test("a chat needs you until it is answered or read, and a stopped one until it is settled or quiet for long enough", () => {
+  const status = (ageHours: number, overrides: Partial<ChatsRow>, after = settling.after) =>
+    chatStatus(chat("c_1", ageHours, overrides), marks, { now: NOW, after });
+  const days = (count: number): number => count * 24;
+
+  expect(status(1, { waiting: 1 })).toBe("needs-you");
+  expect(status(1, { unread: true })).toBe("needs-you");
+  expect(status(1, {})).toBe("settled");
+  expect(status(1, { status: "running", unread: true })).toBe("working");
+  expect(status(1, { status: "failed", unread: true })).toBe("stopped");
+  expect(status(1, { status: "stopped" })).toBe("stopped");
+  expect(status(1, { status: "failed", settled: true })).toBe("settled");
+
+  expect(status(days(5), { status: "failed" })).toBe("stopped");
+  expect(status(days(7), { status: "failed" })).toBe("settled");
+  expect(status(days(5), { status: "stopped" }, 3 * 24 * HOUR)).toBe("settled");
+  expect(status(days(400), { status: "failed" }, Infinity)).toBe("stopped");
+  expect(status(days(400), { unread: true }), "an unread reply never settles by age").toBe(
+    "needs-you",
+  );
+  expect(status(days(400), { waiting: 1 }), "nor does a question").toBe("needs-you");
+});
+
+test("the settle setting reads as days, and never settles while it says never or is unread", () => {
+  const setting = (value: string | undefined): SettingsSetting => ({
+    id: "chats.settle_after",
+    title: "Settle stopped chats after",
+    type: "choice",
+    source: "server",
+    default: "7",
+    ...(value === undefined ? {} : { value }),
+  });
+
+  expect(settleAfter([setting("3")])).toBe(3 * 24 * HOUR);
+  expect(settleAfter([setting(undefined)])).toBe(7 * 24 * HOUR);
+  expect(settleAfter([setting("never")])).toBe(Infinity);
+  expect(settleAfter([])).toBe(Infinity);
 });
 
 test("chats sort by when they changed and group by day", () => {
@@ -66,7 +115,7 @@ test("chats sort by when they changed and group by day", () => {
     rows,
     { ...DEFAULT_SESSION_VIEW, grouping: "updated", sort: "updated" },
     "local",
-    NOW,
+    settling,
     marks,
   );
 

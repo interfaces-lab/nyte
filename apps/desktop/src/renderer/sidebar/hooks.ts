@@ -4,12 +4,24 @@ import type { ReactElement } from "react";
 import { preferences } from "./sidebar-view.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import type { SidebarDraft } from "./sidebar.tsx";
-import { deriveShelf } from "@nyte-ai/sdk/view";
-import type { ChatMarks, ListedChat, ShelfHold, WorkspaceSessions } from "@nyte-ai/sdk/view";
+import type {
+  ChatMarks,
+  ChatStatus,
+  ListedChat,
+  Settling,
+  WorkspaceSessions,
+} from "@nyte-ai/sdk/view";
 
 export interface ListReveal {
   readonly revealed: (key: string) => number;
   readonly reveal: (key: string, count: number, listId: string, visibleCount: number) => void;
+}
+
+/** What a chat's row shows besides its title. */
+export interface ChatLine {
+  readonly showUpdated: boolean;
+  /** The chat's project and status, on a second line, for a list that spans projects. */
+  readonly project?: string;
 }
 
 export type RailWorkspace = WorkspacesWorkspace & { readonly available: boolean };
@@ -34,13 +46,15 @@ export interface ChatListContext {
   /** The workspace of the folder the window works in; null for Home or none. */
   readonly openWorkspace: IdWorkspace | null;
   readonly marks: ChatMarks;
+  readonly settling: Settling;
+  readonly rowStatus: (chat: ChatsRow) => ChatStatus;
   readonly selectedChatId: IdChat | undefined;
   readonly drafts: readonly SidebarDraft[];
   readonly activeDraftId: string | undefined;
   /** The server has older chats than `roots`. */
   readonly more: boolean;
   readonly loadMore: () => void;
-  readonly renderChat: (chat: ChatsRow, showUpdated: boolean) => ReactElement;
+  readonly renderChat: (chat: ChatsRow, line: ChatLine) => ReactElement;
   readonly renderDraft: (draft: SidebarDraft, selected: boolean) => ReactElement;
   readonly onNewChat: (folder: string | null) => void;
   readonly onMarkRead: (chatIds: readonly IdChat[]) => void;
@@ -65,9 +79,10 @@ export function useChatListContext(): ChatListContext {
 }
 
 export function useFlatList(): boolean {
-  const grouping = usePersisted(preferences.sidebarView).grouping;
+  const { grouping } = usePersisted(preferences.sidebarView);
+  const byStatus = usePersisted(preferences.byStatus);
 
-  return grouping === "none" || grouping === "inbox";
+  return byStatus || grouping === "none";
 }
 
 export function useShowDrafts(): boolean {
@@ -80,36 +95,32 @@ export function useShowDrafts(): boolean {
   );
 }
 
-export function useShelfHold(): ShelfHold | undefined {
-  const { roots, marks, selectedChatId, activeDraftId } = useChatListContext();
-  const paneChat =
-    selectedChatId === undefined
-      ? undefined
-      : roots.find((session) => session.id === selectedChatId);
-  const [hold, setHold] = useState<ShelfHold | undefined>();
-  const [listedWhenBlank, setListedWhenBlank] = useState<ReadonlySet<IdChat>>();
+/**
+ * The status each chat lists under. A finished chat settles once it is read, which opening it does,
+ * so the open chat stays in Needs You until another one opens or it is settled by hand.
+ */
+export function useListedStatus(): (chat: ChatsRow) => ChatStatus {
+  const { roots, marks, rowStatus, selectedChatId } = useChatListContext();
+  const open = roots.find((chat) => chat.id === selectedChatId);
+  const unsettled = open !== undefined && (open.new === true || rowStatus(open) !== "settled");
+  const [hold, setHold] = useState({ chat: open?.id, unsettled });
 
-  if (activeDraftId !== undefined && listedWhenBlank === undefined) {
-    setListedWhenBlank(new Set(roots.map((session) => session.id)));
+  if (hold.chat !== open?.id || (unsettled && !hold.unsettled)) {
+    setHold({ chat: open?.id, unsettled });
   }
 
-  if (hold?.sessionId !== paneChat?.id) {
-    setHold(
-      paneChat === undefined
-        ? undefined
-        : {
-            sessionId: paneChat.id,
-            shelf:
-              listedWhenBlank?.has(paneChat.id) === false
-                ? "inbox"
-                : deriveShelf(paneChat, marks, undefined),
-          },
-    );
+  return (chat) => {
+    const status = rowStatus(chat);
+    const finished =
+      marks(chat) === "done" &&
+      chat.status !== "stopped" &&
+      chat.settled !== true &&
+      !chat.archived;
 
-    if (paneChat !== undefined) setListedWhenBlank(undefined);
-  }
-
-  return hold;
+    return status === "settled" && finished && hold.unsettled && hold.chat === chat.id
+      ? "needs-you"
+      : status;
+  };
 }
 
 export function useListReveal(): ListReveal {

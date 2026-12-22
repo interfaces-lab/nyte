@@ -1,4 +1,3 @@
-import { useNowMinute } from "../lib/use-now-minute.ts";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
@@ -7,35 +6,45 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
+import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { TaskMark } from "../shared/task-mark.tsx";
 import { preferences } from "./sidebar-view.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
-import { useChatListContext, useFill, useFlatList, useListReveal, useShowDrafts } from "./hooks.ts";
+import {
+  useChatListContext,
+  useFill,
+  useFlatList,
+  useListedStatus,
+  useListReveal,
+  useShowDrafts,
+} from "./hooks.ts";
+import { STATUS_LABELS } from "./filter.tsx";
 import type { SidebarDraft } from "./sidebar.tsx";
 import {
   clearSessionFilters,
   COLLAPSED_SESSION_LIMIT,
-  deriveShelf,
   folderView,
   hasSessionFilters,
   SESSION_PAGE_SIZE,
   sessionPage,
 } from "@nyte-ai/sdk/view";
 import type {
+  ChatStatus,
   ListedChat,
   SessionPlace,
-  SessionShelf,
   SessionViewGroup,
-  ShelfHold,
+  TaskState,
 } from "@nyte-ai/sdk/view";
 
 type SessionInfo = ChatsRow;
+
+const SETTLED_LIMIT = 10;
 
 function withoutDrafted<T>(
   rows: readonly T[],
@@ -115,24 +124,38 @@ function Drafts({
   return <>{drafts.map((draft) => renderDraft(draft, draft.id === activeDraftId))}</>;
 }
 
-export function ListedRows({ rows }: { readonly rows: readonly ListedChat[] }): ReactElement {
+export function ListedRows({
+  rows,
+  projects = false,
+}: {
+  readonly rows: readonly ListedChat[];
+  /** Each row names its project and its status, for a list that spans projects. */
+  readonly projects?: boolean;
+}): ReactElement {
   const showUpdated = usePersisted(preferences.sidebarView).show.includes("updated");
-  const { renderChat } = useChatListContext();
+  const { entries, renderChat } = useChatListContext();
+  const projectName = (place: SessionPlace): string =>
+    entries.flatMap((entry) =>
+      entry.kind === "workspace" && entry.id === place.workspace ? [entry.name] : [],
+    )[0] ?? "Home";
 
-  return <>{rows.map(({ session }) => renderChat(session, showUpdated))}</>;
+  return (
+    <>
+      {rows.map(({ place, session }) =>
+        renderChat(session, {
+          showUpdated,
+          ...(projects ? { project: projectName(place) } : {}),
+        }),
+      )}
+    </>
+  );
 }
 
 function pageNext(next: number, room: boolean): number | undefined {
   return next === 0 && room ? undefined : next;
 }
 
-export function ChatsList({
-  listId,
-  hold,
-}: {
-  readonly listId: string;
-  readonly hold: ShelfHold | undefined;
-}): ReactElement {
+export function ChatsList({ listId }: { readonly listId: string }): ReactElement {
   const view = usePersisted(preferences.sidebarView);
   const reveal = useListReveal();
   const {
@@ -144,99 +167,13 @@ export function ChatsList({
     drafts: openDrafts,
     activeDraftId,
   } = useChatListContext();
-  const [openShelves, setOpenShelves] = useState<ReadonlySet<SessionShelf>>(() => new Set());
   const drafts = useShowDrafts() ? openDrafts : [];
   const live = listed.filter(({ session }) => marks(session) !== "done").length;
   const wanted = live + COLLAPSED_SESSION_LIMIT + reveal.revealed("chats");
 
-  useFill(view.grouping === "inbox" || wanted + SESSION_PAGE_SIZE >= listed.length);
+  useFill(wanted + SESSION_PAGE_SIZE >= listed.length);
 
   const rows = withoutDrafted(listed, drafts, (row) => row.session.id);
-
-  const lead = (
-    <>
-      {rows.length === 0 && drafts.length === 0 && hasSessionFilters(view) && (
-        <EmptyList filtered />
-      )}
-      <Drafts drafts={drafts} activeDraftId={activeDraftId} />
-    </>
-  );
-
-  if (view.grouping === "inbox") {
-    const shelved = (shelf: SessionShelf): readonly ListedChat[] =>
-      rows.filter(({ session }) => deriveShelf(session, marks, hold) === shelf);
-
-    const inbox = shelved("inbox");
-
-    const shelfPanel = (
-      shelf: Exclude<SessionShelf, "inbox">,
-      label: string,
-      leading: ReactNode,
-      capped: boolean,
-    ): ReactElement | null => {
-      const members = shelved(shelf);
-
-      if (members.length === 0) return null;
-      const panelId = `${listId}-${shelf}`;
-      const open = openShelves.has(shelf);
-
-      const page = capped
-        ? sessionPage(
-            members.length,
-            COLLAPSED_SESSION_LIMIT,
-            reveal.revealed(shelf),
-            members.findIndex(({ session }) => session.id === selectedChatId),
-          )
-        : { visible: members.length, next: 0, revealed: 0 };
-
-      const visible = members.slice(0, page.visible);
-
-      return (
-        <Shelf
-          label={label}
-          count={members.length}
-          leading={leading}
-          panelId={panelId}
-          open={open}
-          onOpenChange={(next) =>
-            setOpenShelves((current) => {
-              const shelves = new Set(current);
-
-              if (next) shelves.add(shelf);
-              else shelves.delete(shelf);
-
-              return shelves;
-            })
-          }
-        >
-          <ListedRows rows={visible} />
-          {(page.next > 0 || (capped && more)) && (
-            <ShowMore
-              listId={panelId}
-              count={pageNext(page.next, capped && more)}
-              onClick={() => {
-                if (page.next === 0) loadMore();
-                reveal.reveal(shelf, page.revealed, panelId, visible.length);
-              }}
-            />
-          )}
-        </Shelf>
-      );
-    };
-
-    return (
-      <div id={listId} {...props(styles.section)}>
-        {lead}
-        <ListedRows rows={inbox} />
-        {inbox.length === 0 && drafts.length === 0 && rows.length > 0 && (
-          <div {...props(text.base, styles.quiet)}>Nothing new</div>
-        )}
-        {shelfPanel("working", "Working", <TaskMark state="working" />, false)}
-        {shelfPanel("done", "Done", <Icon name="inbox-checked" size="sm" />, true)}
-        {shelfPanel("archived", "Archived", <Icon name="archive" size="sm" />, true)}
-      </div>
-    );
-  }
 
   const page = sessionPage(
     rows.length,
@@ -249,7 +186,10 @@ export function ChatsList({
 
   return (
     <div id={listId} {...props(styles.section)}>
-      {lead}
+      {rows.length === 0 && drafts.length === 0 && hasSessionFilters(view) && (
+        <EmptyList filtered />
+      )}
+      <Drafts drafts={drafts} activeDraftId={activeDraftId} />
       <ListedRows rows={visible} />
       {(page.next > 0 || more) && (
         <ShowMore
@@ -262,6 +202,115 @@ export function ChatsList({
         />
       )}
     </div>
+  );
+}
+
+const LIVE_STATUSES = ["needs-you", "working", "stopped"] as const satisfies readonly ChatStatus[];
+
+function urgency(mark: TaskState): number {
+  return mark === "waiting" || mark === "failed" ? 0 : 1;
+}
+
+/** Every project's chats that aren't settled, by what each wants of the person. */
+export function StatusList({ listId }: { readonly listId: string }): ReactElement {
+  const view = usePersisted(preferences.sidebarView);
+  const { listed, marks, drafts: openDrafts, activeDraftId } = useChatListContext();
+  const rowStatus = useListedStatus();
+  const drafts = useShowDrafts() ? openDrafts : [];
+  const rows = withoutDrafted(listed, drafts, (row) => row.session.id);
+
+  useFill(true);
+
+  const groups = LIVE_STATUSES.flatMap((status) => {
+    const members = rows
+      .filter(({ session }) => rowStatus(session) === status)
+      .toSorted((left, right) => urgency(marks(left.session)) - urgency(marks(right.session)));
+
+    return members.length === 0 ? [] : [{ status, members }];
+  });
+
+  return (
+    <div id={listId} {...props(styles.statusGroups)}>
+      {drafts.length > 0 && (
+        <div {...props(styles.section)}>
+          <Drafts drafts={drafts} activeDraftId={activeDraftId} />
+        </div>
+      )}
+      {groups.length === 0 &&
+        drafts.length === 0 &&
+        (hasSessionFilters(view) && rows.length === 0 ? (
+          <EmptyList filtered />
+        ) : (
+          <div role="status" {...props(text.base, styles.quiet)}>
+            Nothing needs you
+          </div>
+        ))}
+      {groups.map(({ status, members }) => (
+        <section key={status} aria-label={STATUS_LABELS[status]} {...props(styles.section)}>
+          <div {...props(text.xs, styles.statusLabel)}>
+            {STATUS_LABELS[status]}
+            <span {...props(styles.count)}>{members.length}</span>
+          </div>
+          <ListedRows rows={members} projects />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** The settled chats, at the sidebar's end under the status list, as Outline is in Nyte Code. */
+export function SettledSection(): ReactElement | null {
+  const panelId = useId();
+  const open = usePersisted(preferences.settledOpen);
+  const reveal = useListReveal();
+  const { listed, more, selectedChatId } = useChatListContext();
+  const rowStatus = useListedStatus();
+  const members = listed.filter(({ session }) => rowStatus(session) === "settled");
+
+  if (members.length === 0) return null;
+
+  const page = sessionPage(
+    members.length,
+    SETTLED_LIMIT,
+    reveal.revealed("settled"),
+    members.findIndex(({ session }) => session.id === selectedChatId),
+  );
+
+  return (
+    <Collapsible.Root
+      open={open}
+      onOpenChange={preferences.settledOpen.set}
+      render={<section aria-label={STATUS_LABELS.settled} />}
+      xstyle={[styles.settled, hairline.blockStart]}
+    >
+      <Collapsible.Trigger xstyle={[text.base, styles.settledHead, focus.ringInset]}>
+        <span {...props(styles.rowIcon, styles.settledChevron)}>
+          <Collapsible.Chevron />
+        </span>
+        {STATUS_LABELS.settled}
+        <span {...props(text.xs, styles.count)}>
+          {members.length}
+          {more && "+"}
+        </span>
+      </Collapsible.Trigger>
+      <Collapsible.Panel
+        id={panelId}
+        animated={false}
+        hiddenUntilFound={false}
+        xstyle={styles.settledPanel}
+      >
+        <ScrollArea gutter="none" xstyle={styles.settledList}>
+          <ListedRows rows={members.slice(0, page.visible)} />
+          {page.next > 0 && (
+            <ShowMore
+              listId={panelId}
+              count={page.next}
+              onClick={() => reveal.reveal("settled", page.revealed, panelId, page.visible)}
+            />
+          )}
+        </ScrollArea>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
@@ -283,6 +332,7 @@ export function FolderList({
   const reveal = useListReveal();
   const {
     marks: chats,
+    settling,
     more: serverMore,
     loadMore,
     selectedChatId,
@@ -292,7 +342,6 @@ export function FolderList({
 
   const drafts = useShowDrafts() && open ? openDrafts : [];
 
-  const now = useNowMinute();
   const key = `local:${place.workspace ?? "home"}`;
   const held = (sessions ?? []).filter((session) => session.archived !== true).length;
   const more = serverMore && stored !== undefined && stored > held;
@@ -307,7 +356,7 @@ export function FolderList({
       : folderView(
           withoutDrafted(sessions, drafts, (session) => session.id),
           view,
-          now,
+          settling,
           chats,
         );
 
@@ -328,9 +377,6 @@ export function FolderList({
     <div id={listId} {...props(styles.section)}>
       {visibleDrafts.length > 0 && (
         <div {...props(styles.section)}>
-          {view.grouping === "status" && (
-            <div {...props(text.xs, styles.sessionGroupLabel)}>Draft</div>
-          )}
           <Drafts drafts={visibleDrafts} activeDraftId={activeDraftId} />
         </div>
       )}
@@ -564,48 +610,6 @@ export function WorkspaceRow({
       </ContextMenu>
       <Collapsible.Panel {...props(styles.sessionList)}>{children}</Collapsible.Panel>
       {retained}
-    </Collapsible.Root>
-  );
-}
-
-function Shelf({
-  label,
-  count,
-  leading,
-  panelId,
-  open,
-  onOpenChange,
-  children,
-}: {
-  readonly label: string;
-  readonly count: number;
-  readonly leading: ReactNode;
-  readonly panelId: string;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly children: ReactNode;
-}): ReactElement {
-  return (
-    <Collapsible.Root
-      open={open}
-      onOpenChange={onOpenChange}
-      data-list-group=""
-      xstyle={styles.section}
-    >
-      <Collapsible.Trigger
-        variant="plain"
-        data-list-header=""
-        aria-controls={panelId}
-        xstyle={[text.base, styles.shelf, focus.ringInset]}
-      >
-        <span {...props(styles.rowIcon, styles.shelfLeading)}>{leading}</span>
-        <span {...props(truncate, styles.shelfLabel)}>{label}</span>
-        <span {...props(text.xs, styles.shelfCount)}>{count}</span>
-        <Collapsible.Chevron xstyle={styles.shelfChevron} />
-      </Collapsible.Trigger>
-      <Collapsible.Panel id={panelId} hiddenUntilFound={false} xstyle={styles.shelfPanel}>
-        {children}
-      </Collapsible.Panel>
     </Collapsible.Root>
   );
 }

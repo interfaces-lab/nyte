@@ -18,7 +18,7 @@ import {
 import { useDraftFolder } from "./composer/draft-folder.ts";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
 import { CustomizeSurface } from "./customize/customize.tsx";
-import { chatsWithJobs } from "@nyte-ai/sdk/view";
+import { chatsWithJobs, settleAfter } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
 import { useFooterIdentity } from "./sidebar/footer-identity.ts";
 import { openSettings } from "./settings/open-settings.ts";
@@ -537,6 +537,11 @@ export function App({
               askByChatId={blocked.askByChatId}
               jobChatIds={jobChatIds}
               pinnedChatIds={pinnedChatIds}
+              settleAfter={
+                settingsFeed.status === "ready"
+                  ? settleAfter(settingsFeed.data.settings)
+                  : undefined
+              }
               more={chatsFeed.status === "ready" && chatsFeed.data.more === true}
               onLoadMore={() => watchLimit.loadMore(chatsFeed)}
               archivedChats={archivedChats}
@@ -582,6 +587,7 @@ export function App({
                 fire(connection.call("chats.update", { chat: chatId, pinned }))
               }
               onArchiveChat={archiveChat}
+              onSettleChat={(chatId) => fire(connection.call("chats.settle", { chat: chatId }))}
               onDeleteChat={(chatId) => {
                 composerDrafts.forget(`chat:${chatId}`);
                 void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>

@@ -29,8 +29,9 @@ function preference<S extends TSchema, T>(
   key: string,
   schema: S,
   fallback: T,
+  version = 1,
 ): Persisted<Static<S> | T> {
-  return persisted(`nyte.desktop.sidebar.${key}.v1`, schema, fallback);
+  return persisted(`nyte.desktop.sidebar.${key}.v${String(version)}`, schema, fallback);
 }
 
 export const preferences = {
@@ -39,7 +40,11 @@ export const preferences = {
     "view",
     SessionViewSchema,
     DEFAULT_SESSION_VIEW,
+    2,
   ) satisfies Persisted<SessionViewSettings>,
+  /** The list groups every project's chats by status instead of showing projects. */
+  byStatus: preference("by-status", Type.Boolean(), false) satisfies Persisted<boolean>,
+  settledOpen: preference("settled-open", Type.Boolean(), false) satisfies Persisted<boolean>,
   /** Folder paths folded shut; null is Home. */
   sidebarFolded: preference(
     "folded",

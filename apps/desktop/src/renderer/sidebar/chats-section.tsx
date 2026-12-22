@@ -6,13 +6,12 @@ import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { useNowMinute } from "../lib/use-now-minute.ts";
 import { preferences } from "./sidebar-view.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
-import { useChatListContext, useFlatList, useShelfHold } from "./hooks.ts";
-import { ChatsList, FolderList, ListedRows, WorkspaceRow } from "./lists.tsx";
+import { useChatListContext, useFlatList } from "./hooks.ts";
+import { ChatsList, FolderList, ListedRows, StatusList, WorkspaceRow } from "./lists.tsx";
 import { folderView, localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
 import type { SessionPlace } from "@nyte-ai/sdk/view";
 
@@ -26,11 +25,11 @@ export function ChatsSection({
   const flat = useFlatList();
   const view = usePersisted(preferences.sidebarView);
   const homeVisible = usePersisted(preferences.homeVisible);
-  const { entries } = useChatListContext();
-  const hold = useShelfHold();
+  const byStatus = usePersisted(preferences.byStatus);
+  const { entries, roots, rowStatus } = useChatListContext();
   const openFolder = onOpenFolder;
   const [expanded, setExpanded] = useState(true);
-  const label = flat ? "Chats" : "Workspaces";
+  const label = byStatus ? "Status" : flat ? "Chats" : "Projects";
 
   return (
     <section aria-label={label} {...props(styles.section)}>
@@ -50,6 +49,9 @@ export function ChatsSection({
             <Collapsible.Chevron xstyle={styles.sectionChevron} />
           </Collapsible.Trigger>
           <WorkspaceControls
+            byStatus={byStatus}
+            needing={roots.filter((chat) => rowStatus(chat) === "needs-you").length}
+            onByStatusChange={preferences.byStatus.set}
             value={view}
             homeVisible={homeVisible}
             onHomeVisibleChange={preferences.homeVisible.set}
@@ -66,8 +68,10 @@ export function ChatsSection({
         </div>
 
         <Collapsible.Panel id={collectionId} {...props(styles.workspaceCollection)}>
-          {flat ? (
-            <ChatsList listId={`${listId}-chats`} hold={hold} />
+          {byStatus ? (
+            <StatusList listId={`${listId}-status`} />
+          ) : flat ? (
+            <ChatsList listId={`${listId}-chats`} />
           ) : (
             <WorkspaceFolders listId={listId} />
           )}
@@ -79,11 +83,10 @@ export function ChatsSection({
 
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const list = useChatListContext();
-  const { entries, groups, openWorkspace, selectedChatId } = list;
+  const { entries, groups, openWorkspace, selectedChatId, settling } = list;
   const folded = usePersisted(preferences.sidebarFolded);
   const view = usePersisted(preferences.sidebarView);
   const chats = list.marks;
-  const now = useNowMinute();
   const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
   const folders = entries.filter((entry) => entry.kind === "workspace");
@@ -119,7 +122,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
         const kept =
           expanded || sessions === undefined
             ? undefined
-            : folderView(sessions, view, now, chats)
+            : folderView(sessions, view, settling, chats)
                 .flatMap((group) => group.sessions)
                 .find((session) => session.id === selectedChatId);
 

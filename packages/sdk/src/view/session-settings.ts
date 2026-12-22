@@ -1,23 +1,14 @@
 /** How the chats list can group chats. */
-export const GROUPINGS = [
-  "inbox",
-  "none",
-  "repository",
-  "updated",
-  "status",
-  "environment",
-] as const;
+export const GROUPINGS = ["none", "repository", "updated", "environment"] as const;
 
 /** How the chats list can order chats. */
 export const SORTS = ["created", "updated", "status"] as const;
 
-const SHELVES = ["inbox", "working", "done", "archived"] as const;
-
 /** What a chats list row can show besides its title. */
 export const SHOW_FIELDS = ["updated"] as const;
 
-/** The statuses the chats list can filter by. */
-export const STATUSES = ["needs-attention", "unread", "working", "draft", "done"] as const;
+/** The statuses the chats list can filter by, in the order it groups them. */
+export const STATUSES = ["needs-you", "working", "stopped", "draft", "settled"] as const;
 
 /** Where a chat can run. */
 export const ENVIRONMENTS = ["cloud", "local"] as const;
@@ -37,9 +28,6 @@ export type SessionStatus = (typeof STATUSES)[number];
 /** One of {@linkcode ENVIRONMENTS}. */
 export type SessionEnvironment = (typeof ENVIRONMENTS)[number];
 
-/** The shelf a chat sits on: inbox, working, done or archived. */
-export type SessionShelf = (typeof SHELVES)[number];
-
 /** How the owner set up the chats list. */
 export interface SessionViewSettings {
   readonly grouping: SessionGrouping;
@@ -52,7 +40,7 @@ export interface SessionViewSettings {
 
 /** The chats list's {@linkcode SessionViewSettings} until the owner changes them. */
 export const DEFAULT_SESSION_VIEW: SessionViewSettings = Object.freeze({
-  grouping: "none",
+  grouping: "repository",
   sort: "created",
   show: ["updated"] as const,
   statuses: [],

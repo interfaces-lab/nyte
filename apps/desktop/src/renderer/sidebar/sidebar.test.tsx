@@ -1,7 +1,7 @@
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildSearchActions, filterSearchActions, filterSearchChats } from "./chat-search.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
@@ -39,8 +39,12 @@ const SIDEBAR_HANDLERS = {
   onOpenExternal: vi.fn(),
 };
 
+const FLAT = { ...DEFAULT_SESSION_VIEW, grouping: "none" } as const;
+
+afterEach(() => preferences.sidebarView.set(DEFAULT_SESSION_VIEW));
+
 describe("Sidebar", () => {
-  test("renders primary nav rows, Chats header controls, and ProfileFooter", () => {
+  test("renders primary nav rows, Projects header controls, and ProfileFooter", () => {
     const macHtml = renderToStaticMarkup(
       <TooltipProvider>
         <Sidebar
@@ -57,7 +61,8 @@ describe("Sidebar", () => {
     expect(macHtml).toContain("New Chat");
     expect(macHtml).toContain("Search");
     expect(macHtml).toContain("Customize");
-    expect(macHtml).toContain("Chats");
+    expect(macHtml).toContain("Projects");
+    expect(macHtml).toContain('aria-label="Show by status"');
     expect(macHtml).toContain('aria-label="Customize sidebar"');
     expect(macHtml).toContain('aria-label="Open folder"');
     expect(macHtml).toContain("⌘");
@@ -93,6 +98,7 @@ describe("Sidebar", () => {
   });
 
   test("renders draft rows with hollow dot, default or custom title, and selected state", () => {
+    preferences.sidebarView.set(FLAT);
     const drafts: readonly SidebarDraft[] = [
       { id: "draft_1", updatedAt: NOW - 60_000 },
       { id: "draft_2", title: "Release checklist", updatedAt: NOW - 120_000 },
@@ -173,6 +179,7 @@ describe("Sidebar", () => {
   });
 
   test("lists the newest chats and a Show More row for the rest, held or still on the server", () => {
+    preferences.sidebarView.set(FLAT);
     const chats = Array.from({ length: 20 }, (_, index) =>
       makeChat(`c_${String(index).padStart(2, "0")}`, {
         title: `Older chat ${String(index)}`,
@@ -197,42 +204,41 @@ describe("Sidebar", () => {
     expect(render(chats.slice(0, 5), true)).toContain("Show More");
   });
 
-  test("groups chats under their workspace folders and Home, and offers older chats the server keeps", () => {
-    preferences.sidebarView.set({ ...DEFAULT_SESSION_VIEW, grouping: "repository" });
-    try {
-      const html = renderToStaticMarkup(
-        <TooltipProvider>
-          <Sidebar
-            chats={[
-              makeChat("c_repo", { title: "Repo chat", folder: "/dev/nyte/server" }),
-              makeChat("c_home", { title: "Loose chat", folder: "/tmp" }),
-            ]}
-            workspaces={[
-              {
-                id: "ws_nyte",
-                path: "/dev/nyte",
-                name: "nyte",
-                exists: true,
-                git: true,
-                trusted: true,
-                chats: 30,
-              },
-            ]}
-            more
-            mac
-            {...SIDEBAR_HANDLERS}
-          />
-        </TooltipProvider>,
-      );
+  test("groups chats, one in a worktree among them, under their projects and Home, and offers older chats the server keeps", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <Sidebar
+          chats={[
+            makeChat("c_repo", {
+              title: "Repo chat",
+              folder: "/data/worktrees/c_repo/nyte/server",
+              project: "/dev/nyte/server",
+            }),
+            makeChat("c_home", { title: "Loose chat", folder: "/tmp" }),
+          ]}
+          workspaces={[
+            {
+              id: "ws_nyte",
+              path: "/dev/nyte",
+              name: "nyte",
+              exists: true,
+              git: true,
+              trusted: true,
+              chats: 30,
+            },
+          ]}
+          more
+          mac
+          {...SIDEBAR_HANDLERS}
+        />
+      </TooltipProvider>,
+    );
 
-      expect(html).toContain("Workspaces");
-      expect(html).toContain('aria-label="New Chat in nyte"');
-      expect(html).toContain('aria-label="New Chat in Home"');
-      expect(html.indexOf("Loose chat")).toBeLessThan(html.indexOf("Repo chat"));
-      expect(html).toContain("Show More");
-    } finally {
-      preferences.sidebarView.set(DEFAULT_SESSION_VIEW);
-    }
+    expect(html).toContain("Projects");
+    expect(html).toContain('aria-label="New Chat in nyte"');
+    expect(html).toContain('aria-label="New Chat in Home"');
+    expect(html.indexOf("Loose chat")).toBeLessThan(html.indexOf("Repo chat"));
+    expect(html).toContain("Show More");
   });
 
   test("normalizes a chat title typed into rename", () => {

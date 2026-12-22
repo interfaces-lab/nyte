@@ -1,5 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { ReactElement } from "react";
 import {
@@ -42,6 +44,18 @@ import type {
 
 const styles = create({
   controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },
+  statusToggle: { position: "relative", display: "inline-flex" },
+  needing: {
+    position: "absolute",
+    insetBlockStart: space.s0_5,
+    insetInlineEnd: space.s0_5,
+    width: space.s2,
+    height: space.s2,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentAccent,
+    boxShadow: `0 0 0 ${space.s0_5} ${role.bgChrome}`,
+    pointerEvents: "none",
+  },
   popup: {
     width: "min(220px, var(--available-width))",
     minWidth: 0,
@@ -55,12 +69,12 @@ const SHOW_FIELD_ICONS = {
   updated: "clock",
 } as const satisfies Readonly<Record<SessionShowField, IconName>>;
 
-const STATUS_LABELS = {
-  "needs-attention": "Needs Attention",
-  unread: "Unread",
+export const STATUS_LABELS = {
+  "needs-you": "Needs You",
   working: "Working",
+  stopped: "Stopped",
   draft: "Draft",
-  done: "Done",
+  settled: "Settled",
 } as const satisfies Readonly<Record<SessionStatus, string>>;
 
 const ENVIRONMENT_ICONS = {
@@ -69,14 +83,18 @@ const ENVIRONMENT_ICONS = {
 } as const satisfies Readonly<Record<SessionEnvironment, IconName>>;
 
 const STATUS_ICONS = {
-  "needs-attention": "bell",
-  unread: "inbox-empty",
+  "needs-you": undefined,
   working: undefined,
+  stopped: "circle-ban",
   draft: "draft",
-  done: undefined,
+  settled: "checkmark",
 } as const satisfies Readonly<Record<SessionStatus, IconName | undefined>>;
 
 interface WorkspaceControlsProps {
+  readonly byStatus: boolean;
+  /** How many chats need the person, which the toggle marks while the list shows projects. */
+  readonly needing: number;
+  readonly onByStatusChange: (byStatus: boolean) => void;
   readonly value: SessionViewSettings;
   readonly homeVisible: boolean;
   readonly onHomeVisibleChange: (visible: boolean) => void;
@@ -86,6 +104,9 @@ interface WorkspaceControlsProps {
 }
 
 export function WorkspaceControls({
+  byStatus,
+  needing,
+  onByStatusChange,
   value,
   homeVisible,
   onHomeVisibleChange,
@@ -94,9 +115,34 @@ export function WorkspaceControls({
   onCollapseAll,
 }: WorkspaceControlsProps): ReactElement {
   const filtersActive = hasSessionFilters(value);
+  const marked = needing > 0 && !byStatus;
 
   return (
     <span {...props(styles.controls)}>
+      <span {...props(styles.statusToggle)}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                size="sm"
+                iconOnly
+                icon="eye"
+                aria-label={
+                  marked
+                    ? `Show by status, ${String(needing)} ${needing === 1 ? "chat needs" : "chats need"} you`
+                    : "Show by status"
+                }
+                pressed={byStatus}
+                onPressedChange={onByStatusChange}
+              />
+            }
+          />
+          <TooltipContent side="bottom" align="end">
+            {byStatus ? "Show by Project" : "Show by Status"}
+          </TooltipContent>
+        </Tooltip>
+        {marked && <span aria-hidden {...props(intent.primary, styles.needing)} />}
+      </span>
       <Menu>
         <MenuTrigger
           render={
@@ -112,36 +158,32 @@ export function WorkspaceControls({
           }
         />
         <MenuContent side="bottom" align="start" xstyle={styles.popup}>
-          <MenuSub>
-            <MenuSubTrigger icon="folder">Grouping</MenuSubTrigger>
-            <MenuSubContent xstyle={styles.popup}>
-              <MenuRadioGroup
-                value={value.grouping}
-                onValueChange={(grouping) => {
-                  if (amongOptions(grouping, GROUPINGS)) onChange({ ...value, grouping });
-                }}
-              >
-                <MenuRadioItem value="none" icon="list" closeOnClick={false}>
-                  None
-                </MenuRadioItem>
-                <MenuRadioItem value="inbox" icon="inbox-empty" closeOnClick={false}>
-                  Inbox
-                </MenuRadioItem>
-                <MenuRadioItem value="repository" icon="github" closeOnClick={false}>
-                  Repository
-                </MenuRadioItem>
-                <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
-                  Updated
-                </MenuRadioItem>
-                <MenuRadioItem value="status" icon="status" closeOnClick={false}>
-                  Status
-                </MenuRadioItem>
-                <MenuRadioItem value="environment" icon="globe" closeOnClick={false}>
-                  Environment
-                </MenuRadioItem>
-              </MenuRadioGroup>
-            </MenuSubContent>
-          </MenuSub>
+          {!byStatus && (
+            <MenuSub>
+              <MenuSubTrigger icon="folder">Grouping</MenuSubTrigger>
+              <MenuSubContent xstyle={styles.popup}>
+                <MenuRadioGroup
+                  value={value.grouping}
+                  onValueChange={(grouping) => {
+                    if (amongOptions(grouping, GROUPINGS)) onChange({ ...value, grouping });
+                  }}
+                >
+                  <MenuRadioItem value="none" icon="list" closeOnClick={false}>
+                    None
+                  </MenuRadioItem>
+                  <MenuRadioItem value="repository" icon="folder" closeOnClick={false}>
+                    Project
+                  </MenuRadioItem>
+                  <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
+                    Updated
+                  </MenuRadioItem>
+                  <MenuRadioItem value="environment" icon="globe" closeOnClick={false}>
+                    Environment
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuSubContent>
+            </MenuSub>
+          )}
           <MenuSub>
             <MenuSubTrigger icon="chevron-up-down">Sort</MenuSubTrigger>
             <MenuSubContent xstyle={styles.popup}>
@@ -210,7 +252,7 @@ export function WorkspaceControls({
                     icon={STATUS_ICONS[status]}
                     checked={value.statuses.includes(status)}
                     leading={
-                      status === "needs-attention" ? (
+                      status === "needs-you" ? (
                         <TaskMark state="waiting" />
                       ) : status === "working" ? (
                         <TaskMark state="working" />
@@ -261,10 +303,14 @@ export function WorkspaceControls({
               Archived
             </MenuCheckboxItem>
           </MenuGroup>
-          <MenuSeparator />
-          <MenuItem icon="folder" onClick={onCollapseAll}>
-            Collapse All Workspaces
-          </MenuItem>
+          {!byStatus && (
+            <>
+              <MenuSeparator />
+              <MenuItem icon="folder" onClick={onCollapseAll}>
+                Collapse All Projects
+              </MenuItem>
+            </>
+          )}
         </MenuContent>
       </Menu>
       {onOpenFolder !== undefined && (
@@ -283,7 +329,7 @@ export function WorkspaceControls({
             }
           />
           <TooltipContent side="bottom" align="end">
-            Open Workspace
+            Open Folder
           </TooltipContent>
         </Tooltip>
       )}

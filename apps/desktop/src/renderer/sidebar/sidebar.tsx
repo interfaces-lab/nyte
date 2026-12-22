@@ -17,6 +17,7 @@ import {
   backgroundAsk,
   backgroundByParent,
   chatDisplayTitle,
+  chatStatus,
   findWorkspace,
   folderView,
   formatTimeAgo,
@@ -26,15 +27,16 @@ import {
   parseTimestampMs,
   rowFailure,
   rowMark,
+  taskLabel,
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
-import type { TaskState } from "@nyte-ai/sdk/view";
+import type { ChatStatus, Settling, TaskState } from "@nyte-ai/sdk/view";
 import { ChatsSection } from "./chats-section.tsx";
 import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
-import type { WorkspaceChange } from "./hooks.ts";
-import { PinnedSection } from "./lists.tsx";
+import type { ChatLine, WorkspaceChange } from "./hooks.ts";
+import { PinnedSection, SettledSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences } from "./sidebar-view.ts";
@@ -64,6 +66,8 @@ export interface SidebarProps {
   /** Chats with a background job still running. */
   readonly jobChatIds?: ReadonlySet<IdChat>;
   readonly pinnedChatIds?: ReadonlySet<IdChat>;
+  /** How long a stopped chat stays quiet before it settles, in milliseconds. Never when absent. */
+  readonly settleAfter?: number;
   /** The server has older chats than `chats`; `onLoadMore` asks for them. */
   readonly more?: boolean;
   readonly onLoadMore?: () => void;
@@ -95,6 +99,7 @@ export interface SidebarProps {
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
   /** `next` is the chat the list shows after the archived one, or before it when that was last. */
   readonly onArchiveChat: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
+  readonly onSettleChat?: (chatId: IdChat) => void;
   readonly onDeleteChat: (chatId: IdChat) => void;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
   readonly onCheckForUpdates: () => void;
@@ -273,19 +278,50 @@ function DraftRow({
 
 const WARM_AFTER_MS = 150;
 
+function ChatMark({
+  mark,
+  status,
+  unread,
+}: {
+  readonly mark: TaskState;
+  readonly status: ChatStatus;
+  readonly unread: boolean;
+}): ReactElement | null {
+  if (status === "settled") return null;
+
+  return status === "stopped" && mark === "done" ? (
+    <span role="img" aria-label="Stopped" {...props(styles.stoppedMark)}>
+      <Icon name="circle-ban" size="sm" />
+    </span>
+  ) : (
+    <TaskMark state={mark} unread={unread} />
+  );
+}
+
+interface ChatDetail {
+  readonly text: string;
+  readonly tone: "ask" | "failure" | "plain";
+}
+
+function statusText(mark: TaskState, status: ChatStatus): string {
+  return status === "stopped" && mark === "done" ? "Stopped" : taskLabel(mark);
+}
+
 function ChatRow({
   chat,
   selected,
   pinned,
   mark,
-  ask,
-  askFailed = false,
+  status,
+  detail,
+  project,
   now,
-  showUpdated = true,
+  showUpdated,
   onSelect,
   onWarm,
   onPin,
   onArchive,
+  onSettle,
   onDelete,
   onRename,
 }: {
@@ -293,14 +329,16 @@ function ChatRow({
   readonly selected: boolean;
   readonly pinned: boolean;
   readonly mark: TaskState;
-  readonly ask?: string;
-  readonly askFailed?: boolean;
+  readonly status: ChatStatus;
+  readonly detail?: ChatDetail;
+  readonly project?: string;
   readonly now: number;
-  readonly showUpdated?: boolean;
+  readonly showUpdated: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onWarm?: (chatId: IdChat) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
   readonly onArchive: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
+  readonly onSettle?: (chatId: IdChat) => void;
   readonly onDelete: (chatId: IdChat) => void;
   readonly onRename: (chatId: IdChat, title: string) => void;
 }): ReactElement {
@@ -331,7 +369,7 @@ function ChatRow({
     return (
       <Row data-testid="chat-row-rename" xstyle={[styles.rowSurface, styles.renameRow]}>
         <Row.Leading xstyle={styles.rowIcon}>
-          <TaskMark state={mark} unread={unread} />
+          <ChatMark mark={mark} status={status} unread={unread} />
         </Row.Leading>
         <Row.Label>
           <Input
@@ -386,7 +424,7 @@ function ChatRow({
         styles.rowSurface,
         styles.chatRow,
         selected && [styles.rowSelected, styles.chatRowSelected],
-        ask !== undefined && styles.chatRowAsk,
+        detail !== undefined && styles.chatRowAsk,
       ]}
     >
       {selected && <Row.Backdrop xstyle={styles.rowSelection} />}
@@ -412,16 +450,29 @@ function ChatRow({
           if (event.button === 1) onSelect(chat.id, "beside");
         }}
       >
-        <Row.Leading xstyle={[styles.rowIcon, ask !== undefined && styles.rowIconAsk]}>
-          <TaskMark state={mark} unread={unread} />
+        <Row.Leading xstyle={[styles.rowIcon, detail !== undefined && styles.rowIconAsk]}>
+          <ChatMark mark={mark} status={status} unread={unread} />
         </Row.Leading>
-        {ask === undefined ? (
+        {detail === undefined ? (
           titleLine
         ) : (
           <Row.Body>
             <span {...props(styles.chatTitleLine)}>{titleLine}</span>
-            <Row.Description xstyle={[askFailed && intent.danger, styles.chatAsk]}>
-              {ask}
+            <Row.Description xstyle={styles.chatDetail}>
+              {project !== undefined && (
+                <>
+                  <span {...props(styles.chatProject)}>{project}</span>
+                  {" · "}
+                </>
+              )}
+              <span
+                {...props(
+                  detail.tone === "failure" && intent.danger,
+                  detail.tone !== "plain" && styles.chatAsk,
+                )}
+              >
+                {detail.text}
+              </span>
             </Row.Description>
           </Row.Body>
         )}
@@ -429,16 +480,27 @@ function ChatRow({
       <Row.Actions
         placement="overlay"
         data-nyte-session-row-actions=""
-        xstyle={[styles.rowActionsBesideMeta, ask !== undefined && styles.rowActionsAsk]}
+        xstyle={[styles.rowActionsBesideMeta, detail !== undefined && styles.rowActionsAsk]}
       >
-        <Button
-          size="sm"
-          iconOnly
-          icon={pinned ? "unpin" : "pin"}
-          aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
-          title={pinned ? "Unpin" : "Pin"}
-          onClick={() => onPin(chat.id, !pinned)}
-        />
+        {onSettle === undefined ? (
+          <Button
+            size="sm"
+            iconOnly
+            icon={pinned ? "unpin" : "pin"}
+            aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
+            title={pinned ? "Unpin" : "Pin"}
+            onClick={() => onPin(chat.id, !pinned)}
+          />
+        ) : (
+          <Button
+            size="sm"
+            iconOnly
+            icon="checkmark"
+            aria-label={`Settle ${title}`}
+            title="Settle"
+            onClick={() => onSettle(chat.id)}
+          />
+        )}
         <Button
           size="sm"
           iconOnly
@@ -469,6 +531,11 @@ function ChatRow({
           <MenuItem icon="pencil" onClick={() => setDraftName(title)}>
             Rename Chat…
           </MenuItem>
+          {onSettle !== undefined && (
+            <MenuItem icon="checkmark" onClick={() => onSettle(chat.id)}>
+              Settle Chat
+            </MenuItem>
+          )}
           <MenuItem icon={archived ? "unarchive" : "archive"} onClick={handleArchive}>
             {archived ? "Restore Chat" : "Archive Chat"}
           </MenuItem>
@@ -506,6 +573,7 @@ export function Sidebar({
   askByChatId,
   jobChatIds,
   pinnedChatIds,
+  settleAfter = Infinity,
   more = false,
   onLoadMore,
   archivedChats,
@@ -530,6 +598,7 @@ export function Sidebar({
   onDeleteDraft,
   onPinChat,
   onArchiveChat,
+  onSettleChat,
   onDeleteChat,
   onRenameChat,
   onCheckForUpdates,
@@ -538,9 +607,12 @@ export function Sidebar({
   const now = useNowMinute();
   const view = usePersisted(preferences.sidebarView);
   const homeVisible = usePersisted(preferences.homeVisible);
+  const byStatus = usePersisted(preferences.byStatus);
+  const settling: Settling = { now, after: settleAfter };
   const background = backgroundByParent(chats, blockedChatIds);
   const rowState = (chat: ChatsRow): TaskState =>
     rowMark(taskStateForChat(chat, blockedChatIds, jobChatIds), background.get(chat.id));
+  const rowStatus = (chat: ChatsRow): ChatStatus => chatStatus(chat, rowState, settling);
   const pages: ChatPages = view.archived
     ? (archivedChats ?? { rows: undefined, more: false, loadMore: () => undefined })
     : { rows: chats, more, loadMore: () => onLoadMore?.() };
@@ -554,11 +626,26 @@ export function Sidebar({
   const homeListed =
     homeVisible &&
     homeSessions !== undefined &&
-    folderView(homeSessions, view, now, rowState).some((group) => group.sessions.length > 0);
+    folderView(homeSessions, view, settling, rowState).some((group) => group.sessions.length > 0);
 
-  const renderChat = (chat: ChatsRow, showUpdated: boolean): ReactElement => {
+  const describeRow = (chat: ChatsRow, spans: boolean): ChatDetail | undefined => {
     const mark = rowState(chat);
-    const failure = rowFailure(chat, mark);
+    const status = rowStatus(chat);
+    const ask = askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id));
+    const failure = status === "stopped" ? rowFailure(chat, mark) : undefined;
+
+    if (ask !== undefined) return { text: ask, tone: "ask" };
+    if (failure !== undefined) {
+      return { text: failure.text, tone: failure.tone === "danger" ? "failure" : "ask" };
+    }
+
+    return spans ? { text: statusText(mark, status), tone: "plain" } : undefined;
+  };
+
+  const renderChat = (chat: ChatsRow, { showUpdated, project }: ChatLine): ReactElement => {
+    const mark = rowState(chat);
+    const status = rowStatus(chat);
+    const settles = mark !== "waiting" && (status === "stopped" || status === "needs-you");
     return (
       <ChatRow
         key={chat.id}
@@ -566,16 +653,16 @@ export function Sidebar({
         selected={chat.id === selectedChatId && activeDraftId === undefined}
         pinned={pinnedChatIds?.has(chat.id) ?? chat.pinned === true}
         mark={mark}
-        ask={
-          askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id)) ?? failure?.text
-        }
-        askFailed={failure?.tone === "danger"}
+        status={status}
+        detail={describeRow(chat, project !== undefined)}
+        project={project}
         now={now}
         showUpdated={showUpdated}
         onSelect={onSelectChat}
         onWarm={onWarmChat}
         onPin={onPinChat}
         onArchive={onArchiveChat}
+        onSettle={settles ? onSettleChat : undefined}
         onDelete={onDeleteChat}
         onRename={onRenameChat}
       />
@@ -587,13 +674,15 @@ export function Sidebar({
       value={{
         roots,
         groups,
-        listed: listChats({ groups, view, now, chats: rowState }),
+        listed: listChats({ groups, view, settling, chats: rowState }),
         entries: [
           ...(homeListed ? [{ kind: "home" } as const] : []),
           ...rail.map((workspace) => ({ kind: "workspace", ...workspace }) as const),
         ],
         openWorkspace: findWorkspace(openFolder, rail)?.id ?? null,
         marks: rowState,
+        settling,
+        rowStatus,
         selectedChatId: activeDraftId === undefined ? selectedChatId : undefined,
         drafts,
         activeDraftId,
@@ -635,6 +724,7 @@ export function Sidebar({
           <PinnedSection />
           <ChatsSection onOpenFolder={onOpenFolder} />
         </ScrollArea>
+        {byStatus && <SettledSection />}
 
         <ProfileFooter
           account={account}
