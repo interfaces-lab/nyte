@@ -42,10 +42,6 @@ type CommandRunner = (executable: string, arguments_: readonly string[]) => Prom
 
 const READ_TIMEOUT_MS = 10_000;
 
-/**
- * Runs `executable` with `arguments_` and resolves to what it printed. Rejects when it fails, or
- * when it is still running after `timeoutMs`, which defaults to ten seconds.
- */
 export function runFile(
   executable: string,
   arguments_: readonly string[],
@@ -136,10 +132,6 @@ export async function readLocalFonts(
   return EMPTY_CATALOG;
 }
 
-/**
- * Wraps `read` so it runs once and every later call gets the same answer. A read that fails
- * resolves to an empty catalogue and isn't kept, so the next call reads again.
- */
 export function cachedFonts(
   read: () => Promise<ShellFontCatalog>,
 ): () => Promise<ShellFontCatalog> {
@@ -156,5 +148,4 @@ export function cachedFonts(
   };
 }
 
-/** Resolves to the font families installed on this machine. They are read on the first call. */
 export const localFonts = cachedFonts(() => readLocalFonts(process.platform));

@@ -3,7 +3,6 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 
-/** Records the active file in the view's recent list each time it becomes active while the panel shows. */
 export function useRememberActiveFile({
   viewKey,
   activeFile,

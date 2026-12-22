@@ -1,12 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-/** How long a gap lasts before the live row says it is planning. */
 export const PLANNING_DELAY_MS = 200;
 
-/** How long streamed text stops growing before the live row says the agent is planning. */
 export const QUIET_WRITING_MS = 1000;
 
-/** How long planning lasts before the live row says it is taking longer. */
 export const SLOW_PLANNING_MS = 15_000;
 
 export function usePlanningTime(planning: boolean, newest: string): number {

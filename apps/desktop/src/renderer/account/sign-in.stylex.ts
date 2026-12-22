@@ -2,7 +2,6 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
-/** The sign-in panels' rules: key entry and the device code. Settings › Models shares the key row. */
 export const signInStyles = create({
   keyRow: { display: "flex", alignItems: "center", gap: space.s2 },
   keyInput: { flex: 1 },

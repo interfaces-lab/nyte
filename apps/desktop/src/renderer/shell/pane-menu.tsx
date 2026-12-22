@@ -11,7 +11,6 @@ import type { ComponentProps, ReactElement } from "react";
 import { normalizeChatTitle } from "../sidebar/sidebar.tsx";
 import type { PaneMenu } from "./chat-layout.ts";
 
-/** What the menu on a chat pane's title does with the pane's chat. */
 export interface PaneChatActions {
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
@@ -22,7 +21,6 @@ function copy(text: string): void {
   void navigator.clipboard.writeText(text);
 }
 
-/** The items of the menu on a chat pane's title: Pin, Rename, Fork and Copy. */
 export function PaneMenuItems({
   title,
   chat,
@@ -30,7 +28,6 @@ export function PaneMenuItems({
   onRename,
   onForkChat,
 }: {
-  /** The chat's title, which Copy offers. */
   readonly title: string;
   readonly chat: PaneMenu;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
@@ -75,10 +72,6 @@ export function PaneMenuItems({
   );
 }
 
-/**
- * The field a chat's title turns into while it is renamed: Enter or leaving it keeps the new
- * title, Escape the old one.
- */
 export function RenameTitle({
   title,
   xstyle,

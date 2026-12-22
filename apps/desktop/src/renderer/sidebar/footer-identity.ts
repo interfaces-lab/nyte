@@ -32,12 +32,6 @@ function useLast<T>(value: T | undefined): T | undefined {
   return value ?? last;
 }
 
-/**
- * Who the sidebar footer names: the server's machine, and the account its GitHub CLI is signed in
- * to. The server reads that account only with a repository's `github.status`, so it comes from
- * `folder`, one of the owner's repositories, and is kept when there is none to ask or GitHub can't
- * be reached. Both outlast a lost connection.
- */
 export function useFooterIdentity(
   connection: Connection,
   folder: string | undefined,

@@ -42,10 +42,8 @@ export const preferences = {
     DEFAULT_SESSION_VIEW,
     2,
   ) satisfies Persisted<SessionViewSettings>,
-  /** The list groups every project's chats by status instead of showing projects. */
   byStatus: preference("by-status", Type.Boolean(), false) satisfies Persisted<boolean>,
   settledOpen: preference("settled-open", Type.Boolean(), false) satisfies Persisted<boolean>,
-  /** Folder paths folded shut; null is Home. */
   sidebarFolded: preference(
     "folded",
     Type.Array(Type.Union([Type.String(), Type.Null()])),

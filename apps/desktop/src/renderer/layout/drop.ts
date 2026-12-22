@@ -1,6 +1,5 @@
 import type { Edge } from "./tree.ts";
 
-/** Where a drag over a layout would land: beside a pane at one edge, or in its centre. */
 export interface DropHit {
   readonly pane: string;
   readonly group: string;
@@ -48,10 +47,6 @@ function zoneAt(
   return options.center && distance > CENTER ? "center" : edge;
 }
 
-/**
- * The shown pane of a `PaneLayout` element under a point, and the zone the point is in. Each pane
- * reaches half the layout's gap past its box, so a point between two panes still lands on one.
- */
 export function dropAt(
   layout: HTMLElement,
   point: Point,

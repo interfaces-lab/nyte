@@ -21,10 +21,6 @@ const styles = create({
   hidden: { display: "none" },
 });
 
-/**
- * A Canvas tab: one version of a chat's canvas, pinned. It reads that version once and stays on
- * it when the agent adds newer ones.
- */
 export function CanvasPanel({
   connection,
   chat,

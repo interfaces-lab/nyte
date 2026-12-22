@@ -35,7 +35,6 @@ export function useDisplayMode(settings: DeviceSettings): "dark" | "light" {
   );
 }
 
-/** Shows the desktop's appearance in this window, and colors code with the picked themes' syntax. */
 export function applyAppearance(settings: DeviceSettings): void {
   const picked = (scheme: ColorScheme): VscodeTheme | null =>
     findTheme(scheme, settings.themes.get(), settings.importedThemes.get());

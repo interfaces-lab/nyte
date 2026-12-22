@@ -14,7 +14,6 @@ import { SubagentsContext } from "./tools/subagent-call.tsx";
 import { toolLineStyles } from "./tools/tool-line.tsx";
 import { useTranscriptScope } from "./transcript-context.ts";
 
-/** Where a message still in the inbox stands: it lands at the run's next step, or Stop holds it. */
 export type Waiting = "next" | "held";
 
 type Report = Extract<MessageSource, { readonly kind: "report" }>;
@@ -82,10 +81,6 @@ function WaitingNote({ waiting }: { readonly waiting: Waiting | undefined }): Re
   }
 }
 
-/**
- * A message that isn't the owner's prompt, as one line: a subagent's report by how its run ended
- * and the agent's name, which opens the agent, or the owner's late answer by its question.
- */
 export function ReportLine({
   source,
   waiting,

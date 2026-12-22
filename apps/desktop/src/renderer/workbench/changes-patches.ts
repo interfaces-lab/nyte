@@ -107,12 +107,6 @@ interface Waiter {
   readonly resolve: (answer: EnsuredPatches) => void;
 }
 
-/**
- * Reads the patches of a Changes view's files from its source, a few at a time and only as they
- * are needed: files that are mounted, prepared or asked for with `ensure`. A new source with the
- * same lineage keeps the patches already read as stale ones, which show until fresh ones arrive.
- * Reads started for an older source are dropped.
- */
 export function createPatchLoader() {
   let source: PatchSource | undefined;
   let snapshot = EMPTY_SNAPSHOT;

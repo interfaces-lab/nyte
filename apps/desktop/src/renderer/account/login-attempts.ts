@@ -12,7 +12,6 @@ interface DeviceCode {
   readonly instructions?: string;
 }
 
-/** One sign-in the server runs under an ID this window made: its steps, and how to answer or end it. */
 export interface Login {
   readonly steps: (signal: AbortSignal) => AsyncIterable<ModelsStep>;
   readonly answer: (value: string) => Promise<void>;
@@ -36,7 +35,6 @@ function beginLogin(
   };
 }
 
-/** Starts `mcp.login` for an MCP server, which follows and ends the same way as `accounts.login`. */
 export function beginMcpLogin(connection: Connection, name: string): Login {
   const id = `login_${crypto.randomUUID()}`;
   const browser = LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere";
@@ -195,10 +193,6 @@ function reduceLoginStep(
   }
 }
 
-/**
- * How to sign in: with a key the user already typed, or by following the server's steps. `method`
- * names which of the provider's `sign_in` methods to follow when it isn't `oauth`.
- */
 export type LoginMethod =
   | { readonly kind: "browser"; readonly method?: string }
   | { readonly kind: "api_key"; readonly key: string };
@@ -285,14 +279,12 @@ export function cancelLogin(loginKey: string): void {
   activeLogins.get(loginKey)?.cancel();
 }
 
-/** Answers what the sign-in asks now: the code or text to paste, or the ID of the option chosen. */
 export function answerLogin(loginKey: string, value: string): Promise<void> {
   const running = activeLogins.get(loginKey);
 
   return running === undefined ? Promise.resolve() : running.answer(value);
 }
 
-/** The sign-in running under `loginKey` as its row shows it, or nothing when none is running. */
 export function loginAttempt(loginKey: string): LoginAttemptView | undefined {
   return activeLogins.get(loginKey)?.view;
 }

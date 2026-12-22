@@ -17,10 +17,8 @@ export interface ListReveal {
   readonly reveal: (key: string, count: number, listId: string, visibleCount: number) => void;
 }
 
-/** What a chat's row shows besides its title. */
 export interface ChatLine {
   readonly showUpdated: boolean;
-  /** The chat's project and status, on a second line, for a list that spans projects. */
   readonly project?: string;
 }
 
@@ -30,20 +28,11 @@ export type FolderEntry =
   | { readonly kind: "home" }
   | ({ readonly kind: "workspace" } & RailWorkspace);
 
-/**
- * What the chat lists read: the rows, where they sit, and how a row draws. The sidebar derives the
- * groups, the listing and the folders once per change, and every list reads them from here.
- */
 export interface ChatListContext {
-  /** Root chats for the list shown: the followed ones, or the archived ones under that filter. */
   readonly roots: readonly ChatsRow[];
-  /** The roots by workspace; Home's group has a null path. */
   readonly groups: readonly WorkspaceSessions[];
-  /** Every root the sidebar view lets through, in its order. */
   readonly listed: readonly ListedChat[];
-  /** Home, while it is shown and lists a chat, then every workspace. */
   readonly entries: readonly FolderEntry[];
-  /** The workspace of the folder the window works in; null for Home or none. */
   readonly openWorkspace: IdWorkspace | null;
   readonly marks: ChatMarks;
   readonly settling: Settling;
@@ -51,7 +40,6 @@ export interface ChatListContext {
   readonly selectedChatId: IdChat | undefined;
   readonly drafts: readonly SidebarDraft[];
   readonly activeDraftId: string | undefined;
-  /** The server has older chats than `roots`. */
   readonly more: boolean;
   readonly loadMore: () => void;
   readonly renderChat: (chat: ChatsRow, line: ChatLine) => ReactElement;
@@ -63,7 +51,6 @@ export interface ChatListContext {
   readonly onUpdateWorkspace: (workspace: IdWorkspace, change: WorkspaceChange) => void;
 }
 
-/** What `workspaces.update` changes: a name, whether it is pinned, or its place in the list. */
 export interface WorkspaceChange {
   readonly name?: string;
   readonly pinned?: boolean;
@@ -95,10 +82,6 @@ export function useShowDrafts(): boolean {
   );
 }
 
-/**
- * The status each chat lists under. A finished chat settles once it is read, which opening it does,
- * so the open chat stays in Needs You until another one opens or it is settled by hand.
- */
 export function useListedStatus(): (chat: ChatsRow) => ChatStatus {
   const { roots, marks, rowStatus, selectedChatId } = useChatListContext();
   const open = roots.find((chat) => chat.id === selectedChatId);
@@ -140,11 +123,6 @@ export function useListReveal(): ListReveal {
   };
 }
 
-/**
- * Asks the server for older chats while a list would show more rows than it holds. A list whose
- * rows the server may not have sent yet passes `wants`; the request waits for the rows asked
- * before.
- */
 export function useFill(wants: boolean): void {
   const { more, loadMore } = useChatListContext();
   const asking = wants && more;

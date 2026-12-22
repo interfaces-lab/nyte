@@ -39,7 +39,6 @@ const styles = create({
   shots: { paddingInline: space.s2 },
 });
 
-/** What the agent did in its browser: one step as a line, several as a card of them. */
 export function BrowserCallsView({
   steps,
 }: {

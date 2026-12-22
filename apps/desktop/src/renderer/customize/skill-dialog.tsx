@@ -17,7 +17,6 @@ import type { SkillAnchors, SkillGroup, SkillTarget } from "./skill-places.ts";
 
 type NewSkillPlace = "folder" | "home";
 
-/** Where New Skill can write: the places it knows the folder of, the chat's folder first. */
 export function newSkillPlaces(
   groups: readonly SkillGroup[],
   anchors: SkillAnchors,
@@ -29,10 +28,6 @@ export function newSkillPlaces(
   });
 }
 
-/**
- * New Skill: writes a SKILL.md with its front matter through `files.write`, refusing a skill that
- * is already there, then hands the file to `onCreated`, which opens it in the Editor.
- */
 export function NewSkillDialog({
   connection,
   groups,

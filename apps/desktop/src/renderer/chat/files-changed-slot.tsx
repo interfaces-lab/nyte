@@ -27,7 +27,6 @@ export function FilesChangedSlot({
   card,
   onOpenChanges,
 }: {
-  /** Absent while the turn works, when the slot only holds the card's room. */
   readonly card: ChatsCard | undefined;
   readonly onOpenChanges?: (path: string | null) => void;
 }): ReactElement {

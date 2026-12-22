@@ -20,19 +20,11 @@ function keep(key: string, text: string): void {
   }
 }
 
-/** The whole texts of what a chat's snapshots hold cut short; see {@linkcode useWholeText}. */
 export interface WholeText {
-  /** The texts read so far, by step key, or by entry for a reply. */
   readonly texts: ReadonlyMap<string, string>;
-  /** A reply's whole text, read now when it wasn't yet; absent when the chat can't read entries. */
   readonly reply: ((reply: ChatsReply) => Promise<string>) | undefined;
 }
 
-/**
- * Reads whole every reply, narration, thought and summary the server sent cut short, once each, as
- * the turns and their steps arrive. A read that fails is asked for again when the next one is.
- * The last 200 texts read stay in memory across mounts, so a chat opened again shows them at once.
- */
 export function useWholeText(
   read: ReadEntry | undefined,
   turns: readonly ChatsTurn[],

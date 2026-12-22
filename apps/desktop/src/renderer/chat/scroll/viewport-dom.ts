@@ -14,10 +14,6 @@ export function topIn(viewport: HTMLElement, element: Element): number {
 
 const STICKY_EPSILON = 2;
 
-/**
- * The two things CSS sticky can't know. A prompt as tall as the view, or taller, doesn't stick
- * (rule 18). And while the view is scrolled with no prompt held at its top, the top edge fades.
- */
 export function syncSticky(viewport: HTMLElement): void {
   const edge = viewport.getBoundingClientRect().top;
   const height = viewport.clientHeight;

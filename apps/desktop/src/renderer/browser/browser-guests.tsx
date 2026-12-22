@@ -386,10 +386,6 @@ function guestLook(input: {
   };
 }
 
-/**
- * Hosts one `<webview>` for every browser guest the main process reports, each placed over the
- * slot its tab claims. Loads the current guest list on mount and shows a toast if that fails.
- */
 export function BrowserGuestHost({ browser }: { readonly browser: BrowserBridge }): ReactElement {
   const hosted = useSyncExternalStore(
     listeners.subscribe,

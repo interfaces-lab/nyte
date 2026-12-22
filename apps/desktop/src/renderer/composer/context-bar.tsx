@@ -89,14 +89,8 @@ function copyText(value: string, what: string): void {
     .catch(() => toast.add({ type: "error", title: `Couldn’t copy the ${what}.` }));
 }
 
-/**
- * A New Chat's worktree choice: whether its chat starts in a new worktree, and which branch that
- * worktree's branch starts from.
- */
 export interface WorktreeChoice {
-  /** The worktree the chat starts in, or undefined to start in the folder itself. */
   readonly worktree: DraftWorktree | undefined;
-  /** Called when the person turns the worktree on or off, or picks the branch it starts from. */
   readonly onChange: (next: DraftWorktree | undefined) => void;
 }
 
@@ -250,10 +244,6 @@ export interface WorkspaceContextBarProps {
   readonly folder?: string;
   readonly workspaces?: readonly WorkspaceOption[];
   readonly repository?: WorkspaceRepository;
-  /**
-   * A New Chat's worktree choice. With it, the branch menu offers New Worktree. While that is on,
-   * picking a branch sets where the worktree starts rather than checking the branch out.
-   */
   readonly worktree?: WorktreeChoice;
   readonly onSelectFolder?: (folder: string | undefined) => void;
   readonly onPickFolder?: () => void;

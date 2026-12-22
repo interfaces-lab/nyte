@@ -56,10 +56,6 @@ function CitationModel({
   );
 }
 
-/**
- * An `agent:` link in a reply, drawn as the agent it names: its mark while it works, waits or has
- * failed, its title, and on hover the folder and model it runs with. It opens the agent's chat.
- */
 export function AgentCitationLink({
   session,
   label,
@@ -117,9 +113,6 @@ export function AgentCitationLink({
 
 const citeAgent: AgentCitation = (citation) => <AgentCitationLink {...citation} />;
 
-/**
- * Gives a chat's transcript its agents, and draws the `agent:` links of its replies as them.
- */
 export function AgentsScope({
   value,
   children,

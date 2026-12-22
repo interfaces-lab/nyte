@@ -1,14 +1,5 @@
 import { fakeGuest, ipcMain } from "./fake-electron.ts";
 
-/**
- * Calls every handler and sends to every listener on the fake `ipcMain`, once from a Browser
- * tab's page in `window` and once from a subframe of `window`. `args` gives the arguments for the
- * channels that need them.
- *
- * Returns one line for each handler call that wasn't refused with "Only a Nyte window...". A
- * handler that failed another way has its error on the line. The returned lines cover handlers
- * only, so the test checks what the listeners did itself.
- */
 export async function askAsStrangers(
   window: { readonly webContents: { readonly id: number } },
   args: Readonly<Record<string, readonly unknown[]>>,

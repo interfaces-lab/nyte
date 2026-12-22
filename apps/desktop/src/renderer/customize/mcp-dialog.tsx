@@ -104,10 +104,6 @@ function Variables({
   );
 }
 
-/**
- * The one dialog for adding a server and editing one, as `mcp.add` replaces a server of the same
- * name. Editing keeps the name, and offers Remove, which is `mcp.remove`.
- */
 export function McpServerDialog({
   connection,
   servers,

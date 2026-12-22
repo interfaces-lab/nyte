@@ -25,10 +25,6 @@ export function applyPointerCursors(enabled: boolean): void {
   toggle(arrow, !enabled);
 }
 
-/**
- * Sets how opaque the window's translucent surfaces are, from 0 for the most glass to 1 for fully
- * opaque. They are always opaque off macOS, where the window has no vibrancy behind it.
- */
 export function applyTransparency(opacity: number): void {
   const root = document.documentElement;
 

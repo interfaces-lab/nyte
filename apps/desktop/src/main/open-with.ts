@@ -8,11 +8,8 @@ export interface OpenedPath {
   readonly folder: boolean;
 }
 
-/** What an opened path shows: a folder, and the file to open in it when the path was a file. */
 export interface OpenedItem {
-  /** The folder itself, or the folder that holds the file. */
   readonly folder: string;
-  /** The file's absolute path, when the opened path was a file. */
   readonly file?: string;
 }
 
@@ -21,28 +18,11 @@ interface Pending {
   readonly item: OpenedItem;
 }
 
-/**
- * Opens the paths the OS hands the app, from Finder's Open With, a double-click, a drop on the Dock
- * icon or `open -a`. Each path goes to the app the person chose at the moment it arrived.
- *
- * In Nyte, a folder starts a new chat in it in the frontmost window, and a file opens in the
- * Editor tab. In Nyte Code, a folder opens in a Code window, and a file opens in the editor of a
- * window on its folder.
- *
- * Paths wait until a window can take them. Call `add` with each path, and `ready` whenever a window
- * becomes able to take one. `asked` reports whether any path has arrived, so a launch can skip
- * its start window.
- */
 export function createOpenWith(options: {
-  /** Returns the app that opened paths go to, as the General settings choose. */
   route: () => ShellApp;
-  /** Hands the opened folder or file to a ready Nyte window. Returns false when none is ready. */
   send: (item: OpenedItem) => boolean;
-  /** Opens a Nyte window when none is open. Call `ready` once that window can take a folder. */
   open: () => void;
-  /** Shows the item in Nyte Code. Returns false while Code windows can't open yet. */
   code: (item: OpenedItem) => boolean;
-  /** Tells the person that `path` couldn't be opened, and why. */
   failed: (path: string, message: string) => void;
 }) {
   const pending: Pending[] = [];
@@ -77,17 +57,12 @@ export function createOpenWith(options: {
   };
 }
 
-/** Turns an opened path into what it shows: a folder as itself, a file in its folder. */
 export function openedItem(opened: OpenedPath): OpenedItem {
   return opened.folder
     ? { folder: opened.path }
     : { folder: dirname(opened.path), file: opened.path };
 }
 
-/**
- * Returns the path of `file` relative to `folder`. Returns `undefined` when the file is outside
- * the folder or is the folder itself.
- */
 export function pathInside(folder: string, file: string): string | undefined {
   const inside = relative(folder, file);
 

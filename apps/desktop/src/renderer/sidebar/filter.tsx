@@ -92,7 +92,6 @@ const STATUS_ICONS = {
 
 interface WorkspaceControlsProps {
   readonly byStatus: boolean;
-  /** How many chats need the person, which the toggle marks while the list shows projects. */
   readonly needing: number;
   readonly onByStatusChange: (byStatus: boolean) => void;
   readonly value: SessionViewSettings;

@@ -4,7 +4,6 @@ import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import type { ReactElement } from "react";
 
-/** The two kinds of app window the switch moves between. */
 export type AppWindow = "nyte" | "code";
 
 const HALVES: readonly {
@@ -17,10 +16,6 @@ const HALVES: readonly {
   { value: "code", icon: "code-brackets", label: "Nyte Code", key: "2" },
 ];
 
-/**
- * The Nyte | Code switch at the head of both windows' sidebars. The half for `here` shows pressed.
- * Pressing the other half calls `onSwitch`, which goes to that window and brings the work along.
- */
 export function WindowSwitch({
   here,
   mac,

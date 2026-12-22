@@ -1,22 +1,13 @@
 import type { ThemeMode } from "./generate-theme.ts";
 
-/** A built-in theme the Appearance settings offer. */
 export interface ThemePreset {
-  /** The id stored in settings. */
   readonly id: string;
-  /** The name shown in the picker. */
   readonly name: string;
-  /** The base, accent and contrast for each mode. */
   readonly colors: Readonly<
     Record<ThemeMode, { readonly base: string; readonly accent: string; readonly contrast: number }>
   >;
 }
 
-/**
- * The built-in themes, each a base, an accent and a contrast per mode, taken from the product it
- * is named after: Linear's own theme seeds, Geist's background and blue-700, claude.ai's ivory and
- * clay, and Vesper's editor theme, whose peach is deepened to carry the white label.
- */
 export const THEME_PRESETS = [
   {
     id: "linear",
@@ -60,16 +51,10 @@ export const THEME_PRESETS = [
   },
 ] as const satisfies readonly ThemePreset[];
 
-/** The id of one of the {@link THEME_PRESETS}. */
 export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
 
-/**
- * Preset ids a stored palette may carry that the picker doesn't offer. Such a palette keeps its
- * colours as a custom theme.
- */
 export const RETIRED_PRESET_IDS: readonly string[] = ["ink", "moss", "dusk", "ember"];
 
-/** The accent colours offered beside System and a custom colour. */
 export const ACCENT_COLORS = [
   { name: "Blue", color: "#3884d2" },
   { name: "Purple", color: "#8a64e3" },

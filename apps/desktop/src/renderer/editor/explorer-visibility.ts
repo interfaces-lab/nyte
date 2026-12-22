@@ -4,7 +4,6 @@ import { sidePanelWidth } from "../workbench/side-panel.tsx";
 
 const EDITOR_MIN_WIDTH = 700;
 
-/** Decides whether the explorer shows beside the editor, and opens it when the file store asks for a reveal. */
 export function useExplorerVisibility({
   shown,
   revealRevision,

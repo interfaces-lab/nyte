@@ -14,10 +14,6 @@ import {
   splitPlace,
 } from "./slot-actions.ts";
 
-/**
- * The layout and close items of a workbench tab's menu: split it beside its group, move it back to
- * the main group, and close it, the rest of its group or the tabs after it.
- */
 export function SlotMenuItems({
   viewKey,
   slot,

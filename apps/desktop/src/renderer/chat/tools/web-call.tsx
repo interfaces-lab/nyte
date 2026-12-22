@@ -77,12 +77,6 @@ function linkedResults(links: string): readonly SearchResult[] {
   });
 }
 
-/**
- * The hits of a web search's result, each URL once. Nyte's `web_search` starts each hit with a
- * `## [title](url)` heading. Claude Code's `WebSearch` lists them as JSON `{title, url}` objects
- * on a `Links: [...]` line, one line per search it ran. A hit's title is undefined when it only
- * repeats the URL.
- */
 export function searchResults(output: string): readonly SearchResult[] {
   const headed = [...output.matchAll(RESULT_HEADING)].flatMap(({ groups }) =>
     groups?.url === undefined
@@ -96,7 +90,6 @@ export function searchResults(output: string): readonly SearchResult[] {
   return [...new Map([...headed, ...linked].map((result) => [result.url, result])).values()];
 }
 
-/** A web search as one line with its query, and under it a chip for each site it found. */
 export function SearchCallView({ call }: { readonly call: ToolPart }): ReactElement {
   const { status, running } = toolFacts(call);
   const shown = useFullResult(call, true);
@@ -131,7 +124,6 @@ export function SearchCallView({ call }: { readonly call: ToolPart }): ReactElem
   );
 }
 
-/** A web page the agent read, as one line with a chip that opens the page. */
 export function FetchCallView({ call }: { readonly call: ToolPart }): ReactElement {
   const { status, running } = toolFacts(call);
   const target = stringArg(call, "url");

@@ -60,7 +60,6 @@ export class BrowserDownloads {
     });
   }
 
-  /** Whether a download is still running. */
   active(): boolean {
     return this.items.size > 0;
   }

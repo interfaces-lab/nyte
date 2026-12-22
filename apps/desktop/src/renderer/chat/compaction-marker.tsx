@@ -7,7 +7,6 @@ import { Prose } from "../shared/prose.tsx";
 import { activityStyles } from "./shimmer.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 
-/** The row a chat shows while its context is being summarized. */
 export function CompactingMarker(): ReactElement {
   return (
     <Marker role="status" {...props(transcriptStyles.retryingMarker)}>
@@ -18,7 +17,6 @@ export function CompactingMarker(): ReactElement {
   );
 }
 
-/** Where the chat's context was summarized, opening to the summary. */
 export function CompactionMarker({ summary }: { readonly summary: string }): ReactElement {
   return (
     <Collapsible.Root xstyle={disclosureStyles.root}>

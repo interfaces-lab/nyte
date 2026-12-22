@@ -6,11 +6,6 @@ import type { Read } from "./git.ts";
 
 const PENDING_CHECKS_EVERY_MS = 15_000;
 
-/**
- * The old `useGitHubState`: `github.status` for the folder, read again whenever `branch` changes or
- * `refreshVcs` runs for the folder, and every 15 seconds while one of the pull request's checks is
- * pending.
- */
 export function useGitHubStatus(
   connection: Connection | undefined,
   folder: string | undefined,

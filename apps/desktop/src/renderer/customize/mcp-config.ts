@@ -4,7 +4,6 @@ import type {
   ExtensionsMCPView,
 } from "@nyte-ai/sdk/server";
 
-/** What `mcp.add` takes back for a server `mcp.watch` showed: its config, without how it is doing. */
 export function mcpServerConfig(view: ExtensionsMCPView): ExtensionsMCPServer {
   const { state: _state, error: _error, tools: _tools, ...config } = view;
 
@@ -19,7 +18,6 @@ function quoteArgument(argument: string): string {
   return `'${argument.replaceAll("'", `'\\''`)}'`;
 }
 
-/** A command and its arguments as one line, quoted the way a shell reads them back. */
 export function joinCommandLine(command: string, args: readonly string[]): string {
   return [command, ...args]
     .filter((part, index) => index > 0 || part !== "")
@@ -27,11 +25,6 @@ export function joinCommandLine(command: string, args: readonly string[]): strin
     .join(" ");
 }
 
-/**
- * The words of a command line as a POSIX shell splits them: spaces separate them, single quotes
- * keep everything, double quotes keep all but a backslash before `"`, `\`, `$` or `` ` ``, and a
- * backslash outside quotes keeps the next character. An unclosed quote runs to the end.
- */
 export function splitCommandLine(line: string): string[] {
   const words: string[] = [];
   let word = "";
@@ -74,7 +67,6 @@ export function splitCommandLine(line: string): string[] {
   return words;
 }
 
-/** How a server is started, as one line: its URL, or its command and arguments. */
 export function mcpLaunchLine(view: ExtensionsMCPServer): string {
   if (view.url !== undefined) return view.url;
 
@@ -83,22 +75,16 @@ export function mcpLaunchLine(view: ExtensionsMCPServer): string {
 
 export type McpTransport = "command" | "url";
 
-/** A variable or header row of the dialog. `id` names the row while it is edited and is never sent. */
 export interface McpVariable {
   readonly id: string;
   readonly key: string;
   readonly value: string;
 }
 
-/** A new row for the dialog's variables or headers. */
 export function mcpVariable(key = "", value = ""): McpVariable {
   return { id: crypto.randomUUID(), key, value };
 }
 
-/**
- * What the Add Server and Edit dialog holds. A form keeps both a command and a URL, with the
- * variables of each, so switching Runs As back and forth loses nothing.
- */
 export interface McpForm {
   readonly name: string;
   readonly transport: McpTransport;
@@ -131,7 +117,6 @@ function record(rows: readonly McpVariable[]): Record<string, string> | undefine
   return Object.fromEntries(kept.map((row) => [row.key.trim(), row.value]));
 }
 
-/** The dialog's fields for a server the list shows. */
 export function mcpForm(server: ExtensionsMCPServer): McpForm {
   return {
     name: server.name,
@@ -144,7 +129,6 @@ export function mcpForm(server: ExtensionsMCPServer): McpForm {
   };
 }
 
-/** Why the form can't be saved yet, or undefined when it can. `taken` names the servers already added. */
 export function mcpFormProblem(
   form: McpForm,
   taken: readonly string[],
@@ -169,10 +153,6 @@ export function mcpFormProblem(
     : undefined;
 }
 
-/**
- * The config `mcp.add` takes for the form. Settings the dialog doesn't show, whether it is turned
- * off and the folder it runs in, are kept from the server being edited.
- */
 export function mcpFormServer(form: McpForm, editing?: ExtensionsMCPServer): ExtensionsMCPServer {
   const kept = {
     ...(editing?.disabled === undefined ? {} : { disabled: editing.disabled }),

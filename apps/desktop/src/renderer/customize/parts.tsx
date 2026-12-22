@@ -4,7 +4,6 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { customizeStyles as styles } from "./customize.stylex.ts";
 
-/** A titled list: the title, where its entries live, and the list's own actions at the end. */
 export function Section({
   title,
   path,
@@ -35,7 +34,6 @@ export function Section({
   );
 }
 
-/** What the page says instead of a list: nothing yet, nothing that matches, or why it couldn't load. */
 export function Empty({
   title,
   children,

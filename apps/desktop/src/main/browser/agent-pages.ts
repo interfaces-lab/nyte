@@ -17,48 +17,23 @@ import type { Surface } from "./browser-surface.ts";
 import type { HeldDialog } from "./page-dialogs.ts";
 import { PageDriver } from "./page-driver.ts";
 
-/** The part of the app windows' page registry that the agent's browser steps use. */
 export interface AgentSurfaces {
-  /** Sends a browser event to every app window. */
   readonly emit: (event: BrowserEvent) => void;
-  /** Returns the open page with this ID, or `undefined` when there is none. */
   surface(id: string): Surface | undefined;
-  /**
-   * Returns the page with this ID, creating it when it doesn't exist, and adds `holder` to it. A
-   * page stays open while anything holds it.
-   */
   retain(id: string, holder: BrowserHolder): Surface;
-  /** Removes `holder` from the page, and closes the page when nothing else holds it. */
   release(id: string, holder: BrowserHolder): void;
-  /** Starts loading `url` in the page. It doesn't wait for the load to finish. */
   load(surface: Surface, url: string): void;
-  /** Does what a toolbar button does to the page: goes back or forward, or reloads it. */
   navigate(input: { readonly surface: string; readonly action: BrowserNavigationAction }): void;
-  /** Picks the app window that hosts the page, and tells the windows. */
   place(surface: Surface): void;
-  /**
-   * Resolves to the page's guest web contents once a window has mounted it. Resolves to
-   * `undefined` if the page closes, `signal` aborts, or no guest appears within ten seconds.
-   */
   guest(surface: Surface, signal?: AbortSignal): Promise<WebContents | undefined>;
-  /** The Browser tabs the person shares with the agents of `folder`. */
   sharedWith(folder: string): readonly Surface[];
-  /** Closes the least recently used idle agent pages beyond the warm pool's limit. */
   reclaimIdle(): void;
-  /** Marks the page as just used, so {@link AgentSurfaces.reclaimIdle} closes it last. */
   touch(surface: Surface): void;
 }
 
-/** Each chat's agent pages, and the `browser.act` handler that drives them. */
 export interface BrowserPages {
-  /**
-   * Runs one browser tool step, such as open, click or snapshot, for a chat. A step without a
-   * `page` argument acts on the chat's latest page.
-   */
   readonly act: ServiceHandlers<"browser">["browser.act"];
-  /** Returns the chats whose agents have a page open. */
   chats(): readonly string[];
-  /** Releases every agent page. A page closes unless a Browser tab still shows it. */
   releaseAll(): void;
 }
 
@@ -93,7 +68,6 @@ interface Page {
   readonly surface: Surface;
 }
 
-/** The error a browser step fails with when no app window is open to host its page. */
 export const NO_WINDOW =
   "No Nyte window is open to show the browser in. Open a Nyte window and try again.";
 
@@ -176,16 +150,9 @@ function dialogNotice({ kind, message }: HeldDialog): string {
   return `The page is waiting on ${kind === "alert" ? "an alert" : `a ${kind}`}: ${JSON.stringify(message)}. Answer it with dialog.`;
 }
 
-/**
- * Creates the agent's browser. Each chat's agent pages are ordinary pages in the app windows'
- * registry, shown in that chat's Browser tab, and `act` drives them step by step.
- */
 export function agentBrowserPages(options: {
-  /** The Nyte home folder. Captures are written under its `cache/browser` folder. */
   readonly nyteHome: string;
-  /** The app windows' page registry, which holds the agent's pages beside the Browser tabs'. */
   readonly surfaces: AgentSurfaces;
-  /** The folder a chat works in, whose shared Browser tabs its agent may use. */
   readonly folder: (chat: string) => Promise<string | undefined>;
 }): BrowserPages {
   const captureDir = join(options.nyteHome, "cache", "browser");

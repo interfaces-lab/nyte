@@ -148,7 +148,6 @@ export const ComposerPicker = createContext<
   { readonly editor: () => HTMLElement | null | undefined } | undefined
 >(undefined);
 
-/** Opens Settings › Providers. The window provides it, so every model picker offers the way in. */
 export const ManageProviders = createContext<(() => void) | undefined>(undefined);
 
 interface Opened {

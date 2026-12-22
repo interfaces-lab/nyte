@@ -27,15 +27,10 @@ function sessionArea(): Storage | undefined {
   }
 }
 
-/** The window's terminals on `folder`, kept across reloads of its page. */
 export function windowTerminals(folder: string): KeptTerminals {
   return keptTerminals(sessionArea(), folder);
 }
 
-/**
- * `layout` with the terminals the page before this one showed back along the bottom edge, as a
- * reload finds them.
- */
 export function withKeptTerminals(
   layout: SplitLayout,
   kept: KeptTerminals,
@@ -52,7 +47,6 @@ export function withKeptTerminals(
       );
 }
 
-/** The lowest "Terminal N" no open terminal has, so the count starts over once they are closed. */
 export function nextTerminalTitle(titles: readonly string[]): string {
   const taken = new Set(titles);
   let number = 1;
@@ -62,27 +56,15 @@ export function nextTerminalTitle(titles: readonly string[]): string {
   return `Terminal ${String(number)}`;
 }
 
-/** A window's terminals, as {@linkcode useTerminals} returns them. */
 export interface Terminals {
-  /** Whether any pane has a terminal's tab. */
   readonly open: boolean;
-  /** The element the terminal with this ID draws in, for the pane showing its tab to take in. */
   readonly host: (id: string) => HTMLElement;
-  /** Puts every terminal away with its shell running, or brings them back along the bottom edge. */
   readonly toggle: () => void;
-  /** Starts one more terminal, beside the ones that show. */
   readonly create: () => void;
-  /** A terminal with no tab yet, for splitting a terminal's pane, since one shell shows in one pane only. */
   readonly fresh: () => TerminalTab;
-  /** The shells themselves, to render once in the window. */
   readonly sessions: ReactElement;
 }
 
-/**
- * A window's terminals. Each is a tab of the editor's layout, so it opens along the bottom edge and
- * drags to any pane or edge a file does. Its shell runs for as long as the tab exists, in whichever
- * pane it shows and while put away.
- */
 export function useTerminals({
   connection,
   folder,
@@ -96,7 +78,6 @@ export function useTerminals({
   readonly layout: SplitLayout;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
-  /** Where the window keeps its terminals for its next page. {@linkcode withKeptTerminals} shows them. */
   readonly kept: KeptTerminals;
 }): Terminals {
   const [away, setAwayState] = useState<readonly TerminalTab[]>(() => {

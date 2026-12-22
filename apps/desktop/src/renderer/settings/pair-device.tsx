@@ -42,10 +42,6 @@ async function* pairingPart<T>(
   }
 }
 
-/**
- * Watches pairing for the part `pick` takes, rendering again only when that part changes, so the
- * dialog doesn't follow device connections and the device list doesn't follow the window.
- */
 export function usePairingFeed<T>(
   connection: Connection,
   pick: (pairing: TailscalePairing) => T,

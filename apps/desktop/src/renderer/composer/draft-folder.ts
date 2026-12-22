@@ -12,10 +12,6 @@ function select(folder: string | undefined): void {
   stored.set(folder ?? null);
 }
 
-/**
- * The folder a new chat starts in, kept across new tabs and relaunches until another is picked.
- * Home is `undefined`.
- */
 export function useDraftFolder(): readonly [string | undefined, typeof select] {
   return [useSyncExternalStore(stored.subscribe, read, read), select];
 }

@@ -32,7 +32,6 @@ export function wholeLineSelection(
   };
 }
 
-/** Puts the selection in the editor and shows it: unmoved when its line is already in view, centred otherwise. */
 export function revealSelection(
   viewer: Pick<CodeViewHandle<undefined, undefined>, "scrollTo">,
   editor: Pick<Editor, "focus" | "getRangeRect" | "setSelections">,

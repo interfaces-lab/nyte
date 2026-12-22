@@ -1,13 +1,11 @@
 import { Type } from "typebox";
 import { persisted } from "../lib/persisted.ts";
 
-/** What a folder's workbench keeps between sittings. */
 interface SavedView {
   readonly width: number;
   readonly maximized: boolean;
 }
 
-/** Where a store reads and writes what each folder's workbench keeps. */
 export interface ViewMemory {
   readonly read: (folder: string) => SavedView | undefined;
   readonly write: (folder: string, view: SavedView) => void;
@@ -27,7 +25,6 @@ const savedViews = persisted(
   [],
 );
 
-/** The window's saved workbench views, in local storage. */
 export const storedViews: ViewMemory = {
   read: (folder) => savedViews.get().find((entry) => entry.folder === folder),
   write: (folder, view) => {
@@ -42,7 +39,6 @@ export const storedViews: ViewMemory = {
   },
 };
 
-/** A memory that keeps nothing, for a store that starts fresh. */
 export const NO_MEMORY: ViewMemory = {
   read: () => undefined,
   write: () => undefined,

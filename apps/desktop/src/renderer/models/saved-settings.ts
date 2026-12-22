@@ -13,5 +13,4 @@ const ModelSettingsType = Type.Record(
 
 const NO_SETTINGS: Static<typeof ModelSettingsType> = {};
 
-/** The thinking level and switches last chosen for each model, by `provider/id`. */
 export const modelSettings = persisted("nyte:model-settings:v1", ModelSettingsType, NO_SETTINGS);

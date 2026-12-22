@@ -11,23 +11,12 @@ import {
 } from "./piecewise.ts";
 import type { Piecewise } from "./piecewise.ts";
 
-/** How a split's child takes space along the split. Adapted from `@pierre/layouts`. */
 export interface ChildSpec {
-  /** A fixed length; undefined for a child that shares by `weight`. */
   readonly px: number | undefined;
   readonly weight: number;
   readonly min: number;
 }
 
-/**
- * Each child's length as a function of the split's space, without its separators:
- *
- * 1. A child in pixels keeps its length. The others share the rest by weight, each at least its
- *    minimum.
- * 2. As the space shrinks, the shared children stop at their minimums first, then the children in
- *    pixels shrink in proportion to their lengths.
- * 3. Below the sum of the minimums, each child gets a part in proportion to its minimum.
- */
 export function divide(specs: readonly ChildSpec[]): readonly Piecewise[] {
   const entries = specs.map((spec, index) => ({ spec, index }));
   const fixed = entries.filter((entry) => entry.spec.px !== undefined);

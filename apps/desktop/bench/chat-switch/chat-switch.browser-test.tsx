@@ -17,7 +17,6 @@ function pair(prefix: string, delay: number, shape?: ChatShape): readonly [Chat,
   ];
 }
 
-/** The whole measurement as JSON: the window, the chats and every visit of every run. */
 export interface Report {
   readonly window: Page["window"];
   readonly chat: Readonly<Record<string, number>>;

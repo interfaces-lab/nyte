@@ -42,10 +42,6 @@ export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement {
   );
 }
 
-/**
- * The old timeline's retry row: "Retrying…" with the provider's reason as its title, and now the
- * seconds left and the attempt that comes next while the server says when it starts.
- */
 export function RetryMarker({ retry }: { readonly retry: ChatsRetry }): ReactElement {
   const left = useSecondsUntil(Date.parse(retry.until));
 

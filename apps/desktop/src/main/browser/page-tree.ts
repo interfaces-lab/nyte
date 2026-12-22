@@ -1,4 +1,3 @@
-/** A node of Chromium's accessibility tree, as `Accessibility.getFullAXTree` answers it. */
 export interface AXNode {
   readonly nodeId: string;
   readonly ignored?: boolean;
@@ -14,16 +13,12 @@ export interface AXNode {
   readonly backendDOMNodeId?: number;
 }
 
-/** One frame's accessibility tree, with the trees of the frames inside it. */
 export interface FrameTree {
   readonly nodes: readonly AXNode[];
-  /** The frames inside this one, by the DOM node of the `iframe` that holds each. */
   readonly frames: ReadonlyMap<number, FrameTree>;
-  /** Names a DOM node of this frame for the agent. The same node keeps its name. */
   readonly ref: (node: number) => string;
 }
 
-/** A line of a snapshot: one node, indented under the container it is in. */
 export interface PageLine {
   readonly ref: string | undefined;
   readonly depth: number;
@@ -125,7 +120,6 @@ function states(node: AXNode): string {
   return shown.length === 0 ? "" : ` ${shown.join(" ")}`;
 }
 
-/** Writes a page's accessibility trees as lines, one for each control, heading and run of text. */
 export function pageLines(page: FrameTree): readonly PageLine[] {
   return frameLines(page, 0);
 }
@@ -267,10 +261,6 @@ function fitting(lines: readonly string[]): number {
   return lines.length;
 }
 
-/**
- * Prints a snapshot. One too long for the model stops with the ref to read on from, and `from` is
- * that ref, or a container's to read only what is in it. `undefined` when `from` isn't a line.
- */
 export function printPage(lines: readonly PageLine[], from?: string): string | undefined {
   const start = from === undefined ? 0 : lines.findIndex(({ ref }) => ref === from);
   const first = lines[start];
@@ -294,7 +284,6 @@ export function printPage(lines: readonly PageLine[], from?: string): string | u
 
 const REMOVED_SHOWN = 20;
 
-/** Prints what changed between two snapshots, or the later one whole when most of it is new. */
 export function printChanges(before: readonly PageLine[], after: readonly PageLine[]): string {
   const count = (lines: readonly PageLine[]): Map<string, number> => {
     const counts = new Map<string, number>();

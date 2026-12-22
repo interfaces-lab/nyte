@@ -4,10 +4,6 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 
 const NO_UPDATES = (): (() => void) => () => undefined;
 
-/**
- * The name of the server `connection` reaches, kept through a reconnect, or this computer's when
- * the server hasn't said yet.
- */
 export function useHostName(connection: Connection | undefined): string {
   const read = (): string | undefined => {
     const state = connection?.state.get();

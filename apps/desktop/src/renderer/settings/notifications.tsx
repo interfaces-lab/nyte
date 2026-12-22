@@ -8,7 +8,6 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { SettingsSection, SettingsSwitchRow } from "./rows.tsx";
 import { chosenValues } from "./server-settings.tsx";
 
-/** A setting to change and its new value, as `settings.set` takes it. */
 export interface SettingChange {
   readonly id: string;
   readonly value: Json;
@@ -32,11 +31,6 @@ function on(setting: SettingsSetting | undefined): boolean {
   return setting !== undefined && settingValue(setting) === true;
 }
 
-/**
- * When a chat notifies, read from `notifications.when`. A server without that setting answers from
- * `notifications.enabled` and the three switches it gates. Returns `undefined` when the server has
- * neither.
- */
 export function notifyWhen(settings: readonly SettingsSetting[]): readonly string[] | undefined {
   const when = find(settings, WHEN_ID);
 
@@ -49,10 +43,6 @@ export function notifyWhen(settings: readonly SettingsSetting[]): readonly strin
   return WHEN.filter((entry) => on(find(settings, entry.legacy))).map((entry) => entry.value);
 }
 
-/**
- * The setting changes that store `next`. That is `notifications.when`, or on a server without it,
- * `notifications.enabled` and the three switches it gates.
- */
 export function notifyWhenChanges(
   settings: readonly SettingsSetting[],
   next: readonly string[],
@@ -70,10 +60,6 @@ export function notifyWhenChanges(
   ];
 }
 
-/**
- * The Notifications page: which chats notify, whether subagents' do, and the Dock badge. The
- * server keeps them, so every device paired with it shares them.
- */
 export function NotificationsSettings({
   connection,
   settings,

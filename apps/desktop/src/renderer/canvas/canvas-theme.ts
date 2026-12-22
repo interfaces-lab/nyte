@@ -5,21 +5,11 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 
 export type CanvasTheme = Pick<CanvasHostContext, "theme" | "styles">;
 
-/**
- * NEW GLUE: what a canvas themes itself from. The desktop keeps no appearance store, so this is
- * the window's display mode and the values its CSS variables hold at the moment of reading.
- */
 export interface CanvasAppearance {
-  /** Whether the window shows in dark mode. */
   readonly dark: boolean;
-  /** Reads one CSS custom property, such as `--nyte-font-family-sans`, as the window computes it. */
   readonly variable: (name: string) => string;
 }
 
-/**
- * Builds a canvas's theme from the window's appearance: its light or dark mode, and every canvas
- * variable that has a value. Variables that read as empty are left out.
- */
 export function canvasTheme(appearance: CanvasAppearance): CanvasTheme {
   return {
     theme: appearance.dark ? "dark" : "light",
@@ -66,7 +56,6 @@ function subscribeTheme(changed: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** The theme a canvas draws in, again whenever the window's display mode or variables change. */
 export function useCanvasTheme(): CanvasTheme {
   return useSyncExternalStore(subscribeTheme, readTheme);
 }

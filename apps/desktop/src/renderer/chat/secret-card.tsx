@@ -47,7 +47,6 @@ function LifetimeLabel({ days }: { readonly days: SecretDays }): ReactElement {
 
 export interface SecretCardProps {
   readonly record: ActivityRecord;
-  /** The subagent that asked, when it wasn't the chat itself. */
   readonly origin?: AskOrigin;
   readonly disabled?: boolean;
   readonly onAct: (params: Params<"activity.act">) => Promise<void>;

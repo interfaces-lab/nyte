@@ -16,29 +16,20 @@ import type { CanvasDraw, Context, HiddenMode, ProcessMetric } from "./bench-dri
 import { revealFrames, streamLag } from "./window-report.ts";
 import type { ProbeData, RevealFrames, Spread } from "./window-report.ts";
 
-/** What streaming a reply into a window out of sight cost, and how the window looked when it came back. */
 export interface HiddenRun {
   readonly mode: HiddenMode;
-  /** Whether Electron's background throttling was on for the window. */
   readonly throttling: boolean;
-  /** CPU used over the hidden stretch, as a percentage of one core. */
   readonly cpuPercent: {
     readonly renderer: number;
     readonly gpu: number;
     readonly browser: number;
   };
-  /** The visibility changes the page saw from the hide on. */
   readonly visibility: ProbeData["visibility"];
-  /** How long words took to reach the page in the 1.5 s before the hide. */
   readonly lagVisibleMs: Spread;
-  /** How long words took to reach the page while the window was out of sight. */
   readonly lagHiddenMs: Spread;
   readonly reveal: RevealFrames;
-  /** Drawing a canvas while the window was on screen. */
   readonly canvasVisible: CanvasDraw;
-  /** Drawing a canvas while the window was out of sight. */
   readonly canvasHidden: CanvasDraw;
-  /** Pictures from the reveal on, in the report's folder. */
   readonly shots: readonly string[];
 }
 
@@ -113,11 +104,6 @@ function cpuPercent(
   return Math.round(((total(after) - total(before)) / seconds) * 1000) / 10;
 }
 
-/**
- * Opens a new chat in window `id`, streams a reply into it, puts the window out of sight in `mode`
- * for `hiddenMs`, then brings it back and takes pictures. Background throttling is set to
- * `throttling` for the run and turned back on after it.
- */
 export async function hiddenRun(
   context: Context,
   app: BenchApp,
@@ -198,10 +184,6 @@ export async function hiddenRun(
   };
 }
 
-/**
- * Runs {@link hiddenRun} for each mode in the options, with throttling on and off. The visible
- * mode runs with throttling on only, since throttling doesn't apply to a window on screen.
- */
 export async function hiddenRuns(
   context: Context,
   app: BenchApp,

@@ -3,7 +3,6 @@ import type { GuestSlot } from "./browser-guests.tsx";
 
 type Rect = GuestSlot["rect"];
 
-/** The screens Design Mode shows a page at, each as it is usually held. */
 export const DEVICES = {
   phone: { label: "Phone", icon: "phone", width: 390, height: 844, mobile: true },
   "small-phone": { label: "Small Phone", icon: "phone", width: 360, height: 640, mobile: true },
@@ -18,7 +17,6 @@ export function namesDevice(value: unknown): value is DeviceName {
   return typeof value === "string" && Object.hasOwn(DEVICES, value);
 }
 
-/** Which of the screens a page is shown at, turned on its side or not. */
 export function deviceName(device: BrowserDevice | null): DeviceName | undefined {
   if (device === null) return undefined;
 
@@ -36,7 +34,6 @@ export function deviceName(device: BrowserDevice | null): DeviceName | undefined
 
 const SCHEMES = { light: "Light", dark: "Dark" } as const;
 
-/** What a page is told of its screen, in words, such as "Phone 390 × 844, Dark". */
 export function describeEmulation({ device, scheme }: BrowserEmulation): string {
   const name = deviceName(device);
 
@@ -52,7 +49,6 @@ export function describeEmulation({ device, scheme }: BrowserEmulation): string 
 
 const MARGIN = 12;
 
-/** Where the page goes in its tab: over all of it, or as a screen shrunk to fit in the middle. */
 export function placePage(
   tab: Rect,
   device: BrowserDevice | null,

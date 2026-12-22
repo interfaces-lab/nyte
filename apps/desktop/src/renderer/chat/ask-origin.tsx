@@ -7,22 +7,15 @@ import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { proseStyles } from "@nyte-ai/ui/markdown";
 
-/** The subagent whose ask its parent's dock shows, and how its chat opens. */
 export interface AskOrigin {
   readonly title: string;
   readonly open: () => void;
 }
 
-/** What a chat's dock asks, and who asked each: undefined for the chat itself. */
 export interface DockAsks extends OpenAsks {
   readonly origin: (record: ActivityRecord) => AskOrigin | undefined;
 }
 
-/**
- * The asks `chat` shows above its composer: its own, then those of `children`, the subagents it
- * started, so the owner answers them without leaving the parent. A side chat is the owner's own
- * and keeps its asks.
- */
 export function dockAsks(
   records: readonly ActivityRecord[],
   chat: IdChat,
@@ -41,7 +34,6 @@ export function dockAsks(
   };
 }
 
-/** "Asked by ⟨agent⟩", the agent's title a link that opens its chat. */
 export function AskedBy({ origin }: { readonly origin: AskOrigin }): ReactElement {
   return (
     <>

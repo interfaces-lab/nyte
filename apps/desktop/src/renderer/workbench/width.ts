@@ -2,10 +2,6 @@ import { workbench } from "./tokens.stylex.ts";
 
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
 
-/**
- * The narrowest chat pane that holds the rail's rows: narrower, and the rows, 214px wide, would
- * leave the chat beside them less than the centre's minimum, so the pane gets the icon rail.
- */
 export const RAIL_PANE_WIDTH_MIN = WORKBENCH_CENTER_WIDTH_MIN + 214;
 
 export interface WorkbenchWidth {

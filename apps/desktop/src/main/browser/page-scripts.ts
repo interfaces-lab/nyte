@@ -20,17 +20,13 @@ const ELEMENT = `
     return "<" + node.tagName.toLowerCase() + (node.id ? " id=" + JSON.stringify(node.id) : "") + ">" + (text ? " " + JSON.stringify(text) : "");
   };`;
 
-/** What a script run on a node answers. */
 export interface NodeAnswer {
-  /** Why the node can't do what was asked, to follow its ref. */
   readonly refused?: string;
   readonly x: number;
   readonly y: number;
-  /** What is over the node at that point. */
   readonly covered?: string;
 }
 
-/** Scrolls the node into view and tests what a click at its middle would hit, in its own frame. */
 export const REACH = `function () {${ELEMENT}
   if (el.closest("button:disabled, input:disabled, select:disabled, textarea:disabled, option:disabled, [aria-disabled='true']"))
     return { refused: "is disabled" };
@@ -55,7 +51,6 @@ export const REACH = `function () {${ELEMENT}
   return lands ? { x, y } : { x, y, covered: name(hit) };
 }`;
 
-/** Turns a point in the frame an `iframe` holds into one in the frame around it, and tests it. */
 export const REACH_THROUGH = `function (x, y) {${ELEMENT}
   const rect = el.getBoundingClientRect();
   const style = getComputedStyle(el);
@@ -67,10 +62,6 @@ export const REACH_THROUGH = `function (x, y) {${ELEMENT}
   return hit === el ? { x: outerX, y: outerY } : { x: outerX, y: outerY, covered: name(hit) };
 }`;
 
-/**
- * Gives a field its text. It types through the browser's own editing, as a paste would, so the page
- * hears it; a select, a date and the like take their value as a whole.
- */
 export const FILL = `function (text, clear) {${ELEMENT}
   const field = el.control || el;
   const isInput = field.tagName === "INPUT";
@@ -107,7 +98,6 @@ export const FOCUS = `function () {${ELEMENT}
   return target.matches(":focus, :focus-within") ? {} : { refused: "can't take the focus" };
 }`;
 
-/** Scrolls the node, or what scrolls around it, and answers whether anything moved. */
 export const SCROLL = `function (direction, pages) {
   const page = document.scrollingElement || document.documentElement;
   const scrolls = (node) => node === page

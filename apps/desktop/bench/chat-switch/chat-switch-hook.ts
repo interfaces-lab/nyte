@@ -1,4 +1,3 @@
-/** The fields of a React fiber the commit trace reads. */
 export interface Fiber {
   readonly tag: number;
   readonly type: unknown;
@@ -13,7 +12,6 @@ export interface Fiber {
   readonly stateNode: unknown;
 }
 
-/** A hook in a function component's list: its state, and the next one. */
 export interface HookNode {
   readonly memoizedState: unknown;
   readonly next: HookNode | null;
@@ -21,19 +19,13 @@ export interface HookNode {
 
 type CommitListener = (root: { readonly current: Fiber }) => void;
 
-/**
- * The part of React DevTools' global hook that `react-dom` calls, plus the counts the bench
- * reads.
- */
 export interface DevtoolsHook {
   readonly supportsFiber: true;
   readonly isDisabled: false;
   readonly renderers: Map<number, unknown>;
   /** Whether `react-dom` has registered with the hook, which it does only if the hook loads first. */
   injected: boolean;
-  /** How many fibers unmounted since the last commit. */
   unmounted: number;
-  /** Called with each commit's fiber root. */
   listener: CommitListener | undefined;
   readonly inject: (internals: unknown) => number;
   readonly checkDCE: () => void;
@@ -44,7 +36,6 @@ export interface DevtoolsHook {
   readonly setStrictMode: () => void;
 }
 
-/** Stands in for React DevTools from before `react-dom` loads, and hands each commit's fiber root to `listener`. */
 export const traceHook: DevtoolsHook = {
   supportsFiber: true,
   isDisabled: false,

@@ -1,14 +1,10 @@
 import type { DocumentTab } from "./split-layout.ts";
 
-/** What a Code window shows that its address keeps, so a reload comes back to it. */
 export interface CodeWindowPlace {
-  /** The absolute path of the folder the window has open. */
   readonly folder: string;
-  /** The file or diff in front, when one is. */
   readonly tab: DocumentTab | undefined;
 }
 
-/** The Code window's address showing `place`. */
 export function codeWindowUrl(href: string, place: CodeWindowPlace): string {
   const url = new URL(href);
 
@@ -29,7 +25,6 @@ export function codeWindowUrl(href: string, place: CodeWindowPlace): string {
   return url.toString();
 }
 
-/** Puts `place` in the window's address, replacing the entry a reload loads. */
 export function keepCodeWindowPlace(
   place: CodeWindowPlace,
   where: Pick<Location, "href">,

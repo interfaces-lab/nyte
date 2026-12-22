@@ -82,7 +82,6 @@ interface TabDragPreview {
   readonly outsideViewport: boolean;
 }
 
-/** Where the pointer dragging a tab is, kept outside React state so a move redraws only the tab's ghost. */
 export interface DragPointer {
   readonly get: () => { readonly x: number; readonly y: number };
   readonly subscribe: (listener: () => void) => () => void;

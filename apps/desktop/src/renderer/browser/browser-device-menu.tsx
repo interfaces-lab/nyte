@@ -20,7 +20,6 @@ const SYSTEM = "system";
 
 const styles = create({ menu: { minWidth: 220 } });
 
-/** Picks the screen size and the light or dark appearance the page is shown with. */
 export function DeviceMenu({
   emulation,
   onChange,

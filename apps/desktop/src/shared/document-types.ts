@@ -1,4 +1,3 @@
-/** A type macOS has no declaration for: the extensions Nyte gives it, and what it is a kind of. */
 export interface ImportedType {
   readonly identifier: string;
   readonly description: string;
@@ -10,7 +9,6 @@ const SOURCE = ["public.source-code"] as const;
 
 const TEXT = ["public.plain-text"] as const;
 
-/** Types macOS declares itself. */
 export const SYSTEM_CODE_TYPES: readonly string[] = [
   "public.source-code",
   "public.plain-text",
@@ -186,10 +184,6 @@ export const IMPORTED_CODE_TYPES: readonly ImportedType[] = [
   },
 ];
 
-/**
- * Every code and text type Nyte claims when the owner makes it the default app. Info.plist
- * declares each, through `electron-builder.config.ts`, and `src/main/default-app.ts` claims them.
- */
 export const CODE_CONTENT_TYPES: readonly string[] = [
   ...SYSTEM_CODE_TYPES,
   ...IMPORTED_CODE_TYPES.map((type) => type.identifier),

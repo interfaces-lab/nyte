@@ -34,9 +34,7 @@ interface StatusBarProps {
   readonly warnings: number;
   readonly problemsOpen?: boolean;
   readonly terminalOpen?: boolean;
-  /** How many files in the folder have agents' edits waiting for review. */
   readonly reviewFiles?: number;
-  /** Goes to the next edit waiting for review. */
   readonly onReview?: () => void;
   readonly onToggleProblems: () => void;
   readonly onToggleTerminal: () => void;

@@ -2,13 +2,9 @@ import { useEffectEvent } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { pages, scrollsWithin } from "./viewport-dom.ts";
 
-/** The composer dock, which lies over the end of the transcript. */
 export interface TranscriptDock {
-  /** The trays and the composer. Wheel over any of it scrolls the transcript, and it holds the scroll-to-bottom button. */
   readonly element: HTMLElement;
-  /** The composer with its footer. The transcript ends above it and fades out there, while the trays lie over the transcript. */
   readonly composer: HTMLElement;
-  /** PageUp and PageDown in the composer page the transcript. */
   readonly paging: boolean;
 }
 

@@ -1,21 +1,10 @@
 import type { BrowserWindow } from "electron";
 
-/**
- * Tracks which of the app's windows was in front most recently. Electron exposes no z-order, and
- * the order of `BrowserWindow.getAllWindows()` can't be relied on: on macOS it lists the newest
- * window first. A window counts as in front when it is created and each time it takes focus.
- */
 export interface FrontOrder {
-  /** Starts tracking `window`, and counts it as in front now. */
   follow(window: BrowserWindow): void;
-  /**
-   * Returns whichever of `windows` was in front most recently. Destroyed windows are skipped, so
-   * it returns `undefined` when none is left.
-   */
   front(windows: readonly BrowserWindow[]): BrowserWindow | undefined;
 }
 
-/** Creates a {@link FrontOrder} that tracks no windows yet. */
 export function frontOrder(): FrontOrder {
   const raised = new WeakMap<BrowserWindow, number>();
   let clock = 0;

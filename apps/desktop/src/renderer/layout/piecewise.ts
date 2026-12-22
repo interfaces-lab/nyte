@@ -1,13 +1,6 @@
-/**
- * A continuous piecewise-linear function of one container size, from 0 up. Each pane edge is one,
- * so CSS can write it as a single `calc()` of the container size and a resize runs no script.
- * Adapted from `@pierre/layouts`.
- */
 export interface Piecewise {
-  /** Ascending knots; the first is 0. */
   readonly xs: readonly number[];
   readonly ys: readonly number[];
-  /** The slope after the last knot. */
   readonly slope: number;
 }
 
@@ -57,7 +50,6 @@ export function max(f: Piecewise, g: Piecewise): Piecewise {
   return envelope(f, g, Math.max);
 }
 
-/** `outer(inner(x))`: the knots of `inner`, and where `inner` crosses a knot of `outer`. */
 export function compose(outer: Piecewise, inner: Piecewise): Piecewise {
   const crossings = inner.xs.flatMap((x0, index) => {
     const y0 = inner.ys[index] ?? 0;
@@ -87,10 +79,6 @@ export function compose(outer: Piecewise, inner: Piecewise): Piecewise {
   );
 }
 
-/**
- * `f` as one CSS length of the container size `unit`: f(0) + s₀ × size + Σ (sᵢ − sᵢ₋₁) ×
- * max(0px, size − xᵢ), where sᵢ is the slope after knot xᵢ.
- */
 export function piecewiseCss(f: Piecewise, unit: string): string {
   const rates = slopes(f);
   const first = rates[0] ?? 0;

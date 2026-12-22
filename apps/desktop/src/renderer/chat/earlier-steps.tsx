@@ -7,7 +7,6 @@ import type { ReactElement } from "react";
 import { useTranscriptControls } from "./transcript-context.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 
-/** The row of a turn whose oldest steps aren't read yet, which reads the next of them. */
 export function EarlierSteps({ load }: { readonly load: () => Promise<void> }): ReactElement {
   const [loading, setLoading] = useState(false);
   const controls = useTranscriptControls();

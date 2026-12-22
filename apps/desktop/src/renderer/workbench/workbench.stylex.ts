@@ -26,7 +26,6 @@ export const workbenchStyles = create({
   },
   panelWidth: (pixels: number) => ({ "--_workbench-width": `${pixels}px` }),
   chatMin: (pixels: number) => ({ "--_chat-min": `${pixels}px` }),
-  /** In a Code window the stored width is the chat panel's, and the workbench takes the rest of the stage. */
   panelOpenCode: {
     minWidth: 0,
     width: `calc(100cqi - min(100cqi, clamp(${workbench.widthMin}px, var(--_workbench-width), max(${workbench.widthMin}px, calc(100cqi - ${workbench.editorWidthMin}px)))))`,
@@ -132,7 +131,6 @@ export const workbenchStyles = create({
     insetInlineStart: `calc(${workbench.sashWidth} / -2)`,
     width: workbench.sashWidth,
   },
-  /** Between two cards the sash takes the gap that parts them. */
   panelSashCard: {
     insetBlock: 0,
     insetInlineStart: `calc(-1 * ${shell.cardInset})`,

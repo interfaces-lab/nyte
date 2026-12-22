@@ -15,10 +15,6 @@ export function listAgents(
   );
 }
 
-/**
- * The chats this chat's agents started. Picking one opens it in a tab next to its parent, as the
- * Terminals tray opens a job's terminal in the workbench, instead of showing it inside the tray.
- */
 export function SubagentTray({
   parentSessionId,
   agents,

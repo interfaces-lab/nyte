@@ -7,25 +7,17 @@ const ROW = "[data-row-key]";
 
 const COMPOSER = 'form[aria-label="Message"]';
 
-/** A row by its key and its top, in px below the viewport's top edge. */
 export interface RowPlace {
   readonly key: string;
   readonly offset: number;
 }
 
-/** Where the chat's rows sit in one frame, each top in px below the viewport's top edge. */
 export interface RowsInFrame {
-  /** How many of the chat's turns are on the page. */
   readonly turns: number;
-  /** Whether every turn of the chat is on the page. */
   readonly allTurns: boolean;
-  /** The top of the last turn's prompt, or null when it isn't on the page. */
   readonly lastPromptTop: number | null;
-  /** The top of the last turn's last response row, or null when it isn't on the page. */
   readonly lastAnswerTop: number | null;
-  /** The top of the first row in the transcript. */
   readonly firstRowTop: number | null;
-  /** The top of the row the reader was following, or null when there is none. */
   readonly followTop: number | null;
 }
 
@@ -41,7 +33,6 @@ function topIn(viewport: Element, element: Element | null | undefined): number |
     : element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 }
 
-/** The IDs of the chat's turn sections in the order the transcript shows them. */
 export function turnOrder(stage: ParentNode, chat: Chat): readonly string[] {
   const own = new Set(ids(chat));
 
@@ -50,10 +41,6 @@ export function turnOrder(stage: ParentNode, chat: Chat): readonly string[] {
     .filter((id) => own.has(id));
 }
 
-/**
- * Reads where `chat`'s rows sit in the current frame. `follow` is the key of a row the reader was
- * looking at, whose top fills in `followTop`.
- */
 export function rowsInFrame(
   stage: ParentNode,
   chat: Chat,
@@ -90,7 +77,6 @@ export function rowsInFrame(
   };
 }
 
-/** The top row on screen, as the scroll hook picks it when the chat is left: not sticky, not the earlier marker. */
 export function topRow(stage: ParentNode): RowPlace | undefined {
   const viewport = findViewport(stage);
 
@@ -119,16 +105,11 @@ const painted = (): Promise<void> =>
     nativeFrame(() => nativeFrame(() => resolve()));
   });
 
-/** What leaving a chat while reading did: how far up it scrolled, and the row the reader saw at the top. */
 export interface LeftReading {
   readonly fromEnd: number;
   readonly row: RowPlace | undefined;
 }
 
-/**
- * Scrolls the transcript up to its middle as a reader does, with the wheel over the composer, which
- * the dock turns into a scroll of the transcript, and answers the row at the top once painted.
- */
 export async function scrollToMiddle(stage: ParentNode): Promise<LeftReading> {
   const viewport = findViewport(stage);
   const composer = stage.querySelector(COMPOSER);

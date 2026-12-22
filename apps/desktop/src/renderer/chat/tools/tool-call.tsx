@@ -14,10 +14,6 @@ import { SubagentLineView } from "./subagent-call.tsx";
 import { ToolLineView } from "./tool-line.tsx";
 import { FetchCallView, SearchCallView } from "./web-call.tsx";
 
-/**
- * One tool call in a step group, drawn by the view for its kind of tool. `calls` are the calls a
- * script call made, which its card lists. An edit of several files shows one line per file.
- */
 export function ToolCallView({
   call,
   calls = [],

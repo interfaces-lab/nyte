@@ -28,7 +28,6 @@ const LINUX_CHROMIUM_ARGS = [
   "--enable-blink-features=PreferNonCompositedScrolling",
 ];
 
-// WARNING: ARM Skia rounds antialiased text edges differently from Paper's x86 export server.
 const PLATFORM = "linux/amd64";
 
 const run = promisify(execFile);

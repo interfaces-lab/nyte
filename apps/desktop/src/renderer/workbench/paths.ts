@@ -4,7 +4,6 @@ function normalized(path: string): string {
   return path.replaceAll("\\", "/").replace(/\/+$/u, "");
 }
 
-/** The folder a path is in, of the views given, and its path there. A view's key is its folder. */
 export function workspaceFile(
   path: string,
   views: Iterable<WorkbenchViewKey>,
@@ -21,7 +20,6 @@ export function workspaceFile(
     : { view: owner.view, relative: file.slice(owner.root.length) };
 }
 
-/** An absolute path for a path an answer or a tool names, which may be relative to the folder. */
 export function absolutePath(path: string, folder: string): string {
   if (path.startsWith("/")) return path;
 
@@ -35,11 +33,6 @@ export function absolutePath(path: string, folder: string): string {
   return parts.join("/");
 }
 
-/**
- * The folder and the path in it that the server's `files.*` calls take for a file: its path in the
- * view's folder when it is there, else its own folder, since the server refuses a path that leads
- * out of the folder it is given.
- */
 export function fileAddress(
   path: string,
   view: WorkbenchViewKey,

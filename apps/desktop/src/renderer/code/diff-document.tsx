@@ -39,16 +39,10 @@ function onDiffPostRender(...[node, , phase]: [HTMLElement, unknown, PostRenderP
   if (phase !== "unmount") applyDiffScopes(node);
 }
 
-/** What a parent can do with a {@linkcode DiffDocumentView} through its `ref`. */
 export interface DiffDocumentHandle {
-  /** Focuses the diff so the keyboard scrolls it, or as soon as it loads when it is still loading. */
   focus(): void;
 }
 
-/**
- * A diff tab: the file's uncommitted changes against `HEAD`. It focuses itself once it loads when `active` is
- * true, and offers Try Again when the diff fails to load.
- */
 export function DiffDocumentView({
   ref,
   connection,

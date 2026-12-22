@@ -31,49 +31,32 @@ const RECORD_S = 6;
 
 const execute = promisify(execFile);
 
-/** A recording of a cold start, read for stalls: stretches where the screen didn't change while the mark was up. */
 export interface Recording {
-  /** The screen recording's path. */
   readonly movie: string;
-  /** Frames from the recording, a tenth of a second apart, side by side. */
   readonly strip: string | undefined;
-  /** The longest time no new frame came while the mark was on screen, and where, from the recording's start. */
   readonly longestStillMs: number | null;
   readonly stillAt: number | null;
-  /** Frames recorded while the mark was on screen, against the 60 a second a smooth breath draws. */
   readonly frames: number;
   readonly seconds: number;
 }
 
-/** How the splash looked in one theme. */
 export interface SplashLook {
   readonly theme: Theme;
-  /** The recording of the first start with the server down, when one was made. */
   readonly recording: Recording | undefined;
-  /** How light the mark drew, 0 to 1, in the captures taken as the splash showed. */
   readonly markLightness: Spread;
-  /** Pictures of the window as the screen showed it, its material included. */
   readonly screenshots: readonly string[];
 }
 
-/** How steady the local proxy's starting page stayed while the server was down. */
 export interface StartingPage {
-  /** Captures taken while the server was down and the starting page refreshed. */
   readonly sampled: number;
-  /** Of those, how many had no mark in the middle: a blink. */
   readonly blank: number;
-  /** How much of the middle each capture had drawn, 0 to 1. */
   readonly coverage: Spread;
 }
 
-/** What {@link splashRuns} measured. */
 export interface SplashReport {
-  /** Reveals against a server that answers late. */
   readonly slow: RevealSummary;
-  /** Reveals that started while the server was down. */
   readonly starting: RevealSummary;
   readonly startingPage: StartingPage;
-  /** One per theme. */
   readonly looks: readonly SplashLook[];
 }
 
@@ -341,11 +324,6 @@ async function downStart(
   }
 }
 
-/**
- * Cold starts where the splash has to show: a server that answers late, and one that isn't up
- * yet, so the window opens on the local proxy's starting page and then the app. Each runs with
- * the owner's theme forced light and forced dark.
- */
 export async function splashRuns(context: Context): Promise<SplashReport> {
   const slow: RevealRun[] = [];
   const starting: RevealRun[] = [];

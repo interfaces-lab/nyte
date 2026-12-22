@@ -28,7 +28,6 @@ export type DocumentTab =
       readonly preview?: boolean;
     };
 
-/** A shell in a tab. It lives in its window: it moves between panes, not between windows. */
 export interface TerminalTab {
   readonly kind: "terminal";
   readonly id: string;
@@ -42,7 +41,6 @@ export interface TabTransfer {
   readonly tab: DocumentTab;
 }
 
-/** What an editor pane holds: its open files, diffs and terminals, and the one that shows. */
 export interface PaneTabs {
   readonly tabs: readonly Tab[];
   readonly activeKey: string | null;
@@ -50,7 +48,6 @@ export interface PaneTabs {
 
 export type Pane = PaneNode<PaneTabs>;
 
-/** The editor's panes, on the pane tree every layout in the app shares. */
 export type SplitLayout = Layout<PaneTabs>;
 
 export const MAX_PANES = 6;
@@ -59,7 +56,6 @@ const EMPTY: PaneTabs = { tabs: [], activeKey: null };
 
 const NO_NEW_ID = (): string => "";
 
-/** Applies a tree action. Only one that makes a split, an open or a move beside a pane, needs `newId`. */
 export function applyLayoutAction(
   layout: SplitLayout,
   action: LayoutAction<PaneTabs>,
@@ -74,7 +70,6 @@ export function tabKey(
   return tab.kind === "terminal" ? `terminal:${tab.id}` : `${tab.kind}:${tab.path}`;
 }
 
-/** The tab's name on its strip: the file's name, or the terminal's title. */
 export function tabTitle(tab: Tab): string {
   return tab.kind === "terminal" ? tab.title : baseName(tab.path);
 }
@@ -209,7 +204,6 @@ export function closeTab(layout: SplitLayout, paneId: string, key: string): Spli
   return setTabs(layout, paneId, { tabs, activeKey });
 }
 
-/** Closes a tab from its strip. A terminal's pane closes with its last tab; a file's stays, empty. */
 export function dismissTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
   return key.startsWith("terminal:")
     ? detachTab(layout, paneId, key)
@@ -370,10 +364,6 @@ export function splitPane(
 
 const TERMINAL_SHARE = 0.5;
 
-/**
- * Shows terminals in a pane of their own along the layout's bottom edge, from where they drag to
- * any pane or edge. A layout already at its most panes takes them in the focused pane.
- */
 export function showTerminals(
   layout: SplitLayout,
   tabs: readonly TerminalTab[],
@@ -398,7 +388,6 @@ export function showTerminals(
   );
 }
 
-/** Takes every terminal out of the layout; a pane that held nothing else closes. */
 export function hideTerminals(layout: SplitLayout): SplitLayout {
   return listPanes(layout.root).reduce(
     (next, pane) =>

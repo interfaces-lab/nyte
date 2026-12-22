@@ -5,10 +5,6 @@ import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { transcriptStyles } from "../transcript.stylex.ts";
 
-/**
- * The scroll-to-bottom button of the composer dock, centred just above the positioned box it is
- * in. The transcript shows it once the view is more than 60px from the end.
- */
 export function ScrollToBottom({ onClick }: { readonly onClick: () => void }): ReactElement {
   return (
     <div

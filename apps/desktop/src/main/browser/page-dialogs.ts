@@ -12,19 +12,16 @@ interface DialogInfo {
 
 type Answer = (accept: boolean, text: string) => void;
 
-/** An alert or confirm that a page opened and waits on, kept for the agent to answer. */
 export interface HeldDialog {
   readonly kind: string;
   readonly message: string;
   answer(accept: boolean): void;
 }
 
-/** The dialog an agent has to answer before its page goes on. */
 export class PageDialogs {
   held: HeldDialog | undefined;
   private opening = Promise.withResolvers<HeldDialog>();
 
-  /** Resolves with the dialog the page has open, or the next one it opens. */
   get opened(): Promise<HeldDialog> {
     return this.opening.promise;
   }
@@ -49,11 +46,6 @@ export class PageDialogs {
   }
 }
 
-/**
- * Keeps the dialogs an agent's steps open for the agent, instead of a message box over the
- * person's window. The person still gets the message box on a page they are using, and for a
- * dialog on a page they can see that the agent leaves unanswered for a minute.
- */
 export function wireDialogs(surface: Surface, contents: WebContents): void {
   // WARNING: `-run-dialog` is Electron's internal event; check it on every Electron upgrade. Without it, dialogs stay Electron's own.
   const events: EventEmitter = contents;

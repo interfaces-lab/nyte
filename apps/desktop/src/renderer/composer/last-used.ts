@@ -19,18 +19,8 @@ const LastUsedType = Type.Object({
 
 const NOTHING_USED: Static<typeof LastUsedType> = { answers: "code", agents: {} };
 
-/**
- * What a New Chat goes back to when the person switches who answers: Chat or Code, whichever
- * started a chat last, the model Nyte last answered with, and the one each harness and ACP agent
- * last did, by provider ID. The model used last of all is the server's default, which every client
- * shares.
- */
 export const lastUsed = persisted("nyte:last-used:v1", LastUsedType, NOTHING_USED);
 
-/**
- * Makes `choice` what the next New Chat starts on, here and on every other client. Call it when a
- * chat starts and when a chat's model is switched. `answers` says whether Chat or Code started it.
- */
 export function recordUse(
   connection: Connection,
   view: ModelsView | undefined,

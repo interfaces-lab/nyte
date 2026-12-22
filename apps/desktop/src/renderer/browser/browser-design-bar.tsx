@@ -34,10 +34,6 @@ const VIEWS = {
 
 const VIEW_KEYS = new Map(Object.entries(BROWSER_DESIGN_VIEW_KEYS));
 
-/**
- * Design Mode's bar. A page keeps the screen and appearance it was given once Design Mode is off,
- * so the person can use it that way, and the bar stays to say so and to take them back.
- */
 export function DesignBar({
   design: { on, views },
   emulation,

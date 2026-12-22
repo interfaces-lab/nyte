@@ -128,7 +128,6 @@ function TrustNotice({
   );
 }
 
-/** Skills grouped by the folder they live in, each heading that folder and one click from the file manager. */
 export function SkillsTab({
   connection,
   groups,

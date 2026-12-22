@@ -118,7 +118,6 @@ export function ensureDebugger(contents: WebContents): void {
   } catch {}
 }
 
-/** Sends a page's debugger a command, to the session of a frame in another process when named. */
 export type SendCommand = (
   method: string,
   params?: object,
@@ -126,7 +125,6 @@ export type SendCommand = (
   // oxlint-disable-next-line typescript/no-explicit-any -- Electron leaves the debugger's answers untyped
 ) => Promise<any>;
 
-/** Moves the mouse to a point of the page and clicks there, the second time as a double click. */
 export async function cdpClick(
   send: SendCommand,
   point: { readonly x: number; readonly y: number },
@@ -176,7 +174,6 @@ async function cdpKey(
   }
 }
 
-/** Presses a key such as Enter or Meta+A; false when the key has no name CDP knows. */
 export async function cdpPress(
   send: SendCommand,
   expression: string,
@@ -232,7 +229,6 @@ function focusGuestScript(guest: number): string {
 })(${guest})`;
 }
 
-/** Gives the page the window's keyboard, so keys pressed without a node to click land in it; call it inside `keepingKeyboard`. */
 export async function focusingGuest(contents: WebContents): Promise<void> {
   const host = contents.hostWebContents;
 
@@ -276,7 +272,6 @@ function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   });
 }
 
-/** A mouse button the agent can click with. */
 export type ClickButton = "left" | "right" | "middle";
 
 export function waitForLoad(
@@ -310,11 +305,6 @@ export function waitForLoad(
 
 const LEAVE_MS = 500;
 
-/**
- * Does what makes the page leave, and waits until it starts to or refuses to. A page asked to
- * reload answers only after its own unload handler has, so it doesn't read as loading at once.
- * Resolves to `false` when it did neither.
- */
 export async function untilLeaving(contents: WebContents, leave: () => void): Promise<boolean> {
   const answered = Promise.withResolvers<boolean>();
   const started = (details: { readonly isMainFrame: boolean }): void => {

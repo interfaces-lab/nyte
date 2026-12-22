@@ -43,7 +43,6 @@ export function formatSyncSummary(ahead: number, behind: number): string {
   return parts.join(" ");
 }
 
-/** Pushes the folder's branch, and says why the push failed, or null when it didn't. */
 export async function pushBranch(connection: Connection, folder: string): Promise<string | null> {
   const result = await connection.call("git.push", {
     folder,

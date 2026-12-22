@@ -8,7 +8,6 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { RecoveryAction } from "./turn-recovery.tsx";
 
-/** How a turn's run ended when it didn't complete: what failed and the way out, or that it was stopped. */
 export function TurnFailure({ failure }: { readonly failure: Failure }): ReactElement {
   const notice = failureNotice(failure, useNowMinute());
 

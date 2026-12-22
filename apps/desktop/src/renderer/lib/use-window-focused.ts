@@ -13,7 +13,6 @@ function watchWindowFocus(listener: () => void): () => void {
   };
 }
 
-/** Whether this window has the focus, so the person is looking at it. */
 export function useWindowFocused(): boolean {
   return useSyncExternalStore(watchWindowFocus, readWindowFocused, () => true);
 }

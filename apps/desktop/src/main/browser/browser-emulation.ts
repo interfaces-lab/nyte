@@ -5,10 +5,6 @@ import { ensureDebugger } from "./browser-runtime.ts";
 
 const TOUCH_POINTS = 5;
 
-/**
- * Tells the page the screen and colour scheme to believe in. A page that was never told anything
- * is left without a debugger.
- */
 export async function applyEmulation(
   contents: WebContents,
   { device, scheme }: BrowserEmulation,
@@ -32,7 +28,6 @@ export async function applyEmulation(
   ]);
 }
 
-/** Whether the page is told anything at all. */
 export function emulates({ device, scheme }: BrowserEmulation): boolean {
   return device !== NO_EMULATION.device || scheme !== NO_EMULATION.scheme;
 }

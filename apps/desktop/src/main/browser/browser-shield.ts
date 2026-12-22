@@ -12,12 +12,10 @@ const settingsType = Type.Object({
 
 const settingsFile = Compile(settingsType);
 
-/** The ad blocker's switches, the old app's `desktop.blockAds` and `desktop.adblockAllowedHosts`. */
 export type BrowserShieldSettings = Static<typeof settingsType>;
 
 const DEFAULT_SETTINGS: BrowserShieldSettings = { blockAds: true, adblockAllowedHosts: [] };
 
-/** Applies a shield menu change for the page at `url`, returning the settings to keep. */
 export function changeShield(
   settings: BrowserShieldSettings,
   url: string,
@@ -37,7 +35,6 @@ export function changeShield(
   };
 }
 
-/** The ad blocker's switches, kept in a file beside the app's other state. */
 export class BrowserShieldStore {
   private readonly path: string;
   private current: BrowserShieldSettings;

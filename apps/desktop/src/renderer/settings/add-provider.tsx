@@ -7,10 +7,6 @@ import type { ReactElement } from "react";
 import { providerIcon } from "../models/picker-state.ts";
 import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
 
-/**
- * Add Provider: a search over the model providers the owner hasn't added, the suggested ones
- * first. Picking one hands it to the page, which signs in to it in the list.
- */
 export function AddProviderDialog({
   open,
   suggested,
@@ -22,7 +18,6 @@ export function AddProviderDialog({
   readonly open: boolean;
   readonly suggested: readonly ModelsProvider[];
   readonly rest: readonly ModelsProvider[];
-  /** What a suggested provider offers, in a few words. */
   readonly describe: (provider: ModelsProvider) => string | undefined;
   readonly onOpenChange: (open: boolean) => void;
   readonly onAdd: (provider: ModelsProvider) => void;

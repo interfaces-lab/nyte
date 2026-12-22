@@ -44,11 +44,6 @@ export function modelIcon(model: ModelRef): IconName {
   return providerIcon(model.provider);
 }
 
-/**
- * A chat's model as a line names it, "Claude Sonnet 4.5 Fast": its name and the switches it has
- * on, or its ID when the server doesn't list it. A chat without a model of its own runs the
- * server's default.
- */
 export function modelDisplayName(
   models: ModelsView | undefined,
   model: ModelRef | undefined,

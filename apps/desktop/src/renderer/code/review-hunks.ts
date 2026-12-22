@@ -1,28 +1,18 @@
 import type { Range } from "@nyte-ai/ui/diffs/edit";
 
-/**
- * One run of an agent's change still waiting for review: base's lines `removed`, from `baseStart`,
- * that the file now holds as `added`, from `start`.
- */
 export interface ReviewHunk {
-  /** The 0-based line in base where the removed lines start. */
   readonly baseStart: number;
-  /** The base lines the change took out, each with its line ending. */
   readonly removed: readonly string[];
-  /** The 0-based line in the file where the added lines start. */
   readonly start: number;
-  /** The lines the change put in, each with its line ending. */
   readonly added: readonly string[];
 }
 
-/** Where review moves next: another hunk in this file, or a file it opens at its first or last hunk. */
 export type ReviewStep =
   | { readonly kind: "hunk"; readonly index: number }
   | { readonly kind: "file"; readonly path: string; readonly at: "first" | "last" };
 
 const LCS_CELLS = 1_000_000;
 
-/** The lines of `text`, each with the `\n` (or `\r\n`) that ends it. */
 export function splitLines(text: string): readonly string[] {
   const lines: string[] = [];
   let from = 0;
@@ -195,7 +185,6 @@ function matchLines(a: Int32Array, b: Int32Array): readonly (readonly [number, n
   return out;
 }
 
-/** The runs of lines that differ between `base` and `current`, in order. */
 export function diffHunks(base: string, current: string): readonly ReviewHunk[] {
   if (base === current) return [];
   const before = splitLines(base);
@@ -221,10 +210,6 @@ export function diffHunks(base: string, current: string): readonly ReviewHunk[] 
   return hunks;
 }
 
-/**
- * What waits for review against `base`, hiding unsaved owner edits away from any agent change
- * on `saved` (which the server folds into base on save).
- */
 export function pendingHunks(input: {
   readonly base: string | undefined;
   readonly current: string;
@@ -247,7 +232,6 @@ export function pendingHunks(input: {
   );
 }
 
-/** Base as it becomes when the owner keeps `hunk`. */
 export function keptBase(base: string | undefined, hunk: ReviewHunk): string {
   const lines = [...splitLines(base ?? "")];
 
@@ -256,7 +240,6 @@ export function keptBase(base: string | undefined, hunk: ReviewHunk): string {
   return lines.join("");
 }
 
-/** The edit that puts base's lines back in place of `hunk`'s, in the editor's line coordinates. */
 export function undoEdit(
   current: string,
   hunk: ReviewHunk,
@@ -275,7 +258,6 @@ export function undoEdit(
   };
 }
 
-/** Whether two hunks make the same change to the same place in base. */
 export function sameHunk(left: ReviewHunk, right: ReviewHunk): boolean {
   return (
     left.baseStart === right.baseStart &&
@@ -286,7 +268,6 @@ export function sameHunk(left: ReviewHunk, right: ReviewHunk): boolean {
   );
 }
 
-/** The hunk a caret on `line` (from 0) sits in, or -1 when none. */
 export function hunkAtLine(hunks: readonly ReviewHunk[], line: number): number {
   return hunks.findIndex((hunk) =>
     hunk.added.length === 0
@@ -295,7 +276,6 @@ export function hunkAtLine(hunks: readonly ReviewHunk[], line: number): number {
   );
 }
 
-/** Where Next (`direction` 1) or Previous (-1) goes from `line` in `path`. */
 export function stepReview(input: {
   readonly files: readonly string[];
   readonly path: string | null;

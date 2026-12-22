@@ -1,4 +1,3 @@
-/** A web contents ID that names one app window. */
 export type HostWindow = number;
 
 export type BrowserOwner =

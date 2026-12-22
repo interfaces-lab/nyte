@@ -7,13 +7,10 @@ export interface CodeMenuOptions {
   readonly command: (command: CodeMenuCommand) => void;
   readonly newWindow: () => void;
   readonly openNyte: () => void;
-  /** Opens the Settings window both apps share. */
   readonly openSettings: () => void;
-  /** Zooms the window in front in or out a step, or back to its actual size. */
   readonly zoom: (step: -1 | 0 | 1) => void;
 }
 
-/** The menu bar while a Nyte Code window is in front: an editor's commands in place of the chat's. */
 export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorOptions[] {
   const macOS = (options.platform ?? process.platform) === "darwin";
   const send = (command: CodeMenuCommand) => () => options.command(command);

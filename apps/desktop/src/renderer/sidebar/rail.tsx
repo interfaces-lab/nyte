@@ -44,10 +44,6 @@ const styles = create({
   },
 });
 
-/**
- * Docked while `open`, where it stays put as the card slides over it; otherwise floats over the
- * content while the pointer is at the window's leading edge.
- */
 export function SidebarRail({
   open,
   width,

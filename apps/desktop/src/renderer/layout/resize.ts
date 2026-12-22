@@ -3,12 +3,6 @@ import type { Geometry, PaneMetrics, Separator } from "./geometry.ts";
 import { findNode, listGroups, sizeWeight } from "./tree.ts";
 import type { Layout, PaneSize, SplitNode } from "./tree.ts";
 
-/**
- * What a separator drag or key does to its split: the panes beside the separator change until one
- * reaches its minimum, then the next pane on that side gives the space. Fixed panes stay in pixels
- * and weighted panes stay weights, so the result keeps the split's sizing rules.
- */
-
 export interface Frame {
   readonly width: number;
   readonly height: number;
@@ -22,9 +16,7 @@ interface Span {
 
 export interface SeparatorSpans {
   readonly split: SplitNode<unknown>;
-  /** The children that show, in order, with their length now and their minimum. */
   readonly spans: readonly Span[];
-  /** The position of the child before the separator among `spans`. */
   readonly at: number;
 }
 
@@ -66,10 +58,6 @@ export function measureSeparator<C>(
   return { split, spans, at };
 }
 
-/**
- * The split's sizes after moving its separator by `delta` pixels toward the end (positive) or the
- * start (negative). Movement stops where the panes on the shrinking side are all at their minimum.
- */
 export function sizesAfterMove(measured: SeparatorSpans, delta: number): readonly PaneSize[] {
   const { split, spans, at } = measured;
   const beforeSide = spans.slice(0, at + 1).toReversed();

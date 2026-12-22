@@ -73,11 +73,6 @@ export function decodeSemanticTokens(
   return lines;
 }
 
-/**
- * Moves a document's tokens past edits to it, in place: the lines an edit touched lose their tokens
- * until the server answers again, and the lines after it move by the lines it added. An edit that
- * adds or removes no line, as typing within a line does, costs only the lines it touched.
- */
 export function shiftSemanticLines(
   lines: Map<number, readonly SemanticToken[]>,
   changes: readonly Pick<EditorChange, "range" | "text">[],

@@ -2,15 +2,9 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 
-/**
- * What a terminal tab talks to: the control connection for `terminals.*` calls and watches, and
- * sockets on `/api/data` that follow a terminal's output, on the same server and through the same
- * proxy.
- */
 export interface TerminalHost {
   readonly connection: Pick<Connection, "call" | "watch">;
   readonly open: (path: string, protocol: string) => LaneSocket;
-  /** This device's name, which another device's terminal shows while this one owns the size. */
   readonly name: string;
 }
 

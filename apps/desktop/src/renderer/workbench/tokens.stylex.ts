@@ -1,10 +1,5 @@
 import { defineConsts } from "@stylexjs/stylex";
 
-/**
- * The old app's `workbench` constants from `theme/schema.stylex.ts`. The new desktop's theme
- * doesn't define the `--nyte-workbench-*` variables, so each carries the old token's value as its
- * fallback.
- */
 export const workbench = defineConsts({
   widthMin: 360,
   centerWidthMin: 360,

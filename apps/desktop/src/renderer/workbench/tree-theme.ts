@@ -13,7 +13,6 @@ export function treeItemHeight(): number {
   return resolveHeight(`max(${target.min}, ${type.leadingSm} + 8px)`);
 }
 
-/** A CSS height in pixels as the page resolves it now, for a virtual list that needs its row height as a number. */
 export function resolveHeight(height: string): number {
   const probe = document.createElement("div");
   probe.style.cssText = `position: absolute; visibility: hidden; height: ${height}`;

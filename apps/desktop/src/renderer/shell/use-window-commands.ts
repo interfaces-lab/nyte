@@ -5,11 +5,9 @@ import type { ShellMenuCommand } from "../lib/shell-bridge.ts";
 import { resolveLayoutShortcut } from "./chat-layout.ts";
 import type { ChatLayoutAction } from "./chat-layout.ts";
 
-/** What the window does for each app menu command and keyboard shortcut. */
 export interface WindowCommands {
   readonly onMenuCommand: (command: ShellMenuCommand) => void;
   readonly onLayoutAction: (action: ChatLayoutAction) => void;
-  /** A folder or file opened in Nyte from Finder, the Dock, or `open`. */
   readonly onOpenFolder: (folder: string, file?: string) => void;
 }
 
@@ -21,10 +19,6 @@ const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
   ",": "settings",
 };
 
-/**
- * Routes the shell's menu commands and the window's keyboard shortcuts to `commands`. In a
- * browser, where no shell menu exists, the shortcuts alone cover the same commands.
- */
 export function useWindowCommands(commands: WindowCommands, mac: boolean): void {
   const runMenuCommand = useEffectEvent(commands.onMenuCommand);
   const runLayoutAction = useEffectEvent(commands.onLayoutAction);

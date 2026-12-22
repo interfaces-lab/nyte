@@ -17,11 +17,6 @@ import { questionCardStyles as styles } from "./question-card.stylex.ts";
 import type { AskOrigin } from "./ask-origin.tsx";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
 
-/**
- * The question a chat is waiting on, with its choices. The owner types their own answer in the
- * chat's composer, which answers the same dock while the card is up. `origin` is the subagent
- * that asked, when it wasn't the chat itself.
- */
 export function QuestionCard({
   dock,
   origin,

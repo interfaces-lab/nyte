@@ -25,11 +25,6 @@ const styles = create({
   key: { display: "flex", flexDirection: "column", gap: space.s3 },
 });
 
-/**
- * Where web search goes and whether its key is saved, read from the provider and key settings.
- * `chosen` is the provider's value and `name` its title. `key` is that provider's API key
- * setting, when it has one. Returns `undefined` when the server has no web search provider setting.
- */
 export function webSearch(settings: readonly SettingsSetting[]):
   | {
       readonly provider: SettingsSetting;
@@ -170,10 +165,6 @@ function SavedSecretsRow({ connection }: { readonly connection: Connection }): R
   );
 }
 
-/**
- * The Models page: the providers that serve models, where web search goes, and the secrets agents
- * saved. The server keeps them, so every device shares them.
- */
 export function ModelsSettings({
   connection,
   catalog,

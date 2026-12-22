@@ -1,10 +1,5 @@
 import { useRef, useState } from "react";
 
-/**
- * The part of TanStack Query's `useMutation` the settings and customize pages copied from the old
- * app call: run one change at a time, say whether it is running or finished, and report success or
- * failure. Only the latest run updates the state, so a slow earlier run can't overwrite a newer one.
- */
 export interface MutationOptions<V, R> {
   readonly mutationFn: (variables: V) => Promise<R>;
   readonly onSuccess?: (result: R, variables: V) => unknown;

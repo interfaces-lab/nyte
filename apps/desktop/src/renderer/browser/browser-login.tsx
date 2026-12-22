@@ -30,10 +30,6 @@ interface LoginDialogProps {
   readonly realm: string;
 }
 
-/**
- * Asks for a username and password when a page in the Browser tab needs HTTP sign-in. Submitting
- * sends the credentials to the page, and cancelling or closing the dialog declines.
- */
 export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactElement {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

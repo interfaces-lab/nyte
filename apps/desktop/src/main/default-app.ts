@@ -7,10 +7,6 @@ import { Compile } from "typebox/compile";
 import type { ShellDefaultApp } from "../shared/bridge-contract.ts";
 import { CODE_CONTENT_TYPES } from "../shared/document-types.ts";
 
-/**
- * Runs `executable` with `args` and resolves to what it printed. Rejects when it exits with an
- * error.
- */
 export type CommandRunner = (executable: string, args: readonly string[]) => Promise<string>;
 
 const OSASCRIPT = "/usr/bin/osascript";
@@ -21,7 +17,6 @@ const LAUNCH_SERVICES_LABEL = "com.apple.lsd";
 
 const ALL_ROLES = 0xff_ff_ff_ff;
 
-// WARNING: pass every value after `--` as an argument, never in the script text, so no path or ID runs as code.
 const LAUNCH_SERVICES_SCRIPT = String.raw`
 ObjC.import("CoreServices");
 ObjC.import("AppKit");
@@ -93,11 +88,6 @@ function runFile(executable: string, args: readonly string[]): Promise<string> {
   });
 }
 
-/**
- * Decides which app opens code and text files, from the default handler of each content type in
- * `types`. Returns Nyte when `bundleId` handles every type. Otherwise returns the first other app
- * found, in the order of `types`, which lists source code first.
- */
 export function readAnswer(
   found: Answer,
   bundleId: string,
@@ -114,32 +104,15 @@ export function readAnswer(
   return path === undefined ? { kind: "other" } : { kind: "other", name: basename(path, ".app") };
 }
 
-/** Options for {@link createDefaultApp}. Tests replace the optional ones. */
 export interface DefaultAppOptions {
-  /** The platform the app runs on. Only `darwin` can read or claim the default app. */
   readonly platform: NodeJS.Platform;
-  /**
-   * This copy's bundle ID. Leave it `undefined` for a development build, which declares no file
-   * types to claim.
-   */
   readonly bundleId: string | undefined;
-  /** Runs the system commands. Defaults to running them with `execFile`. */
   readonly run?: CommandRunner;
-  /** The content types to read and claim. Defaults to {@link CODE_CONTENT_TYPES}. */
   readonly types?: readonly string[];
-  /** The user's Launch Services settings file, where each type's default app is kept. */
   readonly settingsFile?: string;
 }
 
-/**
- * Reads which app opens code and text files in Finder, and makes Nyte that app. Both work only in
- * a packaged macOS copy, and answer `unavailable` anywhere else.
- *
- * `read` resolves to the current default. `claim` writes Nyte as the handler of every type into
- * the Launch Services settings file, restarts the user's Launch Services daemon so it reads the
- * file again, and resolves to the default that results. JetBrains IDEs associate file types the
- * same way. From macOS 26.4 the public API asks the person to confirm each type in its own dialog.
- */
+/** From macOS 26.4 the public API asks the person to confirm each type in its own dialog. */
 export function createDefaultApp({
   platform,
   bundleId,
@@ -197,5 +170,4 @@ export function createDefaultApp({
   };
 }
 
-/** Reads and claims the default app for code files, as {@link createDefaultApp} returns it. */
 export type DefaultApp = ReturnType<typeof createDefaultApp>;

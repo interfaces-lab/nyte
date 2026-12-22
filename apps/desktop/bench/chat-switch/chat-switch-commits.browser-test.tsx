@@ -210,7 +210,6 @@ function traceCommit(root: { readonly current: Fiber }, unmounted: number): Fibe
   };
 }
 
-/** The commit trace as JSON: 20-turn cold opens at 0 ms, with every commit's Profiler times and origins. */
 export interface CommitsReport {
   readonly window: Page["window"];
   readonly hookInjected: boolean;

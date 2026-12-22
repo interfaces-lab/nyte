@@ -1,7 +1,6 @@
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?$/u;
 
-/** Orders two semver versions by precedence: below zero when `left` is older, zero when they tie, above zero when it is newer, and null when either isn't semver. */
 export function compareVersions(left: string, right: string): number | null {
   const next = SEMVER.exec(left.trim());
   const now = SEMVER.exec(right.trim());

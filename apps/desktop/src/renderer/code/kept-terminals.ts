@@ -18,37 +18,20 @@ type KeptRecord = Static<typeof Kept>;
 
 type StorageArea = Pick<Storage, "getItem" | "setItem">;
 
-/** A terminal tab of this window and the shell it shows. */
 export interface KeptTerminal {
-  /** The tab, with its ID and title. */
   readonly tab: TerminalTab;
-  /** The server's terminal the tab shows. */
   readonly terminal: IdTerminal;
 }
 
-/**
- * A Code window's terminals, kept in its session storage: a reload leaves their shells running,
- * and the page that loads again shows the same tabs on the same shells.
- */
 export interface KeptTerminals {
-  /** The tabs kept for this folder, and whether they were put away. */
   readonly read: () => { readonly away: boolean; readonly terminals: readonly KeptTerminal[] };
-  /** The shell the tab shows, when a page before this one started it. */
   readonly terminal: (tab: string) => IdTerminal | undefined;
-  /** The tab shows `terminal`, its first shell or the one a restart made. */
   readonly keep: (tab: TerminalTab, terminal: IdTerminal) => void;
-  /** The tab was renamed to `title`. */
   readonly retitle: (tab: string, title: string) => void;
-  /** The tab closed, and its shell stops with it. */
   readonly forget: (tab: string) => void;
-  /** The terminals were put away with their shells running, when `away` is true, or brought back. */
   readonly putAway: (away: boolean) => void;
 }
 
-/**
- * The terminals kept in `area`, usually the window's `sessionStorage`, for `folder`. Records kept for another
- * folder read as empty. Writes that fail, such as when storage is full, are dropped.
- */
 export function keptTerminals(area: StorageArea | undefined, folder: string): KeptTerminals {
   const load = (): KeptRecord => {
     let value: unknown;

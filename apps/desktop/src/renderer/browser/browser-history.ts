@@ -43,7 +43,6 @@ function watch(owner: string | null): (listener: () => void) => () => void {
   return watcher;
 }
 
-/** A folder's visit history, newest first, as main keeps it. */
 export function useBrowserHistory(owner: string | null): readonly BrowserHistoryEntry[] {
   return useSyncExternalStore(watch(owner), () => histories.get(owner) ?? NONE);
 }

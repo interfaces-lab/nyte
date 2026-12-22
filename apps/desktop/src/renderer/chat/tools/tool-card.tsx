@@ -60,11 +60,6 @@ export function ToolMark({
   );
 }
 
-/**
- * An outlined card for one tool call. Its header shows `mark` and `title` and opens the card to
- * `children`. `preview` shows under the header whether the card is open or not, and `label` names
- * the card for screen readers.
- */
 export function ToolCard({
   label,
   mark,

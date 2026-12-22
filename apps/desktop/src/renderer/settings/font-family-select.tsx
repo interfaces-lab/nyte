@@ -77,11 +77,6 @@ export function fontSelectGroups<T extends string>(
   ];
 }
 
-/**
- * The font groups whose labels `matches` the search `query`, with empty groups left out. At most
- * `limit` fonts show across all groups, so a long font list stays quick to draw. The `selected`
- * font stays when it matches, even past the limit.
- */
 export function matchingFontGroups<T extends string>(
   groups: readonly FontSelectGroup<T>[],
   query: string,
@@ -105,10 +100,6 @@ export function matchingFontGroups<T extends string>(
   });
 }
 
-/**
- * A menu of fonts with a search field, each font drawn in its own face. `loading` shows a status
- * line while the installed fonts are read.
- */
 export function FontFamilySelect<T extends string>({
   label,
   value,

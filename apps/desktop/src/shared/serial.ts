@@ -1,8 +1,5 @@
-/** Tasks that run one at a time, in the order they were queued. */
 export interface Serial {
-  /** Runs `task` once every task queued before it has settled. An earlier failure neither skips `task` nor rejects its result. */
   run<T>(task: () => Promise<T>): Promise<T>;
-  /** Resolves, never rejects, once every task queued so far has settled. */
   settled(): Promise<void>;
   readonly busy: boolean;
 }

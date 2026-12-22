@@ -24,17 +24,11 @@ interface AgentChat {
   readonly parent: string | undefined;
 }
 
-/**
- * The window's side of the integrated browser: it hosts every page main lists as a `<webview>`,
- * hears main's browser events, and opens a Browser tab in a chat folder's workbench when that
- * chat's agent opens a page. Where the app runs without the desktop shell it renders nothing.
- */
 export function BrowserWindow({
   connection,
   chats,
 }: {
   readonly connection: Connection;
-  /** The chats the window knows, to find an agent's folder and tell when it is at work. */
   readonly chats: readonly ChatsRow[];
 }): ReactElement | null {
   const browser = browserBridge();

@@ -16,7 +16,6 @@ import { useMutation } from "../lib/use-mutation.ts";
 import type { SettingsGroup as PluginGroup } from "./placement.ts";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
-/** Sets a server setting with `settings.set`, and shows an error toast when the server refuses. */
 export function useApplySetting(connection: Connection) {
   return useMutation({
     mutationFn: (input: { readonly id: string; readonly value: Json }) =>
@@ -30,11 +29,6 @@ export function useApplySetting(connection: Connection) {
   });
 }
 
-/**
- * Draws server settings on a page, one card per group, each setting with the field its type calls
- * for. With `titled` each card shows its group's title, as on Extensions. The app's pages leave it
- * off, since their own controls lead.
- */
 export function PluginGroups({
   connection,
   groups,
@@ -70,10 +64,6 @@ export function PluginGroups({
   );
 }
 
-/**
- * The control for one server setting, picked by its type: a switch, a text, number or secret
- * field, a menu of choices, or toggles for a `multiple` setting. `onApply` gets the new value.
- */
 export function PluginSetting({
   setting,
   disabled,
@@ -132,7 +122,6 @@ interface FieldProps {
   readonly onApply: (value: Json) => void;
 }
 
-/** The string values a `multiple` setting holds. Anything else in it is dropped. */
 export function chosenValues(setting: SettingInfo): readonly string[] {
   const value = settingValue(setting);
 

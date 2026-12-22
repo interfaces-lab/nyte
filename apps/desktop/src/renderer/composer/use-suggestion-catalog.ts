@@ -36,11 +36,6 @@ function listCommands(connection: Connection): Promise<readonly ExtensionsListed
 
 const read = new WeakMap<Connection, CommandsRead>();
 
-/**
- * What `/` offers in a folder: the server's commands from `commands.list`, read once per
- * connection and again after it reconnects, and the folder's skills from the screen's
- * `catalog.watch`, which follows the folder.
- */
 export function useSuggestionCatalog(
   connection: Connection,
   catalog: FeedState<ResourcesCatalog>,

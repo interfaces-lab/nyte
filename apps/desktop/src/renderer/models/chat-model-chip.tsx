@@ -12,7 +12,6 @@ export function ChatModelChip({
   onStar,
 }: {
   readonly modelsView: ModelsView | undefined;
-  /** The chat's own model; without one the chat runs the server's default. */
   readonly model: StoreModel | undefined;
   readonly thinking: StoreThinking | undefined;
   readonly disabled?: boolean;

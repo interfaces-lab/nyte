@@ -15,22 +15,14 @@ import type { Context } from "./bench-driver.ts";
 import { spread } from "./window-report.ts";
 import type { Part, RevealTiming, Spread, WindowRecord } from "./window-report.ts";
 
-/** One window's reveal. */
 export interface RevealRun {
-  /** The name its pictures were given, such as "cold-01". */
   readonly label: string;
   readonly timing: RevealTiming;
-  /** The picture taken as the window showed, in the report's folder. */
   readonly shot: string | undefined;
   readonly events: WindowRecord["events"];
 }
 
-/**
- * The reveals of several windows of one kind. Each spread sums up the {@link RevealTiming} field
- * of the same name over the runs that measured it.
- */
 export interface RevealSummary {
-  /** The parts each window had to paint to count as ready. */
   readonly needs: readonly Part[];
   readonly shownNotReadyMs: Spread;
   readonly createdToShowMs: Spread;
@@ -39,17 +31,13 @@ export interface RevealSummary {
   readonly readyToShowToGateMs: Spread;
   readonly gateToReadyMs: Spread;
   readonly gateToHandOverMs: Spread;
-  /** Of the runs, how many showed the splash. */
   readonly splashShown: number;
   readonly splashMs: Spread;
-  /** Frames on screen, over every run, that lacked a part with no splash over them. */
   readonly emptyFrames: number;
-  /** Of the runs, how many showed with each part missing. */
   readonly missingAtShow: Readonly<Partial<Record<Part, number>>>;
   readonly runs: readonly RevealRun[];
 }
 
-/** Sums up `runs`, each of which needed the parts in `needs`. */
 export function summarize(needs: readonly Part[], runs: readonly RevealRun[]): RevealSummary {
   const missingAtShow: Partial<Record<Part, number>> = {};
 
@@ -81,10 +69,6 @@ export function summarize(needs: readonly Part[], runs: readonly RevealRun[]): R
   };
 }
 
-/**
- * Launches the app once, opens the first long chat and quits, so the cold launches that follow
- * reopen a saved layout with that chat on screen.
- */
 export async function saveLayout(context: Context): Promise<void> {
   const app = await launch(context, "warmup");
 
@@ -106,7 +90,6 @@ export async function saveLayout(context: Context): Promise<void> {
   }
 }
 
-/** Launches the app cold as many times as the options ask, and times each first window's reveal. */
 export async function coldLaunches(context: Context): Promise<RevealSummary> {
   const needs: Part[] = ["sidebar", "transcript"];
   const runs: RevealRun[] = [];
@@ -131,11 +114,6 @@ export async function coldLaunches(context: Context): Promise<RevealSummary> {
 
 type NewWindow = "blank" | "chat" | "code";
 
-/**
- * Opens new windows in a running app, from the main window `main`, and times each reveal: blank
- * windows from the New Window menu item, windows that open a long chat, and code windows. It
- * opens as many of each as the options ask and closes each one before the next.
- */
 export async function newWindows(
   context: Context,
   app: BenchApp,

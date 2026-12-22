@@ -6,7 +6,6 @@ const SPAN_MS = 60_000;
 
 const RECOVERABLE: ReadonlySet<string> = new Set(["crashed", "oom", "killed", "abnormal-exit"]);
 
-/** The part of a `BrowserWindow` `recoverRenderer` watches. */
 export interface RecoverableWindow {
   isDestroyed(): boolean;
   readonly webContents: {
@@ -21,24 +20,12 @@ export interface RecoverableWindow {
   };
 }
 
-/** What {@link recoverRenderer} calls when a window's renderer goes away. */
 export interface RendererRecovery {
-  /**
-   * Called each time the renderer goes away, whatever the reason. Anything that counted the page
-   * as ready to receive messages must stop doing so.
-   */
   readonly gone: () => void;
-  /** Loads the window's page again. */
   readonly reload: () => void;
 }
 
-/**
- * Loads a window's page again half a second after its renderer crashes, runs out of memory or is
- * killed. A renderer that keeps crashing reloads at most three times a minute. Past that, the next
- * reload waits until the oldest one is a minute old, so a crash loop slows down but the window
- * never stays blank. Adapted from T3 Code's `DesktopWindow.ts`. Returns a function that stops
- * watching. Call it when the window closes.
- */
+/** Adapted from T3 Code's `DesktopWindow.ts`. */
 export function recoverRenderer(window: RecoverableWindow, recovery: RendererRecovery): () => void {
   let reloads: number[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;

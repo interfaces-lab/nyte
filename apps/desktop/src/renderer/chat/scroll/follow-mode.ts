@@ -61,11 +61,6 @@ export interface RowPlace {
   readonly top: number;
 }
 
-/**
- * Rule 20: where a chat is left. Following reopens at the end. Reading reopens with a row where
- * it was: the anchor's row at `anchorTop`, or the top visible row when nothing is held or the
- * held row is gone.
- */
 export function leftScroll(
   mode: TranscriptMode,
   anchorTop: number | undefined,

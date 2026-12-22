@@ -323,14 +323,6 @@ function planAction(plan: Plan, action: ChatLayoutAction, ctx: Context): Plan | 
   }
 }
 
-/**
- * What an action does to the window's one chat layout, Rex-style: the arrangement changes through
- * explicit desk ops with IDs chosen here, and the focus changes on this device only. A chat shows
- * once, so opening one that shows focuses its pane, as New Chat focuses an untouched New Chat;
- * anything else opens in place of the focused pane. The last pane never closes: sent to a new
- * window it turns into a New Chat, and a New Chat holding typed text isn't sent at all, as the new
- * window would open without it. An action the desk would refuse changes nothing.
- */
 export function reduceChatLayout(
   source: LayoutSource,
   action: ChatLayoutAction,

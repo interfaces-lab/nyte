@@ -12,7 +12,6 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { ScenarioId } from "./scenarios.ts";
 
-/** Fixed clock anchor matching ported.html: 2026-12-11T17:00:00.000Z. */
 export const NOW = Date.UTC(2026, 11, 11, 17, 0, 0);
 
 const HOUR = 60 * 60_000;

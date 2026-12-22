@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
-// WARNING: Nyte.app's terminals set ELECTRON_RUN_AS_NODE, which starts Electron as plain Node; relaunch without it.
 if (process.env["ELECTRON_RUN_AS_NODE"] === undefined) {
   await import("./index.js");
 } else {

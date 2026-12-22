@@ -121,7 +121,6 @@ function recallDirection(event: KeyState): RecallDirection | undefined {
   return event.key === "ArrowDown" ? "newer" : undefined;
 }
 
-/** What Enter sends while a run works: a steer, or a queued message when the model can't take one. */
 export function runningPreference(
   models: ModelsView | undefined,
   model: StoreModel | undefined,

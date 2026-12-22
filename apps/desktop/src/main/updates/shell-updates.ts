@@ -3,11 +3,6 @@ import type { UpdateChannel, UpdateState } from "../../shared/update-state.ts";
 import { shownStagedBuild } from "./staged-build.ts";
 import type { StagedBuild } from "./staged-build.ts";
 
-/**
- * What the update card in General shows: the feed's update state as the controller has it, and beside it,
- * never in it, a build `pnpm install:desktop` staged. A staged build has no archive for the
- * updater to install, so it must never read as `ready`.
- */
 export function shellUpdates({
   version,
   channel,
@@ -35,10 +30,6 @@ export function shellUpdates({
   };
 }
 
-/**
- * Restart to Update: into the staged build when there is one, which quits and swaps the bundle
- * without the updater; otherwise into the feed's update once it is ready.
- */
 export async function restartToUpdate({
   staged,
   installStaged,

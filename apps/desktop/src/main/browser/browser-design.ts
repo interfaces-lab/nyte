@@ -117,7 +117,6 @@ async function capture(contents: WebContents, crop: PagePick["crop"]): Promise<s
   return chatImage(await capturePageRetrying(contents, { x, y, width, height }));
 }
 
-/** An image as the chat takes it, no wider than a model needs. */
 export function chatImage(image: NativeImage | undefined): string | undefined {
   if (image === undefined) return undefined;
 

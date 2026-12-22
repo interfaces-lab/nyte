@@ -16,7 +16,6 @@ const VISIBLE_FILES = 5;
 export interface FilesChangedCardProps {
   readonly files: readonly StoreChangedFile[];
   readonly more?: number;
-  /** Opens the folder's Changes at a file, or at the top for `null`; absent in a chat with no folder. */
   readonly onOpenChanges?: (path: string | null) => void;
 }
 

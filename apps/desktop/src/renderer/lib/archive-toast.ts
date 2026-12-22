@@ -7,7 +7,6 @@ const SHOWN_MS = 6000;
 
 let archived: readonly IdChat[] = [];
 
-/** Restores the chats the toast counts, newest first, and closes it. */
 export function undoArchived(restore: (chatId: IdChat) => void): void {
   const chats = archived;
 
@@ -16,10 +15,6 @@ export function undoArchived(restore: (chatId: IdChat) => void): void {
   for (const id of chats.toReversed()) restore(id);
 }
 
-/**
- * Shows a toast that a chat was archived, with Undo. The chats archived while the toast shows
- * share it: its count grows, and Undo restores them all, newest first.
- */
 export function announceArchived(chatId: IdChat, restore: (chatId: IdChat) => void): void {
   archived = [...archived.filter((id) => id !== chatId), chatId];
   const chats = archived;

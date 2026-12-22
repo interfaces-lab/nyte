@@ -1,5 +1,3 @@
-// compose <plate.png> <output.png> <canvas> <plate> [--shadow].
-
 import CoreGraphics
 import Foundation
 import ImageIO

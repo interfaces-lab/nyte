@@ -1,6 +1,5 @@
 import type { SettingsSection } from "./sections.ts";
 
-/** The pages Back and Forward return to, nearest last. */
 export interface PageHistory {
   readonly back: readonly SettingsSection[];
   readonly forward: readonly SettingsSection[];
@@ -8,7 +7,6 @@ export interface PageHistory {
 
 export const NO_HISTORY: PageHistory = { back: [], forward: [] };
 
-/** The history once `to` opens from `from`: `from` goes on Back, and Forward empties. */
 export function visit(
   history: PageHistory,
   from: SettingsSection | undefined,
@@ -19,10 +17,6 @@ export function visit(
   return { back: [...history.back, from], forward: [] };
 }
 
-/**
- * The page a step Back or Forward from `current` opens and the history after it, or nothing when
- * there is no page that way.
- */
 export function step(
   history: PageHistory,
   current: SettingsSection | undefined,

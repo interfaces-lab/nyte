@@ -85,10 +85,6 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
   };
 }
 
-/**
- * The catalog's list prices, keyed by `provider/model`. A model's mode variants share its prices.
- * Models without a price are left out.
- */
 export function listPrices(view: ModelsView | undefined): ReadonlyMap<string, ListPrice> {
   return new Map(
     (view?.providers ?? []).flatMap((provider) =>
@@ -104,11 +100,6 @@ export function listPrices(view: ModelsView | undefined): ReadonlyMap<string, Li
   );
 }
 
-/**
- * Puts what `usage.list` read in the shape the usage pages derive from: entries before the window
- * add up to `previous`, each chat counts toward the workspace its folder is in, and cache savings
- * are priced at the model's list prices.
- */
 export function toSnapshot(
   read: UsageRead,
   workspaces: readonly WorkspacesWorkspace[],

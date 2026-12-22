@@ -20,7 +20,6 @@ import type {
 
 export type CanvasPost = ReturnType<typeof renderNotification>;
 
-/** The heights a canvas starts at: the one it drew at, or none before it has drawn. */
 interface CanvasState {
   readonly height: number | null;
   readonly heights?: readonly CanvasMeasuredHeight[];

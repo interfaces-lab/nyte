@@ -105,10 +105,6 @@ function PlanList({ steps }: { readonly steps: readonly PlanStep[] }): ReactElem
   );
 }
 
-/**
- * The plan the agent set with `update_plan`: one line that says how far it is, which opens to its
- * steps, the done ones checked and the one in progress leading.
- */
 export function PlanCallView({
   call,
   toolClass,

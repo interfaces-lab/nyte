@@ -1,13 +1,8 @@
 import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
 import { runWorking } from "./server-link.ts";
 
-/** How many working chats the menu bar menu lists before it folds the rest into one row. */
 export const LISTED_CHATS = 5;
 
-/**
- * The chats the menu bar menu lists: the ones waiting on the person first, then the ones whose
- * run goes, newest run first. Agents a chat delegated to stay under their parent.
- */
 export function menuChats(
   rows: readonly ChatsRow[],
   records: readonly ActivityRecord[],

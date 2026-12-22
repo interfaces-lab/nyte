@@ -17,7 +17,6 @@ import type { Point, Rect } from "./code-window-layout.ts";
 import { pathInside } from "./open-with.ts";
 import { ignoreUntrusted, refuseUntrusted } from "./trusted-sender.ts";
 
-/** What a new Nyte Code window starts on. */
 export interface CodeWindowStart {
   readonly title: string;
   readonly query: Readonly<Record<string, string>>;
@@ -25,45 +24,18 @@ export interface CodeWindowStart {
 }
 
 export interface CodeWindowsPorts {
-  /** Makes a window on the renderer's Code page. */
   readonly create: (start: CodeWindowStart) => BrowserWindow;
-  /**
-   * Shows the chat window, making one when none is open. With `chat`, the window opens that chat.
-   */
   readonly openNyte: (chat?: string) => void;
-  /**
-   * Receives the folder of the Code window in front each time a Code window opens, comes to the
-   * front, or switches to another folder.
-   */
   readonly onFolder?: (folder: string) => void;
 }
 
 export interface CodeWindows {
-  /**
-   * Shows `folder` in Nyte Code, in the window already on it or a new one over `from`. That window
-   * shows `file`, an absolute path, at its line, when it lies inside `folder`.
-   */
   open(folder: string, from?: BrowserWindow, file?: CodeFile): void;
-  /**
-   * Opens `file`, an absolute path, in the most recently focused window whose folder contains it.
-   * When no window contains it, a new window opens on the file's folder.
-   */
   openFile(file: string): void;
-  /**
-   * Tells Code windows that the window's page has drawn. It then receives the files asked for
-   * while it loaded.
-   */
   ready(window: BrowserWindow): void;
-  /**
-   * Tells Code windows that the window's renderer is gone. Files asked for until its next page
-   * calls {@link CodeWindows.ready} wait for that page.
-   */
   lost(window: BrowserWindow): void;
-  /** Reports whether `window` is a Nyte Code window. */
   has(window: BrowserWindow): boolean;
-  /** Sends a menu command to the Nyte Code window in front. */
   command(command: CodeMenuCommand): void;
-  /** Opens another window on the folder of the one in front. */
   newWindow(): void;
 }
 
@@ -92,11 +64,6 @@ function codeWindowTitle(folder: string): string {
   return `Nyte Code — ${basename(folder)}`;
 }
 
-/**
- * Starts managing Nyte Code windows. It listens for the Code pages' IPC messages, such as opening
- * a folder or dragging a tab between windows, and accepts them only from an app window's main
- * frame.
- */
 export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
   const entries = new Map<number, Entry>();
   let activeDrag: ActiveDrag | null = null;
@@ -111,7 +78,6 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     window.focus();
   };
 
-  // WARNING: showing a window before its page has drawn shows it empty. The page shows it once drawn.
   const bringForward = (window: BrowserWindow): void => {
     if (window.isVisible() || window.isMinimized()) reveal(window);
   };
@@ -258,7 +224,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     ignoreUntrusted((event) => entries.get(event.sender.id)?.window.close()),
   );
   ipcMain.on(CODE_CHANNELS.closing, (event: IpcMainEvent) => {
-    // WARNING: the page blocks on this answer, so every sender gets one. An unknown page gets `true` and stops its terminals.
+    // WARNING: the page blocks on this answer, so every sender gets one.
     event.returnValue = entries.get(event.sender.id)?.closing ?? true;
   });
   ipcMain.on(

@@ -37,12 +37,9 @@ const EARLIER_ROW = "earlier";
 const places = new Map<IdChat, ScrollViewState>();
 
 export interface TranscriptScrollOptions {
-  /** The chat shown: leaving it remembers the reader's place, and opening it again returns there. */
   readonly chat: IdChat | undefined;
   readonly ready: boolean;
-  /** The composer dock laid over the transcript's end; it holds the scroll-to-bottom button. */
   readonly dock: HTMLElement | null;
-  /** Loads the page of turns before the oldest shown and answers how many came. */
   readonly loadEarlier: (() => Promise<number>) | undefined;
 }
 
@@ -64,7 +61,6 @@ export interface TranscriptScrollHandle {
   readonly follow: () => void;
   readonly earlierStalled: boolean;
   readonly askEarlier: () => void;
-  /** Whether the chat opened at its end rather than at a place the reader left it, so only its last screens need to mount first. */
   readonly openedAtEnd: boolean;
 }
 
@@ -96,11 +92,6 @@ function rowByKey(viewport: HTMLElement, key: string): Element | null {
   return viewport.querySelector(`[data-row-key="${CSS.escape(key)}"]`);
 }
 
-/**
- * NEW GLUE, not a port: drives the ported `follow-mode.ts` rules for a list that renders every
- * row, in place of the old app's virtualized transcript. Reading without an anchor holds the top
- * visible row where it is, which the old virtualizer did by adjusting for rows above the fold.
- */
 export function useTranscriptScroll({
   chat,
   ready,

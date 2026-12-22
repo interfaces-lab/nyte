@@ -152,7 +152,6 @@ function commitActionDisabled(action: CommitAction, state: CommitBarState): bool
   );
 }
 
-/** Which files a commit takes: what is staged, or every change, which is staged first. */
 type GitCommitFiles = { readonly kind: "staged" } | { readonly kind: "all" };
 
 function commitTargetFor(scope: WorkbenchChangesScope): GitCommitFiles {

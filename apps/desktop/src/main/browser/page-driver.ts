@@ -61,17 +61,11 @@ const ERROR_CHARS = 300;
 
 const AWAITED_REQUESTS = new Set(["Document", "Stylesheet", "Script", "XHR", "Fetch"]);
 
-/** What went on in a page while a step ran in it. */
 export interface Aftermath {
   readonly errors: readonly string[];
   readonly choseFile: boolean;
 }
 
-/**
- * Reads and works one page for an agent, over the page's debugger. It names the page's nodes in
- * every frame, shadow roots included, and keeps the names here, so the page never sees them and a
- * name whose node is gone never comes to mean another.
- */
 export class PageDriver {
   private readonly contents: WebContents;
   private readonly sessions = new Map<string, string>();
@@ -92,7 +86,6 @@ export class PageDriver {
     });
   }
 
-  /** Attaches the debugger once. It stays attached while the page lives. */
   start(): Promise<unknown> {
     ensureDebugger(this.contents);
 
@@ -226,7 +219,6 @@ export class PageDriver {
     this.document = document;
   }
 
-  /** Reads the page and prints it whole, or from `ref` on. */
   async snapshot(ref?: string): Promise<string> {
     const read = await this.read();
 
@@ -238,7 +230,6 @@ export class PageDriver {
     return printed;
   }
 
-  /** Reads the page again and prints what differs from the last time the agent read it. */
   async changes(): Promise<string> {
     const { lines, document } = this;
     const read = await this.read();
@@ -250,7 +241,6 @@ export class PageDriver {
       : `The page is now:\n${printPage(read.lines) ?? ""}`;
   }
 
-  /** The page's text as the snapshot has it, for a wait to look through. */
   async text(): Promise<string> {
     return (await this.read()).lines.map(({ text }) => text).join("\n");
   }
@@ -351,7 +341,6 @@ export class PageDriver {
     this.typing = node.frame.session;
   }
 
-  /** Presses a key on the node, or wherever the agent last worked. */
   async press(key: string, ref?: string): Promise<void> {
     const node = ref === undefined ? undefined : this.node(ref);
 
@@ -376,7 +365,6 @@ export class PageDriver {
     );
   }
 
-  /** Evaluates an expression in the page, or in `ref`'s frame with the node as `node`. */
   async evaluate(expression: string, ref?: string): Promise<unknown> {
     if (ref !== undefined) {
       return this.call(
@@ -395,7 +383,6 @@ export class PageDriver {
     );
   }
 
-  /** Does `act`, then waits for the page it navigates to, or for the requests it sends. */
   async settled(act: () => Promise<void>): Promise<Aftermath> {
     const { contents } = this;
     const requests = new Set<string>();
@@ -435,7 +422,6 @@ export class PageDriver {
 
     try {
       await this.send("Network.enable");
-      // WARNING: a page out of sight draws about once a second, and each click waits for a frame. A screencast keeps it drawing.
       await this.send("Page.startScreencast", { quality: 1, maxWidth: 32, maxHeight: 32 });
       await this.send("Page.setInterceptFileChooserDialog", { enabled: true });
       await act();

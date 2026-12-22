@@ -1,7 +1,6 @@
 import type { AppUpdater } from "electron-updater";
 import type { UpdateChannel } from "../../shared/update-state.ts";
 
-/** Points the updater at the channel's feed: `nightly-mac.yml` with prereleases, or `latest-mac.yml`. */
 export function followChannel(
   updater: Pick<AppUpdater, "channel" | "allowPrerelease" | "allowDowngrade">,
   channel: UpdateChannel,

@@ -24,42 +24,28 @@ import {
 } from "./tree.ts";
 import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode, PaneSize } from "./tree.ts";
 
-/** Styles the layout's owner lays over an element the layout places: anything `props` takes. */
 export type PaneLook = StyleXArray<CompiledStyles | null | undefined | false>;
 
-/** What a part of a pane reads about its pane. */
 export interface PaneState {
   readonly id: string;
   readonly group: string;
   readonly focused: boolean;
-  /** On screen: not a hidden tab of a stack, not folded away, not behind a zoomed pane. */
   readonly shown: boolean;
   readonly zoomed: boolean;
-  /** How many groups show in the layout. */
   readonly groups: number;
-  /** The panes of this pane's stack, by ID; just this pane outside a stack. */
   readonly tabs: readonly string[];
   readonly activeTab: string;
-  /** The pane's group lies along the layout's top edge. */
   readonly topEdge: boolean;
-  /** The pane's group is the first along the top edge: the layout's top start corner. */
   readonly topStart: boolean;
-  /** The actions that would do something for this pane now. */
   readonly actions: readonly PaneActionName[];
 }
 
 export interface PaneLayoutApi {
-  /**
-   * Runs a named action on a pane. `pane.focus` also focuses the pane's content: the target it
-   * registered, the element it last focused, or its first control.
-   */
   readonly dispatch: (action: PaneActionName, target: string) => void;
 }
 
-/** The actions of the pane a component renders in. */
 export interface PaneActions {
   readonly dispatch: (action: PaneActionName) => void;
-  /** Whether the action would do anything now, for chrome to offer it or switch it off. */
   readonly can: (action: PaneActionName) => boolean;
 }
 
@@ -67,52 +53,24 @@ export interface PaneLayoutHandle extends PaneLayoutApi {
   readonly element: () => HTMLElement | null;
 }
 
-/** A drop in progress, as a group and the edge it would land on. */
 export interface DropPreview {
   readonly group: string;
   readonly edge: Edge | "center";
 }
 
-/**
- * Renders a layout: one host for each pane, in a flat list ordered by ID, so a split, a move or a
- * change of tab never moves a pane's DOM node or remounts its content. The tree only decides where
- * each host sits, through CSS boxes that follow the container with no script. The layout's owner
- * keeps it; this view shows it and reports actions.
- *
- * The layout is headless: it places the hosts, the separators and the drop overlay, and draws
- * nothing else. A separator draws a line only when `separatorRule` asks for one. What a pane looks
- * like is up to its owner: `paneStyle` and `dropStyle` dress the host and the overlay, and
- * whatever `renderPane` returns reads its pane with `usePane` and asks for changes by name through
- * `usePaneActions`.
- *
- * A pane takes the focus when something in it is pressed or focused. A press reports its focus
- * when the pointer is let go, so nothing that follows the focus moves under a held button; the
- * keyboard and commands move it at once.
- */
 export interface PaneLayoutProps<C> {
   readonly layout: Layout<C>;
   readonly onAction: (action: LayoutAction<C>) => void;
-  /** Keep it stable: a pane's content renders again only when its node or this function changes. */
   readonly renderPane: (pane: PaneNode<C>) => ReactNode;
   readonly paneLabel: (pane: PaneNode<C>) => string;
   readonly metrics: PaneMetrics;
-  /** Names the separators, as "Resize chat panes". */
   readonly separatorLabel: string;
-  /**
-   * The line each separator draws. `"none"`, the default, suits a gap that already parts the
-   * panes. `"always"` suits panes that share a surface, and `"hover"` shows the line on hover.
-   */
   readonly separatorRule?: ResizeHandleProps["rule"];
   readonly drop?: DropPreview | null;
-  /** Makes the content of a new pane beside `pane`; without it no pane offers a split. */
   readonly onSplit?: (pane: string, edge: Edge) => void;
-  /** Lets go of a pane's content and closes it; without it the pane just leaves the tree. */
   readonly onClose?: (pane: string, group: string) => void;
-  /** The most groups the layout holds, past which no pane offers a split. */
   readonly maxGroups?: number;
-  /** The look of each pane's host, on top of its place. */
   readonly paneStyle?: PaneLook;
-  /** The look of the drop overlay, on top of its place. */
   readonly dropStyle?: PaneLook;
   readonly ref?: Ref<PaneLayoutHandle>;
 }
@@ -604,7 +562,6 @@ function LayoutSash({
   );
 }
 
-/** The state of the pane this component renders in. */
 export function usePane(): PaneState {
   const state = use(PaneContext);
 
@@ -613,7 +570,6 @@ export function usePane(): PaneState {
   return state;
 }
 
-/** The layout this pane renders in, to run an action on any of its panes; stable across renders. */
 export function usePaneLayout(): PaneLayoutApi {
   const bus = use(BusContext);
 
@@ -622,7 +578,6 @@ export function usePaneLayout(): PaneLayoutApi {
   return bus;
 }
 
-/** The actions of the pane this component renders in: what its chrome's buttons call. */
 export function usePaneActions(): PaneActions {
   const pane = usePane();
   const layout = usePaneLayout();
@@ -633,7 +588,6 @@ export function usePaneActions(): PaneActions {
   };
 }
 
-/** Registers what focusing this pane focuses, such as its composer, so F6 and focus commands land on it. */
 export function usePaneFocusTarget(focus: () => void): void {
   const bus = use(BusContext);
   const id = use(PaneContext)?.id;
@@ -646,7 +600,6 @@ export function usePaneFocusTarget(focus: () => void): void {
   });
 }
 
-/** Renders its children only while their pane has the layout's focus. */
 export function PaneWhenFocused({ children }: { readonly children: ReactNode }): ReactNode {
   const pane = use(PaneContext);
 

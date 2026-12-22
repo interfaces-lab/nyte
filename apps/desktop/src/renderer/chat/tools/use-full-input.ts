@@ -2,7 +2,6 @@ import type { ToolPart } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { useTranscriptScope } from "../transcript-context.ts";
 
-/** A call's input, read whole from its entry once `reads` when the step left it out as too long. */
 export function useFullInput(call: ToolPart, reads: boolean): ToolPart["args"] {
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<ToolPart["args"]>(null);

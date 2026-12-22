@@ -1,15 +1,11 @@
 /**
- * When a pane takes the layout's focus. A focus that follows the pointer waits for the press to
- * end: what follows the focus may move the layout, as a panel that shows the focused pane's folder
- * does, and a layout that moves under a held button sends the release, and so the click, somewhere
- * else. A focus with no press behind it, from the keyboard or a command, moves at once.
+ * A focus that follows the pointer waits for the press to end: what follows the focus may move the
+ * layout, and a layout that moves under a held button sends the release, and so the click, somewhere
+ * else.
  */
 export interface PressFocus {
-  /** A pointer went down on a pane, which takes the focus when the press ends. */
   readonly press: (pointerId: number, pane: string) => void;
-  /** A pane asks for the focus: at once, or when the press in progress ends. */
   readonly request: (pane: string) => void;
-  /** Sends each focus to `focus` until the returned function runs, which drops a press in progress. */
   readonly connect: (focus: (pane: string) => void) => () => void;
 }
 

@@ -3,8 +3,8 @@ import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { broadcast } from "./settings-verbs.ts";
 
 /**
- * Reads the system's accent colour as `#rrggbb`. Electron reports `RRGGBBAA`, so the alpha is
- * dropped. Returns `null` on a platform or desktop that has no accent colour to read.
+ * Electron reports `RRGGBBAA`, so the alpha is
+ * dropped.
  */
 export function systemAccentColor(): string | null {
   try {
@@ -19,11 +19,6 @@ const MAC_NOTIFICATIONS = [
   "AppleAquaColorVariantChanged",
 ];
 
-/**
- * Sends every window the system's accent colour each time it changes. macOS reports the change
- * through distributed notifications, and Windows and Linux through `accent-color-changed`.
- * Returns a function that stops watching.
- */
 export function watchAccentColor(): () => void {
   const send = (): void => broadcast(SHELL_CHANNELS.onAccentColorChange, systemAccentColor());
 

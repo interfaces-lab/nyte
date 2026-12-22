@@ -72,10 +72,6 @@ export function setChangesViewOptions(scopeId: string, changes: StoredChangesVie
   stored.set(evictOldest({ ...scopes, [scopeId]: { options: next, updatedAt: Date.now() } }));
 }
 
-/**
- * The diff layout, whitespace and word wrap options saved for one Changes scope, with the
- * defaults for any it never set. Re-renders when they change.
- */
 export function useChangesViewOptions(scopeId: string): ChangesViewOptions {
   const scopes = usePersisted(stored);
 

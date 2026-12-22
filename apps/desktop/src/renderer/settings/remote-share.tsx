@@ -14,7 +14,6 @@ export function CopyButton({
   readonly label: string;
   readonly value: string;
   readonly text?: string;
-  /** Fully rounded ends, beside other pill buttons. */
   readonly pill?: boolean;
 }): ReactElement {
   const [copied, setCopied] = useState(false);

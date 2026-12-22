@@ -9,11 +9,6 @@ function focusOnPageOrPaneFrame(): boolean {
   return active === null || active === document.body || active.hasAttribute("data-nyte-pane");
 }
 
-/**
- * A key typed or pasted while nothing else takes keys goes to the composer: it takes focus on
- * keydown, so the character or the paste lands in it. Space does so only from the page or a pane's
- * own frame, as a focused button or transcript uses it.
- */
 export function TypeToCompose({
   input,
   mac,

@@ -10,7 +10,6 @@ const styles = create({
   filePanel: { position: "absolute", inset: 0, display: "flex", minWidth: 0, minHeight: 0 },
 });
 
-/** One file tab's panel and its editor, which registers its handle while mounted. */
 export function FileTabPanel({
   connection,
   viewKey,
@@ -23,7 +22,6 @@ export function FileTabPanel({
   readonly connection: Connection;
   readonly viewKey: WorkbenchViewKey;
   readonly file: FileTab;
-  /** The tab the Editor shows. */
   readonly activeId: string | undefined;
   readonly editors: RefObject<Map<string, FileEditorHandle>>;
   readonly shown: boolean;

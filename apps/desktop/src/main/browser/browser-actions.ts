@@ -97,7 +97,6 @@ const VIEW = "[scrollX, scrollY, innerWidth, innerHeight].map(Math.round)";
 
 const ISOLATED_WORLD = 999;
 
-/** Reads what the page shows, or the end of its console, for the person to add to the chat. */
 export async function browserExcerpt(
   contents: WebContents,
   part: "page" | "console",

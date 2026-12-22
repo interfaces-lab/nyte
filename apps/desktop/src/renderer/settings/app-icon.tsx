@@ -29,10 +29,6 @@ const styles = create({
   },
 });
 
-/**
- * The Nyte app icon, for what stands for the app or its server: the night icon in dark mode and
- * the day icon in light, as the Dock shows it.
- */
 export function NyteAppIcon(): ReactElement {
   const { dark } = useAppearance();
 

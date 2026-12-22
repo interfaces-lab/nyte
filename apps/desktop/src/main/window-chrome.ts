@@ -27,10 +27,6 @@ export function windowBackgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? "#40000000" : "#00ffffff";
 }
 
-/**
- * Keeps `window`'s material in step with the system's theme, and calls `placeButtons` when the
- * displays change, until the window closes, when it stops listening to both.
- */
 export function followSystem(window: BrowserWindow, placeButtons: () => void): void {
   const updateBackground = (): void => {
     if (window.isDestroyed()) return;

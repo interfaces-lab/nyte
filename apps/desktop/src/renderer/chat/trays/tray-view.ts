@@ -37,7 +37,6 @@ export function reduceTrays(trays: Trays, action: TrayAction): Trays {
   return { ...trays, views };
 }
 
-/** The kept view while what it shows is still listed: a list opened over agents or jobs that have all been cleared closes, and so does a cleared job's output. */
 export function showTray(
   view: TrayView,
   listed: { readonly agents: readonly string[]; readonly terminals: readonly string[] },
@@ -59,7 +58,6 @@ let trays: Trays = { views: new Map(), cleared: new Map() };
 
 const listeners = listenerSet();
 
-/** The window's trays, kept per chat so they outlast the chat's screen when its tab is switched away. */
 export const chatTrays = {
   act(action: TrayAction): void {
     trays = reduceTrays(trays, action);

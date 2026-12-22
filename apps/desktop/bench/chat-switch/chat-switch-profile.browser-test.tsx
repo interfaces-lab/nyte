@@ -13,7 +13,6 @@ const WHAT_IFS: readonly { readonly name: string; readonly shape: ChatShape }[] 
   { name: "plain answers, no tool calls", shape: { turns: 20, answers: "plain", tools: false } },
 ];
 
-/** The profile as JSON: cold opens at 0 ms by transcript size, and with lighter turns. */
 export interface ProfileReport {
   readonly window: Page["window"];
   readonly warmup: Visit;

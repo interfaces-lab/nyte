@@ -66,11 +66,6 @@ function observeTrust(connection: Connection, path: string): void {
   setPrompt({ connection, path });
 }
 
-/**
- * Offers to trust an untrusted folder when it holds something trust would load: its own skills,
- * or a context file such as `AGENTS.md` at its top. Render it only for a folder `catalog` says is
- * untrusted. It asks once per folder and app session, through {@linkcode TrustDialogHost}.
- */
 export function TrustOffer({
   connection,
   folder,
@@ -105,7 +100,6 @@ export function TrustOffer({
   return null;
 }
 
-/** The Trust Folder dialog, shown while a {@linkcode TrustOffer} is asking. */
 export function TrustDialogHost(): ReactElement | null {
   const asked = useSyncExternalStore(listeners.subscribe, () => prompt);
 

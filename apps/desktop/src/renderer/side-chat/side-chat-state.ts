@@ -16,22 +16,18 @@ export type SideChatEvent =
   | {
       readonly kind: "archive";
       readonly id: IdChat;
-      /** The parent's newest side chat as the host lists it, which still counts the one being archived. */
       readonly newest: IdChat | undefined;
-      /** What to show in place of the archived chat. */
       readonly next: SideChatShown;
     };
 
 const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
 
-/** A parent's side chats that aren't archived, oldest first. */
 export function sideChats(children: readonly ChatsRow[]): readonly ChatsRow[] {
   return children
     .filter((child) => child.side === true && child.archived !== true)
     .toSorted((left, right) => left.created_at.localeCompare(right.created_at));
 }
 
-/** What the Side Chat tab draws for a parent: what the person chose, else its newest side chat, else a blank first question. */
 export function resolveSideChat(
   kept: SideChatShown | undefined,
   newest: IdChat | undefined,
@@ -41,7 +37,6 @@ export function resolveSideChat(
   return newest === undefined ? BLANK : { kind: "chat", id: newest };
 }
 
-/** What the person chose to see for a parent after `event`. The same value back means nothing changed. */
 export function nextSideChat(
   kept: SideChatShown | undefined,
   event: SideChatEvent,

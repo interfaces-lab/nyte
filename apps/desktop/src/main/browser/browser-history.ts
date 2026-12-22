@@ -174,7 +174,6 @@ export class BrowserHistoryStore {
     this.unpublished.clear();
   }
 
-  /** Writes the unsaved visits before the app exits, which can't wait for a write to finish. */
   saveNow(): void {
     if (!this.dirty || this.current === undefined) return;
     clearTimeout(this.timer);

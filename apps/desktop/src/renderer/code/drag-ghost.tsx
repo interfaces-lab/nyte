@@ -10,7 +10,6 @@ import type { ReactElement } from "react";
 import type { Tab } from "./split-layout.ts";
 import type { DragPointer } from "./tab-drag.ts";
 
-/** The tab that follows the pointer while it is dragged between panes. */
 export function DragGhost({
   tab,
   label,

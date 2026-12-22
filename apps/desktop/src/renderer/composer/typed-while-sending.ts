@@ -2,11 +2,6 @@ import type { StoreFile } from "@nyte-ai/sdk/server";
 import { nextDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraft, ComposerView, QueuedEdit } from "@nyte-ai/sdk/view";
 
-/**
- * What the person typed into a composer after `sent` went out, since the composer stays editable
- * while a message sends. The text is what follows the sent text when they only added to it, and
- * all of it otherwise. The files are the ones attached since. Undefined when they changed nothing.
- */
 export function typedSince(sent: ComposerView, now: ComposerView): ComposerView | undefined {
   const had = new Set(sent.attachments.map((attachment) => attachment.id));
   const attachments = now.attachments.filter((attachment) => !had.has(attachment.id));
@@ -22,11 +17,6 @@ export function typedSince(sent: ComposerView, now: ComposerView): ComposerView 
   };
 }
 
-/**
- * The draft once `inbox.edit` saved the queued message as `saved`, from `sent`, the edit as it was
- * when the save went out. The edit closes, unless the person changed it while it saved: then it
- * stays open on the message as saved, holding their change to save again.
- */
 export function savedEdit(
   draft: ComposerDraft,
   sent: QueuedEdit | undefined,

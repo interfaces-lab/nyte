@@ -22,11 +22,6 @@ export function listTerminals(
   );
 }
 
-/**
- * The chat's background jobs. Picking one shows its terminal in the folder's workbench. A chat
- * without a folder has no workbench, and a job without a terminal has nothing to show there, so
- * those show the job's output here.
- */
 export function BackgroundWork({
   connection,
   chatId,
