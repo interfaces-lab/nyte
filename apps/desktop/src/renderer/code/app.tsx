@@ -33,6 +33,7 @@ import {
   shortcutCommand,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
+import { COMPOSER_ANCHOR } from "../screens/chat-dock.stylex.ts";
 import { WindowSwitch } from "../shell/window-switch.tsx";
 import { ChatDock, useChatDock } from "./chat-dock.tsx";
 import { CommandMenu } from "./command-menu.tsx";
@@ -849,7 +850,7 @@ export function App({
             pointer={tabDrag.pointer}
           />
         )}
-        <ToastStack />
+        <ToastStack above={COMPOSER_ANCHOR} />
         <WindowHead
           sidebarOpen={sidebarOpen}
           mac={mac}

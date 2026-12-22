@@ -2,7 +2,7 @@
 
 Import from `@nyte-ai/ui/toast`.
 
-A short notice that appears in a stack and goes away on its own. Use it for the outcome of work the user didn't just watch finish, such as a background save that failed. Show one with `toast.add`.
+A short notice that appears in a stack. It goes away on its own, unless it is a warning or an error. Use it for the outcome of work the user didn't just watch finish, such as a background save that failed. Show one with `toast.add`.
 
 ## Usage
 
@@ -13,7 +13,7 @@ A short notice that appears in a stack and goes away on its own. Use it for the 
 - For work that takes a while, use `toast.promise`, or add a `loading` toast with `timeout: 0` and close it with `toast.close(id)` when the work ends.
 - Don't toast a change the user can already see, such as a switch they just flipped.
 - Don't give each call a fresh `id`. Without an `id`, adding the same toast while it still shows counts it up, such as "×3", instead of stacking copies.
-- Don't rely on a `success` or `info` toast for anything the user must act on. Those are gone once they leave the stack. Only `warning` and `error` toasts are kept, for `useHeldToasts`.
+- Don't rely on a `success` or `info` toast for anything the user must act on. Those leave by themselves. Only `warning` and `error` toasts stay until they are dismissed.
 - Don't render a second `ToastStack` to show toasts in two places. Only the first one mounted shows toasts.
 
 ## Accessibility
@@ -32,16 +32,6 @@ Connects `toast` to the toasts on screen. Wrap the app in one. It shows at most 
 
 ## `ToastStack`
 
-Where the toasts show. By default they hang below `anchor`, or at the top end corner of the window when there is no anchor. Older toasts tuck behind the newest one and fan out while the pointer is over them.
+Where the toasts show: stacked up from the bottom end corner of the window. Older toasts tuck behind the newest one and fan out while the pointer is over them. Swiping a toast down or right dismisses it.
 
-- `anchor` (`string`): The CSS anchor name of the element the toasts hang below, such as `--nyte-needs-you`. Give that element the same `anchorName`.
-- `placement` (`"anchor" | "corner"`, default `"anchor"`): Where the stack sits.
-  - `"anchor"`: Below `anchor`. Swiping a toast up or right dismisses it.
-  - `"corner"`: In the window's bottom end corner, for when the anchor is out of sight. Swiping a toast down or right dismisses it.
-- `hidden` (`boolean`, default `false`): Hides the stack while keeping its toasts, such as while a panel lists the same notices.
-
-## `ToastGlyph`
-
-The icon a toast shows for its `type`. Use it to list toasts outside the stack, such as held ones in a notifications panel.
-
-- `type` (`string | undefined`, required): The toast's type. `success`, `error`, `warning` and `info` show a coloured status icon, `loading` shows a spinner, and anything else shows a gray info icon.
+- `above` (`string`): The CSS anchor name of an element at the bottom of the window that the toasts stay clear of, such as a composer. Give that element the same `anchorName`.

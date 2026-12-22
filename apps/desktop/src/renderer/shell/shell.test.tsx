@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ShellLayout } from "./layout.tsx";
 
 describe("ShellLayout", () => {
-  it("puts the bell at the sidebar's head, and only the toggle over the window", () => {
+  it("puts the window switch at the sidebar's head, and only the toggle over the window", () => {
     const html = renderToStaticMarkup(
       <ShellLayout
         sidebarOpen
@@ -12,7 +12,7 @@ describe("ShellLayout", () => {
         onSidebarWidthChange={() => undefined}
         onCloseAbout={() => undefined}
         mac
-        bell={<span>Needs You, 1 item</span>}
+        codeSwitch={<span>Window switch</span>}
         sidebar={<div>Sidebar Content</div>}
       >
         <div>Main Content</div>
@@ -21,8 +21,8 @@ describe("ShellLayout", () => {
 
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("<header");
-    const order = ["Needs You, 1 item", "Sidebar Content", "Main Content", "Hide sidebar"].map(
-      (part) => html.indexOf(part),
+    const order = ["Window switch", "Sidebar Content", "Main Content", "Hide sidebar"].map((part) =>
+      html.indexOf(part),
     );
 
     expect(order[0]).toBeGreaterThan(-1);
@@ -39,7 +39,7 @@ describe("ShellLayout", () => {
         onCloseAbout={() => undefined}
         mac
         attention
-        bell={<span>Needs You, 1 item</span>}
+        codeSwitch={<span>Window switch</span>}
         sidebar={<div>Hidden Sidebar</div>}
       >
         <div>Full Width Main</div>
@@ -47,7 +47,7 @@ describe("ShellLayout", () => {
     );
 
     expect(html).toContain("Show sidebar, a chat needs you");
-    expect(html).toMatch(/inert=""[^>]*>(<[^>]+>)*Needs You, 1 item/);
+    expect(html).toMatch(/inert=""[^>]*>(<[^>]+>)*Window switch/);
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("Full Width Main");
     expect(html).not.toContain('role="tablist"');

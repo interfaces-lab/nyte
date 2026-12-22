@@ -12,7 +12,7 @@ import { titlebarStyles as styles } from "./titlebar.stylex.ts";
  * pinned to the window. They stay where they are while the sidebar opens and closes under them.
  * The toggle lies over the window, so whichever row is first there starts past it.
  *
- * `attention` marks the toggle while the sidebar is hidden, since the bell is hidden with it.
+ * `attention` marks the toggle while the sidebar is hidden, since the chats that wait are listed there.
  */
 export function WindowHead({
   sidebarOpen,
@@ -59,8 +59,8 @@ export function WindowHead({
 
 /**
  * The sidebar's first row, under the traffic lights and the toggle: a strip the window moves by,
- * with the sidebar's own controls (the switch to the app's other window, the Needs You bell, the
- * editor's sidebar views) at its end. They belong to the sidebar, so hiding it hides them.
+ * with the sidebar's own controls (the switch to the app's other window, the editor's sidebar
+ * views) beside them. They belong to the sidebar, so hiding it hides them.
  */
 export function SidebarHead({
   open,

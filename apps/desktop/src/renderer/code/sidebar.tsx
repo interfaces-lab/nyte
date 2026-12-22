@@ -5,9 +5,9 @@ import type { ReactElement, ReactNode } from "react";
 import { SidebarHead } from "../shell/titlebar.tsx";
 import { sidebar } from "../theme/schema.stylex.ts";
 
-const SIDEBAR_MIN = 180;
+const SIDEBAR_MIN = 250;
 const SIDEBAR_MAX = 420;
-const SIDEBAR_DEFAULT = 248;
+const SIDEBAR_DEFAULT = 250;
 const SIDEBAR_STEP = 16;
 
 function clampSidebar(width: number): number {

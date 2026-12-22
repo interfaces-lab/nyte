@@ -1,4 +1,4 @@
-import { ToastProvider } from "@nyte-ai/ui/toast";
+import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
@@ -8,13 +8,14 @@ import { AboutDialog } from "./about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import { persisted } from "../lib/persisted.ts";
+import { COMPOSER_ANCHOR } from "../screens/chat-dock.stylex.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
 import { cardSurface } from "./pane-chrome.tsx";
 import { titlebarStyles } from "./titlebar.stylex.ts";
 import { SidebarHead, WindowHead } from "./titlebar.tsx";
 
-export const SIDEBAR_DEFAULT_WIDTH = 240;
+export const SIDEBAR_DEFAULT_WIDTH = 250;
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_MAX_WIDTH = 420;
 const SIDEBAR_STEP = 16;
@@ -44,12 +45,7 @@ export interface ShellLayoutProps {
   readonly mac: boolean;
   /** The Nyte | Code switch, where the client has Nyte Code. */
   readonly codeSwitch?: ReactNode;
-  /** The Needs You bell. */
-  readonly bell?: ReactNode;
-  /**
-   * Whether a chat waits on the person. It marks the sidebar toggle while the sidebar, and the bell
-   * with it, is hidden.
-   */
+  /** Whether a chat waits on the person. It marks the sidebar toggle while the sidebar is hidden. */
   readonly attention?: boolean;
   /** The content draws its own cards on the window, as chat panes and their workbench do. Otherwise one card holds it. */
   readonly cards?: boolean;
@@ -65,8 +61,8 @@ export interface ShellLayoutProps {
  * above them. The first card row is level with the traffic lights, and the window's head lies
  * over its start.
  *
- * Hiding the sidebar is focus mode: the stage slides over it, and the switch and the bell at its
- * head are covered with it. Only the lights and the toggle stay.
+ * Hiding the sidebar is focus mode: the stage slides over it, and the switch at its head is
+ * covered with it. Only the lights and the toggle stay.
  *
  * The head comes last in the tree, after every drag strip it lies over. Where app regions overlap,
  * Electron takes the later one, so a strip after the head would drag the window from its buttons.
@@ -78,7 +74,6 @@ export function ShellLayout({
   onToggleSidebar,
   mac,
   codeSwitch,
-  bell,
   attention = false,
   cards = false,
   sidebar,
@@ -104,7 +99,6 @@ export function ShellLayout({
           >
             <SidebarHead open={sidebarOpen} width={width}>
               {codeSwitch}
-              {bell}
             </SidebarHead>
             <div {...props(styles.railSeat)}>
               <div {...props(styles.railClip)}>
@@ -159,6 +153,7 @@ export function ShellLayout({
             onToggleSidebar={onToggleSidebar}
             attention={attention}
           />
+          <ToastStack above={COMPOSER_ANCHOR} />
           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
         </div>
       </ToastProvider>

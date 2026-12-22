@@ -34,7 +34,6 @@ import { ChatDragGhost, chatLayoutMinWidth, ChatPanes } from "./shell/chat-panes
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
 import { ConnectionBanner } from "./shell/connection-banner.tsx";
 import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
-import { NeedsYou } from "./shell/needs-you.tsx";
 import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
 import { workbench } from "./workbench/store.ts";
@@ -314,7 +313,7 @@ export function App({
     }
   };
 
-  const attention = useAttention({
+  useAttention({
     rows: chatsFeed.status === "ready" ? chats : undefined,
     records: activityFeed.status === "ready" ? activityFeed.data.records : undefined,
     settings: settingsFeed.status === "ready" ? settingsFeed.data.settings : undefined,
@@ -514,7 +513,7 @@ export function App({
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         mac={mac}
-        attention={attention.waiting.length > 0}
+        attention={blocked.blockedChatIds.size > 0}
         codeSwitch={
           window.nyteCode === undefined ? undefined : (
             <WindowSwitch
@@ -523,14 +522,6 @@ export function App({
               onSwitch={() => fire(openCode(workbenchFolder ?? draftFolder, codeChat))}
             />
           )
-        }
-        bell={
-          <NeedsYou
-            waiting={attention.waiting}
-            urgent={attention.urgent}
-            onDismissWaiting={attention.dismiss}
-            covered={!sidebarOpen}
-          />
         }
         banner={<ConnectionBanner connection={connection} />}
         about={aboutInfo}

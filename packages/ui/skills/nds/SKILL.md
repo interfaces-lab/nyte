@@ -241,7 +241,7 @@ Look at the result, then check in this order and fix the biggest problem first:
 - [Table](components/table.md), `@nyte-ai/ui/table`: Shows rows of data in columns.
 - [Tabs](components/tabs.md), `@nyte-ai/ui/tabs`: Switches between views that share one place on screen.
 - [Text](components/text.md), `@nyte-ai/ui/text`: Text in one of the type scale's sizes and a tone, such as a caption under a title, a timestamp or a status line. React Native too.
-- [Toast](components/toast.md), `@nyte-ai/ui/toast`: A short notice that appears in a stack and goes away on its own.
+- [Toast](components/toast.md), `@nyte-ai/ui/toast`: A short notice that appears in a stack.
 - [Toggle](components/toggle.md), `@nyte-ai/ui/toggle`: A button that stays pressed until it's pressed again.
 - [Toggle group](components/toggle-group.md), `@nyte-ai/ui/toggle-group`: Joins a few toggles in one frame.
 - [Toolbar](components/toolbar.md), `@nyte-ai/ui/toolbar`: A row of buttons and toggles that takes one tab stop, with arrow keys to move between them.

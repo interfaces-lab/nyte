@@ -7,6 +7,8 @@ const START_PAST_TRAFFIC_LIGHTS = `max(${shell.trafficLightInset}, 10px)`;
 
 const HEAD_BLOCK_START = `calc(${shell.cardInset} - 1px)`;
 
+const START_BESIDE_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s1})`;
+
 const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
 
 export const titlebarStyles = create({
@@ -28,7 +30,7 @@ export const titlebarStyles = create({
     flexShrink: 0,
     WebkitAppRegion: "no-drag",
   },
-  /** Something waits on the person while the sidebar, and its bell, is hidden. */
+  /** Something waits on the person where the list that says so is out of sight. */
   attention: {
     position: "absolute",
     insetBlockStart: space.s0_5,
@@ -49,8 +51,10 @@ export const titlebarStyles = create({
     WebkitAppRegion: "drag",
   },
   /**
-   * The sidebar's own controls, ending where its rows end. The row keeps the open sidebar's width
-   * while the card slides over it, so its controls are covered where they stand.
+   * The sidebar's own controls. The first starts right after the window's toggle, so the switch
+   * between Nyte and Nyte Code stands in the same place in both, whatever comes after it. The row
+   * keeps the open sidebar's width while the card slides over it, so its controls are covered where
+   * they stand.
    */
   sidebarControls: (width: number) => ({
     position: "absolute",
@@ -58,11 +62,12 @@ export const titlebarStyles = create({
     insetInlineStart: 0,
     display: "flex",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     gap: space.s1,
     boxSizing: "border-box",
     width,
     height: shell.headerHeight,
+    paddingInlineStart: START_BESIDE_HEAD,
     paddingInlineEnd: sidebar.gutter,
   }),
   /** Hidden once the card has covered them. */

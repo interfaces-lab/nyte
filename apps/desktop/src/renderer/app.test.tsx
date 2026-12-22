@@ -348,7 +348,7 @@ test("the one layout has no tab row: its pane's header carries the title and the
   expect(header?.querySelector('[aria-label="Close Pane"]')).toBeNull();
 });
 
-test("the sidebar's head holds the Nyte | Code switch and the bell, and Settings is a row", async () => {
+test("the sidebar's head holds only the Nyte | Code switch, and Settings is a row", async () => {
   Object.assign(window, { nyteCode: { open: () => undefined } });
   mounted.push(() => {
     delete window.nyteCode;
@@ -366,7 +366,6 @@ test("the sidebar's head holds the Nyte | Code switch and the bell, and Settings
   ).toEqual([
     ["Nyte", "true"],
     ["Nyte Code", "false"],
-    ["Needs You", null],
   ]);
   const rows = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-label"]')].map(
     (label) => label.textContent,

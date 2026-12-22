@@ -4,7 +4,7 @@ export const doc: ComponentDoc<typeof import("./toast.tsx")> = {
   status: "public",
   title: "Toast",
   summary:
-    "A short notice that appears in a stack and goes away on its own. Use it for the outcome of work the user didn't just watch finish, such as a background save that failed. Show one with `toast.add`.",
+    "A short notice that appears in a stack. It goes away on its own, unless it is a warning or an error. Use it for the outcome of work the user didn't just watch finish, such as a background save that failed. Show one with `toast.add`.",
   guidance: {
     do: [
       "Render one `ToastProvider` around the app and one `ToastStack` inside it. Then call `toast.add({ type, title })` from anywhere.",
@@ -16,7 +16,7 @@ export const doc: ComponentDoc<typeof import("./toast.tsx")> = {
     dont: [
       "Don't toast a change the user can already see, such as a switch they just flipped.",
       'Don\'t give each call a fresh `id`. Without an `id`, adding the same toast while it still shows counts it up, such as "×3", instead of stacking copies.',
-      "Don't rely on a `success` or `info` toast for anything the user must act on. Those are gone once they leave the stack. Only `warning` and `error` toasts are kept, for `useHeldToasts`.",
+      "Don't rely on a `success` or `info` toast for anything the user must act on. Those leave by themselves. Only `warning` and `error` toasts stay until they are dismissed.",
       "Don't render a second `ToastStack` to show toasts in two places. Only the first one mounted shows toasts.",
     ],
   },
@@ -35,38 +35,12 @@ export const doc: ComponentDoc<typeof import("./toast.tsx")> = {
     },
     ToastStack: {
       summary:
-        "Where the toasts show. By default they hang below `anchor`, or at the top end corner of the window when there is no anchor. Older toasts tuck behind the newest one and fan out while the pointer is over them.",
+        "Where the toasts show: stacked up from the bottom end corner of the window. Older toasts tuck behind the newest one and fan out while the pointer is over them. Swiping a toast down or right dismisses it.",
       props: {
-        anchor: {
+        above: {
           description:
-            "The CSS anchor name of the element the toasts hang below, such as `--nyte-needs-you`. Give that element the same `anchorName`.",
+            "The CSS anchor name of an element at the bottom of the window that the toasts stay clear of, such as a composer. Give that element the same `anchorName`.",
           type: "string",
-        },
-        placement: {
-          description: "Where the stack sits.",
-          values: {
-            anchor: "Below `anchor`. Swiping a toast up or right dismisses it.",
-            corner:
-              "In the window's bottom end corner, for when the anchor is out of sight. Swiping a toast down or right dismisses it.",
-          },
-          default: "anchor",
-        },
-        hidden: {
-          description:
-            "Hides the stack while keeping its toasts, such as while a panel lists the same notices.",
-          default: false,
-        },
-      },
-    },
-    ToastGlyph: {
-      summary:
-        "The icon a toast shows for its `type`. Use it to list toasts outside the stack, such as held ones in a notifications panel.",
-      props: {
-        type: {
-          description:
-            "The toast's type. `success`, `error`, `warning` and `info` show a coloured status icon, `loading` shows a spinner, and anything else shows a gray info icon.",
-          type: "string | undefined",
-          required: true,
         },
       },
     },
