@@ -204,9 +204,14 @@ test("Custom's Dark tab edits dark mode without repainting a light window", asyn
   act(() => dark?.click());
   await settle();
   pick(host, 'input[name="accent-dark"][value="#179c5a"]');
+  slide(host, "Contrast", 70);
 
-  expect(preferences.palette.get().dark).toMatchObject({ preset: "custom", accent: "#179c5a" });
-  expect(preferences.palette.get().light.accent).not.toBe("#179c5a");
+  expect(preferences.palette.get().dark).toMatchObject({
+    preset: "custom",
+    accent: "#179c5a",
+    contrast: 70,
+  });
+  expect(preferences.palette.get().light).toMatchObject({ accent: "#3884d2", contrast: 30 });
   expect(root.style.getPropertyValue("--nyte-theme-0")).toBe(painted);
 });
 

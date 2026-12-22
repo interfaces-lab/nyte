@@ -218,11 +218,19 @@ test("a changed preference repaints this window and is kept for the next one", a
   });
 });
 
-test("a preference changed in another window repaints this one", async () => {
+test("a late event from another window repaints with the newest value and writes nothing back", async () => {
   await boot({ uiFontSize: 13 });
-  const newValue = JSON.stringify({ uiFontSize: 16 });
+  const newest = JSON.stringify({ uiFontSize: 16 });
 
-  window.dispatchEvent(new StorageEvent("storage", { key: APPEARANCE, newValue }));
+  localStorage.setItem(APPEARANCE, newest);
+  window.dispatchEvent(
+    new StorageEvent("storage", {
+      key: APPEARANCE,
+      newValue: JSON.stringify({ uiFontSize: 14 }),
+      storageArea: localStorage,
+    }),
+  );
 
+  expect(localStorage.getItem(APPEARANCE)).toBe(newest);
   expect(variable("--nyte-font-size-base")).toBe("16px");
 });

@@ -186,12 +186,6 @@ export const preferences = {
   codeFont: definePreference("codeFont", CodeFontSchema, "system"),
   uiFontSize: definePreference("uiFontSize", integer(12, 16), 13),
   codeFontSize: definePreference("codeFontSize", integer(11, 15), 12),
-  fontSmoothing: definePreference(
-    "fontSmoothing",
-    Type.Enum(["antialiased", "auto"]),
-    "antialiased",
-  ),
-  reduceTransparency: definePreference("reduceTransparency", Type.Boolean(), false),
   codeBlockWordWrap: definePreference("codeBlockWordWrap", Type.Boolean(), false),
   fullWidthChat: definePreference("fullWidthChat", Type.Boolean(), false),
 } as const;
@@ -277,12 +271,6 @@ function watch(): Appearance {
   systemAccent.subscribe(refresh);
   colorScheme.addEventListener("change", refresh);
   subscribeSystemTransparency(refresh);
-  window.addEventListener("storage", (event) => {
-    if (event.key !== APPEARANCE || event.newValue === null) return;
-    const next: unknown = JSON.parse(event.newValue);
-
-    if (Value.Check(StoredRecord, next)) stored.set(next);
-  });
 
   return read();
 }

@@ -277,20 +277,19 @@ function RowSlider({
   label,
   value,
   valueText,
-  max = 100,
-  disabled = false,
+  max,
+  disabled,
   onChange,
 }: {
   readonly label: string;
   readonly value: number;
-  readonly valueText: string;
+  readonly valueText?: string;
   readonly max?: number;
   readonly disabled?: boolean;
   readonly onChange: (value: number) => void;
 }): ReactElement {
   return (
     <Slider.Root
-      min={0}
       max={max}
       value={value}
       disabled={disabled}
@@ -303,21 +302,6 @@ function RowSlider({
         </Slider.Track>
       </Slider.Control>
     </Slider.Root>
-  );
-}
-
-function SharedContrastRow({ shown }: { readonly shown: ThemeMode }): ReactElement {
-  const palette = usePersisted(preferences.palette);
-
-  return (
-    <SettingsRow title="Contrast" controlWidth="wide">
-      <RowSlider
-        label="Contrast"
-        value={palette[shown].contrast}
-        valueText={String(palette[shown].contrast)}
-        onChange={(contrast) => changeBoth({ contrast })}
-      />
-    </SettingsRow>
   );
 }
 
@@ -525,7 +509,13 @@ function AccentRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
   );
 }
 
-function ContrastRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
+function ContrastRow({
+  mode,
+  shared = false,
+}: {
+  readonly mode: ThemeMode;
+  readonly shared?: boolean;
+}): ReactElement {
   const { theme, change } = useModeTheme(mode);
 
   return (
@@ -533,8 +523,7 @@ function ContrastRow({ mode }: { readonly mode: ThemeMode }): ReactElement {
       <RowSlider
         label="Contrast"
         value={theme.contrast}
-        valueText={String(theme.contrast)}
-        onChange={(contrast) => change({ contrast })}
+        onChange={(contrast) => (shared ? changeBoth({ contrast }) : change({ contrast }))}
       />
     </SettingsRow>
   );
@@ -677,7 +666,7 @@ function ThemeSection(): ReactElement {
       ) : (
         <>
           <SharedAccentRow shown={shown} />
-          <SharedContrastRow shown={shown} />
+          <ContrastRow mode={shown} shared />
         </>
       )}
       <AdvancedTheme />
