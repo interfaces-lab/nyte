@@ -9,7 +9,7 @@ export interface Memory {
   readonly allocate: (size: number) => number;
   readonly growable: (initial: number) => Growable;
   readonly handle: (create: (slot: number) => number, what: string) => number;
-  readonly copy: (pointer: number, length: number) => Uint8Array;
+  readonly copy: (pointer: number, length: number) => Uint8Array<ArrayBuffer>;
   readonly text: (pointer: number, length: number) => string;
   readonly sized: (pointer: number, struct: SizedStruct) => number;
 }

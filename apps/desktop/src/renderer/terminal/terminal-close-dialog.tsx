@@ -5,10 +5,9 @@ import {
   confirmTerminalClose,
   dismissTerminalClose,
   pendingTerminalClose,
-} from "../workbench/close-tab.ts";
+} from "./terminal-close.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 
-/** Asks before closing a terminal whose shell is running a program, the old dock's dialog. */
 export function TerminalCloseDialog({
   viewKey,
   finalFocus,

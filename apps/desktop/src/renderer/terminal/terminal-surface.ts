@@ -10,8 +10,8 @@ import type {
 import { colorScheme, terminalAppearance } from "./terminal-appearance.ts";
 import type { TerminalLink } from "./terminal-links.ts";
 import { createRenderer, measureCell } from "./terminal-renderer.ts";
+import { restTerminal } from "./resting-terminal.ts";
 
-/** A grid of `cols` by `rows` cells of `cell` CSS pixels. */
 interface GridSize {
   readonly cols: number;
   readonly rows: number;
@@ -24,35 +24,26 @@ export interface TerminalSurface {
   cell(): CellSize;
   draw(full: boolean): void;
   fit(): void;
-  /** The grid the element holds, as last measured. */
   fitted(): GridSize;
-  /** Gives the terminal a new grid, reflowing its lines. */
   resize(size: GridSize): void;
+  asleep(): boolean;
+  wake(): Promise<void> | undefined;
   show(): void;
   hide(): void;
   focus(focused: boolean): void;
   restartBlink(): void;
   showLink(link: TerminalLink | null): void;
-  /**
-   * Drops the screen for a libghostty snapshot of another's, at the size it was taken; an empty
-   * one starts a blank screen. `terminal` stays the same object and follows the new screen.
-   */
   restore(snapshot: Uint8Array): Promise<void>;
   dispose(): void;
 }
 
 interface SurfaceOptions {
-  /**
-   * What sizes the grid: the element, at once, or a program's terminal, whose grid waits for `resize` until the program
-   * has the new size, so output it wrote for one width never lands in a grid of another.
-   */
   readonly grid: "element" | "program";
   readonly cursor: "shell" | "none" | "always";
   readonly newlineMode: boolean;
   readonly reply: (bytes: Uint8Array) => void;
   readonly title: (title: string) => void;
   readonly painted: (cursor: Cursor | null) => void;
-  /** The grid the element holds changed. */
   readonly resized: () => void;
 }
 
@@ -110,13 +101,20 @@ export async function openTerminalSurface(
     effects: { reply: options.reply, title: options.title, colorScheme },
   });
 
-  let current = await createTerminal(engine, {
-    ...settings(),
-    cols: fitted.cols,
-    rows: fitted.rows,
-  });
+  const resting = restTerminal(
+    await createTerminal(engine, { ...settings(), cols: fitted.cols, rows: fitted.rows }),
+    {
+      shown: () => shown,
+      restore: (snapshot) => restoreTerminal(engine, snapshot, settings()),
+      woken() {
+        terminal.resize(grid.cols, grid.rows, grid.cell);
+        repaint = "full";
+        render();
+      },
+    },
+  );
 
-  const terminal = followCurrent(() => current);
+  const terminal = resting.terminal;
 
   element.append(canvas);
 
@@ -188,6 +186,7 @@ export async function openTerminalSurface(
   const resizeGrid = (size: GridSize): void => {
     if (sameGrid(size, grid)) return;
     grid = size;
+    if (resting.asleep()) return;
     terminal.resize(size.cols, size.rows, size.cell);
     draw(true);
   };
@@ -227,6 +226,8 @@ export async function openTerminalSurface(
   const render = (): void => {
     cancelAnimationFrame(tick);
     tick = 0;
+
+    if (resting.asleep()) return;
     applyRestyle();
 
     if (!shown) return;
@@ -242,12 +243,16 @@ export async function openTerminalSurface(
   const draw = (full: boolean): void => {
     repaint = full || repaint === "full" ? "full" : "changed";
 
+    resting.used();
+
     if (shown) schedule();
   };
 
   const requestRestyle = (next: Exclude<Restyle, "none">): void => {
     restyle = restyle === "metrics" ? "metrics" : next;
-    schedule();
+
+    if (resting.asleep()) void resting.wake()?.catch(() => undefined);
+    else schedule();
   };
 
   const fitNow = (): void => {
@@ -287,6 +292,8 @@ export async function openTerminalSurface(
     fit: fitNow,
     fitted: () => fitted,
     resize: resizeGrid,
+    asleep: () => resting.asleep(),
+    wake: () => resting.wake(),
     show() {
       shown = true;
       layoutDirty = true;
@@ -300,6 +307,7 @@ export async function openTerminalSurface(
       clearTimeout(heldTimer);
       stopBlink();
       renderer.release();
+      resting.used();
     },
     focus(value) {
       focused = value;
@@ -315,13 +323,13 @@ export async function openTerminalSurface(
       draw(false);
     },
     async restore(snapshot) {
-      const next =
+      const next = await resting.replace(() =>
         snapshot.length === 0
-          ? await createTerminal(engine, { ...settings(), cols: grid.cols, rows: grid.rows })
-          : await restoreTerminal(engine, snapshot, settings());
-      const previous = current;
-      current = next;
-      previous.dispose();
+          ? createTerminal(engine, { ...settings(), cols: grid.cols, rows: grid.rows })
+          : restoreTerminal(engine, snapshot, settings()),
+      );
+
+      if (next === undefined) return;
       grid = { cols: next.cols, rows: next.rows, cell: cell() };
       next.resize(grid.cols, grid.rows, grid.cell);
       draw(true);
@@ -335,7 +343,7 @@ export async function openTerminalSurface(
       resolution.removeEventListener("change", resolutionChanged);
       document.fonts.removeEventListener("loadingdone", fontsLoaded);
       shown = false;
-      current.dispose();
+      resting.dispose();
       canvas.remove();
     },
   };
@@ -362,43 +370,4 @@ function sameGrid(first: GridSize, second: GridSize): boolean {
     first.cell.width === second.cell.width &&
     first.cell.height === second.cell.height
   );
-}
-
-function followCurrent(current: () => Terminal): Terminal {
-  return {
-    get cols() {
-      return current().cols;
-    },
-    get rows() {
-      return current().rows;
-    },
-    get screen() {
-      return current().screen;
-    },
-    write: (bytes) => current().write(bytes),
-    resize: (cols, rows, cell) => current().resize(cols, rows, cell),
-    reset: () => current().reset(),
-    setPalette: (palette) => current().setPalette(palette),
-    setScrollback: (lines) => current().setScrollback(lines),
-    setCursor: (cursor) => current().setCursor(cursor),
-    colorSchemeChanged: (scheme) => current().colorSchemeChanged(scheme),
-    frame: (full) => current().frame(full),
-    scrollbar: () => current().scrollbar(),
-    scroll: (delta) => current().scroll(delta),
-    scrollToBottom: () => current().scrollToBottom(),
-    key: (input) => current().key(input),
-    mouseTracking: () => current().mouseTracking(),
-    alternateScroll: () => current().alternateScroll(),
-    mouse: (input) => current().mouse(input),
-    focus: (focused) => current().focus(focused),
-    paste: (text) => current().paste(text),
-    select: (input) => current().select(input),
-    clearSelection: () => current().clearSelection(),
-    hasSelection: () => current().hasSelection(),
-    selectionText: () => current().selectionText(),
-    selectionTop: () => current().selectionTop(),
-    hyperlink: (col, row) => current().hyperlink(col, row),
-    markCursorLine: () => current().markCursorLine(),
-    dispose: () => current().dispose(),
-  };
 }

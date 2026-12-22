@@ -9,7 +9,6 @@ interface InputHost {
   takesInput(): boolean;
   send(bytes: Uint8Array): void;
   typed(): void;
-  submitted(): void;
   focused(focused: boolean): void;
   copy(): void;
 }
@@ -92,7 +91,6 @@ export function attachInput(host: InputHost): () => void {
     event.preventDefault();
     reportedPresses.add(event.code);
 
-    if (event.key === "Enter" && !event.shiftKey && !event.repeat) host.submitted();
     emit(bytes);
   };
 
@@ -144,7 +142,6 @@ export function attachInput(host: InputHost): () => void {
     if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
       event.preventDefault();
       commit();
-      host.submitted();
       emit(Uint8Array.of(0x0d));
     }
   };

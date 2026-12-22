@@ -96,12 +96,12 @@ function fakeSocket(path: string, protocol: string) {
       out.set(named, 6);
       frame(out);
     },
-    exit(code: number) {
+    exit(code: number | null) {
       const out = new Uint8Array(14);
       const view = new DataView(out.buffer);
       out[0] = 0x13;
-      out[1] = 1;
-      view.setInt32(2, code, true);
+      out[1] = code === null ? 0 : 1;
+      view.setInt32(2, code ?? 0, true);
       view.setBigInt64(6, 1n, true);
       frame(out);
       closed = true;
@@ -377,13 +377,36 @@ describe("shell terminals", () => {
     expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
   });
 
+  test("a stopping server resets the lane, and the shell follows the next server's", async () => {
+    vi.useFakeTimers();
+    const terminals: { readonly id: string }[] = [];
+    const fake = fakeHost({ "terminals.watch": () => ({ cursor: "c", terminals }) });
+    const { id, terminal } = await openShell(fake.host);
+    const before = await fake.socket(0);
+
+    terminals.push({ id: terminal });
+    before.open();
+    before.welcome();
+    before.drop(4012);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "lost" } });
+    await vi.advanceTimersByTimeAsync(300);
+
+    const after = await fake.socket(1);
+    after.open();
+    after.welcome();
+    after.snapshot(6, 0);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
   test("a shell the server no longer has fails, and Try Again starts one under the same ID", async () => {
-    const fake = fakeHost();
+    vi.useFakeTimers();
+    const fake = fakeHost({ "terminals.watch": () => ({ cursor: "c", terminals: [] }) });
     const { id, terminal } = await openShell(fake.host);
     const socket = await fake.socket(0);
     socket.open();
     socket.welcome();
     socket.drop(4012);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(getTerminal(id)).toMatchObject({
       state: { kind: "failed", message: "This terminal was closed on the server." },
@@ -413,6 +436,26 @@ describe("shell terminals", () => {
     second.open();
     expect(second.hello()).toMatchObject({ after: -1 });
     expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+  });
+
+  test("a shell that ended with its server starts again by itself, and one that exited doesn't", async () => {
+    const fake = fakeHost();
+    const { id, terminal } = await openShell(fake.host);
+    const first = await fake.socket(0);
+    first.open();
+    first.welcome();
+    first.snapshot(1, 0);
+    first.exit(null);
+    const second = await fake.socket(1);
+    second.open();
+
+    expect(fake.called("terminals.rerun").map((call) => call.params)).toEqual([{ id: terminal }]);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "running" } });
+    second.welcome();
+    second.snapshot(1, 0);
+    second.exit(0);
+    expect(fake.called("terminals.rerun")).toHaveLength(1);
+    expect(getTerminal(id)).toMatchObject({ state: { kind: "exited", exitCode: 0 } });
   });
 
   test("closing a shell stops it and removes it from the server", async () => {
@@ -541,13 +584,15 @@ describe("job terminals", () => {
   });
 
   test("a job the server no longer has says so", async () => {
-    const fake = fakeHost();
+    vi.useFakeTimers();
+    const fake = fakeHost({ "terminals.watch": () => ({ cursor: "c", terminals: [] }) });
     const { id, terminal } = ids();
 
     terminalActions.openJob({ id, host: fake.host, terminal, title: "sleep" });
     const socket = await fake.socket(0);
     socket.open();
     socket.drop(4012);
+    await vi.advanceTimersByTimeAsync(0);
     expect(getTerminal(id)).toMatchObject({
       stream: { kind: "failed", message: "The server no longer has this job." },
     });

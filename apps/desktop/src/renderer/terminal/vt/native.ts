@@ -5,6 +5,7 @@ const functions = [
   "ghostty_wasm_take_opaque",
   "ghostty_sys_set",
   "ghostty_terminal_new",
+  "ghostty_snapshot_encode_alloc",
   "ghostty_snapshot_decoder_new_buf",
   "ghostty_snapshot_decoder_decode",
   "ghostty_terminal_resize",
@@ -64,6 +65,7 @@ const functions = [
 const rowReaders = ["ghostty_row_get"] as const;
 
 const procedures = [
+  "ghostty_free",
   "ghostty_wasm_free",
   "ghostty_terminal_free",
   "ghostty_snapshot_decoder_free",

@@ -6,6 +6,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import { useSyncExternalStore } from "react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { WorkbenchTabId } from "../workbench/model.ts";
+import { holdsTerminal, LANE_RESET } from "./holds-terminal.ts";
 import { createTerminalReader } from "./terminal-output.ts";
 import type { OscNotice } from "./terminal-notifications.ts";
 import type { ProgramRecord } from "./terminal-program-status.ts";
@@ -33,15 +34,11 @@ type TerminalStreamState =
   | { readonly kind: "connected" }
   | { readonly kind: "failed"; readonly message: string };
 
-/** The terminal's size and whose it is, as the server's last SIZE said. */
 export interface TerminalSize {
   readonly columns: number;
   readonly rows: number;
-  /** This tab owns the size. */
   readonly yours: boolean;
-  /** The device the terminal is sized for, or the server's machine when none owns it. */
   readonly owner: string;
-  /** The server has answered a size this tab asked for since it last connected. */
   readonly settled: boolean;
 }
 
@@ -69,12 +66,9 @@ interface JobTerminalTab extends TerminalTabFields {
 
 export type TerminalTab = ShellTerminalTab | JobTerminalTab;
 
-/** Where a terminal's output lands: the tab's emulator, once it has one. Calls come in stream order. */
 export interface TerminalOutput {
-  /** Drop what you hold and show this libghostty snapshot; empty is a blank screen. */
   restore(snapshot: Uint8Array): void;
   write(data: Uint8Array): void;
-  /** The terminal's grid is now this size: output from here on is printed for it. */
   size(columns: number, rows: number): void;
   update(tab: TerminalTab): void;
   visible(): boolean;
@@ -115,9 +109,9 @@ const KEPT_OUTPUT = 64 * 1024;
 
 const RETRY_FIRST_MS = 250;
 
-const RETRY_MOST_MS = 5000;
+const START_AGAIN_MS = [0, 250, 500, 1000, 2000, 4000];
 
-const GONE = 4012;
+const RETRY_MOST_MS = 5000;
 
 const TERMINAL_NOTICE_LIMITS = { title: 256, body: 1024 } as const;
 
@@ -174,16 +168,16 @@ function getSnapshot(): TerminalSnapshot {
   return snapshot;
 }
 
-/** Every open terminal tab by its workbench tab ID, re-rendering when any of them changes. */
 export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
   return useSyncExternalStore(listeners.subscribe, getSnapshot, getSnapshot).tabs;
 }
+
+export const subscribeTerminals = listeners.subscribe;
 
 export function getTerminal(id: WorkbenchTabId): TerminalTab | undefined {
   return snapshot.tabs.get(id);
 }
 
-/** What the tab is called: the server's title for the terminal, else the program's. */
 export function terminalLabel(tab: TerminalTab): string {
   return tab.name ?? tab.title;
 }
@@ -370,13 +364,8 @@ function follow(id: WorkbenchTabId, feed: Feed, ticket: string): void {
 
       if (!following(id, feed) || end === "exited" || feed.exited) return;
 
-      if (closedWith === GONE) {
-        gone(id, feed);
-
-        return;
-      }
-
-      again(id, feed);
+      if (closedWith === LANE_RESET) void afterReset(id, feed);
+      else again(id, feed);
     },
   );
 
@@ -394,6 +383,16 @@ function again(id: WorkbenchTabId, feed: Feed): void {
   clearTimeout(feed.retry);
   feed.retry = setTimeout(() => void connect(id, feed), feed.wait);
   feed.wait = Math.min(feed.wait * 2, RETRY_MOST_MS);
+}
+
+async function afterReset(id: WorkbenchTabId, feed: Feed): Promise<void> {
+  if (feed.shell) updateShell(id, { kind: "lost" });
+  const held = await holdsTerminal(feed.host.connection, feed.terminal).catch(() => true);
+
+  if (!following(id, feed)) return;
+
+  if (held) again(id, feed);
+  else gone(id, feed);
 }
 
 function gone(id: WorkbenchTabId, feed: Feed): void {
@@ -465,11 +464,29 @@ function receive(id: WorkbenchTabId, feed: Feed, frame: TerminalFrame): void {
 
       if (feed.shell) updateShell(id, { kind: "exited", exitCode: frame.code });
       else updateJob(id, { kind: "exited", exitCode: frame.code });
+      if (feed.shell && frame.code === null) void startAgain(id, feed);
       break;
     }
 
     default:
       break;
+  }
+}
+
+async function startAgain(id: WorkbenchTabId, feed: Feed): Promise<void> {
+  for (const wait of START_AGAIN_MS) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    const tab = shellTab(id);
+
+    if (!following(id, feed) || tab?.state.kind !== "exited") return;
+
+    try {
+      await terminalActions.restart({ id, host: feed.host, folder: tab.cwd });
+
+      return;
+    } catch {
+      continue;
+    }
   }
 }
 
@@ -641,12 +658,7 @@ function ignoreMissing(cause: unknown): void {
   if (!(cause instanceof ServerError && cause.code === "not_found")) throw cause;
 }
 
-/**
- * Opens, drives and closes terminal tabs. A shell tab runs an interactive shell, and a job tab
- * shows a background job's terminal read-only. Each action takes the workbench tab ID.
- */
 export const terminalActions = {
-  /** A new shell, or the one a tab kept across a reload; see `startShell`. */
   open({
     id,
     host,
@@ -708,10 +720,6 @@ export const terminalActions = {
 
     if (feed !== undefined) updateProgram(id, feed.reader.acknowledge());
   },
-  /**
-   * Sends typed input to a shell. Input typed while the shell starts waits and goes once it runs.
-   * Writes go in order, and input that arrives while one is out goes together in the next.
-   */
   write(id: WorkbenchTabId, data: Uint8Array): Promise<void> {
     const tab = getTerminal(id);
     const feed = feeds.get(id);
@@ -732,7 +740,6 @@ export const terminalActions = {
 
     return sendWrite(id, feed, data);
   },
-  /** The grid the tab's view fits. A shell asks the server for it; the server answers with SIZE. */
   resize(id: WorkbenchTabId, columns: number, rows: number): void {
     const feed = feeds.get(id);
 
@@ -742,7 +749,6 @@ export const terminalActions = {
     feed.fitted = { columns, rows };
     askSize(feed, "request");
   },
-  /** Takes the size from the device that owns it, so the shell reflows to this tab's view. */
   claim(id: WorkbenchTabId): void {
     const tab = getTerminal(id);
     const feed = feeds.get(id);
@@ -750,7 +756,6 @@ export const terminalActions = {
     if (tab?.kind !== "shell" || feed === undefined || tab.size?.yours !== false) return;
     askSize(feed, "take");
   },
-  /** Whether closing the shell would end something running in it. */
   async idle(id: WorkbenchTabId): Promise<boolean> {
     const feed = feeds.get(id);
 
@@ -772,7 +777,6 @@ export const terminalActions = {
     if (tab?.kind !== "shell" || clean === "" || tab.title === clean) return;
     update(id, (current) => (current.kind === "job" ? current : { ...current, title: clean }));
   },
-  /** Names the terminal on the server; an empty title gives the tab back the program's. */
   async rename(id: WorkbenchTabId, title: string): Promise<void> {
     const tab = getTerminal(id);
     const feed = feeds.get(id);
@@ -809,7 +813,6 @@ export const terminalActions = {
     if (feed !== undefined) updateProgram(id, feed.reader.close());
     stopFollowing(feed);
   },
-  /** Draws a job again from a fresh snapshot after its view failed to. */
   retryRender(id: WorkbenchTabId): void {
     const tab = getTerminal(id);
     const feed = feeds.get(id);
@@ -829,10 +832,6 @@ export const terminalActions = {
     updateStream(id, { kind: "connecting" });
     followJob(tab, feed.host);
   },
-  /**
-   * Runs an exited shell again in place with `terminals.rerun`, or starts a new one under the
-   * same ID when it failed or is gone.
-   */
   async restart({
     id,
     host,
@@ -874,7 +873,6 @@ export const terminalActions = {
 
     return startShell(id, host, tab.terminal, folder);
   },
-  /** Ends a shell and removes it from the server, or stops following a job, which runs on. */
   async close(id: WorkbenchTabId): Promise<void> {
     if (getTerminal(id)?.kind === "shell") {
       await creating.get(id);
@@ -891,7 +889,6 @@ export const terminalActions = {
   },
 };
 
-/** Forgets every tab, for tests. */
 export function resetTerminalStore(): void {
   for (const id of snapshot.tabs.keys()) remove(id);
 }

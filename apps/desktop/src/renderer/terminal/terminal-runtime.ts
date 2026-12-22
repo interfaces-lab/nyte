@@ -1,4 +1,4 @@
-import type { Cursor, Mark } from "./vt/index.ts";
+import type { Cursor } from "./vt/index.ts";
 import { toast } from "@nyte-ai/ui/toast";
 import { props } from "@stylexjs/stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
@@ -22,7 +22,6 @@ import { terminalStyles } from "./terminal.stylex.ts";
 interface TerminalView {
   readonly element: HTMLDivElement;
   readonly surface: TerminalSurface;
-  readonly marks: Mark[];
   attach(container: HTMLDivElement): void;
   detach(): void;
   focus(): void;
@@ -59,7 +58,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   stage.className = props(terminalStyles.stage).className ?? "";
   element.append(stage);
   const textarea = createTextarea(shell);
-  const marks: Mark[] = [];
   let attached = false;
   let focused = false;
   let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -154,19 +152,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     mirrorTimer = setTimeout(mirrorNow, 250);
   };
 
-  const disposeMarks = (): void => {
-    marks.splice(0).forEach((mark) => mark.dispose());
-  };
-
-  const markCommand = (): void => {
-    const mark = terminal.markCursorLine();
-
-    if (mark === null) return;
-    marks.push(mark);
-
-    if (marks.length > 200) marks.shift()?.dispose();
-  };
-
   const focusInput = (): void => textarea.focus({ preventScroll: true });
 
   const setFocused = (value: boolean): void => {
@@ -202,7 +187,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       terminalActions.claim(id);
       surface.restartBlink();
     },
-    submitted: markCommand,
     focused: setFocused,
     copy: () => copyTerminal(id),
   });
@@ -230,7 +214,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   const view: TerminalView = {
     element,
     surface,
-    marks,
     attach(container) {
       container.append(element);
       attached = true;
@@ -250,14 +233,14 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
   attachTerminalOutput(id, {
     restore(snapshot) {
       inOrder(async () => {
-        terminal.clearSelection();
-        disposeMarks();
+        if (!surface.asleep()) terminal.clearSelection();
         await surface.restore(snapshot);
         mirror();
       });
     },
     write(data) {
-      inOrder(() => {
+      inOrder(async () => {
+        await surface.wake();
         terminal.write(data);
         mirror();
         surface.draw(false);
@@ -280,7 +263,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       element.removeEventListener("keydown", acknowledge, true);
       stopInput();
       stopPointer();
-      disposeMarks();
       scrollbar.dispose();
       attached = false;
       surface.dispose();
@@ -412,7 +394,9 @@ export function mountTerminal(id: string, container: HTMLDivElement, visible: bo
   let detached = false;
   let mounted: TerminalView | undefined;
   void createView(id)
-    .then((view) => {
+    .then(async (view) => {
+      if (visible) await view?.surface.wake();
+
       if (detached || view === undefined || !visible) return;
       mounted = view;
       view.attach(container);

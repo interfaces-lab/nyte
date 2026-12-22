@@ -154,6 +154,7 @@ export interface Terminal {
   selectionTop(): number | null;
   hyperlink(col: number, row: number): string | null;
   markCursorLine(): Mark | null;
+  snapshot(): Uint8Array<ArrayBuffer> | null;
   dispose(): void;
 }
 

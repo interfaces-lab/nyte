@@ -2,6 +2,7 @@ import { createContext } from "./context.ts";
 import {
   CursorStyle,
   Mode,
+  Result,
   ScrollViewportTag,
   SysOption,
   TerminalData,
@@ -79,6 +80,27 @@ function decode(native: Native, memory: Memory, snapshot: Uint8Array) {
   }
 }
 
+function encode(native: Native, memory: Memory, terminal: number) {
+  const out = memory.allocate(8);
+
+  try {
+    if (native.ghostty_snapshot_encode_alloc(terminal, 0, out, out + 4) !== Result.SUCCESS) {
+      return null;
+    }
+
+    const view = memory.view();
+    const pointer = view.getUint32(out, true);
+    const length = view.getUint32(out + 4, true);
+    const snapshot = memory.copy(pointer, length);
+
+    native.ghostty_free(0, pointer, length);
+
+    return snapshot;
+  } finally {
+    native.ghostty_wasm_free(out, 8);
+  }
+}
+
 function wrap(opened: Terminal): Terminal {
   let session: Terminal | null = opened;
   let cols = opened.cols;
@@ -128,6 +150,7 @@ function wrap(opened: Terminal): Terminal {
     selectionTop: () => live().selectionTop(),
     hyperlink: (col, row) => live().hyperlink(col, row),
     markCursorLine: () => live().markCursorLine(),
+    snapshot: () => live().snapshot(),
     dispose: () => {
       session?.dispose();
       session = null;
@@ -359,6 +382,7 @@ async function openSession(
     selectionTop: selection.top,
     hyperlink: frames.hyperlink,
     markCursorLine: selection.markCursorLine,
+    snapshot: () => encode(native, memory, terminal),
     dispose: () => {
       selection.dispose();
       input.dispose();

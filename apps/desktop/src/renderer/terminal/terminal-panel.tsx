@@ -10,7 +10,8 @@ import { Button } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useMutation } from "../lib/use-mutation.ts";
 import { taskLabel } from "@nyte-ai/sdk/view";
-import type { TerminalOwner, WorkbenchTabId } from "../workbench/model.ts";
+import type { WorkbenchTabId } from "../workbench/model.ts";
+import type { TerminalOwner } from "./terminal-kind.ts";
 import { focusTerminal, mountTerminal } from "./terminal-runtime.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { getTerminal, terminalActions, useTerminalRuntime } from "./terminal-store.ts";
@@ -139,11 +140,6 @@ function TerminalStatus({
   }
 }
 
-/**
- * A workbench tab's terminal, the old app's terminal panel: a shell the person opened in the
- * chat's folder, or a job an agent started, read-only with Stop. Both are server terminals,
- * followed over `/api/data` and typed into with `terminals.write`.
- */
 export function TerminalPanel({
   tabId,
   terminal,
