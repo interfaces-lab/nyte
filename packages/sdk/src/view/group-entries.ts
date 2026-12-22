@@ -4,6 +4,9 @@ import type { ThinkingPart, ToolPart } from "./step-parts.ts";
 
 const BROWSER_TOOLS = [
   "browser_open",
+  "browser_navigate",
+  "browser_close",
+  "browser_pages",
   "browser_snapshot",
   "browser_click",
   "browser_type",
@@ -13,6 +16,8 @@ const BROWSER_TOOLS = [
   "browser_console",
   "browser_capture",
   "browser_evaluate",
+  "browser_dialog",
+  "browser_steps",
 ] as const;
 
 /** One thing the agent did in its browser: the call, and which of the browser's tools it is. */

@@ -22,6 +22,7 @@ function activityDetail(
     case "delegate":
       return called.title ?? rows.find((row) => row.id === called.child)?.title ?? "subagent";
     case "script":
+    case "pending":
       return undefined;
     case "mcp":
       return `${called.title} in ${called.server}`;

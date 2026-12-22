@@ -34,6 +34,8 @@ export function toolLineWords(
   const noun = tense === "none" ? toolNoun(toolClass) : undefined;
 
   switch (toolClass.kind) {
+    case "pending":
+      return { verb, subject: undefined, code: false, noun };
     case "script":
       return { verb: verb ?? "Script", subject: undefined, code: false, noun };
     case "mcp": {

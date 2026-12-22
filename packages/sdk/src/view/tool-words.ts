@@ -102,6 +102,9 @@ const NAMED_TOOLS = new Map<string, NamedTool>([
   ["thread_list", { verbs: { running: "Listing chats", past: "Listed chats" } }],
   ["job", { verbs: { running: "Checking job", past: "Checked job" } }],
   ["browser_open", { verbs: { running: "Opening page", past: "Opened page" } }],
+  ["browser_navigate", { verbs: { running: "Navigating", past: "Navigated" } }],
+  ["browser_close", { verbs: { running: "Closing page", past: "Closed page" } }],
+  ["browser_pages", { verbs: { running: "Listing pages", past: "Listed pages" } }],
   ["browser_click", { verbs: { running: "Clicking", past: "Clicked" } }],
   ["browser_type", { verbs: { running: "Typing", past: "Typed" } }],
   ["browser_press", { verbs: { running: "Pressing key", past: "Pressed key" } }],
@@ -112,6 +115,8 @@ const NAMED_TOOLS = new Map<string, NamedTool>([
     "browser_console",
     { verbs: { running: "Checking console logs", past: "Checked console logs" } },
   ],
+  ["browser_dialog", { verbs: { running: "Answering dialog", past: "Answered dialog" } }],
+  ["browser_steps", { verbs: { running: "Using page", past: "Used page" } }],
   ["browser_evaluate", { verbs: { running: "Executing JS", past: "Executed JS" } }],
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
   ["update_plan", { verbs: { running: "Updating plan", past: "Updated plan" } }],
@@ -135,6 +140,8 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
     case "edit":
     case "shell":
       return CLASS_VERBS[toolClass.kind];
+    case "pending":
+      return toolClass.tool === "search" ? SEARCH_VERBS.text : CLASS_VERBS[toolClass.tool];
     case "search":
       return SEARCH_VERBS[toolClass.files ? "files" : "text"];
     case "delegate":
@@ -166,6 +173,8 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
     case "edit":
     case "search":
       return toolClass.kind;
+    case "pending":
+      return toolClass.tool;
     case "delegate":
       return DELEGATE_NOUNS[toolClass.role];
     case "shell":
@@ -360,23 +369,5 @@ export function failureNotice(failure: Failure, now = Date.now()): FailureNotice
   }
 }
 
-/**
- * The live row's words after `planningMs` without progress. None at first, so a quick gap doesn't
- * flash.
- *
- * @category presentation
- */
-export function planningLabel(planningMs: number): string | undefined {
-  if (planningMs < PLANNING_DELAY_MS) return undefined;
-
-  return planningMs < SLOW_PLANNING_MS ? PLANNING_LABEL : "Taking longer than expected…";
-}
-
 /** What the live row says while the agent plans. */
 export const PLANNING_LABEL = "Planning next moves";
-
-/** How long a gap lasts before the live row says it is planning. */
-export const PLANNING_DELAY_MS = 200;
-
-/** How long planning lasts before the live row says it is taking longer. */
-export const SLOW_PLANNING_MS = 15_000;

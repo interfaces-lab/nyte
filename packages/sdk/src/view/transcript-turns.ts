@@ -12,6 +12,7 @@ import type {
   IdEntry,
   StoreEnd,
 } from "../server/client.ts";
+import { cachedIndex } from "./cached-index.ts";
 import { parseTimestampMs } from "./format.ts";
 import { partKeys } from "./part-keys.ts";
 import type { Reply } from "./transcript-unread.ts";
@@ -25,17 +26,19 @@ export type TurnSteps =
   | { readonly status: "ready"; readonly data: { readonly steps: readonly ChatsStep[] } }
   | { readonly status: "idle" | "loading" | "error" };
 
-/** Whether the working turn's live row shows, and whether its last step group leads it. */
-export type LiveRowState = "idle" | "planning" | "grouped";
-
 /** What the working turn's live row reads. */
 export interface LiveRowFacts {
-  readonly state: LiveRowState;
-  /** The run thinks between steps: nothing it writes or calls is in flight. */
+  /** The turn's last row is a step group still at work, whose headline speaks for the live row. */
+  readonly grouped: boolean;
+  /** The run has no tool in flight and isn't waiting out a retry, so a quiet stretch is the model's. */
   readonly planning: boolean;
-  /** The newest part's id, so the planning clock starts again when one lands. */
-  readonly newest: string | undefined;
-  readonly thought: string | undefined;
+  /**
+   * Text or thinking is in the live items. They stay there until their message is saved, so this
+   * holds after the model moves on to a call whose input doesn't stream.
+   */
+  readonly writing: boolean;
+  /** Changes when a part lands or streamed text grows, so the planning clock starts again. */
+  readonly newest: string;
   /** What the run says it waits on, while it waits. */
   readonly waiting: string | undefined;
 }
@@ -145,10 +148,8 @@ export function turnGroupKey(group: TurnGroup): string {
 
 function runningTasks(parts: readonly TurnPart[]): ReadonlySet<string> {
   const tasks = new Set<string>();
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
+  for (const part of parts) {
     if (
-      part !== undefined &&
       part.kind === "tool" &&
       part.phase === "running" &&
       part.class.kind === "delegate" &&
@@ -166,31 +167,7 @@ const EMPTY_LIVE: readonly ChatsLiveItem[] = [];
 const EMPTY_PARTS: readonly TurnPart[] = [];
 const EMPTY_TASKS: ReadonlySet<string> = new Set();
 
-const runsIndexCache = new WeakMap<readonly ChatsRunView[], ReadonlyMap<IdEntry, ChatsRunView>>();
-const writtenSequenceCache = new WeakMap<readonly ChatsStep[], ReadonlyMap<string, number>>();
-
-function indexRuns(runs: readonly ChatsRunView[]): ReadonlyMap<IdEntry, ChatsRunView> {
-  const cached = runsIndexCache.get(runs);
-  if (cached !== undefined) return cached;
-  const map = new Map<IdEntry, ChatsRunView>();
-  for (let i = 0; i < runs.length; i++) {
-    const run = runs[i];
-    if (run !== undefined) map.set(run.id, run);
-  }
-  runsIndexCache.set(runs, map);
-  return map;
-}
-
-function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> {
-  const cached = writtenSequenceCache.get(steps);
-  if (cached !== undefined) return cached;
-  const map = new Map<string, number>();
-  for (const step of steps) {
-    if (step.kind === "text") map.set(step.key, Number(step.sequence));
-  }
-  writtenSequenceCache.set(steps, map);
-  return map;
-}
+const indexRuns = cachedIndex((run: ChatsRunView) => run.id);
 
 interface TurnInputs {
   readonly turn: ChatsTurn;
@@ -215,13 +192,10 @@ interface Transcript {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
   readonly work: ReadonlyMap<IdEntry, TurnSteps>;
-  readonly workSize: number;
   readonly live: ChatsLive | undefined;
   readonly drafts: ReadonlyMap<string, CanvasDraftView> | undefined;
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly canvasesSize: number;
   readonly whole: ReadonlyMap<string, string> | undefined;
-  readonly wholeSize: number;
   readonly records: readonly TurnRecord[];
   readonly views: readonly TurnView[];
 }
@@ -250,16 +224,8 @@ function buildTurnView(
   const liveItems = live?.items ?? EMPTY_LIVE;
   const readySteps = steps ?? EMPTY_STEPS;
   const answer = turn.answer;
-  let said: ChatsStep | undefined;
-  if (answer !== undefined) {
-    for (let i = 0; i < readySteps.length; i++) {
-      const step = readySteps[i];
-      if (step !== undefined && step.kind === "text" && step.entry === answer.id) {
-        said = step;
-        break;
-      }
-    }
-  }
+  const said =
+    answer && readySteps.find((step) => step.kind === "text" && step.entry === answer.id);
   const parts =
     steps !== undefined
       ? turnParts({
@@ -307,46 +273,29 @@ function buildTurnView(
   let workedMs: number | undefined;
   if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
     let maxAt = parseTimestampMs(said?.started_at ?? answer.created_at);
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      if (part === undefined) continue;
-      const endAt = part.endedAt ?? part.at;
-      if (endAt > maxAt) maxAt = endAt;
-    }
+    for (const part of parts) maxAt = Math.max(maxAt, part.endedAt ?? part.at);
     const diff = maxAt - openedAt;
     if (diff > 0) workedMs = diff;
   }
 
   const retry = working ? run?.retry : undefined;
-  let busy = false;
+  let calling = false;
+  let writing = false;
+  let streamed = 0;
   if (working) {
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const part = parts[i];
-      if (
-        part !== undefined &&
-        (part.kind === "tool" ? part.phase === "running" : part.kind !== "canvas" && part.live)
-      ) {
-        busy = true;
-        break;
-      }
+    for (const part of parts) {
+      if (part.kind === "tool") calling ||= part.phase === "running";
+      else if (part.kind !== "canvas") writing ||= part.live;
     }
+    for (const item of liveItems) streamed += (item.offset ?? 0) + item.text.length;
   }
 
   const replies: Reply[] = [];
-  let written: ReadonlyMap<string, number> | undefined;
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (group === undefined || group.kind !== "response") continue;
+  for (const group of groups) {
+    if (group.kind !== "response") continue;
     const row = turnGroupKey(group);
-    for (let j = 0; j < group.parts.length; j++) {
-      const text = group.parts[j];
-      if (text === undefined) continue;
-      if (text.live) {
-        replies.push({ id: text.id, at: Number.NaN, row });
-      } else {
-        written ??= indexWritten(readySteps);
-        replies.push({ id: text.id, at: written.get(text.id) ?? Number.NaN, row });
-      }
+    for (const text of group.parts) {
+      replies.push({ id: text.id, at: Number(text.step?.sequence), row });
     }
   }
   if (answer !== undefined) {
@@ -374,14 +323,11 @@ function buildTurnView(
     retry,
     lastOfRun,
     live: {
-      state: !working
-        ? "idle"
-        : groups.at(-1)?.kind === "step" && (retry === undefined || busy)
-          ? "grouped"
-          : "planning",
-      planning: working && retry === undefined && !busy,
-      newest: parts.at(-1)?.id,
-      thought: undefined,
+      grouped:
+        working && groups.at(-1)?.kind === "step" && (retry === undefined || calling || writing),
+      planning: working && retry === undefined && !calling,
+      writing,
+      newest: `${parts.at(-1)?.id ?? ""}@${String(streamed)}`,
       waiting:
         working && run?.waiting !== undefined
           ? waitingLabel(
@@ -416,8 +362,6 @@ export function transcriptTurns({
   canvases,
   whole,
 }: TranscriptInput): readonly TurnView[] {
-  const canvasesSize = canvases?.size ?? 0;
-  const wholeSize = whole?.size ?? 0;
   const count = turns.length;
 
   let offset = 0;
@@ -428,19 +372,13 @@ export function transcriptTurns({
     offset += 1;
   }
   const last =
-    found !== undefined &&
-    found.canvases === canvases &&
-    found.canvasesSize === canvasesSize &&
-    found.whole === whole &&
-    found.wholeSize === wholeSize
-      ? found
-      : undefined;
+    found !== undefined && found.canvases === canvases && found.whole === whole ? found : undefined;
   const sameRuns =
     last !== undefined &&
     (last.runs === runs ||
       (last.runs.length === runs.length && runs.every((run, i) => run === last.runs[i])));
   const shownRuns = sameRuns ? last.runs : runs;
-  const sameWork = last !== undefined && last.work === work && last.workSize === work.size;
+  const sameWork = last !== undefined && last.work === work;
 
   let start = 0;
   if (sameRuns && offset === 0) {
@@ -463,7 +401,7 @@ export function transcriptTurns({
     if (start === count) {
       const first = turns[0];
       if (first !== undefined && (!sameWork || turns !== last.turns)) {
-        transcripts.set(first, { ...last, turns, work, workSize: work.size });
+        transcripts.set(first, { ...last, turns, work });
       }
       return last.views;
     }
@@ -545,13 +483,10 @@ export function transcriptTurns({
       turns,
       runs: shownRuns,
       work,
-      workSize: work.size,
       live,
       drafts,
       canvases,
-      canvasesSize,
       whole,
-      wholeSize,
       records,
       views: shown,
     });

@@ -81,12 +81,11 @@ export function stepGroupLine({
   if (calls.length === 0) return { verb: "Thinking", detail: undefined };
   const lead = leadingWork(calls);
 
-  const detail = workDetail(
-    tallyWork(calls.filter((call) => !["failure", "stopped"].includes(toolStatus(call).tone))),
-    lead,
+  const work = tallyWork(
+    calls.filter((call) => !["failure", "stopped"].includes(toolStatus(call).tone)),
   );
 
-  return { verb: LEAD_VERBS[lead].live, detail: detail === "" ? undefined : detail };
+  return { verb: LEAD_VERBS[lead].live, detail: workDetail(work, lead) };
 }
 
 function settledSummary(parts: readonly StepPart[], durationMs: number) {
@@ -147,7 +146,9 @@ function settledSummary(parts: readonly StepPart[], durationMs: number) {
 }
 
 function leadingWork(calls: readonly ToolPart[]): Lead {
-  const kinds = new Set(calls.map((call) => call.class.kind));
+  const kinds = new Set(
+    calls.map((call) => (call.class.kind === "pending" ? call.class.tool : call.class.kind)),
+  );
 
   if (kinds.has("edit")) return "edit";
 
@@ -177,7 +178,7 @@ function tallyWork(calls: readonly ToolPart[]): Work {
   };
 }
 
-function workDetail(work: Work, lead: Lead): string {
+function workDetail(work: Work, lead: Lead): string | undefined {
   const [edited] = work.changed;
   const [read] = work.read;
 
@@ -208,6 +209,8 @@ function workDetail(work: Work, lead: Lead): string {
   ]
     .filter((text) => text !== undefined)
     .join(", ");
+
+  if ({ edit: changed ?? "", explore: explored, run: ran }[lead] === "") return undefined;
 
   return [
     changed,

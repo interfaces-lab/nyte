@@ -58,86 +58,25 @@ type OpenGroup =
   | { readonly kind: "agents"; readonly parts: ToolPart[] }
   | { readonly kind: "response"; readonly parts: TextPart[] };
 
-type SharedOpenGroup = Exclude<TurnGroup, { readonly kind: "part" }>;
+const lastGroups = new WeakMap<TurnPart, readonly TurnGroup[]>();
 
-interface GroupsPrefixCache {
-  readonly turn: readonly TurnPart[];
-  readonly display: readonly TurnGroup[];
-  readonly displayLen: number[];
-  readonly lastGroupLen: number[];
+function groupParts(group: TurnGroup): readonly TurnPart[] {
+  return group.kind === "part" ? [group.part] : group.parts;
 }
-
-const groupsPrefixCache = new WeakMap<TurnPart, GroupsPrefixCache>();
 
 /**
  * Groups a turn's parts into the {@linkcode TurnGroup} rows the transcript shows. Parts that go in
  * the same kind of group and come in a row share one. Subagents started by a call inside another
  * call, such as a script, join an agents group after it, as the turn's own subagents do.
  *
- * Calling it again with an array that starts with the same parts reuses the groups built for them,
- * so a streaming turn groups only its new parts.
+ * A group whose parts are the ones it had in the turn's last read is the same object, so a
+ * streaming turn redraws only the rows that changed.
  */
-export function turnGroups(parts: readonly TurnPart[]): TurnGroup[] {
-  const length = parts.length;
-  if (length === 0) return [];
-
-  const first = parts[0];
-  const prev = first === undefined ? undefined : groupsPrefixCache.get(first);
-  let display: TurnGroup[] = [];
-  let displayLen: number[] = [];
-  let lastGroupLen: number[] = [];
+export function turnGroups(parts: readonly TurnPart[]): readonly TurnGroup[] {
+  const [first] = parts;
+  if (first === undefined) return [];
+  const groups: TurnGroup[] = [];
   let open: OpenGroup | undefined;
-  let sharedOpen: SharedOpenGroup | undefined;
-  let startIndex = 0;
-
-  if (prev !== undefined) {
-    const limit = Math.min(length, prev.turn.length);
-    let matched = 0;
-    while (matched < limit && parts[matched] === prev.turn[matched]) {
-      matched += 1;
-    }
-
-    if (matched === length && matched === prev.turn.length) {
-      return prev.display.slice();
-    }
-
-    if (matched > 0) {
-      const dLen = prev.displayLen[matched - 1] ?? 0;
-      const gLen = prev.lastGroupLen[matched - 1] ?? -1;
-      display = prev.display.slice(0, dLen);
-      if (dLen > 0 && gLen >= 0) {
-        const lastPart = prev.display[dLen - 1];
-        if (lastPart !== undefined && lastPart.kind !== "part") {
-          if (lastPart.parts.length === gLen) {
-            sharedOpen = lastPart;
-          } else {
-            switch (lastPart.kind) {
-              case "step":
-                open = { kind: "step", parts: lastPart.parts.slice(0, gLen) };
-                break;
-              case "agents":
-                open = { kind: "agents", parts: lastPart.parts.slice(0, gLen) };
-                break;
-              case "response":
-                open = { kind: "response", parts: lastPart.parts.slice(0, gLen) };
-                break;
-              default: {
-                const _exhaustive: never = lastPart;
-                return _exhaustive;
-              }
-            }
-            display[dLen - 1] = open;
-          }
-        }
-      }
-      if (first !== undefined) groupsPrefixCache.delete(first);
-      displayLen = prev.displayLen;
-      displayLen.length = matched;
-      lastGroupLen = prev.lastGroupLen;
-      lastGroupLen.length = matched;
-      startIndex = matched;
-    }
-  }
 
   const append = (part: TurnPart): void => {
     const slot = transcriptSlot(part);
@@ -147,83 +86,41 @@ export function turnGroups(parts: readonly TurnPart[]): TurnGroup[] {
         break;
       case "blank":
         if (open?.kind === "agents") open = undefined;
-        if (sharedOpen?.kind === "agents") sharedOpen = undefined;
         break;
       case "agents":
-        if (open?.kind === "agents") {
-          open.parts.push(slot.part);
-        } else if (sharedOpen?.kind === "agents") {
-          open = { kind: "agents", parts: [...sharedOpen.parts, slot.part] };
-          sharedOpen = undefined;
-          display[display.length - 1] = open;
-        } else {
-          sharedOpen = undefined;
-          open = { kind: "agents", parts: [slot.part] };
-          display.push(open);
-        }
+        if (open?.kind !== "agents") groups.push((open = { kind: "agents", parts: [] }));
+        open.parts.push(slot.part);
         break;
       case "response":
-        if (open?.kind === "response") {
-          open.parts.push(slot.part);
-        } else if (sharedOpen?.kind === "response") {
-          open = { kind: "response", parts: [...sharedOpen.parts, slot.part] };
-          sharedOpen = undefined;
-          display[display.length - 1] = open;
-        } else {
-          sharedOpen = undefined;
-          open = { kind: "response", parts: [slot.part] };
-          display.push(open);
-        }
+        if (open?.kind !== "response") groups.push((open = { kind: "response", parts: [] }));
+        open.parts.push(slot.part);
         break;
       case "step":
-        if (open?.kind === "step") {
-          open.parts.push(slot.part);
-        } else if (sharedOpen?.kind === "step") {
-          open = { kind: "step", parts: [...sharedOpen.parts, slot.part] };
-          sharedOpen = undefined;
-          display[display.length - 1] = open;
-        } else {
-          sharedOpen = undefined;
-          open = { kind: "step", parts: [slot.part] };
-          display.push(open);
-        }
+        if (open?.kind !== "step") groups.push((open = { kind: "step", parts: [] }));
+        open.parts.push(slot.part);
         break;
       case "part":
         open = undefined;
-        sharedOpen = undefined;
-        display.push(slot);
+        groups.push(slot);
         break;
-      default: {
-        const _exhaustive: never = slot;
-        return _exhaustive;
-      }
     }
   };
 
-  for (let i = startIndex; i < length; i++) {
-    const part = parts[i];
-    if (part !== undefined) {
-      append(part);
-      if (part.kind === "tool" && part.calls !== undefined) {
-        for (let j = 0; j < part.calls.length; j++) {
-          const call = part.calls[j];
-          if (call !== undefined && transcriptSlot(call).kind === "agents") append(call);
-        }
-      }
-    }
-    displayLen.push(display.length);
-    const active = open ?? sharedOpen;
-    lastGroupLen.push(active === undefined ? -1 : active.parts.length);
+  for (const part of parts) {
+    append(part);
+    if (part.kind !== "tool") continue;
+    for (const call of part.calls ?? []) if (transcriptSlot(call).kind === "agents") append(call);
   }
 
-  if (first !== undefined) {
-    groupsPrefixCache.set(first, {
-      turn: parts,
-      display: display.slice(),
-      displayLen,
-      lastGroupLen,
-    });
-  }
+  const before = lastGroups.get(first);
+  const shown = groups.map((group, index) => {
+    const held = before?.[index];
+    if (held?.kind !== group.kind) return group;
+    const [was, now] = [groupParts(held), groupParts(group)];
 
-  return display;
+    return was.length === now.length && was.every((part, at) => part === now[at]) ? held : group;
+  });
+  lastGroups.set(first, shown);
+
+  return shown;
 }

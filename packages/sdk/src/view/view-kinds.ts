@@ -1,17 +1,9 @@
-import type { StoreChangedFile } from "../server/client.ts";
 import { thinkingHeading } from "./thinking-heading.ts";
 import { stepGroupFacts } from "./group-headline.ts";
 import type { StepGroupFacts } from "./group-headline.ts";
 import type { StepEntry } from "./group-entries.ts";
 import type { StepPart } from "./turn-groups.ts";
 import type { ThinkingPart } from "./step-parts.ts";
-
-interface ChangesRow {
-  readonly state: "pending" | "ready";
-  readonly files: readonly StoreChangedFile[];
-  /** How many files changed past those in `files`. */
-  readonly more: number;
-}
 
 interface StepRow {
   readonly parts: readonly StepPart[];
@@ -66,33 +58,4 @@ export function thoughtView(
   if (body.trim() === "") return { kind: "label", streaming, label };
 
   return { kind: unfolded ? "unfolded" : "folded", streaming, label, body };
-}
-
-/** A thought's text as a group shows it. */
-export interface ThoughtProse {
-  readonly markdown: string;
-  readonly streaming: boolean;
-}
-
-/** A thought's text, without its title when the group took it. */
-export function thoughtProse(
-  thought: ThinkingPart,
-  markdown: string,
-  titled: boolean,
-): ThoughtProse {
-  const streaming = thought.live;
-
-  return { markdown: titled && !streaming ? thinkingHeading(markdown).body : markdown, streaming };
-}
-
-/** How a turn's changed files show: room held while pending, or the card. */
-export type ChangesRowView =
-  | { readonly kind: "reserved" }
-  | { readonly kind: "card"; readonly files: ChangesRow["files"]; readonly more: number };
-
-/** How a turn's changed files show, or `null` when it changed none. */
-export function changesRowView(row: ChangesRow): ChangesRowView | null {
-  if (row.state === "pending") return { kind: "reserved" };
-
-  return row.files.length > 0 ? { kind: "card", files: row.files, more: row.more } : null;
 }

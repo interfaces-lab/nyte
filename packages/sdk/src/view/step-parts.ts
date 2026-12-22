@@ -8,6 +8,7 @@ import type {
   ChatsStep,
   IdChat,
   IdEntry,
+  StoreFailure,
   StoreFile,
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
@@ -23,6 +24,11 @@ export type DelegateRole = "task" | "create" | "send" | "await" | "read" | "stop
 
 /** What kind of tool a call is, with what its line names. */
 export type ToolClass =
+  | {
+      /** A call whose input the model is still writing, so only its tool is known. */
+      readonly kind: "pending";
+      readonly tool: "read" | "edit" | "search" | "shell";
+    }
   | { readonly kind: "read"; readonly path: string }
   | { readonly kind: "list"; readonly path: string }
   | { readonly kind: "edit"; readonly path: string }
@@ -74,16 +80,7 @@ export type ToolClass =
 export type ToolPhase = "running" | "ok" | "failed" | "stopped" | "interrupted";
 
 /** Why a run failed, as the server classes it. */
-export type FailureClass =
-  | "aborted"
-  | "rate_limit"
-  | "context_window"
-  | "quota"
-  | "auth"
-  | "overloaded"
-  | "network"
-  | "provider"
-  | "runner";
+export type FailureClass = StoreFailure;
 
 /** A run's failure: its class and the server's message. */
 export interface Failure {
@@ -194,9 +191,7 @@ const DELEGATE_TOOLS = new Map<string, DelegateRole>([
 
 function inputText(input: ChatsStep["input"], ...keys: readonly string[]): string | undefined {
   if (input === undefined) return undefined;
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    if (key === undefined) continue;
+  for (const key of keys) {
     const value = input[key];
     if (typeof value === "string" && value.trim() !== "") return value;
   }
@@ -298,6 +293,12 @@ function toolClassFor(
     default:
       break;
   }
+  if (
+    input === undefined &&
+    (kind === "read" || kind === "edit" || kind === "search" || kind === "shell")
+  ) {
+    return { kind: "pending", tool: kind };
+  }
 
   const extension = tool?.extension;
   if (extension?.startsWith("mcp_") === true) {
@@ -336,6 +337,7 @@ function toolClassFor(
  *
  * - An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's own.
  * - A browser call reads as its action, such as `browser_open`.
+ * - A call whose input hasn't come is `pending`, and reads as its tool alone, such as "Editing".
  * - A `list` with no path lists the chat's folder.
  * - A delegate is titled as the server titles its chat, by its `title` or its task's first line
  *   cut to 60 characters, so a card and the chat's row agree.
@@ -486,12 +488,6 @@ export interface TurnWork {
   readonly whole?: ReadonlyMap<string, string>;
 }
 
-interface OpenToolRef {
-  readonly partIndex: number;
-  readonly stepKey: string;
-  readonly baseTool: ToolPart;
-}
-
 interface CachedTextLikeStep {
   readonly kind: "text-like";
   readonly at: number;
@@ -522,18 +518,13 @@ interface SettledStepsCache {
   readonly answer: IdEntry | undefined;
   readonly run: RunState;
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly canvasesSize: number;
   readonly turn: IdEntry | undefined;
   readonly whole: ReadonlyMap<string, string> | undefined;
-  readonly wholeSize: number;
   readonly parts: readonly TurnPart[];
   readonly lastAt: number;
-  readonly openTools: readonly OpenToolRef[];
-  savedKeys: ReadonlySet<string> | undefined;
 }
 
 const EMPTY_PARTS: readonly TurnPart[] = [];
-const EMPTY_OPEN_TOOLS: readonly OpenToolRef[] = [];
 const stepConversionCache = new WeakMap<ChatsStep, CachedStepEntry>();
 const settledStepsCache = new WeakMap<readonly ChatsStep[], SettledStepsCache>();
 
@@ -559,11 +550,9 @@ function resolveCanvasPart(
   step: ChatsStep,
   entry: CachedToolStep,
   canvases: ReadonlyMap<string, CanvasView> | undefined,
-  canvasesSize: number,
 ): TurnPart | undefined {
-  if (canvases === undefined || canvasesSize === 0) return undefined;
   const callId = step.key.startsWith("call:") ? step.key.slice(5) : step.key;
-  const drawn = canvases.get(callId);
+  const drawn = canvases?.get(callId);
   if (drawn === undefined) return undefined;
   if (entry.canvasView === drawn && entry.canvasPart !== undefined) return entry.canvasPart;
   const part: TurnPart = {
@@ -601,52 +590,28 @@ export function turnParts({
   whole,
 }: TurnWork): readonly TurnPart[] {
   const keys = partKeys(turn ?? "", steps);
-  let progress: Map<string, string> | undefined;
-  let hasNamedLiveTool = false;
-  for (let i = 0; i < live.length; i++) {
-    const item = live[i];
-    if (item !== undefined && item.kind === "tool") {
-      if (item.name !== undefined) hasNamedLiveTool = true;
-      progress ??= new Map<string, string>();
-      progress.set(`call:${item.id}`, item.text);
-    }
-  }
-
-  const canvasesSize = canvases?.size ?? 0;
-  const wholeSize = whole?.size ?? 0;
   const cached = settledStepsCache.get(steps);
   let baseParts: readonly TurnPart[];
   let lastAt: number;
-  let openTools: readonly OpenToolRef[];
-  let cacheEntry: SettledStepsCache | undefined;
 
   if (steps.length === 0) {
     baseParts = EMPTY_PARTS;
     lastAt = 0;
-    openTools = EMPTY_OPEN_TOOLS;
   } else if (
     cached !== undefined &&
     cached.answer === answer &&
     cached.run === run &&
     cached.canvases === canvases &&
-    cached.canvasesSize === canvasesSize &&
     cached.turn === turn &&
-    cached.whole === whole &&
-    cached.wholeSize === wholeSize
+    cached.whole === whole
   ) {
     baseParts = cached.parts;
     lastAt = cached.lastAt;
-    openTools = cached.openTools;
-    cacheEntry = cached;
   } else {
     const built: TurnPart[] = [];
-    const nextOpenTools: OpenToolRef[] = [];
     lastAt = 0;
 
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      if (step === undefined) continue;
-
+    for (const step of steps) {
       if (step.kind === "text" && step.entry === answer) {
         lastAt = parseTimestampMs(step.created_at);
         continue;
@@ -659,7 +624,7 @@ export function turnParts({
         case "compaction":
         case "text": {
           const savedKey = step.kind === "compaction" ? undefined : keys.saved.get(step.key);
-          const wholeText = wholeSize > 0 ? whole?.get(step.key) : undefined;
+          const wholeText = whole?.get(step.key);
           let entry = existing?.kind === "text-like" ? existing : undefined;
           if (entry === undefined) {
             entry = {
@@ -725,15 +690,8 @@ export function turnParts({
             entry.part = toolPart(step, entry, run);
           }
           lastAt = entry.createdAt;
-          if (!entry.done) {
-            nextOpenTools.push({
-              partIndex: built.length,
-              stepKey: step.key,
-              baseTool: entry.part,
-            });
-          }
           built.push(entry.part);
-          const canvasPart = resolveCanvasPart(step, entry, canvases, canvasesSize);
+          const canvasPart = resolveCanvasPart(step, entry, canvases);
           if (canvasPart !== undefined) built.push(canvasPart);
           break;
         }
@@ -741,47 +699,36 @@ export function turnParts({
     }
 
     baseParts = built;
-    openTools = nextOpenTools.length === 0 ? EMPTY_OPEN_TOOLS : nextOpenTools;
-    cacheEntry = {
+    settledStepsCache.set(steps, {
       answer,
       run,
       canvases,
-      canvasesSize,
       turn,
       whole,
-      wholeSize,
       parts: built,
       lastAt,
-      openTools,
-      savedKeys: undefined,
-    };
-    settledStepsCache.set(steps, cacheEntry);
+    });
   }
 
   if (live.length === 0) return withDrafts(baseParts, drafts, canvases, lastAt);
 
-  const parts = baseParts.slice();
+  const tools = new Map<string, ChatsLiveItem>(
+    live.flatMap((item) => (item.kind === "tool" ? [[`call:${item.id}`, item] as const] : [])),
+  );
+  const parts = baseParts.map((part): TurnPart => {
+    const item = tools.get(part.id);
+    if (part.kind !== "tool" || item === undefined) return part;
+    tools.delete(part.id);
+    const ended = part.step?.result !== undefined || part.step?.outcome !== undefined;
 
-  if (progress !== undefined && openTools.length > 0) {
-    for (let i = 0; i < openTools.length; i++) {
-      const open = openTools[i];
-      if (open === undefined) continue;
-      const text = progress.get(open.stepKey);
-      if (text !== undefined) {
-        parts[open.partIndex] = {
-          ...open.baseTool,
-          output: text,
-        };
-      }
-    }
-  }
+    return ended ? part : { ...part, output: item.text };
+  });
 
   let streamedText = 0;
   let streamedThinking = 0;
 
-  for (let i = 0; i < live.length; i++) {
-    const item = live[i];
-    if (item === undefined || (item.kind !== "thinking" && item.kind !== "text")) continue;
+  for (const item of live) {
+    if (item.kind !== "thinking" && item.kind !== "text") continue;
     const nth = item.kind === "text" ? streamedText++ : streamedThinking++;
     parts.push({
       id: item.id,
@@ -793,37 +740,21 @@ export function turnParts({
     });
   }
 
-  if (hasNamedLiveTool) {
-    let saved = cacheEntry?.savedKeys;
-    if (saved === undefined) {
-      const set = new Set<string>();
-      for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
-        if (step !== undefined) set.add(step.key);
-      }
-      saved = set;
-      if (cacheEntry !== undefined) cacheEntry.savedKeys = set;
-    }
-
-    for (let i = 0; i < live.length; i++) {
-      const item = live[i];
-      if (item === undefined || item.kind !== "tool" || item.name === undefined) continue;
-      const key = `call:${item.id}`;
-      if (saved.has(key)) continue;
-      const called = actionCall(item.name, item.input, item.label);
-      parts.push({
-        id: key,
-        at: lastAt,
-        kind: "tool",
-        name: called.name,
-        args: called.input ?? null,
-        class: toolClassFor(item, called),
-        phase: "running",
-        output: item.text,
-        images: NONE,
-        edits: NONE,
-      });
-    }
+  for (const [key, item] of tools) {
+    if (item.name === undefined) continue;
+    const called = actionCall(item.name, item.input, item.label);
+    parts.push({
+      id: key,
+      at: lastAt,
+      kind: "tool",
+      name: called.name,
+      args: called.input ?? null,
+      class: toolClassFor(item, called),
+      phase: "running",
+      output: item.text,
+      images: NONE,
+      edits: NONE,
+    });
   }
 
   return withDrafts(parts, drafts, canvases, lastAt);

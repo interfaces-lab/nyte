@@ -66,11 +66,29 @@ test("only the latest turn of a going run works and takes the live items", () =>
   });
 
   expect(first?.working).toBe(false);
-  expect(first?.live.state).toBe("idle");
+  expect(first?.live.grouped).toBe(false);
   expect(first?.parts.map((part) => part.id)).toEqual(["think:1"]);
   expect(second?.working).toBe(true);
   expect(second?.groups).toMatchObject([{ kind: "response" }]);
-  expect(second?.live).toMatchObject({ state: "planning", planning: false });
+  expect(second?.live).toMatchObject({ grouped: false, planning: true, writing: true });
+});
+
+test("a running tool holds the planning clock, though text written before it is still live", () => {
+  const [only] = transcriptTurns({
+    turns: [turn("entry_1", "run_1")],
+    runs: [run("run_1", "running")],
+    work: new Map([["entry_1", steps()]]),
+    live: {
+      run: "run_1",
+      items: [
+        { id: "reply_live", kind: "text", text: "Now the edit" },
+        { id: "call_1", kind: "tool", text: "", name: "edit" },
+      ],
+    },
+  });
+
+  expect(only?.live).toMatchObject({ grouped: true, planning: false });
+  expect(only?.parts.at(-1)).toMatchObject({ class: { kind: "pending", tool: "edit" } });
 });
 
 test("a working turn whose last part is a step group leads its live row with the group", () => {
@@ -81,7 +99,7 @@ test("a working turn whose last part is a step group leads its live row with the
     live: undefined,
   });
 
-  expect(only?.live).toMatchObject({ state: "grouped", planning: true, newest: "think:1" });
+  expect(only?.live).toMatchObject({ grouped: true, planning: true });
 });
 
 test("a turn's replies carry their sequences and rows, with its answer last", () => {

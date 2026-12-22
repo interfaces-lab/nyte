@@ -37,6 +37,9 @@ test("a call that didn't finish has no verb and ends on its tool's noun", () => 
       ),
     ),
   ).toBe("Review agent");
+  expect(toolLineText(toolLineWords({ kind: "pending", tool: "edit" }, "none", undefined))).toBe(
+    "edit",
+  );
 });
 
 test.each<[string, Partial<ChatsStep>, ToolTense, string]>([

@@ -1,11 +1,6 @@
 import { expect, test } from "vitest";
 import type { ThinkingPart, ToolClass, ToolPart } from "../../src/view/step-parts.ts";
-import {
-  changesRowView,
-  stepRowView,
-  thoughtProse,
-  thoughtView,
-} from "../../src/view/view-kinds.ts";
+import { stepRowView, thoughtView } from "../../src/view/view-kinds.ts";
 import type { StepPart } from "../../src/view/turn-groups.ts";
 
 function settledTool(id: string, toolClass: ToolClass, text = ""): ToolPart {
@@ -150,38 +145,4 @@ test.each<[string, string, boolean, boolean, ReturnType<typeof thoughtView>]>([
   ["an empty ended thought draws nothing", " ", ENDED, false, null],
 ])("thought: %s", (_, markdown, live, unfolded, view) => {
   expect(thoughtView(thinking(markdown, live), markdown, unfolded)).toEqual(view);
-});
-
-test.each<[string, boolean, boolean, string]>([
-  ["a titled ended thought drops the heading its group shows", ENDED, true, "The lease is fine."],
-  ["a titled streaming thought keeps it", LIVE, true, HEADED],
-  ["an untitled one keeps it", ENDED, false, HEADED],
-])("thought in a thinking group: %s", (_, live, titled, markdown) => {
-  expect(thoughtProse(thinking(HEADED, live), HEADED, titled)).toEqual({
-    markdown,
-    streaming: live,
-  });
-});
-
-const FILES = [{ path: "src/a.ts", added: 1, removed: 0 }] as const;
-
-test.each<
-  [
-    string,
-    "pending" | "ready",
-    readonly (typeof FILES)[number][],
-    ReturnType<typeof changesRowView>,
-  ]
->([
-  ["a working turn reserves the card's room", "pending", [], { kind: "reserved" }],
-  ["a working turn reserves it even with changes so far", "pending", FILES, { kind: "reserved" }],
-  [
-    "an ended turn with changes shows the card, with how many files it leaves out",
-    "ready",
-    FILES,
-    { kind: "card", files: FILES, more: 3 },
-  ],
-  ["an ended turn without changes shows nothing", "ready", [], null],
-])("the summary row: %s", (_, state, files, view) => {
-  expect(changesRowView({ state, files, more: 3 })).toEqual(view);
 });

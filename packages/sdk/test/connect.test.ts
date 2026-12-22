@@ -420,7 +420,6 @@ test(
               drawn.push(title);
               return { height: 120 };
             },
-            "canvas.preview": () => Promise.reject(new Error("This test draws no previews.")),
           },
         },
       },

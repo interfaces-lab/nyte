@@ -160,6 +160,12 @@ test("a live step counts its calls under the group's verb, which only climbs", (
   );
 });
 
+test("a live step leads with the tool of a call whose input is still being written, and doesn't count it", () => {
+  const writing = call({ kind: "pending", tool: "edit" }, "running");
+
+  assert.equal(liveLine([call({ kind: "read", path: "/w/a.ts" }, SUCCESS), writing]), "Editing");
+});
+
 test("a live step leaves failed calls out of its counts until it settles", () => {
   const steps = [call({ kind: "read", path: "/w/a.ts" }, SUCCESS), shell("pnpm test", EXIT)];
 

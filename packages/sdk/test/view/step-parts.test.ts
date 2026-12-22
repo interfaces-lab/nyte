@@ -62,16 +62,6 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "custom", name: "Find text", verbs: { running: "Find text", past: "Find text" } },
   ],
   [
-    "a tool whose words name a subject reads it from the input",
-    tool("Skill", { input: { skill: "unslop" } }),
-    {
-      kind: "custom",
-      name: "Skill",
-      verbs: { running: "Using skill", past: "Used skill" },
-      detail: "unslop",
-    },
-  ],
-  [
     "an old create is a delegate that creates its child",
     tool("create", { label: "create: Restructure the plugins\nmore", child: "chat_child" }),
     { kind: "delegate", role: "create", title: "Restructure the plugins", child: "chat_child" },
@@ -137,18 +127,9 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "list", path: "." },
   ],
   [
-    "a read with no path is no read of the chat's folder",
+    "a read whose input hasn't come is pending, not a read of the chat's folder",
     tool("read", { tool: { kind: "read", title: "Read" } }),
-    { kind: "custom", name: "Read", verbs: { running: "Read", past: "Read" } },
-  ],
-  [
-    "a tool with no words of its own reads by its extension's title",
-    tool("deploy_preview", { tool: { kind: "other", title: "Deploy preview", extension: "ship" } }),
-    {
-      kind: "custom",
-      name: "Deploy preview",
-      verbs: { running: "Deploy preview", past: "Deploy preview" },
-    },
+    { kind: "pending", tool: "read" },
   ],
   [
     "a tool with words of its own reads by them, and is named by its title",
@@ -159,7 +140,6 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
       verbs: { running: "Starting chat", past: "Started chat" },
     },
   ],
-  ["an unknown tool keeps its name", tool("grep"), { kind: "custom", name: "grep" }],
   [
     "a script reads as the codemode card's class, whatever its tool is named",
     tool("run_js", { tool: { kind: "script", title: "Script", extension: "codemode" } }),
