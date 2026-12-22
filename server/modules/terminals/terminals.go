@@ -846,8 +846,22 @@ type BusyTerminal struct {
 // names the program in a terminal better than they do.
 var interpreters = []string{"node", "bun", "deno", "python", "python3", "ruby", "perl", "sh", "bash", "zsh"}
 
-// Busy lists the terminals a command runs in now, sorted by ID.
+// Busy looks at what runs in each terminal and lists those a command runs in
+// now, sorted by ID.
 func (t *Terminals) Busy() []BusyTerminal {
+	t.mu.Lock()
+	var open []*terminal
+	for _, term := range t.terminals {
+		if term.Exit == nil {
+			open = append(open, term)
+		}
+	}
+	t.mu.Unlock()
+
+	for _, term := range open {
+		t.readBusy(term, false)
+	}
+
 	t.mu.Lock()
 	var running []*terminal
 	var busy []BusyTerminal

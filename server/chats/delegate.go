@@ -22,18 +22,15 @@ type Delegation struct {
 	Title string
 	// Model answers the subagent; the parent chat's model when nil.
 	Model *Model
-	// Folder is the folder the subagent works in; the parent chat's when
-	// empty.
-	Folder string
 	// Background says the parent doesn't wait for the subagent, which sends
 	// its report to the parent's inbox when its run ends.
 	Background bool
 }
 
 // Delegate starts a subagent on task: a chat of its own under call's chat,
-// with that chat's thinking level and tool kinds. It returns the run it queued
-// there. It returns an error once call's run is ending, and when no provider
-// offers task's model.
+// in that chat's folder, with its thinking level and tool kinds. It returns
+// the run it queued there. It returns an error once call's run is ending, and
+// when no provider offers task's model.
 func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
 	var delegated store.Run
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
@@ -52,7 +49,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		child := store.Chat{
 			ID:        id.NewChat(),
 			Title:     titleFrom(cmp.Or(task.Title, task.Task)),
-			Folder:    cmp.Or(task.Folder, parent.Folder),
+			Folder:    parent.Folder,
 			Project:   parent.Project,
 			Model:     cmp.Or(task.Model, parent.Model),
 			Thinking:  parent.Thinking,

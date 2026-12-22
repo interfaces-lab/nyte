@@ -20,7 +20,8 @@ type sleep struct {
 
 	// draining says the server is stopping, so nothing resumes the paused
 	// runs. drained says Drain has stopped waiting, and the runs still
-	// holding their claim are kept to fail.
+	// holding their claim are kept to fail, or that DrainIf let go of every
+	// run.
 	draining bool
 	drained  bool
 
@@ -221,6 +222,54 @@ func (c *Chats) Drain(ctx context.Context, within time.Duration) error {
 	}))
 }
 
+// DrainIf readies the runs for the server to stop as Drain does, without
+// waiting, if safe allows it. Call it once Pause has paused the runs. It lets
+// go of the runs claimed since that can let go, and gives safe every run
+// going in the same write that drains them, so no run changes between what
+// safe sees and the drain. An error from safe is returned with the runs still
+// paused, for Resume to queue again.
+func (c *Chats) DrainIf(ctx context.Context, safe func([]Going) error) error {
+	var chats []id.Chat
+
+	err := c.store.Write(ctx, func(tx *store.Tx) error {
+		c.mu.Lock()
+		holding := c.holding()
+		c.mu.Unlock()
+
+		for _, run := range holding {
+			_, chat, err := c.letGoIn(ctx, tx, run)
+			if err != nil {
+				return err
+			}
+
+			if chat != nil {
+				chats = append(chats, *chat)
+			}
+		}
+
+		going, err := readGoing(ctx, tx)
+		if err != nil {
+			return err
+		}
+
+		if err := safe(going); err != nil {
+			return err
+		}
+
+		c.mu.Lock()
+		c.sleep.draining, c.sleep.drained = true, true
+		c.mu.Unlock()
+
+		return nil
+	})
+
+	for _, chat := range chats {
+		c.store.Wake(chat)
+	}
+
+	return err
+}
+
 // holding lists the runs whose claim is neither let go nor ending. The caller
 // holds c.mu.
 func (c *Chats) holding() []id.Run {
@@ -330,37 +379,10 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 
 	done := false
 
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		saved, found, err := store.GetRun(ctx, tx, run)
-		if err != nil || !found || saved.Status != store.RunRunning || saved.External {
-			done = true
+	err := c.store.Write(ctx, func(tx *store.Tx) (err error) {
+		done, chat, err = c.letGoIn(ctx, tx, run)
 
-			return err
-		}
-
-		written, err := store.RunEntries[Message](ctx, tx, run)
-		if _, open := calls(written); err != nil || len(open) > 0 {
-			return err
-		}
-
-		done = true
-
-		c.mu.Lock()
-		defer c.mu.Unlock()
-
-		work := c.working[run]
-		if work == nil || work.ending || !c.sleep.paused || c.sleep.resuming || c.sleep.closed || c.sleep.drained {
-			return nil
-		}
-
-		work.ending = true
-		work.draft = draft{after: work.draft.after}
-		work.endAs(saved)
-		c.sleep.letGo[run] = work
-		c.wakeWorking()
-		chat = &work.chat
-
-		return nil
+		return err
 	})
 
 	if chat != nil {
@@ -368,4 +390,35 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 	}
 
 	return done, err
+}
+
+// letGoIn lets go of run in tx if it has no tool call open. done says there
+// is nothing left to wait for, and chat is the run's chat when this let go of
+// it.
+func (c *Chats) letGoIn(ctx context.Context, tx *store.Tx, run id.Run) (done bool, chat *id.Chat, err error) {
+	saved, found, err := store.GetRun(ctx, tx, run)
+	if err != nil || !found || saved.Status != store.RunRunning || saved.External {
+		return true, nil, err
+	}
+
+	written, err := store.RunEntries[Message](ctx, tx, run)
+	if _, open := calls(written); err != nil || len(open) > 0 {
+		return false, nil, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	work := c.working[run]
+	if work == nil || work.ending || !c.sleep.paused || c.sleep.resuming || c.sleep.closed || c.sleep.drained {
+		return true, nil, nil
+	}
+
+	work.ending = true
+	work.draft = draft{after: work.draft.after}
+	work.endAs(saved)
+	c.sleep.letGo[run] = work
+	c.wakeWorking()
+
+	return true, &work.chat, nil
 }

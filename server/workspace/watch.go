@@ -138,7 +138,9 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 	}
 	if err != nil {
 		if found, err := locate(ctx, repo.root); err != nil || found.root != repo.root {
-			w.forget(repo)
+			w.mu.Lock()
+			w.unfollow(repo)
+			w.mu.Unlock()
 			return following.absent()
 		}
 		following.hold(nil)

@@ -15,6 +15,9 @@ type Action string
 // The actions browser.act does on a page.
 const (
 	ActionOpen     Action = "open"
+	ActionNavigate Action = "navigate"
+	ActionClose    Action = "close"
+	ActionPages    Action = "pages"
 	ActionSnapshot Action = "snapshot"
 	ActionClick    Action = "click"
 	ActionType     Action = "type"
@@ -24,18 +27,20 @@ const (
 	ActionConsole  Action = "console"
 	ActionCapture  Action = "capture"
 	ActionEvaluate Action = "evaluate"
+	ActionDialog   Action = "dialog"
+	ActionSteps    Action = "steps"
 )
 
 // JSONSchema returns the JSON Schema the API checks an Action against: one of
 // the actions above.
 func (Action) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionNavigate, ActionClose, ActionPages, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate, ActionDialog, ActionSteps}}
 }
 
 type actParams struct {
 	api.Object
 
-	Chat   id.Chat        `json:"chat" jsonschema:"the chat whose pages it acts on; each chat has pages of its own"`
+	Chat   id.Chat        `json:"chat" jsonschema:"the chat whose pages it acts on; each chat has pages of its own, and may use the Browser tabs the owner shares with its folder"`
 	Run    id.Run         `json:"run"`
 	Action Action         `json:"action"`
 	Args   api.JSONObject `json:"args" jsonschema:"the action's arguments as the browser tools take them, such as url for open, and ref and text for type; page names a page, the one opened last when left out"`
@@ -53,7 +58,7 @@ type actResult struct {
 // engine's action to it.
 func Methods() []api.Method {
 	browser := api.NewService[api.Owner]("browser", "Drive the pages of the owner's browser for an agent, a set of pages for each chat. The engine's browser.act brings each action to the latest client serving browser.")
-	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.")
+	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in the page opened last or in a new one, navigate a page to a URL or back, forward or reload it, close pages, list the pages open to the chat with the Browser tabs the owner shares with its folder, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, evaluate an expression, answer an alert or confirm it has open, or do several clicks, typing, key presses and scrolls in a row. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.")
 
 	return []api.Method{
 		browser.Method(),

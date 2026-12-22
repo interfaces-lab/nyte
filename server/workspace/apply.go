@@ -30,6 +30,11 @@ func (w *Workspace) Change(ctx context.Context, folder, path, version string, ed
 		return err
 	}
 	defer done()
+	changed, err := w.startChange()
+	if err != nil {
+		return err
+	}
+	defer changed()
 	if doc := w.held(t.root, path); doc != nil {
 		defer w.release(doc)
 		doc.mu.Lock()

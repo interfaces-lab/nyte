@@ -225,7 +225,9 @@ func (w *working) retry() *Retry {
 // append adds p's text to the item it names, starting the item when it is new,
 // and answers with the item, or nil when the run already shows liveItems
 // items. Progress of any other kind ends a compaction's item, and a tool's
-// output keeps only its last liveLimit bytes.
+// output keeps only its last liveLimit bytes. A named call without input is
+// one the model is still writing: a retry drops it, as the next attempt
+// writes its calls again, and one that starts ends the retry's notice.
 func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 	item, kind := p.Item, p.Kind
 	items := &d.tools
@@ -239,15 +241,22 @@ func (d *draft) append(head id.Entry, p progressParams) *draftItem {
 		items = &d.reply
 		if d.after != head {
 			d.after, d.reply = head, nil
-		} else if n := len(d.reply); n > 0 && d.reply[n-1].kind == LiveRetry {
-			// Keep the draft available to Stop during backoff. The next
-			// attempt replaces the draft as soon as it starts streaming.
-			if kind == LiveRetry {
-				d.reply = d.reply[:n-1]
-			} else {
-				d.reply = nil
-			}
 		}
+	}
+	last := len(d.reply) - 1
+	retrying := last >= 0 && d.reply[last].kind == LiveRetry
+	switch {
+	case kind == LiveRetry:
+		// Keep the draft available to Stop during backoff. The next
+		// attempt replaces the draft as soon as it starts streaming.
+		if retrying {
+			d.reply = d.reply[:last]
+		}
+		d.tools = slices.DeleteFunc(d.tools, func(call *draftItem) bool {
+			return call.name != "" && len(call.input) == 0
+		})
+	case retrying && (!shelved || p.Name != "" && len(p.Input) == 0):
+		d.reply = nil
 	}
 	at := slices.IndexFunc(*items, func(existing *draftItem) bool {
 		return existing.id == item && (existing.kind == LiveToolInput) == (kind == LiveToolInput)

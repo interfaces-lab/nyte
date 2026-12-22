@@ -3,7 +3,7 @@
 // and searches files, keeps each open document's unsaved text, and runs the
 // owner's git and gh for status, diffs, history, commits, pushes and pull
 // requests. It also keeps the server's own git data: the snapshots that
-// record what each run changed, and the isolated copies subagents work in. It
+// record what each run changed, and the work trees chats are made in. It
 // watches folders with FSEvents, so it works on macOS.
 package workspace
 
@@ -27,7 +27,7 @@ const (
 // Options configures New.
 type Options struct {
 	// Dir is the folder of the server's own git data: snapshot objects and
-	// indexes, isolated copies, and the record of pushes.
+	// indexes, the work trees chats are made in, and the record of pushes.
 	Dir string
 }
 
@@ -48,7 +48,12 @@ type Workspace struct {
 	repos, folders map[string]*repository
 	trees          map[string]*tree
 	documents      map[string]*document
-	copies         map[*Copy]struct{}
+
+	// changing is held for reading while a document's text changes, and
+	// whole by Stopping. stopping says the server stops, so no document
+	// changes any more.
+	changing sync.RWMutex
+	stopping bool
 
 	writing sync.Mutex
 	pushes  *journal
@@ -76,7 +81,7 @@ type written struct {
 // It follows a folder only while a call or a watch uses it, and for a few
 // minutes after.
 func New(opts Options) *Workspace {
-	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
+	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}}
 }
 
 // Close stops watching every folder and repository, drops every open
@@ -231,12 +236,6 @@ func (w *Workspace) letGo(l *lease, end func()) func() {
 		defer w.mu.Unlock()
 		w.left(l, end)
 	}
-}
-
-func (w *Workspace) forget(repo *repository) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.unfollow(repo)
 }
 
 func (w *Workspace) unfollow(repo *repository) {

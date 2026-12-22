@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 	"tailscale.com/util/dnsname"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
@@ -93,6 +94,13 @@ func (*logLevel) Type() string     { return "level" }
 
 func serverCommand(e *env) *cobra.Command {
 	opts := &runOptions{}
+	ifSafe := false
+	stopFor := func(verb string) func(paths) error {
+		if ifSafe {
+			return stopServerIfSafe(verb)
+		}
+		return stopServer
+	}
 	status := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the server is running, and where",
@@ -100,6 +108,42 @@ func serverCommand(e *env) *cobra.Command {
 		RunE:  func(*cobra.Command, []string) error { return e.status() },
 	}
 	status.Flags().BoolVar(&e.json, "json", false, "print the status as JSON")
+
+	restart := opts.flags(&cobra.Command{
+		Use:   "restart",
+		Short: "Stop the server, then start this build and wait until it answers",
+		Long: "Restarting stops the Nyte server as nyte server stop does, then starts this\n" +
+			"build. The paused runs pick up where they left off, under the same IDs. A\n" +
+			"run still in a tool call after 10 s, and a Claude Code, Codex or ACP chat,\n" +
+			"fail as interrupted, and the messages waiting in their chats start.\n" +
+			"Terminal commands end, except agents the server can resume, such as\n" +
+			"claude.\n\n" +
+			"With --if-safe, a server that would lose something keeps running. The\n" +
+			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
+			"server is too old to tell. No other failure exits 3.",
+		Args: noArgs,
+		RunE: func(*cobra.Command, []string) error { return e.restart(opts, stopFor("restart")) },
+	})
+	restart.Flags().BoolVar(&ifSafe, "if-safe", false, "restart only when nothing would be lost; otherwise leave the server running and exit 3")
+
+	stop := &cobra.Command{
+		Use:   "stop",
+		Short: "Pause the chats, stop the server and wait until it has exited",
+		Long: "The Nyte server first pauses its chats: no run starts, and each running run\n" +
+			"pauses at once, or when its tool call ends, so a command is never cut off\n" +
+			"halfway. After 10 s at most it stops, and hangs up its terminals.\n\n" +
+			"When the server starts again, the paused runs pick up where they left off.\n" +
+			"A run still in a tool call after 10 s, and a Claude Code, Codex or ACP\n" +
+			"chat, which can't pause, fail as interrupted, and the messages waiting in\n" +
+			"their chats start. Terminal commands end, except agents the server can\n" +
+			"resume, such as claude. Unsaved text in open documents is lost.\n\n" +
+			"With --if-safe, a server that would lose something keeps running. The\n" +
+			"command then says what would be lost and exits 3. It also exits 3 when the\n" +
+			"server is too old to tell. No other failure exits 3.",
+		Args: noArgs,
+		RunE: func(*cobra.Command, []string) error { return e.stop(stopFor("stop")) },
+	}
+	stop.Flags().BoolVar(&ifSafe, "if-safe", false, "stop only when nothing would be lost; otherwise leave the server running and exit 3")
 
 	return group("server", "Run, start, stop and inspect this machine's Nyte server",
 		opts.flags(&cobra.Command{
@@ -115,32 +159,8 @@ func serverCommand(e *env) *cobra.Command {
 			Args:  noArgs,
 			RunE:  func(*cobra.Command, []string) error { return e.start(opts) },
 		}),
-		&cobra.Command{
-			Use:   "stop",
-			Short: "Pause the chats, stop the server and wait until it has exited",
-			Long: "The Nyte server first pauses its chats: no run starts, and each running run\n" +
-				"pauses at once, or when its tool call ends, so a command is never cut off\n" +
-				"halfway. After 10 s at most it stops, and hangs up its terminals.\n\n" +
-				"When the server starts again, the paused runs pick up where they left off.\n" +
-				"A run still in a tool call after 10 s, and a Claude Code, Codex or ACP\n" +
-				"chat, which can't pause, fail as interrupted, and the messages waiting in\n" +
-				"their chats start. Terminal commands end, except agents the server can\n" +
-				"resume, such as claude.",
-			Args: noArgs,
-			RunE: func(*cobra.Command, []string) error { return e.stop() },
-		},
-		opts.flags(&cobra.Command{
-			Use:   "restart",
-			Short: "Stop the server, then start this build and wait until it answers",
-			Long: "Restarting stops the Nyte server as nyte server stop does, then starts this\n" +
-				"build. The paused runs pick up where they left off, under the same IDs. A\n" +
-				"run still in a tool call after 10 s, and a Claude Code, Codex or ACP chat,\n" +
-				"fail as interrupted, and the messages waiting in their chats start.\n" +
-				"Terminal commands end, except agents the server can resume, such as\n" +
-				"claude.",
-			Args: noArgs,
-			RunE: func(*cobra.Command, []string) error { return e.restart(opts) },
-		}),
+		stop,
+		restart,
 		status,
 		renameCommand(e),
 		pairCommand(e),
@@ -413,12 +433,12 @@ func (e *env) start(opts *runOptions) error {
 	return nil
 }
 
-func (e *env) stop() error {
+func (e *env) stop(stop func(paths) error) error {
 	p, err := e.paths()
 	if err != nil {
 		return err
 	}
-	if err = stopServer(p); notRunning(err) {
+	if err = stop(p); notRunning(err) {
 		e.note("The Nyte server isn't running")
 		return nil
 	}
@@ -429,7 +449,7 @@ func (e *env) stop() error {
 	return nil
 }
 
-func (e *env) restart(opts *runOptions) error {
+func (e *env) restart(opts *runOptions, stop func(paths) error) error {
 	if err := opts.resolveNode("restart"); err != nil {
 		return err
 	}
@@ -440,7 +460,7 @@ func (e *env) restart(opts *runOptions) error {
 	e.note("Restarting the Nyte server…")
 
 	receipt := "Restarted the Nyte server"
-	if err = stopServer(p); notRunning(err) {
+	if err = stop(p); notRunning(err) {
 		receipt, err = "Started the Nyte server; it wasn't running", nil
 	}
 	if err != nil {
@@ -616,7 +636,7 @@ func startServer(p paths, opts *runOptions) error {
 			exited = nil
 		case <-deadline.C:
 			return &failure{
-				reason:   "unknown_outcome",
+				reason:   reasonUnknown,
 				headline: "Couldn't confirm the Nyte server started within 10 s; it may still be starting",
 				rows:     []row{{"Log", p.log}},
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
@@ -635,13 +655,45 @@ func stopServer(p paths) error {
 	if _, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil); err != nil {
 		return err
 	}
+	return awaitStopped(p)
+}
+
+// stopServerIfSafe stops the server as stopServer does, unless the server
+// says that would lose something or can't tell. verb is the command that asks,
+// stop or restart. A connection lost before the answer may mean the server
+// stopped, so it waits for that and never asks again.
+func stopServerIfSafe(verb string) func(paths) error {
+	return func(p paths) error {
+		_, err := call(context.Background(), p, "server.stop", map[string]bool{"if_safe": true}, answerWithin, nil)
+		if err == nil {
+			return awaitStopped(p)
+		}
+		failed, ok := errors.AsType[*failure](err)
+		if !ok {
+			return err
+		}
+		anyway := []step{{label: "To " + verb + " it anyway", argv: []string{"nyte", "server", verb}}}
+		switch failed.reason {
+		case string(api.CodeConflict):
+			return &failure{reason: reasonKept, headline: "Can't " + verb + " the Nyte server without losing work, so it keeps running", rows: failed.rows, next: anyway}
+		case string(api.CodeBadRequest):
+			return &failure{reason: reasonKept, headline: "Can't tell what a " + verb + " would lose: the Nyte server is too old to say, so it keeps running", next: anyway}
+		case reasonUnknown:
+			return awaitStopped(p)
+		}
+		return err
+	}
+}
+
+// awaitStopped waits until the server has let go of its store.
+func awaitStopped(p paths) error {
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(pollEvery) {
 		if !store.InUse(p.database) {
 			return nil
 		}
 	}
 	return &failure{
-		reason:   "unknown_outcome",
+		reason:   reasonUnknown,
 		headline: "Couldn't confirm the Nyte server stopped within 15 s; it may still be finishing calls",
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 	}

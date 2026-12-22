@@ -245,6 +245,49 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 	owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}).AssertCode(api.CodeBadRequest)
 }
 
+func TestARefreshAnswersWithTheModelsItAddedAndRemoved(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	acme := func(models ...params) params {
+		return params{"models": models}
+	}
+	wide := params{"id": "wide-1", "name": "Wide"}
+	next := params{"id": "wide-2", "name": "Wide 2"}
+	publishAcme(app.Engine(), acme(wide)).AssertOK()
+	catalogs := make(chan params, 2)
+	app.Engine().Serve(func(_ context.Context, method string, _ jsontext.Value, _ func(any) error) (any, error) {
+		if method != "models.refresh" {
+			return nil, &api.Error{Code: api.CodeNotFound, Message: "this engine doesn't do " + method}
+		}
+		if err := publishAcme(app.Engine(), <-catalogs).Err(); err != nil {
+			return nil, err
+		}
+		return params{}, nil
+	}, "models")
+
+	type change struct {
+		Provider string `json:"provider"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+	}
+	type changes struct {
+		Added   []change `json:"added"`
+		Removed []change `json:"removed"`
+	}
+	refresh := func(catalog params, want changes) {
+		t.Helper()
+		catalogs <- catalog
+		if got := app.Owner().Call("models.refresh", params{}).Decode[changes](""); !slices.Equal(got.Added, want.Added) || !slices.Equal(got.Removed, want.Removed) {
+			t.Errorf("models.refresh answered %+v, want %+v", got, want)
+		}
+	}
+
+	refresh(acme(next, wide), changes{Added: []change{{"acme", "wide-2", "Wide 2"}}})
+	refresh(acme(next, wide), changes{})
+	refresh(acme(next), changes{Removed: []change{{"acme", "wide-1", "Wide"}}})
+}
+
 func TestAPublishedProviderHasOneKindAndOneID(t *testing.T) {
 	t.Parallel()
 

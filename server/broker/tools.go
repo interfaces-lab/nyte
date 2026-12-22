@@ -10,12 +10,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
-	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 type delegateInput struct {
@@ -23,29 +21,15 @@ type delegateInput struct {
 	Title      string       `json:"title,omitzero" jsonschema:"a few words the owner reads in place of the task"`
 	Model      *chats.Model `json:"model,omitzero" jsonschema:"the model to work on it, by its provider and its ID there; this chat's when left out"`
 	Background bool         `json:"background,omitzero" jsonschema:"return at once with the agent's chat ID, and get the report later as a message"`
-	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the agent work in a git work tree copied from the folder as it is now, so its writes stay apart from yours until it is done"`
 }
 
 func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input delegateInput) (string, chats.Outcome) {
-	task := chats.Delegation{Task: string(input.Task), Title: input.Title, Model: input.Model, Background: input.Background}
-	later := ". Its report will arrive as a message."
-	var copied *workspace.Copy
-	if input.Isolated {
-		var err error
-		if copied, err = b.files.Isolate(ctx, call.Folder, uuid.NewV7().String()); err != nil {
-			return "Couldn't make a copy of the folder for the other agent: " + err.Error(), chats.OutcomeError
-		}
-		defer b.files.Done(copied)
-		task.Folder = copied.Folder
-		later = ", in a copy of the folder at " + copied.Folder + ". Its report will arrive as a message; its changes stay in the copy."
-	}
-
-	delegated, err := b.chats.Delegate(ctx, call, task)
+	delegated, err := b.chats.Delegate(ctx, call, chats.Delegation{Task: string(input.Task), Title: input.Title, Model: input.Model, Background: input.Background})
 	if err != nil {
 		return "Couldn't start the other agent: " + err.Error(), chats.OutcomeError
 	}
 	if input.Background {
-		return "Started in " + delegated.Chat.String() + later, chats.OutcomeOK
+		return "Started in " + delegated.Chat.String() + ". Its report will arrive as a message.", chats.OutcomeOK
 	}
 
 	awaited, err := b.chats.Await(ctx, call, delegated)
@@ -53,28 +37,9 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 	case err != nil:
 		return "Couldn't read the other agent's report: " + err.Error(), chats.OutcomeError
 	case awaited.Working:
-		return delegated.Chat.String() + " is still working" + later, chats.OutcomeOK
-	case copied == nil:
-		return awaited.Report, awaited.Outcome
-	case awaited.Outcome != chats.OutcomeOK:
-		return fmt.Sprintf("%s\n\nIts changes weren't applied here. They are in %s.", awaited.Report, copied.Folder), awaited.Outcome
+		return delegated.Chat.String() + " is still working. Its report will arrive as a message.", chats.OutcomeOK
 	}
-
-	applied, err := b.files.Apply(context.WithoutCancel(ctx), copied)
-	if err != nil {
-		return fmt.Sprintf("%s\n\nIts changes couldn't be applied to this folder: %v. They are in %s.", awaited.Report, err, copied.Folder), awaited.Outcome
-	}
-	var summary []string
-	if len(applied.Changed) > 0 {
-		summary = append(summary, fmt.Sprintf("Applied its changes to %d files here: %s.", len(applied.Changed), strings.Join(applied.Changed, ", ")))
-	}
-	if len(applied.Kept) > 0 {
-		summary = append(summary, fmt.Sprintf("Left alone, because they changed here meanwhile: %s. Its versions are in %s.", strings.Join(applied.Kept, ", "), applied.Folder))
-	}
-	if summary == nil {
-		summary = []string{"It changed no files."}
-	}
-	return strings.TrimSpace(awaited.Report + "\n\n" + strings.Join(summary, " ")), awaited.Outcome
+	return awaited.Report, awaited.Outcome
 }
 
 type editInput struct {

@@ -2597,12 +2597,6 @@
             d: "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told",
           },
           {
-            m: "canvas.preview",
-            c: ["engine"],
-            s: false,
-            d: "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, it…",
-          },
-          {
             m: "canvas.read",
             c: ["owner"],
             s: false,
@@ -3391,7 +3385,7 @@
         ],
         services: [
           { service: "browser", methods: ["browser.act"] },
-          { service: "canvas", methods: ["canvas.render", "canvas.preview"] },
+          { service: "canvas", methods: ["canvas.render"] },
           { service: "extension", methods: ["extension.tool", "extension.command"] },
           { service: "mcp", methods: ["mcp.login", "mcp.answer", "mcp.reconnect"] },
           {

@@ -6,6 +6,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -17,6 +18,7 @@ type Work struct {
 
 	Runs      []WorkRun      `json:"runs" jsonschema:"every run queued, running or stopping, in every chat, archived ones included, oldest first"`
 	Terminals []WorkTerminal `json:"terminals" jsonschema:"every terminal a command runs in, sorted by ID"`
+	Documents []WorkDocument `json:"documents" jsonschema:"every open document with unsaved text, which goes with the server when it stops, sorted by path"`
 }
 
 // WorkRun is a run that is queued, running or stopping, and what stopping the
@@ -40,6 +42,11 @@ type WorkTerminal struct {
 	Name    string      `json:"name" jsonschema:"what the owner knows the terminal by: the title terminals.rename gave it, else the command it was started with, else the command line of the program in its foreground, such as pnpm dev; empty when none can be read"`
 	Chat    *id.Chat    `json:"chat,omitzero" jsonschema:"the chat the terminal was started in, as for an agent's background job"`
 	Resumes bool        `json:"resumes,omitzero" jsonschema:"the next server starts the terminal's program again, as terminals.watch's resume says; without it the command ends with the server"`
+}
+
+// WorkDocument is an open document with unsaved text.
+type WorkDocument struct {
+	Path string `json:"path" jsonschema:"the absolute path of the document's file"`
 }
 
 // Fate is what stopping the server does to a run.
@@ -72,7 +79,17 @@ func (s *services) work(ctx context.Context) (Work, error) {
 		return Work{}, err
 	}
 
-	work := Work{Runs: make([]WorkRun, len(going)), Terminals: []WorkTerminal{}}
+	work := Work{Runs: workRuns(going), Terminals: s.workTerminals(), Documents: []WorkDocument{}}
+
+	for _, path := range s.files.Unsaved() {
+		work.Documents = append(work.Documents, WorkDocument{Path: path})
+	}
+
+	return work, nil
+}
+
+func workRuns(going []chats.Going) []WorkRun {
+	runs := make([]WorkRun, len(going))
 
 	for i, g := range going {
 		fate := FateResumes
@@ -86,15 +103,21 @@ func (s *services) work(ctx context.Context) (Work, error) {
 			fate = FateWaits
 		}
 
-		work.Runs[i] = WorkRun{
+		runs[i] = WorkRun{
 			ID: g.Run.ID, Chat: g.Chat.ID, Title: g.Chat.Title, Archived: g.Chat.Archived, Status: g.Run.Status, Model: g.Run.Model,
 			External: g.Run.External, Calling: g.Calling, Waiting: g.Waiting, Fate: fate,
 		}
 	}
 
+	return runs
+}
+
+func (s *services) workTerminals() []WorkTerminal {
+	terminals := []WorkTerminal{}
+
 	for _, busy := range s.terminals.Busy() {
-		work.Terminals = append(work.Terminals, WorkTerminal{ID: busy.ID, Name: busy.Name, Chat: busy.Chat, Resumes: busy.Resumes})
+		terminals = append(terminals, WorkTerminal{ID: busy.ID, Name: busy.Name, Chat: busy.Chat, Resumes: busy.Resumes})
 	}
 
-	return work, nil
+	return terminals
 }

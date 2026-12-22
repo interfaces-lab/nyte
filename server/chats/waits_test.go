@@ -70,6 +70,43 @@ func TestARetryShowsOnTheRunAndItsRowUntilTheNextAttemptStreams(t *testing.T) {
 	listing.Until(func(j *nytetest.JSON) bool { return !retrying(j, s.chat) })
 }
 
+func TestARetryDropsTheCallsTheModelWasWritingAndTheNextCallEndsIt(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	following := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	shows := func(retrying bool, want ...string) {
+		t.Helper()
+		following.Until(func(j *nytetest.JSON) bool {
+			live := j.Decode[change]("").Live
+			if live == nil {
+				return false
+			}
+			var got []string
+			for _, item := range live.Items {
+				got = append(got, item.ID)
+			}
+			return slices.Equal(got, want) && (runOf(j, s.held.ID).Retry != nil) == retrying
+		})
+	}
+
+	s.held.Call("runs.progress", params{"item": "running", "kind": "tool", "name": "shell", "input": params{"command": "make"}}).AssertOK()
+	s.held.Call("runs.progress", params{"item": "writing", "kind": "tool", "name": "edit"}).AssertOK()
+	shows(false, "running", "writing")
+
+	s.held.Progress("retry_1", "retry", "overloaded")
+	shows(true, "retry_1", "running")
+
+	s.held.Progress("running", "tool", "ok\n")
+	shows(true, "retry_1", "running")
+
+	s.held.Call("runs.progress", params{"item": "again", "kind": "tool", "name": "edit"}).AssertOK()
+	shows(false, "running", "again")
+}
+
 func TestARetryEndsWhenTheNextAttemptSavesWithoutStreaming(t *testing.T) {
 	t.Parallel()
 

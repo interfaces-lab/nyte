@@ -28,6 +28,7 @@ import (
 const (
 	exitFailed   = 1
 	exitUsage    = 2
+	exitKept     = 3
 	exitCanceled = 130
 )
 
@@ -54,6 +55,8 @@ func (f *failure) exit() int {
 	switch f.reason {
 	case "usage", "missing_input", reasonNotRunning, string(api.CodeBadRequest):
 		return exitUsage
+	case reasonKept:
+		return exitKept
 	}
 	return exitFailed
 }

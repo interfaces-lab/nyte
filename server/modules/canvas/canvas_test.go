@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -287,66 +288,17 @@ func TestADeletedChatTakesItsCanvasesAndAForkedChatKeepsThem(t *testing.T) {
 	d.app.Owner().Call("canvas.read", params{"chat": forked, "canvas": answer.Canvas}).AssertOK()
 }
 
-func TestAPreviewIsDrawnByTheClientAndHandedBackWithoutKeepingTheCanvas(t *testing.T) {
+func TestARenderAnswersWithTheLayoutFindingsOfTheVersionItKept(t *testing.T) {
 	t.Parallel()
 	d := newDrawing(t)
-	drawn := canvas.Preview{
-		Image:    base64.StdEncoding.EncodeToString([]byte("\x89PNG")),
-		Heights:  canvas.PreviewHeights{Chat: 212, Phone: 380},
-		Errors:   []canvas.PreviewError{{Phase: "render", Message: "TypeError: x is undefined"}},
-		Console:  []canvas.PreviewLog{{Level: "warn", Text: "no icon named spark"}},
-		Findings: []canvas.LayoutFinding{{Rule: "overflow", Component: "Table", At: "main.tsx:4:10", Measured: 812, Floor: 808, Message: "Table is 4 px wider than the canvas", Fix: "let it scroll", Widths: []int{358}}},
-	}
-	asked := make(chan canvas.ClientPreviewParams, 1)
-	client := d.app.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
-		var got canvas.ClientPreviewParams
-		if err := json.Unmarshal(raw, &got); err != nil || method != "canvas.preview" {
-			return nil, errors.Join(err, errors.New("unexpected callback "+method))
-		}
-		asked <- got
-		return canvas.ClientPreviewResult{Preview: drawn}, nil
-	}, "canvas")
-	client.Call("server.version", nil).AssertOK()
+	found := canvas.LayoutFinding{Rule: "overflow", Component: "Table", At: "main.tsx:4", Measured: -4, Message: "Table runs 4 px past the 358 px wide canvas", Fix: "let it wrap", Widths: []int{358}}
+	d.client(canvas.ClientRenderResult{Height: 212, Findings: []canvas.LayoutFinding{found}})
 
-	answer := d.app.Engine().Call("canvas.preview", canvas.PreviewParams{Chat: d.chat, Run: d.run, Source: view, Theme: "dark"}).Decode[canvas.PreviewResult]("")
-	got := <-asked
-	if got.Chat != d.chat || got.Run != d.run || got.Theme != "dark" || got.Runtime != 1 || !strings.Contains(got.Code, "globalThis.__nyteCanvas.jsxRuntime") {
-		t.Errorf("the client was asked to preview %+v", got)
+	answer := d.render("call_1", view, nil, "")
+	if answer.Version != 1 || len(answer.Errors) != 0 || !reflect.DeepEqual(answer.Findings, []canvas.LayoutFinding{found}) {
+		t.Errorf("canvas.render = %+v, want version 1 with the finding %+v", answer, found)
 	}
-	if answer.Preview == nil || len(answer.Errors) != 0 || answer.Unavailable != "" {
-		t.Fatalf("canvas.preview = %+v, want what the client drew", answer)
+	if kept := d.kept(); len(kept) != 1 || kept[0].Error != "" {
+		t.Errorf("canvas.watch = %+v, want the canvas kept without an error", kept)
 	}
-	want, _ := json.Marshal(drawn)
-	if have, _ := json.Marshal(answer.Preview); string(have) != string(want) {
-		t.Errorf("canvas.preview handed back %s, want %s", have, want)
-	}
-	if kept := d.kept(); len(kept) != 0 {
-		t.Errorf("canvas.watch = %+v after a preview, want no canvas kept", kept)
-	}
-}
-
-func TestAPreviewSaysWhyWhenItCantBeDrawn(t *testing.T) {
-	t.Parallel()
-	d := newDrawing(t)
-
-	broken := d.app.Engine().Call("canvas.preview", canvas.PreviewParams{Chat: d.chat, Run: d.run, Source: "export default function View( { return <div/>; }"}).Decode[canvas.PreviewResult]("")
-	if len(broken.Errors) == 0 || broken.Preview != nil || broken.Unavailable != "" {
-		t.Errorf("canvas.preview of TSX that doesn't compile = %+v, want its errors", broken)
-	}
-
-	alone := d.app.Engine().Call("canvas.preview", canvas.PreviewParams{Chat: d.chat, Run: d.run, Source: view}).Decode[canvas.PreviewResult]("")
-	if alone.Unavailable == "" || alone.Preview != nil {
-		t.Errorf("canvas.preview with no client serving canvas = %+v, want why it can't be drawn", alone)
-	}
-
-	client := d.app.Owner().Serve(func(context.Context, string, jsontext.Value, func(any) error) (any, error) {
-		return nil, errors.New("this window can't capture canvases")
-	}, "canvas")
-	client.Call("server.version", nil).AssertOK()
-	refused := d.app.Engine().Call("canvas.preview", canvas.PreviewParams{Chat: d.chat, Run: d.run, Source: view}).Decode[canvas.PreviewResult]("")
-	if !strings.Contains(refused.Unavailable, "can't capture canvases") || refused.Preview != nil {
-		t.Errorf("canvas.preview from a client that can't capture = %+v, want its reason", refused)
-	}
-
-	d.app.Engine().Call("canvas.preview", canvas.PreviewParams{Chat: d.chat, Run: d.run, Source: view, Theme: "sepia"}).AssertCode(api.CodeBadRequest)
 }

@@ -267,7 +267,7 @@ func (m *Models) Methods() []api.Method {
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
 		api.Define("models.set_enabled", "Switch a harness or an ACP agent on or off, by its provider ID. One that is off is listed in disabled, and a chat that names no model isn't answered with one of its models. A chat with one of its models keeps it. Each starts on. An API provider, which is on while it is signed in, is refused, and so is a provider that isn't listed.", m.setEnabled),
 		api.Define("models.set_listings", "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was. Later entries for the same model win.", m.setListings),
-		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", answered(m.engine.refresh.Call)),
+		api.Define("models.refresh", "Have the engine download the model catalog again, and have each harness and ACP agent list its models again. Answers once it has, with the models listed now that weren't before, in added, and those no longer listed, in removed, each by its provider, its ID there and its name. Both are empty when nothing changed. models.watch then carries the whole of it.", m.refresh),
 		api.Stream("accounts.login", "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in. open carries a URL to open in a browser, with a code to enter there when there is one. paste asks for something to send back with accounts.answer, and says when it is secret. choose offers options to pick one of with accounts.answer. waiting means there is nothing to do yet. The last step is done or failed, and then the call answers. browser says where the browser is: host when it is on the server's machine, or elsewhere. With elsewhere, the provider gives a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call. When the call is cancelled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on. Calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept for ten minutes, then cancelled. accounts.cancel ends one at once.", m.login, api.Repeatable),
 		api.Define("accounts.answer", "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen. What is sent goes to the engine and is never given back by any method.", m.answer),
 		api.Define("accounts.cancel", "End a sign-in that hasn't finished. Its accounts.login calls get the step failed.", m.cancel),
@@ -302,6 +302,51 @@ func (m *Models) view(ctx context.Context) (View, error) {
 	})
 	view.Default = m.Starting(view.Default, view.Listings, view.Disabled)
 	return view, err
+}
+
+type (
+	refreshResult struct {
+		api.Object
+		Added   []listedModel `json:"added"`
+		Removed []listedModel `json:"removed"`
+	}
+	listedModel struct {
+		store.Model
+		Name string `json:"name"`
+	}
+)
+
+// refresh has the engine read the catalog again, which it publishes before
+// it answers, and answers with the models that publication added and removed.
+func (m *Models) refresh(ctx context.Context, _ api.Owner, p api.None) (refreshResult, error) {
+	before := m.listed()
+	if _, err := m.engine.refresh.Call(ctx, p, nil); err != nil {
+		return refreshResult{}, EngineError(err)
+	}
+	after := m.listed()
+	return refreshResult{Added: missing(after, before), Removed: missing(before, after)}, nil
+}
+
+// listed returns every model the published providers list, in their order.
+func (m *Models) listed() []listedModel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var listed []listedModel
+	for _, provider := range m.providers {
+		for _, offered := range provider.Models {
+			listed = append(listed, listedModel{Provider: provider.ID, ID: offered.ID, Name: offered.Name})
+		}
+	}
+	return listed
+}
+
+// missing returns the models of from that aren't in in.
+func missing(from, in []listedModel) []listedModel {
+	kept := map[store.Model]bool{}
+	for _, model := range in {
+		kept[model.Model] = true
+	}
+	return slices.DeleteFunc(slices.Clone(from), func(model listedModel) bool { return kept[model.Model] })
 }
 
 // Starting returns what a chat that names no model is answered with. That is

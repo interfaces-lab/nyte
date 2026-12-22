@@ -1,19 +1,16 @@
 package broker_test
 
 import (
-	"cmp"
 	"errors"
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
@@ -716,98 +713,4 @@ func TestTheOwnerCanSteerADelegatedChat(t *testing.T) {
 	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "done" {
 		t.Errorf("the delegate call answered %+v", got)
 	}
-}
-
-func TestAnIsolatedDelegateThatWasStoppedLeavesItsChangesInTheCopy(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "darwin" {
-		t.Skip("following a repository needs the file events of macOS")
-	}
-
-	repo := gittest.New(t)
-	repo.Write("shared.txt", "base\n")
-	repo.Commit("base")
-
-	_, called, child := delegating(t, params{"folder": repo.Dir}, params{"task": "change things", "isolated": true})
-	child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt"}))
-	if got := child.call().End().Decode[message]("entry.message"); got.Outcome != "ok" {
-		t.Fatalf("the delegated chat's write answered %+v", got)
-	}
-
-	child.Reply("partial")
-	child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
-
-	if got := called.End().Decode[message]("entry.message"); got.Outcome != "stopped" || !strings.HasPrefix(got.text(), "partial\n"+stoppedNote) || !strings.Contains(got.text(), child.at.Folder) {
-		t.Errorf("the delegate call answered %s %q, want stopped with the report and the copy's folder %s", got.Outcome, got.text(), child.at.Folder)
-	}
-	if got := readFile(t, filepath.Join(repo.Dir, "shared.txt")); got != "base\n" {
-		t.Errorf("the parent's shared.txt reads %q after its delegated chat was stopped, want base", got)
-	}
-}
-
-func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "darwin" {
-		t.Skip("following a repository needs the file events of macOS")
-	}
-
-	cases := []struct {
-		name      string
-		meanwhile string
-		names     string
-	}{
-		{name: "it applies everything when the parent left its files alone", names: "made.txt, shared.txt"},
-		{name: "it leaves alone a file the parent changed meanwhile", meanwhile: "parent too\n", names: "made.txt"},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			repo := gittest.New(t)
-			repo.Write("shared.txt", "base\n")
-			repo.Write("mine.txt", "base\n")
-			repo.Commit("base")
-			repo.Write("mine.txt", "parent\n")
-
-			_, called, child := delegating(t, params{"folder": repo.Dir}, params{"task": "change things", "isolated": true})
-			if child.at.Folder == repo.Dir || readFile(t, filepath.Join(child.at.Folder, "mine.txt")) != "parent\n" {
-				t.Fatalf("the delegated chat works in %s, want a copy of %s with the parent's uncommitted edit", child.at.Folder, repo.Dir)
-			}
-
-			child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt; printf 'new\\n' > made.txt"}))
-			if got := child.call().End().Decode[message]("entry.message"); got.Outcome != "ok" {
-				t.Fatalf("the delegated chat's writes answered %+v", got)
-			}
-
-			kept := c.meanwhile != ""
-			if kept {
-				repo.Write("shared.txt", c.meanwhile)
-			}
-			child.Reply("done")
-			child.Finish()
-
-			got := called.End().Decode[message]("entry.message")
-			if got.Outcome != "ok" || !strings.HasPrefix(got.text(), "done\n\n") || !strings.Contains(got.text(), ": "+c.names+".") || kept != strings.Contains(got.text(), child.at.Folder) {
-				t.Errorf("the delegate call answered %s %q, want ok with the report, naming %s as applied and the copy only when it kept a file", got.Outcome, got.text(), c.names)
-			}
-			for path, want := range map[string]string{"mine.txt": "parent\n", "made.txt": "new\n", "shared.txt": cmp.Or(c.meanwhile, "child\n")} {
-				if got := readFile(t, filepath.Join(repo.Dir, path)); got != want {
-					t.Errorf("the parent's %s reads %q, want %q", path, got, want)
-				}
-			}
-			worktrees := strings.Count(string(repo.Git("worktree", "list", "--porcelain")), "worktree ")
-			if want := map[bool]int{false: 1, true: 2}[kept]; worktrees != want {
-				t.Errorf("git worktree list has %d work trees, want %d", worktrees, want)
-			}
-		})
-	}
-}
-
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }

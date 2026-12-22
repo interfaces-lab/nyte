@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,6 +279,11 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 }
 
 func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParams) (revised, error) {
+	changed, err := w.startChange()
+	if err != nil {
+		return revised{}, err
+	}
+	defer changed()
 	return withDoc(w, string(p.Folder), p.Path, func(doc *document, _ *os.Root) (revised, error) {
 		if p.Version != doc.version {
 			return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; apply the changes you were sent and make the change again", p.Path, doc.version, p.Version)}
@@ -513,6 +519,49 @@ func (w *Workspace) Open(folder string) []string {
 		}
 	}
 	return open
+}
+
+// Unsaved returns the absolute paths of the open documents whose text differs
+// from their file, sorted. That text is only in memory, and goes with the
+// server when it stops.
+func (w *Workspace) Unsaved() []string {
+	w.mu.Lock()
+	open := slices.Collect(maps.Values(w.documents))
+	w.mu.Unlock()
+	unsaved := []string{}
+	for _, doc := range open {
+		doc.mu.Lock()
+		if doc.dirty {
+			unsaved = append(unsaved, doc.key)
+		}
+		doc.mu.Unlock()
+	}
+	slices.Sort(unsaved)
+	return unsaved
+}
+
+// Stopping calls stop with what Unsaved returns, while every change to a
+// document waits. When stop returns nil the server is stopping, and the
+// changes that waited and any after them are refused as canceled, so no
+// client is told that text was taken which then goes with the server. When
+// stop returns an error, Stopping returns it and the changes go on.
+func (w *Workspace) Stopping(stop func(unsaved []string) error) error {
+	w.changing.Lock()
+	defer w.changing.Unlock()
+	err := stop(w.Unsaved())
+	w.stopping = w.stopping || err == nil
+	return err
+}
+
+// startChange waits out a call to Stopping, and holds the next one off until
+// the caller calls changed. It fails once the server is stopping.
+func (w *Workspace) startChange() (changed func(), err error) {
+	w.changing.RLock()
+	if w.stopping {
+		w.changing.RUnlock()
+		return nil, &api.Error{Code: api.CodeCanceled, Message: "the server is stopping, so the document wasn't changed"}
+	}
+	return w.changing.RUnlock, nil
 }
 
 // Shared is a file's text as its editors share it, as [Workspace.Text]

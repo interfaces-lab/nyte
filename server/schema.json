@@ -227,7 +227,7 @@
           "properties": {
             "chat": {
               "$ref": "#/$defs/id.Chat",
-              "description": "the chat whose pages it acts on; each chat has pages of its own"
+              "description": "the chat whose pages it acts on; each chat has pages of its own, and may use the Browser tabs the owner shares with its folder"
             },
             "run": { "$ref": "#/$defs/id.Run" },
             "action": { "$ref": "#/$defs/capabilities.Action" },
@@ -256,17 +256,6 @@
         }
       },
       "description": "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told. The call is a conflict when no client serving browser is connected. When the client fails the action, the call fails with its error.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["engine"]
-    },
-    "canvas.preview": {
-      "type": "object",
-      "properties": {
-        "params": { "$ref": "#/$defs/canvas.PreviewParams" },
-        "result": { "$ref": "#/$defs/canvas.PreviewResult" }
-      },
-      "description": "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner. Answer with a PNG of it, its heights, its errors, its console and its layout findings. Compile errors are answered in errors. When no client can draw it, unavailable says why.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -301,7 +290,7 @@
         "params": { "$ref": "#/$defs/canvas.RenderParams" },
         "result": { "$ref": "#/$defs/canvas.RenderResult" }
       },
-      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names; a new version is shown at its own call, where the chat is now, and the versions before it stay at theirs. Answer with its ID, the version kept and any compile or render errors. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render and its height. When no client is connected, the canvas is kept unchecked.",
+      "description": "Compile canvas TSX on the server and keep it in the chat at the tool call that drew it, as version 1 of a new canvas or as the next version of the canvas that canvas names; a new version is shown at its own call, where the chat is now, and the versions before it stay at theirs. Answer with its ID, the version kept, any compile or render errors, and any layout findings. Code that fails to compile is answered without keeping anything, and so is a canvas the chat doesn't have. A client serving canvas draws it first, to report what fails to render, its height and its layout findings. When no client is connected, the canvas is kept unchecked.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2064,9 +2053,38 @@
       "type": "object",
       "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "type": "object", "properties": {} }
+        "result": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "id": { "type": "string" },
+                  "name": { "type": "string" }
+                },
+                "required": ["provider", "id", "name"]
+              }
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "id": { "type": "string" },
+                  "name": { "type": "string" }
+                },
+                "required": ["provider", "id", "name"]
+              }
+            }
+          },
+          "required": ["added", "removed"]
+        }
       },
-      "description": "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.",
+      "description": "Have the engine download the model catalog again, and have each harness and ACP agent list its models again. Answers once it has, with the models listed now that weren't before, in added, and those no longer listed, in removed, each by its provider, its ID there and its name. Both are empty when nothing changed. models.watch then carries the whole of it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2876,10 +2894,19 @@
     "server.stop": {
       "type": "object",
       "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "params": {
+          "type": "object",
+          "properties": {
+            "if_safe": {
+              "type": "boolean",
+              "description": "stop only when that loses nothing server.work reports: no external run, no run in a tool call, no terminal command that doesn't resume, and no document with unsaved text; otherwise the call fails with conflict and the server carries on"
+            }
+          },
+          "additionalProperties": false
+        },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops.",
+      "description": "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. A document change that arrives as the server stops this way is refused with canceled, so no text is taken and then lost.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2991,7 +3018,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/app.Work" }
       },
-      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, and the waiting messages that start.",
+      "description": "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3758,9 +3785,21 @@
           "type": "array",
           "items": { "$ref": "#/$defs/app.WorkTerminal" },
           "description": "every terminal a command runs in, sorted by ID"
+        },
+        "documents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/app.WorkDocument" },
+          "description": "every open document with unsaved text, which goes with the server when it stops, sorted by path"
         }
       },
-      "required": ["runs", "terminals"]
+      "required": ["runs", "terminals", "documents"]
+    },
+    "app.WorkDocument": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "description": "the absolute path of the document's file" }
+      },
+      "required": ["path"]
     },
     "app.WorkRun": {
       "type": "object",
@@ -3833,52 +3872,6 @@
       },
       "required": ["canvases"]
     },
-    "canvas.ClientPreviewParams": {
-      "type": "object",
-      "properties": {
-        "chat": { "$ref": "#/$defs/id.Chat" },
-        "run": { "$ref": "#/$defs/id.Run" },
-        "code": {
-          "type": "string",
-          "description": "precompiled ES module JavaScript ready to load in the canvas shell"
-        },
-        "runtime": {
-          "type": "integer",
-          "description": "minimum canvas shell runtime version required"
-        },
-        "theme": {
-          "$ref": "#/$defs/canvas.Theme",
-          "description": "the theme the window shows when left out"
-        }
-      },
-      "required": ["chat", "run", "code", "runtime"]
-    },
-    "canvas.ClientPreviewResult": {
-      "type": "object",
-      "properties": {
-        "image": {
-          "type": "string",
-          "description": "the canvas drawn at the width of the chat, a PNG in base64"
-        },
-        "heights": { "$ref": "#/$defs/canvas.PreviewHeights" },
-        "errors": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.PreviewError" },
-          "description": "what failed to load or render"
-        },
-        "console": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.PreviewLog" },
-          "description": "what the canvas wrote to its console, the first 40 lines"
-        },
-        "findings": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
-          "description": "layout problems the canvas shell found"
-        }
-      },
-      "required": ["image", "heights"]
-    },
     "canvas.ClientRenderParams": {
       "type": "object",
       "properties": {
@@ -3914,6 +3907,11 @@
         "height": {
           "type": "integer",
           "description": "the height it drew at, in pixels, at the width of the chat"
+        },
+        "findings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
+          "description": "layout problems the canvas shell found at the width of the chat, 808 pixels, and of a phone, 358"
         }
       }
     },
@@ -4036,95 +4034,6 @@
       },
       "required": ["rule", "component", "measured", "floor", "message", "fix", "widths"]
     },
-    "canvas.Preview": {
-      "type": "object",
-      "properties": {
-        "image": {
-          "type": "string",
-          "description": "the canvas drawn at the width of the chat, a PNG in base64"
-        },
-        "heights": { "$ref": "#/$defs/canvas.PreviewHeights" },
-        "errors": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.PreviewError" },
-          "description": "what failed to load or render"
-        },
-        "console": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.PreviewLog" },
-          "description": "what the canvas wrote to its console, the first 40 lines"
-        },
-        "findings": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
-          "description": "layout problems the canvas shell found"
-        }
-      },
-      "required": ["image", "heights"]
-    },
-    "canvas.PreviewError": {
-      "type": "object",
-      "properties": {
-        "phase": { "type": "string", "description": "load or render" },
-        "message": { "type": "string" }
-      },
-      "required": ["phase", "message"]
-    },
-    "canvas.PreviewHeights": {
-      "type": "object",
-      "properties": {
-        "chat": {
-          "type": "integer",
-          "description": "its height at the width of the chat, 808 pixels"
-        },
-        "phone": {
-          "type": "integer",
-          "description": "its height at the width of a phone, 358 pixels"
-        }
-      },
-      "required": ["chat", "phone"]
-    },
-    "canvas.PreviewLog": {
-      "type": "object",
-      "properties": {
-        "level": { "type": "string", "description": "log, info, warn, error or debug" },
-        "text": { "type": "string" }
-      },
-      "required": ["level", "text"]
-    },
-    "canvas.PreviewParams": {
-      "type": "object",
-      "properties": {
-        "chat": { "$ref": "#/$defs/id.Chat" },
-        "run": { "$ref": "#/$defs/id.Run" },
-        "source": {
-          "type": "string",
-          "description": "the entry module, TSX whose default export is a React component"
-        },
-        "files": {
-          "type": "object",
-          "description": "other modules by path, imported as ./path",
-          "additionalProperties": { "type": "string" }
-        },
-        "theme": {
-          "$ref": "#/$defs/canvas.Theme",
-          "description": "the theme the owner's window shows when left out"
-        }
-      },
-      "required": ["chat", "run", "source"]
-    },
-    "canvas.PreviewResult": {
-      "type": "object",
-      "properties": {
-        "errors": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "what failed to compile, which the model should fix; nothing was drawn"
-        },
-        "unavailable": { "type": "string", "description": "why no window could draw it" },
-        "preview": { "$ref": "#/$defs/canvas.Preview", "description": "what a window drew" }
-      }
-    },
     "canvas.RenderParams": {
       "type": "object",
       "properties": {
@@ -4167,6 +4076,11 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "what failed to compile or render, which the model should fix"
+        },
+        "findings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/canvas.LayoutFinding" },
+          "description": "layout problems in the version kept, which the model should fix with another version"
         }
       }
     },
@@ -4200,7 +4114,6 @@
       },
       "required": ["chat", "canvas", "version", "state"]
     },
-    "canvas.Theme": { "type": "string", "enum": ["", "light", "dark"] },
     "canvas.View": {
       "type": "object",
       "properties": {
@@ -4231,6 +4144,9 @@
       "type": "string",
       "enum": [
         "open",
+        "navigate",
+        "close",
+        "pages",
         "snapshot",
         "click",
         "type",
@@ -4239,7 +4155,9 @@
         "wait",
         "console",
         "capture",
-        "evaluate"
+        "evaluate",
+        "dialog",
+        "steps"
       ]
     },
     "chats.Activity": {
@@ -6750,7 +6668,6 @@
     "blobs.read",
     "blobs.write",
     "browser.act",
-    "canvas.preview",
     "canvas.read",
     "canvas.render",
     "canvas.report",
@@ -6977,7 +6894,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "4668f29ea71b",
+  "hash": "c2397e839f6e",
   "services": {
     "type": "object",
     "properties": {
@@ -6992,7 +6909,7 @@
                 "properties": {
                   "chat": {
                     "$ref": "#/$defs/id.Chat",
-                    "description": "the chat whose pages it acts on; each chat has pages of its own"
+                    "description": "the chat whose pages it acts on; each chat has pages of its own, and may use the Browser tabs the owner shares with its folder"
                   },
                   "run": { "$ref": "#/$defs/id.Run" },
                   "action": { "$ref": "#/$defs/capabilities.Action" },
@@ -7019,7 +6936,7 @@
                 "required": ["text"]
               }
             },
-            "description": "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.",
+            "description": "Do one action on a page of the chat's: open a URL in the page opened last or in a new one, navigate a page to a URL or back, forward or reload it, close pages, list the pages open to the chat with the Browser tabs the owner shares with its folder, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, evaluate an expression, answer an alert or confirm it has open, or do several clicks, typing, key presses and scrolls in a row. Answer with what the model is told. Fail with the reason the action couldn't be done, such as a ref that is gone, so the model can try again.",
             "required": ["params", "result"],
             "additionalProperties": false,
             "callers": ["owner"]
@@ -7039,25 +6956,14 @@
               "params": { "$ref": "#/$defs/canvas.ClientRenderParams" },
               "result": { "$ref": "#/$defs/canvas.ClientRenderResult" }
             },
-            "description": "Draw a precompiled canvas at the width of the chat, out of sight, and answer once it has drawn with its height and what failed to load or render, if anything.",
-            "required": ["params", "result"],
-            "additionalProperties": false,
-            "callers": ["owner"]
-          },
-          "canvas.preview": {
-            "type": "object",
-            "properties": {
-              "params": { "$ref": "#/$defs/canvas.ClientPreviewParams" },
-              "result": { "$ref": "#/$defs/canvas.ClientPreviewResult" }
-            },
-            "description": "Draw a precompiled canvas out of sight at the width of the chat and of a phone, and answer with a PNG of it at the chat's width, its height at both, what failed to load or render, its console and the layout findings of the canvas shell. Fail with the reason when this client can't capture a canvas.",
+            "description": "Draw a precompiled canvas at the width of the chat, out of sight, and answer once it has drawn with its height and what failed to load or render, if anything. Check the layout of one that drew there and at the width of a phone, and answer with the findings.",
             "required": ["params", "result"],
             "additionalProperties": false,
             "callers": ["owner"]
           }
         },
         "description": "Draw an agent's canvases in the owner's window. A canvas is a chart, table or diagram precompiled to an ES module. When the engine calls canvas.render, the server compiles the TSX and has the latest client serving canvas draw it once, out of sight, to report what fails and its height.",
-        "required": ["canvas.render", "canvas.preview"],
+        "required": ["canvas.render"],
         "additionalProperties": false,
         "callers": ["owner"]
       },

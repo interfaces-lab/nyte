@@ -1,12 +1,9 @@
 package broker_test
 
 import (
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
@@ -104,37 +101,6 @@ func TestOnlyTheOwnersSteerEndsAWaitOnASubagent(t *testing.T) {
 	child.Finish()
 	if got := waited.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != "the report" {
 		t.Errorf("the delegate call answered %s %q, want the report it waited for: a report and a queued message steer nothing", got.Outcome, got.text())
-	}
-}
-
-func TestAnIsolatedDelegateTheOwnerSteeredPastKeepsItsChangesInTheCopy(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "darwin" {
-		t.Skip("following a repository needs the file events of macOS")
-	}
-
-	repo := gittest.New(t)
-	repo.Write("shared.txt", "base\n")
-	repo.Commit("base")
-
-	parent, called, child := delegating(t, params{"folder": repo.Dir}, params{"task": "change things", "isolated": true})
-	parent.steers(parent.Chat, "also this")
-
-	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || !strings.HasPrefix(got.text(), child.Chat+" is still working") || !strings.Contains(got.text(), child.at.Folder) {
-		t.Fatalf("the delegate call answered %s %q, want ok saying %s is still working in %s", got.Outcome, got.text(), child.Chat, child.at.Folder)
-	}
-
-	child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt"}))
-	if got := child.call().End().Decode[message]("entry.message"); got.Outcome != "ok" {
-		t.Fatalf("the delegated chat's write answered %+v", got)
-	}
-	child.Reply("done")
-	child.Finish()
-
-	for path, want := range map[string]string{filepath.Join(repo.Dir, "shared.txt"): "base\n", filepath.Join(child.at.Folder, "shared.txt"): "child\n"} {
-		if got := readFile(t, path); got != want {
-			t.Errorf("%s reads %q once the subagent the owner steered past finished, want %q", path, got, want)
-		}
 	}
 }
 

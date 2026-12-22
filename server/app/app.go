@@ -54,7 +54,7 @@ type Options struct {
 	Database string
 
 	// Workspace is the folder of the server's own git data: run snapshots,
-	// isolated copies and the record of pushes.
+	// the work trees chats are made in, and the record of pushes.
 	Workspace string
 
 	// Tailscale is the folder of the server's tailnet node.
@@ -116,8 +116,6 @@ type App struct {
 	data    *data.Server
 
 	maintaining sync.Mutex
-	pausing     sync.Mutex
-	sleeps      int
 }
 
 // services are the parts of the server that serve the API. Manifest builds
@@ -146,6 +144,14 @@ type services struct {
 
 	// started is when the server started.
 	started time.Time
+
+	// pausing is held while the runs are paused for sleep, resumed, or
+	// stopped by a server.stop that must lose nothing. sleeps counts the
+	// times the machine went to sleep, and asleep says the runs are paused
+	// for it now.
+	pausing sync.Mutex
+	sleeps  int
+	asleep  bool
 }
 
 const (
@@ -399,6 +405,7 @@ func (a *App) Pause(ctx context.Context) error {
 	defer a.pausing.Unlock()
 
 	a.sleeps++
+	a.asleep = true
 	return a.chats.Pause(ctx)
 }
 
@@ -420,6 +427,7 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 	if a.sleeps != sleeps || ctx.Err() != nil {
 		return nil
 	}
+	a.asleep = false
 	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
@@ -481,10 +489,13 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 			api.Define("server.memory", "Report what the server holds. footprint is the memory the system charges it, where the system can say. go_heap and go_held are the Go heap in use and what the Go runtime holds. sqlite, sqlite_peak and sqlite_limit are what SQLite holds now, the most it has held and the budget it keeps to. connections counts the connections open to the database. The rest is what the server runs for its clients: goroutines, the API calls in progress by method, what it keeps for each watch, and the terminals it holds. A client that went away leaves none of these behind. The server logs a warning when its footprint passes budget. Start the server with NYTE_PPROF=1 to read Go's heap profiles at /debug/pprof/ on debug.sock, beside the owner's socket.", func(context.Context, api.Owner, api.None) (Memory, error) {
 				return s.readMemory(), nil
 			}, api.Repeatable),
-			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, and the waiting messages that start.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
+			api.Define("server.work", "Report in one read what the server is doing now, and so what stopping or restarting it costs. runs lists the runs queued, running or stopping in every chat, archived ones included, each with its fate. resumes: the run picks up where it left off on the next server, under the same ID, from the entries it saved. A queued run starts there. waits: a tool call is open, so the stop waits up to 10 seconds for it to end, and the run then resumes. A call still going after that is cut off and the run fails. fails: the run is external, its engine running its own tools as Claude Code, Codex and ACP agents do, so it can't pause and fails as interrupted. Its model names the agent. stops: the run was already stopping and ends stopped. A run that fails starts the chat's waiting message, when waiting says there is one. terminals lists the terminals a command runs in, each by the name the owner knows it by. Their commands end with the server, unless resumes says the next server starts the program again. documents lists the open documents with unsaved text, each by its absolute path. That text is only in the server's memory, so it is gone once the server stops: documents.save writes it to the file. A client that asks the owner to confirm a stop names only what is lost: the runs that fail, the terminals that don't resume, the documents with unsaved text, and the waiting messages that start. To stop only when nothing is lost, call server.stop with if_safe, since work can start between this answer and a stop.", func(ctx context.Context, _ api.Owner, _ api.None) (Work, error) {
 				return s.work(ctx)
 			}, api.Repeatable),
-			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops.", func(ctx context.Context, _ api.Owner, _ api.None) (api.None, error) {
+			api.Define("server.stop", "Stop the server. It first pauses the runs, as the machine going to sleep does. It hands out no more runs, and lets go of each running run once it has no tool call open, so a tool is never cut off halfway. It waits up to 10 seconds for them, then stops. The calls in progress are canceled and answered, every connection closes, the terminals are hung up, and the store is closed last. The server has stopped once its sockets and its store are free. The next server queues the runs it let go again, under the same IDs, from the entries they saved. A run still holding its claim when the wait is over, because a tool call was still open or because it is external, fails as interrupted when the next server starts, and its chat's waiting message starts. server.work says which runs those would be. The call answers once the runs are paused, just before the server stops. With if_safe, the server stops only when that loses nothing. If a run is external, a run has a tool call open, a terminal's command would end and not resume, or a document has unsaved text, the call fails with conflict and a message that names what, and the server carries on. It looks before it pauses anything and again once the runs are paused. Work that starts in between is what the second look finds: the runs let go of are then queued again and go on from the entries they saved, as after sleep. A document change that arrives as the server stops this way is refused with canceled, so no text is taken and then lost.", func(ctx context.Context, _ api.Owner, p stopParams) (api.None, error) {
+				if p.IfSafe {
+					return api.None{}, s.stopIfSafe(ctx, opts)
+				}
 				if err := s.chats.Drain(context.WithoutCancel(ctx), pauseWithin); err != nil && opts.Log != nil {
 					opts.Log.Error("couldn't pause every run before stopping; those still holding fail as interrupted", "error", err)
 				}
