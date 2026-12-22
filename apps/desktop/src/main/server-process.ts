@@ -58,11 +58,14 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
+const KEPT_RUNNING = 3;
+
+/** Resolves to false when an option kept the server from stopping. */
 export function runServer(
   command: ServerCommand,
   verb: "start" | "restart" | "stop",
   ...options: readonly "--if-saved"[]
-): Promise<void> {
+): Promise<boolean> {
   const node = verb === "stop" ? [] : ["--node", command.node];
   const args = ["server", verb, "--home", command.nyteHome, ...node, ...options];
 
@@ -72,30 +75,11 @@ export function runServer(
       args,
       { env: environment(command), timeout: 60_000 },
       (error, _stdout, stderr) => {
-        if (error === null) resolve();
+        if (error === null || error.code === KEPT_RUNNING) resolve(error === null);
         else reject(new Error(stderr.trim() || error.message, { cause: error }));
       },
     );
   });
-}
-
-const KEPT_RUNNING = 3;
-
-/**
- * Stops the server unless an open document has unsaved text. Resolves to whether it stopped.
- */
-export async function stopServerIfSaved(command: ServerCommand): Promise<boolean> {
-  try {
-    await runServer(command, "stop", "--if-saved");
-
-    return true;
-  } catch (failed) {
-    const cause = failed instanceof Error ? failed.cause : undefined;
-
-    if (cause instanceof Error && "code" in cause && cause.code === KEPT_RUNNING) return false;
-
-    throw failed;
-  }
 }
 
 export type ServerStart =

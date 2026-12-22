@@ -1,6 +1,7 @@
 import electronUpdater from "electron-updater";
 import { app, autoUpdater as nativeUpdater, dialog } from "electron";
 import type { MenuItem } from "electron";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,16 +21,14 @@ export async function registerUpdates({
   item,
   staged,
   activity,
-  confirmQuit,
-  beforeRelaunch,
+  comeBack,
   publish,
   publishChannel,
 }: {
   readonly item: MenuItem;
   readonly staged: () => boolean;
   readonly activity: () => Promise<ServerActivity>;
-  readonly confirmQuit: () => boolean;
-  readonly beforeRelaunch: () => Promise<void>;
+  readonly comeBack: (quit: () => void) => boolean;
   readonly publish: (state: UpdateState) => void;
   readonly publishChannel: (channel: UpdateChannel) => void;
 }) {
@@ -82,10 +81,9 @@ export async function registerUpdates({
       click,
       relaunch: async (): Promise<void> => undefined,
       check: async (): Promise<void> => undefined,
-      installOnQuit: (): boolean => false,
-      installQuietly: (): boolean => false,
-      quittingToInstall: (): boolean => false,
-      postpone: (): void => undefined,
+      install: async (_leave: (version: string) => boolean): Promise<void> => undefined,
+      installOnQuit: async (): Promise<void> => undefined,
+      callOff: (): void => undefined,
       log: (_event: string, _details?: UpdateLogDetails): void => undefined,
       channel: (): UpdateChannel => channel,
       setChannel: (next: UpdateChannel) => operations.run(() => saveChannel(next)),
@@ -116,15 +114,33 @@ export async function registerUpdates({
   autoUpdater.logger = { info: () => undefined, warn: logError, error: () => undefined };
   autoUpdater.on("error", (error: Error) => {
     logError(error.message);
-    if (quiet) postpone();
   });
+
+  const prepare = async (): Promise<void> => {
+    if (process.platform !== "darwin") return;
+    const prepared = once(nativeUpdater, "update-downloaded");
+
+    nativeUpdater.checkForUpdates();
+    await prepared;
+  };
+
+  const restart = (): boolean =>
+    comeBack(() => {
+      const failures: Error[] = [];
+      const failed = (error: Error): void => void failures.push(error);
+
+      autoUpdater.on("error", failed);
+      autoUpdater.quitAndInstall(false, true);
+      autoUpdater.off("error", failed);
+      if (failures[0] !== undefined) throw failures[0];
+    });
 
   const updates = createUpdateController({
     updater: autoUpdater,
     currentVersion: app.getVersion(),
     activity,
-    confirmQuit,
-    beforeInstall: beforeRelaunch,
+    prepare,
+    restart,
     publish: (state) => {
       label(state);
       publish(state);
@@ -132,20 +148,6 @@ export async function registerUpdates({
     message: (options) => dialog.showMessageBox(options),
     log,
   });
-
-  let quiet = false;
-  let squirrelReady = false;
-
-  // WARNING: electron-updater quits the app from its own listener for this event, added later, so this one has to be in place first.
-  nativeUpdater.on("update-downloaded", () => {
-    squirrelReady = true;
-  });
-
-  const postpone = (): void => {
-    quiet = false;
-    autoUpdater.autoRunAppAfterInstall = true;
-    updates.postpone();
-  };
 
   autoUpdater.signals.progress((info) => updates.progress(info.percent));
   log("app-started", { version: app.getVersion(), feed: localFeed ?? "github" });
@@ -193,32 +195,23 @@ export async function registerUpdates({
     click,
     relaunch,
     check,
-    installOnQuit: (): boolean => {
-      if (channel !== "nightly" || updates.state().kind !== "ready") return false;
-      autoUpdater.autoRunAppAfterInstall = false;
-
-      return updates.installOnQuit();
+    install: (leave: (version: string) => boolean): Promise<void> =>
+      operations.run(() => updates.install(leave)),
+    installOnQuit: async (): Promise<void> => {
+      if (channel !== "nightly" || !updates.downloaded()) return;
+      if (process.platform === "darwin") await updates.prepared().catch(() => undefined);
+      else autoUpdater.quitAndInstall(true, false);
     },
-    installQuietly: (): boolean => {
-      quiet = true;
-      autoUpdater.autoRunAppAfterInstall = false;
-      if (updates.installOnQuit()) return true;
-      quiet = false;
-      autoUpdater.autoRunAppAfterInstall = true;
-
-      return false;
-    },
-    quittingToInstall: (): boolean => quiet && squirrelReady,
-    postpone,
+    callOff: updates.callOff,
     log,
     channel: (): UpdateChannel => channel,
-    setChannel: (next: UpdateChannel) =>
-      operations.run(async () => {
-        if (next === channel) return channel;
+    setChannel: async (next: UpdateChannel) => {
+      if (next !== channel && updates.state().kind === "installing") {
+        throw new Error("Nyte is restarting to install an update. Change the channel afterward.");
+      }
 
-        if (updates.state().kind === "installing") {
-          throw new Error("Nyte is restarting to install an update. Change the channel afterward.");
-        }
+      return operations.run(async () => {
+        if (next === channel) return channel;
 
         await saveChannel(next);
         applyChannel();
@@ -227,6 +220,7 @@ export async function registerUpdates({
         void check();
 
         return channel;
-      }),
+      });
+    },
   };
 }

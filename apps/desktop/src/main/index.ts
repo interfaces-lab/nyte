@@ -55,13 +55,7 @@ import { quitWithServer } from "./quit-with-server.ts";
 import { followServer, readActivity } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { recoverRenderer } from "./renderer-recovery.ts";
-import {
-  drifted,
-  ensureServer,
-  runServer,
-  serverStatus,
-  stopServerIfSaved,
-} from "./server-process.ts";
+import { drifted, ensureServer, runServer, serverStatus } from "./server-process.ts";
 import type { ServerCommand, ServerStart } from "./server-process.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
 import { broadcast, registerSettingsVerbs } from "./settings-verbs.ts";
@@ -133,7 +127,6 @@ let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
 let serverCommand: Promise<ServerCommand> | undefined;
 let stagedBuild: StagedBuild | undefined;
-let installingStaged = false;
 let stopWatchingStaged: (() => void) | undefined;
 let serverProcess: Pick<HostProbe, "starting" | "failed"> = { starting: false, failed: false };
 
@@ -436,16 +429,16 @@ function getAppInfo(): ShellAppInfo {
   };
 }
 
-function installStaged(staged: StagedBuild, openOptions?: readonly string[]): void {
-  if (installingStaged) return;
-  installingStaged = true;
-  installStagedBuild({
-    staged,
-    bundle: appBundle,
-    stagedJson,
-    quit: () => app.quit(),
-    ...(openOptions === undefined ? {} : { openOptions }),
-  });
+function installStaged(staged: StagedBuild, openOptions: readonly string[] = []): void {
+  quitting.comeBack(() =>
+    installStagedBuild({
+      staged,
+      bundle: appBundle,
+      stagedJson,
+      quit: () => app.quit(),
+      openOptions,
+    }),
+  );
 }
 
 const relaunch = relaunchWatch({
@@ -460,6 +453,7 @@ const relaunch = relaunchWatch({
   server: () => serverLink?.snapshot(),
   staged: () => readStagedBuild(stagedJson),
   installStaged,
+  comeBack: (quit) => quitting.comeBack(quit),
   updates: () => updates,
 });
 
@@ -716,7 +710,7 @@ app.on("open-file", (event, path) => {
   openWith.add(path);
 });
 
-async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): Promise<boolean> {
+async function stopForQuit(...options: readonly "--if-saved"[]): Promise<boolean> {
   if (process.platform === "darwin") app.hide();
   else for (const window of BrowserWindow.getAllWindows()) window.hide();
 
@@ -724,7 +718,7 @@ async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): 
     await startup;
     await serverWork;
 
-    return await stop(await controlledServer());
+    return await runServer(await controlledServer(), "stop", ...options);
   } catch (cause) {
     dialog.showErrorBox("Couldn't stop the Nyte server", errorMessage(cause));
 
@@ -732,29 +726,22 @@ async function stopForQuit(stop: (command: ServerCommand) => Promise<boolean>): 
   }
 }
 
-const holdsQuit = quitWithServer({
-  keepsServer: () =>
-    serverCommand === undefined || installingStaged || updates?.state().kind === "installing",
-  stopIfSaved: async () => !relaunch.unsaved() && stopForQuit(stopServerIfSaved),
-  mayDropChanges: () => {
+const quitting = quitWithServer({
+  stopServer: async () => {
+    updates?.callOff();
+    if (serverCommand === undefined) return true;
+    if (!relaunch.unsaved() && (await stopForQuit("--if-saved"))) return true;
     if (process.platform === "darwin") app.show();
     else for (const window of BrowserWindow.getAllWindows()) window.show();
 
-    return mayDropChanges("Quit");
+    return (await mayDropChanges("Quit")) && stopForQuit();
   },
-  stopServer: async () => {
-    await stopForQuit((command) => runServer(command, "stop").then(() => true));
-  },
+  installUpdate: async () => updates?.installOnQuit(),
   quit: () => app.quit(),
 });
 
 app.on("before-quit", (event) => {
-  if (relaunch.staysOpen() || holdsQuit()) {
-    event.preventDefault();
-
-    return;
-  }
-  if (!installingStaged && updates?.installOnQuit() === true) event.preventDefault();
+  if (quitting.holds()) event.preventDefault();
 });
 
 const theme = themeSource(join(app.getPath("userData"), "theme"));
@@ -884,8 +871,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
         item: updateItem,
         staged: () => stagedBuild !== undefined,
         activity: () => serverActivity(link),
-        confirmQuit: () => true,
-        beforeRelaunch: async () => undefined,
+        comeBack: quitting.comeBack,
         publish: (state) => broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), state }),
         publishChannel: (channel) =>
           broadcast(SHELL_CHANNELS.onUpdatesChange, { ...shellUpdates(), channel }),

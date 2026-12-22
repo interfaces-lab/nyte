@@ -9,8 +9,11 @@ function setup() {
   const logs: { event: string; details: unknown }[] = [];
   const installs: string[] = [];
   let downloads = 0;
-  let install = (): void => {
+  let prepares = 0;
+  let install = (): boolean => {
     installs.push("install");
+
+    return true;
   };
 
   const controller = createUpdateController({
@@ -34,13 +37,15 @@ function setup() {
 
         return Promise.resolve([archive]);
       },
-      quitAndInstall: () => install(),
     },
     currentVersion: "0.4.0",
     activity: () => Promise.resolve({ runs: 0, jobs: 0 }),
-    confirmQuit: () => true,
-    beforeInstall: () => Promise.resolve(),
-    cleanupTimeoutMs: 5,
+    prepare: () => {
+      prepares += 1;
+
+      return Promise.resolve();
+    },
+    restart: () => install(),
     publish: (state) => states.push(state),
     message: () => Promise.resolve({ response: 0 }),
     log: (event, details) => logs.push({ event, details }),
@@ -55,6 +60,7 @@ function setup() {
     logs,
     installs,
     downloads: () => downloads,
+    prepares: () => prepares,
     failInstall: (message: string) => {
       install = () => {
         throw new Error(message);
@@ -63,6 +69,8 @@ function setup() {
     installWorks: () => {
       install = () => {
         installs.push("install");
+
+        return true;
       };
     },
   };
@@ -87,30 +95,30 @@ test("an install that fails to start says why, and a later click installs", asyn
   expect(harness.controller.state()).toEqual({ kind: "installing", version: "0.4.1" });
 });
 
-test("an install on quit that fails lets the app quit as it is", async () => {
+test("an install that is called off, or that Nyte can't leave for, stays ready and is prepared once", async () => {
   const harness = setup();
 
   await harness.controller.check();
-  harness.failInstall("Squirrel.Mac staging failed");
-
-  expect(harness.controller.installOnQuit()).toBe(false);
-  expect(harness.controller.state()).toEqual({
-    kind: "failed",
-    version: "0.4.1",
-    message: "Squirrel.Mac staging failed",
+  const installing = harness.controller.install(() => {
+    throw new Error("the owner is quitting");
   });
-});
 
-test("an install that is called off leaves the update ready to install again", async () => {
-  const harness = setup();
+  harness.controller.callOff();
+  await installing;
+  expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
 
-  await harness.controller.check();
-  expect(harness.controller.installOnQuit()).toBe(true);
-  harness.controller.postpone();
+  await harness.controller.install(() => false);
   expect(harness.controller.state()).toEqual({ kind: "ready", version: "0.4.1" });
 
   await harness.controller.click();
-  expect(harness.installs).toEqual(["install", "install"]);
+  expect(harness.installs).toEqual(["install"]);
+  expect(harness.prepares()).toBe(1);
+
+  harness.controller.callOff();
+  harness.feed.version = "0.4.2";
+  await harness.controller.check();
+  await harness.controller.click();
+  expect(harness.prepares()).toBe(2);
 });
 
 test("an update whose download has gone is downloaded again before it installs", async () => {
@@ -119,7 +127,8 @@ test("an update whose download has gone is downloaded again before it installs",
   await harness.controller.check();
   harness.archives.clear();
 
-  expect(harness.controller.installOnQuit()).toBe(false);
+  expect(harness.controller.downloaded()).toBe(false);
+  await harness.controller.relaunch();
   expect(harness.installs).toEqual([]);
 
   await harness.controller.click();

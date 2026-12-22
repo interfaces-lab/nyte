@@ -1,32 +1,67 @@
 import { expect, test } from "vitest";
 import { quitWithServer } from "./quit-with-server.ts";
 
-test("quitting stops the server once, and asks first only when the server says text is unsaved", async () => {
+function setup({ stops = true } = {}) {
   const log: string[] = [];
-  const quitted = Promise.withResolvers<void>();
-  let mayDrop = false;
-  const holdsQuit = quitWithServer({
-    keepsServer: () => false,
-    stopIfSaved: async () => {
-      log.push("refused");
+  const installed = Promise.withResolvers<void>();
+  const quitting = quitWithServer({
+    stopServer: async () => {
+      log.push("stop");
 
-      return false;
+      return stops;
     },
-    mayDropChanges: async () => mayDrop,
-    stopServer: async () => void log.push("stopped"),
+    installUpdate: () => installed.promise,
     quit: () => {
-      log.push(holdsQuit() ? "held" : "quit");
-      quitted.resolve();
+      log.push(quitting.holds() ? "held" : "quit");
     },
   });
 
-  expect(holdsQuit()).toBe(true);
-  await new Promise(setImmediate);
-  expect(log).toEqual(["refused"]);
+  return { quitting, log, installed };
+}
 
-  mayDrop = true;
-  expect(holdsQuit()).toBe(true);
-  expect(holdsQuit()).toBe(true);
-  await quitted.promise;
-  expect(log).toEqual(["refused", "refused", "stopped", "quit"]);
+const settled = (): Promise<unknown> => new Promise(setImmediate);
+
+test("a canceled quit keeps Nyte open, and the next one asks again", async () => {
+  const { quitting, log } = setup({ stops: false });
+
+  expect(quitting.holds()).toBe(true);
+  await settled();
+  expect(quitting.holds()).toBe(true);
+  await settled();
+  expect(log).toEqual(["stop", "stop"]);
+});
+
+test("quitting stops the server once, then installs, and stops it again if Nyte survives", async () => {
+  const { quitting, log, installed } = setup();
+
+  expect(quitting.holds()).toBe(true);
+  expect(quitting.holds()).toBe(true);
+  await settled();
+  expect(quitting.holds(), "a second quit doesn't wait for the install").toBe(false);
+
+  installed.resolve();
+  await settled();
+  expect(log).toEqual(["stop", "quit"]);
+
+  expect(quitting.holds()).toBe(true);
+  await settled();
+  expect(log).toEqual(["stop", "quit", "stop", "quit"]);
+});
+
+test("Nyte coming back leaves the server running, but not once the owner is quitting", () => {
+  const { quitting, log } = setup();
+
+  expect(() =>
+    quitting.comeBack(() => {
+      throw new Error("read-only");
+    }),
+  ).toThrow("read-only");
+  expect(quitting.comeBack(() => log.push(String(quitting.holds())))).toBe(true);
+  expect(log).toEqual(["false"]);
+
+  const owner = setup();
+
+  owner.quitting.holds();
+  expect(owner.quitting.comeBack(() => owner.log.push("came back"))).toBe(false);
+  expect(owner.log).toEqual(["stop"]);
 });

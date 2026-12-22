@@ -6,8 +6,8 @@ import { createUpdateController } from "./update-controller.ts";
 function setup({
   available = true,
   unreachable,
-  cleanup = async () => undefined,
-}: { available?: boolean; unreachable?: Error; cleanup?: () => Promise<void> } = {}) {
+  prepare = async () => undefined,
+}: { available?: boolean; unreachable?: Error; prepare?: () => Promise<void> } = {}) {
   let activity: ServerActivity = { runs: 0, jobs: 0 };
   let download = async (): Promise<string[]> => ["verified.zip"];
   let response = 0;
@@ -34,18 +34,18 @@ function setup({
         return { isUpdateAvailable: available, updateInfo: info, versionInfo: info };
       },
       downloadUpdate: () => download(),
-      quitAndInstall: () => {
-        events.push("install");
-      },
     },
     currentVersion: "0.4.0",
     activity: async () => activity,
-    confirmQuit: () => true,
-    beforeInstall: async () => {
-      events.push("cleanup");
-      await cleanup();
+    prepare: async () => {
+      events.push("prepare");
+      await prepare();
     },
-    cleanupTimeoutMs: 5,
+    restart: () => {
+      events.push("install");
+
+      return true;
+    },
     publish: (state) => {
       states.push(state);
     },
@@ -141,17 +141,17 @@ describe("desktop updates", () => {
   });
 
   test("a check while the update installs changes nothing", async () => {
-    const cleaning = Promise.withResolvers<void>();
+    const preparing = Promise.withResolvers<void>();
     const harness = setup({
-      cleanup: () => {
-        cleaning.resolve();
+      prepare: () => {
+        preparing.resolve();
 
         return new Promise(() => undefined);
       },
     });
     await harness.controller.check();
     void harness.controller.click();
-    await cleaning.promise;
+    await preparing.promise;
     const before = harness.states.length;
 
     await harness.controller.check();
@@ -161,7 +161,7 @@ describe("desktop updates", () => {
     expect(harness.checks()).toBe(1);
   });
 
-  test("a click shares a running check, then offers the restart and cleans up before installing", async () => {
+  test("a click shares a running check, then offers the restart and prepares the update before installing", async () => {
     const harness = setup();
     await Promise.all([harness.controller.check(), harness.controller.click()]);
 
@@ -173,7 +173,7 @@ describe("desktop updates", () => {
         defaultId: 0,
       },
     ]);
-    expect(harness.events).toEqual(["cleanup", "install"]);
+    expect(harness.events).toEqual(["prepare", "install"]);
   });
 
   test("a relaunch asked for from the ready notice installs without a dialog", async () => {
@@ -184,7 +184,7 @@ describe("desktop updates", () => {
     await harness.controller.check();
     await harness.controller.relaunch();
     expect(harness.dialogs).toEqual([]);
-    expect(harness.events).toEqual(["cleanup", "install"]);
+    expect(harness.events).toEqual(["prepare", "install"]);
   });
 
   test("running work is named as surviving the restart", async () => {
@@ -206,38 +206,38 @@ describe("desktop updates", () => {
   });
 
   test("a second click while installing neither asks again nor installs twice", async () => {
-    let cleaning = (): void => undefined;
-
-    const cleanupStarted = new Promise<void>((resolve) => {
-      cleaning = resolve;
-    });
-
+    const started = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
     const harness = setup({
-      cleanup: () => {
-        cleaning();
+      prepare: () => {
+        started.resolve();
 
-        return new Promise(() => undefined);
+        return prepared.promise;
       },
     });
 
     await harness.controller.check();
     const first = harness.controller.click();
-    await cleanupStarted;
+    await started.promise;
     await harness.controller.click();
+    prepared.resolve();
     await first;
 
     expect(harness.dialogs).toHaveLength(1);
     expect(harness.states.at(-1)).toEqual({ kind: "installing", version: "0.4.1" });
-    expect(harness.events).toEqual(["cleanup", "install"]);
-    expect(harness.logs).toContain("relaunch-cleanup-timed-out");
+    expect(harness.events).toEqual(["prepare", "install"]);
   });
 
-  test("a failed cleanup still installs", async () => {
-    const harness = setup({ cleanup: () => Promise.reject(new Error("close failed")) });
+  test("an update that can't be prepared says why and doesn't install", async () => {
+    const harness = setup({ prepare: () => Promise.reject(new Error("no space left")) });
     await harness.controller.check();
     await harness.controller.click();
 
-    expect(harness.events).toEqual(["cleanup", "install"]);
-    expect(harness.logs).toContain("relaunch-cleanup-failed");
+    expect(harness.events).toEqual(["prepare"]);
+    expect(harness.controller.state()).toEqual({
+      kind: "failed",
+      version: "0.4.1",
+      message: "no space left",
+    });
   });
 });

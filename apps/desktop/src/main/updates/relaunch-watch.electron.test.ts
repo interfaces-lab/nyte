@@ -52,6 +52,7 @@ function watched(change: Partial<RelaunchWatchPorts> = {}) {
     server: () => OFFLINE,
     staged: () => STAGED,
     installStaged: installed,
+    comeBack: () => false,
     updates: () => undefined,
     ...change,
   });

@@ -6,19 +6,18 @@ import { runningWork } from "../../shared/update-activity.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { compareVersions } from "../../shared/versions.ts";
 
-const RELAUNCH_CLEANUP_TIMEOUT_MS = 10_000;
-
 export const FIRST_VERSION = "0.4.0-0";
 
 export type UpdateLogDetails = Readonly<Record<string, boolean | number | string>>;
 
 interface UpdateDependencies {
-  updater: Pick<AppUpdater, "checkForUpdates" | "downloadUpdate" | "quitAndInstall">;
+  updater: Pick<AppUpdater, "checkForUpdates" | "downloadUpdate">;
   currentVersion: string;
   activity: () => Promise<ServerActivity>;
-  confirmQuit: () => boolean;
-  beforeInstall: () => Promise<void>;
-  cleanupTimeoutMs?: number;
+  /** Resolves once the next quit can install the downloaded update. */
+  prepare: () => Promise<void>;
+  /** Quits, installs and opens Nyte again. Returns false when Nyte stays open or the owner quits it. */
+  restart: () => boolean;
   publish: (state: UpdateState) => void;
   message: (options: MessageBoxOptions) => Promise<{ readonly response: number }>;
   log: (event: string, details?: UpdateLogDetails) => void;
@@ -35,9 +34,8 @@ export function createUpdateController({
   updater,
   currentVersion,
   activity,
-  confirmQuit,
-  beforeInstall,
-  cleanupTimeoutMs = RELAUNCH_CLEANUP_TIMEOUT_MS,
+  prepare,
+  restart,
   publish,
   message,
   log,
@@ -48,6 +46,7 @@ export function createUpdateController({
   let checkedAt: string | undefined;
   let pending: Promise<Outcome> | undefined;
   let archives: readonly string[] = [];
+  let preparing: Promise<void> | undefined;
 
   const set = (next: UpdateState): void => {
     state = next;
@@ -106,6 +105,7 @@ export function createUpdateController({
 
     try {
       archives = await updater.downloadUpdate();
+      preparing = undefined;
     } catch (cause) {
       const detail = firstLine(cause);
       set({ kind: "failed", version, message: detail });
@@ -124,20 +124,36 @@ export function createUpdateController({
       pending = undefined;
     }));
 
-  const install = (version: string, quitting: boolean): boolean => {
-    try {
-      updater.quitAndInstall(quitting, !quitting);
+  const prepared = (): Promise<void> => (preparing ??= prepare());
 
-      return true;
+  const install = async (leave: (version: string) => boolean): Promise<void> => {
+    const ready = state;
+
+    if (ready.kind !== "ready") return;
+    const { version } = ready;
+
+    if (!downloaded()) {
+      forgetDownload(version);
+
+      return;
+    }
+    set({ kind: "installing", version });
+    log("install-requested", { fromVersion: currentVersion, targetVersion: version });
+
+    try {
+      await prepared();
+      if (state.kind === "installing" && !leave(version)) callOff();
     } catch (cause) {
       const detail = firstLine(cause);
 
       log("install-failed", { targetVersion: version, message: detail });
-      archives = [];
+      preparing = undefined;
       set({ kind: "failed", version, message: detail });
-
-      return false;
     }
+  };
+
+  const callOff = (): void => {
+    if (state.kind === "installing") set({ kind: "ready", version: state.version });
   };
 
   const forgetDownload = (version: string): void => {
@@ -146,7 +162,7 @@ export function createUpdateController({
     set({ kind: "idle" });
   };
 
-  const restart = async (version: string): Promise<void> => {
+  const offerRestart = async (version: string): Promise<void> => {
     const current = await activity();
     const running = runningWork(current);
 
@@ -160,65 +176,23 @@ export function createUpdateController({
       noLink: true,
     });
 
-    if (response !== 0) return;
-    await relaunch(version);
-  };
-
-  const relaunch = async (version: string): Promise<void> => {
-    if (state.kind !== "ready" || !confirmQuit()) return;
-    set({ kind: "installing", version });
-    log("relaunch-requested", { fromVersion: currentVersion, targetVersion: version });
-    let timeout: NodeJS.Timeout | undefined;
-
-    const cleanup = await Promise.race<{ event: string; details: UpdateLogDetails }>([
-      beforeInstall().then(
-        () => ({ event: "relaunch-cleanup-completed", details: {} }),
-        (cause: unknown) => ({
-          event: "relaunch-cleanup-failed",
-          details: { message: firstLine(cause) },
-        }),
-      ),
-      new Promise((resolve) => {
-        timeout = setTimeout(
-          () => resolve({ event: "relaunch-cleanup-timed-out", details: {} }),
-          cleanupTimeoutMs,
-        );
-      }),
-    ]);
-
-    clearTimeout(timeout);
-    log(cleanup.event, cleanup.details);
-    install(version, false);
+    if (response === 0) await install(restart);
   };
 
   return {
     state: () => state,
     checkedAt: () => checkedAt,
     reset: (): void => set({ kind: "idle" }),
-    installOnQuit: (): boolean => {
-      if (state.kind !== "ready") return false;
-      const version = state.version;
-
-      if (!downloaded()) {
-        forgetDownload(version);
-
-        return false;
-      }
-      set({ kind: "installing", version });
-      log("quit-install-requested", { fromVersion: currentVersion, targetVersion: version });
-
-      return install(version, true);
-    },
-    postpone: (): void => {
-      if (state.kind === "installing") set({ kind: "ready", version: state.version });
-    },
+    install,
+    prepared,
+    downloaded: (): boolean => state.kind === "ready" && downloaded(),
+    callOff,
     relaunch: async (): Promise<void> => {
-      if (state.kind !== "ready") return;
-      if (downloaded()) {
-        await relaunch(state.version);
-      } else {
+      if (state.kind === "ready" && !downloaded()) {
         forgetDownload(state.version);
         await find();
+      } else {
+        await install(restart);
       }
     },
     check: async (): Promise<void> => {
@@ -251,7 +225,7 @@ export function createUpdateController({
 
           return;
         case "ready":
-          return restart(outcome.version);
+          return offerRestart(outcome.version);
       }
     },
     progress: (percent: number): void => {

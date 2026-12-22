@@ -192,8 +192,8 @@ async function click(
     updater,
     currentVersion: version,
     activity: async () => ({ runs: 1, jobs: 0 }),
-    confirmQuit: () => true,
-    beforeInstall: async () => undefined,
+    prepare: async () => undefined,
+    restart: () => true,
     publish: (state) => void states.push(state),
     message: async (options) => {
       dialogs.push(options);

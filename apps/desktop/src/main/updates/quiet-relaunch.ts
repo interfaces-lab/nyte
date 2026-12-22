@@ -31,7 +31,7 @@ export function noteQuietLaunch(path: string, window: Rect | undefined): void {
   );
 }
 
-export function forgetQuietLaunch(path: string): void {
+function forgetQuietLaunch(path: string): void {
   rmSync(path, { force: true });
 }
 
