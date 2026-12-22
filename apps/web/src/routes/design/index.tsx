@@ -4,7 +4,6 @@ import { loadPage } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 import { designName, designUrl } from "~/lib/shared";
 
-/** The design site landing page. */
 export const Route = createFileRoute("/design/")({
   loader: () => loadPage({ data: { site: "design", splat: "" } }),
   head: ({ loaderData: page }) =>

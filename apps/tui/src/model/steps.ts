@@ -43,9 +43,7 @@ export const HELP = [
 export interface CompletionItem {
   readonly label: string;
   readonly detail: string;
-  /** What picking it puts in the draft. */
   readonly insert: string;
-  /** The palette command a built-in runs. A folder's command has none: it is completed, and runs when sent. */
   readonly action: string | null;
 }
 
@@ -70,10 +68,6 @@ const BUILTINS = [
 
 export const stay = (state: State, ...effects: Effect[]): Step => ({ state, effects });
 
-/**
- * A server call whose result the model doesn't read. When `done` is set, the screen shows it as a
- * notice once the call succeeds. A call whose result the model needs sets `reply` instead.
- */
 export const call = <M extends Method>(
   method: M,
   params: Params<M>,
@@ -87,7 +81,6 @@ export const call = <M extends Method>(
 
 export const FOCUS: Effect = { kind: "composer", op: { kind: "focus" } };
 
-/** `state` with an empty draft, no collapsed pastes and no open completion menu. Send {@link CLEAR} to empty the textarea too. */
 export const emptied = (state: State): State => ({
   ...state,
   draft: "",
@@ -120,10 +113,6 @@ function mentionRanker(
   return rank;
 }
 
-/**
- * The completion menu's rows, best match first. `@` offers the chat folder's files and folders.
- * `/` offers the folder's skills, and the built-in commands when the `/` starts the draft.
- */
 export function completionItems(state: State): readonly CompletionItem[] {
   const { completion } = state;
 
@@ -175,11 +164,6 @@ export function completionItems(state: State): readonly CompletionItem[] {
   }));
 }
 
-/**
- * What Esc does in the composer. It does the first of these that applies: close the completion
- * menu, stop editing a message, stop the run that is going, or, on an empty draft, open the branch
- * tree on the second press.
- */
 export function interrupt(state: State): Step {
   if (state.completion !== null) return stay({ ...state, completion: null });
 
@@ -206,7 +190,6 @@ export function interrupt(state: State): Step {
       });
 }
 
-/** Opens the chat's branch tree and reads its entries. */
 export function openTree(state: State): Step {
   return stay(
     {
@@ -223,10 +206,6 @@ const DRAFT_IN_THE_WAY: Notice = {
   text: "Send or clear the message you're writing first.",
 };
 
-/**
- * Puts one of the owner's messages in the composer to rewrite, reading it whole first when it was cut
- * or isn't on the transcript.
- */
 export function beginEdit(state: State, turn: string): Step {
   if (state.draft !== "" && state.editing === null) {
     return stay({ ...state, dialog: null, notice: DRAFT_IN_THE_WAY }, FOCUS);
@@ -249,7 +228,6 @@ export function beginEdit(state: State, turn: string): Step {
   return editWith(state, found.id, found.text ?? "");
 }
 
-/** Starts a new chat from the chat as it was before one of the owner's messages, with the message in its composer. */
 export function beginFork(state: State, turn: string): Step {
   if (state.draft !== "") return stay({ ...state, dialog: null, notice: DRAFT_IN_THE_WAY }, FOCUS);
 
@@ -272,7 +250,6 @@ const pathSets = new WeakMap<readonly string[], ReadonlySet<string>>();
 
 const skillMaps = new WeakMap<object, ReadonlyMap<string, string>>();
 
-/** What the draft's mentions can name, as far as the chat folder's skills and files are read. */
 export function mentionable(state: State): Mentionable {
   const files = state.files?.paths;
   const skills = state.skills?.list;
@@ -292,7 +269,6 @@ export function mentionable(state: State): Mentionable {
   return { folder: chatFolder(state), skills: named ?? NO_SKILLS, paths: paths ?? NO_PATHS };
 }
 
-/** Puts the text of a sent message in the composer to rewrite, with its mentions shown as typed. */
 export function editWith(state: State, turn: string, sent: string): Step {
   const { text } = shownMentions(sent, chatFolder(state));
 
@@ -321,7 +297,6 @@ export function toggleExpanded(state: State): Step {
   });
 }
 
-/** While expanded, reads the whole output of each clipped tool call held that isn't read yet. */
 export function readWhole(state: State, ...effects: Effect[]): Step {
   const view = state.chat.view;
 
@@ -351,7 +326,6 @@ export function readWhole(state: State, ...effects: Effect[]): Step {
       });
 }
 
-/** Reads the page of turns before the oldest one held. */
 export function readEarlier(state: State): Step {
   const view = state.chat.view;
 

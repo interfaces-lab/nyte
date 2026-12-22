@@ -9,7 +9,6 @@ import { pageHead } from "~/lib/seo";
 
 const sheets = [rexStudyCss, heroCss, filmsCss, driveCss, cardsCss];
 
-/** A study at `/rex-study`: the layout of superlogical.com/rex, rebuilt with Nyte's content. Search engines are told not to index it. */
 export const Route = createFileRoute("/rex-study")({
   head: () => {
     const head = pageHead({ title: "Nyte" });

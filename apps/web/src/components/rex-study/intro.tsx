@@ -97,7 +97,6 @@ function AgentsPlane(): ReactElement {
   );
 }
 
-/** The statement card beside the sidebar film. */
 export function Intro() {
   return (
     <section className="intro-card rs" aria-labelledby="intro-title">

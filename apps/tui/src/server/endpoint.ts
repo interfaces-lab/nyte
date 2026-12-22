@@ -10,10 +10,6 @@ import { printable } from "../cli/report.ts";
 import { fileHostStore, hostsPath, normalizeAddress } from "./hosts.ts";
 import type { HostStore } from "./hosts.ts";
 
-/**
- * Where the server is. A remote one names the host this Mac paired with when it knows it, so a
- * different server answering at its address is refused.
- */
 export type Endpoint =
   | { readonly kind: "local"; readonly home: string; readonly socket: string }
   | { readonly kind: "remote"; readonly url: string; readonly host: SavedHost | null };
@@ -58,7 +54,6 @@ export function remoteEndpoint(host: SavedHost): Endpoint {
   return { kind: "remote", url: host.address, host };
 }
 
-/** The server's address with `path`, on the WebSocket scheme that goes with it. */
 export function socketUrl(address: string, path: string): string {
   const url = new URL(path, address);
 
@@ -83,11 +78,6 @@ function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
     : new CliError("network_error", `Couldn't reach the Nyte server at ${endpoint.url}: ${cause}`);
 }
 
-/**
- * Opens one live connection for one-shot commands (`nyte -p`), auto-starting a local server when
- * needed and verifying a remote server's pinned ID before returning both the server and its
- * `server.version` answer (avoiding a throwaway probe connection and a duplicate version RPC).
- */
 export async function openReachableServer(
   endpoint: Endpoint,
   env: Readonly<Record<string, string | undefined>>,

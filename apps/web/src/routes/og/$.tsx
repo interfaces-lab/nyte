@@ -4,7 +4,6 @@ import { findPage } from "~/lib/docs";
 import type { DocPage } from "~/lib/docs";
 import { appName, designRoute } from "~/lib/shared";
 
-/** A page's Open Graph image at `/og/<path>/image.png`. Design pages get the design site's cards and docs pages a plain title card. */
 export const Route = createFileRoute("/og/$")({
   server: {
     handlers: {

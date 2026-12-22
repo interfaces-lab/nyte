@@ -79,7 +79,6 @@ function revealWhenDecoded(stack: HTMLElement): () => void {
   };
 }
 
-/** The platform picker with its screenshots, and the about card. */
 export function Clients() {
   const [shown, setShown] = useState(0);
   const [loaded, setLoaded] = useState<readonly boolean[]>(() => SHOTS.map((_, i) => i === 0));

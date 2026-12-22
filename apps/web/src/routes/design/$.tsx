@@ -8,7 +8,6 @@ import { loadPage } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 import { designName, designUrl } from "~/lib/shared";
 
-/** A design site page under `/design`, which design.nyte.sh serves at its root. */
 export const Route = createFileRoute("/design/$")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "design", splat: params._splat } });

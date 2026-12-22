@@ -20,7 +20,6 @@ const productSection: NavSection = {
 
 const designSite: NavSection = { items: [{ title: "Design", href: designRoute }] };
 
-/** The site's sticky top bar: the wordmark, the section links, theme, search and the mobile menu. */
 export function SiteNav() {
   return (
     <header className="sticky top-0 z-30 w-full min-w-0 shrink-0 pt-(--site-nav-top)">

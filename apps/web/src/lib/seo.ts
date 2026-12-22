@@ -9,11 +9,6 @@ interface PageMeta {
   canonical?: string;
 }
 
-/**
- * A route's `head` for a page: its title, description, Open Graph and
- * Twitter tags, and canonical link. The title reads "Page · Site" unless the
- * page is the site's own home. A relative `image` resolves against the site URL.
- */
 export function pageHead(page: PageMeta) {
   const site = page.site ?? appName;
   const title = page.title && page.title !== site ? `${page.title} · ${site}` : page.title;

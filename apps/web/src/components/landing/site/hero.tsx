@@ -110,11 +110,6 @@ function Dock() {
   );
 }
 
-/**
- * The first screen, as Rex's card row: the pitch on the left, and on the right a Mac desktop with
- * Nyte's window and the dock, beside an iPhone. Both devices are twins, over Nyte's blue. Below
- * `split:` the pitch sits above the devices.
- */
 export function Hero() {
   return (
     <div className="relative grid grid-cols-1 gap-card-gap split:h-hero-row split:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

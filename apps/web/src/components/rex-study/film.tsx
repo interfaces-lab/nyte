@@ -2,13 +2,6 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
-/**
- * The study's films and the lens pass that plays them, ported from Rex's page (`Re`, `lt`, `ft`,
- * `pt`, `mt` and `ht` in its page chunk). Each board is a short loop rendered by the lab's studio
- * (`packages/lab/src/studio/films/rex-study`) in up to three variants; the page picks one by the
- * card's shape and draws it through a WebGL pass that adds a monitor's fringes, subpixels, rows,
- * rolling band and grain.
- */
 export type Board = "agents-at-work" | "every-machine";
 
 type Variant = "wide" | "tall" | "square";
@@ -119,12 +112,6 @@ export interface LensFilm {
   dispose(): void;
 }
 
-/**
- * Plays `board` into `canvas` through the lens pass (`ht`). `host` is the card the film covers;
- * its `--crop-x` and `--crop-y` hold the crop. With `rest`, the film waits on that second and
- * plays only while the card is all but fully in view. `still` is the picture the canvas shows
- * until the film has a frame. Resolves to null when there is no motion, WebGL 2 or codec.
- */
 export async function createLensFilm(
   canvas: HTMLCanvasElement,
   options: {
@@ -440,7 +427,6 @@ export async function createLensFilm(
   };
 }
 
-/** The round play and pause button over a playing film (`Le`). */
 export function PlayPause({
   playing,
   onClick,
@@ -469,7 +455,6 @@ export function PlayPause({
   );
 }
 
-/** What a card needs to run a film: whether it is live, whether to show the button, and its handler. */
 export interface FilmState {
   readonly live: boolean;
   readonly controls: boolean;
@@ -477,7 +462,6 @@ export interface FilmState {
   readonly toggle: () => void;
 }
 
-/** What `useFilm` hands its starter: the lens pass's callbacks, whether motion is on, and when to give up. */
 export interface FilmStart {
   readonly motion: boolean;
   readonly signal: AbortSignal;
@@ -485,10 +469,6 @@ export interface FilmStart {
   readonly onLost: () => void;
 }
 
-/**
- * Runs `start` once the card mounts and owns the controller it resolves to. The play and pause
- * button shows once the film has drawn a frame with motion on, as Rex's does.
- */
 export function useFilm(start: (input: FilmStart) => Promise<LensFilm | null>): FilmState {
   const [live, setLive] = useState(false);
   const [paused, setPaused] = useState(false);

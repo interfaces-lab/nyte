@@ -9,32 +9,25 @@ export interface Ports {
   readonly composer: Handle<(op: ComposerOp) => void>;
   readonly scroll: Handle<(to: "page-up" | "page-down" | "latest") => void>;
   readonly ids: Ids;
-  /** What only a TUI on another Mac than the server's does; null on the server's own Mac. */
   readonly remote: RemotePort | null;
 }
 
-/** How asking to pair from a link ended: paired, now saved; refused in words to show; or given up. */
 export type JoinOutcome =
   | { readonly kind: "paired"; readonly host: SavedHost }
   | { readonly kind: "failed"; readonly text: string }
   | { readonly kind: "cancelled" };
 
 export interface RemotePort {
-  /** Asks the server a pairing link names to pair this Mac, saving it once it does. */
   join(
     link: string,
     told: { readonly host: (name: string) => void; readonly code: (code: string) => void },
     signal: AbortSignal,
   ): Promise<JoinOutcome>;
-  /** Connects again, now as the owner of `host`. */
   rejoin(host: SavedHost): void;
-  /** Where on the server a chat started in `cwd` here works. */
   startFolder(cwd: string, serverHome: string | undefined): Promise<string>;
-  /** The files a message names that are only on this Mac, or why it can't go. */
   attachments(
     text: string,
   ): Promise<{ readonly files: readonly NewFile[]; readonly refused: string | null }>;
-  /** Opens here the server's port a sign-in page sends the browser back to, before it opens; false if busy here. */
   ensureCallback(url: string): Promise<boolean>;
 }
 

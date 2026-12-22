@@ -102,7 +102,6 @@ const FEATURES: readonly Feature[] = [
   },
 ];
 
-/** The grid of eight features. */
 export function Features() {
   return (
     <section className="features-card rs" aria-label="Features">

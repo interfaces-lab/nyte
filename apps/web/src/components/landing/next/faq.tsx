@@ -48,7 +48,6 @@ const QUESTIONS: readonly { q: string; a: ReactNode }[] = [
   },
 ];
 
-/** The landing page's questions and answers. Opening one answer closes the others. */
 export function Faq() {
   return (
     <section

@@ -71,11 +71,6 @@ const BASE_UI_PARTS = [
   "use-render",
 ];
 
-/**
- * The web app's Vite config. `vite dev` wraps the MDX and StyleX plugins in the disk caches from
- * `vite-dev-plugins.ts` and leaves out Nitro. Builds use the plugins as they come and add Nitro
- * for the server output.
- */
 export default defineConfig(({ command, isPreview }) => {
   const isServe = command === "serve" && !isPreview;
   const stylexPlugin = stylex.vite({

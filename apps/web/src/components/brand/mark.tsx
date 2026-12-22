@@ -1,4 +1,3 @@
-/** The Nyte wordmark, set in the page's font. `size` is its font size in pixels. */
 export function NyteWordmark({ size = 18 }: { size?: number }) {
   return (
     <span

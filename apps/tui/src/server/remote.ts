@@ -70,7 +70,6 @@ function refused(outcome: PairOutcome, name: string): JoinOutcome {
   }
 }
 
-/** The localhost port a sign-in page sends the browser back to, from its `redirect_uri`. */
 export function callbackPort(url: string): number | null {
   try {
     const redirect = new URL(new URL(url).searchParams.get("redirect_uri") ?? "");
@@ -90,7 +89,6 @@ export interface RemoteSession extends RemotePort {
   close(): void;
 }
 
-/** The remote side of one connection to a server at `address`, which follows a saved `host`. */
 export function remotePort(options: {
   readonly address: string;
   readonly host: SavedHost | null;

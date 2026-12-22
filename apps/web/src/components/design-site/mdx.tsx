@@ -26,7 +26,6 @@ import { mdxComponents } from "~/components/mdx";
 import { pageContent } from "~/lib/content";
 import type { DocPage } from "~/lib/docs";
 
-/** The components design pages' MDX can use: every page's, plus demos, foundations and field trips. */
 export const designMdxComponents = {
   ...mdxComponents,
   Example,
@@ -57,7 +56,6 @@ declare global {
   type MDXProvidedComponents = typeof designMdxComponents;
 }
 
-/** Loads a design page's content and the demos it shows, so the page renders without suspending. */
 export async function preloadDesignPage(page: DocPage): Promise<void> {
   const { examples } = (await pageContent(page).load())._exports;
 

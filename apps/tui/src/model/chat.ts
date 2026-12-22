@@ -22,18 +22,10 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
-  /** What the chat's run is streaming now. Null when nothing streams. */
   readonly live: ChatsLive | null;
   readonly generation: number;
 }
 
-/**
- * Applies a chat snapshot from `turns.watch`. Earlier turns read with `turns.list` are kept while
- * the snapshot starts at the same turn. When it starts elsewhere, the view starts over with a new
- * generation, so replies to reads made for the old view are dropped.
- *
- * @throws When the snapshot doesn't carry the chat's header.
- */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
   const info = event.chat;
 

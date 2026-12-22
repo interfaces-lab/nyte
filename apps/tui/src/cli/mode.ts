@@ -2,7 +2,6 @@ export interface Mode {
   readonly interactive: boolean;
   readonly ci: boolean;
   readonly browser: boolean;
-  /** Which of the three standard streams are attached to a terminal. */
   readonly tty: { readonly stdin: boolean; readonly stdout: boolean; readonly stderr: boolean };
   readonly stdout: Presentation;
   readonly stderr: Presentation;
@@ -20,12 +19,6 @@ export interface Terminal {
   readonly stderr: { readonly isTTY?: boolean };
 }
 
-/**
- * Works out how the program may talk to the person running it.
- *
- * The program is interactive only when stdin and stderr are terminals, it isn't running in CI,
- * and `format` is `"text"`. `"json"` output is never interactive, so it never prompts.
- */
 export function resolveMode(terminal: Terminal, format: "text" | "json" = "text"): Mode {
   const variable = terminal.env["CI"];
   const ci = variable !== undefined && variable !== "" && variable !== "0" && variable !== "false";

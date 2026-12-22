@@ -58,10 +58,6 @@ import type { List, Step } from "./steps.ts";
 export type { Step } from "./steps.ts";
 export { completionItems } from "./steps.ts";
 
-/**
- * Applies one message to the state. It is the only writer of {@link State} and does no I/O. It
- * returns the next state and the effects for the runner to carry out.
- */
 export function reduce(state: State, msg: Msg): Step {
   return promptSecret(reduceMsg(state, msg));
 }

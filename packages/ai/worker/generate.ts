@@ -7,11 +7,9 @@ import { BUILTIN_PROVIDERS } from "../src/rows.ts";
 import { CATALOG_FORMATS, readModel, readProvider } from "./models-dev.ts";
 import type { ModelsDevProvider } from "./models-dev.ts";
 
-/** models.dev's whole chat catalog in one file, with the ChatGPT plan's list that it hides by default. */
 export const MODELS_DEV_API_URL =
   "https://models.dev/experimental/v2.0/api.json?type=chat&include=openai-codex";
 
-/** The ACP registry's published index. https://agentclientprotocol.com/registry */
 export const ACP_REGISTRY_URL =
   "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
@@ -20,22 +18,12 @@ const RegistrySchema = Type.Object({
 });
 
 export interface CatalogSources {
-  /** models.dev's `api.json`: every provider, keyed by id. */
   readonly modelsDev: unknown;
-  /** The ACP registry's `registry.json`. */
   readonly registry: unknown;
-  /** Nyte's own `models.json`, already checked with `unpublishable`. */
   readonly config: unknown;
   readonly now: Date;
 }
 
-/**
- * `catalog.json`: a row for every models.dev provider with chat models over
- * a wire format Nyte speaks, with its models and Nyte's `models.json`
- * applied, and a row for every agent in the ACP registry. `problems` says
- * what of models.dev and the registry was left out and why, and `refused`
- * what of `models.json`.
- */
 export function generateCatalog(sources: CatalogSources): {
   readonly catalog: CatalogFile;
   readonly problems: readonly string[];

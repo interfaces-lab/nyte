@@ -10,12 +10,10 @@ const frames = createIsomorphicFn()
   )
   .client((): Readonly<Record<string, TwinFrames>> => ({}));
 
-/** A scene's frames file on the server, and `undefined` on the client. */
 export function sceneFrames(scene: TwinScene): TwinFrames | undefined {
   return frames()[`/public/landing/twin/frames/${scene}.json`];
 }
 
-/** Every frames file this page reads, for {@linkcode TwinDefs}, on the server; none on the client. */
 export function pageFrames(): readonly TwinFrames[] {
   return Object.values(frames());
 }

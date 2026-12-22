@@ -106,7 +106,6 @@ const ProviderSchema = Type.Object({
   models: Type.Record(Type.String(), Type.Object({ type: Type.String() })),
 });
 
-/** One models.dev provider, with only its chat models. */
 export interface ModelsDevProvider {
   readonly id: string;
   readonly name: string;
@@ -114,11 +113,6 @@ export interface ModelsDevProvider {
   readonly models: readonly ModelsDevModel[];
 }
 
-/**
- * Reads one provider of models.dev's `api.json`, or explains why it doesn't
- * fit. Every chat model must fit, so a change upstream can't silently drop
- * models: the provider is left out and the problem reported.
- */
 export function readProvider(value: unknown): ModelsDevProvider | string {
   if (!Value.Check(ProviderSchema, value)) return "not a models.dev provider";
   const models: ModelsDevModel[] = [];
@@ -133,10 +127,8 @@ export function readProvider(value: unknown): ModelsDevProvider | string {
   return { id: value.id, name: value.name, env: value.env, models };
 }
 
-/** How a wire format appears in models.dev, and the facts it takes from an entry. */
 export interface CatalogFormat {
   readonly api: Api;
-  /** The key of models.dev's per-model `api` record, such as `messages`. */
   readonly catalogApi: string;
   compat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"];
 }
@@ -189,22 +181,11 @@ function responsesCompat(entry: ModelsDevModel, api: ModelsDevApi): Model["compa
   };
 }
 
-/**
- * The wire formats Nyte speaks, in the order a provider's format is picked
- * when it serves more than one. A provider over any other format is left out
- * until a client can call it.
- */
 export const CATALOG_FORMATS: readonly CatalogFormat[] = [
   { api: "openai-responses", catalogApi: "responses", compat: responsesCompat },
   { api: "anthropic-messages", catalogApi: "messages", compat: anthropicCompat },
 ];
 
-/**
- * The model record for one models.dev entry over `format`, or undefined when
- * it isn't served over that format or has no address. Fast mode is offered
- * where its price is known, or where the model is free, as a subscription's
- * models are.
- */
 export function readModel(
   entry: ModelsDevModel,
   row: ProviderRow,

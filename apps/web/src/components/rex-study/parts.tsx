@@ -19,7 +19,6 @@ function WindowShot({ name, alt }: { readonly name: string; readonly alt: string
   );
 }
 
-/** The sidebar and panes cards. */
 export function Parts() {
   return (
     <div className="pair-row rs">

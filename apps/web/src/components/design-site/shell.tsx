@@ -10,7 +10,6 @@ import { designRoute } from "~/lib/shared";
 import { DesignWordmark } from "./mark";
 import { DesignNav } from "./nav";
 
-/** The design site frame around each page: the top bar, the sidebar, the mobile menu and search. */
 export function DesignShell({ children }: { children: ReactNode }) {
   const [searching, setSearching] = useState(false);
 

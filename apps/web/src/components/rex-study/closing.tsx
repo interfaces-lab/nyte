@@ -3,7 +3,6 @@ import { DownloadGlyph, downloadUrl } from "./hero";
 
 const assets = "/landing/hero";
 
-/** The download line above the footer. Docs steps aside while Download grows under the pointer or focus. */
 export function Closing() {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);

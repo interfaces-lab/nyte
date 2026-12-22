@@ -5,7 +5,6 @@ const MARK =
 
 const newIssue = `${githubUrl}/issues/new`;
 
-/** The team card: the badge, and a form that starts a feature request on GitHub with its title. */
 export function Work() {
   return (
     <section className="work-card rs" id="nyte-at-work" aria-labelledby="work-title">

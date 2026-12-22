@@ -6,11 +6,9 @@ export interface Mentionable {
   readonly paths: ReadonlySet<string>;
 }
 
-/** A range of a draft or message that the composer or transcript marks, by string index. */
 export interface Span {
   readonly from: number;
   readonly to: number;
-  /** What the range stands for: a skill, a file or folder, or the label of a collapsed paste. */
   readonly kind: "skill" | "file" | "paste";
 }
 
@@ -46,11 +44,6 @@ function sentAs(typed: string, known: Mentionable): string | null {
   });
 }
 
-/**
- * Finds the `/skill` and `@path` mentions in a draft that name a skill or a file the chat knows.
- * Each one comes with the text it is sent as. A mention followed by punctuation, such as
- * `@notes.md,`, still matches without the punctuation.
- */
 export function draftMentions(
   text: string,
   known: Mentionable,
@@ -104,10 +97,6 @@ function sentTokens(text: string, folder: string) {
   });
 }
 
-/**
- * Turns the skill and file references in a sent message back into the `/skill` and `@path` a
- * person typed, with a span for each. Paths inside `folder` are shown relative to it.
- */
 export function shownMentions(
   text: string,
   folder: string,
@@ -138,7 +127,6 @@ export function shownMentions(
   return { text: result.text, mentions: result.mentions.map((span) => ({ ...span })) };
 }
 
-/** Rewrites the skill and file references in Markdown as inline code, such as `` `@src/a.ts` ``. */
 export function codeMentions(text: string, folder: string): string {
   if (!text.includes("@file://") && !text.includes("[$")) return text;
   const key = cacheKey(folder, text);

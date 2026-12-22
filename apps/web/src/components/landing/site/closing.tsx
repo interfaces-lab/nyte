@@ -8,11 +8,6 @@ import { pillClass } from "./pill";
 
 const ICON = "/landing/hero";
 
-/**
- * The last card: Nyte's icon, "We build Nyte in Nyte. Your turn.", Download and Docs, and the
- * install command. From `split:` the icon, the line and the buttons share one row, as Rex's signup
- * row does; below it they stack. The footer's Download link lands here.
- */
 export function Closing() {
   const release = useMacRelease();
 

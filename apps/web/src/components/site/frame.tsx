@@ -4,7 +4,6 @@ import type { NavSection } from "~/lib/docs";
 
 export const DocSections = createContext<readonly NavSection[]>([]);
 
-/** The frame of a docs or legal page. It gives `sections` to the sidebar inside through {@link DocSections}. */
 export function DocFrame({
   sections,
   children,

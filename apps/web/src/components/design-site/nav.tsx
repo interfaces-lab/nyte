@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useNav } from "~/lib/pages";
 
-/** The design site's sidebar links. `onNavigate` runs when a link is followed, so the mobile menu can close. */
 export function DesignNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Design" className="design-nav">

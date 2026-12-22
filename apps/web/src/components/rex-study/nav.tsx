@@ -39,11 +39,6 @@ function Arrow() {
   );
 }
 
-/**
- * The bar that floats in once the hero's icon scrolls away: the mark, the links and the download
- * button. Below 40rem the links fold into a menu that covers the page; opening it makes the rest of
- * the page inert, and Escape, a link or a wider window closes it.
- */
 export function Nav() {
   const header = useRef<HTMLElement>(null);
   const [past, setPast] = useState(false);

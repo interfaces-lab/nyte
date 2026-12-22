@@ -157,12 +157,6 @@
   }
 }
 
-/*
- * The landing page's cards (`components/landing/home/card.tsx`), from the Rex study's panes: rounded
- * panels on the page background, one small even gap between them and around them, copy set in from
- * the card's edge. The gap and the corner are the plate's, so the cards line up with the site
- * footer. Card rows go side by side from `split:`.
- */
 @theme {
   --breakpoint-split: 56rem;
 
@@ -179,11 +173,6 @@
   --drop-shadow-phone: 0 24px 32px rgb(0 0 40 / 0.45);
 }
 
-/*
- * The landing page's sections (`components/landing/site/`). The hero's card row fills the screen
- * under the nav. The intro's statement is set in Rex's small size. The bento grid's rows are one
- * unit tall, and its cards span whole rows.
- */
 @theme {
   --spacing-hero-row: max(
     36rem,
@@ -199,17 +188,12 @@
   --text-statement--letter-spacing: -0.01em;
 }
 
-/* A Mac's desktop in Nyte's blue, under the hero's devices. */
 @utility desk-wallpaper {
   background:
     radial-gradient(120% 80% at 18% 0%, var(--desk-glow), transparent 62%),
     linear-gradient(160deg, var(--desk-top), var(--hero-blue) 42%, var(--desk-low));
 }
 
-/*
- * The intro's film: the window's top fades into the card under a 2px bar with a wide blurred
- * shadow, as Rex's intro does, and its edges darken into a vignette. Both let the pointer through.
- */
 @utility wall-film {
   &::before,
   &::after {
@@ -232,24 +216,20 @@
   }
 }
 
-/* The camera the intro's window is seen through, from above and to the left. */
 @utility wall-camera {
   perspective: 1600px;
   perspective-origin: 30% 0;
 }
 
-/* The intro's window, lying on the table and turned away. */
 @utility wall-tilt {
   transform-origin: 0 0;
   transform: rotateX(52deg) rotateZ(-24deg) scale(1.18);
 }
 
-/* A box that sizes the twin inside it by its own width and height. */
 @utility twin-fit {
   container-type: size;
 }
 
-/* A twin as large as its `twin-fit` box allows at `--twin-aspect`, its width over its height. */
 @utility twin-contain {
   width: min(100cqw, 100cqh * var(--twin-aspect, 1));
 }

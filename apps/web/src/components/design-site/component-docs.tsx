@@ -13,11 +13,6 @@ function Prose({ text }: { text: string }): ReactNode {
   );
 }
 
-/**
- * The usage, accessibility and props of the `@nyte-ai/ui` entries a page
- * shows, from their doc files. A page that shows more than one entry puts
- * each under its own title.
- */
 export function ComponentDocs({ docs }: { docs: readonly ComponentDoc[] }) {
   return docs.map((doc) => <DocSections key={doc.title} doc={doc} titled={docs.length > 1} />);
 }

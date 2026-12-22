@@ -99,14 +99,11 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium-headless-shell
-      # The suites that start a real server run this one build of it instead of building their own.
       - name: Build the server for the tests
         working-directory: server
         run: |
           sh scripts/vt.sh go build -tags=ts_omit_peerapiserver -o "$RUNNER_TEMP/nyte" ./cmd/nyte
           echo "NYTE_BIN=$RUNNER_TEMP/nyte" >> "$GITHUB_ENV"
-      # One suite at a time: each fills the runner's cores itself, and side by side the desktop suite's
-      # tests ran past their timeouts. The server's Go tests run in the server job.
       - name: Run unit tests
         timeout-minutes: 30
         env:

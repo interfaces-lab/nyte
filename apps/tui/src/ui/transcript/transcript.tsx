@@ -8,10 +8,6 @@ import type { TranscriptModel } from "../../model/transcript.ts";
 import { Column } from "./block.tsx";
 import { TurnView } from "./turn.tsx";
 
-/**
- * The chat's scrolling list of turns. It updates turns in place by key, so a turn that streams
- * redraws without remounting the turns around it.
- */
 export function Transcript(): JSX.Element {
   const app = useApp();
   const { theme, screen } = app;

@@ -35,7 +35,6 @@ function prompt(state: State, purpose: PromptPurpose, value = ""): Step {
   return stay({ ...state, dialog: { kind: "prompt", purpose, value, back: state.dialog } });
 }
 
-/** Opens the dialog `name` and starts any read it needs, such as the changes of the last run. */
 export function open(state: State, name: DialogName): Step {
   const show = (dialog: Dialog, ...effects: Effect[]): Step =>
     stay({ ...state, dialog, completion: null }, ...effects);
@@ -91,11 +90,6 @@ export function open(state: State, name: DialogName): Step {
   }
 }
 
-/**
- * Moves the selection of whatever is in front by `by` rows: the open dialog, the completion menu,
- * or the options of the open question. A move of one row wraps around the ends, and a longer one
- * stops at them.
- */
 export function move(state: State, by: number): Step {
   const wrap = (index: number, count: number): number =>
     count === 0
@@ -153,10 +147,6 @@ export function typed(state: State, text: string): Step {
   return stay(state);
 }
 
-/**
- * Keeps the masked prompt up while the open question asks for a secret, and only then, so its
- * answer is never typed in the composer. Another dialog goes first; the prompt comes once it closes.
- */
 export function promptSecret({ state, effects }: Step): Step {
   const question = openQuestion(state);
   const asking = question?.kind === "secret" ? question.id : null;
@@ -498,7 +488,6 @@ function chosenChat(state: State, closed: State, id: string): Step {
   return id === state.chat.id ? stay(closed, FOCUS) : openChat(closed, id);
 }
 
-/** Puts the chat `id`, which the server has, on screen in place of the open one. */
 export function openChat(state: State, id: string): Step {
   return stay(
     {
@@ -547,7 +536,6 @@ function providerAction(state: State, provider: string, id: string): Step {
   }
 }
 
-/** Pairs the device that asked, or turns it away, once the person has compared the codes. */
 export function answerPairing(
   state: State,
   dialog: Extract<Dialog, { readonly kind: "pair" }>,
@@ -701,10 +689,6 @@ function runCommand(state: State, id: string): Step {
   }
 }
 
-/**
- * Handles a key a list dialog binds for its selected row, such as `^s` to star a model.
- * A model's variant is starred or hidden through its base model.
- */
 export function listKey(state: State, dialog: List, key: string): Step {
   const { purpose } = dialog;
   const selected = dialogItems(state, dialog)[dialog.selected]?.id;

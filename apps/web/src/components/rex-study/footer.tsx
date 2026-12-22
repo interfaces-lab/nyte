@@ -1,7 +1,6 @@
 import { githubUrl } from "~/lib/shared";
 import { releasesUrl } from "./hero";
 
-/** The page footer: Nyte's wordmark, its links and the year. */
 export function Footer() {
   return (
     <div className="rex-foot rs-foot">

@@ -36,9 +36,6 @@ runs:
       with:
         go-version-file: server/go.mod
         cache-dependency-path: server/go.sum
-    # The server links libghostty-vt, which server/scripts/vt.sh builds with Zig. The library is
-    # saved as soon as it is built, so a job that fails later still leaves it for the next run, and
-    # Zig is installed only when the library has to be built.
     - id: vt-cache
       if: inputs.go == 'true'
       uses: actions/cache/restore@v6

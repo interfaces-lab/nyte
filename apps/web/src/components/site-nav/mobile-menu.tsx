@@ -15,10 +15,6 @@ const subscribeToNothing = () => () => undefined;
 const siteLinkClass =
   "block rounded-full px-2.5 py-1.5 text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
 
-/**
- * The site menu on narrow screens: the docs sidebar with the open docs page's
- * headings, then the `site` links and GitHub.
- */
 export function SiteMobileNav({
   docs,
   site,
@@ -96,12 +92,6 @@ function MobileDocNav({
   );
 }
 
-/**
- * A menu button for narrow screens that opens a panel over the page.
- * `children` renders the panel's content and gets a function that closes it.
- * The content renders on the first open. The panel closes on Escape and when
- * the page changes.
- */
 export function MobileMenu({
   buttonVariant = "ghost",
   buttonClassName,

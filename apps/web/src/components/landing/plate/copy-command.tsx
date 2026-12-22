@@ -1,10 +1,6 @@
 import { Button } from "@nyte-ai/ui/button";
 import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 
-/**
- * A shell command after a `$` prompt, with a button that copies it. When the
- * copy fails, it asks the reader to copy the command by hand.
- */
 export function CopyCommand({ command }: { command: string }) {
   const { status, copy } = useCopyConfirmation();
 

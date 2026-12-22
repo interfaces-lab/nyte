@@ -126,15 +126,6 @@ function buildCentralVirtualModule(
   return `${lines.join("\n")}\n`;
 }
 
-/**
- * Rewrites each import from the `central-icons` packages to a virtual module that holds only the
- * icons it names and one shared `CentralIconBase`. The packages' index files export over two
- * thousand icons, so this cuts the icons the browser loads from about 30 MB to about 80 KB, and
- * Vite no longer pre-bundles the whole set.
- *
- * `packages` maps each package name to its folder on disk. An import that names anything the
- * package's index doesn't export is left as it is.
- */
 export function bundleUsedCentralIcons(packages: Readonly<Record<string, string>>): Plugin {
   const tables = new Map<string, ReadonlyMap<string, IconExport>>();
 
@@ -150,7 +141,7 @@ export function bundleUsedCentralIcons(packages: Readonly<Record<string, string>
     enforce: "pre",
     transform: {
       filter: {
-        id: /(?:\/packages\/ui\/src\/glyphs\/central\.tsx|\/apps\/web\/src\/lib\/icon-set\/central\.ts)(?:\?|$)/u,
+        id: /\/packages\/ui\/src\/glyphs\/central\.tsx(?:\?|$)/u,
       },
       handler(code) {
         let changed = false;
@@ -354,12 +345,6 @@ function saveJsonCache(file: string, payload: unknown): void {
   }
 }
 
-/**
- * Speeds up StyleX's Vite plugin on the dev server. It skips files that never mention
- * `"stylex"`, keeps each transform in a disk cache keyed by the file's hash, and loads the
- * cached CSS rules when the server starts. Server and browser transforms then share the work,
- * and a restart doesn't redo it. Use it only for `vite dev`.
- */
 export function accelerateStylexServe(plugins: PluginOption): PluginOption {
   let epoch = computeStylexEpoch();
   let entries = loadStylexCache(epoch);
@@ -596,12 +581,6 @@ function findPluginByName(plugins: readonly PluginOption[], name: string): Plugi
   return undefined;
 }
 
-/**
- * Adds a disk cache, keyed by each file's hash, to the `fumadocs-mdx:mdx` plugin on the dev
- * server. Fumadocs caches only in production builds. With the cache, a restart neither starts
- * Shiki nor compiles MDX pages that haven't changed. `plugins` is what `fumadocsMdx()`
- * returns. Anything else passes through unchanged.
- */
 export function accelerateMdxServe(plugins: PluginOption): PluginOption {
   if (!Array.isArray(plugins)) return plugins;
 

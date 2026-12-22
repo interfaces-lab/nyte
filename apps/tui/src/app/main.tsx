@@ -47,10 +47,6 @@ function openConnection(to: Endpoint) {
   );
 }
 
-/**
- * Runs the full-screen chat until the user quits or the terminal goes away, and answers with the exit code.
- * `pnpm dev` passes a `mount` that swaps the app for edited code on the same renderer and connection.
- */
 export async function runTui(
   flags: Flags,
   endpoint: Endpoint,

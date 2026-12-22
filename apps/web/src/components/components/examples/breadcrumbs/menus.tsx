@@ -21,7 +21,7 @@ export function Component() {
           }
         />
         <MenuContent align="start">
-          <MenuRadioGroup value={file} onValueChange={(next) => setFile(String(next))}>
+          <MenuRadioGroup value={file} onValueChange={(next) => setFile(next)}>
             {FILES.map((name) => (
               <MenuRadioItem key={name} value={name} leading={<FileTypeIcon path={name} />}>
                 {name}

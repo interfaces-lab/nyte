@@ -5,19 +5,12 @@ import type { LocalFile, Upload } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { printable } from "../cli/report.ts";
 
-/** What is at a path on the server's machine, as `files.stat` answers. */
 export type RemoteStat = (
   path: string,
 ) => Promise<{ readonly exists: boolean; readonly folder?: boolean }>;
 
-/** The most a file sent from this Mac can be, as the server's attachments take. */
 export const ATTACHMENT_LIMIT = 100 * 1024 * 1024;
 
-/**
- * The folder a remote TUI started in `localCwd` works in on the server: the same path when the
- * server has it, else the same place under the server's home, else the server's home, as an SSH
- * login would start.
- */
 export async function startFolder(input: {
   readonly localCwd: string;
   readonly localHome: string;
@@ -68,7 +61,6 @@ const TRAILING = /[.,;:!?)]+$/u;
 
 const SHELL_ESCAPED = /\\([ ()'&\\])/gu;
 
-/** The paths a message names as a terminal pastes a dropped file: bare, quoted, or with `\ ` for spaces. */
 export function namedPaths(text: string, localHome: string): readonly string[] {
   const found = [
     ...[...text.matchAll(QUOTED)].map((match) => match.groups?.["path"] ?? ""),
@@ -85,14 +77,9 @@ export function namedPaths(text: string, localHome: string): readonly string[] {
 
 export interface Attachments {
   readonly files: readonly Omit<LocalFile, "id">[];
-  /** Why the message can't go, such as a file over the limit; null when it can. */
   readonly refused: string | null;
 }
 
-/**
- * The files a message sent from this Mac carries: each file it names that is on this Mac and not
- * on the server, so the agent reads it there. The text stays as written.
- */
 export async function attachmentsFor(input: {
   readonly text: string;
   readonly localHome: string;
@@ -138,7 +125,6 @@ export async function attachmentsFor(input: {
   return { files, refused: null };
 }
 
-/** Puts a file from this Mac on the server at `address`, for the outbox to send with its message. */
 export function remoteUploader(address: string, request: typeof fetch = fetch): Upload {
   return async ({ chat, file, signal }) => {
     const info = await stat(file.uri).catch((cause: unknown) => {

@@ -30,7 +30,6 @@ export interface Item {
   readonly label: string;
   readonly detail?: string;
   readonly tone?: Tone;
-  /** The label in coloured pieces, kept as they are when the row is chosen. */
   readonly parts?: readonly { readonly text: string; readonly tone: Tone }[];
 }
 
@@ -42,7 +41,6 @@ export interface DialogFrame {
 
 type List = Extract<Dialog, { readonly kind: "list" }>;
 
-/** The chat list's last item, which reads the page of chats after the ones listed. */
 export const OLDER_CHATS = "older";
 
 const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[] = [
@@ -118,7 +116,6 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "quit", label: "Quit", detail: "ctrl+c" },
 ];
 
-/** Whether the command palette offers `id` now. */
 export function offered(state: State, id: string): boolean {
   const command = COMMANDS.find((candidate) => candidate.id === id);
 
@@ -626,7 +623,6 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
   }
 }
 
-/** The rows a list dialog shows: its purpose's items, narrowed by what was typed. */
 export function dialogItems(state: State, dialog: List): readonly Item[] {
   const items = purposeItems(state, dialog.purpose);
   const words = (dialog.filter ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
@@ -990,7 +986,6 @@ export function changesDialog(state: State): List | null {
   });
 }
 
-/** The latest answer on the transcript, which may be only the start of its text. */
 export function lastReply(view: ChatView | null) {
   return view?.turns.findLast((turn) => (turn.answer?.text.trim() ?? "") !== "")?.answer ?? null;
 }

@@ -2,13 +2,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useRef, useState } from "react";
 import { githubUrl } from "~/lib/shared";
 
-/**
- * The releases page, as `releasesUrl` in `~/lib/releases` has it. That module holds a server
- * function, so the page's client code takes the address from `~/lib/shared`.
- */
 export const releasesUrl = `${githubUrl}/releases`;
 
-/** Where every Download on the page goes: the latest release on GitHub, whose notes link the Mac disk image. */
 export const downloadUrl = `${releasesUrl}/latest`;
 
 const assets = "/landing/hero";
@@ -130,7 +125,6 @@ function ScreenOverlay() {
   );
 }
 
-/** The arrow in a download button; its disc fills in on hover. */
 export function DownloadGlyph() {
   return (
     <svg className="glyph rs" viewBox="0 0 50 50" aria-hidden="true">
@@ -143,7 +137,6 @@ export function DownloadGlyph() {
   );
 }
 
-/** The first screen: the pitch, the desktop with the app window and dock, and the phone. */
 export function Hero() {
   const section = useRef<HTMLElement>(null);
   const art = useRef<HTMLDivElement>(null);

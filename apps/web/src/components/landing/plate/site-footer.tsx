@@ -13,10 +13,6 @@ function footerLinks(nav: readonly NavSection[]) {
   );
 }
 
-/**
- * The site footer: links to the downloads and GitHub, each docs section, the design system and
- * llms.txt, and the legal pages. The design system's sections stay on its own site.
- */
 export function SiteFooter() {
   const nav = useNav();
   const columns = [

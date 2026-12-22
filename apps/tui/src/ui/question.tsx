@@ -4,7 +4,6 @@ import { useApp } from "../app/context.tsx";
 import type { QuestionModel } from "../model/screen.ts";
 import { ChoiceRow, Panel } from "./dialogs/panel.tsx";
 
-/** The panel for a question the agent asked. It counts the steps when the question has several. */
 export function QuestionPanel(props: { readonly model: QuestionModel }): JSX.Element {
   const { theme } = useApp();
   const title = (): string =>

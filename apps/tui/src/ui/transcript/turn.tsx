@@ -176,7 +176,6 @@ function BlockView(props: {
   );
 }
 
-/** One turn of the transcript: its blocks, with how long it worked after the last one. */
 export function TurnView(props: {
   readonly turn: TurnModel;
   readonly expanded: boolean;

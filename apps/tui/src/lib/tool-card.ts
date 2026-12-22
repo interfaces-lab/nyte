@@ -10,7 +10,6 @@ import { displayWidth } from "./width.ts";
 
 type Role = "running" | "warning" | "ok" | "error" | "user" | "foreground" | "dim" | "tool";
 
-/** A run of a tool card's heading drawn in one theme colour. */
 export interface HeadingChunk {
   readonly text: string;
   readonly role: Role;
@@ -31,15 +30,10 @@ export interface ToolCardModel {
   readonly body: CardBody;
 }
 
-/** How {@link toolCard} draws a tool call. */
 export interface ToolCardOptions {
-  /** Whether to show the output and diff whole instead of a preview. */
   readonly expanded: boolean;
-  /** The chat's folder. Paths inside it are shown relative to it. */
   readonly cwd: string;
-  /** The whole output, once read, when the server sent it cut. */
   readonly whole?: string;
-  /** How many bytes the whole output has, when the server sent it cut. */
   readonly clipped?: number | null;
 }
 
@@ -167,10 +161,6 @@ function markFor(
   }
 }
 
-/**
- * Draws a tool call as a card: a heading with its status mark, what it did and a short result,
- * then its output or, for an edit that succeeded, its diff.
- */
 export function toolCard(call: ToolPart, options: ToolCardOptions): ToolCardModel {
   const { expanded, cwd, whole } = options;
   const status = toolStatus(call);

@@ -1,16 +1,11 @@
-/* Nyte overrides for the cards sections. The base sheet, rex-study.css, is the source port; keep it untouched. */
-
-/* About card: the stack's base layer sits where Rex's did. */
 .stack.rs .base:where(.rs) {
   top: 13.4831%;
 }
 
-/* Parts: the panes still is a 1440 pt window, so its 16 pt corner is smaller in the 900 box. */
 .panes-window.rs .twin-shot {
   border-radius: 1.1111cqw;
 }
 
-/* Work: the lanyard badge in Nyte's colours, from its icon: the navy plate and the lit mark. */
 .badge.rs-badge.nyte {
   color: #0c1020;
 }

@@ -16,7 +16,6 @@ interface ResumeStamp {
 export interface Relaunch {
   readonly cwd: string;
   readonly home: string | null;
-  /** The saved server's name, which outlives a change of its address. */
   readonly host: string | null;
   readonly hostUrl: string | null;
 }

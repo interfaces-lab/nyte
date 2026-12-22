@@ -25,11 +25,8 @@ export interface AppStart {
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
-  /** Whether the app paints in colour. When false, it paints in shades of grey, as `NO_COLOR` asks. */
   readonly color: boolean;
-  /** The server's name when it runs on another Mac; null when it runs on this one. */
   readonly host?: string | null;
-  /** What the screen says first, such as that this Mac just paired. */
   readonly notice?: string;
 }
 

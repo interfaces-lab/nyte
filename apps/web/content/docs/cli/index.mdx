@@ -91,9 +91,11 @@ When stdin and stderr are both TTYs and `--json` is not set, agent questions pro
 | `nyte server start`   | Start the server in the background and wait until ready      |
 | `nyte server run`     | Run the server in the foreground until `SIGINT` or `SIGTERM` |
 | `nyte server stop`    | Stop the server and wait for exit                            |
-| `nyte server restart` | Stop and restart with this binary (in-progress runs fail)    |
+| `nyte server restart` | Pause the chats, stop, and start this binary                 |
 | `nyte server status`  | Report server status and paths (`--json` for JSON)           |
 | `nyte server schema`  | Print this build's API JSON Schema without a running server  |
+
+`stop` and `restart` wait up to 10 seconds for tool calls to finish, and chats go on where they left off when the server starts again. A tool call still running after that is cut off, as are Claude Code, Codex and ACP chats, and the agent is told so. Terminal commands end. Quitting the Nyte app stops its server the same way. With `restart --if-safe`, a server that would cut off a run, end a terminal command or lose unsaved text keeps running, and the command exits with code `3`.
 
 `run`, `start`, and `restart` launch the agent engine alongside the server; pass `--engine=false` to manage the engine separately.
 

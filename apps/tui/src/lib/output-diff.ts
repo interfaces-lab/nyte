@@ -7,13 +7,9 @@ export interface ChangedLinePair {
   readonly row: number;
 }
 
-/** One hunk of an edit's diff. */
 export interface DiffSection {
-  /** The hunk as a unified patch without file headers. */
   readonly patch: string;
-  /** How many lines the hunk draws. */
   readonly rows: number;
-  /** The removed line and the added line that replaces it, when the hunk changes exactly one line. */
   readonly pair: ChangedLinePair | undefined;
 }
 
@@ -50,10 +46,6 @@ function patchSections(file: StructuredPatch): readonly DiffSection[] {
   }));
 }
 
-/**
- * Diffs a file's text before and after an edit, with three lines of context around each change.
- * A file that was empty before is drawn with line numbers.
- */
 export function editDiff(path: string, before: string, after: string): OutputDiff {
   const file = structuredPatch(path, path, before, after, undefined, undefined, { context: 3 });
   let added = 0;

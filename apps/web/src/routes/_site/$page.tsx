@@ -7,7 +7,6 @@ import { loadPage, useNav } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 import { siteUrl } from "~/lib/shared";
 
-/** A legal page, such as `/privacy` or `/terms`, in the site frame with the legal sidebar. */
 export const Route = createFileRoute("/_site/$page")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "legal", splat: params.page } });

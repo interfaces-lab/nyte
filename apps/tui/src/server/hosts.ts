@@ -4,12 +4,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SavedHost } from "@nyte-ai/sdk/connect";
 
-/** The servers this Mac paired with, kept in `hosts.json` beside its own Nyte home. */
 export interface HostStore {
   load(): readonly SavedHost[];
-  /** The host named `query`, by its name in any case or its address. */
   find(query: string): SavedHost | undefined;
-  /** Keeps `host`, replacing any prior entry with its ID or normalized address. */
   save(host: SavedHost): void;
 }
 
@@ -19,7 +16,6 @@ export function hostsPath(env: Readonly<Record<string, string | undefined>>): st
   return join(home !== undefined && home !== "" ? home : join(homedir(), ".nyte"), "hosts.json");
 }
 
-/** Normalizes an http/https server URL to its canonical origin, or returns null when invalid. */
 export function normalizeAddress(raw: string): string | null {
   try {
     const url = new URL(raw.trim());

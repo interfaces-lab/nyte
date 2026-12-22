@@ -24,7 +24,6 @@ function ScrollTable(props: ComponentProps<"table">) {
   );
 }
 
-/** The components every page's MDX can use. Design pages add theirs in `design-site/mdx.tsx`. */
 export const mdxComponents = {
   a: Anchor,
   pre: CodeFrame,

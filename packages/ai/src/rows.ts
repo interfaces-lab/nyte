@@ -1,6 +1,5 @@
 import type { ProviderRow } from "./provider.ts";
 
-/** The providers Nyte calls itself. */
 export const BUILTIN_PROVIDERS: readonly ProviderRow[] = [
   {
     id: "anthropic",

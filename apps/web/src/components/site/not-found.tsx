@@ -1,7 +1,6 @@
 import { Link } from "@nyte-ai/ui/link";
 import { Link as RouterLink } from "@tanstack/react-router";
 
-/** The page for a URL that matches no page, with a link to the docs. */
 export function NotFound() {
   return (
     <main className="mx-auto flex w-site flex-1 flex-col justify-center gap-3 px-(--site-pad) py-24">

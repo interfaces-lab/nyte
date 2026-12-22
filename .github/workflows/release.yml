@@ -111,7 +111,6 @@ jobs:
           git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
           sha=$(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true)
           if [[ -z "$sha" ]]; then
-            # awk reads to the end: exiting early would kill git log with SIGPIPE, and pipefail fails the step.
             sha=$(git log origin/main --format='%H %s' | awk -v subject="$subject" '!found && substr($0, 42) == subject { print $1; found = 1 }')
           fi
           if [[ -z "$sha" ]]; then
@@ -227,8 +226,6 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      # The server links libghostty-vt, which server/scripts/vt.sh builds with
-      # Zig from the source pinned in ghostty-vt.json, once per platform.
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
@@ -310,8 +307,6 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      # The server links libghostty-vt, which server/scripts/vt.sh builds with
-      # Zig from the source pinned in ghostty-vt.json, once per platform.
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1

@@ -4,7 +4,6 @@ import shipped from "../models.json" with { type: "json" };
 import { unpublishable } from "../src/catalog.ts";
 import { ACP_REGISTRY_URL, generateCatalog, MODELS_DEV_API_URL } from "./generate.ts";
 
-/** The part of a Durable Object's storage this object uses. */
 export interface CatalogStorage {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
@@ -32,12 +31,6 @@ async function download(url: string): Promise<unknown> {
   return response.json();
 }
 
-/**
- * One Durable Object holds Nyte's catalog: Nyte's `models.json`, and
- * `catalog.json` generated from it, models.dev and the ACP registry. It
- * regenerates on `POST /generate` and when the config is replaced, and serves
- * `catalog.json` with an ETag so an unchanged catalog costs a client nothing.
- */
 export class CatalogObject {
   private readonly storage: CatalogStorage;
 

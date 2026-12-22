@@ -165,7 +165,6 @@ export interface State {
   readonly chat: OpenChat;
   readonly draft: string;
   readonly cursor: number;
-  /** The text behind each collapsed paste in the draft. It stays until the draft is emptied, so undo can bring a label back. */
   readonly pastes: Pastes;
   readonly editing: IdEntry | null;
   readonly unsent: readonly Unsent[];
@@ -176,11 +175,8 @@ export interface State {
   readonly skills: { readonly folder: string; readonly list: readonly ResourcesSkill[] } | null;
   readonly git: GitFacts | null;
   readonly remote: TailscaleStatus | null;
-  /** The devices paired with this server, as server.pairing.watch last told. */
   readonly paired: readonly TailscalePairedDevice[];
-  /** The server this TUI works on from another Mac, by the name people know it by; null on its own Mac. */
   readonly host: string | null;
-  /** Where on the server new work starts is settled; a remote TUI settles it once connected. */
   readonly folderResolved: boolean;
   readonly models: ModelsView | null;
   readonly settings: readonly SettingsSetting[];
@@ -189,10 +185,6 @@ export interface State {
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
   readonly option: number;
-  /**
-   * The answers given so far to a question with several steps, sent together after the last one.
-   * `record` is the activity record they answer, and `values` holds one list of choices per step.
-   */
   readonly answers: {
     readonly record: string;
     readonly values: readonly (readonly string[])[];
@@ -261,7 +253,6 @@ export function chatFolder(state: State): string {
   return state.chat.view?.info.folder ?? state.cwd;
 }
 
-/** The ask the open chat waits on, if any: a secret first, then an approval, then the first question. */
 export function waitingOn(state: State): ActivityRecord | null {
   const asks = openAsks(state.activity, state.chat.id);
 
@@ -276,20 +267,14 @@ export function openQuestion(state: State): ActivityRecord | null {
     : null;
 }
 
-/** The question the composer answers, at the step the person has reached. */
 export interface ActiveQuestion {
   readonly record: ActivityRecord;
-  /** Every question the record asks, in order. */
   readonly fields: readonly QuestionInfo[];
-  /** The index in `fields` of the question being answered. */
   readonly step: number;
-  /** The question being answered, `fields[step]`. */
   readonly field: QuestionInfo;
-  /** Whether the record asks structured questions, which also take an answer typed in the composer. */
   readonly structured: boolean;
 }
 
-/** The open question and its current step, or null when the chat waits on no question or on a secret. */
 export function activeQuestion(state: State): ActiveQuestion | null {
   const record = openQuestion(state);
 

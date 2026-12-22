@@ -16,11 +16,6 @@ interface Hit {
 
 type Results = { opening: number; query: string } & ({ hits: Hit[] } | { failed: true });
 
-/**
- * The search palette. Before the user types, it lists the pages of
- * `sections`. Once they type, it shows full-text results from `/api/search`,
- * from the docs and design pages or only from `site` when it is set.
- */
 export function SearchDialog({
   open,
   onOpenChange,

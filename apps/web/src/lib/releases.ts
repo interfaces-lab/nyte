@@ -72,12 +72,6 @@ async function writeDevCache(entry: CachedRelease): Promise<void> {
   }
 }
 
-/**
- * The latest Mac release on GitHub, or `null` when there is none or GitHub
- * doesn't answer. The server keeps the answer for an hour. In development it
- * keeps it for a day in a file under `node_modules/.cache`, and refreshes it
- * in the background so pages never wait on GitHub.
- */
 export const latestMacRelease = createServerFn().handler(async () => {
   if (import.meta.env.DEV) {
     cached ??= await readDevCache();

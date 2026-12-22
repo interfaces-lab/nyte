@@ -3,11 +3,6 @@ import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import { useRef } from "react";
 import type { ComponentProps } from "react";
 
-/**
- * A code block in MDX, with an optional title bar and a button that copies
- * the code. Screen readers hear whether the copy worked. Fumadocs adds a
- * language `icon` to each block, which the frame drops.
- */
 export function CodeFrame({
   title,
   icon: _icon,

@@ -210,7 +210,6 @@ function ResumeIcon() {
 
 const base = "/landing/cards";
 
-/** The any-agent card. */
 export function Capsules() {
   return (
     <section className="capsules-card rs" aria-labelledby="capsules-title">

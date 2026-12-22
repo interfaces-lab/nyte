@@ -6,15 +6,7 @@ import type { ResumeReport } from "./program-resume.ts";
 export interface ProgramReports {
   status(status: ProgramStatus): void;
   resume(report: ResumeReport): void;
-  /**
-   * The terminal is ours again, after a stop or a child that drew on it. Another
-   * program's reports may have replaced ours meanwhile, so both go out again.
-   */
   regained(): void;
-  /**
-   * The program is exiting. Only an exit the user chose clears the resume record:
-   * SIGHUP, SIGTERM, a lost terminal and a crash are when the record is needed.
-   */
   end(how: "user" | "other"): void;
 }
 
@@ -24,8 +16,8 @@ export interface ProgramReportsOptions {
   readonly pid: number;
   readonly windows: boolean;
   /**
-   * Wall-clock milliseconds, the same clock the terminal reads. A report is never dated
-   * before the last one sent, because a terminal ignores a report older than the last it took.
+   * A report is never dated before the last one sent, because a terminal ignores a report older than
+   * the last it took.
    */
   now(): number;
 }

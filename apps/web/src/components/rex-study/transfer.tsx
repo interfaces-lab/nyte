@@ -1,6 +1,5 @@
 const ASSETS = "/landing/drive";
 
-/** Three small scenes: steering a running agent, dropping a file into a chat, pasting a screenshot. */
 export function Transfer() {
   return (
     <div className="transfer-row rs">

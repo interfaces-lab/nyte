@@ -19,16 +19,11 @@ type BlockedKind = "permission" | "question" | "auth";
 
 export type ProgramStatus = ProgramState & {
   readonly title: string | null;
-  /**
-   * The Nyte server whose chat this reports, sent as `server=`. Other terminals ignore the key.
-   * A terminal of that server leaves the report out, since it already lists the chat's asks.
-   */
   readonly server: string | null;
 };
 
 interface RunFacts {
   readonly running: boolean;
-  /** The step the run is on, which `msg` says while it works. */
   readonly doing: string | null;
   readonly last: {
     readonly end: "completed" | "failed" | "stopped";
@@ -51,10 +46,7 @@ const CONTROL_CHARACTERS = /\p{Cc}/gu;
 
 export const CLEARED = `${OSC}state=clear${ST}`;
 
-/**
- * Reads a run's state as the protocol reports it. A running run says the step it is on, or
- * "Working". A stopped run reads as idle, since the spec reports `idle` when the user interrupts.
- */
+/** A stopped run reads as idle, since the spec reports `idle` when the user interrupts. */
 export function readProgramStatus(run: RunFacts): ProgramState {
   if (run.running) {
     return {
@@ -72,7 +64,6 @@ export function readProgramStatus(run: RunFacts): ProgramState {
   return { state: "idle", msg: "Ready" };
 }
 
-/** Names what a blocked activity waits for in the protocol's words. A secret it asks for is `auth`. */
 export function blockedKind(kind: ActivityKind | undefined): BlockedKind {
   return kind === "secret" ? "auth" : (kind ?? "question");
 }

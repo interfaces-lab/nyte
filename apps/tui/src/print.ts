@@ -367,15 +367,6 @@ function out(document: object | string): void {
   process.stdout.write(typeof document === "string" ? document : `${JSON.stringify(document)}\n`);
 }
 
-/**
- * Runs print mode: sends the prompt, follows the run to its end and prints the answer, or the
- * steps and result as JSON lines with `--json`. In an interactive terminal it asks the person
- * any question the run asks. It reports progress to the terminal on stderr with OSC 7501.
- *
- * @returns 0 when the run completes.
- * @throws {@link CliError} when the run fails, is stopped, takes the message back, waits on a
- *   question it can't ask here, or the server goes away.
- */
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
   const prompt = await readPrompt(flags, mode);

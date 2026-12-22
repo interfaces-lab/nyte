@@ -8,10 +8,6 @@ import { GLYPHS } from "../../lib/constants.ts";
 import type { Span } from "../../lib/mentions.ts";
 import { Footer } from "../chrome/footer.tsx";
 
-/**
- * The draft box. It marks skill, file and paste mentions, and hands every paste to the model,
- * which may collapse a long one to a label.
- */
 export function Composer(): JSX.Element {
   const app = useApp();
   const { theme, screen } = app;

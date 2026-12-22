@@ -6,10 +6,6 @@ import { message, notice } from "./host.ts";
 
 export { $$context, $$decline, $$refresh, $$registry } from "solid-refresh/dist/solid-refresh.mjs";
 
-/**
- * Stock solid-refresh, with every refreshed component behind an error boundary: a component the edit
- * breaks draws nothing and says why on the notice line, and the next save tries it again.
- */
 export function $$component<P extends Record<string, unknown>>(
   ...args: Parameters<typeof proxyComponent<P>>
 ): (props: P) => JSX.Element {

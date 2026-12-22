@@ -2,12 +2,6 @@ import { Twin } from "../twin";
 import { Card } from "../home/card";
 import { sceneFrames } from "./scenes";
 
-/**
- * The statement under the hero, laid out as Rex's intro card: the copy at the top left, and below
- * it one Nyte window lying on a table, seen through a CSS camera. Its top fades into the card and
- * its edges into a vignette. The window is the `wall` twin, drawn flat, looping while it's on
- * screen; pointing at a pane or its chat turns the pane into its agent's logo.
- */
 export function Intro() {
   return (
     <Card height="screen" tone="ink">

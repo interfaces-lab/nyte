@@ -2,11 +2,8 @@ import { APIS, MODEL_MODES, MODEL_THINKING_LEVELS } from "./model.ts";
 import type { Api, Model, ModelCost, ThinkingLevelMap, TokenRates } from "./model.ts";
 import type { Provider, SignIn } from "./provider.ts";
 
-/** Something `models.json` set that was refused or left out, and why. It never quotes a value. */
 export interface Problem {
-  /** The provider it is about, absent when it is about the whole file. */
   readonly provider?: string;
-  /** What was refused or left out and why, written for the owner. */
   readonly message: string;
 }
 
@@ -174,12 +171,6 @@ function readSignIn(value: unknown): SignIn[] {
   });
 }
 
-/**
- * Reads a published `catalog.json` as the providers Nyte calls, or undefined when it isn't one.
- * A provider or model over a wire format this client doesn't speak, or a model without an
- * address, is left out, and a field the client doesn't know is ignored, so a catalog newer than
- * the client still reads.
- */
 export function readCatalog(value: unknown): Provider[] | undefined {
   const file = record(value);
   if (file?.["version"] !== 1 || !Array.isArray(file["providers"])) return undefined;
@@ -203,28 +194,6 @@ export function readCatalog(value: unknown): Provider[] | undefined {
   });
 }
 
-/**
- * Applies a `models.json`, in Pi's format, to a catalog's providers. It returns the providers
- * Nyte calls, and a problem for each thing in the file it refused or left out.
- *
- * Each key under `providers` is a provider ID. A key the catalog has changes that provider, and
- * any other key adds a provider, which must list its `models`. On a provider:
- *
- * - `baseUrl`, `headers` and `compat` reach all its models.
- * - `models` adds models, or replaces the catalog's model with the same ID.
- * - `modelOverrides` changes models by ID.
- * - `apiKey` is the key used when none is stored, and `authHeader` sends it as
- *   `Authorization: Bearer`.
- * - `api` on a catalog provider replaces its models with the ones listed.
- *
- * A model or an override sets the fields a catalog model has. `cost`, `headers`, `compat`,
- * `thinkingLevelMap` and `samplingParams` merge field by field, and the rest replace.
- *
- * A provider that can't be called is refused, and the catalog's provider with its ID is dropped
- * too. A model that can't be called is left out. `reserved` maps the IDs a custom provider can't
- * take to what holds them, such as an agent: such an ID is refused, and the catalog's provider
- * with it is dropped. A field of the wrong type is ignored.
- */
 export function applyModelsJson(
   catalog: readonly Provider[],
   config: unknown,
@@ -349,10 +318,6 @@ function configureProvider(
   };
 }
 
-/**
- * Why a `models.json` can't be published to everyone, or undefined when it can: a published one
- * may hold no key, and no header that runs a command or reads a variable on a client's machine.
- */
 export function unpublishable(config: unknown): string | undefined {
   for (const [id, entry] of Object.entries(record(record(config)?.["providers"]) ?? {})) {
     const provider = record(entry);

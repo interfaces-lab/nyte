@@ -159,11 +159,6 @@ function AgentsCard() {
   );
 }
 
-/**
- * What Nyte does, as a bento of short cases, each a twin playing on a loop while its card is on
- * screen: steering, the phone, review, the browser, the terminal, subagents, and the agents a chat
- * can run on. From `lg:` the cards sit on a 12-column grid; narrower, each spans the full width.
- */
 export function Bento() {
   return (
     <section aria-labelledby="bento-title" className="flex flex-col gap-card-gap">

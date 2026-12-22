@@ -45,7 +45,6 @@ function newer(left, right) {
   return order >= 0 ? left : right;
 }
 
-// WARNING: the packages' version floors a bump; past the old app's v0.3.x tags, 0.3.4 would sort below 0.4.0.
 function bump(kind) {
   const [major, minor, patch] = latestStable();
   const floor = released().map(({ manifest }) =>

@@ -1,5 +1,3 @@
-/* Rex study: the layout of superlogical.com/rex, rebuilt with Nyte content. Root-scoped tokens from the source site's base sheet. */
-
 :root:has(.rs-root) {
   --font-sans:
     "Inter Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial,
@@ -130,7 +128,6 @@
   color: var(--color-paper);
 }
 
-/* Utilities the source markup uses, from its Tailwind build. */
 @layer utilities {
   .pointer-events-none {
     pointer-events: none;
@@ -431,7 +428,6 @@
   font-weight: 400;
 }
 
-/* NoiseGradient */
 .opening.rs-noise {
   z-index: -1;
   background: var(--opening-light);
@@ -456,7 +452,6 @@
   background-repeat: repeat;
 }
 
-/* MacDesktop */
 .desktop.rs-mac {
   color: #fff;
   -webkit-user-select: none;
@@ -599,7 +594,6 @@
   left: 319.7px;
 }
 
-/* LiveIphoneScreen */
 .screen.rs-iphone-x {
   aspect-ratio: 1512/982;
   width: 100%;
@@ -637,7 +631,6 @@
   overflow: hidden;
 }
 
-/* EmailSignup */
 .message.rs-signup-msg {
   transform-origin: 0 0;
   opacity: 0;
@@ -700,7 +693,6 @@
   transform: scale(0.6);
 }
 
-/* LiveDevice */
 .device.rs-device {
   position: relative;
 }
@@ -816,7 +808,6 @@
   inset: 0;
 }
 
-/* ScreenOverlay */
 .window.rs-overlay-x {
   width: 100%;
   position: relative;
@@ -948,7 +939,6 @@
   }
 }
 
-/* RexPage */
 .twin-shot.rs-twin {
   width: 100%;
   position: relative;
@@ -4782,7 +4772,6 @@ main.rs > .story-row:where(.rs) {
   }
 }
 
-/* SiteFooter */
 .swatch-white.rs-1vy0obe {
   background: #fff;
 }
@@ -4820,7 +4809,6 @@ main.rs > .story-row:where(.rs) {
   }
 }
 
-/* RexFooter */
 .rex-nav.rs-nav {
   --inset: calc(6px + 65px);
   --top: 0.7rem;
@@ -5130,7 +5118,6 @@ html:has(.rex-nav .menu.open) {
   }
 }
 
-/* 11 */
 .rex-home.rs-home {
   --rex-max-width: 120rem;
   --rex-height: min(100svh, var(--rex-max-width) * 10 / 16);

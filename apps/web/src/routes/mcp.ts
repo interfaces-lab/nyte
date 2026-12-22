@@ -6,7 +6,6 @@ const handle = async ({ request }: { request: Request }) => {
   return answerMcp(request);
 };
 
-/** The docs MCP server, which lets agents list, search and read the docs. It loads the server code on the first request. */
 export const Route = createFileRoute("/mcp")({
   server: {
     handlers: {

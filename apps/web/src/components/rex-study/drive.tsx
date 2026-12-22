@@ -239,7 +239,6 @@ function highlight(command: string, output: readonly string[]): ReactNode[] {
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** The scripting card: what the `nyte` command and the server's API do, and a workflow chained from them. */
 export function Drive() {
   const [open, setOpen] = useState("print");
   const [shown, setShown] = useState("print");

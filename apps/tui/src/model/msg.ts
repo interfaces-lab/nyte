@@ -54,7 +54,6 @@ type ReplyFactOf<C extends RepliedCall> = C extends {
 
 export type ReplyFact = ReplyFactOf<RepliedCall>;
 
-/** Something that happened outside the person's hands: a server event, a call's result, the connection or the terminal. */
 export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
@@ -106,7 +105,6 @@ export type Fact =
   | { readonly kind: "search-done"; readonly query: string }
   | { readonly kind: "edited"; readonly text: string };
 
-/** Something the person did: a key, a paste, an edit to the draft or a choice in a dialog. */
 export type Intent =
   | { readonly kind: "draft"; readonly text: string; readonly cursor: number }
   | ({ readonly kind: "paste" } & Paste)

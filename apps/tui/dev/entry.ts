@@ -8,10 +8,6 @@ import { parseFlags } from "../src/flags.ts";
 import { resolveEndpoint } from "../src/server/endpoint.ts";
 import { hot, hotMount, recovered, remount } from "./host.ts";
 
-/**
- * Runs the chat as `nyte-tui` would. Vite evaluates this module at launch and again on every full
- * reload; only the first evaluation runs it, and later ones mount the edited app in its place.
- */
 export async function run(): Promise<number> {
   try {
     const flags = parseFlags(process.argv.slice(2));

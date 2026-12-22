@@ -4,34 +4,22 @@ import type { Ports } from "../src/effects/ports.ts";
 
 export type Mount = typeof mountApp;
 
-/** The app on screen, and what it was mounted on. */
 export interface Live {
   readonly renderer: CliRenderer;
   readonly ports: Ports;
-  /** What the renderer's root held before the app, which a remount leaves alone. */
   readonly before: ReadonlySet<BaseRenderable>;
-  /** Whether the app paints in colour, which a remount keeps. */
   readonly color: boolean;
-  /** The code `app` was mounted with. */
   mount: Mount;
   app: MountedApp;
 }
 
-/**
- * What outlives a reload. Vite evaluates this module again on every full reload, so the state sits on
- * `globalThis`, where the launcher and each generation of the app find the same object.
- */
+/** Vite evaluates this module again on every full reload, so the state sits on `globalThis`. */
 export interface Hot {
-  /** The newest generation's `mountApp`. */
   mount: Mount | null;
   live: Live | null;
-  /** The exit code of the session `runTui` started, once the user quits. */
   finished: Promise<number> | null;
-  /** Forgets every module and its hot data before a full reload, as a browser does when it reloads. */
   reset: () => void;
-  /** A reload's failure is on the notice line. */
   failing: boolean;
-  /** Settles with the exit code when the app on screen exits, whichever generation it is. */
   readonly exited: PromiseWithResolvers<number>;
 }
 
@@ -60,7 +48,6 @@ function current(): Live {
   return hot.live;
 }
 
-/** The `mount` `runTui` takes: mounts the newest code and answers with an app that stays valid across reloads. */
 export const hotMount: Mount = (renderer, ports, start) => {
   const mount = hot.mount;
 
@@ -85,12 +72,6 @@ export const hotMount: Mount = (renderer, ports, start) => {
   };
 };
 
-/**
- * Mounts edited code in place of the app on screen. The new app opens the chat that was open; the
- * draft and dialogs start over. If the new code throws, the previous code mounts again. Closing an
- * app disposes its Solid root but leaves what it drew, since `runTui` destroys the renderer next, so
- * the drawing is destroyed here.
- */
 export function remount(next: Mount): void {
   hot.mount = next;
   const live = hot.live;
@@ -127,20 +108,17 @@ export function remount(next: Mount): void {
   }
 }
 
-/** Shows a reload's failure on the app's own notice line. */
 export function notice(text: string): void {
   hot.failing = true;
   hot.live?.app.store.dispatch({ kind: "notice", tone: "error", text });
 }
 
-/** Clears a reload's failure from the notice line once an update goes through. */
 export function recovered(): void {
   if (!hot.failing) return;
   hot.failing = false;
   hot.live?.app.store.dispatch({ kind: "seen" });
 }
 
-/** The first line of what went wrong that says more than that something did. */
 export function message(cause: unknown): string {
   const text = cause instanceof Error ? cause.message : String(cause);
 

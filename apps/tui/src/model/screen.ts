@@ -64,17 +64,13 @@ export type DialogModel =
     })
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
-/** The question panel: one step of the question the chat waits on. */
 export interface QuestionModel {
   readonly title: string;
   readonly prompt: string;
   readonly options: readonly ActivityOption[];
-  /** The index in `options` of the highlighted option. */
   readonly selected: number;
-  /** Which question this is, from 0, out of `total`. */
   readonly step: number;
   readonly total: number;
-  /** Whether words typed in the composer answer the question. When false, they steer the run. */
   readonly ownWords: boolean;
 }
 
@@ -85,9 +81,7 @@ export interface ScreenModel {
   readonly moreWaiting: number;
   readonly question: QuestionModel | null;
   readonly completion: CompletionModel | null;
-  /** The draft the composer shows. `mentions` are ranges of this text. */
   readonly draft: string;
-  /** The skill, file and paste mentions in `draft`, which the composer marks. */
   readonly mentions: readonly Span[];
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
@@ -103,11 +97,9 @@ export interface ScreenModel {
   readonly resume: IdChat | null;
   readonly letters: boolean;
   readonly choosing: boolean;
-  /** The owner's `terminal.theme` setting. */
   readonly theme: ThemeChoice;
 }
 
-/** Derives what the screen draws from the state. Components render this instead of reading the state. */
 export function deriveScreen(state: State): ScreenModel {
   const view = state.chat.view;
   const run = liveRun(view);
@@ -397,7 +389,6 @@ function hints(state: State, question: ActiveQuestion | null): readonly Hint[] {
   return state.expanded ? [{ keycap: "ctrl+o", label: "collapse" }] : [];
 }
 
-/** The status the terminal shows for this chat, with the server it runs on once connected. */
 export function programStatus(state: State): ProgramStatus {
   const server = state.connection.kind === "open" ? state.connection.server.id : null;
 

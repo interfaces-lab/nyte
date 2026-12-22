@@ -12,22 +12,19 @@ const ENTRY = fileURLToPath(new URL("entry.ts", import.meta.url));
 
 const REFRESH = fileURLToPath(new URL("refresh.ts", import.meta.url));
 
-/** The id solid-refresh's transform imports its runtime from, which `refresh.ts` stands in for. */
 export const RUNTIME = "/@solid-refresh";
 
-/** Set when a reload failed. Vite's runner then holds no app code, so the next save loads it all again. */
 export const reloads = { broken: false };
 
-/** Shows why a reload failed. */
 export function failed(cause: unknown): void {
   reloads.broken = true;
   notice(`Reload failed: ${message(cause)}`);
 }
 
 /**
- * Drops every module and what it left in Vite's hot data, as a browser's reload does. The runner
- * keeps a module's hot context, and so its data and accept callbacks, across a full reload, and
- * solid-refresh would go on patching the first generation's components, which are off screen.
+ * The runner keeps a module's hot context, and so its data and accept callbacks, across a full
+ * reload, and solid-refresh would go on patching the first generation's components, which are off
+ * screen.
  */
 export function forget(tui: RunnableDevEnvironment): void {
   const client = tui.runner.hmrClient;
@@ -44,7 +41,6 @@ export function forget(tui: RunnableDevEnvironment): void {
   client.customListenersMap.clear();
 }
 
-/** Loads the app again from scratch, after a reload that failed. */
 export async function reload(tui: RunnableDevEnvironment): Promise<void> {
   forget(tui);
 
@@ -56,12 +52,6 @@ export async function reload(tui: RunnableDevEnvironment): Promise<void> {
   }
 }
 
-/**
- * Vite with one runnable environment, `tui`, that compiles Solid for opentui and adds solid-refresh.
- * Solid, solid-refresh and @opentui/solid load through Vite, so the app and its renderer share one
- * Solid, the dev build that solid-refresh needs. @opentui/core loads outside it: it is native, and
- * the renderer outlives every reload.
- */
 export function openVite(): Promise<ViteDevServer> {
   return createServer({
     root: TUI,

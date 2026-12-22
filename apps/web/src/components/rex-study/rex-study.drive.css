@@ -1,11 +1,7 @@
-/* Nyte overrides for the drive sections. The base sheet, rex-study.css, is the source port; keep it untouched. */
-
-/* Transfer: the agent logo in a card's title sits where Rex's Codex mark does. */
 .logo.rs-transfer {
   width: 1.15em;
 }
 
-/* The pasted screenshot's backdrop: a wallpaper drawn here, not Rex's image. */
 .screenshot.rs-transfer {
   background:
     radial-gradient(circle at 88% 92%, #ff9c70 0, #ff9c7000 48%),
@@ -24,7 +20,6 @@
   }
 }
 
-/* Drive: the twin is a still of the app, so it fills the stage the way Rex's live panes do. */
 .primitives-stage.rs-drive .live.rs-twin picture,
 .primitives-stage.rs-drive .live.rs-twin img {
   display: block;

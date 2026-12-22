@@ -63,8 +63,6 @@
     }
   }
 
-  /* Wordmark */
-
   .design-wordmark {
     display: inline-flex;
     align-items: center;
@@ -107,8 +105,6 @@
     opacity: 0.7;
   }
 
-  /* Small screens: top bar and menu */
-
   .design-bar {
     position: sticky;
     top: 0;
@@ -135,8 +131,6 @@
   .site-menu.design-menu {
     padding: var(--design-s16) var(--design-s4) var(--design-s10);
   }
-
-  /* Sidebar */
 
   .design-rail {
     display: none;
@@ -227,8 +221,6 @@
     line-height: var(--nyte-line-height-lg);
   }
 
-  /* Page sheet */
-
   .design-main {
     position: relative;
     min-width: 0;
@@ -288,8 +280,6 @@
     line-height: var(--nyte-line-height-2xl);
     letter-spacing: var(--nyte-letter-spacing-lg);
   }
-
-  /* Article */
 
   .design .design-article > * {
     min-width: 0;
@@ -485,8 +475,6 @@
     color: var(--color-foreground);
   }
 
-  /* Previous and next */
-
   .design-pager {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -541,8 +529,6 @@
     font-weight: var(--nyte-font-weight-medium);
     line-height: var(--nyte-line-height-lg);
   }
-
-  /* Landing bento */
 
   .design-bento {
     display: grid;
@@ -649,8 +635,6 @@
       opacity: 1;
     }
   }
-
-  /* Specimen canvas, shared by tiles */
 
   .design-canvas {
     position: relative;

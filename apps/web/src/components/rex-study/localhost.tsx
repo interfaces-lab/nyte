@@ -231,7 +231,6 @@ function MachinesFilm(): ReactElement {
   );
 }
 
-/** The search palette film beside the server and remote access copy. */
 export function Localhost() {
   return (
     <div className="story-row rs" id="feels-like-localhost">

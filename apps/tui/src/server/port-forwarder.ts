@@ -5,29 +5,20 @@ import type { PortsListening, PortsPort } from "@nyte-ai/sdk/server";
 import { BYTES_SUBPROTOCOL, openByteStream } from "@nyte-ai/sdk/server/bytes";
 import type { ByteStream, BytesSocket } from "@nyte-ai/sdk/server/bytes";
 
-/**
- * While connected, every TCP port the server's processes listen on is open at the same port on
- * this Mac, on both 127.0.0.1 and ::1, so `localhost` in the agent's output opens here. A port
- * this Mac already uses stays the server's alone; it is tried again while it stays busy here.
- */
 export interface PortForwarder {
-  /** Opens `port` here at once, as a sign-in's callback needs; false when this Mac uses it. */
   ensure(port: number): Promise<boolean>;
   forwarded(): readonly number[];
   close(): void;
 }
 
-/** What forwarding needs of the connection to the server. */
 export interface PortsLink {
   readonly state: Live<ConnectionState>;
-  /** A ticket for one stream to `port` on the server's machine. */
   ticket(port: number, signal: AbortSignal): Promise<string>;
   ports(signal: AbortSignal): AsyncIterable<PortsListening>;
 }
 
 export interface ForwarderOptions {
   readonly connection: PortsLink;
-  /** The server's `/api/data`, such as `wss://studio.tail1234.ts.net/api/data`. */
   readonly dataUrl: string;
   readonly openSocket?: (url: string) => BytesSocket;
   readonly retryMs?: number;
@@ -59,7 +50,6 @@ function errorCode(cause: unknown): string | undefined {
     : undefined;
 }
 
-/** The ports worth opening here: loopback or every address, unprivileged, once each. */
 export function forwardable(ports: readonly PortsPort[]): ReadonlySet<number> {
   return new Set(
     ports

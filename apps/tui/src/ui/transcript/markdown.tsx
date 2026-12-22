@@ -13,7 +13,6 @@ export function Markdown(props: {
   readonly content: string;
   readonly streaming: boolean;
   readonly subtle: boolean;
-  /** Dim text after the last paragraph, on its last line when it fits. */
   readonly suffix?: string | null;
 }): JSX.Element {
   const { theme, syntax } = useApp();

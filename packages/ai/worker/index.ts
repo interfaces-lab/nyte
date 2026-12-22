@@ -6,7 +6,6 @@ interface CatalogStub {
   fetch(request: Request): Promise<Response>;
 }
 
-/** What `wrangler.jsonc` binds. `ADMIN_TOKEN` is a secret: `wrangler secret put ADMIN_TOKEN`. */
 export interface Env {
   readonly CATALOG: {
     idFromName(name: string): unknown;
@@ -30,12 +29,6 @@ async function authorized(request: Request, token: string): Promise<boolean> {
   return token !== "" && left.every((byte, index) => byte === right[index]);
 }
 
-/**
- * Nyte's catalog: `GET /v1/catalog.json` and `/v1/models.json` for everyone,
- * and `PUT /v1/models.json` with the admin token, which replaces Nyte's
- * config and regenerates at once. Otherwise the cron in `wrangler.jsonc`
- * regenerates twice a day.
- */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!new URL(request.url).pathname.startsWith("/v1/")) {

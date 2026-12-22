@@ -5,7 +5,6 @@ import { ProductCards } from "~/components/landing/hero-5/product-cards";
 import { InstallCard } from "~/components/landing/plate/install-card";
 import { SiteFooter } from "~/components/landing/plate/site-footer";
 
-/** The landing page at `/`. */
 export const Route = createFileRoute("/_site/")({
   component: LandingPage,
 });
