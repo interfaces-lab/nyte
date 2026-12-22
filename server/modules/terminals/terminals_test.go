@@ -183,7 +183,7 @@ func serveTerms(tb testing.TB, recorded *store.Store) (*nytetest.Client, *termin
 
 	lanes := data.New(tb.Context(), data.TicketTTL)
 	terms := terminals.New(recorded, lanes, newActivity(tb), thisServer, nil)
-	if err := terms.Recover(tb.Context()); err != nil {
+	if _, err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
@@ -1106,7 +1106,7 @@ func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	released(t, left, "a process the lost terminal left in a session of its own")
 }
 
-func TestAStoppingServerSaysWhichShellsItHungUp(t *testing.T) {
+func TestAStoppingServerSaysWhichTerminalsItHungUp(t *testing.T) {
 	t.Parallel()
 
 	recorded := records(t)
@@ -1124,12 +1124,12 @@ func TestAStoppingServerSaysWhichShellsItHungUp(t *testing.T) {
 	}
 
 	listed := recovered(t, recorded)
-	if got := listed[shell].Exit; got == nil || got.Code != nil {
-		t.Errorf("the shell the server hung up has exit %+v after a restart, want one with no code", got)
-	}
-	for _, term := range []string{command, quit} {
-		if got := listed[term].Exit; got == nil || got.Code == nil {
-			t.Errorf("terminal %s, a command or a shell that quit, has exit %+v after a restart, want its code", term, got)
+	for _, term := range []string{shell, command} {
+		if got := listed[term].Exit; got == nil || got.Code != nil {
+			t.Errorf("terminal %s, which the server hung up, has exit %+v after a restart, want one with no code", term, got)
 		}
+	}
+	if got := listed[quit].Exit; got == nil || got.Code == nil {
+		t.Errorf("the shell that quit has exit %+v after a restart, want its code", got)
 	}
 }

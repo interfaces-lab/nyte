@@ -1,6 +1,7 @@
 import type { ChatsLive, ChatsRetry, ChatsStep, ChatsTurn, IdEntry } from "@nyte-ai/sdk/server";
 import {
   failureNotice,
+  jobLine,
   partKey,
   runFailure,
   runSpan,
@@ -185,13 +186,7 @@ function turnBlocks(turnView: TurnView, input: TranscriptInput): readonly Block[
   const blocks: Block[] = [];
 
   if (turn.job !== undefined) {
-    const word = turn.end === "failed" ? "Job failed" : "Job finished";
-
-    blocks.push({
-      kind: "note",
-      key: turn.id,
-      text: `${word}: ${turn.job.command.split("\n", 1)[0]}`,
-    });
+    blocks.push({ kind: "note", key: turn.id, text: jobLine(turn.job, turn.end) });
   } else if (turn.text !== undefined || turn.files !== undefined) {
     blocks.push({
       kind: "user",

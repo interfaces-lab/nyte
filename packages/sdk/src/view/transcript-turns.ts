@@ -11,6 +11,7 @@ import type {
   IdChat,
   IdEntry,
   StoreEnd,
+  StoreJob,
 } from "../server/client.ts";
 import { cachedIndex } from "./cached-index.ts";
 import { parseTimestampMs } from "./format.ts";
@@ -50,6 +51,12 @@ export function messageSource(
   if (message.answers !== undefined) return { kind: "answer", question: message.answers.question };
 
   return { kind: "owner" };
+}
+
+export function jobLine(job: StoreJob, end: StoreEnd | undefined): string {
+  const word = end === "completed" ? "finished" : (end ?? "ended");
+
+  return `Job ${word}: ${job.command.split("\n", 1)[0]}`;
 }
 
 export interface TurnView {

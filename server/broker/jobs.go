@@ -78,20 +78,35 @@ func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.
 	<-exited
 	stopActing()
 
-	record.State, record.Actions, record.Msg = activity.StateDone, nil, "Exited with code 0."
+	defer holder.Release()
+
 	text, exit, err := b.terminals.Text(job.ID)
-	if err == nil && *exit.Code != 0 {
-		record.State, record.Msg = activity.StateError, exitNote(*exit.Code)
+	if err != nil || exit.Code == nil {
+		return
+	}
+	record.State, record.Actions, record.Msg = activity.StateDone, nil, exitNote(*exit.Code)
+	if *exit.Code != 0 {
+		record.State = activity.StateError
 	}
 	holder.Update(record)
-	holder.Release()
 
-	if ended, known := b.terminals.Job(job.ID); err != nil || !known || ended.Stopped {
+	if ended, _ := b.terminals.Job(job.ID); ended.Stopped {
 		return
 	}
 	printed := supervisor.Clip{Head: reportHead, Tail: reportTail}
 	_, _ = printed.Write([]byte(text))
 	_ = b.chats.ReportJob(ctx, *record.Chat, job, *exit.Code, fmt.Sprintf("[job %s ended] %s\n$ %s\n%s", job.ID, record.Msg, job.Command, printed.String()))
+}
+
+// ReportLostJobs tells each chat which of its jobs ended with the last server.
+func (b *Broker) ReportLostJobs(ctx context.Context, lost []terminals.Terminal) {
+	for _, term := range lost {
+		if term.Chat == nil || term.Command == "" {
+			continue
+		}
+		job := chats.Job{ID: term.ID, Command: truncate(term.Command, jobTitle)}
+		_ = b.chats.ReportJob(ctx, *term.Chat, job, -1, fmt.Sprintf("[job %s ended] The Nyte server restarted, which stopped it. Start it again if you still need it.\n$ %s", job.ID, job.Command))
+	}
 }
 
 type jobInput struct {
@@ -118,8 +133,8 @@ func (b *Broker) job(ctx context.Context, call *chats.ToolCall, input jobInput) 
 
 	state := "is running"
 	switch {
-	case job.Restored:
-		return fmt.Sprintf("[job %s ended, and the Nyte server has restarted since]\nWhat it printed is gone. Start it again if you still need it.", input.ID), chats.OutcomeOK
+	case exit != nil && exit.Code == nil:
+		state = "ended when the Nyte server restarted"
 	case exit != nil:
 		state = strings.ToLower(strings.TrimSuffix(exitNote(*exit.Code), "."))
 	}

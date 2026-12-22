@@ -185,7 +185,7 @@ func TestAJobsReportWaitsInAChatTheOwnerStoppedAndAStoppedJobSendsNone(t *testin
 	})
 }
 
-func TestAJobTheServerEndedIsStillTheChatsAfterARestart(t *testing.T) {
+func TestAChatIsToldOnceThatARestartEndedItsJob(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
@@ -196,10 +196,21 @@ func TestAJobTheServerEndedIsStillTheChatsAfterARestart(t *testing.T) {
 	r.app.Restart()
 	r.engine = enginetest.New(r.app)
 
-	r.owner.Call("chats.send", params{"chat": first.Chat, "id": nytetest.NewID("entry"), "text": "how is it going?"}).AssertOK()
-
-	if got := r.next().used("job", params{"id": job}); got.Outcome != "ok" || !strings.Contains(got.text(), "the Nyte server has restarted since") {
+	told := r.next()
+	seen := told.read()
+	last := seen.Turns[len(seen.Turns)-1]
+	if told.Chat != first.Chat || last.End != "stopped" || !strings.Contains(last.Text, job) || !strings.Contains(last.Text, "The Nyte server restarted") {
+		t.Errorf("after the restart chat %s was told %+v, want %s told that %s ended with the server", told.Chat, last, first.Chat, job)
+	}
+	if got := told.used("job", params{"id": job}); got.Outcome != "ok" || !strings.Contains(got.text(), "ended when the Nyte server restarted") {
 		t.Errorf("job answered %q (%s) after a restart, want it to say the restart ended the job", got.text(), got.Outcome)
+	}
+	told.Finish()
+
+	r.app.Restart()
+
+	if again := r.app.Owner().Call("chats.read", params{"chat": first.Chat}).Decode[chatRead](""); len(again.Runs) != 2 || len(again.Inbox) != 0 {
+		t.Errorf("after another restart the chat has %d runs and %+v waiting, want the 2 it had and nothing", len(again.Runs), again.Inbox)
 	}
 }
 

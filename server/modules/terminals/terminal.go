@@ -62,7 +62,6 @@ type terminal struct {
 	finishedLog *finishedLog
 	end         int64
 	done        bool
-	restored    bool
 	hungUp      atomic.Bool
 	wrote       chan struct{}
 	hasWaiters  bool
@@ -272,18 +271,11 @@ func (t *Terminals) wait(term *terminal) {
 
 	_ = term.master.SetReadDeadline(time.Now().Add(drainFor))
 
-	exit := Exit{Code: new(term.cmd.ProcessState.ExitCode())}
+	var exit Exit
 
-	t.mu.Lock()
-	resume := term.Resume
-	t.mu.Unlock()
-
-	switch closing := t.closing.Load(); {
-	case closing && resume != nil:
-		t.log.Info("keeping a terminal's program for the next server to resume", "terminal", term.ID, "resume", resume)
-	case closing && term.Command == "":
-		exit = Exit{}
-	default:
+	// A terminal that ends with the server is left as running, so the next one resumes its program or reports its job.
+	if !t.closing.Load() {
+		exit.Code = new(term.cmd.ProcessState.ExitCode())
 		if err := t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, *exit.Code) }); err != nil {
 			t.log.Error("couldn't record a terminal's exit; after a restart it reads as lost", "terminal", term.ID, "code", *exit.Code, "error", err)
 		}

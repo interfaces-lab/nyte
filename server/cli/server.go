@@ -709,11 +709,6 @@ func stopServerUnless(p paths, condition string, kept failure) error {
 		kept.rows = failed.rows
 		return &kept
 	case string(api.CodeBadRequest):
-		// WARNING: an updated app quits beside an older server until that server restarts, so ask it the way it knows before giving up.
-		var work app.Work
-		if result, err := call(context.Background(), p, "server.work", nil, probeWithin, nil); condition == "if_saved" && err == nil && json.Unmarshal(result, &work) == nil && work.Documents != nil && len(work.Documents) == 0 {
-			return stopServer(p)
-		}
 		kept.headline = "Can't tell what would be lost: the Nyte server is too old to say, so it keeps running"
 		return &kept
 	case reasonUnknown:

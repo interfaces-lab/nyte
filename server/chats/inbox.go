@@ -47,7 +47,10 @@ func (c *Chats) Answer(ctx context.Context, chat id.Chat, question, text string)
 // message, and an idle subagent, whose own report has gone out, isn't told.
 func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, text string) error {
 	end := store.EndCompleted
-	if code != 0 {
+	switch {
+	case code < 0:
+		end = store.EndStopped
+	case code > 0:
 		end = store.EndFailed
 	}
 	_, err := c.write(ctx, func(tx *store.Tx) error {

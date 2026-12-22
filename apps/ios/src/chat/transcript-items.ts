@@ -14,6 +14,7 @@ import type {
 import {
   earlierQueued,
   failureNotice,
+  jobLine,
   mayHoldIslands,
   parseTimestampMs,
   PLANNING_LABEL,
@@ -266,8 +267,7 @@ const JOINING_DELIVERY: UserDelivery = { kind: "joining" };
 const EMPTY_FILES: readonly StoreFile[] = [];
 
 function jobRow(id: string, job: StoreJob, end: StoreEnd | undefined): TranscriptRow {
-  const word = end === "failed" ? "Job failed" : "Job finished";
-  return { kind: "marker", id, text: `${word}: ${job.command.split("\n", 1)[0]}` };
+  return { kind: "marker", id, text: jobLine(job, end) };
 }
 
 function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {

@@ -153,25 +153,27 @@ func New(s *store.Store, data *data.Server, records *activity.Activity, server s
 	return t
 }
 
-func (t *Terminals) Recover(ctx context.Context) error {
+// Recover takes up the terminals of the server before this one, and returns
+// those that ended with it.
+func (t *Terminals) Recover(ctx context.Context) (lost []Terminal, err error) {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
 
 	var recorded []store.Terminal
 
-	err := t.store.Write(ctx, func(tx *store.Tx) (err error) {
+	err = t.store.Write(ctx, func(tx *store.Tx) (err error) {
 		recorded, err = store.RecoverTerminals(ctx, tx)
 
 		return err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var ending sync.WaitGroup
 
 	for _, record := range recorded {
-		if record.Code == nil {
+		if record.Lost {
 			ending.Go(func() {
 				if err := (tree.Tree{Tag: record.ID.String()}).End(killAfter); err != nil {
 					t.log.Error("couldn't end what a lost terminal left running", "terminal", record.ID, "error", err)
@@ -197,6 +199,9 @@ func (t *Terminals) Recover(ctx context.Context) error {
 		if record.Resume != nil {
 			listed.Resume = record.Resume.Argv
 		}
+		if record.Lost {
+			lost = append(lost, listed)
+		}
 
 		exited := make(chan struct{})
 		close(exited)
@@ -209,14 +214,13 @@ func (t *Terminals) Recover(ctx context.Context) error {
 			changed:  t.cursor,
 			ring:     newRingBuf(logLimit),
 			done:     true,
-			restored: true,
 			wrote:    make(chan struct{}),
 			alerts:   newAlerts(),
 		}
 		t.mu.Unlock()
 	}
 
-	return nil
+	return lost, nil
 }
 
 func (t *Terminals) Close() error {
@@ -737,9 +741,6 @@ func (t *Terminals) Stop(ctx context.Context, termID id.Terminal) error {
 // Job is a command an agent left running in a terminal of its chat.
 type Job struct {
 	Chat id.Chat
-	// Restored says an earlier server ran it, so it has ended and what it
-	// printed is gone.
-	Restored bool
 	// Stopped says someone ended it, or the server did as it stopped.
 	Stopped bool
 }
@@ -753,7 +754,7 @@ func (t *Terminals) Job(termID id.Terminal) (Job, bool) {
 		return Job{}, false
 	}
 
-	return Job{Chat: *term.Chat, Restored: term.restored, Stopped: term.hungUp.Load()}, true
+	return Job{Chat: *term.Chat, Stopped: term.hungUp.Load()}, true
 }
 
 type BusyTerminal struct {

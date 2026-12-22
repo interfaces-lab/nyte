@@ -235,7 +235,8 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Log)
 	a.language = language.New(a.files, a.Trees)
-	if err = a.terminals.Recover(ctx); err != nil {
+	lost, err := a.terminals.Recover(ctx)
+	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
 
@@ -257,6 +258,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Tailscale = a.tailscale
 	a.ports = ports.New(a.data)
 	a.broker = broker.New(a.chats, a.files, a.terminals, a.activity, a.extensions, a.language, a.models, a.Trees, opts.Home)
+	a.broker.ReportLostJobs(ctx, lost)
 
 	a.readMemory = a.memory
 	a.schemaHash = schemaHash

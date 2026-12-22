@@ -45,7 +45,7 @@ func serveAlerting(tb testing.TB, recorded *store.Store) (*nytetest.Client, *ter
 	lanes := data.New(tb.Context(), data.TicketTTL)
 	records := newActivity(tb)
 	terms := terminals.New(recorded, lanes, records, thisServer, nil)
-	if err := terms.Recover(tb.Context()); err != nil {
+	if _, err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {

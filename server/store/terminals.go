@@ -21,6 +21,7 @@ type Terminal struct {
 	StartedAt int64
 	Code      *int
 	Resume    *Resume
+	Lost      bool
 }
 
 type Resume struct {
@@ -76,11 +77,11 @@ func RemoveTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 }
 
 func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
-	if err := tx.write.LoseTerminals(ctx); err != nil {
-		return nil, err
-	}
 	rows, err := tx.write.Terminals(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.write.LoseTerminals(ctx); err != nil {
 		return nil, err
 	}
 
@@ -89,6 +90,7 @@ func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 		terms[i] = Terminal{
 			ID: row.ID, Chat: row.Chat, Folder: row.Folder, Command: row.Command, Title: row.Title,
 			Columns: uint16(row.Columns), Rows: uint16(row.Rows), PID: int(row.Pid), StartedAt: row.StartedAt, //nolint:gosec // G115: written from uint16 and int.
+			Lost: row.Status == "running",
 		}
 		if row.Code.Valid {
 			terms[i].Code = new(int(row.Code.Int64))
