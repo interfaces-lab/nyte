@@ -15,6 +15,7 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as OpengraphImageDotpngRouteImport } from './routes/opengraph-image[.]png'
+import { Route as RexStudyRouteImport } from './routes/rex-study'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SiteIndexRouteImport } from './routes/_site/index'
@@ -54,6 +55,11 @@ const McpRoute = McpRouteImport.update({
 const OpengraphImageDotpngRoute = OpengraphImageDotpngRouteImport.update({
   id: '/opengraph-image.png',
   path: '/opengraph-image.png',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RexStudyRoute = RexStudyRouteImport.update({
+  id: '/rex-study',
+  path: '/rex-study',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
+  '/rex-study': typeof RexStudyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$page': typeof SitePageRoute
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
+  '/rex-study': typeof RexStudyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$page': typeof SitePageRoute
@@ -155,6 +163,7 @@ export interface FileRoutesById {
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
+  '/rex-study': typeof RexStudyRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_site/$page': typeof SitePageRoute
@@ -176,6 +185,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/mcp'
     | '/opengraph-image.png'
+    | '/rex-study'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/$page'
@@ -192,6 +202,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/mcp'
     | '/opengraph-image.png'
+    | '/rex-study'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/$page'
@@ -211,6 +222,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/mcp'
     | '/opengraph-image.png'
+    | '/rex-study'
     | '/robots.txt'
     | '/sitemap.xml'
     | '/_site/$page'
@@ -231,6 +243,7 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   McpRoute: typeof McpRoute
   OpengraphImageDotpngRoute: typeof OpengraphImageDotpngRoute
+  RexStudyRoute: typeof RexStudyRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiSearchRoute: typeof ApiSearchRoute
@@ -280,6 +293,13 @@ declare module '@tanstack/react-router' {
       path: '/opengraph-image.png'
       fullPath: '/opengraph-image.png'
       preLoaderRoute: typeof OpengraphImageDotpngRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rex-study': {
+      id: '/rex-study'
+      path: '/rex-study'
+      fullPath: '/rex-study'
+      preLoaderRoute: typeof RexStudyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -399,6 +419,7 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   McpRoute: McpRoute,
   OpengraphImageDotpngRoute: OpengraphImageDotpngRoute,
+  RexStudyRoute: RexStudyRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiSearchRoute: ApiSearchRoute,

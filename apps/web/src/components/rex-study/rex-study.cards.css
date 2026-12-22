@@ -1,0 +1,42 @@
+/* Nyte overrides for the cards sections. The base sheet, rex-study.css, is the source port; keep it untouched. */
+
+/* About card: the stack's base layer sits where Rex's did. */
+.stack.rs .base:where(.rs) {
+  top: 13.4831%;
+}
+
+/* Parts: the panes still is a 1440 pt window, so its 16 pt corner is smaller in the 900 box. */
+.panes-window.rs .twin-shot {
+  border-radius: 1.1111cqw;
+}
+
+/* Work: the lanyard badge in Nyte's colours, from its icon: the navy plate and the lit mark. */
+.badge.rs-badge.nyte {
+  color: #0c1020;
+}
+.nyte .pass.rs-badge {
+  background:
+    linear-gradient(116deg, #fff0 25%, #fff5 44%, #fff0 63%),
+    radial-gradient(105% 80% at 105% 10%, #eef2fd 0%, #c9d5f6 35%, #0000 80%),
+    radial-gradient(110% 78% at -10% 99%, #9fdcff, #0000 85%),
+    linear-gradient(20deg, #6f86d6 8%, #a9b9ee 58%, #dfe6fb);
+  box-shadow:
+    inset 0 0 0 1px #fff7,
+    inset 0 2px 2px #fff8,
+    0 2px #6a7cb4,
+    0 0.025em 0.035em -0.01em #0c10263d,
+    0 0.11em 0.13em -0.05em #06082140;
+}
+.nyte .pass.rs-badge .wordmark {
+  width: auto;
+  font-family: var(--font-sans);
+  font-size: 0.1em;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.nyte .portrait.rs-badge {
+  width: 58%;
+  top: 25%;
+  left: 21%;
+}

@@ -1,0 +1,50 @@
+/* Nyte overrides for the hero sections. The base sheet, rex-study.css, is the source port; keep it untouched. */
+
+/* The wallpaper's blurred stand-in while it loads: Nyte's wallpaper at 24 × 16. */
+.hero-cards.rs .hero-wallpaper:where(.rs) {
+  background-image: url(data:image/webp;base64,UklGRmYAAABXRUJQVlA4IFoAAADQAwCdASoYABAAPrVMn0onJCKhsAgA4BaJbGZARhYh+AAd+JPPGwAA/ulV04vIgXfNOhi5j/V0V5PUpgo3kQW04DqsrGmnNdcUUfbXBI1DiUk2H8duKJMAAAA=);
+}
+@media (prefers-color-scheme: dark) {
+  .hero-cards.rs .hero-wallpaper:where(.rs) {
+    background-image: url(data:image/webp;base64,UklGRmIAAABXRUJQVlA4IFYAAADQAwCdASoYABAAPrVInkmnJCKhMAgA4BaJZgCdMoR3ACES4L760gAA+jOsx3M8vqq4le5yn/7gxBKmXnPqqINyBZL97ELOpN/Fbtlwly6GoMzNfs4AAA==);
+  }
+}
+
+/* The window's corners: 16 points on this macOS, as a share of each still's size in points. */
+.hero-cards.rs :is(.hero-window-still, .hero-window-shadow) {
+  border-radius: 1.5094% / 2.1305%;
+}
+@media (width >= 56rem) and (width >= 1590px) and (height >= 1006px) {
+  .hero-cards.rs :is(.hero-window-still, .hero-window-shadow) {
+    border-radius: 1.3029% / 1.8391%;
+  }
+}
+@media (width >= 56rem) and (width >= 1808px) and (height >= 1142px) {
+  .hero-cards.rs :is(.hero-window-still, .hero-window-shadow) {
+    border-radius: 1.1445% / 1.6162%;
+  }
+}
+@media (width >= 56rem) and (width >= 2058px) and (height >= 1298px) {
+  .hero-cards.rs :is(.hero-window-still, .hero-window-shadow) {
+    border-radius: 1.0031% / 1.4159%;
+  }
+}
+
+/* The screen overlay's stripes and grain, drawn for Nyte. */
+.hero-cards.rs .screen-overlay > .structure {
+  background-image: url(/landing/hero/screen-structure.png);
+}
+.hero-cards.rs .screen-overlay > .grain.dark {
+  background-image: url(/landing/hero/screen-grain-dark.webp);
+}
+.hero-cards.rs .screen-overlay > .grain.light {
+  background-image: url(/landing/hero/screen-grain-light.webp);
+}
+
+/* The footer's wordmark: the moons and "Nyte" in the page's sans. */
+.mark.rs-sitefoot .wordmark {
+  font-family: var(--font-sans);
+  font-size: 49px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}

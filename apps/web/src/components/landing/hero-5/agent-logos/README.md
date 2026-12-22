@@ -1,13 +1,13 @@
 # Agent logo sources
 
-The SVG sources for the ASCII logos in [`ascii-logos.ts`](../ascii-logos.ts). The landing page renders those logos as text. The ASCII samples come from these files and are not hand-drawn.
+Source SVGs used to generate the ASCII logos in [`ascii-logos.ts`](../ascii-logos.ts).
 
-## How the samples are made
+## Generation pipeline
 
-1. Crop each mark to its ink bounds.
-2. Fit it to a 264 by 280 pixel frame.
-3. Remove any opaque background.
-4. Sample it into 44 columns by 28 rows using the characters ` .:-=+*#%@`.
+1. Crop each SVG to its visible ink bounds.
+2. Fit into a 264x280 pixel frame.
+3. Strip opaque backgrounds.
+4. Sample onto a 44x28 character grid using ` .:-=+*#%@`.
 
 ## Sources
 
@@ -22,4 +22,4 @@ The SVG sources for the ASCII logos in [`ascii-logos.ts`](../ascii-logos.ts). Th
 | Cursor | `cursor.svg` | https://raw.githubusercontent.com/pheralb/svgl/main/static/library/cursor_light.svg |
 | OpenCode | `opencode.svg` | https://raw.githubusercontent.com/pheralb/svgl/main/static/library/opencode.svg |
 
-Each logo identifies its tool and remains the property of its owner.
+All marks remain the property of their respective owners.

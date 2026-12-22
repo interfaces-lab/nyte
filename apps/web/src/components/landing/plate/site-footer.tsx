@@ -2,7 +2,7 @@ import { HrefLink } from "~/components/site/href-link";
 import type { NavSection } from "~/lib/docs";
 import { useNav } from "~/lib/pages";
 import { releasesUrl } from "~/lib/releases";
-import { githubUrl } from "~/lib/shared";
+import { designRoute, githubUrl } from "~/lib/shared";
 
 const linkClass =
   "rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-(--site-panel)";
@@ -13,7 +13,10 @@ function footerLinks(nav: readonly NavSection[]) {
   );
 }
 
-/** The site footer: links to the downloads and GitHub, each docs and design section, and the legal pages. */
+/**
+ * The site footer: links to the downloads and GitHub, each docs section, the design system and
+ * llms.txt, and the legal pages. The design system's sections stay on its own site.
+ */
 export function SiteFooter() {
   const nav = useNav();
   const columns = [
@@ -23,11 +26,16 @@ export function SiteFooter() {
         { title: "Download", href: "#install" },
         { title: "Releases", href: releasesUrl },
         { title: "GitHub", href: githubUrl },
-        { title: "llms.txt", href: "/llms.txt" },
       ],
     },
     { label: "Docs", links: footerLinks(nav.docs) },
-    { label: "Design", links: footerLinks(nav.design) },
+    {
+      label: "Resources",
+      links: [
+        { title: "Design system", href: designRoute },
+        { title: "llms.txt", href: "/llms.txt" },
+      ],
+    },
     { label: "Legal", links: nav.legal.flatMap((section) => section.items) },
   ];
 

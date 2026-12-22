@@ -744,6 +744,22 @@ SOFTWARE.
 
 License: the specifications state none.
 
+## Rex page (Superlogical)
+
+- Source: https://www.superlogical.com/rex, its server-rendered markup, stylesheets and page script.
+- What: the `/rex-study` page in `apps/web` (`apps/web/src/routes/rex-study.tsx` and
+  `apps/web/src/components/rex-study/`) is a layout study of that page. `rex-study.css` is its
+  stylesheet with the scope hashes renamed and the fonts swapped, the section markup is converted
+  from its HTML, and the section behaviour is ported from its script. The copy, images and films are
+  Nyte's own, except the hero's dock icons (Finder, Safari, System Settings, Trash), which are
+  macOS's own, converted from the system's icon files. The page is not indexed.
+- Also: the landing page's twin, kept in the lab (`packages/lab/src/twin/`, which Git ignores),
+  ports the films' grain noise from that page's lens shader in `lens.ts`, and `timeline.tsx` takes
+  its camera's parameters (distance, elevation, azimuth, roll, field of view, focus, blur) and the
+  lens's vignette and depth of field from the page's film boards.
+
+License: the page states none.
+
 ## OKLab (Björn Ottosson)
 
 - Source: https://bottosson.github.io/posts/oklab/

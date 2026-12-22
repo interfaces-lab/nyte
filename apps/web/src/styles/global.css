@@ -157,6 +157,103 @@
   }
 }
 
+/*
+ * The landing page's cards (`components/landing/home/card.tsx`), from the Rex study's panes: rounded
+ * panels on the page background, one small even gap between them and around them, copy set in from
+ * the card's edge. The gap and the corner are the plate's, so the cards line up with the site
+ * footer. Card rows go side by side from `split:`.
+ */
+@theme {
+  --breakpoint-split: 56rem;
+
+  --color-card-paper: color-mix(in oklab, var(--color-foreground) 4%, var(--color-background));
+  --color-card-ink: #08080a;
+
+  --radius-card: var(--plate-radius);
+
+  --spacing-card-gap: var(--plate-inset);
+  --spacing-card-inset: clamp(1.5rem, 1.5rem + 2.75 * var(--fluid-step), 4rem);
+  --spacing-card-screen: max(min(100svh - 2 * var(--plate-inset), 64rem), 36rem);
+
+  --radius-hero-window: 1.62963% / 2.30065%;
+  --drop-shadow-phone: 0 24px 32px rgb(0 0 40 / 0.45);
+}
+
+/*
+ * The landing page's sections (`components/landing/site/`). The hero's card row fills the screen
+ * under the nav. The intro's statement is set in Rex's small size. The bento grid's rows are one
+ * unit tall, and its cards span whole rows.
+ */
+@theme {
+  --spacing-hero-row: max(
+    36rem,
+    min(100svh - var(--site-nav-top) - var(--site-nav-height) - 2 * var(--plate-inset), 60rem)
+  );
+  --spacing-bento-row: clamp(8.5rem, 6.5rem + 3.5vw, 10rem);
+
+  --text-pitch: clamp(2.25rem, 1.5rem + 1.6vw, 3.5rem);
+  --text-pitch--line-height: 1.04;
+  --text-pitch--letter-spacing: -0.01em;
+  --text-statement: min(calc(0.36vw + 1rem), 1.54rem);
+  --text-statement--line-height: 1.3;
+  --text-statement--letter-spacing: -0.01em;
+}
+
+/* A Mac's desktop in Nyte's blue, under the hero's devices. */
+@utility desk-wallpaper {
+  background:
+    radial-gradient(120% 80% at 18% 0%, var(--desk-glow), transparent 62%),
+    linear-gradient(160deg, var(--desk-top), var(--hero-blue) 42%, var(--desk-low));
+}
+
+/*
+ * The intro's film: the window's top fades into the card under a 2px bar with a wide blurred
+ * shadow, as Rex's intro does, and its edges darken into a vignette. Both let the pointer through.
+ */
+@utility wall-film {
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  &::before {
+    inset: 0 -12rem auto;
+    height: 2px;
+    background: var(--color-card-ink);
+    box-shadow: 0 0 clamp(5rem, 9vw, 8rem) clamp(6rem, 11vw, 10rem) var(--color-card-ink);
+  }
+
+  &::after {
+    inset: 0;
+    background: radial-gradient(120% 100% at 30% 60%, transparent 55%, var(--color-card-ink));
+  }
+}
+
+/* The camera the intro's window is seen through, from above and to the left. */
+@utility wall-camera {
+  perspective: 1600px;
+  perspective-origin: 30% 0;
+}
+
+/* The intro's window, lying on the table and turned away. */
+@utility wall-tilt {
+  transform-origin: 0 0;
+  transform: rotateX(52deg) rotateZ(-24deg) scale(1.18);
+}
+
+/* A box that sizes the twin inside it by its own width and height. */
+@utility twin-fit {
+  container-type: size;
+}
+
+/* A twin as large as its `twin-fit` box allows at `--twin-aspect`, its width over its height. */
+@utility twin-contain {
+  width: min(100cqw, 100cqh * var(--twin-aspect, 1));
+}
+
 @custom-variant hero (html:not([data-nav-stuck], [data-menu-open]) body:has(.landing-plate) &);
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -254,6 +351,18 @@
     --plate-blue: #12127e;
     --plate-lift: #16197a;
     --plate-haze: #151a5c;
+  }
+
+  :root {
+    --desk-glow: rgb(255 255 255 / 0.18);
+    --desk-top: #5656f4;
+    --desk-low: #14147a;
+  }
+
+  .dark {
+    --desk-glow: rgb(255 255 255 / 0.08);
+    --desk-top: #2a2ab4;
+    --desk-low: #06063a;
   }
 
   .landing-plate ::selection {

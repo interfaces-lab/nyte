@@ -1,0 +1,47 @@
+/* Nyte overrides for the drive sections. The base sheet, rex-study.css, is the source port; keep it untouched. */
+
+/* Transfer: the agent logo in a card's title sits where Rex's Codex mark does. */
+.logo.rs-transfer {
+  width: 1.15em;
+}
+
+/* The pasted screenshot's backdrop: a wallpaper drawn here, not Rex's image. */
+.screenshot.rs-transfer {
+  background:
+    radial-gradient(circle at 88% 92%, #ff9c70 0, #ff9c7000 48%),
+    radial-gradient(circle at 92% 8%, #f7c8ec 0, #f7c8ec00 42%),
+    radial-gradient(circle at 6% 100%, #e3a8ea 0, #e3a8ea00 46%),
+    radial-gradient(circle at 12% 4%, #8fa6f6 0, #8fa6f600 50%),
+    linear-gradient(165deg, #a7b0f6, #b9acef);
+}
+@media (prefers-color-scheme: dark) {
+  .screenshot.rs-transfer {
+    background:
+      radial-gradient(circle at 12% 8%, #5279d6 0, #5279d600 46%),
+      radial-gradient(circle at 92% 88%, #5d3d7c 0, #5d3d7c00 52%),
+      radial-gradient(circle at 8% 96%, #1d2f86 0, #1d2f8600 50%),
+      linear-gradient(165deg, #2c4aac, #1f2c72);
+  }
+}
+
+/* Drive: the twin is a still of the app, so it fills the stage the way Rex's live panes do. */
+.primitives-stage.rs-drive .live.rs-twin picture,
+.primitives-stage.rs-drive .live.rs-twin img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.primitives-stage.rs-drive .live.rs-twin img {
+  max-width: none;
+  margin: 0;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: 0 0;
+}
+
+.chain-icon.claude.rs-drive {
+  --glyph: url(/landing/drive/claude.svg);
+}
+.chain-icon.codex.rs-drive {
+  --glyph: url(/landing/drive/codex.svg);
+}
