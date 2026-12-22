@@ -175,6 +175,32 @@ export function comparePaths(left: string, right: string): number {
   return (left.codePointAt(at) ?? -1) - (right.codePointAt(at) ?? -1);
 }
 
+/** Adds and drops paths in a listing sorted by {@linkcode comparePaths}. `added` is sorted too. */
+export function mergePaths(
+  held: readonly string[],
+  added: readonly string[],
+  left: ReadonlySet<string>,
+): readonly string[] {
+  const kept = left.size === 0 ? held : held.filter((path) => !left.has(path));
+
+  if (added.length === 0) return kept;
+  const merged: string[] = [];
+  let at = 0;
+
+  for (const path of added) {
+    for (
+      let next = kept[at];
+      next !== undefined && comparePaths(next, path) < 0;
+      next = kept[++at]
+    ) {
+      merged.push(next);
+    }
+    if (kept[at] !== path) merged.push(path);
+  }
+
+  return merged.concat(kept.slice(at));
+}
+
 /** The prefix of a file suggestion's id; the rest is the file's absolute path. */
 export const MENTION_FILE_ID = "file:";
 
