@@ -85,9 +85,7 @@ if (window.opener === null) {
       repeat: event.repeat,
     } satisfies BrowserKey);
   });
-}
 
-if (window.opener === null && window.top === window) {
   window.addEventListener(
     "pointerdown",
     (event) => {
@@ -95,7 +93,9 @@ if (window.opener === null && window.top === window) {
     },
     true,
   );
+}
 
+if (window.opener === null && window.top === window) {
   const design = designMode((message: DesignPageMessage) =>
     ipcRenderer.send(BROWSER_PAGE_DESIGN_CHANNEL, message),
   );

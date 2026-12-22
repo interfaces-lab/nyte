@@ -9,6 +9,8 @@ const strict = <P extends Parameters<typeof Type.Object>[0]>(properties: P) =>
 
 const nonEmpty = Type.String({ minLength: 1 });
 
+const screenSide = Type.Integer({ minimum: 200, maximum: 4000 });
+
 const designOff = strict({ kind: Type.Literal("off") });
 
 const designView = strict({
@@ -71,6 +73,20 @@ export const BROWSER_CALL_INPUTS = {
       change: Type.Union([strict({ kind: Type.Literal("on") }), designOff, designView]),
     }),
   ),
+  share: Compile(strict({ surface: nonEmpty, shared: Type.Boolean() })),
+  emulate: Compile(
+    strict({
+      surface: nonEmpty,
+      emulation: strict({
+        device: Type.Union([
+          strict({ width: screenSide, height: screenSide, mobile: Type.Boolean() }),
+          Type.Null(),
+        ]),
+        scheme: Type.Union([Type.Enum(["light", "dark"]), Type.Null()]),
+      }),
+    }),
+  ),
+  excerpt: Compile(strict({ surface: nonEmpty, part: Type.Enum(["page", "console"]) })),
   find: Compile(
     strict({
       surface: nonEmpty,
@@ -143,6 +159,7 @@ const designPageMessageType = Type.Union([
     text: Type.String({ maxLength: DESIGN_PICK_CHARS.text }),
     region: Type.Optional(pageBox),
     crop: pageBox,
+    box: pageBox,
   }),
 ]);
 

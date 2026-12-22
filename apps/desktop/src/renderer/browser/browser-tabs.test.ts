@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 import { createWorkbenchStore } from "../workbench/store.ts";
 import { agentDriving, rememberAgentParent, setWorkingChats } from "./browser-agents.ts";
-import { applyBrowserAgentOpened } from "./browser-surfaces.ts";
+import {
+  applyBrowserAgentClosed,
+  applyBrowserAgentOpened,
+  closeBrowserTabs,
+} from "./browser-surfaces.ts";
 
 const FOLDER = "/repo";
 
@@ -28,6 +32,35 @@ test("an agent's page opens a Browser tab that the closed workbench shows, and t
 
   applyBrowserAgentOpened(store, FOLDER, opened("p1", "https://a.test/again"));
   expect(store.getView(FOLDER).tabs).toHaveLength(2);
+});
+
+test("a page its agent closes takes its tab along, and closing all Browser tabs leaves the others", () => {
+  const store = createWorkbenchStore();
+
+  store.dispatch(FOLDER, {
+    kind: "open",
+    tab: { id: "mine", kind: "browser", url: "https://mine.test/", surface: null },
+    activate: true,
+  });
+  applyBrowserAgentOpened(store, FOLDER, opened("p1", "https://a.test/"));
+  applyBrowserAgentOpened(store, FOLDER, opened("p2", "https://b.test/"));
+
+  applyBrowserAgentClosed(store, "agent:chat_a:p1");
+  expect(store.getView(FOLDER).tabs).toMatchObject([
+    { id: "mine" },
+    { surface: "agent:chat_a:p2" },
+  ]);
+
+  applyBrowserAgentClosed(store, "agent:chat_a:p1");
+  expect(store.getView(FOLDER).tabs).toHaveLength(2);
+
+  store.dispatch(FOLDER, {
+    kind: "open",
+    tab: { id: "pinned", kind: "canvas", chat: "chat_a", canvas: "cv_1", version: 1 },
+    activate: false,
+  });
+  closeBrowserTabs(store, FOLDER);
+  expect(store.getView(FOLDER).tabs.map((tab) => tab.id)).toEqual(["pinned"]);
 });
 
 test("a link opens in the Browser tab already on that address, else in a new one", () => {

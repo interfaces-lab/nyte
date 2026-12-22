@@ -10,6 +10,9 @@ export interface BrowserSurfaceState {
   readonly blocked: number;
   readonly error: BrowserPageError | undefined;
   readonly agentHolders: number;
+  /** Whether the person shares this Browser tab with the agents of its folder. */
+  readonly shared: boolean;
+  readonly emulation: BrowserEmulation;
   readonly fullscreen: boolean;
   readonly deniedPermissions: readonly string[];
   readonly design: BrowserDesign;
@@ -51,7 +54,13 @@ export type BrowserAction =
   | "clear-cookies"
   | "clear-cache";
 
-export type BrowserMenuAction = BrowserAction | "hard-reload" | "toggle-bookmarks";
+export type BrowserMenuAction =
+  | BrowserAction
+  | "hard-reload"
+  | "toggle-bookmarks"
+  | "close-tabs"
+  | "chat-screenshot"
+  | "chat-console";
 
 export type BrowserShieldChange =
   | { readonly kind: "everywhere"; readonly block: boolean }
@@ -118,6 +127,11 @@ export type BrowserEvent =
       chat: string;
       surface: string;
       url: string;
+    }
+  | {
+      kind: "browser_agent_closed";
+      /** The page an agent closed; the Browser tab showing it closes too. */
+      surface: string;
     };
 
 export interface BrowserDesignViews {
@@ -125,6 +139,8 @@ export interface BrowserDesignViews {
   readonly rulers: boolean;
   readonly grid: boolean;
   readonly contrast: boolean;
+  /** Asks for a comment on each pick before it goes to the chat. */
+  readonly comment: boolean;
 }
 
 export interface BrowserDesign {
@@ -137,12 +153,29 @@ export const BROWSER_DESIGN_VIEW_KEYS = {
   KeyR: "rulers",
   KeyG: "grid",
   KeyC: "contrast",
+  KeyM: "comment",
 } as const satisfies Record<string, keyof BrowserDesignViews>;
 
 export const NO_DESIGN: BrowserDesign = {
   on: false,
-  views: { xray: false, rulers: false, grid: false, contrast: false },
+  views: { xray: false, rulers: false, grid: false, contrast: false, comment: false },
 };
+
+/** A screen size a page is shown at. */
+export interface BrowserDevice {
+  readonly width: number;
+  readonly height: number;
+  /** Lays the page out as a phone or tablet does, with a touch screen. */
+  readonly mobile: boolean;
+}
+
+/** What a page is told about its screen in place of the truth; null leaves a part alone. */
+export interface BrowserEmulation {
+  readonly device: BrowserDevice | null;
+  readonly scheme: "light" | "dark" | null;
+}
+
+export const NO_EMULATION: BrowserEmulation = { device: null, scheme: null };
 
 export type BrowserDesignChange =
   | { readonly kind: "on" }
@@ -154,6 +187,10 @@ export interface BrowserPickSource {
   readonly kind: "browser";
   readonly url: string;
   readonly selector: string;
+  /** The whole page rather than one element: what it shows, or its console. */
+  readonly part?: "page" | "console";
+  /** What the person wrote about it, for the agent to act on. */
+  readonly comment?: string;
   readonly region?: {
     readonly x: number;
     readonly y: number;
@@ -162,10 +199,21 @@ export interface BrowserPickSource {
   };
 }
 
-export interface BrowserDesignPick {
+/** Something of a page to add to the chat. */
+export interface BrowserExcerpt {
   readonly source: BrowserPickSource;
   readonly text: string;
   readonly image: string | undefined;
+}
+
+export interface BrowserDesignPick extends BrowserExcerpt {
+  /** Where the pick is in the guest's view, in its unscaled pixels. */
+  readonly box: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
 }
 
 export interface BrowserBridge {
@@ -185,6 +233,11 @@ export interface BrowserBridge {
   perform(input: { surface: string; action: BrowserAction; owner: string | null }): Promise<void>;
   close(input: { surface: string }): Promise<void>;
   design(input: { surface: string; change: BrowserDesignChange }): Promise<void>;
+  /** Shares a Browser tab with the agents of its folder, or stops sharing it. */
+  share(input: { surface: string; shared: boolean }): Promise<void>;
+  emulate(input: { surface: string; emulation: BrowserEmulation }): Promise<void>;
+  /** Reads what the page shows, or the end of its console, for the chat. */
+  excerpt(input: { surface: string; part: "page" | "console" }): Promise<BrowserExcerpt>;
   find(input: {
     surface: string;
     text: string;
@@ -215,6 +268,9 @@ export const BROWSER_CHANNELS = {
   perform: "nyte-browser:perform",
   close: "nyte-browser:close",
   design: "nyte-browser:design",
+  share: "nyte-browser:share",
+  emulate: "nyte-browser:emulate",
+  excerpt: "nyte-browser:excerpt",
   find: "nyte-browser:find",
   cancelDownload: "nyte-browser:cancel-download",
   login: "nyte-browser:login",

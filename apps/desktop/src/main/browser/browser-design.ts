@@ -1,4 +1,4 @@
-import type { WebContents } from "electron";
+import type { NativeImage, WebContents } from "electron";
 import type {
   BrowserDesign,
   BrowserDesignChange,
@@ -87,6 +87,7 @@ function send(surface: Surface, message: DesignMainMessage): void {
 async function designPick(contents: WebContents, pick: PagePick): Promise<BrowserDesignPick> {
   const url = contents.getURL();
   const image = await capture(contents, pick.crop);
+  const zoom = contents.isDestroyed() ? 1 : contents.getZoomFactor();
 
   return {
     source:
@@ -95,6 +96,12 @@ async function designPick(contents: WebContents, pick: PagePick): Promise<Browse
         : { kind: "browser", url, selector: pick.selector, region: pick.region },
     text: pick.text,
     image,
+    box: {
+      x: pick.box.x * zoom,
+      y: pick.box.y * zoom,
+      width: pick.box.width * zoom,
+      height: pick.box.height * zoom,
+    },
   };
 }
 
@@ -106,8 +113,12 @@ async function capture(contents: WebContents, crop: PagePick["crop"]): Promise<s
   const height = Math.ceil((crop.y + crop.height) * zoom) - y;
 
   if (width < 1 || height < 1) return undefined;
-  const image = await capturePageRetrying(contents, { x, y, width, height });
 
+  return chatImage(await capturePageRetrying(contents, { x, y, width, height }));
+}
+
+/** An image as the chat takes it, no wider than a model needs. */
+export function chatImage(image: NativeImage | undefined): string | undefined {
   if (image === undefined) return undefined;
 
   const kept =

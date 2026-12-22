@@ -136,6 +136,9 @@ export function startBrowserHost(): BrowserHost {
   handle("navigate", inputs.navigate, (input) => surfaces.navigate(input));
   handle("menu", inputs.menu, (input, window) => surfaces.menu(input, window));
   handle("perform", inputs.perform, (input, window) => surfaces.perform(input, window));
+  handle("share", inputs.share, (input) => surfaces.share(input));
+  handle("emulate", inputs.emulate, (input) => surfaces.emulate(input));
+  handle("excerpt", inputs.excerpt, (input) => surfaces.excerpt(input));
   handle("find", inputs.find, (input) => surfaces.find(input));
   handle("cancelDownload", inputs.cancelDownload, (input) => surfaces.cancelDownload(input));
   handle("login", inputs.login, (input) => surfaces.login(input));

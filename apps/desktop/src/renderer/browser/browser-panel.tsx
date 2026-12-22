@@ -1,13 +1,17 @@
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, keyframes, props } from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactElement, RefObject } from "react";
 import type {
   BrowserDesignChange,
+  BrowserDesignPick,
+  BrowserDevice,
+  BrowserEmulation,
+  BrowserExcerpt,
   BrowserNavigationAction,
 } from "../../shared/browser-contract.ts";
-import { NO_DESIGN, webUrl } from "../../shared/browser-contract.ts";
+import { NO_DESIGN, NO_EMULATION, webUrl } from "../../shared/browser-contract.ts";
 import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { Banner } from "@nyte-ai/ui/banner";
@@ -41,6 +45,8 @@ import {
   useBrowserSurface,
 } from "./browser-surfaces.ts";
 import { DesignBar } from "./browser-design-bar.tsx";
+import { CommentPopover } from "./browser-comment.tsx";
+import { placePage } from "./browser-device.ts";
 import { addPickToChat } from "./browser-pick.ts";
 import { DownloadsBar } from "./browser-downloads.tsx";
 import { FindBar } from "./browser-find.tsx";
@@ -107,6 +113,7 @@ const styles = create({
     justifyContent: "center",
     padding: space.s6,
   },
+  around: { backgroundColor: role.bgMuted },
   body: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   history: { flex: 1, padding: space.s1 },
   historyHeading: {
@@ -172,6 +179,7 @@ function usePagePlacement(
   slot: RefObject<HTMLDivElement | null>,
   surface: string,
   visible: boolean,
+  device: BrowserDevice | null,
 ): PagePlacement {
   const pageFocus = useRef(false);
   const placeRef = useRef<() => void>(() => undefined);
@@ -193,8 +201,7 @@ function usePagePlacement(
         surface,
         shown
           ? {
-              rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
-              scale: 1,
+              ...placePage(rect, device),
               clip: null,
               interactive: true,
             }
@@ -234,7 +241,7 @@ function usePagePlacement(
       if (frame !== undefined) cancelAnimationFrame(frame);
       placeGuest(surface, null);
     };
-  }, [slot, surface, visible]);
+  }, [slot, surface, visible, device]);
 
   return {
     focus: () => {
@@ -285,6 +292,8 @@ interface BrowserPanelProps {
   readonly visible: boolean;
   readonly url: string;
   readonly onUrlChange: (url: string) => void;
+  /** Closes every Browser tab of the folder. */
+  readonly onCloseAll: () => void;
   /** The folder whose Browser tabs share a visit history. */
   readonly owner: string | null;
 }
@@ -298,6 +307,7 @@ export function BrowserPanel({
   visible,
   url,
   onUrlChange,
+  onCloseAll,
   owner,
 }: BrowserPanelProps): ReactElement {
   const bookmarks = useBookmarks();
@@ -318,7 +328,11 @@ export function BrowserPanel({
   const design = state?.design ?? NO_DESIGN;
   const showSurface = visible && hasPage && state.error === undefined;
 
-  const page = usePagePlacement(slotRef, surface, showSurface);
+  const emulation = state?.emulation ?? NO_EMULATION;
+  const emulated = emulation.device !== null || emulation.scheme !== null;
+  const [commenting, setCommenting] = useState<BrowserDesignPick | undefined>(undefined);
+
+  const page = usePagePlacement(slotRef, surface, showSurface, emulation.device);
 
   const holdRef = useRef<SurfaceHold | undefined>(undefined);
 
@@ -380,14 +394,43 @@ export function BrowserPanel({
     [surface],
   );
 
+  const add = (excerpt: BrowserExcerpt): void => {
+    void addPickToChat(excerpt).catch((cause: unknown) => setFailure(errorMessage(cause)));
+  };
+
+  const picked = useEffectEvent((pick: BrowserDesignPick): void => {
+    if (!design.views.comment) add(pick);
+    else setCommenting((current) => current ?? pick);
+  });
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- picks forwarded from the page's Design Mode, resubscribed per surface
-  useEffect(
-    () =>
-      onBrowserPick(surface, (pick) => {
-        void addPickToChat(pick).catch((cause: unknown) => setFailure(errorMessage(cause)));
-      }),
-    [surface],
-  );
+  useEffect(() => onBrowserPick(surface, (pick) => picked(pick)), [surface]);
+
+  const pickRect = (pick: BrowserDesignPick): DOMRect => {
+    const tab = slotRef.current?.getBoundingClientRect() ?? new DOMRect();
+    const { rect, scale } = placePage(tab, emulation.device);
+    const { x, y, width, height } = pick.box;
+
+    return new DOMRect(rect.x + x * scale, rect.y + y * scale, width * scale, height * scale);
+  };
+
+  const stopCommenting = (): void => {
+    setCommenting(undefined);
+    page.focus();
+  };
+
+  const emulate = (next: BrowserEmulation): void => {
+    setFailure(undefined);
+    void browserBridge()
+      ?.emulate({ surface, emulation: next })
+      .catch((cause: unknown) => setFailure(errorMessage(cause)));
+  };
+
+  const share = (shared: boolean): void => {
+    void browserBridge()
+      ?.share({ surface, shared })
+      .catch((cause: unknown) => setFailure(errorMessage(cause)));
+  };
 
   const navigate = (action: BrowserNavigationAction): void => {
     void browserBridge()
@@ -491,7 +534,13 @@ export function BrowserPanel({
       .then(async (action) => {
         if (action === "toggle-bookmarks") toggleBookmarkBar();
         else if (action === "hard-reload") navigate(action);
-        else if (action !== undefined) {
+        else if (action === "close-tabs") onCloseAll();
+        else if (action === "chat-screenshot" || action === "chat-console") {
+          const part = action === "chat-console" ? "console" : "page";
+          const excerpt = await browserBridge()?.excerpt({ surface, part });
+
+          if (excerpt !== undefined) await addPickToChat(excerpt);
+        } else if (action !== undefined) {
           await browserBridge()?.perform({ surface, action, owner });
         }
       })
@@ -584,6 +633,20 @@ export function BrowserPanel({
             </span>
           )}
         </AddressField>
+        {hasPage && state.agentHolders === 0 && (
+          <Toggle
+            iconOnly
+            icon="agent"
+            aria-label="Share with Agents"
+            title={
+              state.shared
+                ? "Agents in this folder can read and use this tab"
+                : "Let agents in this folder read and use this tab"
+            }
+            pressed={state.shared}
+            onPressedChange={share}
+          />
+        )}
         {hasPage && (
           <Toggle
             iconOnly
@@ -637,8 +700,24 @@ export function BrowserPanel({
           </div>
         )}
       </div>
-      {hasPage && state.error === undefined && design.on && (
-        <DesignBar views={design.views} onChange={changeDesign} onPointerDone={page.focus} />
+      {hasPage && state.error === undefined && (design.on || emulated) && (
+        <DesignBar
+          design={design}
+          emulation={emulation}
+          onChange={changeDesign}
+          onEmulate={emulate}
+          onPointerDone={page.focus}
+        />
+      )}
+      {commenting !== undefined && showSurface && (
+        <CommentPopover
+          at={() => pickRect(commenting)}
+          onComment={(comment) => {
+            add({ ...commenting, source: { ...commenting.source, comment } });
+            stopCommenting();
+          }}
+          onClose={stopCommenting}
+        />
       )}
       {failure !== undefined && (
         <Banner
@@ -693,7 +772,10 @@ export function BrowserPanel({
         <LoginDialog key={login.host} surface={surface} host={login.host} realm={login.realm} />
       )}
       <div {...props(styles.body)}>
-        <div ref={slotRef} {...props(styles.slot)}>
+        <div
+          ref={slotRef}
+          {...props(styles.slot, showSurface && emulation.device !== null && styles.around)}
+        >
           {!hasPage && failure === undefined && (
             <div {...props(styles.message)}>
               <span {...props(styles.messageTitle)}>Type an address or a search</span>

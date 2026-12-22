@@ -2,6 +2,7 @@ import type { BrowserWindow, Session, WebContents } from "electron";
 import { webUrl } from "../../shared/browser-contract.ts";
 import type {
   BrowserDesign,
+  BrowserEmulation,
   BrowserEvent,
   BrowserFindResult,
   BrowserGuest,
@@ -13,6 +14,7 @@ import type { BrowserShieldStore } from "./browser-shield.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
 import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
 import { surfaceSecurity } from "./browser-policy.ts";
+import type { PageDialogs } from "./page-dialogs.ts";
 
 export interface GuestSession {
   readonly session: Session;
@@ -48,6 +50,11 @@ export interface Surface {
    * console step reads them.
    */
   readonly consoleLines: string[];
+  readonly dialogs: PageDialogs;
+  /** Does the toolbar's last navigation again, for a page that asked to keep unsaved changes. */
+  leave: (() => void) | undefined;
+  /** The person said to leave the page and lose its unsaved changes. */
+  leaving: boolean;
   readonly guestSession: GuestSession;
   guest: WebContents | undefined;
   readonly waiting: Set<(guest: WebContents | undefined) => void>;
@@ -80,6 +87,11 @@ export interface Surface {
   untrustedHost: string | undefined;
   visited: string | undefined;
   design: BrowserDesign;
+  emulation: BrowserEmulation;
+  /** The name agents know the Browser tab by while the person shares it with their folder. */
+  shared: string | undefined;
+  /** A page the person shares kept their unsaved changes instead of leaving for an agent. */
+  stayed: boolean;
   published:
     | { readonly state: BrowserSurfaceState; readonly window: HostWindow | undefined }
     | undefined;
@@ -102,6 +114,13 @@ export function countHolders(
   kind: BrowserHolder["kind"],
 ): number {
   return [...surface.holders.values()].filter((holder) => holder.kind === kind).length;
+}
+
+/** Whether an agent is at work in the page now, its own or one the person shares. */
+export function agentWorks(surface: Surface): boolean {
+  return (
+    surface.operations > 0 && (surface.shared !== undefined || countHolders(surface, "session") > 0)
+  );
 }
 
 export function followsTabPolicy(surface: Pick<Surface, "holders">): boolean {
@@ -177,6 +196,8 @@ export function surfaceState(
     blocked: surface.blocked,
     error: surface.error,
     agentHolders: countHolders(surface, "session"),
+    shared: surface.shared !== undefined,
+    emulation: surface.emulation,
     fullscreen: contents !== undefined && surface.fullscreen,
     deniedPermissions: [...surface.deniedPermissions],
     design: surface.design,

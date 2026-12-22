@@ -4,7 +4,7 @@ import { loadBlocker, shieldPaused } from "./adblock.ts";
 import type { Blocker } from "./adblock.ts";
 import type { BrowserDownloads } from "./browser-downloads.ts";
 import { permissionAllowed } from "./browser-policy.ts";
-import { countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
+import { agentWorks, countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, GuestSession, Surface } from "./browser-surface.ts";
 
 const PARTITION = "persist:nyte-agent";
@@ -113,7 +113,8 @@ export class GuestSessions {
     if (
       surface === undefined ||
       !followsTabPolicy(surface) ||
-      countHolders(surface, "session") > 0
+      countHolders(surface, "session") > 0 ||
+      agentWorks(surface)
     ) {
       event.preventDefault();
 

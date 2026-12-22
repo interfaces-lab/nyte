@@ -7,8 +7,15 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { BROWSER_DESIGN_VIEW_KEYS } from "../../shared/browser-contract.ts";
-import type { BrowserDesignChange, BrowserDesignViews } from "../../shared/browser-contract.ts";
+import type {
+  BrowserDesign,
+  BrowserDesignChange,
+  BrowserDesignViews,
+  BrowserEmulation,
+} from "../../shared/browser-contract.ts";
+import { BROWSER_DESIGN_VIEW_KEYS, NO_EMULATION } from "../../shared/browser-contract.ts";
+import { DeviceMenu } from "./browser-device-menu.tsx";
+import { describeEmulation } from "./browser-device.ts";
 
 const VIEWS = {
   xray: { label: "X-ray", icon: "eye", title: "Outline every element" },
@@ -19,6 +26,7 @@ const VIEWS = {
   },
   grid: { label: "Grid", icon: "canvas-grid", title: "Grid and flex tracks and gaps" },
   contrast: { label: "Contrast", icon: "circles", title: "Mark text below WCAG AA" },
+  comment: { label: "Comment", icon: "bubble", title: "Write a comment on what you pick" },
 } as const satisfies Record<
   keyof BrowserDesignViews,
   { readonly label: string; readonly icon: string; readonly title: string }
@@ -26,16 +34,25 @@ const VIEWS = {
 
 const VIEW_KEYS = new Map(Object.entries(BROWSER_DESIGN_VIEW_KEYS));
 
+/**
+ * Design Mode's bar. A page keeps the screen and appearance it was given once Design Mode is off,
+ * so the person can use it that way, and the bar stays to say so and to take them back.
+ */
 export function DesignBar({
-  views,
+  design: { on, views },
+  emulation,
   onChange,
+  onEmulate,
   onPointerDone,
 }: {
-  readonly views: BrowserDesignViews;
+  readonly design: BrowserDesign;
+  readonly emulation: BrowserEmulation;
   readonly onChange: (change: BrowserDesignChange) => void;
+  readonly onEmulate: (emulation: BrowserEmulation) => void;
   readonly onPointerDone: () => void;
 }): ReactElement {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!on) return;
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat;
     const view = event.shiftKey && plain ? VIEW_KEYS.get(event.code) : undefined;
 
@@ -56,15 +73,19 @@ export function DesignBar({
         iconOnly
         size="sm"
         icon="x"
-        aria-label="Exit Design Mode"
-        onClick={() => onChange({ kind: "off" })}
+        aria-label={on ? "Exit Design Mode" : "Reset Screen and Appearance"}
+        onClick={() => (on ? onChange({ kind: "off" }) : onEmulate(NO_EMULATION))}
       />
-      <span {...props(text.sm, truncate, styles.hint)}>
-        <b {...props(styles.verb)}>Click</b> an element or <b {...props(styles.verb)}>drag</b> an
-        area to add it to the chat · <Kbd keys={["↑"]} /> for the parent · <Kbd keys={["Esc"]} /> to
-        exit
-      </span>
-      {Object.entries(BROWSER_DESIGN_VIEW_KEYS).map(([code, view]) => (
+      {on ? (
+        <span {...props(text.sm, truncate, styles.hint)}>
+          <b {...props(styles.verb)}>Click</b> an element or <b {...props(styles.verb)}>drag</b> an
+          area to {views.comment ? "comment on it" : "add it to the chat"} · <Kbd keys={["↑"]} />{" "}
+          for the parent · <Kbd keys={["Esc"]} /> to exit
+        </span>
+      ) : (
+        <span {...props(text.sm, truncate, styles.hint)}>{describeEmulation(emulation)}</span>
+      )}
+      {(on ? Object.entries(BROWSER_DESIGN_VIEW_KEYS) : []).map(([code, view]) => (
         <Toggle
           key={view}
           size="sm"
@@ -77,6 +98,7 @@ export function DesignBar({
           {VIEWS[view].label}
         </Toggle>
       ))}
+      <DeviceMenu emulation={emulation} onChange={onEmulate} />
     </div>
   );
 }
@@ -84,6 +106,7 @@ export function DesignBar({
 const styles = create({
   bar: {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space.s1,
     flexShrink: 0,

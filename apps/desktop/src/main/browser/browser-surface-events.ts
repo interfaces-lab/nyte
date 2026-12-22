@@ -1,3 +1,4 @@
+import { dialog } from "electron";
 import type { IpcMainEvent, WebContents } from "electron";
 import { webUrl } from "../../shared/browser-contract.ts";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
@@ -11,7 +12,9 @@ import {
   takePressedKey,
 } from "./browser-policy.ts";
 import { wireDesign } from "./browser-design.ts";
+import { applyEmulation, emulates } from "./browser-emulation.ts";
 import { followsTabPolicy } from "./browser-surface.ts";
+import { wireDialogs } from "./page-dialogs.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
 import { browserKey } from "../../shared/browser-inputs.ts";
 
@@ -75,6 +78,7 @@ function wirePopups(registry: SurfaceRegistry, surface: Surface, contents: WebCo
   contents.on("did-create-window", (popup) => {
     surface.popup = popup;
     guardGuest(popup.webContents);
+    popup.webContents.on("will-prevent-unload", (event) => event.preventDefault());
     popup.once("closed", () => {
       if (surface.popup === popup) surface.popup = undefined;
     });
@@ -124,8 +128,8 @@ function wireTrust(registry: SurfaceRegistry, surface: Surface, contents: WebCon
 function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   const forwardFrom =
     (source: WebContents, user: (key: BrowserKey) => boolean) =>
-    (event: IpcMainEvent, key: unknown): void => {
-      if (event.senderFrame === source.mainFrame && browserKey.Check(key) && user(key)) {
+    (_event: IpcMainEvent, key: unknown): void => {
+      if (browserKey.Check(key) && user(key)) {
         registry.forwardKey(surface, source, key);
       }
     };
@@ -159,6 +163,10 @@ function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebCont
   });
   contents.debugger.on("detach", () => {
     surface.paused = false;
+
+    if (!contents.isDestroyed() && emulates(surface.emulation)) {
+      void applyEmulation(contents, surface.emulation).catch(() => undefined);
+    }
   });
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
@@ -228,7 +236,11 @@ function wireFullscreen(registry: SurfaceRegistry, surface: Surface, contents: W
 
 function wireNavigation(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   contents.on("did-start-navigation", (details) => {
-    if (!details.isMainFrame || details.isSameDocument) return;
+    if (!details.isMainFrame) return;
+    surface.leave = undefined;
+    surface.leaving = false;
+
+    if (details.isSameDocument) return;
     surface.blocked = 0;
     surface.findText = "";
     surface.untrustedHost = undefined;
@@ -321,6 +333,56 @@ function wireFailures(registry: SurfaceRegistry, surface: Surface, contents: Web
   });
 }
 
+function wireUnload(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
+  contents.on("will-prevent-unload", (event) => {
+    const { leave, leaving } = surface;
+    const window = surface.host?.window;
+
+    surface.leave = undefined;
+    surface.leaving = false;
+
+    if (surface.shared !== undefined && surface.operations > 0 && !leaving) {
+      surface.stayed = true;
+
+      return;
+    }
+
+    if (
+      leaving ||
+      leave === undefined ||
+      surface.operations > 0 ||
+      !surface.visible ||
+      window === undefined ||
+      window.isDestroyed()
+    ) {
+      event.preventDefault();
+
+      return;
+    }
+
+    void dialog
+      .showMessageBox(window, {
+        type: "question",
+        message: "Leave this page?",
+        detail: "Changes you made on it may not be saved.",
+        buttons: ["Stay", "Leave Page"],
+        defaultId: 1,
+        cancelId: 0,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (surface.destroyed || surface.guest !== contents || contents.isDestroyed()) return;
+
+        if (response === 1) {
+          surface.leaving = true;
+          leave();
+        } else {
+          registry.publish(surface);
+        }
+      });
+  });
+}
+
 export function wireSurface(
   registry: SurfaceRegistry,
   surface: Surface,
@@ -330,6 +392,8 @@ export function wireSurface(
   wireTrust(registry, surface, contents);
   wireKeys(registry, surface, contents);
   wireDesign(registry, surface, contents);
+  wireDialogs(surface, contents);
+  wireUnload(registry, surface, contents);
   wireFullscreen(registry, surface, contents);
   wireNavigation(registry, surface, contents);
   wireFailures(registry, surface, contents);

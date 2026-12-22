@@ -10,6 +10,7 @@ import { browserBridge } from "./browser-bridge.ts";
 import { applyBrowserGuests, BrowserGuestHost } from "./browser-guests.tsx";
 import { applyBrowserHistory } from "./browser-history.ts";
 import {
+  applyBrowserAgentClosed,
   applyBrowserAgentOpened,
   applyBrowserEvent,
   applyBrowserKey,
@@ -89,6 +90,10 @@ export function BrowserWindow({
           },
           () => undefined,
         );
+
+        return;
+      case "browser_agent_closed":
+        applyBrowserAgentClosed(workbench, event.surface);
 
         return;
       default: {

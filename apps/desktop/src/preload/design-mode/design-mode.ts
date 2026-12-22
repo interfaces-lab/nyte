@@ -362,6 +362,7 @@ export function designMode(send: (message: DesignPageMessage) => void): DesignMo
         selector: facts.selector,
         text: excerptText(facts),
         crop: clipBox(toViewport(elementCrop(facts.bounds)), viewportBox(current.host)),
+        box: clipBox(toViewport(facts.bounds), viewportBox(current.host)),
       },
       current,
     );
@@ -384,6 +385,7 @@ export function designMode(send: (message: DesignPageMessage) => void): DesignMo
         text: excerptText(anchor),
         region: { ...clipped, x: clipped.x - origin.x, y: clipped.y - origin.y },
         crop: clipped,
+        box: clipped,
       },
       current,
     );

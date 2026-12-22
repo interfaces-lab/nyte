@@ -112,3 +112,33 @@ test("a window that closes while its page reloads lets its tabs go at once", asy
   expect(vi.getTimerCount()).toBe(0);
   browser.stop();
 });
+
+test("a shared tab reaches only its folder's agents, under a new name each time it is shared", async () => {
+  const browser = startBrowserHost();
+  const window = hostWindow(browser);
+  const share = (shared: boolean) =>
+    ipcMain.invoke(BROWSER_CHANNELS.share, window.webContents, { surface: "tab", shared });
+  const named = (folder: string) =>
+    browser.surfaces.sharedWith(folder).map((surface) => surface.shared);
+
+  await ipcMain.invoke(BROWSER_CHANNELS.open, window.webContents, {
+    surface: "tab",
+    url: "https://example.com/",
+    owner: "/repo",
+  });
+  expect(named("/repo")).toEqual([]);
+
+  await share(true);
+  expect(named("/repo")).toEqual(["t1"]);
+  expect(named("/other")).toEqual([]);
+
+  await share(false);
+  expect(named("/repo")).toEqual([]);
+  await share(true);
+  expect(named("/repo")).toEqual(["t2"]);
+
+  await ipcMain.invoke(BROWSER_CHANNELS.close, window.webContents, { surface: "tab" });
+  expect(named("/repo")).toEqual([]);
+  window.close();
+  browser.stop();
+});

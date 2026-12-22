@@ -1,7 +1,7 @@
 import { webContents } from "electron";
 import { Value } from "typebox/value";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
-import { showBrowserMenu, performBrowserAction } from "./browser-actions.ts";
+import { browserExcerpt, showBrowserMenu, performBrowserAction } from "./browser-actions.ts";
 import type {
   BrowserBridge,
   BrowserDesignChange,
@@ -13,13 +13,14 @@ import type {
   BrowserShownMessage,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
-import { NO_DESIGN, webUrl } from "../../shared/browser-contract.ts";
+import { NO_DESIGN, NO_EMULATION, webUrl } from "../../shared/browser-contract.ts";
 import { holderKey, ownerPath } from "../../shared/browser-agent.ts";
 import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
 import type { AgentSurfaces } from "./agent-pages.ts";
 import { BrowserDownloads } from "./browser-downloads.ts";
 import { GuestSessions } from "./browser-guest-session.ts";
 import { changeDesign } from "./browser-design.ts";
+import { applyEmulation, emulates } from "./browser-emulation.ts";
 import { nextZoomFactor } from "./browser-policy.ts";
 import {
   dropHolder,
@@ -33,6 +34,7 @@ import {
 } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, Surface, SurfaceRegistry } from "./browser-surface.ts";
 import { guardGuest, leaveFullscreen, wireSurface } from "./browser-surface-events.ts";
+import { PageDialogs } from "./page-dialogs.ts";
 
 /**
  * How many idle agent pages stay open before the least recently used are closed. An idle page is
@@ -71,6 +73,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     { readonly tabs: Set<string>; readonly timer: ReturnType<typeof setTimeout> }
   >();
   private useClock = 0;
+  private nextShared = 1;
 
   constructor(dependencies: BrowserSurfacesDependencies) {
     this.dependencies = dependencies;
@@ -210,6 +213,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     const go = (): void => {
       if (surface.destroyed || surface.guest !== contents || contents.isDestroyed()) return;
+      surface.leave = go;
       void contents.loadURL(url).catch(() => undefined);
     };
 
@@ -285,12 +289,18 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     if (surface === undefined || contents === undefined) return;
     const action = input.action;
 
+    if (["back", "forward", "reload", "hard-reload"].includes(action)) {
+      surface.leave = () => this.navigate(input);
+    }
+
     switch (action) {
       case "back":
+        surface.error = undefined;
         contents.navigationHistory.goBack();
 
         return;
       case "forward":
+        surface.error = undefined;
         contents.navigationHistory.goForward();
 
         return;
@@ -357,6 +367,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     return showBrowserMenu({
       window: this.dependencies.window(window),
       hasPage: (liveGuest(surface)?.getURL() ?? "") !== "",
+      hasConsole: (surface?.consoleLines.length ?? 0) > 0,
       owner: surface?.owner ?? readOwner(input.owner),
       input,
     });
@@ -404,6 +415,46 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     if (surface !== undefined) changeDesign(this, surface, input.change);
   }
 
+  /**
+   * Shares a Browser tab with the agents of its folder, under a new name each time so that a name
+   * from before the person stopped sharing no longer reaches it.
+   */
+  share(input: Parameters<BrowserBridge["share"]>[0]): void {
+    const surface = this.surfaces.get(input.surface);
+
+    if (surface === undefined || !followsTabPolicy(surface)) return;
+    surface.shared = input.shared ? (surface.shared ?? `t${String(this.nextShared++)}`) : undefined;
+    this.publish(surface);
+  }
+
+  sharedWith(folder: string): readonly Surface[] {
+    return [...this.surfaces.values()].filter(
+      (surface) => surface.shared !== undefined && ownerPath(surface.owner) === folder,
+    );
+  }
+
+  async emulate(input: Parameters<BrowserBridge["emulate"]>[0]): Promise<void> {
+    const surface = this.surfaces.get(input.surface);
+    const contents = liveGuest(surface);
+
+    if (surface === undefined) return;
+    surface.emulation = input.emulation;
+    this.publish(surface);
+
+    if (contents !== undefined) await applyEmulation(contents, input.emulation);
+  }
+
+  excerpt(input: Parameters<BrowserBridge["excerpt"]>[0]): ReturnType<BrowserBridge["excerpt"]> {
+    const surface = this.surfaces.get(input.surface);
+    const contents = liveGuest(surface);
+
+    if (surface === undefined || contents === undefined) {
+      return Promise.reject(new Error("This browser tab is closed"));
+    }
+
+    return browserExcerpt(contents, input.part, surface.consoleLines);
+  }
+
   find(input: Parameters<BrowserBridge["find"]>[0]): ReturnType<BrowserBridge["find"]> {
     const surface = this.surfaces.get(input.surface);
     const contents = liveGuest(surface);
@@ -434,6 +485,11 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   cancelDownload(input: { readonly surface: string; readonly id: string }): void {
     this.downloads.cancel(input.id);
+  }
+
+  /** Whether a page is still downloading a file. */
+  downloading(): boolean {
+    return this.downloads.active();
   }
 
   login(input: Parameters<BrowserBridge["login"]>[0]): void {
@@ -533,7 +589,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        nodeIntegrationInSubFrames: false,
+        nodeIntegrationInSubFrames: true,
         nodeIntegrationInWorker: false,
         webSecurity: true,
         allowRunningInsecureContent: false,
@@ -665,6 +721,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       id,
       holders: new Map(),
       consoleLines: [],
+      dialogs: new PageDialogs(),
+      leave: undefined,
+      leaving: false,
       guestSession: this.guestSessions.shared(),
       guest: undefined,
       waiting: new Set(),
@@ -694,6 +753,9 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       untrustedHost: undefined,
       visited: undefined,
       design: NO_DESIGN,
+      emulation: NO_EMULATION,
+      shared: undefined,
+      stayed: false,
       published: undefined,
     };
 
@@ -717,6 +779,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     contents.setBackgroundThrottling(surface.operations === 0);
 
     if (surface.zoom !== 1) contents.setZoomFactor(surface.zoom);
+
+    if (emulates(surface.emulation)) {
+      void applyEmulation(contents, surface.emulation).catch(() => undefined);
+    }
     const address = surface.address;
     const started = address === undefined ? Promise.resolve() : this.navigateTo(surface, address);
 

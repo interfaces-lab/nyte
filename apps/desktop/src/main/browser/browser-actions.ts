@@ -5,18 +5,23 @@ import { join } from "node:path";
 import type {
   BrowserAction,
   BrowserBridge,
+  BrowserExcerpt,
   BrowserMenuAction,
 } from "../../shared/browser-contract.ts";
 import type { BrowserOwner } from "../../shared/browser-agent.ts";
+import { chatImage } from "./browser-design.ts";
+import { capturePageRetrying } from "./browser-runtime.ts";
 
 export async function showBrowserMenu({
   window,
   hasPage,
+  hasConsole,
   owner,
   input: { bookmarksVisible, x, y },
 }: {
   readonly window: BrowserWindow | undefined;
   readonly hasPage: boolean;
+  readonly hasConsole: boolean;
   readonly owner: BrowserOwner;
   readonly input: Parameters<BrowserBridge["menu"]>[0];
 }): Promise<BrowserMenuAction | undefined> {
@@ -30,7 +35,10 @@ export async function showBrowserMenu({
     });
 
     const menu = Menu.buildFromTemplate([
-      item("Take Screenshot", "screenshot", hasPage),
+      item("Add Screenshot to Chat", "chat-screenshot", hasPage),
+      item("Add Console Logs to Chat", "chat-console", hasConsole),
+      { type: "separator" },
+      item("Save Screenshot…", "screenshot", hasPage),
       { type: "separator" },
       item("Hard Reload", "hard-reload", hasPage),
       item("Copy Current URL", "copy-url", hasPage),
@@ -40,6 +48,8 @@ export async function showBrowserMenu({
         type: "checkbox",
         checked: bookmarksVisible,
       },
+      { type: "separator" },
+      item("Close All Browser Tabs", "close-tabs"),
       { type: "separator" },
       item("Clear Browsing History", "clear-history"),
       item("Clear Cookies", "clear-cookies"),
@@ -77,6 +87,42 @@ export async function showBrowserMenu({
   }
 
   return action;
+}
+
+const CONSOLE_CHARS = 16_000;
+
+const WHOLE_PAGE = "html";
+
+const VIEW = "[scrollX, scrollY, innerWidth, innerHeight].map(Math.round)";
+
+const ISOLATED_WORLD = 999;
+
+/** Reads what the page shows, or the end of its console, for the person to add to the chat. */
+export async function browserExcerpt(
+  contents: WebContents,
+  part: "page" | "console",
+  consoleLines: readonly string[],
+): Promise<BrowserExcerpt> {
+  const source = { kind: "browser", url: contents.getURL(), selector: WHOLE_PAGE, part } as const;
+
+  if (part === "console") {
+    const text = consoleLines.join("\n");
+
+    return { source, text: text.slice(-CONSOLE_CHARS), image: undefined };
+  }
+  const image = chatImage(await capturePageRetrying(contents));
+
+  if (image === undefined) throw new Error("The page has no image to capture");
+  const view: readonly number[] = await contents.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [
+    { code: VIEW },
+  ]);
+  const [x = 0, y = 0, width = 0, height = 0] = view;
+
+  return {
+    source: { ...source, region: { x, y, width, height } },
+    text: contents.getTitle(),
+    image,
+  };
 }
 
 async function saveBrowserScreenshot({

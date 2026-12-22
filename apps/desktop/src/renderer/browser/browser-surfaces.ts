@@ -64,8 +64,9 @@ function set(surface: string, view: BrowserSurfaceView): void {
 
 function browserTab(
   surface: string,
+  store: Pick<WorkbenchStore, "getSnapshot"> = workbench,
 ): { readonly view: WorkbenchViewKey; readonly id: WorkbenchTabId } | undefined {
-  for (const [view, state] of workbench.getSnapshot().views) {
+  for (const [view, state] of store.getSnapshot().views) {
     const tab = state.tabs.find(
       (candidate) => candidate.kind === "browser" && browserSurface(candidate) === surface,
     );
@@ -178,11 +179,39 @@ export function applyBrowserAgentOpened(
   });
 }
 
+/** Closes the Browser tab on a page its agent closed, in whichever folder's workbench has it. */
+export function applyBrowserAgentClosed(
+  store: Pick<WorkbenchStore, "dispatch" | "getSnapshot">,
+  surface: string,
+): void {
+  const tab = browserTab(surface, store);
+
+  if (tab !== undefined) store.dispatch(tab.view, { kind: "close", id: tab.id });
+}
+
+/** Closes every Browser tab of a folder's workbench, the agents' included. */
+export function closeBrowserTabs(
+  store: Pick<WorkbenchStore, "dispatch" | "getView">,
+  view: WorkbenchViewKey,
+): void {
+  for (const tab of store.getView(view).tabs) {
+    if (tab.kind === "browser") store.dispatch(view, { kind: "close", id: tab.id });
+  }
+}
+
 export function forgetBrowserSurface(surface: string): void {
   if (!views.has(surface)) return;
   const next = new Map(views);
   next.delete(surface);
   publish(next);
+}
+
+export function useBrowserSurfaces(): ReadonlyMap<string, BrowserSurfaceView> {
+  return useSyncExternalStore(
+    listeners.subscribe,
+    () => views,
+    () => views,
+  );
 }
 
 /** The page state, downloads, find bar and sign-in request of one Browser tab's surface. */
