@@ -278,7 +278,8 @@ function ChatView({
   const steeredItems = inbox.filter((item) => item.delivery === "steer");
   const queuedItems = inbox.filter((item) => item.delivery === "queue");
   const held = snapshot?.chat.held === true;
-  const heldSteers = held ? steeredItems.filter((item) => item.from === undefined) : [];
+  const reports = steeredItems.filter((item) => item.from !== undefined || item.job !== undefined);
+  const heldSteers = held ? steeredItems.filter((item) => !reports.includes(item)) : [];
   const trayItems = [...heldSteers, ...queuedItems];
   const queue = useQueuedRows(connection, chatId, trayItems, held);
   const editedGone =
@@ -604,7 +605,7 @@ function ChatView({
           work={work}
           live={live}
           readThrough={snapshot?.read_through}
-          steered={held ? steeredItems.filter((item) => item.from !== undefined) : steeredItems}
+          steered={held ? reports : steeredItems}
           held={held}
           cwd={folder}
           files={mentions.data}

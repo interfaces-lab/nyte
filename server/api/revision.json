@@ -1,5 +1,5 @@
 {
-  "revision": 8,
+  "revision": 9,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -9,8 +9,10 @@
     "canvas.ClientRenderResult.findings": 1,
     "chats.LiveItem.calls": 5,
     "chats.LiveItem.child": 5,
+    "chats.Message.job": 9,
     "chats.Row.project": 1,
     "chats.Row.settled": 1,
+    "chats.Turn.job": 9,
     "chats.UsageChat.project": 1,
     "chats.settle": 1,
     "desks.BenchTab.refs": 3,
@@ -28,6 +30,7 @@
     "server.version.result.oldest_client": 2,
     "server.version.result.revision": 2,
     "server.watch.events.oldest_client": 2,
-    "server.watch.events.revision": 2
+    "server.watch.events.revision": 2,
+    "store.Item.job": 9
   }
 }

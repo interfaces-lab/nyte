@@ -184,7 +184,15 @@ function turnBlocks(turnView: TurnView, input: TranscriptInput): readonly Block[
   const { turn } = turnView;
   const blocks: Block[] = [];
 
-  if (turn.text !== undefined || turn.files !== undefined) {
+  if (turn.job !== undefined) {
+    const word = turn.end === "failed" ? "Job failed" : "Job finished";
+
+    blocks.push({
+      kind: "note",
+      key: turn.id,
+      text: `${word}: ${turn.job.command.split("\n", 1)[0]}`,
+    });
+  } else if (turn.text !== undefined || turn.files !== undefined) {
     blocks.push({
       kind: "user",
       key: turn.id,

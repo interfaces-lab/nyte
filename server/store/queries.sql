@@ -296,9 +296,9 @@ ORDER BY created_at;
 SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs WHERE usage != '' AND copied = 0;
 
 -- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, ended, question, files, place)
+INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, files, place)
 VALUES (
-	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(ended), sqlc.narg(question), sqlc.arg(files),
+	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(delivery), sqlc.arg(text), sqlc.narg(source), sqlc.arg(ended), sqlc.narg(question), sqlc.arg(job), sqlc.arg(files),
 	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = sqlc.arg(chat))
 );
 

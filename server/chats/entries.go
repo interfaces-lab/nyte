@@ -76,7 +76,8 @@ type Message struct {
 	Edits     []Edit       `json:"edits,omitzero" jsonschema:"on a tool result, the first 256 files it wrote"`
 	MoreEdits int          `json:"more_edits,omitzero" jsonschema:"how many files it wrote past those in edits"`
 	From      *id.Chat     `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
-	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
+	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended; with job, how the job did"`
+	Job       *Job         `json:"job,omitzero" jsonschema:"on the server's report that a background job ended, the job; absent on any other message"`
 	Answers   *Answers     `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
 	Usage     *Usage       `json:"usage,omitzero"`
 	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
@@ -93,6 +94,8 @@ type Span struct {
 type Usage = store.Usage
 
 type Answers = store.Answers
+
+type Job = store.Job
 
 type Entry struct {
 	ID        id.Entry  `json:"id"`

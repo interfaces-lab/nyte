@@ -740,6 +740,8 @@ type Job struct {
 	// Restored says an earlier server ran it, so it has ended and what it
 	// printed is gone.
 	Restored bool
+	// Stopped says someone ended it, or the server did as it stopped.
+	Stopped bool
 }
 
 func (t *Terminals) Job(termID id.Terminal) (Job, bool) {
@@ -751,7 +753,7 @@ func (t *Terminals) Job(termID id.Terminal) (Job, bool) {
 		return Job{}, false
 	}
 
-	return Job{Chat: *term.Chat, Restored: term.restored}, true
+	return Job{Chat: *term.Chat, Restored: term.restored, Stopped: term.hungUp.Load()}, true
 }
 
 type BusyTerminal struct {

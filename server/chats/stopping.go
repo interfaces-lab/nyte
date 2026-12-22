@@ -561,7 +561,7 @@ func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run,
 	}
 	written, err := store.RunEntries[Message](ctx, tx, run.ID)
 	if err != nil || len(written) == 0 || slices.ContainsFunc(written, func(node store.Node[Message]) bool {
-		return node.Body.Role != RoleUser || node.Body.From != nil || node.Body.Answers != nil
+		return node.Body.Role != RoleUser || node.Body.From != nil || node.Body.Job != nil || node.Body.Answers != nil
 	}) {
 		return nil, waiting, err
 	}
@@ -606,5 +606,5 @@ func withdrawn(messages []store.Item) []Withdrawn {
 }
 
 func ownSteer(item store.Item) bool {
-	return item.Delivery == store.DeliverySteer && item.From == nil
+	return item.Delivery == store.DeliverySteer && item.From == nil && item.Job == nil
 }

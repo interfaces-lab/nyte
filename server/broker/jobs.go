@@ -17,6 +17,9 @@ const (
 	jobColumns = 200
 	jobRows    = 50
 	jobTitle   = 200
+
+	reportHead = 1 << 10
+	reportTail = 3 << 10
 )
 
 func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, command string) (string, chats.Outcome) {
@@ -51,16 +54,16 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 		return "Couldn't report the job: " + err.Error(), chats.OutcomeError
 	}
 
-	go b.followJob(context.WithoutCancel(ctx), job, holder, record, exited)
+	go b.followJob(context.WithoutCancel(ctx), chats.Job{ID: job, Command: record.Title}, holder, record, exited)
 
 	text, _, err := b.terminals.Text(job)
 	if err != nil {
 		return "Couldn't read what it printed: " + err.Error(), chats.OutcomeError
 	}
-	return fmt.Sprintf("Running in the background as job %s; read it or stop it with job. So far it printed:\n%s", job, clip(text)), chats.OutcomeOK
+	return fmt.Sprintf("Running in the background as job %s. Its result will arrive as a message once it ends; until then, read it or stop it with job. So far it printed:\n%s", job, clip(text)), chats.OutcomeOK
 }
 
-func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activity.Holder, record activity.Record, exited <-chan struct{}) {
+func (b *Broker) followJob(ctx context.Context, job chats.Job, holder *activity.Holder, record activity.Record, exited <-chan struct{}) {
 	acting, stopActing := context.WithCancel(ctx)
 	go func() {
 		for {
@@ -68,7 +71,7 @@ func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activit
 			if err != nil {
 				return
 			}
-			taken(b.terminals.Stop(ctx, job))
+			taken(b.terminals.Stop(ctx, job.ID))
 		}
 	}()
 
@@ -76,11 +79,19 @@ func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activit
 	stopActing()
 
 	record.State, record.Actions, record.Msg = activity.StateDone, nil, "Exited with code 0."
-	if _, exit, err := b.terminals.Text(job); err == nil && *exit.Code != 0 {
+	text, exit, err := b.terminals.Text(job.ID)
+	if err == nil && *exit.Code != 0 {
 		record.State, record.Msg = activity.StateError, exitNote(*exit.Code)
 	}
 	holder.Update(record)
 	holder.Release()
+
+	if ended, known := b.terminals.Job(job.ID); err != nil || !known || ended.Stopped {
+		return
+	}
+	printed := supervisor.Clip{Head: reportHead, Tail: reportTail}
+	_, _ = printed.Write([]byte(text))
+	_ = b.chats.ReportJob(ctx, *record.Chat, job, *exit.Code, fmt.Sprintf("[job %s ended] %s\n$ %s\n%s", job.ID, record.Msg, job.Command, printed.String()))
 }
 
 type jobInput struct {

@@ -4459,7 +4459,11 @@
         },
         "end": {
           "$ref": "#/$defs/store.End",
-          "description": "with from, how the run that wrote the report ended"
+          "description": "with from, how the run that wrote the report ended; with job, how the job did"
+        },
+        "job": {
+          "$ref": "#/$defs/store.Job",
+          "description": "on the server's report that a background job ended, the job; absent on any other message"
         },
         "answers": {
           "$ref": "#/$defs/store.Answers",
@@ -4751,7 +4755,11 @@
         },
         "end": {
           "$ref": "#/$defs/store.End",
-          "description": "with from, how the run that wrote the report ended"
+          "description": "with from, how the run that wrote the report ended; with job, how the job did"
+        },
+        "job": {
+          "$ref": "#/$defs/store.Job",
+          "description": "on the server's report that a background job ended, the job; absent on any other message"
         },
         "answers": {
           "$ref": "#/$defs/store.Answers",
@@ -6090,7 +6098,11 @@
         },
         "end": {
           "$ref": "#/$defs/store.End",
-          "description": "with from, how the run that wrote the report ended"
+          "description": "with from, how the run that wrote the report ended; with job, how the job did"
+        },
+        "job": {
+          "$ref": "#/$defs/store.Job",
+          "description": "on the server's report that a background job ended, the job; absent on any other message"
         },
         "answers": {
           "$ref": "#/$defs/store.Answers",
@@ -6099,6 +6111,14 @@
         "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } }
       },
       "required": ["id", "delivery", "text"]
+    },
+    "store.Job": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Terminal", "description": "the terminal the job ran in" },
+        "command": { "type": "string" }
+      },
+      "required": ["id", "command"]
     },
     "store.Listing": {
       "type": "object",
@@ -6952,7 +6972,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "09e4478c9074",
+  "hash": "143de2af8d6b",
   "services": {
     "type": "object",
     "properties": {

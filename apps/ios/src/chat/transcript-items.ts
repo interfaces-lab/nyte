@@ -6,7 +6,9 @@ import type {
   IdChat,
   IdEntry,
   IdRun,
+  StoreEnd,
   StoreFile,
+  StoreJob,
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import {
@@ -263,12 +265,18 @@ const HELD_DELIVERY: UserDelivery = { kind: "held" };
 const JOINING_DELIVERY: UserDelivery = { kind: "joining" };
 const EMPTY_FILES: readonly StoreFile[] = [];
 
+function jobRow(id: string, job: StoreJob, end: StoreEnd | undefined): TranscriptRow {
+  const word = end === "failed" ? "Job failed" : "Job finished";
+  return { kind: "marker", id, text: `${word}: ${job.command.split("\n", 1)[0]}` };
+}
+
 function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {
   const { turn } = view;
   const text = turn.text ?? "";
   const files = turn.files ?? EMPTY_FILES;
   if (text === "" && files.length === 0) return undefined;
   const id = `prompt:${turn.id}`;
+  if (turn.job !== undefined) return jobRow(id, turn.job, turn.end);
   if (turn.from !== undefined) return { kind: "relayed", id, from: turn.from, text };
   if (parent !== undefined) return { kind: "parent", id, text, parent };
   return { kind: "user", id, entry: turn.id, text, files, delivery: SENT_DELIVERY };
@@ -399,6 +407,10 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   for (let i = 0; i < inbox.length; i += 1) {
     const item = inbox[i];
     if (item === undefined) continue;
+    if (item.job !== undefined) {
+      rows.push(jobRow(`inbox:${item.id}`, item.job, item.end));
+      continue;
+    }
     const before = earlierQueued(inbox, item.id);
     const delivery: UserDelivery =
       item.delivery === "queue"

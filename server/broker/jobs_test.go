@@ -1,6 +1,7 @@
 package broker_test
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,6 +39,20 @@ func waitForJob(stream *nytetest.Stream, job string, matches func(record) bool) 
 
 type terminal struct {
 	ID string `json:"id"`
+}
+
+type jobTold struct {
+	ID      string `json:"id"`
+	Command string `json:"command"`
+}
+
+// release lets a command go on that reads a line from the pipe hold.
+func release(t *testing.T, hold string) {
+	t.Helper()
+
+	if err := os.WriteFile(hold, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 var jobID = regexp.MustCompile(`term_[0-9a-f-]{36}`)
@@ -105,6 +120,69 @@ func TestAJobOutlivesItsRunAndTheJobToolReadsAndStopsIt(t *testing.T) {
 	if got := stranger.used("job", params{"id": job}); got.Outcome != "error" || !strings.Contains(got.text(), "has no job") {
 		t.Errorf("another chat reading the job answered %q (%s), want an error saying it has no such job", got.text(), got.Outcome)
 	}
+}
+
+func TestAJobThatEndsReportsToItsChatAndStartsARun(t *testing.T) {
+	t.Parallel()
+
+	hold := mkfifo(t)
+	r := connect(t)
+	first := r.start("go", nil)
+	command := "read go < " + hold + "; echo built; exit 3"
+	job := first.backgrounds(command)
+	first.Finish()
+
+	release(t, hold)
+
+	again := r.next()
+	if again.Chat != first.Chat {
+		t.Fatalf("the engine claimed a run of %s, want one of %s, whose job ended", again.Chat, first.Chat)
+	}
+	told := again.Decode[[]struct {
+		Message struct {
+			Job   jobTold `json:"job"`
+			End   string  `json:"end"`
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"message"`
+	}]("history")
+	last := told[len(told)-1].Message
+	if last.Job.ID != job || last.Job.Command != command || last.End != "failed" || !strings.Contains(last.Parts[0].Text, "Exited with code 3.") || !strings.Contains(last.Parts[0].Text, "built") {
+		t.Errorf("the run starts from %+v, want job %s's report, failed, with its exit code and output", last, job)
+	}
+}
+
+func TestAJobsReportWaitsInAChatTheOwnerStoppedAndAStoppedJobSendsNone(t *testing.T) {
+	t.Parallel()
+
+	hold := mkfifo(t)
+	r := connect(t)
+	activity := r.owner.Watch("activity.watch", params{})
+	parent := r.start("go", nil)
+	stopped := parent.backgrounds("sleep 600")
+	ends := parent.backgrounds("read go < " + hold)
+	parent.used("job", params{"id": stopped, "stop": true})
+	waitForJob(activity, stopped, func(r record) bool { return r.State != "working" })
+
+	stopping := r.owner.Watch("runs.stop", params{"chat": parent.Chat, "run": parent.ID})
+	parent.End()
+	stopping.End().AssertOK()
+	release(t, hold)
+
+	r.owner.Watch("turns.watch", params{"chat": parent.Chat}).Until(func(j *nytetest.JSON) bool {
+		waiting := j.Decode[[]struct {
+			Job jobTold `json:"job"`
+		}]("inbox")
+		if len(waiting) == 0 {
+			return false
+		}
+		if len(waiting) != 1 || waiting[0].Job.ID != ends {
+			t.Errorf("the chat's inbox holds %+v, want only the report of %s", waiting, ends)
+		}
+		j.Equals("chat.held", true).Count("runs", 1)
+		return true
+	})
 }
 
 func TestAJobTheServerEndedIsStillTheChatsAfterARestart(t *testing.T) {

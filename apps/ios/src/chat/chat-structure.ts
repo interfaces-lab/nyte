@@ -200,6 +200,7 @@ function sameInbox(
       ia.clipped !== ib.clipped ||
       ia.from !== ib.from ||
       ia.end !== ib.end ||
+      ia.job?.id !== ib.job?.id ||
       !sameFiles(ia.files, ib.files)
     ) {
       return false;

@@ -42,6 +42,36 @@ func (c *Chats) Answer(ctx context.Context, chat id.Chat, question, text string)
 	return err
 }
 
+// ReportJob tells a chat that a job it started has ended, which starts a run
+// when none is going. A chat the owner stopped is told with their next
+// message, and an idle subagent, whose own report has gone out, isn't told.
+func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, text string) error {
+	end := store.EndCompleted
+	if code != 0 {
+		end = store.EndFailed
+	}
+	_, err := c.write(ctx, func(tx *store.Tx) error {
+		saved, err := requireChat(ctx, tx, chat)
+		if err != nil {
+			return err
+		}
+		latest, _, err := store.LatestRun(ctx, tx, chat)
+		if err != nil || saved.Parent != nil && !latest.Status.Live() {
+			return err
+		}
+		if latest.Status == store.RunStopped {
+			if err := store.SetHeld(ctx, tx, chat, true); err != nil {
+				return err
+			}
+		}
+		if err := store.Enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, Job: &job, End: end}); err != nil {
+			return err
+		}
+		return dispatch(ctx, tx, chat)
+	})
+	return err
+}
+
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
@@ -247,7 +277,7 @@ func land(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run
 
 func appendItem(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, message store.Item) (id.Entry, error) {
 	landing := userMessage(message.Text, message.Files)
-	landing.From, landing.End, landing.Answers = message.From, message.End, message.Answers
+	landing.From, landing.End, landing.Job, landing.Answers = message.From, message.End, message.Job, message.Answers
 	node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing)
 	return node.ID, err
 }

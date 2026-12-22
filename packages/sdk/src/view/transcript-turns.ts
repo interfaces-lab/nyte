@@ -36,11 +36,17 @@ export interface LiveRowFacts {
 export type MessageSource =
   | { readonly kind: "owner" }
   | { readonly kind: "report"; readonly from: IdChat; readonly end: StoreEnd | undefined }
+  | { readonly kind: "job"; readonly command: string; readonly end: StoreEnd | undefined }
   | { readonly kind: "answer"; readonly question: string };
 
-export function messageSource(message: Pick<ChatsTurn, "from" | "end" | "answers">): MessageSource {
+export function messageSource(
+  message: Pick<ChatsTurn, "from" | "end" | "job" | "answers">,
+): MessageSource {
   if (message.from !== undefined) return { kind: "report", from: message.from, end: message.end };
 
+  if (message.job !== undefined) {
+    return { kind: "job", command: message.job.command, end: message.end };
+  }
   if (message.answers !== undefined) return { kind: "answer", question: message.answers.question };
 
   return { kind: "owner" };

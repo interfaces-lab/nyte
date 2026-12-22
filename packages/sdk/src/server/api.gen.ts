@@ -318,6 +318,7 @@ export interface ChatsMessage {
   more_edits?: number;
   from?: IdChat;
   end?: StoreEnd;
+  job?: StoreJob;
   answers?: StoreAnswers;
   usage?: StoreUsage;
   calls?: ChatsNestedCall[];
@@ -454,6 +455,7 @@ export interface ChatsTurn {
   run: IdRun;
   from?: IdChat;
   end?: StoreEnd;
+  job?: StoreJob;
   answers?: StoreAnswers;
   text?: string;
   clipped?: number;
@@ -989,8 +991,13 @@ export interface StoreItem {
   clipped?: number;
   from?: IdChat;
   end?: StoreEnd;
+  job?: StoreJob;
   answers?: StoreAnswers;
   files?: StoreFile[];
+}
+export interface StoreJob {
+  id: IdTerminal;
+  command: string;
 }
 export interface StoreListing {
   model: StoreModel;
@@ -3334,4 +3341,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":8,"oldestServer":0} as const;
+export const api = {"revision":9,"oldestServer":0} as const;

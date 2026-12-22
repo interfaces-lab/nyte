@@ -120,12 +120,13 @@ test("a turn's replies carry their sequences and rows, with its answer last", ()
   ]);
 });
 
-test("only the owner's own message is a prompt: a report and a late answer say what they are", () => {
+test("only the owner's own message is a prompt: a report, a job's end and a late answer say what they are", () => {
   const views = transcriptTurns({
     turns: [
       turn("entry_1", "run_1"),
       turn("entry_2", "run_1", { from: "chat_child", end: "failed" }),
       turn("entry_3", "run_2", { answers: { question: "Which branch?" } }),
+      turn("entry_4", "run_2", { job: { id: "term_1", command: "pnpm test" }, end: "failed" }),
     ],
     runs: [run("run_1", "completed"), run("run_2", "completed")],
     work: new Map(),
@@ -136,6 +137,7 @@ test("only the owner's own message is a prompt: a report and a late answer say w
     { kind: "owner" },
     { kind: "report", from: "chat_child", end: "failed" },
     { kind: "answer", question: "Which branch?" },
+    { kind: "job", command: "pnpm test", end: "failed" },
   ]);
 });
 

@@ -63,6 +63,7 @@ type terminal struct {
 	end         int64
 	done        bool
 	restored    bool
+	hungUp      atomic.Bool
 	wrote       chan struct{}
 	hasWaiters  bool
 
@@ -404,6 +405,7 @@ func (term *terminal) hangUp() {
 	default:
 	}
 
+	term.hungUp.Store(true)
 	_ = syscall.Kill(-term.PID, syscall.SIGHUP)
 
 	go func() {

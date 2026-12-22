@@ -54,9 +54,7 @@ func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text 
 
 func steered(ctx context.Context, from store.Reader, chat id.Chat) (bool, error) {
 	waiting, err := store.Inbox(ctx, from, chat)
-	return slices.ContainsFunc(waiting, func(item store.Item) bool {
-		return item.Delivery == store.DeliverySteer && item.From == nil
-	}), err
+	return slices.ContainsFunc(waiting, ownSteer), err
 }
 
 func (c *Chats) background(ctx context.Context, call *ToolCall, child id.Chat) error {

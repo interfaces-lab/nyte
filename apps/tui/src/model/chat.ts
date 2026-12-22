@@ -114,5 +114,5 @@ export function headRun(view: ChatView | null): ChatsRunView | null {
 }
 
 export function userTurns(view: ChatView | null): readonly ChatsTurn[] {
-  return (view?.turns ?? []).filter((turn) => turn.from === undefined);
+  return (view?.turns ?? []).filter((turn) => turn.from === undefined && turn.job === undefined);
 }

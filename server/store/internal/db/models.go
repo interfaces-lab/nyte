@@ -126,6 +126,7 @@ type Inbox struct {
 	Place    int64
 	Ended    string
 	Question sql.NullString
+	Job      string
 }
 
 type ReviewFile struct {

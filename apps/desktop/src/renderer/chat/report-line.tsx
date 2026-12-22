@@ -66,6 +66,14 @@ function reportWord(end: Report["end"]): string {
   }
 }
 
+function EndWord({ end }: { readonly end: Report["end"] }): ReactElement {
+  return (
+    <span {...props(end === "failed" ? [intent.danger, styles.failed] : toolLineStyles.action)}>
+      {reportWord(end)}
+    </span>
+  );
+}
+
 function WaitingNote({ waiting }: { readonly waiting: Waiting | undefined }): ReactElement | null {
   switch (waiting) {
     case "held":
@@ -103,6 +111,16 @@ export function ReportLine({
     );
   }
 
+  if (source.kind === "job") {
+    return (
+      <div {...props(toolLineStyles.line)}>
+        <EndWord end={source.end} />
+        <span {...props(truncate, toolLineStyles.details)}>{source.command}</span>
+        <WaitingNote waiting={waiting} />
+      </div>
+    );
+  }
+
   const agent = subagents?.family.rows.find((row) => row.id === source.from);
   const name = (
     <>
@@ -120,11 +138,7 @@ export function ReportLine({
         parent !== undefined && open !== undefined && toolLineStyles.clickable,
       )}
     >
-      <span
-        {...props(source.end === "failed" ? [intent.danger, styles.failed] : toolLineStyles.action)}
-      >
-        {reportWord(source.end)}
-      </span>
+      <EndWord end={source.end} />
       <span {...props(toolLineStyles.details, styles.detailsRow)}>
         {parent === undefined || open === undefined ? (
           <span {...props(truncate, styles.agent)}>{name}</span>
