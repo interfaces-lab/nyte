@@ -194,7 +194,6 @@ export const restyleContracts = {
     options: [],
     allow: ["layout", "width", "height"],
   },
-  Skeleton: placed("packages/ui/src/skeleton.tsx", ["variant", "width", "height"]),
   Card: {
     file: "packages/ui/src/card.tsx",
     options: ["variant", "padding", "gap"],

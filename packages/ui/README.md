@@ -70,7 +70,7 @@ Apps with a StyleX compiler can compile components from source. Enable the `nyte
 
 ## React Native and iOS
 
-`Avatar`, `Badge`, `Card`, `Divider`, `Kbd`, `Skeleton`, `Spinner`, `Stack`, and `Text` include React Native implementations resolved via the `react-native` export condition. They render with `react-strict-dom` (install it as a peer dependency). Import native tokens from `@nyte-ai/ui/native-tokens` and color values from `@nyte-ai/ui/platform-colors`.
+`Avatar`, `Badge`, `Card`, `Divider`, `Kbd`, `Spinner`, `Stack`, and `Text` include React Native implementations resolved via the `react-native` export condition. They render with `react-strict-dom` (install it as a peer dependency). Import native tokens from `@nyte-ai/ui/native-tokens` and color values from `@nyte-ai/ui/platform-colors`.
 
 ## Icons
 

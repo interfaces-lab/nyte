@@ -125,7 +125,7 @@ Distance encodes grouping: related elements sit closer than unrelated ones.
 - Render file paths in table cells with `TablePath` so narrow columns wrap on slashes.
 - Display each metric once at full weight instead of repeating it across cards, charts, and summaries.
 - Render missing values as a dash, not `0` (unless zero is the measured value). Empty views use `EmptyState` stating what is absent and offering the primary action to populate it.
-- Match final layout geometry during loading with `Skeleton` to prevent layout shift.
+- Never draw stand-in shapes for content that is loading. Keep or read the content ahead so it is there when the view opens, leave the area empty for a short read, and show `Loader` only once a read has taken a second. Reserve the size of an image whose dimensions are known.
 
 ## Copy
 
@@ -137,7 +137,7 @@ Distance encodes grouping: related elements sit closer than unrelated ones.
 
 ## Motion
 
-Default to static UI. Animate only to communicate state transitions, preserve spatial continuity, or confirm an action. Use `motion.*` durations/easings and `@starting-style` for entries, always with a `prefers-reduced-motion` fallback. Avoid decorative loops, pulsing dots without live state, scroll reveals, and hover-shifted imagery (`Skeleton` loading pulses indicate state, not decoration).
+Default to static UI. Animate only to communicate state transitions, preserve spatial continuity, or confirm an action. Use `motion.*` durations/easings and `@starting-style` for entries, always with a `prefers-reduced-motion` fallback. Avoid decorative loops, pulsing dots without live state, scroll reveals, and hover-shifted imagery.
 
 ## StyleX conventions
 
@@ -232,7 +232,6 @@ Inspect the rendered UI in priority order and resolve the highest-impact issues 
 - [Row](components/row.md), `@nyte-ai/ui/row`: One line of a list, such as a chat in the sidebar or a model in settings.
 - [Scroll area](components/scroll-area.md), `@nyte-ai/ui/scroll-area`: A box that scrolls its content when it doesn't fit, such as a sidebar's list or a document pane.
 - [Select](components/select.md), `@nyte-ai/ui/select`: Picks one value from a list.
-- [Skeleton](components/skeleton.md), `@nyte-ai/ui/skeleton`: Pulsing shapes that hold the place of content while it loads, laid out like the content they stand for, so nothing jumps when it arrives. React Native too.
 - [Slider](components/slider.md), `@nyte-ai/ui/slider`: Picks a value from a range by dragging a thumb along a track.
 - [Spinner](components/spinner.md), `@nyte-ai/ui/spinner`: A small moon that cycles through its phases while an AI agent works. React Native too.
 - [Stack](components/stack.md), `@nyte-ai/ui/stack`: Lays out its children in a column or a row with the same space between each pair, such as the fields of a form or a line of buttons. React Native too.

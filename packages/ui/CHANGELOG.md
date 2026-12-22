@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed Skeleton and its `./skeleton` entry. Read content ahead, and show Loader for a read that takes longer than a second.
 - Removed `above` from ToastStack. Toasts always sit in the window's bottom end corner.
 
 ## 0.1.0

@@ -319,12 +319,6 @@
       "types": "./dist/select.d.ts",
       "default": "./dist/select.js"
     },
-    "./skeleton": {
-      "react-native": "./src/skeleton.native.tsx",
-      "nyte-source": "./src/skeleton.tsx",
-      "types": "./dist/skeleton.d.ts",
-      "default": "./dist/skeleton.js"
-    },
     "./slider": {
       "nyte-source": "./src/slider.tsx",
       "types": "./dist/slider.d.ts",

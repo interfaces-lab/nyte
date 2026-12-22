@@ -125,7 +125,7 @@ Distance encodes grouping: related elements sit closer than unrelated ones.
 - Render file paths in table cells with `TablePath` so narrow columns wrap on slashes.
 - Display each metric once at full weight instead of repeating it across cards, charts, and summaries.
 - Render missing values as a dash, not `0` (unless zero is the measured value). Empty views use `EmptyState` stating what is absent and offering the primary action to populate it.
-- Match final layout geometry during loading with `Skeleton` to prevent layout shift.
+- Never draw stand-in shapes for content that is loading. Keep or read the content ahead so it is there when the view opens, leave the area empty for a short read, and show `Loader` only once a read has taken a second. Reserve the size of an image whose dimensions are known.
 
 ## Copy
 
@@ -137,7 +137,7 @@ Distance encodes grouping: related elements sit closer than unrelated ones.
 
 ## Motion
 
-Default to static UI. Animate only to communicate state transitions, preserve spatial continuity, or confirm an action. Use `motion.*` durations/easings and `@starting-style` for entries, always with a `prefers-reduced-motion` fallback. Avoid decorative loops, pulsing dots without live state, scroll reveals, and hover-shifted imagery (`Skeleton` loading pulses indicate state, not decoration).
+Default to static UI. Animate only to communicate state transitions, preserve spatial continuity, or confirm an action. Use `motion.*` durations/easings and `@starting-style` for entries, always with a `prefers-reduced-motion` fallback. Avoid decorative loops, pulsing dots without live state, scroll reveals, and hover-shifted imagery.
 
 ## StyleX conventions
 
