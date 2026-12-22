@@ -1,17 +1,22 @@
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { toast } from "@nyte-ai/ui/toast";
 import { useRef } from "react";
+import type { RefObject } from "react";
+import { errorMessage } from "../../shared/error-message.ts";
 import { EDITOR_SLOT } from "../workbench/model.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
+import type { FileEditorHandle } from "./file-editor.tsx";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 
-/** Closes a file and returns focus to the tab that asked, or the nearest one left. Its confirmation asks before a close drops unsaved changes. */
 export function useFileClosing({
   viewKey,
   pendingFile,
+  editors,
 }: {
   readonly viewKey: WorkbenchViewKey;
   readonly pendingFile: FileTab | undefined;
+  readonly editors: RefObject<Map<string, FileEditorHandle>>;
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const closeOrigin = useRef<WorkbenchTabId | undefined>(undefined);
@@ -50,7 +55,18 @@ export function useFileClosing({
       }}
       onConfirm={() => {
         closeOrigin.current = undefined;
-        fileActions.discardClose(viewKey);
+
+        if (pendingFile === undefined) return;
+        void editors.current
+          .get(pendingFile.id)
+          ?.discard()
+          .catch((cause: unknown) =>
+            toast.add({
+              type: "error",
+              title: `Couldn't discard ${pendingFile.displayPath}`,
+              description: errorMessage(cause),
+            }),
+          );
       }}
     />
   );

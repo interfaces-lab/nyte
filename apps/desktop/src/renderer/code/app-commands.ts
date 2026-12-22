@@ -6,8 +6,10 @@ import {
 } from "@nyte-ai/ui/diffs";
 import type { SupportedLanguages } from "@nyte-ai/ui/diffs";
 import type { IconName } from "@nyte-ai/ui/icon";
-import type { DocumentHandle } from "./document.tsx";
-import { codeHighlighterOptions, editorHighlighterOptions } from "./syntax-themes.ts";
+import type { IntellisenseController } from "../language/intellisense.ts";
+import { servedLanguage } from "../language/languages.ts";
+import type { DocumentHandle } from "./document-handle.ts";
+import { codeHighlighterOptions, editorHighlighterOptions } from "../editing/syntax-themes.ts";
 import { baseName } from "./format.ts";
 import { MAX_PANES, closeTab, listPanes, tabKey } from "./split-layout.ts";
 import type { SplitLayout, Tab } from "./split-layout.ts";
@@ -16,22 +18,6 @@ const FIRST_PARSE = '// note\nconst value = call(item.name, "text", 1);\n';
 
 let preloadedThemes = "";
 const preloadedLangs = new Set<SupportedLanguages>();
-
-const LSP_FAMILIES: readonly {
-  readonly id: string;
-  readonly markers?: readonly string[];
-  readonly extensions: readonly string[];
-}[] = [
-  { id: "gopls", markers: ["go.work", "go.mod"], extensions: [".go"] },
-  {
-    id: "typescript",
-    extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-  },
-  { id: "rust-analyzer", extensions: [".rs"] },
-  { id: "pyright", extensions: [".py"] },
-  { id: "sourcekit-lsp", extensions: [".swift"] },
-  { id: "clangd", extensions: [".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".m", ".mm"] },
-];
 
 export function ensureHighlighterPreloaded(langs: readonly SupportedLanguages[] = []): void {
   const fresh = [...new Set(langs)].filter((lang) => !preloadedLangs.has(lang));
@@ -53,7 +39,6 @@ export function ensureHighlighterPreloaded(langs: readonly SupportedLanguages[] 
     langs: fresh,
   })
     .then(() => {
-      // WARNING: Highlights holds every language in one module and loads nothing per language, so a language's first parse is its slowest; one is run here, off the path of the first open.
       if (editor.preferredHighlighter !== "highlights") return;
       requestIdleCallback(() => {
         const highlighter = getHighlighterIfLoaded({ theme: editor.theme });
@@ -76,32 +61,21 @@ export function preloadWorkspace(
   signal: AbortSignal,
 ): void {
   const langCounts = new Map<SupportedLanguages, number>();
-  const bestByFamily = new Map<string, { readonly path: string; readonly rank: number }>();
+  const shallowest = new Map<string, { readonly path: string; readonly depth: number }>();
 
   for (const path of files) {
-    if (path.endsWith("/")) continue;
     const fileName = baseName(path);
-    const base = fileName.toLowerCase();
     const shikiLang = getFiletypeFromFileName(fileName);
 
     if (shikiLang !== "text") {
       langCounts.set(shikiLang, (langCounts.get(shikiLang) ?? 0) + 1);
     }
 
+    const language = servedLanguage(fileName);
     const depth = path.split("/").length;
 
-    for (const family of LSP_FAMILIES) {
-      const isMarker = family.markers?.includes(base) === true;
-      const matchesExt = family.extensions.some((suffix) => base.endsWith(suffix));
-
-      if (!isMarker && !matchesExt) continue;
-      const rank = depth * 2 + (isMarker ? 0 : 1);
-      const current = bestByFamily.get(family.id);
-
-      if (current === undefined || rank < current.rank) {
-        bestByFamily.set(family.id, { path, rank });
-      }
-      break;
+    if (language !== undefined && depth < (shallowest.get(language)?.depth ?? Infinity)) {
+      shallowest.set(language, { path, depth });
     }
   }
 
@@ -112,8 +86,8 @@ export function preloadWorkspace(
       .map(([lang]) => lang),
   );
 
-  const targets = [...bestByFamily.values()]
-    .toSorted((left, right) => left.rank - right.rank)
+  const targets = [...shallowest.values()]
+    .toSorted((left, right) => left.depth - right.depth)
     .slice(0, 3);
 
   for (const target of targets) {
@@ -128,9 +102,9 @@ export function connectionStateText(state: ConnectionState): string {
     case "connecting":
       return "Connecting to the Nyte server…";
     case "open":
-      return state.sameSchema
+      return state.fit === "fits"
         ? `Nyte server ${state.server.version}`
-        : `Nyte server ${state.server.version} runs another version of the API`;
+        : `Nyte server ${state.server.version} is too ${state.fit === "update_server" ? "old" : "new"} for this version of Nyte`;
     case "away":
       return `The Nyte server is away: ${state.reason}`;
     case "refused":
@@ -163,7 +137,6 @@ interface CommandSpecsInput {
   readonly zoomed: boolean;
   readonly sidebarOpen: boolean;
   readonly chatOpen: boolean;
-  /** How many files have agents' edits waiting for review. */
   readonly reviewing?: number;
 }
 
@@ -357,24 +330,25 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
   return rows.map(spec);
 }
 
-const DOCUMENT_COMMANDS: Readonly<Record<string, (document: DocumentHandle) => void>> = {
-  "go-to-definition": (document) => document.goToDefinition(),
-  "go-to-type-definition": (document) => document.goToTypeDefinition(),
-  "go-to-implementation": (document) => document.goToImplementation(),
-  "find-references": (document) => document.findReferences(),
-  "call-hierarchy": (document) => document.callHierarchy(),
-  "parameter-hints": (document) => document.parameterHints(),
-  "format-document": (document) => void document.format(),
-  "rename-symbol": (document) => document.rename(),
-  "quick-fix": (document) => document.codeActions(),
-  "trigger-completion": (document) => document.triggerCompletion(),
+const LANGUAGE_COMMANDS: Readonly<
+  Record<string, Exclude<keyof IntellisenseController["actions"], "loadSymbols">>
+> = {
+  "go-to-definition": "goToDefinition",
+  "go-to-type-definition": "goToTypeDefinition",
+  "go-to-implementation": "goToImplementation",
+  "find-references": "findReferences",
+  "call-hierarchy": "showCallHierarchy",
+  "parameter-hints": "triggerParameterHints",
+  "format-document": "formatDocument",
+  "rename-symbol": "startRename",
+  "quick-fix": "openCodeActions",
+  "trigger-completion": "triggerCompletion",
 };
 
-/** Runs a command that acts on the focused editor's document, by the name the menus send. */
 export function runDocumentCommand(document: DocumentHandle | undefined, command: string): void {
-  if (document !== undefined && Object.hasOwn(DOCUMENT_COMMANDS, command)) {
-    DOCUMENT_COMMANDS[command]?.(document);
-  }
+  const action = LANGUAGE_COMMANDS[command];
+
+  if (action !== undefined) void document?.actions()[action]();
 }
 
 export function closeDeletedTabs(layout: SplitLayout, deletedPath: string): SplitLayout {

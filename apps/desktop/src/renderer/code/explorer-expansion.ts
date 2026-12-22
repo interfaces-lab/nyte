@@ -18,8 +18,10 @@ export interface ExpansionSource {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-interface ExpansionMemory {
-  readonly keepOpen: (paths: readonly string[]) => readonly string[];
+export interface ExpansionMemory {
+  readonly folders: () => readonly string[];
+  /** The open folders among `paths`. When `paths` is the whole listing, the others are forgotten. */
+  readonly keepOpen: (paths: readonly string[], whole?: boolean) => readonly string[];
   readonly attach: (tree: ExpansionSource) => () => void;
   readonly clear: () => void;
 }
@@ -62,9 +64,12 @@ export function createExpansionMemory(folder: string): ExpansionMemory {
   };
 
   return {
-    keepOpen(paths) {
+    folders: () => [...open],
+    keepOpen(paths, whole = true) {
       sync();
-      const directories = listDirectories(paths);
+      const directories = open.size === 0 ? open : listDirectories(paths);
+
+      if (!whole) return [...open].filter((directory) => directories.has(directory));
 
       for (const directory of open) {
         if (!directories.has(directory)) {

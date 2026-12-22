@@ -15,28 +15,25 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
-import { editorTabStyles } from "../editor/editor-tabs.stylex.ts";
-import { opensAsMarkdown } from "../editor/markdown-parse.ts";
+import { editorTabStyles } from "../editing/editor-tabs.stylex.ts";
+import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { usePane, usePaneActions, usePaneFocusTarget } from "../layout/pane-layout.tsx";
-import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../shell/pane-chrome.tsx";
+import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../chrome/pane-chrome.tsx";
+import type { DocumentState } from "../editing/document-session.ts";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import { DiffDocumentView } from "./diff-document.tsx";
 import type { DiffDocumentHandle } from "./diff-document.tsx";
 import { DocumentView } from "./document.tsx";
-import type {
-  DocumentDiagnostics,
-  DocumentHandle,
-  DocumentState,
-  MarkdownView,
-} from "./document.tsx";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
+import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { FindBar } from "./find-bar.tsx";
 import { baseName } from "./format.ts";
-import type { DefinitionTarget } from "./lsp.ts";
+import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { activeTab, tabKey, tabTitle } from "./split-layout.ts";
 import type { DiffStyle, Pane, Tab } from "./split-layout.ts";
-import type { DocumentSymbol } from "./symbols.ts";
+import type { DocumentSymbol } from "../language/symbols.ts";
 import { TabBoundary } from "./tab-boundary.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
 import type { DropTarget } from "./tab-drag.ts";
@@ -45,7 +42,7 @@ const CLEAN: DocumentState = {
   dirty: false,
   deleted: false,
   conflict: false,
-  diagnostics: { errors: 0, warnings: 0, items: [] },
+  disk: "",
 };
 
 function TerminalSlot({ host }: { readonly host: HTMLElement }): ReactElement {
@@ -156,7 +153,6 @@ export function EditorPane({
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
   readonly onDiagnosticsChange: (path: string, diagnostics: DocumentDiagnostics) => void;
-  /** The outline of each open file, by path. */
   readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
   readonly onSymbolsChange: (path: string, symbols: readonly DocumentSymbol[]) => void;
   readonly onDocumentOpened?: (path: string, document: DocumentHandle) => void;
@@ -164,10 +160,10 @@ export function EditorPane({
   readonly terminalOpen: boolean;
   readonly terminalHost: (id: string) => HTMLElement;
   readonly onToggleTerminal: () => void;
-  /** The docked chat's toggle, beside the terminal's. */
   readonly chat?: { readonly open: boolean; readonly onToggle: () => void };
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<string, number>>(new Map());
   const [reviews, setReviews] = useState<ReadonlyMap<string, number>>(new Map());
   const [views, setViews] = useState<ReadonlyMap<string, MarkdownView>>(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
@@ -209,6 +205,7 @@ export function EditorPane({
   const pruneFileTab = (path: string): void => {
     opened.current.delete(path);
     setStates((before) => pruneMapKey(before, path));
+    setErrors((before) => pruneMapKey(before, path));
     setReviews((before) => pruneMapKey(before, path));
     setViews((before) => pruneMapKey(before, path));
     onDocumentClosed?.(path);
@@ -318,7 +315,7 @@ export function EditorPane({
                           <span {...props(styles.suffix)}>{toReview} to review</span>
                         )}
                         {state.deleted && <span {...props(styles.suffix)}>deleted</span>}
-                        {state.diagnostics.errors > 0 && (
+                        {tab.kind === "file" && (errors.get(tab.path) ?? 0) > 0 && (
                           <span
                             aria-hidden="true"
                             {...props(surfaceTheme.red, editorTabStyles.dirty)}
@@ -580,8 +577,11 @@ export function EditorPane({
                       settings={settings}
                       onState={(state) => {
                         setStates((before) => new Map(before).set(tab.path, state));
-                        onDiagnosticsChange(tab.path, state.diagnostics);
                         if (state.dirty && tab.preview === true) onPinTab(key);
+                      }}
+                      onDiagnostics={(diagnostics) => {
+                        setErrors((before) => new Map(before).set(tab.path, diagnostics.errors));
+                        onDiagnosticsChange(tab.path, diagnostics);
                       }}
                       onCursor={(cursor) =>
                         cursorStore.set(documentSlotKey(pane.id, tab.path), cursor)

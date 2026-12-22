@@ -1,10 +1,12 @@
 import type { FileTree, FileTreeBatchOperation, GitStatusEntry } from "@nyte-ai/ui/trees";
 import type { WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
-import type { DragHold } from "../editor/tree-drop.ts";
+import type { DragHold } from "../editing/tree-drop.ts";
 import { treeStatus } from "./git-pierre.ts";
 
 interface TreeFilesEvent {
   readonly snapshot: boolean;
+  /** A snapshot of only the rows to draw first, before the whole listing. */
+  readonly preview?: boolean;
   readonly files: readonly string[];
   readonly ignored: readonly string[];
   readonly removed: readonly string[];
@@ -18,7 +20,6 @@ interface TreeStatusEvent {
 export interface TreeFeed {
   files(event: TreeFilesEvent): void;
   status(event: TreeStatusEvent): void;
-  /** Reads an ignored folder again each time it is reopened, so what it shows is never stale. */
   expanded(path: string, expanded: boolean): void;
   dispose(): void;
 }
@@ -27,8 +28,7 @@ export function createTreeFeed(
   model: FileTree,
   folder: string,
   options: {
-    readonly keepOpen?: (paths: readonly string[]) => readonly string[];
-    /** While it holds, listings wait: a change to the tree's paths would end the drag. */
+    readonly keepOpen?: (paths: readonly string[], whole: boolean) => readonly string[];
     readonly drag?: DragHold;
     readonly list?: (directory: string, signal: AbortSignal) => Promise<readonly string[]>;
   } = {},
@@ -93,7 +93,7 @@ export function createTreeFeed(
         unloadedDirectories: event.ignored.filter((path) => path.endsWith("/")),
         ...(options.keepOpen === undefined
           ? {}
-          : { initialExpandedPaths: options.keepOpen(paths) }),
+          : { initialExpandedPaths: options.keepOpen(paths, event.preview !== true) }),
       });
       model.setGitStatus(
         [...new Set([...statuses.keys(), ...ignored])].flatMap((path) => shown(path) ?? []),

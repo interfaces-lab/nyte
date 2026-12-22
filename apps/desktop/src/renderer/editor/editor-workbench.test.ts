@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { createMentionSuggestionRanking } from "../composer/suggestion-ranking.ts";
-import { mentionFile } from "../feeds/use-folder-files.ts";
+import { mentionFile } from "../lib/use-folder-files.ts";
 import { tabSlot } from "../workbench/model.ts";
 import { absolutePath, fileAddress } from "../workbench/paths.ts";
 import { createWorkbenchStore } from "../workbench/store.ts";
 import { workbenchStripTabs } from "../workbench/workbench-tab-strip.tsx";
-import { fileDocument } from "./file-reads.ts";
 import { createFileTabStore } from "./file-store.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 
@@ -71,29 +70,6 @@ describe("the Editor in the workbench", () => {
       path: "src/a.ts",
     });
     assert.deepEqual(fileAddress("/elsewhere/c.ts", key), { folder: "/elsewhere", path: "c.ts" });
-  });
-
-  test("files.read content becomes text, binary, too large or missing", () => {
-    assert.deepEqual(fileDocument("/w/a", { text: "hi", size: 2, version: "v1" }), {
-      kind: "text",
-      path: "/w/a",
-      contents: "hi",
-      version: "v1",
-    });
-    assert.deepEqual(fileDocument("/w/e", { size: 0, version: "v0" }), {
-      kind: "text",
-      path: "/w/e",
-      contents: "",
-      version: "v0",
-    });
-    assert.equal(fileDocument("/w/b", { binary: true, size: 9, version: "v" }).kind, "binary");
-    assert.deepEqual(fileDocument("/w/l", { size: 99, limit: 10 }), {
-      kind: "large",
-      path: "/w/l",
-      size: 99,
-      limit: 10,
-    });
-    assert.equal(fileDocument("/w/m", { absent: true, size: 0 }).kind, "missing");
   });
 
   test("git paths from the repository's root become paths in a folder inside it", () => {

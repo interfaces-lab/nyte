@@ -1,18 +1,14 @@
 import type { FileTree } from "@nyte-ai/ui/trees";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fuzzyScore } from "@nyte-ai/sdk/view";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { TreePaths } from "../workbench/tree-paths.ts";
 
-/** Which files the explorer lists: all of them, or only the changed ones. */
 export type Scope = "all" | "changed";
 
-/** Keeps the tree's rows in step with the listing, and moves to a path once its row is shown. */
 export function useShownPaths({
   model,
-  files,
-  changes,
+  paths,
   scope,
   filter,
   revealPath,
@@ -20,8 +16,8 @@ export function useShownPaths({
   activePath,
 }: {
   readonly model: FileTree;
-  readonly files: readonly MentionFile[] | undefined;
-  readonly changes: readonly WorktreeFile[];
+  /** What {@linkcode treePaths} shows of the folder, or undefined until it is listed. */
+  readonly paths: readonly string[] | undefined;
   readonly scope: Scope;
   readonly filter: string;
   readonly revealPath: string | undefined;
@@ -41,9 +37,9 @@ export function useShownPaths({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes path changes into the imperative Pierre tree
   useLayoutEffect(() => {
-    shown.sync(model, treePaths(files, changes, scope, filter));
+    shown.sync(model, paths ?? []);
 
-    if (files === undefined) return;
+    if (paths === undefined) return;
 
     if (expandedFilter.current.scope === scope && expandedFilter.current.filter === filter) return;
     expandedFilter.current = { scope, filter };
@@ -55,7 +51,7 @@ export function useShownPaths({
 
       if (item !== null && "expand" in item) item.expand();
     }
-  }, [model, shown, files, changes, scope, filter]);
+  }, [model, shown, paths, scope, filter]);
 
   const revealed = useRef(0);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reveals the requested path once the Pierre tree has it
@@ -65,7 +61,7 @@ export function useShownPaths({
     if (!shown.has(revealPath)) return;
     revealed.current = revealRevision;
     revealTreePath(model, revealPath);
-  }, [model, shown, files, scope, filter, revealPath, revealRevision]);
+  }, [model, shown, paths, revealPath, revealRevision]);
 
   const pendingRename = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- names a completed copy only after the refreshed index has added its row
@@ -76,18 +72,19 @@ export function useShownPaths({
     revealTreePath(model, path);
 
     if (model.startRenaming(path)) pendingRename.current = undefined;
-  }, [model, shown, files, scope, filter]);
+  }, [model, shown, paths]);
 
   const followed = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- follows file activation without moving keyboard focus out of the editor
   useLayoutEffect(() => {
-    if (files === undefined || followed.current === activePath) return;
+    if (paths === undefined || followed.current === activePath) return;
+    if (activePath !== undefined && !shown.has(activePath)) return;
     followed.current = activePath;
 
-    if (activePath === undefined || !shown.has(activePath)) return;
+    if (activePath === undefined) return;
     expandAncestors(model, activePath);
     model.scrollToPath(activePath, { offset: "nearest", focus: false });
-  }, [model, shown, files, activePath, scope, filter]);
+  }, [model, shown, paths, activePath]);
 
   return {
     collapseFolders,
@@ -97,25 +94,24 @@ export function useShownPaths({
   };
 }
 
-/** The paths the tree shows for a scope and a filter. */
 export function treePaths(
-  files: readonly MentionFile[] | undefined,
+  paths: readonly string[],
   changes: readonly WorktreeFile[],
   scope: Scope,
   filter: string,
 ): readonly string[] {
-  const changed = new Set(changes.map((change) => change.path));
   const needle = filter.trim();
 
-  return (files ?? [])
-    .map((file) => file.displayPath)
-    .filter(
-      (path) =>
-        (scope === "all" || changed.has(path)) &&
-        (needle === "" ||
-          (!path.endsWith("/") &&
-            fuzzyScore(path.slice(path.lastIndexOf("/") + 1), needle) !== undefined)),
-    );
+  if (scope === "all" && needle === "") return paths;
+  const changed = new Set(changes.map((change) => change.path));
+
+  return paths.filter(
+    (path) =>
+      (scope === "all" || changed.has(path)) &&
+      (needle === "" ||
+        (!path.endsWith("/") &&
+          fuzzyScore(path.slice(path.lastIndexOf("/") + 1), needle) !== undefined)),
+  );
 }
 
 function revealTreePath(model: FileTree, path: string): void {

@@ -12,32 +12,36 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import { useGitFeed } from "@nyte-ai/sdk/react";
+import { browserBridge } from "../browser/browser-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { WORKBENCH_KINDS } from "../workbench/model.ts";
+import { openPreview } from "../browser/browser-kind.ts";
+import { EDITOR } from "../workbench/base-kinds.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { absolutePath } from "../workbench/paths.ts";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { DiscardChanges } from "./discard-changes.tsx";
 import { EditorEmptyState } from "./editor-empty-state.tsx";
 import { EditorSidebar, SidebarToggles, useSidebarTab } from "./editor-sidebar.tsx";
 import { EditorTabs } from "./editor-tabs.tsx";
-import { useEditorText } from "./editor-texts.ts";
+import { useOpenDocument } from "./open-documents.ts";
 import { useExplorerVisibility } from "./explorer-visibility.ts";
 import { useFileClosing } from "./file-closing.tsx";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import { FileOptionsMenu } from "./file-options-menu.tsx";
 import { FilePalette } from "./file-palette.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
+import type { FileTab } from "./file-store.ts";
 import { FileBreadcrumbs } from "./file-breadcrumbs.tsx";
 import { FileTabPanel } from "./file-tab-panel.tsx";
 import type { ExplorerHandle } from "./files-explorer.tsx";
 import { useFolderListing } from "./folder-listing.ts";
-import { opensAsMarkdown } from "./markdown-parse.ts";
-import { findSymbols } from "./outline.ts";
+import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { openCode } from "../shell/open-code.tsx";
+import { openCode } from "./open-code.tsx";
+import { PaneAction } from "../chrome/pane-chrome.tsx";
 
 const styles = create({
   panel: {
@@ -65,10 +69,6 @@ const styles = create({
   },
 });
 
-/**
- * The workbench's Editor tab: the open files' tabs, the shown file's editor, and the folder's
- * explorer beside them. Warms up the syntax highlighter on mount so the first file paints sooner.
- */
 export function EditorPanel({
   connection,
   viewKey,
@@ -121,20 +121,16 @@ export function EditorPanel({
   });
 
   const [palette, setPalette] = useState<string>();
-  const activeContents = useEditorText(viewKey, activeFile?.path);
-
-  const symbols =
-    activeFile === undefined || activeContents === undefined
-      ? []
-      : findSymbols(activeFile.path, activeContents);
+  const activeDocument = useOpenDocument(viewKey, activeFile?.path);
+  const editors = useRef(new Map<string, FileEditorHandle>());
 
   const { panelRef, closeFile, confirmation } = useFileClosing({
     viewKey,
     pendingFile: tabs.pendingClose,
+    editors,
   });
 
   useRememberActiveFile({ viewKey, activeFile, tabs: tabs.tabs, shown });
-  const editors = useRef(new Map<string, FileEditorHandle>());
   const [discardPath, setDiscardPath] = useState<string>();
   const menuRef = useRef<HTMLButtonElement>(null);
   const [copyError, setCopyError] = useState<string>();
@@ -145,6 +141,9 @@ export function EditorPanel({
       .then(() => setCopyError(undefined))
       .catch((cause: unknown) => setCopyError(errorMessage(cause)));
   };
+
+  const openFromFolder = (path: string): void =>
+    fileActions.open(viewKey, { path: absolutePath(path, workspace.path), preview: true });
 
   const navigation = (
     <>
@@ -171,10 +170,8 @@ export function EditorPanel({
     <FileBreadcrumbs
       path={activeFile?.displayPath}
       external={activeFile?.external === true}
-      files={files.data}
-      onOpen={(file) => {
-        if (file.kind === "file") fileActions.open(viewKey, { path: file.path, preview: true });
-      }}
+      paths={files.paths ?? []}
+      onOpen={openFromFolder}
     />
   );
 
@@ -216,14 +213,35 @@ export function EditorPanel({
     </>
   );
 
+  const preview = async (file: FileTab): Promise<void> => {
+    if (file.dirty && (await editors.current.get(file.id)?.save()) !== true) return;
+    openPreview(viewKey, file.path);
+  };
+
   const actions = (
     <>
+      {browserBridge() !== undefined &&
+        activeFile?.external === false &&
+        /\.html?$/iu.test(activeFile.path) && (
+          <PaneAction
+            label="Open in Browser"
+            icon="globe"
+            onClick={() => void preview(activeFile)}
+          />
+        )}
+      {window.nyteCode !== undefined && (
+        <PaneAction
+          label="Open in Nyte Code"
+          icon="code-brackets"
+          disabled={activeFile?.external === true}
+          onClick={() => void openCode(viewKey)}
+        />
+      )}
       <FileOptionsMenu
         activeFile={activeFile}
         editors={editors}
         menuRef={menuRef}
         onCopyPath={copyPath}
-        {...(window.nyteCode === undefined ? {} : { onOpenInCode: () => void openCode(viewKey) })}
         onDiscard={setDiscardPath}
       />
       <SidebarToggles explorerShown={explorerShown} sidebar={sidebar} onToggle={toggleSidebar} />
@@ -234,7 +252,7 @@ export function EditorPanel({
     <section
       ref={panelRef}
       data-editor-panel
-      aria-label={WORKBENCH_KINDS.editor.label}
+      aria-label={EDITOR.label}
       {...props(styles.panel, treeStatusTheme)}
       onMouseUp={(event) => {
         if (!shown || (event.button !== 3 && event.button !== 4)) return;
@@ -328,10 +346,11 @@ export function EditorPanel({
           <div data-editor-groups {...props(styles.editors)}>
             {activeFile === undefined && (
               <EditorEmptyState
-                files={files.data}
+                files={files.files}
+                loading={files.loading && files.error === null}
                 changes={changes}
                 explorerVisible={explorerShown && sidebar.tab === "explorer"}
-                onOpen={(file) => fileActions.open(viewKey, { path: file.path, preview: true })}
+                onOpen={openFromFolder}
                 onShowExplorer={() => sidebar.show("explorer")}
                 onSearch={() => sidebar.show("search")}
                 searchKeys={mac ? ["⇧", "⌘", "F"] : ["Shift", "Ctrl", "F"]}
@@ -358,7 +377,7 @@ export function EditorPanel({
             workspace={workspace}
             files={files}
             changes={changes}
-            outline={{ file: activeFile, symbols }}
+            outline={{ file: activeFile, document: activeDocument }}
             sidebar={sidebar}
             searchRef={searchRef}
             explorer={explorer}
@@ -373,8 +392,7 @@ export function EditorPanel({
         files={files}
         recent={tabs.recent}
         activeFile={activeFile}
-        activeContents={activeContents}
-        symbols={symbols}
+        document={activeDocument}
         onQueryChange={(query) => {
           setPalette(query);
 

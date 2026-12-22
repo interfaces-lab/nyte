@@ -34,7 +34,7 @@ import type { ReactElement, RefObject } from "react";
 import { addToChat, NO_CHAT, receiveChatExcerpts } from "../composer/add-to-chat.ts";
 import { useListedDrafts } from "../composer/drafts.ts";
 import type { ComposerFocus } from "../composer/composer.tsx";
-import { referenceOpener } from "../editor/reference-opener.ts";
+import { referenceOpener } from "../editing/reference-opener.ts";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import type { Persisted } from "../lib/persisted.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";

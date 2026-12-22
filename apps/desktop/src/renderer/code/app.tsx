@@ -18,13 +18,13 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
-import { editorSettings, useEditorSetting } from "../editor/editor-settings.ts";
+import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openSettings } from "../settings/open-settings.ts";
-import { titlebarStyles } from "../shell/titlebar.stylex.ts";
-import { cardSurface } from "../shell/pane-chrome.tsx";
-import { WindowHead } from "../shell/titlebar.tsx";
-import { WindowShell } from "../shell/window-shell.tsx";
+import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
+import { cardSurface } from "../chrome/pane-chrome.tsx";
+import { WindowHead } from "../chrome/titlebar.tsx";
+import { WindowShell } from "../chrome/window-shell.tsx";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { Sidebar } from "./sidebar.tsx";
 import {
@@ -35,17 +35,18 @@ import {
   shortcutCommand,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
-import { COMPOSER_ANCHOR } from "../screens/chat-dock.stylex.ts";
 import { WindowSwitch } from "../shell/window-switch.tsx";
 import { ChatDock, useChatDock } from "./chat-dock.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
-import { createEditor, dropPrimed, primeDocument } from "./document.tsx";
-import type { DocumentDiagnostics, DocumentHandle } from "./document.tsx";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
+import type { DocumentHandle } from "./document-handle.ts";
+import { primeDocument, takePrimed } from "./document-prime.ts";
+import { createEditor } from "../editing/pierre-editor.ts";
 import { Explorer } from "./explorer.tsx";
 import type { ExplorerCreateSignal } from "./explorer.tsx";
 import { baseName } from "./format.ts";
-import type { DefinitionTarget, DiagnosticItem } from "./lsp.ts";
+import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { OutlineSection } from "./outline.tsx";
 import { PaneStage } from "./pane-stage.tsx";
 import { ProblemsPanel } from "./problems-panel.tsx";
@@ -72,7 +73,7 @@ import {
 import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
 import { useTerminals, windowTerminals, withKeptTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
-import type { DocumentSymbol } from "./symbols.ts";
+import type { DocumentSymbol } from "../language/symbols.ts";
 import { pruneMapKey, useWindowTabDrag } from "./tab-drag.ts";
 import type {
   AcceptTabEvent,
@@ -106,9 +107,7 @@ const SIDEBAR_VIEWS: readonly {
 export interface HostBridge {
   readonly openFolder: () => Promise<void>;
   readonly onCommand: (listener: (command: string) => void) => () => void;
-  /** A file opened from Finder, the Dock or a switch, by its path inside the folder. */
   readonly onOpenFile?: (listener: (path: string, line?: number) => void) => () => void;
-  /** Shows the chat window, on `chat` when given. */
   readonly openNyte?: (chat?: IdChat) => void;
   readonly windows?: WindowDragBridge;
 }
@@ -132,7 +131,6 @@ export function App({
   readonly host?: HostBridge;
   readonly initialTab?: DocumentTab;
   readonly initialSidebarOpen?: boolean;
-  /** The file or diff in front changed, for the window to open it again after a reload. */
   readonly onTabShown?: (tab: DocumentTab | undefined) => void;
 }): ReactElement {
   const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
@@ -472,7 +470,7 @@ export function App({
 
     void primeDocument(connection, folder, path).then(() => {
       flushSync(() => openTargetTab(tab, options));
-      dropPrimed(folder, path);
+      takePrimed(folder, path)?.stop.abort();
     });
   };
 
@@ -817,6 +815,7 @@ export function App({
         <CommandMenu
           query={paletteQuery}
           files={workspace.files}
+          filesLoading={workspace.loading}
           commands={commands}
           symbols={activeSymbols}
           workspaceSymbols={workspaceSymbols}
@@ -842,7 +841,7 @@ export function App({
             pointer={tabDrag.pointer}
           />
         )}
-        <ToastStack above={COMPOSER_ANCHOR} />
+        <ToastStack />
         <WindowHead
           sidebarOpen={sidebarOpen}
           mac={mac}

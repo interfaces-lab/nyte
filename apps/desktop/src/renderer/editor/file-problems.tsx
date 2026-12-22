@@ -6,7 +6,8 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { LanguageDiagnostic } from "./language-types.ts";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
+import type { DiagnosticItem } from "../language/lsp.ts";
 
 const styles = create({
   counts: { display: "inline-flex", alignItems: "center", gap: space.s1 },
@@ -15,24 +16,16 @@ const styles = create({
   item: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
 });
 
-/**
- * The file's problems in its status bar: how many errors and warnings its language server reports,
- * and a menu of each that goes to its place.
- */
 export function FileProblems({
   problems,
   onGoTo,
 }: {
-  readonly problems: readonly LanguageDiagnostic[];
-  readonly onGoTo: (problem: LanguageDiagnostic) => void;
+  readonly problems: DocumentDiagnostics;
+  readonly onGoTo: (problem: DiagnosticItem) => void;
 }): ReactElement {
-  const errors = problems.filter((problem) => problem.severity === "error").length;
-  const warnings = problems.filter((problem) => problem.severity === "warning").length;
-
-  const sorted = problems.toSorted(
-    (left, right) =>
-      left.range.start.line - right.range.start.line ||
-      left.range.start.utf16Column - right.range.start.utf16Column,
+  const { errors, warnings } = problems;
+  const sorted = problems.items.toSorted(
+    (left, right) => left.line - right.line || left.column - right.column,
   );
 
   return (
@@ -60,10 +53,10 @@ export function FileProblems({
         ) : (
           sorted.map((problem) => (
             <MenuItem
-              key={`${String(problem.range.start.line)}:${String(problem.range.start.utf16Column)}:${problem.source ?? ""}:${problem.code ?? ""}:${problem.message}`}
+              key={`${String(problem.line)}:${String(problem.column)}:${problem.source ?? ""}:${problem.code ?? ""}:${problem.message}`}
               layout="plain"
               title={problem.message}
-              meta={`Ln ${String(problem.range.start.line + 1)}`}
+              meta={`Ln ${String(problem.line)}`}
               onClick={() => onGoTo(problem)}
             >
               <span {...props(styles.item)}>

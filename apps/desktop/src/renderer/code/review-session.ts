@@ -6,8 +6,8 @@ import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
 import { addToChat, NO_CHAT } from "../composer/add-to-chat.ts";
-import { replaceContents } from "../editor/outside-edits.ts";
-import { adoptSheet } from "./document-dom.ts";
+import { replaceContents } from "../editing/outside-edits.ts";
+import { adoptSheet } from "../editing/pierre-editor.ts";
 import type { ReviewFeed, ReviewJump } from "./review-feed.ts";
 import {
   hunkAtLine,

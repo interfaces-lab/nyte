@@ -6,34 +6,25 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { revealSelection, wholeLineSelection } from "./editor-selection.ts";
-import { documentEditor, latestValue } from "./file-code-view.tsx";
+import type { DocumentSession } from "../editing/document-session.ts";
+import { latestValue } from "../editing/pierre-editor.ts";
 import type { ItemEditor, ItemEditorCallbacks } from "./file-code-view.tsx";
-import type { DocumentEditor, FileBuffer } from "./file-document.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab, FileTarget } from "./file-store.ts";
 
-interface Attachment {
-  readonly editor: ItemEditor;
-  readonly source: DocumentEditor;
-}
-
-/**
- * The tab's session with its imperative editor: attaching it to the buffer, applying the tab's navigation and
- * keyboard focus, keeping its scroll for the next attach, and giving its view state to the file store.
- */
 export function useEditorSession(input: {
   readonly viewKey: WorkbenchViewKey;
   readonly editKey: string;
   readonly file: FileTab;
   readonly active: boolean;
-  readonly buffer: FileBuffer;
+  readonly document: DocumentSession;
   readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
   readonly root: RefObject<HTMLDivElement | null>;
   readonly showCaret: (selection: EditorSelection | undefined, revision: number) => void;
   readonly markers: () => Marker[];
   readonly select: (selections: readonly EditorSelection[], revision: number) => void;
 }) {
-  const { viewKey, editKey, file, active, buffer, viewer, root, showCaret } = input;
+  const { viewKey, editKey, file, active, document, viewer, root, showCaret } = input;
   const navigationRevision = file.navigationRevision;
 
   const navigation = useRef({ active, revision: navigationRevision, target: file.target });
@@ -42,7 +33,7 @@ export function useEditorSession(input: {
 
   const scrollTop = useRef(0);
 
-  const attached = useRef<Attachment>(undefined);
+  const attached = useRef<ItemEditor>(undefined);
 
   useMountEffect(() =>
     fileActions.track(file.id, () => {
@@ -118,11 +109,9 @@ export function useEditorSession(input: {
   };
 
   const attachEditor = (editor: ItemEditor): void => {
-    if (editor.getFile() === undefined || attached.current?.editor === editor) return;
-    const source = documentEditor(editor);
-
-    attached.current = { editor, source };
-    buffer.attach(source);
+    if (editor.getFile() === undefined || attached.current === editor) return;
+    attached.current = editor;
+    document.attached();
     editor.setMarkers(input.markers());
     showCaret(editor.getViewState().selections?.at(-1), navigation.current.revision);
 
@@ -149,14 +138,14 @@ export function useEditorSession(input: {
   // oxlint-disable-next-line nyte-code/no-direct-effect -- applies line navigation to the imperative editor before paint
   useLayoutEffect(() => {
     navigation.current = { active, revision: navigationRevision, target: file.target };
-    const editor = attached.current?.editor;
+    const editor = attached.current;
 
     if (editor !== undefined) showCurrentTarget(editor);
   }, [active, file.path, file.target, navigationRevision]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the keyboard to the imperative editor once it is attached
   useLayoutEffect(() => {
-    const editor = attached.current?.editor;
+    const editor = attached.current;
 
     if (active && editor !== undefined && fileActions.takeFocus(file.id)) {
       takeCurrentKeyboard(editor);
@@ -169,13 +158,11 @@ export function useEditorSession(input: {
     scrolled: (top: number): void => {
       scrollTop.current = top;
     },
-    release: (editor: ItemEditor): Attachment | undefined => {
-      const held = attached.current;
-
-      if (held === undefined || held.editor !== editor) return undefined;
+    release: (editor: ItemEditor): boolean => {
+      if (attached.current !== editor) return false;
       attached.current = undefined;
 
-      return held;
+      return true;
     },
   };
 }

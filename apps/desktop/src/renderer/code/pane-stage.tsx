@@ -7,13 +7,14 @@ import { PaneLayout } from "../layout/pane-layout.tsx";
 import type { DropPreview } from "../layout/pane-layout.tsx";
 import type { Edge, LayoutAction } from "../layout/tree.ts";
 import { CARD_GAP, cardDrop, cardPane } from "../shell/pane-chrome.tsx";
-import type { DocumentDiagnostics, DocumentHandle } from "./document.tsx";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
+import type { DocumentHandle } from "./document-handle.ts";
 import { EditorPane } from "./editor.tsx";
-import type { DefinitionTarget } from "./lsp.ts";
+import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { MAX_PANES, activeTab } from "./split-layout.ts";
 import type { DiffStyle, Pane, PaneTabs, SplitLayout, Tab } from "./split-layout.ts";
-import type { DocumentSymbol } from "./symbols.ts";
+import type { DocumentSymbol } from "../language/symbols.ts";
 import type { DropTarget } from "./tab-drag.ts";
 
 interface StageCallbacks {

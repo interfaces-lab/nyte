@@ -1,3 +1,4 @@
+import { adoptSheet } from "../editing/pierre-editor.ts";
 import { textmateEditorThemes } from "@nyte-ai/ui/code-themes";
 import { getHighlighterIfLoaded } from "@nyte-ai/ui/diffs";
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
@@ -60,9 +61,7 @@ export class SemanticColoring {
     this.root = root;
     this.unpaintAll();
 
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
+    adoptSheet(host, sheet);
 
     this.observer = new MutationObserver(() => this.schedulePaint());
     this.observer.observe(root, { childList: true, subtree: true, characterData: true });

@@ -1,6 +1,6 @@
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
-import { Editor } from "@nyte-ai/ui/diffs/edit";
 import type {
+  Editor,
   EditorChange,
   EditorOptions,
   EditorSelection,
@@ -11,55 +11,42 @@ import type { CodeViewHandle, CodeViewItem, CodeViewReactOptions } from "@nyte-a
 import { Button } from "@nyte-ai/ui/button";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import { EDITOR_KEYMAP } from "./editor-keymap.ts";
-import { colorChanges, editorWidgetSheet, paintEditorTheme } from "./editor-view-options.ts";
-import type { ThemedFile } from "./editor-view-options.ts";
-import { flatLength } from "./file-document.ts";
-import type { DocumentEditor, FileBuffer } from "./file-document.ts";
+import { adoptSheet, createEditor, fileEditorOptions } from "../editing/pierre-editor.ts";
+import type { IntellisenseController } from "../language/intellisense.ts";
+import {
+  colorChanges,
+  editorWidgetSheet,
+  paintEditorTheme,
+} from "../editing/editor-view-options.ts";
+import type { ThemedFile } from "../editing/editor-view-options.ts";
 import type { FileTab } from "./file-store.ts";
-import { indentUnit } from "./indentation.ts";
 import { viewerStyles } from "./file-viewers.tsx";
-import { changeEdits, replaceContents } from "./outside-edits.ts";
-import { tokenHooks } from "./pierre-language.ts";
 
-/** An editor CodeView made for one of its items. */
 export type ItemEditor = Editor;
-
-type Pointer = Parameters<typeof tokenHooks>[0];
 
 export interface ItemEditorCallbacks {
   readonly select: (selections: readonly EditorSelection[]) => void;
   readonly attach: (editor: ItemEditor) => void;
 }
 
-function createEditor<EType extends EditorType>(
-  editorType: EType,
-  options: EditorOptions<EType, undefined, undefined>,
-  editStateKey?: string,
-): Editor<EType> {
-  return new Editor(editorType, options, editStateKey);
-}
-
-/**
- * The Pierre viewer of one shown tab: one CodeView with one edited item, mounted while the tab is its group's shown
- * one. The edit session is keyed by the tab, so a tab shown again resumes its document, history, selections and
- * horizontal scroll; the vertical position belongs to the viewer, and the tab restores it with `scrollTo`.
- */
 export function FileCodeView(input: {
   readonly onViewer: (viewer: CodeViewHandle<undefined, undefined> | null) => void;
   readonly path: string;
   readonly name: string;
   readonly editKey: string;
-  readonly buffer: FileBuffer;
+  readonly text: () => string;
   readonly className: string | undefined;
   readonly createOptions: () => Omit<EditorOptions<EditorType, undefined, undefined>, "onChange">;
   readonly options: CodeViewReactOptions<undefined, undefined>;
   readonly onEdited: (editor: ItemEditor, changes: readonly EditorChange[]) => void;
-  readonly onEnded: (editor: ItemEditor, contents: string) => void;
+  readonly onEnded: (editor: ItemEditor) => void;
+  /** The view is about to unmount, its editor still holding the text. */
+  readonly onUnmount: () => void;
   readonly onScroll: (top: number) => void;
 }): ReactElement {
+  const [mount] = useState(() => crypto.randomUUID());
   const [initialItems] = useState<readonly CodeViewItem<undefined>[]>(() => [
     {
       id: input.path,
@@ -67,8 +54,8 @@ export function FileCodeView(input: {
       edit: true,
       file: {
         name: input.name,
-        contents: input.buffer.text(),
-        cacheKey: `${input.path}@${String(input.buffer.getSnapshot().revision)}`,
+        contents: input.text(),
+        cacheKey: mount,
       },
     },
   ]);
@@ -77,6 +64,11 @@ export function FileCodeView(input: {
   const [editStateKey] = useState(() => () => input.editKey);
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
   const publish = input.onViewer;
+
+  const unmounting = useEffectEvent(input.onUnmount);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a layout cleanup runs before CodeView's, while its editor still holds the text
+  useLayoutEffect(() => () => unmounting(), []);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the viewer to the tab's editor before its layout effects read it, and takes it back on unmount
   useLayoutEffect(() => {
@@ -97,8 +89,8 @@ export function FileCodeView(input: {
         onItemEditChange={(event) => input.onEdited(event.editor, event.changes)}
         onItemEditComplete={(event, item, next) => {
           if (!("file" in event)) return "reject";
-          input.onEnded(event.editor, event.file.contents);
-          event.file.cacheKey = `${input.path}@${String(input.buffer.getSnapshot().revision)}.${String(next.version)}`;
+          input.onEnded(event.editor);
+          event.file.cacheKey = `${mount}.${String(next.version)}`;
 
           return "accept";
         }}
@@ -108,12 +100,10 @@ export function FileCodeView(input: {
   );
 }
 
-/**
- * The viewer's callbacks, made once per tab so the viewer's options stay equal across renders. They are the token
- * hooks for Go to Declaration and hover, and the post-render hook that colours changes, adopts the editor's widget
- * sheet and paints the theme's editor colours.
- */
-export function viewerHandlers(latest: () => { readonly pointer: Pointer }) {
+/** The view's callbacks. `language` is undefined for a file no language server is asked about. */
+export function viewerHandlers(
+  language: () => Pick<IntellisenseController, "attach" | "tokenHandlers"> | undefined,
+) {
   return {
     onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
       colorChanges(node, file, phase);
@@ -121,66 +111,23 @@ export function viewerHandlers(latest: () => { readonly pointer: Pointer }) {
       if (phase === "unmount") return;
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
+      language()?.attach(node);
     },
-    ...tokenHooks({
-      enter: (word, event) => latest().pointer.enter(word, event),
-      leave: (element) => latest().pointer.leave(element),
-      click: (word, event) => latest().pointer.click(word, event),
-    }),
-  };
+    onTokenEnter: (token, event) => language()?.tokenHandlers.onTokenEnter(token, event),
+    onTokenLeave: (token) => language()?.tokenHandlers.onTokenLeave(token),
+    onTokenClick: (token, event) => language()?.tokenHandlers.onTokenClick(token, event),
+  } satisfies CodeViewReactOptions<undefined, undefined>;
 }
 
-function adoptSheet(node: HTMLElement, sheet: CSSStyleSheet): void {
-  const shadow = node.shadowRoot;
-
-  if (shadow === null || shadow.adoptedStyleSheets.includes(sheet)) return;
-  shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
-}
-
-/** The options an item's editor is created with; Pierre reads them once, when the tab's viewer mounts. */
 export function itemEditorOptions(input: {
   readonly path: string;
   readonly text: () => string;
   readonly latest: () => ItemEditorCallbacks | undefined;
 }): Omit<EditorOptions<EditorType, undefined, undefined>, "onChange"> {
   return {
-    historyMaxEntries: 200,
-    addCaretGesture: "alt-shift-click",
-    indentUnit: indentUnit(input.path, input.text()),
-    autoClosePairs: true,
-    keymap: EDITOR_KEYMAP,
+    ...fileEditorOptions(input.path, input.text()),
     onSelectionChange: (selections) => input.latest()?.select(selections),
     onAttach: (editor) => input.latest()?.attach(editor),
-  };
-}
-
-/** A value callbacks read at call time, set after each render, for the callbacks Pierre reads once. */
-export function latestValue<Value>(initial: Value) {
-  let value = initial;
-
-  return {
-    get: (): Value => value,
-    set: (next: Value): void => {
-      value = next;
-    },
-  };
-}
-
-/** The document's view of a Pierre editor: text and length read on demand, and edits as small as the change. */
-export function documentEditor(editor: ItemEditor): DocumentEditor {
-  return {
-    text: () => editor.getText(),
-    length: () => {
-      const text = editor.getEditState()?.document;
-
-      if (text === undefined) return flatLength(editor.getText());
-      const last = text.lineCount - 1;
-
-      return text.offsetAt({ line: last, character: text.getLineLength(last) });
-    },
-    replace: (contents) => replaceContents(editor, contents),
-    apply: (changes) => editor.applyEdits([...changeEdits(changes)]),
-    alive: () => editor.getFile() !== undefined,
   };
 }
 
@@ -191,10 +138,6 @@ interface Caret {
   readonly lines?: { readonly start: number; readonly end: number };
 }
 
-/**
- * Where the caret is, kept outside React state: Pierre reports every caret move, and only the status bar's position
- * and blame read it, so the editor itself never re-renders for one.
- */
 export function caretStore() {
   let caret: Caret = { revision: -1 };
   const listeners = new Set<() => void>();

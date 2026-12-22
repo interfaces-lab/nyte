@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import { searchPaths } from "@nyte-ai/sdk/view";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { EmptyState } from "@nyte-ai/ui/empty-state";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -10,25 +10,13 @@ import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { createFileRanking } from "./file-ranking.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 
 const MATCH_LIMIT = 50;
 
-function useOpenableFiles(files: readonly MentionFile[] | undefined) {
-  "use memo";
-
-  const openable = (files ?? []).filter((file) => file.kind === "file");
-
-  return {
-    rank: createFileRanking(openable, MATCH_LIMIT),
-    byPath: new Map(openable.map((file) => [file.displayPath, file])),
-  };
-}
-
-/** The Editor with no file open: Go to File, and the folder's changed files. */
 export function EditorEmptyState({
   files,
+  loading,
   changes,
   explorerVisible,
   onOpen,
@@ -36,10 +24,11 @@ export function EditorEmptyState({
   onSearch,
   searchKeys,
 }: {
-  readonly files: readonly MentionFile[] | undefined;
+  readonly files: readonly string[];
+  readonly loading: boolean;
   readonly changes: readonly WorktreeFile[];
   readonly explorerVisible: boolean;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly onOpen: (path: string) => void;
   readonly onShowExplorer: () => void;
   readonly onSearch: () => void;
   readonly searchKeys: readonly string[];
@@ -49,9 +38,7 @@ export function EditorEmptyState({
   const [highlight, setHighlight] = useState(0);
   const needle = query.trim().toLocaleLowerCase();
 
-  const { rank, byPath } = useOpenableFiles(files);
-
-  const matches = needle === "" ? [] : rank(needle);
+  const matches = needle === "" ? [] : searchPaths(files, needle, MATCH_LIMIT);
   const active = Math.min(highlight, matches.length - 1);
 
   return (
@@ -98,21 +85,21 @@ export function EditorEmptyState({
         {needle !== "" ? (
           matches.length === 0 ? (
             <p role="status" {...props(styles.noMatch)}>
-              No files match “{query.trim()}”
+              {loading ? "Loading files…" : `No files match “${query.trim()}”`}
             </p>
           ) : (
             <div id={`${id}-matches`} role="listbox" aria-label="Files">
-              {matches.map((file, index) => (
-                <Row key={file.path} interactive selected={index === active}>
+              {matches.map((path, index) => (
+                <Row key={path} interactive selected={index === active}>
                   <Row.Primary
                     id={`${id}-match-${index}`}
                     role="option"
                     aria-selected={index === active}
                     tabIndex={-1}
-                    onClick={() => onOpen(file)}
+                    onClick={() => onOpen(path)}
                     onPointerMove={() => setHighlight(index)}
                   >
-                    <FileLabel path={file.displayPath} />
+                    <FileLabel path={path} />
                   </Row.Primary>
                 </Row>
               ))}
@@ -143,7 +130,7 @@ export function EditorEmptyState({
                 </Row.Primary>
               </Row>
             </EmptyState.Section>
-            <ChangedFiles changes={changes} byPath={byPath} onOpen={onOpen} />
+            <ChangedFiles changes={changes} onOpen={onOpen} />
           </div>
         )}
       </EmptyState>
@@ -153,27 +140,21 @@ export function EditorEmptyState({
 
 function ChangedFiles({
   changes,
-  byPath,
   onOpen,
 }: {
   readonly changes: readonly WorktreeFile[];
-  readonly byPath: ReadonlyMap<string, MentionFile>;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly onOpen: (path: string) => void;
 }): ReactElement | null {
-  const changed = changes.flatMap((change) => {
-    const file = byPath.get(change.path);
-
-    return file === undefined ? [] : [{ file, status: treeStatus(change.kind) }];
-  });
+  const changed = changes.filter((change) => change.kind !== "deleted");
 
   if (changed.length === 0) return null;
 
   return (
     <EmptyState.Section title="Changes">
-      {changed.map(({ file, status }) => (
-        <Row key={file.path} interactive>
-          <Row.Primary onClick={() => onOpen(file)}>
-            <FileLabel path={file.displayPath} xstyle={statusColor[status]} />
+      {changed.map(({ path, kind }) => (
+        <Row key={path} interactive>
+          <Row.Primary onClick={() => onOpen(path)}>
+            <FileLabel path={path} xstyle={statusColor[treeStatus(kind)]} />
           </Row.Primary>
         </Row>
       ))}

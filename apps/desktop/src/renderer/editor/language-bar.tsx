@@ -1,58 +1,40 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { LanguageStatus } from "@nyte-ai/sdk/server";
 import { Banner } from "@nyte-ai/ui/banner";
 import { Button } from "@nyte-ai/ui/button";
 import { useEffect, useState } from "react";
-import type { LanguageApi } from "./language-api.ts";
-import { findLanguage } from "./language-types.ts";
-import type { LanguageServerView } from "./language-types.ts";
+import type { ReactElement } from "react";
+import { servedLanguage } from "../language/languages.ts";
+import { requestDocumentSymbols } from "../language/lsp.ts";
 
 const STARTING_POLL_MS = 1500;
 
-type Waiting = Extract<LanguageServerView["state"], { readonly kind: "missing" | "failed" }>;
-
-function waits(state: LanguageServerView["state"]): state is Waiting {
-  return state.kind === "missing" || state.kind === "failed";
-}
-
-/**
- * Says above a file why it has no code intelligence: its language server isn't installed, or it
- * stopped. For a missing server it names what to install, as `language.status` reports it. For
- * one that stopped it offers Try Again. The user can dismiss it.
- */
 export function LanguageBar(input: {
+  readonly connection: Connection;
+  readonly folder: string;
   readonly path: string;
-  readonly api: LanguageApi | undefined;
-}) {
-  const language = findLanguage(input.path);
+}): ReactElement | null {
+  const { connection, folder, path } = input;
+  const language = servedLanguage(path);
   const [dismissed, setDismissed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
-  const [waiting, setWaiting] = useState<{
-    readonly server: string;
-    readonly state: Waiting;
-  }>();
-
-  const api = input.api;
-  const path = input.path;
+  const [waiting, setWaiting] = useState<LanguageStatus>();
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- asks the server how the file's language server is doing, again while it starts
   useEffect(() => {
-    if (api === undefined || findLanguage(path) === null) return undefined;
-    let current = true;
+    if (language === undefined) return undefined;
+    const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const ask = (): void => {
-      void api
-        .status(path)
-        .then((servers) => {
-          if (!current) return;
-          const found = servers.find((server) => waits(server.state));
-
+      connection
+        .call("language.status", { folder, path }, { signal: stop.signal })
+        .then(({ servers }) => {
           setWaiting(
-            found === undefined || !waits(found.state)
-              ? undefined
-              : { server: found.server, state: found.state },
+            servers.find((server) => server.state === "missing" || server.state === "failed"),
           );
 
-          if (servers.some((server) => server.state.kind === "starting")) {
+          if (servers.some((server) => server.state === "starting")) {
             timer = setTimeout(ask, STARTING_POLL_MS);
           }
         })
@@ -62,27 +44,27 @@ export function LanguageBar(input: {
     ask();
 
     return () => {
-      current = false;
+      stop.abort();
       clearTimeout(timer);
     };
-  }, [api, path, attempt]);
+  }, [connection, folder, path, language, attempt]);
 
-  if (waiting === undefined || language === null || api === undefined) return null;
-  const notice = `${waiting.server}:${waiting.state.kind}`;
+  if (waiting === undefined) return null;
+  const notice = `${waiting.name}:${waiting.state}`;
 
   if (notice === dismissed) return null;
+  const message = waiting.message ?? "";
 
   return (
     <Banner
       icon="circle-info"
       action={
-        waiting.state.kind === "failed" && (
+        waiting.state === "failed" && (
           <Button
             size="sm"
             variant="outline"
             onClick={() =>
-              void api
-                .symbols({ path })
+              void requestDocumentSymbols({ connection, folder, path })
                 .catch(() => undefined)
                 .finally(() => setAttempt((count) => count + 1))
             }
@@ -93,9 +75,9 @@ export function LanguageBar(input: {
       }
       onDismiss={() => setDismissed(notice)}
     >
-      {waiting.state.kind === "missing"
-        ? `${language.label} code intelligence needs a language server: ${waiting.state.hint}.`
-        : `${waiting.server} stopped. ${waiting.state.reason}`}
+      {waiting.state === "missing"
+        ? `${String(language)} code intelligence needs a language server: ${message}.`
+        : `${waiting.name} stopped. ${message}`}
     </Banner>
   );
 }

@@ -13,7 +13,7 @@ import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import { mentionFileAt } from "../feeds/use-folder-files.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
-import { editorTabStyles as styles } from "./editor-tabs.stylex.ts";
+import { editorTabStyles as styles } from "../editing/editor-tabs.stylex.ts";
 
 /** The Editor's row of file tabs. Files that don't fit go into its Open Files menu. */
 export function EditorTabs(input: {

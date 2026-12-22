@@ -7,7 +7,6 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Popover } from "@nyte-ai/ui/popover";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { fileRow, TreePaths } from "../workbench/tree-paths.ts";
 import { treeItemHeight } from "../workbench/tree-theme.ts";
@@ -65,20 +64,16 @@ const styles = create({
   },
 });
 
-/**
- * The folders of the open file, without its name, which its tab shows. Leading folders fold into a `…` menu to fit the
- * row, and the path hides when the file sits at the root or not even its nearest folder fits.
- */
 export function FileBreadcrumbs({
   path,
   external,
-  files,
+  paths,
   onOpen,
 }: {
   readonly path: string | undefined;
   readonly external: boolean;
-  readonly files: readonly MentionFile[] | undefined;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly paths: readonly string[];
+  readonly onOpen: (path: string) => void;
 }): ReactElement {
   const nav = useRef<HTMLDivElement>(null);
   const folders = path === undefined || external ? [] : path.split("/").slice(0, -1);
@@ -103,7 +98,7 @@ export function FileBreadcrumbs({
         {folded.length > 0 && (
           <HiddenFolders
             directories={folded.map((_, index) => folders.slice(0, index + 1).join("/"))}
-            files={files}
+            paths={paths}
             onOpen={onOpen}
           />
         )}
@@ -115,7 +110,7 @@ export function FileBreadcrumbs({
               key={directory}
               label={folder}
               directory={directory}
-              files={files}
+              paths={paths}
               onOpen={onOpen}
             />
           );
@@ -193,12 +188,12 @@ function foldFolders(folders: readonly number[], more: number, available: number
 
 function HiddenFolders({
   directories,
-  files,
+  paths,
   onOpen,
 }: {
   readonly directories: readonly string[];
-  readonly files: readonly MentionFile[] | undefined;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly paths: readonly string[];
+  readonly onOpen: (path: string) => void;
 }): ReactElement {
   const trigger = useRef<HTMLButtonElement>(null);
   const [directory, setDirectory] = useState<string>();
@@ -239,10 +234,10 @@ function HiddenFolders({
                 <BreadcrumbTree
                   key={directory}
                   directory={directory}
-                  files={files}
-                  onOpen={(file) => {
+                  paths={paths}
+                  onOpen={(path) => {
                     setDirectory(undefined);
-                    onOpen(file);
+                    onOpen(path);
                   }}
                 />
               )}
@@ -257,13 +252,13 @@ function HiddenFolders({
 function FileCrumb({
   label,
   directory,
-  files,
+  paths,
   onOpen,
 }: {
   readonly label: string;
   readonly directory: string;
-  readonly files: readonly MentionFile[] | undefined;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly paths: readonly string[];
+  readonly onOpen: (path: string) => void;
 }): ReactElement {
   const [open, setOpen] = useState(false);
 
@@ -277,10 +272,10 @@ function FileCrumb({
               <BreadcrumbTree
                 key={directory}
                 directory={directory}
-                files={files}
-                onOpen={(file) => {
+                paths={paths}
+                onOpen={(path) => {
                   setOpen(false);
-                  onOpen(file);
+                  onOpen(path);
                 }}
               />
             )}
@@ -293,18 +288,18 @@ function FileCrumb({
 
 function BreadcrumbTree({
   directory,
-  files,
+  paths,
   onOpen,
 }: {
   readonly directory: string;
-  readonly files: readonly MentionFile[] | undefined;
-  readonly onOpen: (file: MentionFile) => void;
+  readonly paths: readonly string[];
+  readonly onOpen: (path: string) => void;
 }): ReactElement {
   const prefix = directory === "" ? "" : `${directory}/`;
 
-  const paths = (files ?? [])
-    .filter((file) => file.displayPath.startsWith(prefix) && file.displayPath !== prefix)
-    .map((file) => file.displayPath.slice(prefix.length));
+  const inside = paths
+    .filter((path) => path.startsWith(prefix) && path !== prefix)
+    .map((path) => path.slice(prefix.length));
 
   const [itemHeight] = useState(treeItemHeight);
 
@@ -320,19 +315,13 @@ function BreadcrumbTree({
   const [shown] = useState(() => new TreePaths());
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes path changes into the imperative Pierre tree
   useLayoutEffect(() => {
-    shown.sync(model, paths);
-  }, [model, shown, paths]);
+    shown.sync(model, inside);
+  }, [model, shown, inside]);
 
   const openFile = (event: Event): void => {
-    const row = fileRow(event);
+    const path = fileRow(event)?.dataset.itemPath;
 
-    if (row === undefined) return;
-
-    const file = files?.find(
-      (candidate) => candidate.displayPath === `${prefix}${row.dataset.itemPath}`,
-    );
-
-    if (file !== undefined) onOpen(file);
+    if (path !== undefined) onOpen(`${prefix}${path}`);
   };
 
   return (

@@ -6,7 +6,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
-import { useCodeHighlighterOptions } from "./syntax-themes.ts";
+import { useCodeHighlighterOptions } from "../editing/syntax-themes.ts";
 import { create, props } from "@stylexjs/stylex";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";

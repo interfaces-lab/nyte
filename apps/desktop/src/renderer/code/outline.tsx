@@ -8,6 +8,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { VirtualList } from "@nyte-ai/ui/virtual-list";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -123,36 +124,36 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
       {filtered.length === 0 ? (
         <p {...props(text.sm, styles.empty)}>No symbols found.</p>
       ) : (
-        <ul aria-label="File structure" {...props(styles.list)}>
-          {filtered.map((symbol, index) => {
+        <VirtualList
+          aria-label="File structure"
+          xstyle={styles.list}
+          items={filtered}
+          getItemKey={(symbol, index) => `${symbol.name}:${String(symbol.line)}:${String(index)}`}
+          renderItem={(symbol) => {
             const active = symbol === activeSymbol;
             const depth =
               terms.length === 0 ? Math.min(Math.max(symbol.depth, 0), MAX_INDENT_DEPTH) : 0;
 
             return (
-              <li
-                key={`${symbol.name}:${String(symbol.line)}:${String(symbol.depth)}:${String(index)}`}
-              >
-                <Row interactive selected={active} xstyle={styles.row(depth)}>
-                  <Row.Primary
-                    aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
-                    aria-current={active ? "location" : undefined}
-                    onClick={() => onSelectLine(symbol.line)}
-                  >
-                    <Row.Leading>
-                      <SymbolKindGlyph kind={symbol.kind} />
-                    </Row.Leading>
-                    <Row.Label>{symbol.name}</Row.Label>
-                    {symbol.detail !== undefined && symbol.detail !== "" && (
-                      <span {...props(truncate, styles.detail)}>{symbol.detail}</span>
-                    )}
-                    <Row.Meta>{symbol.line}</Row.Meta>
-                  </Row.Primary>
-                </Row>
-              </li>
+              <Row interactive selected={active} xstyle={styles.row(depth)}>
+                <Row.Primary
+                  aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
+                  aria-current={active ? "location" : undefined}
+                  onClick={() => onSelectLine(symbol.line)}
+                >
+                  <Row.Leading>
+                    <SymbolKindGlyph kind={symbol.kind} />
+                  </Row.Leading>
+                  <Row.Label>{symbol.name}</Row.Label>
+                  {symbol.detail !== undefined && symbol.detail !== "" && (
+                    <span {...props(truncate, styles.detail)}>{symbol.detail}</span>
+                  )}
+                  <Row.Meta>{symbol.line}</Row.Meta>
+                </Row.Primary>
+              </Row>
             );
-          })}
-        </ul>
+          }}
+        />
       )}
     </div>
   );
@@ -210,17 +211,10 @@ const styles = create({
     flexShrink: 0,
   },
   list: {
-    display: "flex",
-    flexDirection: "column",
     flex: 1,
     minHeight: 0,
-    margin: 0,
     paddingInline: space.s1_5,
-    paddingBlockStart: 0,
     paddingBlockEnd: space.s2,
-    gap: space.px,
-    listStyle: "none",
-    overflowY: "auto",
   },
   row: (depth: number) => ({
     paddingInlineStart: `calc(${space.s2} + ${String(depth * INDENT_STEP_PX)}px)`,

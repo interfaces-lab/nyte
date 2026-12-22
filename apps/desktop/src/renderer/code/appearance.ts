@@ -3,8 +3,8 @@ import { initTheme } from "../theme/init-theme.ts";
 import { findTheme } from "../theme/vscode-theme.ts";
 import type { ColorScheme, VscodeTheme } from "../theme/vscode-theme.ts";
 import type { DeviceSettings } from "./settings/device.ts";
-import { setSyntaxThemes } from "./syntax-themes.ts";
-import type { SyntaxTheme } from "./syntax-themes.ts";
+import { setSyntaxThemes } from "../editing/syntax-themes.ts";
+import type { SyntaxTheme } from "../editing/syntax-themes.ts";
 
 const systemDark = (): MediaQueryList => window.matchMedia("(prefers-color-scheme: dark)");
 

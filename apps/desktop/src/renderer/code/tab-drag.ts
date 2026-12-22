@@ -3,7 +3,7 @@ import { useEffectEvent, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
-import type { DocumentHandle } from "./document.tsx";
+import type { DocumentHandle } from "./document-handle.ts";
 import { dropAt } from "../layout/drop.ts";
 import type { Edge } from "../layout/tree.ts";
 import {

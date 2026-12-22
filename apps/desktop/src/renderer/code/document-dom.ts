@@ -1,30 +1,9 @@
 import type { Editor, EditorSelection } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
-import { TAB_COLUMNS, visualColumn } from "../editor/indentation.ts";
-import { lineText } from "../editor/line-text.ts";
+import { TAB_COLUMNS, visualColumn } from "../editing/indentation.ts";
+import { lineText } from "../editing/line-text.ts";
 import type { CursorLocation } from "./status-bar.tsx";
 
-let suppressMarkerPopoverSheet: CSSStyleSheet | undefined;
-
-/** Hides Pierre's own marker popover, which the editor replaces with its hover card. */
-export function markerPopoverSuppressionSheet(): CSSStyleSheet {
-  if (suppressMarkerPopoverSheet === undefined) {
-    suppressMarkerPopoverSheet = new CSSStyleSheet();
-    suppressMarkerPopoverSheet.replaceSync("[data-marker-popover] { display: none !important; }");
-  }
-
-  return suppressMarkerPopoverSheet;
-}
-
-/** Adds `sheet` to the shadow root of `host`, once. */
-export function adoptSheet(host: HTMLElement, sheet: CSSStyleSheet): void {
-  const root = host.shadowRoot;
-
-  if (root === null || root.adoptedStyleSheets.includes(sheet)) return;
-  root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-}
-
-/** The 1-based line and visual column of the primary selection's head. */
 export function cursorFromSelections(
   selections: readonly EditorSelection[] | undefined,
   editor: Pick<Editor, "getEditState"> | undefined,
@@ -40,10 +19,6 @@ export function cursorFromSelections(
   return { line: head.line + 1, column };
 }
 
-/**
- * Focuses the editor where its caret is, or on `defaultLine` when it has none, without scrolling. Returns false
- * while the editor isn't attached to its file yet.
- */
 export function focusEditorWithoutScroll(
   editor: Editor | undefined,
   viewer: CodeViewHandle<undefined, undefined> | null,

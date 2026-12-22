@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { errorMessage } from "../../shared/error-message.ts";
-import { requestWorkspaceSymbols } from "./lsp-features.ts";
-import type { WorkspaceSymbolItem } from "./lsp-features.ts";
+import { requestWorkspaceSymbols } from "../language/lsp-features.ts";
+import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
 
 /** The prefix that turns the command menu into the project's symbol search. */
 export const WORKSPACE_SYMBOL_PREFIX = "#";

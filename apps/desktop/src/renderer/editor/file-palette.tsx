@@ -7,13 +7,15 @@ import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { fuzzyScore } from "@nyte-ai/sdk/view";
+import { fuzzyScore, searchPaths } from "@nyte-ai/sdk/view";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import type { FolderListing } from "./folder-listing.ts";
-import { characterAtColumn, lineAt, TAB_COLUMNS } from "./indentation.ts";
+import { characterAtColumn, lineAt, TAB_COLUMNS } from "../editing/indentation.ts";
+import type { DocumentSession } from "../editing/document-session.ts";
+import { useSymbols } from "./open-documents.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 
@@ -29,7 +31,7 @@ type Mode =
   | { readonly kind: "symbol"; readonly needle: string };
 
 type PaletteTarget =
-  | { readonly kind: "file"; readonly file: MentionFile }
+  | { readonly kind: "file"; readonly path: string }
   | { readonly kind: "symbol"; readonly symbol: OutlineSymbol }
   | { readonly kind: "line"; readonly line: number; readonly column: number | undefined };
 
@@ -42,62 +44,55 @@ interface Row {
 
 interface Shown {
   readonly query: string;
-  readonly files: readonly MentionFile[] | undefined;
+  readonly files: readonly string[];
   readonly recent: readonly string[];
 }
 
-/**
- * The editor's palette: Go to File with the files opened lately first, the active file's symbols after `@`, and a
- * line after `:`. While closed it keeps what it last listed, so the folder's files changing costs it nothing.
- */
 export function FilePalette({
   viewKey,
   query,
   files,
   recent,
   activeFile,
-  activeContents,
-  symbols,
+  document,
   onQueryChange,
 }: {
   readonly viewKey: WorkbenchViewKey;
-  /** What the palette's input holds, undefined while the palette is closed. */
   readonly query: string | undefined;
   readonly files: FolderListing;
-  /** Absolute paths, the one opened last first. */
   readonly recent: readonly string[];
   readonly activeFile: FileTab | undefined;
-  readonly activeContents: string | undefined;
-  readonly symbols: readonly OutlineSymbol[];
+  readonly document: DocumentSession | undefined;
   readonly onQueryChange: (query: string | undefined) => void;
 }): ReactElement {
-  const [shown, setShown] = useState<Shown>({ query: query ?? "", files: files.data, recent });
+  const [last, setLast] = useState<Shown>({ query: query ?? "", files: files.files, recent });
+  const shown = query === undefined ? last : { query, files: files.files, recent };
   const skipFinalFocus = useRef(false);
 
-  if (
-    query !== undefined &&
-    (query !== shown.query || files.data !== shown.files || recent !== shown.recent)
-  ) {
-    setShown({ query, files: files.data, recent });
+  if (shown.query !== last.query || shown.files !== last.files || shown.recent !== last.recent) {
+    setLast(shown);
   }
 
   const mode = paletteMode(shown.query);
-  const lineCount = mode.kind === "line" ? activeContents?.split("\n").length : undefined;
+  const lineCount = mode.kind === "line" ? document?.text().split("\n").length : undefined;
+  const symbols = useSymbols(activeFile?.path, document, mode.kind === "symbol");
+
+  const recentPaths = shown.recent.flatMap(
+    (path) => workspaceFile(path, [viewKey])?.relative ?? [],
+  );
 
   const rows =
     mode.kind === "files"
-      ? fileRows(shown.files, mode.needle, shown.recent)
+      ? fileRows(shown.files, mode.needle, recentPaths)
       : mode.kind === "symbol"
         ? symbolRows(symbols, mode.needle)
         : lineRows(mode, lineCount);
 
-  const recentPaths = new Set(shown.recent);
-
   const groups =
     mode.kind === "files" && mode.needle === ""
       ? [
-          { heading: "Recent", rows: rows.filter((row) => recentPaths.has(row.key)) },
-          { heading: "All files", rows: rows.filter((row) => !recentPaths.has(row.key)) },
+          { heading: "Recent", rows: rows.filter((row) => recentPaths.includes(row.key)) },
+          { heading: "All files", rows: rows.filter((row) => !recentPaths.includes(row.key)) },
         ]
       : [{ heading: undefined, rows }];
 
@@ -106,7 +101,7 @@ export function FilePalette({
     onQueryChange(undefined);
 
     if (target.kind === "file") {
-      fileActions.open(viewKey, target.file);
+      fileActions.open(viewKey, { path: absolutePath(target.path, viewKey) });
 
       return;
     }
@@ -121,9 +116,9 @@ export function FilePalette({
         kind: "position",
         line,
         column:
-          column === undefined || activeContents === undefined
+          column === undefined || document === undefined
             ? column
-            : characterAtColumn(lineAt(activeContents, line - 1), column - 1, TAB_COLUMNS) + 1,
+            : characterAtColumn(lineAt(document.text(), line - 1), column - 1, TAB_COLUMNS) + 1,
       },
     });
   };
@@ -167,7 +162,7 @@ export function FilePalette({
           <Command.Empty>
             {mode.kind === "files" && files.error !== null ? (
               <p>Could not load files.</p>
-            ) : mode.kind === "files" && shown.files === undefined ? (
+            ) : mode.kind === "files" && files.loading ? (
               <div>
                 <Loader />
                 <p>Loading files…</p>
@@ -175,10 +170,7 @@ export function FilePalette({
             ) : (
               <div>
                 <p>
-                  {emptyMessage(
-                    mode,
-                    activeContents === undefined ? undefined : { lineCount, symbols },
-                  )}
+                  {emptyMessage(mode, document === undefined ? undefined : { lineCount, symbols })}
                 </p>
                 {mode.kind === "files" && mode.needle !== "" && (
                   <Button onClick={() => onQueryChange("")}>Clear Search</Button>
@@ -196,7 +188,7 @@ export function FilePalette({
                     value={row.key}
                     leading={
                       row.target.kind === "file" ? (
-                        <FileTypeIcon path={row.target.file.displayPath} />
+                        <FileTypeIcon path={row.target.path} />
                       ) : row.target.kind === "symbol" ? (
                         <SymbolKindGlyph kind={row.target.symbol.kind} />
                       ) : (
@@ -235,85 +227,33 @@ function paletteMode(query: string): Mode {
   return { kind: "files", needle: query.trim().toLocaleLowerCase() };
 }
 
-const alphabeticalOrders = new WeakMap<readonly MentionFile[], readonly MentionFile[]>();
-
-function alphabeticalFiles(files: readonly MentionFile[]): readonly MentionFile[] {
-  const held = alphabeticalOrders.get(files);
-
-  if (held !== undefined) return held;
-
-  const sorted = files
-    .filter((file) => file.kind === "file")
-    .toSorted((left, right) => left.displayPath.localeCompare(right.displayPath));
-
-  alphabeticalOrders.set(files, sorted);
-
-  return sorted;
-}
-
-const lastFileRows = new WeakMap<
-  readonly MentionFile[],
-  { readonly needle: string; readonly recent: readonly string[]; readonly rows: readonly Row[] }
->();
-
 function fileRows(
-  files: readonly MentionFile[] | undefined,
+  files: readonly string[],
   needle: string,
   recent: readonly string[],
 ): readonly Row[] {
-  if (files === undefined) return [];
-  const last = lastFileRows.get(files);
-
-  if (last?.needle === needle && last.recent === recent) return last.rows;
-  let matches: readonly MentionFile[];
+  let paths = searchPaths(files, needle, MATCH_LIMIT);
 
   if (needle === "") {
     const wanted = new Set(recent);
-    const listed = new Map(
-      files
-        .values()
-        .filter((file) => file.kind === "file" && wanted.has(file.path))
-        .map((file) => [file.path, file]),
-    );
+    const listed = new Set(files.filter((path) => wanted.has(path)));
 
-    matches = [
-      ...recent.flatMap((path) => listed.get(path) ?? []),
-      ...alphabeticalFiles(files)
-        .values()
-        .filter((file) => !listed.has(file.path))
-        .take(MATCH_LIMIT),
+    paths = [
+      ...recent.filter((path) => listed.has(path)),
+      ...paths.filter((path) => !listed.has(path)),
     ];
-  } else {
-    matches = files
-      .filter((file) => file.kind === "file")
-      .flatMap((file) => {
-        const name = file.displayPath.slice(file.displayPath.lastIndexOf("/") + 1);
-        const filename = fuzzyScore(name, needle);
-        const score = filename ?? fuzzyScore(file.displayPath, needle);
-
-        return score === undefined ? [] : [{ file, score, filename: filename !== undefined }];
-      })
-      .sort(
-        (left, right) => Number(right.filename) - Number(left.filename) || right.score - left.score,
-      )
-      .slice(0, MATCH_LIMIT)
-      .map((match) => match.file);
   }
 
-  const rows = matches.map((file): Row => {
-    const slash = file.displayPath.lastIndexOf("/");
+  return paths.map((path): Row => {
+    const slash = path.lastIndexOf("/");
 
     return {
-      target: { kind: "file", file },
-      key: file.path,
-      label: file.displayPath.slice(slash + 1),
-      detail: slash > 0 ? file.displayPath.slice(0, slash) : undefined,
+      target: { kind: "file", path },
+      key: path,
+      label: path.slice(slash + 1),
+      detail: slash > 0 ? path.slice(0, slash) : undefined,
     };
   });
-
-  lastFileRows.set(files, { needle, recent, rows });
-
-  return rows;
 }
 
 function symbolRows(symbols: readonly OutlineSymbol[], needle: string): readonly Row[] {

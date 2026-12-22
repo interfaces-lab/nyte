@@ -2,9 +2,11 @@ import { resolveSearchShortcut } from "@nyte-ai/ui/diffs/edit";
 import type { EditorSelection, Marker } from "@nyte-ai/ui/diffs/edit";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, Ref, RefObject } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -16,67 +18,69 @@ import { useAppearance } from "../theme/appearance-store.ts";
 import { browserBridge } from "../browser/browser-bridge.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { openUrl } from "../workbench/commands.ts";
+import { openUrl } from "../browser/browser-kind.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workspaceFile } from "../workbench/paths.ts";
+import { absolutePath, fileAddress } from "../workbench/paths.ts";
 import { selectedLines } from "./editor-selection.ts";
-import { CompletionList } from "./completion-list.tsx";
-import { DeclarationPopups } from "./declaration-popups.tsx";
 import {
   CaretPosition,
   caretStore,
   FileCodeView,
   itemEditorOptions,
-  latestValue,
   viewerHandlers,
 } from "./file-code-view.tsx";
-import type { ItemEditor } from "./file-code-view.tsx";
 import { FileBlame } from "./file-blame.tsx";
-import type { FileBuffer } from "./file-document.ts";
+import { useDocumentSession } from "../editing/document-session.ts";
+import type { DocumentSession, DocumentState } from "../editing/document-session.ts";
 import { FileProblems } from "./file-problems.tsx";
 import { fileActions } from "./file-store.ts";
-import { languageApi } from "./language-api.ts";
-import type { LanguageApi } from "./language-api.ts";
+import { followDiagnostics } from "../language/diagnostics.ts";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
+import { useIntellisense } from "../language/intellisense.ts";
+import type { IntellisenseController } from "../language/intellisense.ts";
+import { servedLanguage } from "../language/languages.ts";
+import { IntellisensePopups } from "../language/popups.tsx";
+import { fileEditor, latestValue } from "../editing/pierre-editor.ts";
+import { workbenchKeyCommand } from "./editor-keys.ts";
 import { LanguageBar } from "./language-bar.tsx";
-import { languageDocuments } from "./language-documents.ts";
-import { caretPosition, editorRange, selectionRange, textChanges } from "./pierre-language.ts";
-import { createEditorCommands } from "./editor-commands.ts";
-import { useCompletion } from "./use-completion.ts";
-import { useDeclarations } from "./use-declarations.ts";
-import { useDiagnostics } from "./use-diagnostics.ts";
-import { editorTexts } from "./editor-texts.ts";
-import { TAB_COLUMNS, visualColumn } from "./indentation.ts";
-import { lineText } from "./line-text.ts";
+import { holdDocument } from "./open-documents.ts";
+import { createEditorCommands } from "../editing/editor-commands.ts";
+import { TAB_COLUMNS, visualColumn } from "../editing/indentation.ts";
+import { lineText } from "../editing/line-text.ts";
 import {
   FileImage,
   FileMessage,
   FileVideo,
-  formatBytes,
   RevealButton,
   viewerRoot,
   viewerStyles,
 } from "./file-viewers.tsx";
 import { FilePdf } from "./file-pdf.tsx";
-import { fileUrl, readTextFile, useFollowedFile, writeTextFile } from "./file-reads.ts";
-import type { FileDocument } from "./file-reads.ts";
-import { useCodeViewFind } from "./code-view-find.ts";
+import { fileUrl } from "../editing/file-url.ts";
+import { mediaType, useFollowedFile } from "./file-reads.ts";
+import { useCodeViewFind } from "../workbench/code-view-find.ts";
 import { EditorFind } from "./editor-find.tsx";
-import { MarkdownDocument } from "./markdown-document.tsx";
-import { opensAsMarkdown } from "./markdown-parse.ts";
-import { editorSettings, useEditorSetting } from "./editor-settings.ts";
-import { editorViewOptions } from "./editor-view-options.ts";
+import { MarkdownDocument } from "../editing/markdown-document.tsx";
+import { opensAsMarkdown } from "../editing/markdown-parse.ts";
+import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
+import { editorViewOptions } from "../editing/editor-view-options.ts";
 import { opensUnwrapped } from "./long-line.ts";
 import { workbenchReferenceOpener } from "./reference-opener.ts";
 import type { FileTab } from "./file-store.ts";
 import { useEditorSession } from "./use-editor-session.ts";
-import { useFileBuffer } from "./use-file-buffer.ts";
-
-type TextDocument = Extract<FileDocument, { readonly kind: "text" }>;
+import { formatBytes } from "../lib/format-bytes.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 export interface FileEditorHandle {
-  save(): Promise<void>;
+  save(): Promise<boolean>;
   discard(): Promise<void>;
 }
+
+type SaveState =
+  | { readonly kind: "idle" | "saving" | "saved" }
+  | { readonly kind: "error"; readonly message: string };
+
+const IDLE: SaveState = { kind: "idle" };
 
 interface FileEditorProps {
   readonly ref?: Ref<FileEditorHandle>;
@@ -84,7 +88,6 @@ interface FileEditorProps {
   readonly viewKey: WorkbenchViewKey;
   readonly file: FileTab;
   readonly active: boolean;
-  /** Whether the tab is the Editor's shown one, so its editor is mounted; hidden tabs keep only their document. */
   readonly visible: boolean;
   readonly onGoToLine: () => void;
 }
@@ -102,6 +105,8 @@ const styles = create({
   error: { color: role.contentSecondary },
   saveText: { flex: "0 1 auto" },
   position: {
+    display: "inline-flex",
+    alignItems: "center",
     flexShrink: 0,
     marginInlineStart: "auto",
     color: role.contentSecondary,
@@ -109,27 +114,91 @@ const styles = create({
   },
 });
 
-/** One file tab's editor: the file as `files.follow` reads it, and the text editor once it is text. */
+type Opened =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready" }
+  | { readonly kind: "failed"; readonly cause: unknown };
+
+const UNREAD: DocumentState = { dirty: false, deleted: false, conflict: false, disk: "" };
+
 export function WorkspaceFileEditor(input: FileEditorProps): ReactElement {
-  const { file, retry } = useFollowedFile(input.connection, input.viewKey, input.file.path);
-  const retryButton = <Button onClick={retry}>Retry</Button>;
+  const [attempt, setAttempt] = useState(0);
+
+  return mediaType(input.file.path) === undefined ? (
+    <TextFile key={attempt} {...input} onRetry={() => setAttempt((count) => count + 1)} />
+  ) : (
+    <OtherFile key={attempt} {...input} onRetry={() => setAttempt((count) => count + 1)} />
+  );
+}
+
+function OpenFailure(input: {
+  readonly active: boolean;
+  readonly message: string;
+  readonly onRetry: () => void;
+}): ReactElement {
+  return (
+    <FileMessage active={input.active} alert title="The file could not be opened.">
+      <span {...props(viewerStyles.messageDetail)}>{input.message}</span>
+      <Button onClick={input.onRetry}>Retry</Button>
+    </FileMessage>
+  );
+}
+
+type OpenFileProps = FileEditorProps & { readonly onRetry: () => void };
+
+function TextFile(input: OpenFileProps): ReactElement {
+  const { connection, viewKey, active, file } = input;
+  const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
+  const [opened, setOpened] = useState<Opened>({ kind: "loading" });
+  const [state, setState] = useState(UNREAD);
+
+  const session = useDocumentSession({
+    connection,
+    ...fileAddress(file.path, viewKey),
+    editor: () => viewer.current?.getEditor(file.path),
+    onReady: () => setOpened({ kind: "ready" }),
+    onError: (cause) => setOpened({ kind: "failed", cause }),
+    onState: (next) => {
+      setState(next);
+      fileActions.setDirty(viewKey, file.path, next.dirty);
+    },
+  });
+
+  if (opened.kind === "loading") return <FileMessage active={active} title="Opening file…" />;
+
+  if (opened.kind === "failed") {
+    return opened.cause instanceof ServerError && opened.cause.code === "bad_request" ? (
+      <OtherFile {...input} />
+    ) : (
+      <OpenFailure active={active} message={errorMessage(opened.cause)} onRetry={input.onRetry} />
+    );
+  }
+
+  if (state.deleted && !state.dirty) return <MissingFile active={active} path={file.path} />;
+
+  return <TextFileEditor {...input} document={session} state={state} viewer={viewer} />;
+}
+
+function MissingFile(input: { readonly active: boolean; readonly path: string }): ReactElement {
+  return (
+    <FileMessage active={input.active} title="This file isn't on disk.">
+      <span {...props(viewerStyles.messageDetail)}>{input.path}</span>
+    </FileMessage>
+  );
+}
+
+function OtherFile(input: OpenFileProps): ReactElement {
+  const file = useFollowedFile(input.connection, input.viewKey, input.file.path);
 
   if (file.kind === "loading") return <FileMessage active={input.active} title="Opening file…" />;
 
   if (file.kind === "failed") {
-    return (
-      <FileMessage active={input.active} alert title="The file could not be opened.">
-        <span {...props(viewerStyles.messageDetail)}>{file.message}</span>
-        {retryButton}
-      </FileMessage>
-    );
+    return <OpenFailure active={input.active} message={file.message} onRetry={input.onRetry} />;
   }
   const document = file.document;
   const reveal = <RevealButton path={document.path} />;
 
   switch (document.kind) {
-    case "text":
-      return <TextFileEditor {...input} document={document} />;
     case "image":
       return (
         <FileImage
@@ -174,11 +243,7 @@ export function WorkspaceFileEditor(input: FileEditorProps): ReactElement {
         </FileMessage>
       );
     case "missing":
-      return (
-        <FileMessage active={input.active} title="This file isn't on disk.">
-          <span {...props(viewerStyles.messageDetail)}>{document.path}</span>
-        </FileMessage>
-      );
+      return <MissingFile active={input.active} path={document.path} />;
     default: {
       const exhaustive: never = document;
 
@@ -196,9 +261,14 @@ function TextFileEditor({
   visible,
   onGoToLine,
   document,
-}: FileEditorProps & { readonly document: TextDocument }): ReactElement {
+  state,
+  viewer,
+}: FileEditorProps & {
+  readonly document: DocumentSession;
+  readonly state: DocumentState;
+  readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
+}): ReactElement {
   const { navigationRevision } = file;
-  const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
 
   const [setViewer] = useState(
     () =>
@@ -214,53 +284,60 @@ function TextFileEditor({
 
   const editKey = `${viewKey}\n${file.id}`;
 
-  const currentEditor = () => viewer.current?.getEditor(file.path);
+  const currentEditor = () => fileEditor(viewer.current, file.path);
   const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
 
-  const { buffer, snapshot, commands } = useFileBuffer({
-    ref,
-    viewKey,
-    file,
-    document,
-    write: (save) => writeTextFile(connection, viewKey, save),
-    reload: async () => {
-      const read = await readTextFile(connection, viewKey, file.path);
+  const [saving, setSaving] = useState<SaveState>(IDLE);
 
-      if (read.kind !== "text") throw new Error("The file can no longer be read as text.");
+  const save = async (): Promise<boolean> => {
+    setSaving({ kind: "saving" });
+    fileActions.setSaving(viewKey, file.path, true);
 
-      return read;
-    },
-  });
+    const failure = await document.save(false).then(() => undefined, errorMessage);
+
+    setSaving(failure === undefined ? { kind: "saved" } : { kind: "error", message: failure });
+    fileActions.setSaving(viewKey, file.path, false);
+
+    return failure === undefined;
+  };
+
+  useImperativeHandle(ref, () => ({ save, discard: document.discard }));
 
   const documentView = opensAsMarkdown(file.path) && !file.showSource;
 
-  const project =
-    workspaceFile(file.path, [viewKey]) === undefined
-      ? undefined
-      : { api: languageApi(connection, viewKey), path: viewKey, connection };
-
-  useLanguageDocument({ connection, viewKey, file, buffer, project });
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the buffer to the outline and the palette while this editor holds the file
-  useLayoutEffect(
-    () => editorTexts.attach(viewKey, file.path, buffer),
-    [viewKey, file.path, buffer],
-  );
-
-  const { declarations, completion, diagnostics } = useLanguageFeatures({
-    viewKey,
-    file,
-    buffer,
-    project,
-    mac,
-    root,
-    editor: currentEditor,
-    show: (markers) => session.attached.current?.editor.setMarkers(markers),
+  const address = fileAddress(file.path, viewKey);
+  const { problems, markers } = useProblems({
+    connection,
+    address,
+    followed: !file.external && servedLanguage(file.path) !== undefined,
+    show: (found) => session.attached.current?.setMarkers(found),
   });
 
-  const handlers = useViewerHandlers({ pointer: declarations.pointer });
+  const goTo = (path: string, line: number, column: number): void =>
+    fileActions.open(viewKey, {
+      path: absolutePath(path, viewKey),
+      target: { kind: "position", line, column },
+    });
 
-  const { theme, options } = useCodeLook({ root, viewer, contents: document.contents });
+  const intellisense = useIntellisense({
+    connection,
+    ...address,
+    editor: currentEditor,
+    container: () => root.current,
+    diagnostics: problems?.items ?? [],
+    onNavigate: (target) => goTo(target.path, target.line, target.column),
+    flushed: document.flush,
+    keys: workbenchKeyCommand,
+    outside: true,
+  });
+  const language = documentView || file.external ? undefined : intellisense;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the document to the outline and the palette while this editor holds the file
+  useLayoutEffect(() => holdDocument(viewKey, file.path, document), [viewKey, file.path, document]);
+
+  const handlers = useViewerHandlers(language);
+
+  const options = useCodeLook({ root, viewer, document });
 
   const viewOptions = {
     ...options,
@@ -273,37 +350,35 @@ function TextFileEditor({
     editKey,
     file,
     active,
-    buffer,
+    document,
     viewer,
     root,
     showCaret,
-    markers: diagnostics.markers,
+    markers,
     select: (selections, revision) => {
       showCaret(selections.at(-1), revision);
-      completion.moved();
+      language?.onSelectionChange();
     },
   });
 
-  const saveText =
-    snapshot.status.kind === "saving" ? "Saving…" : snapshot.status.kind === "saved" ? "Saved" : "";
+  const saveText = saving.kind === "saving" ? "Saving…" : saving.kind === "saved" ? "Saved" : "";
 
-  const errorText =
-    snapshot.status.kind === "conflict"
-      ? "This file changed on disk. Your draft is preserved. Discard changes to reload the disk version."
-      : snapshot.status.kind === "error"
-        ? snapshot.status.message
-        : "";
+  const errorText = state.conflict
+    ? "This file changed on disk. Your draft is preserved. Discard changes to reload the disk version."
+    : saving.kind === "error"
+      ? saving.message
+      : "";
 
   return (
     <div
       ref={root}
       {...viewerRoot(active)}
-      onAuxClick={documentView ? undefined : declarations.onAuxClick}
+      onAuxClick={language?.onAuxClick}
       onKeyDownCapture={
         documentView
           ? undefined
           : (event) => {
-              completion.keyDown(event);
+              language?.onKeyDown(event);
 
               if (!event.isPropagationStopped() && runCommand(event.nativeEvent, currentEditor())) {
                 event.preventDefault();
@@ -312,10 +387,11 @@ function TextFileEditor({
             }
       }
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) completion.close();
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          language?.popupProps.onCloseCompletion();
+        }
       }}
       onKeyDown={(event) => {
-        if (!documentView && declarations.onKeyDown(event)) return;
         const shortcut = resolveSearchShortcut(event.nativeEvent, mac);
 
         if (!documentView && (shortcut === "find" || shortcut === "replace")) {
@@ -329,7 +405,7 @@ function TextFileEditor({
     >
       {documentView ? (
         <MarkdownDocument
-          buffer={buffer}
+          buffer={document}
           path={file.path}
           label={file.displayPath}
           folder={viewKey}
@@ -342,7 +418,7 @@ function TextFileEditor({
           }}
         />
       ) : (
-        <LanguageBar path={file.path} api={project?.api} />
+        !file.external && <LanguageBar connection={connection} {...address} />
       )}
       {!documentView && visible && (
         <FileCodeView
@@ -350,66 +426,33 @@ function TextFileEditor({
           path={file.path}
           name={file.displayPath}
           editKey={editKey}
-          buffer={buffer}
+          text={document.text}
           className={props(diffStyles.patch, styles.code).className}
           createOptions={() =>
             itemEditorOptions({
               path: file.path,
-              text: () => buffer.text(),
+              text: document.text,
               latest: session.callbacks,
             })
           }
           options={viewOptions}
           onEdited={(editor, changes) => {
-            const held = session.attached.current;
+            if (session.attached.current !== editor) return;
 
-            if (held === undefined || held.editor !== editor) return;
-
-            if (!buffer.edited(held.source, changes) || project === undefined) {
-              completion.close();
-
-              return;
-            }
-            completion.edited(changes);
+            if (document.edited(changes)) setSaving(IDLE);
+            language?.onEditChange(changes);
           }}
-          onEnded={(editor, contents) => {
-            const held = session.release(editor);
-
-            if (held === undefined) return;
-            completion.close();
-            buffer.detach(held.source, contents);
+          onEnded={(editor) => {
+            if (session.release(editor)) language?.popupProps.onCloseCompletion();
           }}
+          onUnmount={document.keep}
           onScroll={(top) => {
-            declarations.dismissHover();
-            completion.scrolled();
+            language?.onScroll();
             session.scrolled(top);
           }}
         />
       )}
-      {!documentView && (
-        <DeclarationPopups
-          popup={declarations.popup}
-          api={declarations.api}
-          theme={theme}
-          mac={mac}
-          onPick={declarations.land}
-          onPeek={declarations.peekAt}
-          onClose={declarations.close}
-          onHover={declarations.hoverPopup}
-          onRename={declarations.rename}
-          onAction={declarations.action}
-          folder={project}
-          files={{ connection, view: viewKey }}
-        />
-      )}
-      {!documentView && active && completion.popup !== undefined && (
-        <CompletionList
-          popup={completion.popup}
-          detail={completion.detail}
-          onPick={completion.pick}
-          onClose={completion.close}
-        />
-      )}
+      {language !== undefined && active && <IntellisensePopups {...language.popupProps} />}
       <EditorFind
         search={search}
         onClose={() => {
@@ -424,14 +467,14 @@ function TextFileEditor({
             : srOnly,
         )}
       >
-        {project !== undefined && !documentView && (
+        {language !== undefined && (
           <FileBlame
             connection={connection}
             viewKey={viewKey}
             file={file}
-            version={snapshot.version}
+            version={state.disk}
             active={active}
-            dirty={snapshot.dirty}
+            dirty={state.dirty}
             caret={caret}
           />
         )}
@@ -450,24 +493,15 @@ function TextFileEditor({
         >
           {errorText}
         </span>
-        {snapshot.status.kind === "error" && (
-          <Button onClick={() => void commands.save()}>Retry Save</Button>
+        {saving.kind === "error" && !state.conflict && (
+          <Button onClick={() => void save()}>Retry Save</Button>
         )}
         {!documentView && (
           <span {...props(styles.position)}>
-            {diagnostics.followed && (
+            {problems !== undefined && (
               <FileProblems
-                problems={diagnostics.problems}
-                onGoTo={(problem) =>
-                  fileActions.open(viewKey, {
-                    path: file.path,
-                    target: {
-                      kind: "position",
-                      line: problem.range.start.line + 1,
-                      column: problem.range.start.utf16Column + 1,
-                    },
-                  })
-                }
+                problems={problems}
+                onGoTo={(problem) => goTo(file.path, problem.line, problem.column)}
               />
             )}
             <CaretPosition
@@ -513,9 +547,10 @@ function useCaret(input: {
 function useCodeLook(input: {
   readonly root: RefObject<HTMLDivElement | null>;
   readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
-  readonly contents: string;
+  readonly document: DocumentSession;
 }) {
   const { root, viewer } = input;
+  const [unwrapped] = useState(() => opensUnwrapped(input.document.text()));
   const appearance = useAppearance();
   const theme = appearance.dark ? ("dark" as const) : ("light" as const);
   const { codeFont, codeFontSize } = appearance;
@@ -541,123 +576,45 @@ function useCodeLook(input: {
     viewer.current?.getInstance()?.render(true);
   }, [codeFont, codeFontSize, viewer]);
 
-  return {
+  return editorViewOptions({
     theme,
-    options: editorViewOptions({
-      theme,
-      lineNumbers,
-      wordWrap: wordWrap && !opensUnwrapped(input.contents),
-      codeFontSize,
-    }),
-  };
+    lineNumbers,
+    wordWrap: wordWrap && !unwrapped,
+    codeFontSize,
+  });
 }
 
-function useLanguageDocument(input: {
+function useProblems(input: {
   readonly connection: Connection;
-  readonly viewKey: WorkbenchViewKey;
-  readonly file: FileTab;
-  readonly buffer: FileBuffer;
-  readonly project: { readonly path: string } | undefined;
-}): void {
-  const { connection, viewKey, buffer } = input;
-  const path = input.file.path;
-  const served = input.project !== undefined;
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows the buffer's edits into the server's document for its language server
-  useLayoutEffect(() => {
-    if (!served) return undefined;
-    let revision = buffer.getSnapshot().revision;
-    const text = (): string => buffer.text();
-
-    if (buffer.getSnapshot().dirty) {
-      languageDocuments.edited(connection, viewKey, path, text, undefined);
-    } else {
-      languageDocuments.opened(connection, viewKey, path);
-    }
-
-    return buffer.subscribe(() => {
-      const now = buffer.getSnapshot();
-
-      if (!now.dirty) {
-        revision = now.revision;
-        languageDocuments.settled(viewKey, path);
-
-        return;
-      }
-
-      if (now.revision === revision) return;
-      const changes = now.revision === revision + 1 ? now.changes : undefined;
-
-      revision = now.revision;
-      languageDocuments.edited(
-        connection,
-        viewKey,
-        path,
-        text,
-        changes === undefined ? undefined : textChanges(changes),
-      );
-    });
-  }, [buffer, connection, viewKey, path, served]);
-}
-
-function useLanguageFeatures(input: {
-  readonly viewKey: WorkbenchViewKey;
-  readonly file: FileTab;
-  readonly buffer: FileBuffer;
-  readonly project:
-    | { readonly api: LanguageApi; readonly path: string; readonly connection: Connection }
-    | undefined;
-  readonly mac: boolean;
-  readonly root: RefObject<HTMLDivElement | null>;
-  readonly editor: () => ItemEditor | undefined;
+  readonly address: { readonly folder: string; readonly path: string };
+  readonly followed: boolean;
   readonly show: (markers: Marker[]) => void;
 }) {
-  const { viewKey, file, project, editor } = input;
+  const [problems, setProblems] = useState<DocumentDiagnostics>();
+  const held = useRef<Marker[]>([]);
+  const show = useEffectEvent(input.show);
 
-  const declarations = useDeclarations({
-    viewKey,
-    path: file.path,
-    buffer: input.buffer,
-    workspace: project,
-    mac: input.mac,
-    readOnly: false,
-    caret: () => caretPosition(editor()?.getViewState().selections?.at(-1)),
-    selection: () => selectionRange(editor()?.getViewState().selections?.at(-1)),
-    rangeRect: (range) => editor()?.getRangeRect(editorRange(range)),
-    fallbackRect: () => input.root.current?.getBoundingClientRect() ?? new DOMRect(),
-    diagnosed: (position) => diagnostics.diagnosed(position),
-    nearestProblem: (position) => diagnostics.nearest(position),
-    focus: () => editor()?.focus(),
+  useMountEffect(() => {
+    if (!input.followed) return undefined;
+    const stop = new AbortController();
+
+    followDiagnostics(input.connection, input.address, stop.signal, (found, markers) => {
+      held.current = markers;
+      setProblems(found);
+      show(markers);
+    }).catch(() => undefined);
+
+    return () => stop.abort();
   });
 
-  const completion = useCompletion({
-    path: file.path,
-    workspace: project,
-    readOnly: false,
-    editor,
-  });
-
-  const diagnostics = useDiagnostics({
-    path: file.path,
-    api: project?.api,
-    mac: input.mac,
-    readOnly: false,
-    show: input.show,
-    onQuickFix: declarations.showFixes,
-  });
-
-  return { declarations, completion, diagnostics };
+  return { problems, markers: () => held.current };
 }
 
-type ViewerLatest = ReturnType<Parameters<typeof viewerHandlers>[0]>;
+function useViewerHandlers(language: IntellisenseController | undefined) {
+  const [latest] = useState(() => latestValue(language));
 
-function useViewerHandlers(input: ViewerLatest) {
-  const [latest] = useState(() => latestValue({ pointer: input.pointer }));
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- latest pointer for Pierre's token callbacks, which keeps the viewer's options stable
-  useLayoutEffect(() => {
-    latest.set({ pointer: input.pointer });
-  });
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the latest language features for Pierre's callbacks, which keeps the viewer's options stable
+  useLayoutEffect(() => latest.set(language));
 
   const [handlers] = useState(() => viewerHandlers(latest.get));
 

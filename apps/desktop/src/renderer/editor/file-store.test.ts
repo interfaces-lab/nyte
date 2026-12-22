@@ -91,7 +91,7 @@ describe("file runtime store", () => {
     store.actions.cancelClose(key);
     assert.equal(store.getView(key).tabs[0]?.dirty, true);
     store.actions.close(key, id);
-    store.actions.discardClose(key);
+    store.actions.setDirty(key, first.path, false);
     assert.equal(workbench.getView(key).tabs.length, 0);
   });
 
@@ -113,7 +113,7 @@ describe("file runtime store", () => {
     for (const tab of tabs) assert.equal(store.actions.close(key, tab.id), false);
     store.actions.close(key, b.id);
     assert.equal(store.getView(key).pendingClose?.id, a.id);
-    store.actions.discardClose(key);
+    store.actions.setDirty(key, first.path, false);
     assert.equal(store.getView(key).pendingClose?.id, b.id);
     assert.deepEqual(
       store.getView(key).tabs.map((tab) => tab.id),
@@ -170,7 +170,7 @@ describe("file runtime store", () => {
     for (const tab of store.getView(key).tabs) store.actions.close(key, tab.id);
     store.actions.setSaving(key, second.path, true);
     store.actions.setDirty(key, second.path, false);
-    store.actions.discardClose(key);
+    store.actions.setDirty(key, first.path, false);
     assert.equal(store.getView(key).pendingClose?.path, second.path);
     store.actions.setSaving(key, second.path, false);
     assert.equal(store.getView(key).pendingClose, undefined);

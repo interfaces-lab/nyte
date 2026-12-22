@@ -1,27 +1,20 @@
 import type { FileTree } from "@nyte-ai/ui/trees";
 
-/**
- * The paths a Pierre tree shows and the folders above them. `sync` moves the tree to a new list by adding and
- * removing only the paths that differ, so a listing that gains or loses one file costs that file, not the listing.
- */
 export class TreePaths {
   private paths: readonly string[] = [];
 
   private readonly counts = new Map<string, number>();
 
-  /** Whether the tree shows `path`, a file or a folder ending in `/`. */
   has(path: string): boolean {
     return this.counts.has(path);
   }
 
-  /** The folders the tree shows, deepest first. */
   folders(): string[] {
     return [...this.counts.keys()]
       .filter((path) => path.endsWith("/"))
       .sort((left, right) => right.length - left.length);
   }
 
-  /** Makes `model` show `paths`. The first call resets the tree to them. */
   sync(model: FileTree, paths: readonly string[]): void {
     const previous = this.paths;
 
@@ -53,6 +46,18 @@ export class TreePaths {
     const emptied = [...removed].flatMap((path) => this.count(path, -1));
 
     for (const path of added) this.count(path, 1);
+
+    if (added.length > previous.length) {
+      const open = this.folders().filter((path) => {
+        const item = model.getItem(path);
+
+        return item !== null && "isExpanded" in item && item.isExpanded();
+      });
+
+      model.resetPaths(paths, { initialExpandedPaths: open });
+
+      return;
+    }
 
     const operations = [
       ...emptied
@@ -88,7 +93,6 @@ export class TreePaths {
   }
 }
 
-/** The file row of a Pierre tree that an event happened in, or undefined for a folder row or none. */
 export function fileRow(event: Event): HTMLElement | undefined {
   const row = event
     .composedPath()

@@ -10,9 +10,9 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { paletteTabStyles } from "../editor/palette-tabs.stylex.ts";
-import { fuzzyScore } from "@nyte-ai/sdk/view";
-import type { WorkspaceSymbolItem } from "./lsp-features.ts";
+import { paletteTabStyles } from "../editing/palette-tabs.stylex.ts";
+import { fuzzyScore, searchPaths } from "@nyte-ai/sdk/view";
+import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
 import { WORKSPACE_SYMBOL_PREFIX } from "./workspace-symbols.ts";
 import type { WorkspaceSymbolResults } from "./workspace-symbols.ts";
 
@@ -37,6 +37,7 @@ interface CommandSymbol {
 interface CommandMenuProps {
   readonly query: string | undefined;
   readonly files: readonly string[];
+  readonly filesLoading: boolean;
   readonly commands: readonly MenuCommand[];
   readonly symbols?: readonly CommandSymbol[];
   readonly workspaceSymbols?: WorkspaceSymbolResults;
@@ -174,38 +175,8 @@ function parseMode(query: string): MenuMode {
   return { kind: "files", needle: query.trim().toLocaleLowerCase() };
 }
 
-const lastFileRows = new WeakMap<
-  readonly string[],
-  { readonly needle: string; readonly rows: readonly MenuRow[] }
->();
-
 function fileRows(files: readonly string[], needle: string): readonly MenuRow[] {
-  const last = lastFileRows.get(files);
-
-  if (last?.needle === needle) return last.rows;
-  const matched =
-    needle === ""
-      ? files.slice(0, FILE_MATCH_LIMIT)
-      : files
-          .flatMap((path) => {
-            const name = path.slice(path.lastIndexOf("/") + 1);
-            const nameScore = fuzzyScore(name, needle);
-            const score = nameScore ?? fuzzyScore(path, needle);
-
-            return score === undefined
-              ? []
-              : [{ path, score, matchedName: nameScore !== undefined }];
-          })
-          .sort(
-            (left, right) =>
-              Number(right.matchedName) - Number(left.matchedName) ||
-              right.score - left.score ||
-              left.path.localeCompare(right.path),
-          )
-          .slice(0, FILE_MATCH_LIMIT)
-          .map((entry) => entry.path);
-
-  const rows = matched.map((path): MenuRow => {
+  return searchPaths(files, needle, FILE_MATCH_LIMIT).map((path): MenuRow => {
     const slash = path.lastIndexOf("/");
 
     return {
@@ -216,10 +187,6 @@ function fileRows(files: readonly string[], needle: string): readonly MenuRow[] 
       detail: slash > 0 ? path.slice(0, slash) : undefined,
     };
   });
-
-  lastFileRows.set(files, { needle, rows });
-
-  return rows;
 }
 
 function buildRows(input: {
@@ -328,11 +295,14 @@ function emptyMessage(
   symbolCount: number,
   activeFileLineCount: number | undefined,
   workspaceSymbols: WorkspaceSymbolResults | undefined,
+  filesLoading: boolean,
 ): string {
   switch (mode.kind) {
     case "commands":
       return mode.needle === "" ? "No commands available" : `No commands match “${mode.needle}”`;
     case "files":
+      if (filesLoading) return "Loading files…";
+
       return mode.needle === "" ? "No files in this folder" : `No files match “${mode.needle}”`;
     case "symbols":
       if (symbolCount === 0) return "No symbols in this file";
@@ -360,6 +330,7 @@ function emptyMessage(
 export function CommandMenu({
   query,
   files,
+  filesLoading,
   commands,
   symbols = [],
   workspaceSymbols,
@@ -371,15 +342,16 @@ export function CommandMenu({
   onGoToLine,
   onOpenSymbol,
 }: CommandMenuProps): ReactElement {
-  const [shown, setShown] = useState(query ?? "");
+  const [last, setLast] = useState({ query: query ?? "", files });
+  const shown = query === undefined ? last : { query, files };
 
-  if (query !== undefined && query !== shown) setShown(query);
+  if (shown.query !== last.query || shown.files !== last.files) setLast(shown);
 
-  const mode = parseMode(query ?? shown);
+  const mode = parseMode(shown.query);
   const activeTab = TABS.find((tab) => tab.value === mode.kind) ?? TABS[0];
   const rows =
     mode.kind === "files"
-      ? fileRows(files, mode.needle)
+      ? fileRows(shown.files, mode.needle)
       : buildRows({
           mode,
           commands,
@@ -468,7 +440,13 @@ export function CommandMenu({
         </Tabs.Root>
         <Command.List aria-label={activeTab.label} xstyle={paletteTabStyles.list}>
           <Command.Empty>
-            {emptyMessage(mode, symbols.length, activeFileLineCount, workspaceSymbols)}
+            {emptyMessage(
+              mode,
+              symbols.length,
+              activeFileLineCount,
+              workspaceSymbols,
+              filesLoading,
+            )}
           </Command.Empty>
           {groups
             .filter((group) => group.rows.length > 0)

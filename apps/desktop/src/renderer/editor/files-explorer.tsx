@@ -15,7 +15,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { workspaceFile } from "../workbench/paths.ts";
+import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { treeStatus } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
@@ -30,18 +30,12 @@ import { FileOutline } from "./file-outline.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import type { FolderListing } from "./folder-listing.ts";
-import type { OutlineSymbol } from "./outline.ts";
+import type { DocumentSession } from "../editing/document-session.ts";
 
-/** What the editor asks of its explorer from outside it. */
 export interface ExplorerHandle {
-  /** Names a new file in the folder selected in the tree, or at the root. */
   readonly newFile: () => void;
 }
 
-/**
- * The chat folder's files as a tree: a click previews a file, a double-click keeps it open, and the
- * row menu and the header make, rename, duplicate, move and delete entries with `files.*`.
- */
 export function FilesExplorer({
   connection,
   viewKey,
@@ -58,10 +52,9 @@ export function FilesExplorer({
   readonly workspace: SelectedWorkspace;
   readonly files: FolderListing;
   readonly changes: readonly WorktreeFile[];
-  /** The active file's outline, shown under the tree. */
   readonly outline: {
     readonly file: FileTab | undefined;
-    readonly symbols: readonly OutlineSymbol[];
+    readonly document: DocumentSession | undefined;
   };
   readonly handle: RefObject<ExplorerHandle | null>;
   readonly onSearch: () => void;
@@ -85,7 +78,7 @@ export function FilesExplorer({
   const filter = listing.filter;
 
   const { model, latest, startNaming } = useExplorerTree(
-    { files: files.data, changes, workspace },
+    { paths: files.paths, workspace },
     {
       onCreate: (kind, path) => void createEntry(explorer, kind, path),
       onRename: (event) => void rename(explorer, event),
@@ -128,9 +121,11 @@ export function FilesExplorer({
     const row = fileRow(event);
 
     if (row === undefined || selectionWithin(row)) return;
-    const file = files.data?.find((candidate) => candidate.displayPath === row.dataset.itemPath);
+    const path = row.dataset.itemPath;
 
-    if (file?.kind === "file") fileActions.open(viewKey, { path: file.path, preview });
+    if (path !== undefined) {
+      fileActions.open(viewKey, { path: absolutePath(path, workspace.path), preview });
+    }
   };
 
   const activePath =
@@ -138,10 +133,12 @@ export function FilesExplorer({
       ? undefined
       : workspaceFile(tabs.active.path, [workspace.path])?.relative;
 
+  const shownPaths =
+    files.paths === undefined ? undefined : treePaths(files.paths, changes, scope, filter);
+
   const { collapseFolders, renameWhenShown } = useShownPaths({
     model,
-    files: files.data,
-    changes,
+    paths: shownPaths,
     scope,
     filter,
     revealPath: tabs.revealPath,
@@ -153,7 +150,7 @@ export function FilesExplorer({
   useLayoutEffect(() => {
     model.setGitStatus(changes.map((file) => ({ path: file.path, status: treeStatus(file.kind) })));
   }, [model, changes]);
-  const unmatched = filter !== "" && treePaths(files.data, changes, scope, filter).length === 0;
+  const unmatched = filter !== "" && shownPaths?.length === 0;
 
   return (
     <div {...props(styles.explorer)}>
@@ -282,7 +279,7 @@ export function FilesExplorer({
         }}
         {...props(workbenchStyles.treeTheme, styles.tree, unmatched && styles.hidden)}
       />
-      <FileOutline viewKey={viewKey} file={outline.file} symbols={outline.symbols} />
+      <FileOutline viewKey={viewKey} file={outline.file} document={outline.document} />
       <ExplorerRowMenu
         target={rowMenu}
         explorer={explorer}

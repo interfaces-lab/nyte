@@ -1,12 +1,17 @@
 import type { EditorViewState } from "@nyte-ai/ui/diffs/edit";
 import { useSyncExternalStore } from "react";
 import { activeEditorFile } from "../workbench/model.ts";
-import type { WorkbenchTabId, WorkbenchViewKey, WorkbenchViewState } from "../workbench/model.ts";
+import type { OfKind } from "../workbench/kinds.ts";
+import type {
+  WorkbenchTab,
+  WorkbenchTabId,
+  WorkbenchViewKey,
+  WorkbenchViewState,
+} from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { workbench } from "../workbench/store.ts";
 import type { WorkbenchStore } from "../workbench/store.ts";
 import type { WorkbenchViewAction } from "../workbench/view-reducer.ts";
-import type { FileBuffer } from "./file-document.ts";
 
 export type FileTarget =
   | { readonly kind: "position"; readonly line: number; readonly column?: number }
@@ -29,13 +34,6 @@ interface FileLocation {
 
 type OpenRequest = FileLocation & { readonly preview?: boolean };
 
-type DocumentHolder = `tab:${WorkbenchTabId}`;
-
-interface HeldDocument {
-  readonly buffer: FileBuffer;
-  readonly holders: Set<DocumentHolder>;
-}
-
 interface FileNavigation {
   readonly target?: FileTarget;
   readonly navigationRevision: number;
@@ -47,18 +45,16 @@ interface FileState {
   readonly dirty: boolean;
 }
 
-/** One file tab in an Editor view: where the file is, where to put the caret, and its save state. */
+function patchFile(patch: Partial<Pick<OfKind<"file">, "path" | "preview">>) {
+  return (tab: WorkbenchTab): WorkbenchTab => (tab.kind === "file" ? { ...tab, ...patch } : tab);
+}
+
 export interface FileTab extends FileNavigation, FileState {
-  /** The tab was asked to take the keyboard, and its editor hasn't yet. */
   readonly wantsFocus: boolean;
-  /** The path relative to the workspace folder, or the full path for a file outside it. */
   readonly displayPath: string;
-  /** Whether the file lies outside the workspace folder. */
   readonly external: boolean;
   readonly id: WorkbenchTabId;
-  /** The file's absolute path. */
   readonly path: string;
-  /** Whether this is the preview tab, which the next file opened as a preview replaces unless it has unsaved edits. */
   readonly preview: boolean;
 }
 
@@ -149,35 +145,10 @@ function fileKey(key: WorkbenchViewKey, path: string): string {
   return `${key}\n${path}`;
 }
 
-function rekey<Value>(
-  map: Map<string, Value>,
-  key: WorkbenchViewKey,
-  target: (path: string) => string | undefined,
-): [string, Value][] {
-  const prefix = fileKey(key, "");
-
-  return Array.from(map).flatMap(([held, value]): [string, Value][] => {
-    const path = held.startsWith(prefix) ? target(held.slice(prefix.length)) : undefined;
-
-    if (path === undefined) return [];
-    map.delete(held);
-    map.set(fileKey(key, path), value);
-
-    return [[path, value]];
-  });
-}
-
-/**
- * Builds the file tabs of every Editor view on top of a workbench store. The workbench store keeps
- * which tabs are open, and this store adds what lives only while the app runs: each tab's caret
- * target, its open document, its unsaved and saving state, and the back and forward history. The
- * app uses one instance, exposed as {@link fileActions} and {@link useFileTabs}.
- */
 export function createFileTabStore(store: WorkbenchStore = workbench) {
   const navigations = new Map<WorkbenchTabId, FileNavigation>();
   const pendingFocus = new Set<WorkbenchTabId>();
   const files = new Map<string, FileState>();
-  const buffers = new Map<string, HeldDocument>();
   const views = new Map<WorkbenchViewKey, FileViewRuntime>();
   const places = new Map<WorkbenchTabId, () => FileTarget | undefined>();
 
@@ -298,37 +269,8 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       key,
       pinned === undefined
         ? undefined
-        : { kind: "patch", id: pinned.id, change: { kind: "file", patch: { preview: false } } },
+        : { kind: "patch", id: pinned.id, change: patchFile({ preview: false }) },
     );
-  };
-
-  const release = (entry: HeldDocument, holder: DocumentHolder): void => {
-    entry.holders.delete(holder);
-
-    if (entry.holders.size > 0) return;
-
-    for (const [held, other] of buffers) if (other === entry) buffers.delete(held);
-  };
-
-  const releaseTab = (key: WorkbenchViewKey, id: WorkbenchTabId, path: string): void => {
-    const entry = buffers.get(fileKey(key, path));
-
-    if (entry !== undefined) release(entry, `tab:${id}`);
-  };
-
-  const holdDocument = (input: {
-    readonly view: WorkbenchViewKey;
-    readonly path: string;
-    readonly holder: DocumentHolder;
-    readonly create: () => FileBuffer;
-  }) => {
-    const key = fileKey(input.view, input.path);
-    const entry = buffers.get(key) ?? { buffer: input.create(), holders: new Set() };
-
-    buffers.set(key, entry);
-    entry.holders.add(input.holder);
-
-    return { buffer: entry.buffer, release: () => release(entry, input.holder) };
   };
 
   const remove = (key: WorkbenchViewKey, id: WorkbenchTabId): void => {
@@ -337,7 +279,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     if (tab === undefined) return;
     navigations.delete(id);
     pendingFocus.delete(id);
-    releaseTab(key, id, tab.path);
     files.delete(fileKey(key, tab.path));
     places.delete(id);
     dequeue(key, id);
@@ -386,7 +327,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     if (replaced !== undefined) {
       navigations.delete(replaced.id);
       places.delete(replaced.id);
-      releaseTab(key, replaced.id, replaced.path);
       files.delete(fileKey(key, replaced.path));
     }
 
@@ -512,16 +452,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       views.set(key, { ...current, closeQueue: [] });
       commit(key);
     },
-    discardClose(key: WorkbenchViewKey): void {
-      const pending = getView(key).pendingClose;
-
-      if (pending === undefined || pending.saving) return;
-      remove(key, pending.id);
-      advanceCloseQueue(key);
-    },
-    buffer(key: WorkbenchViewKey, path: string): FileBuffer | undefined {
-      return buffers.get(fileKey(key, path))?.buffer;
-    },
     holds(key: WorkbenchViewKey, id: WorkbenchTabId): boolean {
       return store.getView(key).tabs.some((tab) => tab.id === id);
     },
@@ -546,7 +476,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
         store.dispatch(key, {
           kind: "patch",
           id: tab.id,
-          change: { kind: "file", patch: { preview: false } },
+          change: patchFile({ preview: false }),
         });
       }
     },
@@ -577,9 +507,15 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
         forward: current.forward.map(retarget),
       });
 
-      rekey(files, key, target);
+      const prefix = fileKey(key, "");
 
-      for (const [path, entry] of rekey(buffers, key, target)) entry.buffer.move(path);
+      for (const [held, state] of Array.from(files)) {
+        const path = held.startsWith(prefix) ? target(held.slice(prefix.length)) : undefined;
+
+        if (path === undefined) continue;
+        files.delete(held);
+        files.set(fileKey(key, path), state);
+      }
 
       for (const tab of fileTabs(key)) {
         const path = target(tab.path);
@@ -588,7 +524,7 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
         store.dispatch(key, {
           kind: "patch",
           id: tab.id,
-          change: { kind: "file", patch: { path } },
+          change: patchFile({ path }),
         });
       }
 
@@ -625,7 +561,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
 
   return {
     getView,
-    holdDocument,
     unsaved: (): boolean => [...files.values()].some((file) => file.dirty || file.saving),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
@@ -645,12 +580,8 @@ const fileStore = createFileTabStore();
 
 export const fileActions = fileStore.actions;
 
-export const holdDocument = fileStore.holdDocument;
-
-/** Whether any open file has text that isn't on disk, or is being saved. */
 export const hasUnsavedFiles = fileStore.unsaved;
 
-/** Calls the listener after every change to the open files. Returns a function that unsubscribes. */
 export const subscribeFiles = fileStore.subscribe;
 
 export function useFileTabs(viewKey: WorkbenchViewKey): FileTabs {

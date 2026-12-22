@@ -9,12 +9,12 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { absolutePath } from "../workbench/paths.ts";
 import type { ExplorerLatest } from "./explorer-tree.ts";
 import { fileActions } from "./file-store.ts";
-import { saveDrop } from "./tree-drop.ts";
+import { saveDrop } from "../editing/tree-drop.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 
-/** The tree, view and latest values the explorer's file operations act on. */
 export interface Explorer {
   readonly model: FileTree;
   readonly viewKey: WorkbenchViewKey;
@@ -22,27 +22,20 @@ export interface Explorer {
   readonly connection: Connection;
 }
 
-/** The absolute path of a workspace-relative path, once the explorer has a workspace. */
-export function absolute(explorer: Explorer, relative: string): string | undefined {
-  const root = explorer.latest.current.workspace?.path;
-
-  if (root === undefined) return undefined;
-
-  return `${root.replace(/\/$/u, "")}/${relative.replace(/\/$/u, "")}`;
+export function absolute(explorer: Explorer, relative: string): string {
+  return absolutePath(relative, explorer.latest.current.workspace.path);
 }
 
 async function applyChange(
   explorer: Explorer,
   change: (connection: Connection, folder: string) => Promise<unknown>,
 ): Promise<string | undefined> {
-  const folder = explorer.latest.current.workspace?.path;
-
-  if (folder === undefined) return "No folder is open.";
-
-  return change(explorer.connection, folder).then(() => undefined, errorMessage);
+  return change(explorer.connection, explorer.latest.current.workspace.path).then(
+    () => undefined,
+    errorMessage,
+  );
 }
 
-/** Moves an entry the tree renamed, and puts it back if the server refuses. */
 export async function rename(explorer: Explorer, event: FileTreeRenameEvent): Promise<void> {
   const from = bare(event.sourcePath);
   const to = bare(event.destinationPath);
@@ -58,45 +51,32 @@ export async function rename(explorer: Explorer, event: FileTreeRenameEvent): Pr
     return;
   }
 
-  const source = absolute(explorer, from);
-  const target = absolute(explorer, to);
-
-  if (source !== undefined && target !== undefined) {
-    fileActions.moved(explorer.viewKey, [{ from: source, to: target }]);
-  }
+  fileActions.moved(explorer.viewKey, [
+    { from: absolute(explorer, from), to: absolute(explorer, to) },
+  ]);
 }
 
-/** Moves the entries dropped on the tree, and puts them back if the server refuses. */
 export async function drop(explorer: Explorer, event: FileTreeDropResult): Promise<void> {
-  const root = explorer.latest.current.workspace?.path;
+  const folder = explorer.latest.current.workspace.path;
 
   const moves = await saveDrop(explorer.model, event, (move) =>
-    root === undefined
-      ? Promise.reject(new Error("No folder is open."))
-      : explorer.connection.call("files.move", { folder: root, from: move.from, to: move.to }),
+    explorer.connection.call("files.move", { folder, from: move.from, to: move.to }),
   );
 
   fileActions.moved(
     explorer.viewKey,
-    moves.flatMap((move) => {
-      const from = absolute(explorer, move.from);
-      const to = absolute(explorer, move.to);
-
-      return from === undefined || to === undefined ? [] : [{ from, to }];
-    }),
+    moves.map((move) => ({
+      from: absolute(explorer, move.from),
+      to: absolute(explorer, move.to),
+    })),
   );
 }
 
-/** Creates the file or folder a new tree row was named, and opens a new file. */
 export async function createEntry(
   explorer: Explorer,
   kind: "file" | "folder",
   path: string,
 ): Promise<void> {
-  const target = absolute(explorer, bare(path));
-
-  if (target === undefined) return;
-
   const failure = await applyChange(explorer, (connection, folder) =>
     kind === "folder"
       ? connection.call("files.mkdir", { folder, path: bare(path) })
@@ -116,10 +96,9 @@ export async function createEntry(
     return;
   }
 
-  if (kind === "file") fileActions.open(explorer.viewKey, { path: target });
+  if (kind === "file") fileActions.open(explorer.viewKey, { path: absolute(explorer, path) });
 }
 
-/** Copies an entry beside itself and hands the copy's row path to `onCopied`. */
 export async function duplicate(
   explorer: Explorer,
   item: ContextMenuItem,
@@ -127,9 +106,7 @@ export async function duplicate(
 ): Promise<void> {
   const path = bare(item.path);
 
-  const taken = new Set(
-    (explorer.latest.current.files ?? []).map((entry) => bare(entry.displayPath)),
-  );
+  const taken = new Set(explorer.latest.current.paths?.map(bare));
 
   const dot = item.kind === "file" ? path.lastIndexOf(".") : -1;
   const named = dot > path.lastIndexOf("/") + 1;
@@ -153,17 +130,12 @@ export async function duplicate(
   }
 
   onCopied(`${copy}${item.kind === "directory" ? "/" : ""}`);
-  const target = absolute(explorer, copy);
 
-  if (item.kind === "file" && target !== undefined) {
-    fileActions.open(explorer.viewKey, { path: target, preview: true });
+  if (item.kind === "file") {
+    fileActions.open(explorer.viewKey, { path: absolute(explorer, copy), preview: true });
   }
 }
 
-/**
- * Moves an entry to the Trash. The old host held a deleted entry for an Undo toast; the server's
- * `files.remove` moves it to the user's Trash, where it can be put back from.
- */
 export async function remove(explorer: Explorer, item: ContextMenuItem): Promise<void> {
   const path = bare(item.path);
   const name = path.split("/").at(-1) ?? path;

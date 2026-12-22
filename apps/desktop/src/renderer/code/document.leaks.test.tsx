@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { trackResources } from "../../../test/resource-balance.ts";
 import type { ResourceBalance } from "../../../test/resource-balance.ts";
 import { DocumentView } from "./document.tsx";
-import type { DocumentHandle } from "./document.tsx";
+import type { DocumentHandle } from "./document-handle.ts";
 import { deviceSettings } from "./settings/device.ts";
 
 declare global {
@@ -62,6 +62,7 @@ async function editAndClose(connection: Connection, path: string): Promise<void>
         path={path}
         settings={deviceSettings}
         onState={() => undefined}
+        onDiagnostics={() => undefined}
         onOpened={(opened) => {
           handle = opened;
         }}

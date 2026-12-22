@@ -1,8 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
-import { Editor } from "@nyte-ai/ui/diffs/edit";
-import type { EditorOptions, EditorType, Marker } from "@nyte-ai/ui/diffs/edit";
+import type { Editor, EditorOptions, EditorType, Marker } from "@nyte-ai/ui/diffs/edit";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type {
   CodeViewAnnotationArgs,
@@ -18,29 +17,27 @@ import { use, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
-import { createEditorCommands } from "../editor/editor-commands.ts";
-import { EDITOR_KEYMAP } from "../editor/editor-keymap.ts";
+import { createEditorCommands } from "../editing/editor-commands.ts";
 import {
   editorViewOptions,
   editorWidgetSheet,
   paintEditorTheme,
-} from "../editor/editor-view-options.ts";
-import type { ThemedFile } from "../editor/editor-view-options.ts";
-import { indentUnit } from "../editor/indentation.ts";
-import { lineText } from "../editor/line-text.ts";
-import { MarkdownDocument } from "../editor/markdown-document.tsx";
+} from "../editing/editor-view-options.ts";
+import type { ThemedFile } from "../editing/editor-view-options.ts";
+import { lineText } from "../editing/line-text.ts";
+import { MarkdownDocument } from "../editing/markdown-document.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { absolutePath, workspaceFile } from "../workbench/paths.ts";
 import { useDisplayMode } from "./appearance.ts";
-import { useIntellisense } from "./intellisense.ts";
-import type { IntellisenseController } from "./intellisense.ts";
-import type { DefinitionTarget, DiagnosticItem } from "./lsp.ts";
+import { useIntellisense } from "../language/intellisense.ts";
+import type { IntellisenseController } from "../language/intellisense.ts";
+import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { editorSemanticColors, SemanticColoring } from "./semantic-paint.ts";
 import type { SemanticSource } from "./semantic-paint.ts";
-import type { DocumentSymbol } from "./symbols.ts";
-import { useEditorHighlighterOptions } from "./syntax-themes.ts";
-import { IntellisensePopups } from "./popups.tsx";
+import type { DocumentSymbol } from "../language/symbols.ts";
+import { useEditorHighlighterOptions } from "../editing/syntax-themes.ts";
+import { IntellisensePopups } from "../language/popups.tsx";
 import { ReviewFeedContext } from "./review-feed.ts";
 import type { ReviewSession } from "./review-session.ts";
 import {
@@ -53,28 +50,21 @@ import {
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { CursorLocation } from "./status-bar.tsx";
+import { cursorFromSelections, focusEditorWithoutScroll } from "./document-dom.ts";
+import { followDiagnostics } from "../language/diagnostics.ts";
+import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import {
   adoptSheet,
-  cursorFromSelections,
-  focusEditorWithoutScroll,
-  markerPopoverSuppressionSheet,
-} from "./document-dom.ts";
-import { readPrimed } from "./document-prime.ts";
-import { createDocument } from "./document-sync.ts";
-import type {
-  DocumentBuffer,
-  DocumentHandle,
-  DocumentState,
-  MarkdownView,
-} from "./document-sync.ts";
-
-export { dropPrimed, primeDocument } from "./document-prime.ts";
-export type {
-  DocumentDiagnostics,
-  DocumentHandle,
-  DocumentState,
-  MarkdownView,
-} from "./document-sync.ts";
+  fileEditor,
+  fileEditorOptions,
+  latestValue,
+} from "../editing/pierre-editor.ts";
+import { useDocumentHandle } from "./document-handle.ts";
+import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
+import { takePrimed } from "./document-prime.ts";
+import { useDocumentSession } from "../editing/document-session.ts";
+import type { DocumentState } from "../editing/document-session.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const SYMBOL_RELOAD_DEBOUNCE_MS = 500;
 
@@ -83,55 +73,7 @@ type DocumentLoad =
   | { readonly kind: "ready" }
   | { readonly kind: "error"; readonly message: string };
 
-export function createEditor<EType extends EditorType>(
-  editorType: EType,
-  options: EditorOptions<EType, undefined, undefined>,
-  editStateKey?: string,
-): Editor<EType> {
-  return new Editor(editorType, options, editStateKey);
-}
-
-function latestValue<Value>(initial: Value) {
-  let value = initial;
-
-  return {
-    get: (): Value => value,
-    set: (next: Value): void => {
-      value = next;
-    },
-  };
-}
-
-function useDocument(
-  seed: string | undefined,
-  input: Parameters<typeof createDocument>[0],
-): { readonly opened: DocumentHandle; readonly buffer: DocumentBuffer } {
-  const [session] = useState(() => createDocument(input, seed));
-
-  useMountEffect(() => session.start(seed));
-
-  return session;
-}
-
-/** A file tab's editor. It hands its {@linkcode DocumentHandle} to `onOpened` once the text loads. */
-export function DocumentView({
-  connection,
-  folder,
-  path,
-  line,
-  active = false,
-  settings,
-  onState,
-  onOpened,
-  onNavigate,
-  onCursor,
-  onSymbols,
-  onReview,
-  onRemoved,
-  view,
-  onViewChange,
-  onOpenFile,
-}: {
+interface DocumentViewProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
@@ -139,84 +81,34 @@ export function DocumentView({
   readonly active?: boolean;
   readonly settings: DeviceSettings;
   readonly onState: (state: DocumentState) => void;
+  readonly onDiagnostics: (diagnostics: DocumentDiagnostics) => void;
   readonly onOpened: (opened: DocumentHandle) => void;
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onCursor?: (cursor: CursorLocation | null) => void;
   readonly onSymbols?: (symbols: readonly DocumentSymbol[]) => void;
-  /** How many agents' edits wait for review in the file, or undefined while it has no entry. */
   readonly onReview?: (count: number | undefined) => void;
-  /** Undo removed the file, which an agent made. */
   readonly onRemoved?: () => void;
-  /** How a Markdown file shows; undefined for any other file, which shows its source. */
   readonly view?: MarkdownView;
-  /** Asks for the source of a Markdown document, to show a line the document can't. */
   readonly onViewChange?: (view: MarkdownView) => void;
-  /** Opens a file a Markdown document links to, by its path in the folder. */
   readonly onOpenFile?: (path: string) => void;
-}): ReactElement | null {
+}
+
+export function DocumentView(input: DocumentViewProps): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
 
   return (
     <DocumentSession
-      key={`${path}:${String(attempt)}`}
-      connection={connection}
-      folder={folder}
-      path={path}
-      line={line}
-      active={active}
-      settings={settings}
-      onState={onState}
-      onOpened={onOpened}
-      onNavigate={onNavigate}
-      onCursor={onCursor}
-      onSymbols={onSymbols}
-      onReview={onReview}
-      onRemoved={onRemoved}
-      view={view}
-      onViewChange={onViewChange}
-      onOpenFile={onOpenFile}
+      key={`${input.path}:${String(attempt)}`}
+      {...input}
       onRetry={() => setAttempt((count) => count + 1)}
     />
   );
 }
 
-function DocumentSession({
-  connection,
-  folder,
-  path,
-  line,
-  active,
-  settings,
-  onState,
-  onOpened,
-  onNavigate,
-  onCursor,
-  onSymbols,
-  onReview,
-  onRemoved,
-  view,
-  onViewChange,
-  onOpenFile,
-  onRetry,
-}: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly path: string;
-  readonly line?: number;
-  readonly active: boolean;
-  readonly settings: DeviceSettings;
-  readonly onState: (state: DocumentState) => void;
-  readonly onOpened: (opened: DocumentHandle) => void;
-  readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
-  readonly onCursor?: (cursor: CursorLocation | null) => void;
-  readonly onSymbols?: (symbols: readonly DocumentSymbol[]) => void;
-  readonly onReview?: (count: number | undefined) => void;
-  readonly onRemoved?: () => void;
-  readonly view: MarkdownView | undefined;
-  readonly onViewChange: ((view: MarkdownView) => void) | undefined;
-  readonly onOpenFile: ((path: string) => void) | undefined;
-  readonly onRetry: () => void;
-}): ReactElement | null {
+function DocumentSession(
+  input: DocumentViewProps & { readonly onRetry: () => void },
+): ReactElement | null {
+  const { connection, folder, path, line, active = false, settings, view } = input;
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
   const container = useRef<HTMLDivElement>(null);
   const documentRoot = useRef<HTMLDivElement>(null);
@@ -224,7 +116,8 @@ function DocumentSession({
   const markersRef = useRef<Marker[]>([]);
   const pendingFocusRef = useRef(active);
   const symbolTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [seed] = useState(() => readPrimed(folder, path));
+  const [opening] = useState(() => takePrimed(folder, path));
+  const [seed] = useState(() => opening?.text());
   const [load, setLoad] = useState<DocumentLoad>(
     seed === undefined ? { kind: "loading" } : { kind: "ready" },
   );
@@ -234,26 +127,9 @@ function DocumentSession({
   const lineNumbers = useDeviceSetting(settings.fileLineNumbers);
   const wordWrap = useDeviceSetting(settings.fileWordWrap);
 
-  const getEditor = (): Editor<"file"> | undefined => {
-    const found = viewer.current?.getEditor(path);
+  const getEditor = (): Editor<"file"> | undefined => fileEditor(viewer.current, path);
 
-    return found instanceof Editor && found.type === "file" ? found : undefined;
-  };
-
-  const [latestCallbacks] = useState(() =>
-    latestValue({
-      line,
-      view,
-      onState,
-      onOpened,
-      onNavigate,
-      onCursor,
-      onSymbols,
-      onReview,
-      onRemoved,
-      onViewChange,
-    }),
-  );
+  const [latestCallbacks] = useState(() => latestValue(input));
   const review = useReviewSession({
     connection,
     folder,
@@ -283,18 +159,7 @@ function DocumentSession({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps callbacks and intellisense actions current for stable mount subscriptions and Pierre options
   useLayoutEffect(() => {
-    latestCallbacks.set({
-      line,
-      view,
-      onState,
-      onOpened,
-      onNavigate,
-      onCursor,
-      onSymbols,
-      onReview,
-      onRemoved,
-      onViewChange,
-    });
+    latestCallbacks.set(input);
     latestIntellisense.set(intellisense);
   });
 
@@ -312,19 +177,32 @@ function DocumentSession({
     }, SYMBOL_RELOAD_DEBOUNCE_MS);
   };
 
-  const announce = (handle: DocumentHandle): void => {
-    latestCallbacks.get().onOpened(handle);
-    latestCallbacks.get().onCursor?.({ line: Math.max(1, line ?? 1), column: 1 });
-    loadSymbolsNow();
-  };
+  const announced = useRef<() => void>(() => undefined);
 
-  const { opened, buffer } = useDocument(seed, {
+  const session = useDocumentSession({
     connection,
     folder,
     path,
     editor: getEditor,
+    ...(opening === undefined ? {} : { opening }),
+    onReady: (text) => {
+      review.opened(text);
+      setLoad({ kind: "ready" });
+      announced.current();
+    },
+    onError: (cause) => setLoad({ kind: "error", message: errorMessage(cause) }),
+    onState: (state) => latestCallbacks.get().onState(state),
+    onReplaced: loadSymbolsNow,
+    onClean: (text) => review.clean(text),
+  });
+
+  const opened = useDocumentHandle({
+    path,
+    session,
+    editor: getEditor,
     viewer: () => viewer.current,
     actions: () => latestIntellisense.get().actions,
+    onSaved: loadSymbolsNow,
     onFocusRequest: () => {
       if (latestCallbacks.get().view === "document") {
         documentRoot.current
@@ -340,21 +218,6 @@ function DocumentSession({
         latestCallbacks.get().line,
       );
     },
-    onReady: (text, handle) => {
-      review.opened(text);
-      setLoad({ kind: "ready" });
-      announce(handle);
-    },
-    onError: (message) => setLoad({ kind: "error", message }),
-    onState: (nextState) => {
-      setDiagnosticItems(nextState.diagnostics.items);
-      latestCallbacks.get().onState(nextState);
-    },
-    onMarkers: (nextMarkers) => {
-      markersRef.current = nextMarkers;
-    },
-    onSymbolsStale: loadSymbolsNow,
-    onClean: (text) => review.clean(text),
     review: () => review.handle,
     reveal: (target) => {
       const current = latestCallbacks.get();
@@ -368,16 +231,32 @@ function DocumentSession({
     },
   });
 
+  const announce = (): void => {
+    latestCallbacks.get().onOpened(opened);
+    latestCallbacks.get().onCursor?.({ line: Math.max(1, line ?? 1), column: 1 });
+    loadSymbolsNow();
+  };
+
   useMountEffect(() => {
     review.bind({ save: () => opened.save(false), scrollToLine: (to) => opened.scrollToLine(to) });
     if (seed !== undefined) review.opened(seed);
-    flushed.current = () => opened.flush();
-    if (seed !== undefined) announce(opened);
+    flushed.current = opened.flush;
+    announced.current = announce;
+    if (seed !== undefined) announce();
     const stopReview = review.start();
+    const stopDiagnostics = new AbortController();
+
+    followDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found, markers) => {
+      markersRef.current = markers;
+      setDiagnosticItems(found.items);
+      latestCallbacks.get().onDiagnostics(found);
+      getEditor()?.setMarkers(markers);
+    }).catch(() => undefined);
 
     return () => {
       clearTimeout(symbolTimer.current);
       stopReview();
+      stopDiagnostics.abort();
     };
   });
 
@@ -390,7 +269,7 @@ function DocumentSession({
       <div role="alert" {...props(styles.error)}>
         <p {...props(styles.errorPath)}>{path}</p>
         <p {...props(styles.errorMessage)}>{load.message}</p>
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button size="sm" variant="outline" onClick={input.onRetry}>
           Try Again
         </Button>
       </div>
@@ -401,7 +280,7 @@ function DocumentSession({
     return (
       <div ref={documentRoot} {...props(styles.document)}>
         <MarkdownDocument
-          buffer={buffer}
+          buffer={session}
           path={absolutePath(path, folder)}
           label={path}
           folder={folder}
@@ -409,7 +288,7 @@ function DocumentSession({
           onOpenFile={(file) => {
             const inside = file.kind === "file" ? workspaceFile(file.path, [folder]) : undefined;
 
-            if (inside !== undefined) onOpenFile?.(inside.relative);
+            if (inside !== undefined) input.onOpenFile?.(inside.relative);
           }}
           onOpenUrl={(url) => openExternal(url)}
         />
@@ -422,7 +301,7 @@ function DocumentSession({
       path={path}
       line={jump ?? line}
       active={active}
-      readText={buffer.text}
+      readText={session.text}
       opened={opened}
       viewer={viewer}
       container={container}
@@ -435,9 +314,9 @@ function DocumentSession({
       wordWrap={wordWrap}
       semanticTokens={(signal) => connection.call("language.tokens", { folder, path }, { signal })}
       review={review}
-      onCursor={onCursor}
+      onCursor={input.onCursor}
       onEdited={scheduleSymbolsReload}
-      onUnmount={buffer.keep}
+      onUnmount={session.keep}
     />
   );
 }
@@ -503,7 +382,7 @@ function DocumentCodeView({
     () =>
       new SemanticColoring({
         fetch: semanticTokens,
-        flush: () => opened.flush(),
+        flush: opened.flush,
         version: () => opened.editor()?.getEditState()?.document.version,
         lineText: (index) => lineText(opened.editor(), index),
         colors: () => {
@@ -552,11 +431,7 @@ function DocumentCodeView({
   const [editorOptions] = useState<
     Omit<EditorOptions<EditorType, undefined, undefined>, "onChange">
   >(() => ({
-    historyMaxEntries: 200,
-    addCaretGesture: "alt-shift-click",
-    indentUnit: indentUnit(path, initialText),
-    autoClosePairs: true,
-    keymap: EDITOR_KEYMAP,
+    ...fileEditorOptions(path, initialText),
     onSelectionChange: (selections) => {
       const current = latestView.get();
 
@@ -589,7 +464,6 @@ function DocumentCodeView({
       latestView.get().intellisense.attach(node);
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
-      adoptSheet(node, markerPopoverSuppressionSheet());
       review.attach(node);
       const targetLine = pendingLine.current;
 

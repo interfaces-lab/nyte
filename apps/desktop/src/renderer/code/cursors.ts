@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { CursorLocation } from "./status-bar.tsx";
-import { enclosingSymbolIndex } from "./symbols.ts";
+import { enclosingSymbolIndex } from "../language/symbols.ts";
 
 const cursors = new Map<string, CursorLocation>();
 

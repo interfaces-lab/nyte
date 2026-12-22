@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
-import { WORKBENCH_KINDS } from "../workbench/model.ts";
+import { EDITOR } from "../workbench/base-kinds.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";
 import { WorkspaceSearch } from "../workbench/workspace-search.tsx";
@@ -16,7 +16,7 @@ import type { FileTab } from "./file-store.ts";
 import { FilesExplorer } from "./files-explorer.tsx";
 import type { ExplorerHandle } from "./files-explorer.tsx";
 import type { FolderListing } from "./folder-listing.ts";
-import type { OutlineSymbol } from "./outline.ts";
+import type { DocumentSession } from "../editing/document-session.ts";
 
 const styles = create({
   explorer: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
@@ -24,19 +24,15 @@ const styles = create({
   hidden: { display: "none" },
 });
 
-/** The views the editor's sidebar switches between. */
 type SidebarTabName = "explorer" | "search";
 
-/** The sidebar's selected view, and whether its search has opened once. */
 interface SidebarTab {
   readonly tab: SidebarTabName;
   readonly searchOpened: boolean;
   readonly select: (tab: SidebarTabName) => void;
-  /** Opens the sidebar on `tab`, taking the keyboard there. */
   readonly show: (tab: SidebarTabName) => void;
 }
 
-/** Tracks the sidebar's view, which falls back to the explorer whenever the file store reveals a file. */
 export function useSidebarTab({
   revealRevision,
   searchRef,
@@ -75,7 +71,6 @@ export function useSidebarTab({
   };
 }
 
-/** The toolbar's search and sidebar toggles. */
 export function SidebarToggles({
   explorerShown,
   sidebar,
@@ -101,7 +96,7 @@ export function SidebarToggles({
         size="sm"
         iconOnly
         indicator="glyph"
-        aria-label={`${WORKBENCH_KINDS.editor.label} Sidebar`}
+        aria-label={`${EDITOR.label} Sidebar`}
         pressed={explorerShown}
         onPressedChange={onToggle}
       >
@@ -111,7 +106,6 @@ export function SidebarToggles({
   );
 }
 
-/** The editor's side panel: the explorer with the active file's outline, and the folder search. */
 export function EditorSidebar({
   connection,
   viewKey,
@@ -132,7 +126,7 @@ export function EditorSidebar({
   readonly changes: readonly WorktreeFile[];
   readonly outline: {
     readonly file: FileTab | undefined;
-    readonly symbols: readonly OutlineSymbol[];
+    readonly document: DocumentSession | undefined;
   };
   readonly sidebar: SidebarTab;
   readonly searchRef: RefObject<HTMLDivElement | null>;

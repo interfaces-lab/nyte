@@ -21,15 +21,18 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactElement,
 } from "react";
-import { createDragHold, saveDrop } from "../editor/tree-drop.ts";
+import { createDragHold, saveDrop } from "../editing/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
 import type { TreeFeed } from "./tree-feed.ts";
+import { confirmations } from "../lib/confirmations.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
   ExplorerActionBar,
+  deleteEntry,
   ExplorerDeleteDialog,
   joinAbsolutePath,
   parentDirectory,
@@ -41,7 +44,6 @@ import type {
   ExplorerPrompt,
   ExplorerPromptOutcome,
 } from "./explorer-actions.tsx";
-import { createExpansionMemory } from "./explorer-expansion.ts";
 import { moveEntry } from "./move-entry.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
@@ -230,14 +232,14 @@ export function Explorer({
     },
   });
 
-  const [expansion] = useState(() => createExpansionMemory(folder));
+  const { expansion } = feed;
 
   useMountEffect(() => {
     const stopRecording = expansion.attach(model);
     const tree = createTreeFeed(model, folder, {
       keepOpen: expansion.keepOpen,
       drag,
-      list: feed.listFolder,
+      ...(connection.supports("files.list") ? { list: feed.listFolder } : {}),
     });
 
     treeFeed.current = tree;
@@ -258,6 +260,7 @@ export function Explorer({
   };
 
   const [menuTarget, setMenuTarget] = useState<ExplorerMenuTarget>({ kind: "root" });
+  const confirmDelete = usePersisted(confirmations.deleteFile);
   const [deleteDialog] = useState(() => createConfirmHandle<ExplorerDeleteTarget>());
   const [promptState, setPromptState] = useState<{
     readonly signalSeq: number;
@@ -505,14 +508,18 @@ export function Explorer({
                 icon="trash"
                 variant="danger"
                 onClick={() => {
+                  const target = { path: menuTarget.path, entryKind: menuTarget.kind };
+
+                  if (!confirmDelete) {
+                    void deleteEntry(connection, folder, target, onDeleted);
+
+                    return;
+                  }
                   skipMenuFocusReturn.current = true;
-                  deleteDialog.openWithPayload({
-                    path: menuTarget.path,
-                    entryKind: menuTarget.kind,
-                  });
+                  deleteDialog.openWithPayload(target);
                 }}
               >
-                Delete…
+                {confirmDelete ? "Delete…" : "Delete"}
               </ContextMenuItem>
             </>
           )}
