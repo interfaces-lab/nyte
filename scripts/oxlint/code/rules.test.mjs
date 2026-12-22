@@ -15,6 +15,21 @@ const pluginPath = fileURLToPath(new URL("./index.ts", import.meta.url));
 
 const cases = [
   {
+    rule: "nyte-code/no-film-stills",
+    rejected: `import arrow from "./arrow@5x.png";
+import { TextureLoader } from "three";
+const bitmap = await createImageBitmap(blob);
+const image = new Image();
+const reel = await fetch(\`\${folder}/reel.json\`);
+const still = await import("./still.webp");`,
+    rejectedLines: [1, 2, 3, 4, 5, 6],
+    accepted: `import { HTMLTexture, Texture } from "three";
+import { pointer } from "./pointer.tsx";
+const mesh = await fetch(\`/studio-footage/sets/\${model}.mesh\`);
+const files = ["docs/retry-queue.svg", "src/webhooks/retry.ts"];
+const texture = new HTMLTexture(element);`,
+  },
+  {
     rule: "nyte-code/no-is-helper-names",
     rejected: `function isOpen(state: State) { return state.open; }
 const isClosed = (state: State) => !state.open;

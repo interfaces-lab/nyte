@@ -232,6 +232,15 @@ export default defineConfig({
       rules: { "shadcn/no-inline-styles": "off" },
     },
     {
+      files: ["apps/web/src/components/rex-study/**", "apps/web/src/routes/rex-study.tsx"],
+      rules: {
+        "shadcn/no-unknown-classes": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-raw-colors": "off",
+        "shadcn/no-inline-styles": "off",
+      },
+    },
+    {
       files: ["**/*.cjs", "**/*.test.{ts,tsx}", "scripts/**"],
       rules: {
         "eslint/no-restricted-globals": ["error", reflectGlobal],
@@ -415,7 +424,7 @@ export default defineConfig({
       files: ["apps/web/src/**/*.{ts,tsx}"],
       excludeFiles: [
         "apps/web/src/components/landing/hero-5/core-mosaic.tsx",
-        "apps/web/src/components/landing/next/app-window.tsx",
+        "apps/web/src/components/rex-study/**",
       ],
       rules: {
         "react/forbid-elements": [
@@ -599,6 +608,13 @@ export default defineConfig({
     {
       files: ["packages/lab/src/studio/films/**"],
       rules: { "nyte-design/no-raw-colors": "off" },
+    },
+    {
+      files: [
+        "packages/lab/src/studio/films/*/**/*.{ts,tsx}",
+        "packages/lab/src/studio/actors/**/*.{ts,tsx}",
+      ],
+      rules: { "nyte-code/no-film-stills": "error" },
     },
     ...desktopProcessFolders.map(({ folder, forbidden }): OxlintOverride => ({
       files: [`apps/desktop/src/${folder}/**`],

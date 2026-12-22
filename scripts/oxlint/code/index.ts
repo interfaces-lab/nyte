@@ -4,6 +4,7 @@ import { noAppIdentityRule } from "./rules/no-app-identity.ts";
 import { noComments } from "./rules/no-comments.ts";
 import { noCrossPackageRelativeImportsRule } from "./rules/no-cross-package-relative-imports.ts";
 import { noDirectEffectRule } from "./rules/no-direct-effect.ts";
+import { noFilmStillsRule } from "./rules/no-film-stills.ts";
 import { noHashPrivateRule } from "./rules/no-hash-private.ts";
 import { noIsHelperNamesRule } from "./rules/no-is-helper-names.ts";
 import { noOfLookupNamesRule } from "./rules/no-of-lookup-names.ts";
@@ -19,6 +20,7 @@ const nyteCodePlugin = eslintCompatPlugin({
     "no-comments": noComments,
     "no-cross-package-relative-imports": noCrossPackageRelativeImportsRule,
     "no-direct-effect": noDirectEffectRule,
+    "no-film-stills": noFilmStillsRule,
     "no-hash-private": noHashPrivateRule,
     "no-is-helper-names": noIsHelperNamesRule,
     "no-of-lookup-names": noOfLookupNamesRule,

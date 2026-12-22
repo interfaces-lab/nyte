@@ -82,7 +82,11 @@ function selectedSource(consumer, set) {
  * already says the same untouched. Returns each consumer's set, its file and whether it changed.
  */
 export function selectIcons(env = process.env) {
-  return ICON_CONSUMERS.map((consumer) => {
+  const present = ICON_CONSUMERS.filter((consumer) =>
+    existsSync(join(root, consumer.package, "package.json")),
+  );
+
+  return present.map((consumer) => {
     const set = iconSet(consumer.name, env);
     const path = join(root, consumer.package, consumer.selected);
     const source = selectedSource(consumer, set);

@@ -1,54 +1,35 @@
-# Keep this block the same in .gitignore and .vercelignore.
+# Only nyte-web deploys, so upload only what its install and build read.
+/*
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/.pnpmfile.mjs
+!/turbo.json
+!/tsconfig.base.json
+!/patches
+!/scripts
+/scripts/*
+!/scripts/icons.mjs
+!/apps
+/apps/*
+!/apps/web
+!/packages
+/packages/*
+!/packages/ui
 
-# Dependencies, builds and caches
+# Never upload these, even inside the folders above
 node_modules/
 dist/
-out/
-out-e2e/
-.turbo/
-.next/
 .output/
 .nitro/
 .source/
 .tanstack/
-.wrangler/
+.turbo/
 .vercel
-.pnpm-store/
 .cache/
 *.tsbuildinfo
 *.log
-*.log.[0-9]*
-playwright-report/
-test-results/
-__pycache__/
-*.pyc
 .DS_Store
-
-# Secrets
 .env*
 !.env.example
-.dev.vars*
-!.dev.vars.example
-
-# Anything personal or machine-specific lives in a .local folder
 .local/
-
-# Written by scripts
-*.generated*
-
-# Go server binary
-/server/nyte
-/server/nyte.exe
-
-# Not part of any deploy
-/.agents
-/.claude
-/.github
-/.nyte
-
-# Expo's native output; apps/ios/.gitignore has the same
-/apps/ios/.expo
-/apps/ios/.voltra
-/apps/ios/ios
-/apps/ios/android
-/apps/ios/build

@@ -27,7 +27,7 @@
     },
     "apps/desktop": {
       "entry": [
-        "src/preload/{index,browser-page,canvas-preview}.ts",
+        "src/preload/{index,browser-page}.ts",
         "electron-builder.config.ts",
         "bench/**/*.test.ts",
       ],

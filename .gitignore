@@ -1,4 +1,3 @@
-# Keep this block the same in .gitignore and .vercelignore.
 
 # Dependencies, builds and caches
 node_modules/
@@ -41,7 +40,7 @@ __pycache__/
 /server/nyte
 /server/nyte.exe
 
-# Git only: the lab stays on your machine, and `vercel deploy` still uploads it.
+# Git only: the lab stays on your machine.
 /packages/lab/
 
 # The brand kit and what `pnpm brand` draws stay on your machine
