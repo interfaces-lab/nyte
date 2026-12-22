@@ -21,8 +21,7 @@ import { chosenModel, modelChipLabel, useModels } from "./remote-models.ts";
 
 /**
  * The model and thinking a new chat starts with: the one picked here for it, else the server's
- * default, the one Settings shows under New Agents. Choosing a model here is for this chat alone,
- * as on the desktop, and leaves that default as it is.
+ * default, which is the model used last. Starting the chat makes its model that default.
  */
 export function useStartOptions() {
   const models = useModels();
@@ -57,7 +56,7 @@ export function NewAgentOptions({ projects, start }: { projects: Projects; start
         label={start.label}
         onPress={() => {
           Keyboard.dismiss();
-          router.push({ pathname: "/model", params: { start: "1" } });
+          router.push("/model");
         }}
       />
     </>

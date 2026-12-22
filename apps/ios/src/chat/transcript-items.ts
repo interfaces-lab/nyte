@@ -201,7 +201,7 @@ function workingWords(
   }
 
   const last = view.groups.at(-1);
-  if (last?.kind === "step" && view.live.state === "grouped") {
+  if (last?.kind === "step" && view.live.grouped) {
     if (prevStepGroup !== undefined && sameRunningStepTools(prevStepGroup.parts, last.parts)) {
       return {
         words: prevStepGroup.words,
@@ -486,6 +486,8 @@ function sameCanvasView(a: CanvasView | undefined, b: CanvasView | undefined): b
 function sameToolClass(a: ToolClass, b: ToolClass): boolean {
   if (a === b) return true;
   switch (a.kind) {
+    case "pending":
+      return b.kind === "pending" && a.tool === b.tool;
     case "read":
       return b.kind === "read" && a.path === b.path;
     case "list":

@@ -18,7 +18,6 @@ function ndsRoles(scheme: ColorScheme) {
 
   return {
     paper: role.bgBase,
-    groupedSheet: role.bgChrome,
     groupedCard: role.bgElevated,
     elevated: role.bgElevated,
     opaqueCard: role.bgMuted,
@@ -45,6 +44,7 @@ function ndsRoles(scheme: ColorScheme) {
 
 const light = {
   ...ndsRoles("light"),
+  groupedSheet: "#FBFBFA",
   sidebarShadeLeading: "#FFFFFF70",
   sidebarShadeMiddle: "#FFFFFFB8",
   sidebarShadeTrailing: "#FFFFFFF7",
@@ -75,6 +75,7 @@ export type Theme = Record<keyof typeof light, string>;
 
 const dark: Theme = {
   ...ndsRoles("dark"),
+  groupedSheet: "#191919",
   sidebarShadeLeading: "#00000070",
   sidebarShadeMiddle: "#000000B8",
   sidebarShadeTrailing: "#000000F7",

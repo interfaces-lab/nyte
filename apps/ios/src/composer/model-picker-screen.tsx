@@ -55,11 +55,10 @@ import type { ModelsRead } from "./remote-models.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 /**
- * Whose model the picker sets: the server's default for new chats, the chat New Agent starts next,
- * or one chat's.
+ * Whose model the picker sets: the chat New Agent starts next, or one chat's. A chat's becomes the
+ * server's default too, so the next new chat starts on it.
  */
 export type ModelPickerTarget =
-  | { readonly kind: "defaults"; readonly effort?: boolean }
   | { readonly kind: "start" }
   | { readonly kind: "chat"; readonly chat: IdChat };
 
@@ -91,10 +90,9 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const current = useCurrent(target, models);
   const choose = useChooseModel(target, current);
   const [fromWheel, setFromWheel] = useState(false);
-  const direct = target.kind === "defaults" && target.effort;
   const model = choose.picked ?? current.option;
   const levels = thinkingLevelsFor(model);
-  const effort = (direct || fromWheel) && levels.length > 1;
+  const effort = fromWheel && levels.length > 1;
   const back = fromWheel ? () => setFromWheel(false) : router.back;
   const [width, setWidth] = useState(0);
   const [pinnedOnPick, setPinnedOnPick] = useState<ModelOption>();
@@ -641,8 +639,7 @@ function useCurrent(target: ModelPickerTarget, models: ModelsRead) {
     queryFn: chat === undefined ? skipToken : () => connection.call("chats.read", { chat }),
   });
   const [start] = useStartChoice();
-  const header =
-    target.kind === "defaults" ? {} : target.kind === "start" ? (start ?? {}) : read.data?.chat;
+  const header = target.kind === "start" ? (start ?? {}) : read.data?.chat;
   const defaults = models.kind === "ready" ? models.defaults : undefined;
 
   return chosenModel(models, header && chatModelChoice(defaults, header));
@@ -670,13 +667,12 @@ function useChooseModel(target: ModelPickerTarget, current: SessionModel) {
       return;
     }
     setState({ kind: "saving", model: option.key });
-    const saved =
-      target.kind === "chat"
-        ? connection.call("chats.update", { chat: target.chat, model, thinking: choice.thinking })
-        : connection.call("models.set_default", { model, thinking: choice.thinking });
-
-    saved.then(
-      () => setState({ kind: "idle" }),
+    const used = { model, thinking: choice.thinking };
+    connection.call("chats.update", { chat: target.chat, ...used }).then(
+      () => {
+        setState({ kind: "idle" });
+        void connection.call("models.set_default", used).catch(() => undefined);
+      },
       (cause: unknown) => {
         undo();
         setState({ kind: "failed", message: describeError(cause) });

@@ -134,8 +134,8 @@ type StartChoice = Static<typeof StartChoiceSchema>;
 
 /**
  * The model picked for New Agent's next chat, kept beside its draft in the active server's store.
- * It is that chat's alone: the server's default and every other chat stay as they are. Undefined
- * until one is picked, while the chat starts on the server's default.
+ * Undefined until one is picked, while the chat starts on the server's default. The pick becomes
+ * that default once the chat starts.
  */
 export function useStartChoice(): [StartChoice | undefined, (next: StartChoice) => void] {
   const store = useHost().store;

@@ -120,6 +120,14 @@ export function useSubmit({
         },
       }),
     );
+    if (start.model !== undefined) {
+      void connection
+        .call("models.set_default", {
+          model: start.model,
+          ...(start.thinking === undefined ? {} : { thinking: start.thinking }),
+        })
+        .catch(() => undefined);
+    }
     setDraft("");
     clearStartChoice(store.records);
     void openStartedChat(chat);

@@ -22,11 +22,10 @@ import { useModels } from "../composer/remote-models.ts";
 import { closeSheet, formModifiers } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
 import type { TileTint } from "../ui/theme.ts";
-import { AgentDefaultsSection } from "./agent-defaults-screen.tsx";
 import { HostsSection } from "./hosts-screen.tsx";
 import { listingLabel, providerModels } from "./model-listing.ts";
 import { ModelsPage } from "./models-page.tsx";
-import { useAppearance, useTranscriptFont } from "./preferences.ts";
+import { useAppearance, useDelivery, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
 import { ServerSettingsPage } from "./server-settings-page.tsx";
 import { NOTIFICATIONS_PAGE, pageSummary, settingPages } from "./server-settings.ts";
@@ -36,11 +35,14 @@ import { TailscalePage } from "./tailscale-screen.tsx";
 
 const fill = { flex: 1 } as const;
 
+const DELIVERY_FOOTER = "Steer adjusts the current response. Queue waits until the agent finishes.";
+
 /** Settings owns one form and a single level of details. Each preference is edited in place. */
 export function SettingsScreen() {
   const theme = useTheme();
   const projects = useProjects();
   const appearance = useAppearance();
+  const delivery = useDelivery();
   const transcriptFont = useTranscriptFont();
   const route = useTailnet();
   const version = Constants.expoConfig?.version ?? "0.0.0";
@@ -66,7 +68,12 @@ export function SettingsScreen() {
                 </LabeledContent>
               </NavigationLink>
             </Section>
-            <AgentDefaultsSection />
+            <Section footer={<Text>{DELIVERY_FOOTER}</Text>}>
+              <ChoicePicker
+                label={<TileLabel title="While Working" symbol="arrow.turn.up.right" tile="teal" />}
+                setting={delivery}
+              />
+            </Section>
             <ServerSection server={server} />
             <Section title="Display" footer={<Text>{`Nyte ${version}`}</Text>}>
               <ChoicePicker
