@@ -9,7 +9,6 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session, webContents } 
 
 const shots = process.env["WINDOW_BENCH_SHOTS"];
 
-// WARNING: the memory section collects garbage before it samples; the app itself never exposes gc.
 setFlagsFromString("--expose-gc");
 globalThis.gc = runInNewContext("gc");
 app.commandLine.appendSwitch("js-flags", "--expose-gc");
@@ -176,5 +175,7 @@ function serveControl() {
 }
 
 serveControl();
+// WARNING: without this, the app outlives a benchmark that is killed.
+process.stdin.on("end", () => app.exit(1)).resume();
 
 await import(resolve(import.meta.dirname, "../../out/main/index.js"));

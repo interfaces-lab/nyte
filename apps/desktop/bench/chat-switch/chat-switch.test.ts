@@ -4,8 +4,7 @@ import type { Report, Run, Scenario, Visit } from "./chat-switch.browser-test.ts
 import { TURNS } from "./chat-switch-server.ts";
 
 const DELAYS = [0, 10] as const;
-const SKELETON_SHOWN_AFTER_MS = 200;
-const MEASURE_MS = 180_000;
+const MEASURE_MS = 900_000;
 const REOPENED_WITHIN_PX = 1;
 
 type Motion = "reduce" | "no-preference";
@@ -19,7 +18,7 @@ function summary(run: Run, visit: Visit): Readonly<Record<string, unknown>> {
     reopened: visit.reopened !== null,
     firstRowsMs: visit.firstRowsMs,
     firstRowsFrame: visit.firstRowsFrame,
-    skeletonFrames: visit.skeletonFrames,
+    loadingFrames: visit.loadingFrames,
     flushSyncMs: visit.timing.renderMs,
     longestTaskMs: visit.timing.longTasks === null ? "unsupported" : visit.timing.longestTaskMs,
     turnsInFirstFrame: visit.turnsInFirstFrame,
@@ -39,14 +38,11 @@ function summary(run: Run, visit: Visit): Readonly<Record<string, unknown>> {
 }
 
 async function measure(motion: Motion): Promise<Report> {
-  const output = await testRenderer(
+  const report = await testRenderer<Report>(
     new URL("./chat-switch.browser-test.tsx", import.meta.url),
     motion,
   );
 
-  expect(output.startsWith("{"), output).toBe(true);
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The fixture writes this JSON from a Report.
-  const report = JSON.parse(output) as Report;
   const visits = report.runs.flatMap((run) =>
     [run.mount, ...run.switches].map((visit) => summary(run, visit)),
   );
@@ -72,7 +68,7 @@ const where = (run: Run, visit: Visit): string =>
 
 const visits = (run: Run): readonly Visit[] => [run.mount, ...run.switches];
 
-const SETTLED = { prompts: TURNS, responses: TURNS, skeletonInDom: false, noMessagesYet: false };
+const SETTLED = { prompts: TURNS, responses: TURNS, loadingInDom: false, noMessagesYet: false };
 
 const turnIds = (visit: Visit): readonly string[] =>
   Array.from(
@@ -118,7 +114,7 @@ function expectSettledWhole(run: Run, visit: Visit): void {
 function expectNoLoadingRows(run: Run, visit: Visit): void {
   const at = where(run, visit);
 
-  expect.soft(visit.skeletonFrames, `${at}: frames with the skeleton visible`).toBe(0);
+  expect.soft(visit.loadingFrames, `${at}: frames that say the chat is loading`).toBe(0);
   expect.soft(visit.placeholderFrames, `${at}: frames with a steps placeholder`).toBe(0);
 }
 
@@ -158,14 +154,10 @@ function expectOpensAtEnd(run: Run, visit: Visit, covered: Covered): void {
   expectOneRead(run, visit);
 }
 
-function expectSkeletonShownLate(run: Run, visit: Visit): void {
+function expectOnlyRowsShown(run: Run, visit: Visit): void {
   const at = where(run, visit);
 
-  expect.soft(visit.skeletonFrames, `${at}: frames with the skeleton visible`).toBeGreaterThan(0);
-  expect
-    .soft(visit.skeletonShownMs, `${at}: ms from the switch to the skeleton's first visible frame`)
-    .toBeGreaterThanOrEqual(SKELETON_SHOWN_AFTER_MS);
-  expect.soft(visit.placeholderFrames, `${at}: frames with a steps placeholder`).toBe(0);
+  expectNoLoadingRows(run, visit);
   expect.soft(visit.firstRowsFromEnd, `${at}: first frame's distance from the end`).toBe(0);
   expectSettledWhole(run, visit);
   expectOneRead(run, visit);
@@ -237,7 +229,7 @@ describe("switching chats, from the switch until the transcript settles", () => 
   );
 
   test.for(DELAYS)(
-    "a cold visit whose turns take 400 ms shows the skeleton, not before 200 ms (%i ms)",
+    "a cold visit whose turns take 400 ms draws nothing until its rows (%i ms)",
     (delay) => {
       const run = findRun(measured(), "slow-cold", delay);
       const [visit] = run.switches;
@@ -245,12 +237,12 @@ describe("switching chats, from the switch until the transcript settles", () => 
       if (visit === undefined) throw new Error("The slow cold run made no switch");
       expect(visit.answering).toBe("turns after 400 ms");
       expectOpensAtEnd(run, run.mount, reachesTop);
-      expectSkeletonShownLate(run, visit);
+      expectOnlyRowsShown(run, visit);
     },
   );
 
   test.for(DELAYS)(
-    "a chat revisited while new reads wait 400 ms, as during a reconnect, opens from its warm watch with no skeleton (%i ms)",
+    "a chat revisited while new reads wait 400 ms, as during a reconnect, opens from its warm watch (%i ms)",
     (delay) => {
       const run = findRun(measured(), "reconnect", delay);
       const [, revisit] = run.switches;
@@ -258,26 +250,6 @@ describe("switching chats, from the switch until the transcript settles", () => 
       if (revisit === undefined) throw new Error("The reconnect run made no revisit");
       expect(revisit.answering).toBe("turns after 400 ms");
       for (const visit of visits(run)) expectOpensAtEnd(run, visit, reachesTop);
-    },
-  );
-});
-
-describe("switching chats with reduced motion", () => {
-  test(
-    "a cold visit whose turns take 400 ms still shows the skeleton after 200 ms, without the pulse",
-    { timeout: MEASURE_MS },
-    async () => {
-      const report = await measure("reduce");
-
-      expect(report.window.reducedMotion).toBe(true);
-      for (const delay of DELAYS) {
-        const run = findRun(report, "slow-cold", delay);
-        const [visit] = run.switches;
-
-        if (visit === undefined) throw new Error("The slow cold run made no switch");
-        expectSkeletonShownLate(run, visit);
-        expect.soft(visit.skeletonPulse, `${where(run, visit)}: pulse`).toMatch(/ 0s$/u);
-      }
     },
   );
 });

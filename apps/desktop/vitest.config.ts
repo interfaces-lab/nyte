@@ -1,13 +1,17 @@
+import { globSync } from "node:fs";
 import { resolve } from "node:path";
 import { stylex } from "@nyte-ai/ui/stylex";
 import react from "@vitejs/plugin-react";
 import { defaultClientConditions, defaultServerConditions } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 
-// WARNING: only these tests get the fake Electron; a main test elsewhere still imports the real package.
 const FAKE_ELECTRON_TESTS = ["src/main/**/*.leaks.test.ts", "src/main/**/*.electron.test.ts"];
 
 const FAKE_ELECTRON = resolve(import.meta.dirname, "test/fake-electron.ts");
+
+const RENDERER_TESTS = globSync("src/**/*.browser-test.tsx", { cwd: import.meta.dirname }).map(
+  (fixture) => fixture.replace(/\.browser-test\.tsx$/u, ".test.ts"),
+);
 
 export default defineConfig({
   plugins: [stylex.rollup({ devMode: "css-only" }), react({ compiler: true })],
@@ -24,7 +28,26 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          exclude: [...configDefaults.exclude, "bench/**", ...FAKE_ELECTRON_TESTS],
+          exclude: [
+            ...configDefaults.exclude,
+            "bench/**",
+            ...FAKE_ELECTRON_TESTS,
+            ...RENDERER_TESTS,
+          ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "renderer",
+          include: RENDERER_TESTS,
+          setupFiles: ["test/renderer-setup.ts"],
+          testTimeout: 60_000,
+          hookTimeout: 720_000,
+          // WARNING: a second worker, or isolation, starts an Electron per test file.
+          isolate: false,
+          maxWorkers: 1,
+          sequence: { groupOrder: 1 },
         },
       },
       {

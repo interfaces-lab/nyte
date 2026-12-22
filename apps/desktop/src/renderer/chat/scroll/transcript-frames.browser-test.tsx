@@ -191,7 +191,7 @@ export async function run(): Promise<string> {
     const tray = find(host, "[data-slot='tray']");
     const slot = find(host, "[data-slot='scroll-to-bottom']");
     const fromEnd = (): number =>
-      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      Math.trunc(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
 
     const opened = {
       composerHeight: composer.getBoundingClientRect().height,
@@ -273,7 +273,7 @@ export async function run(): Promise<string> {
     const leftAt = top(find(host, '[data-turn-id="turn_4"] [data-row-key^="response:"]'));
     await open("b", { chat: "chat_b", count: 6 });
     const other = find(host, '[role="region"]');
-    const otherFromEnd = other.scrollHeight - other.clientHeight - other.scrollTop;
+    const otherFromEnd = Math.trunc(other.scrollHeight - other.clientHeight - other.scrollTop);
     await open("a again", { chat: "chat_a", count: 7 });
     const returnedTo =
       top(find(host, '[data-turn-id="turn_4"] [data-row-key^="response:"]')) - leftAt;

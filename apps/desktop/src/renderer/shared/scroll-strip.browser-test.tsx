@@ -1,10 +1,10 @@
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
-import { workbench } from "./store.ts";
-import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
+import "../shell/workbench-tabs.ts";
+import { workbench } from "../workbench/store.ts";
+import { WorkbenchTabStrip } from "../workbench/workbench-tab-strip.tsx";
 
 const VIEW = "/work/strip-scroll";
 
@@ -44,7 +44,7 @@ export async function run(): Promise<string> {
   await wait(200);
 
   const list = required(host.querySelector<HTMLElement>('[role="tablist"]'), "tab list");
-  const scroller = required(list.parentElement, "scroller");
+  const scroller = required(list.closest<HTMLElement>("[data-scroll-strip]"), "scroller");
   const state = () => {
     const view = scroller.getBoundingClientRect();
     const selected = required(

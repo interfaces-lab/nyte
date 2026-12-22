@@ -3,7 +3,7 @@ import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { mentionFile } from "../feeds/use-folder-files.ts";
+import { mentionFile } from "../lib/use-folder-files.ts";
 import "../theme/tokens.stylex.ts";
 import { Prose } from "./prose.tsx";
 
@@ -38,6 +38,8 @@ interface Report {
   readonly beforeFiles: readonly string[];
   readonly afterFiles: readonly string[];
   readonly codeBlocksRemoved: number;
+  readonly streamingWraps: readonly string[];
+  readonly settledWraps: readonly string[];
 }
 
 export async function run(): Promise<string> {
@@ -116,11 +118,20 @@ export async function run(): Promise<string> {
     }
   };
 
+  const wraps = (): readonly string[] =>
+    [...host.querySelectorAll("p")].map((paragraph) =>
+      getComputedStyle(paragraph).getPropertyValue("text-wrap-style"),
+    );
+
+  let streamingWraps: readonly string[] = [];
+
   try {
     for (let at = STEP; at < MESSAGE.length + STEP; at += STEP) {
       const streaming = at < MESSAGE.length;
       watching = at - STEP > PATHS_CLOSED_AT;
       draw(streaming ? MESSAGE.slice(0, at) : MESSAGE, streaming);
+
+      if (streaming) streamingWraps = wraps();
       track();
       await painted();
       track();
@@ -134,6 +145,7 @@ export async function run(): Promise<string> {
       );
 
     const cited = citedNow();
+    const settledWraps = wraps();
     const icons = [...host.querySelectorAll("[data-citation]")].filter(
       (element) => element.querySelector("svg") !== null,
     ).length;
@@ -175,6 +187,8 @@ export async function run(): Promise<string> {
       beforeFiles,
       afterFiles: citedNow(),
       codeBlocksRemoved,
+      streamingWraps,
+      settledWraps,
     };
 
     return JSON.stringify(report);

@@ -1,4 +1,3 @@
-/* Deterministic motion freeze for pixel-diff parity runs. */
 *,
 *::before,
 *::after {
@@ -23,9 +22,6 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Paper has no desktop behind the window, so the vibrancy backdrop resolves to the
-   opaque chrome and surface colours. Glass leaves the window transparent so audits can
-   read true RGBA channels and composite over calibrated vibrancy backdrops. */
 :root[data-parity-material="paper"] {
   --nyte-window-wash: var(--nyte-bg-chrome);
   --nyte-sidebar-material: transparent;

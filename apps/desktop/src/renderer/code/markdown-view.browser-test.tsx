@@ -2,7 +2,6 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
 import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
@@ -40,11 +39,12 @@ function offset(text: string, position: Position): number {
 
 function stubConnection(server: { text: string; changes: number }): Connection {
   let version = 1;
-  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, sameSchema: true };
+  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
   const stub = {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
     wake: () => {},
     close: () => {},
+    supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
       switch (method) {
         case "documents.read":
@@ -93,6 +93,7 @@ function stubConnection(server: { text: string; changes: number }): Connection {
 
 const KEYS: Readonly<Record<string, { readonly code: string; readonly keyCode: number }>> = {
   ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  ArrowUp: { code: "ArrowUp", keyCode: 38 },
   v: { code: "KeyV", keyCode: 86 },
 };
 
@@ -167,6 +168,12 @@ function prose(): HTMLElement | null {
   return document.querySelector<HTMLElement>("[contenteditable='true'][aria-label='notes.md']");
 }
 
+function paragraphWrap(): string {
+  const paragraph = prose()?.querySelector("p");
+
+  return paragraph ? getComputedStyle(paragraph).getPropertyValue("text-wrap-style") : "";
+}
+
 function pressed(): string | undefined {
   const group = document.querySelector("[aria-label='Markdown view']");
 
@@ -223,6 +230,10 @@ export async function run(): Promise<string> {
     await type(" two");
     await until(() => server.text === "# Notes\n\nOne two\n", "the document's edit on the server");
 
+    const wrapWhileTyping = paragraphWrap();
+    await press("ArrowUp");
+    await until(() => paragraphWrap() === "pretty", "the paragraph to settle");
+
     await press("v", mac ? 12 : 10);
     const shadow = await until(editorRoot, "the source");
 
@@ -250,6 +261,7 @@ export async function run(): Promise<string> {
     return JSON.stringify({
       heading: heading.textContent,
       opensAs,
+      wrapWhileTyping,
       afterShortcut,
       sourceGone,
       afterClick: pressed(),

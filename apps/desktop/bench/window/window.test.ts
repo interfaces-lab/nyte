@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { HIDDEN_MODES, SECTIONS } from "./bench-driver.ts";
 import type { HiddenMode, Section } from "./bench-driver.ts";
+import { checkUnseenCpu } from "./cpu-budgets.ts";
 import { checkMemory, describeBreach } from "./memory-budgets.ts";
 import { summary } from "./summary.ts";
 import { runWindowBench } from "./window-bench.ts";
@@ -71,16 +72,18 @@ describe.skipIf(label === "")(
 
         const absolute =
           process.env["WINDOW_BENCH_ABSOLUTE"] === "1" || report.machine.cpu === CALIBRATED_ON;
-        const breaches =
-          report.memory === undefined
+        const breaches = [
+          ...checkUnseenCpu(report.hidden ?? []),
+          ...(report.memory === undefined
             ? []
-            : checkMemory(report.memory, absolute).map(describeBreach);
+            : checkMemory(report.memory, absolute).map(describeBreach)),
+        ];
 
         await writeFile(
           join(kept, "budgets.txt"),
           `${breaches.join("\n") || "within every budget"}\n`,
         );
-        expect(breaches, `memory over budget:\n${breaches.join("\n")}`).toEqual([]);
+        expect(breaches, `over budget:\n${breaches.join("\n")}`).toEqual([]);
         expect(report.browser?.failures ?? []).toEqual([]);
         expect(report.quit, "the app hung when it quit").toBe(true);
         expect(report.idle?.length).toBeGreaterThan(0);

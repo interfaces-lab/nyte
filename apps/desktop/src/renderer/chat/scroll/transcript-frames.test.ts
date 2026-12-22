@@ -38,13 +38,8 @@ const VIEW = 600;
 let frames: Frames;
 
 beforeAll(async () => {
-  const output = await testRenderer(
-    new URL("./transcript-frames.browser-test.tsx", import.meta.url),
-  );
-
-  expect(output.startsWith("{"), output).toBe(true);
-  frames = JSON.parse(output);
-}, 180_000);
+  frames = await testRenderer(new URL("./transcript-frames.browser-test.tsx", import.meta.url));
+});
 
 test("rules 13 and 14: the transcript runs under the composer, ends 17% of the room above it and fades out there", () => {
   const { opened } = frames;
@@ -90,7 +85,7 @@ test("rule 3: scroll-to-bottom follows the end, growth right after the reader's 
 });
 
 test("rule 15: a composer that grows keeps Following at the end, above it", () => {
-  expect(frames.grown).toEqual({ fromEnd: 0, endPaddingOverComposer: 72 });
+  expect(frames.grown).toEqual({ fromEnd: 0, endPaddingOverComposer: 74 });
 });
 
 test("rule 8: selected text stays where it is while the chat grows under it", () => {

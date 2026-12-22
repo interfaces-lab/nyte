@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../theme/tokens.stylex.ts";
 import { Prose } from "../../shared/prose.tsx";
-import { TranscriptScopeContext } from "../transcript-context.ts";
+import { TranscriptScopeProvider } from "../transcript-context.ts";
 import { AgentsScope } from "./agent-citation.tsx";
 
 const MESSAGE =
@@ -39,7 +39,7 @@ export async function run(): Promise<string> {
     flushSync(() =>
       root.render(
         <TooltipProvider>
-          <TranscriptScopeContext
+          <TranscriptScopeProvider
             value={{ chatId: "chat_parent", readEntry: () => new Promise(() => {}) }}
           >
             <AgentsScope
@@ -52,7 +52,7 @@ export async function run(): Promise<string> {
             >
               <Prose markdown={MESSAGE} />
             </AgentsScope>
-          </TranscriptScopeContext>
+          </TranscriptScopeProvider>
         </TooltipProvider>,
       ),
     );

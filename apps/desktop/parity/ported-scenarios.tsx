@@ -54,7 +54,7 @@ function neverStream(signal?: AbortSignal): AsyncIterable<never> {
 const OPEN_STATE = {
   kind: "open",
   server: { id: "local", name: "This Mac", version: "0.4.0", schema: "" },
-  sameSchema: true,
+  fit: "fits",
 } as const;
 
 function fixtureDesk(fixture: ScenarioFixture) {
@@ -102,6 +102,7 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
               : method === "desks.change"
                 ? { revision: (revision += 1) }
                 : {},
+    supports: () => true,
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":
@@ -151,7 +152,7 @@ export function PortedScenarioRoot({ scenario }: { readonly scenario: ScenarioId
   return (
     <App
       connection={connection}
-      savedTabs
+      sharedDesk
       initialSidebarOpen={fixture.initialSidebarOpen}
       initialSearchOpen={fixture.initialSearchOpen}
     />

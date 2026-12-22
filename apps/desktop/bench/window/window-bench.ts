@@ -15,19 +15,17 @@ import { coldLaunches, newWindows, saveLayout } from "./reveal-bench.ts";
 import type { RevealSummary } from "./reveal-bench.ts";
 import { memorySession } from "./memory-bench.ts";
 import type { MemoryReport } from "./memory-bench.ts";
+import { settingsOpens, warmSettingsWindow } from "./settings-bench.ts";
+import type { SettingsReport } from "./settings-bench.ts";
 import { splashRuns } from "./splash-bench.ts";
 import type { SplashReport } from "./splash-bench.ts";
 
 const execute = promisify(execFile);
 
-/** A window bench run's results. Each optional field is there only when its section ran. */
 export interface Report {
-  /** The name the run was given, to tell runs apart. */
   readonly label: string;
-  /** When the run finished, as an ISO 8601 time. */
   readonly at: string;
   readonly machine: { readonly os: string; readonly cpu: string };
-  /** How many chats the server was seeded with. */
   readonly seeded: { readonly short: number; readonly long: number; readonly longTurns: number };
   readonly reveal?: {
     readonly cold: RevealSummary;
@@ -36,12 +34,11 @@ export interface Report {
     readonly codeWindow: RevealSummary;
   };
   readonly splash?: SplashReport;
+  readonly settings?: SettingsReport;
   readonly memory?: MemoryReport;
-  /** Each process's memory with one window open and idle. */
   readonly idle?: readonly MemoryRow[];
   readonly hidden?: readonly HiddenRun[];
   readonly browser?: BrowserReport;
-  /** Whether the app quit by itself once the sections were done, rather than being killed. */
   readonly quit: boolean;
 }
 
@@ -54,11 +51,6 @@ async function screenLocked(): Promise<boolean> {
   return stdout.includes('"CGSSessionScreenIsLocked"=Yes');
 }
 
-/**
- * Runs the window bench: it builds or finds `nyte`, starts a seeded server and a renderer server,
- * and runs each section the options ask for against the real app. It cleans up its scratch
- * folders when done. Throws when the Mac's screen is locked, since macOS draws no windows then.
- */
 export async function runWindowBench(label: string, options: BenchOptions): Promise<Report> {
   if (await screenLocked()) {
     throw new Error(
@@ -91,6 +83,9 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
 
     try {
       const { record } = await readyWindow(app, "session", ["sidebar", "transcript"]);
+
+      await warmSettingsWindow(app);
+      const settings = wants("settings") ? await settingsOpens(context, app, record.id) : undefined;
       const opened = wants("reveal") ? await newWindows(context, app, record.id) : undefined;
 
       await sleep(3000);
@@ -115,6 +110,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
               },
             }),
         ...(splash === undefined ? {} : { splash }),
+        ...(settings === undefined ? {} : { settings }),
         ...(session === undefined ? {} : { memory: session }),
         idle,
         ...(hidden === undefined ? {} : { hidden }),

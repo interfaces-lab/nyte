@@ -2,7 +2,6 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
 import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
@@ -40,7 +39,7 @@ function stubConnection(): Connection {
   const openState = {
     kind: "open" as const,
     server: { version: "0.4.0", api: 1 },
-    sameSchema: true,
+    fit: "fits",
   };
   const stub = {
     state: {
@@ -49,6 +48,7 @@ function stubConnection(): Connection {
     },
     wake: () => {},
     close: () => {},
+    supports: () => true,
     call: (method: string, params: unknown): Promise<unknown> => {
       const path = readPathParam(params);
       const text = (path === undefined ? undefined : FILES[path]) ?? "";

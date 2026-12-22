@@ -2,7 +2,6 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
 import { App } from "./app.tsx";
 import { ensureHighlighterPreloaded } from "./app-commands.ts";
@@ -101,7 +100,7 @@ function answer(method: string, params: unknown): unknown {
 
 function stubConnection(requests: string[], commands: unknown[]): Connection {
   let version = 1;
-  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, sameSchema: true };
+  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
   const stub = {
     state: {
       get: () => open,
@@ -109,6 +108,7 @@ function stubConnection(requests: string[], commands: unknown[]): Connection {
     },
     wake: () => {},
     close: () => {},
+    supports: () => true,
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
       switch (method) {
         case "documents.read":

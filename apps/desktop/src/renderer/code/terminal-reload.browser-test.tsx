@@ -2,7 +2,6 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
 import type { CodeBridge } from "../../shared/code-contract.ts";
 import { App } from "./app.tsx";
@@ -27,11 +26,12 @@ function readId(params: unknown): unknown {
 }
 
 function stubConnection(calls: Call[]): Connection {
-  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, sameSchema: true };
+  const open = { kind: "open" as const, server: { version: "0.4.0", api: 1 }, fit: "fits" };
   const stub = {
     state: { get: () => open, subscribe: (): (() => void) => () => {} },
     wake: () => {},
     close: () => {},
+    supports: () => true,
     call: (method: string, params: unknown): Promise<unknown> => {
       if (method.startsWith("terminals.")) calls.push({ method, id: readId(params) });
 

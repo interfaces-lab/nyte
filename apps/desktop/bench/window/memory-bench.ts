@@ -15,6 +15,7 @@ import {
   waitFor,
 } from "./bench-driver.ts";
 import type { Context } from "./bench-driver.ts";
+import { warmSettingsWindow } from "./settings-bench.ts";
 
 const execute = promisify(execFile);
 
@@ -24,44 +25,28 @@ const GPU_CATEGORIES: ReadonlySet<string> = new Set([
   "Owned physical footprint (unmapped) (graphics)",
 ]);
 
-/** One process's memory in a {@link MemorySample}. */
 export interface ProcessSample {
   readonly pid: number;
-  /** What the process is: Browser (main), GPU, a window's renderer by its page, a guest, and so on. */
   readonly role: string;
-  /** The median of three footprint reads, or null when `footprint` failed. */
   readonly footprintMB: number | null;
-  /**
-   * Up to six of the largest dirty footprint categories of 8 MB or more, in MB. The GPU process
-   * keeps its graphics categories whatever their size.
-   */
   readonly categories: Readonly<Record<string, number>>;
 }
 
-/** The app's memory at one point in the session. */
 export interface MemorySample {
-  /** The point in the session, such as "idle" or "round 2". */
   readonly label: string;
-  /** When it was taken, from `Date.now()`. */
   readonly at: number;
   readonly processes: readonly ProcessSample[];
-  /** Footprint by kind of process, summed, in MB. */
   readonly totals: Readonly<Record<string, number>>;
-  /** CPU by kind of process over a few seconds of doing nothing, as a percentage of one core. */
   readonly idleCpu: Readonly<Record<string, number>>;
-  /** What main holds: windows and web contents by type. */
   readonly main: {
     readonly windows: number;
     readonly webContents: Readonly<Record<string, number>>;
     readonly heapMB: number;
   };
-  /** The main window's JS heap, in MB. */
   readonly windowHeapMB: number | null;
 }
 
-/** Every sample of a {@link memorySession}. */
 export interface MemoryReport {
-  /** How many rounds the session ran. */
   readonly rounds: number;
   readonly samples: readonly MemorySample[];
 }
@@ -73,7 +58,6 @@ interface Footprint {
   readonly categories: Record<string, number>;
 }
 
-// WARNING: a GPU process's footprint moves by a hundred MB from one read to the next; take the median of three.
 async function readMedianFootprint(pid: number): Promise<Footprint> {
   const reads: Footprint[] = [];
 
@@ -112,7 +96,6 @@ function kind(role: string): string {
   return role.replace(/ \(.*$/u, "");
 }
 
-/** Samples every process of the app, by what it is, with its footprint. `main` is the main window's page. */
 export async function sampleMemory(
   app: BenchApp,
   main: number,
@@ -392,12 +375,6 @@ async function agentWork(
   });
 }
 
-/**
- * A long session in one app: switching chats, a terminal printing a lot, an agent opening browser
- * pages and drawing canvases, code windows opened and closed, theme, zoom and size changes. It
- * samples every process's footprint before, after each round, and once everything is closed back
- * to one window.
- */
 export async function memorySession(
   context: Context,
   app: BenchApp,
@@ -460,8 +437,11 @@ export async function memorySession(
       if (round > 1) await sample(`round ${String(round)}`);
     }
     await closeTabs(app, main);
+    const settings = await warmSettingsWindow(app);
+
     for (const record of await records(app)) {
-      if (record.id !== main) await closeWindow(app, record.id).catch(() => undefined);
+      if (record.id === main || record.id === settings) continue;
+      await closeWindow(app, record.id).catch(() => undefined);
     }
     await sleep(5000);
     await sample("closed back to one window");

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { IdChat, IdRun } from "@nyte-ai/sdk/server";
 import type { BenchApp } from "./bench-app.ts";
 import { FOLDER, settledTurn } from "./bench-server.ts";
-import { now, openChat } from "./bench-driver.ts";
+import { click, now, openChat, waitFor } from "./bench-driver.ts";
 import type { Context } from "./bench-driver.ts";
 
 /** What the agent's browser got wrong, and what ten controls cost one by one and in one call. */
@@ -31,7 +31,7 @@ const page = (port: number): string => `<!doctype html><title>Fixture</title>
 <x-shadow></x-shadow><p id="said">nothing yet</p>
 <iframe title="Same" src="/frame"></iframe><iframe title="Cross" src="http://127.0.0.1:${String(port)}/frame"></iframe>
 ${Array.from({ length: 10 }, (_, index) => `<button aria-pressed="false" onclick="this.ariaPressed = 'true'">Ten ${String(index)}</button>`).join("")}
-<div style="height: 2000px"></div><a href="/next">Far link</a>
+<div style="height: 2000px"></div><a href="/next">Far link</a><a href="/next" target="_blank">Own tab</a>
 <script>customElements.define("x-shadow", class extends HTMLElement {
   connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = "<button>Shadowed</button>"; }
 });</script>`;
@@ -39,8 +39,8 @@ ${Array.from({ length: 10 }, (_, index) => `<button aria-pressed="false" onclick
 const PAGES: Readonly<Record<string, string>> = {
   "/slow": "Loaded late",
   "/frame": FRAME,
-  "/next": "<title>Next</title><h1>Next page</h1>",
-  "/unsaved": `<button>Edit</button><a href="/next">Away</a><script>onbeforeunload = (event) => event.preventDefault()</script>`,
+  "/next": `<meta name="viewport" content="width=device-width"><title>Next</title><h1>Next page</h1>`,
+  "/unsaved": `<meta name="viewport" content="width=device-width"><button>Edit</button><a href="/next">Away</a><script>onbeforeunload = (event) => event.preventDefault()</script>`,
 };
 
 async function servePage(): Promise<{ readonly port: number; close(): void }> {
@@ -59,6 +59,10 @@ async function servePage(): Promise<{ readonly port: number; close(): void }> {
 
   return { port: address.port, close: () => server.close() };
 }
+
+const PANELS = "document.querySelectorAll('section[aria-label=\"Browser\"]').length";
+
+const SHARE = 'button[aria-label="Share with Agents"]';
 
 /** Has an agent work a page with awkward controls in the app's own browser, and checks each answer. */
 export async function browserSession(
@@ -112,7 +116,7 @@ export async function browserSession(
     let tenCallsMs = 0;
     let tenStepsMs = 0;
 
-    await server.engine.turn(chat, "Try the page", async (writer) => {
+    const work = async (writer: { readonly id: IdRun }): Promise<void> => {
       run = writer.id;
       await check(
         "reads what the page shows",
@@ -212,7 +216,101 @@ export async function browserSession(
       await act("open", { url: `${origin}/unsaved` });
       await act("click", { ref: ref('"Edit"') });
       await check("a page with unsaved changes", act("click", { ref: ref('"Away"') }), "Next page");
-    });
+      await check("one page for every open", act("pages"), "Open pages: p1 ");
+
+      if ((await act("pages")).includes("p2")) {
+        failures.push("open made a page it wasn't asked for");
+      }
+      await check("back", act("navigate", { to: "back" }), "/unsaved", '"Edit"');
+      await check("nowhere to go", act("navigate"), "Error", "needs a url");
+      await check(
+        "a page beside it",
+        act("open", { url: `${origin}/next`, new: true }),
+        "Next page",
+      );
+      await check("a closed page", act("close"), "Closed p2", "Open pages: p1 ");
+      await waitFor(
+        async () => ((await app.inPage<number>(main, PANELS)) === 1 ? true : undefined),
+        "the closed page's tab to go",
+      );
+      await check("a page that is gone", act("snapshot", { page: "p2" }), "Error", "was not found");
+
+      await act("open", { url: origin });
+      await act("click", { ref: ref('"Own tab"') });
+      const own = `section[aria-label="Browser"]:has(${SHARE})`;
+
+      await waitFor(
+        async () =>
+          (await app.inPage<boolean>(main, `document.querySelector('${SHARE}') !== null`))
+            ? true
+            : undefined,
+        "the owner's page",
+      );
+      await check("a tab the owner keeps", act("snapshot", { page: "t1" }), "Error", "not found");
+      await click(app, main, SHARE);
+      await waitFor(
+        async () => ((await act("pages")).includes("t1") ? true : undefined),
+        "the shared tab",
+      );
+      await check("a shared tab", act("snapshot", { page: "t1" }), "Next page");
+      await check("the owner's to close", act("close", { page: "t1" }), "Error", "Only they can");
+
+      await click(app, main, `${own} button[aria-label="Design Mode"]`);
+      await click(app, main, `${own} button[aria-label="Screen and Appearance"]`);
+      await waitFor(
+        async () =>
+          (await app.inPage<boolean>(
+            main,
+            `(() => {
+              const phone = [...document.querySelectorAll('[role="menuitemradio"]')]
+                .find((item) => item.textContent.startsWith("Phone"));
+              phone?.click();
+              return phone !== undefined;
+            })()`,
+          ))
+            ? true
+            : undefined,
+        "the phone in the menu",
+      );
+      const screen = "[innerWidth, innerHeight, matchMedia('(pointer: coarse)').matches].join()";
+
+      await waitFor(
+        async () =>
+          (await act("evaluate", { page: "t1", expression: screen })).includes("390,844,true")
+            ? true
+            : undefined,
+        "the page at a phone's size",
+      );
+      await click(app, main, `${own} button[aria-label="Exit Design Mode"]`);
+      await act("navigate", { page: "t1", url: `${origin}/unsaved` });
+      await check(
+        "a phone on another page",
+        act("evaluate", { page: "t1", expression: screen }),
+        "390,844,true",
+      );
+      await act("snapshot", { page: "t1" });
+      await act("click", { page: "t1", ref: ref('"Edit"') });
+      await check(
+        "the owner's unsaved changes",
+        act("navigate", { page: "t1", url: `${origin}/next` }),
+        "Error",
+        "hasn't saved",
+      );
+      await check("a reload over them", act("navigate", { page: "t1", to: "reload" }), "Error");
+      await click(app, main, SHARE);
+      await waitFor(
+        async () => ((await act("pages")).includes("t1") ? undefined : true),
+        "the tab to stop being shared",
+      );
+      await check("a tab no longer shared", act("snapshot", { page: "t1" }), "Error", "not found");
+      await check("all its own pages", act("close", { all: true }), "No pages are open.");
+    };
+
+    await server.engine.turn(chat, "Try the page", (writer) =>
+      work(writer).catch((cause: unknown) => {
+        failures.push(`stopped after ${String(checks)} checks: ${String(cause)}`);
+      }),
+    );
 
     return { checks, failures, tenCallsMs, tenStepsMs };
   } finally {

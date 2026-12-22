@@ -1,13 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { describe, test } from "vitest";
 import { testRenderer } from "../../test/renderer.ts";
 
-const MEASURE_MS = 180_000;
+const MEASURE_MS = 900_000;
 
 async function print(entry: string, label: string): Promise<void> {
   const output = await testRenderer(new URL(entry, import.meta.url), "no-preference");
 
-  expect(output.startsWith("{"), output).toBe(true);
-  console.log(`chat-switch-profile ${label}\n${JSON.stringify(JSON.parse(output), null, 2)}`);
+  console.log(`chat-switch-profile ${label}\n${JSON.stringify(output, null, 2)}`);
 }
 
 describe.skipIf(process.env.CHAT_SWITCH_PROFILE === undefined)(

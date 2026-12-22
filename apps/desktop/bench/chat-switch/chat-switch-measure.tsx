@@ -12,7 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import "../../src/renderer/theme/faces.ts";
 import "../../src/renderer/theme/global.css";
 import "../../src/renderer/theme/tokens.stylex.ts";
-import { useDeferred } from "../../src/renderer/markdown/lazy-modules.tsx";
+import { highlights } from "../../src/renderer/editing/markdown-document.tsx";
+import { useDeferred } from "../../src/renderer/lib/deferred.ts";
 import { ChatScreen } from "../../src/renderer/screens/chat-screen.tsx";
 import { fakeServer, FOLDER, NORMAL } from "./chat-switch-server.ts";
 import {
@@ -36,7 +37,7 @@ export const GIVE_UP_MS = 15_000;
 const LATE_KINDS = 15;
 const TIMELINE = 240;
 
-const SKELETON = '[role="status"][aria-label="Loading chat"]';
+const LOADING = '[role="status"][aria-label="Loading chat"]';
 const PLACEHOLDER = '[data-row-key^="steps:"]';
 const CODE = "figure pre code";
 const EMPTY_CODE = '[data-nyte-island="code"]:not(:has(pre code))';
@@ -44,7 +45,6 @@ const VIEWPORT = '[role="region"][aria-label="Messages"]';
 
 const NO_RECORDS: readonly never[] = [];
 
-/** One Profiler's report of a commit. Only `react-dom/profiling` reports, never the production build. */
 export interface Profiled {
   readonly id: string;
   readonly phase: "mount" | "update" | "nested-update";
@@ -115,12 +115,11 @@ function Window({
 }
 
 function HighlightProbe(): ReactElement {
-  const highlight = useDeferred("highlight");
+  const highlight = useDeferred(highlights);
 
-  return <i>{highlight === undefined || highlight === "failed" ? "missing" : "loaded"}</i>;
+  return <i>{highlight.kind === "ready" ? "loaded" : "missing"}</i>;
 }
 
-/** Resolves with what `sample` returns in the next frame, once its layout is done. */
 export function frame<T>(sentinel: Element, sample: () => T): Promise<T> {
   return new Promise((resolve) => {
     nativeFrame(() => {
@@ -143,9 +142,8 @@ export interface Scroll {
 
 interface Sample {
   readonly at: number;
-  readonly skeleton: boolean;
-  readonly skeletonInDom: boolean;
-  readonly pulse: string | undefined;
+  readonly loading: boolean;
+  readonly loadingInDom: boolean;
   readonly prompts: number;
   readonly responses: number;
   readonly old: boolean;
@@ -167,19 +165,14 @@ function read(
   follow: string | undefined,
 ): Sample {
   const viewport = stage.querySelector(VIEWPORT);
-  const skeleton = stage.querySelector(SKELETON);
-  const visible = skeleton !== null && getComputedStyle(skeleton).opacity !== "0";
-  const pulsing = visible ? skeleton.firstElementChild : null;
+  const loading = stage.querySelector(LOADING);
+  const visible = loading !== null && getComputedStyle(loading).opacity !== "0";
   const blocks = [...stage.querySelectorAll(CODE)];
 
   return {
     at: performance.now(),
-    skeleton: visible,
-    skeletonInDom: skeleton !== null,
-    pulse:
-      pulsing === null
-        ? undefined
-        : `${getComputedStyle(pulsing).animationName} ${getComputedStyle(pulsing).animationDuration}`,
+    loading: visible,
+    loadingInDom: loading !== null,
     prompts: stage.querySelectorAll(rowSelector(to, "prompt")).length,
     responses: stage.querySelectorAll(rowSelector(to, "response")).length,
     old:
@@ -222,10 +215,10 @@ function count<T>(items: readonly T[], test: (item: T) => boolean): number {
 }
 
 function code(sample: Sample): string {
-  if (sample.skeleton) return "S";
+  if (sample.loading) return "L";
 
   if (sample.prompts + sample.responses === 0) {
-    if (sample.skeletonInDom) return "H";
+    if (sample.loadingInDom) return "H";
 
     return sample.old ? "O" : "E";
   }
@@ -258,7 +251,6 @@ function blocking(entry: PerformanceEntry): { readonly blockingMs?: number } {
 
 const SLOW_ENTRIES = ["longtask", "long-animation-frame"] as const;
 
-/** A commit as a DevTools-style hook sees it: which components rendered, and where each update started. */
 export interface FiberCommit {
   readonly at: number;
   readonly rendered: number;
@@ -280,7 +272,6 @@ export interface FiberCommit {
   }[];
 }
 
-/** Every commit after the switch, as the Profilers reported it. */
 export interface Commit {
   readonly commitMs: number;
   readonly startMs: number;
@@ -291,7 +282,6 @@ export interface Commit {
   readonly beforeFirstFrame: boolean;
 }
 
-/** A script the long animation frame names, from its `scripts` list. */
 export interface FrameScript {
   readonly invokerType: string;
   readonly invoker: string;
@@ -302,7 +292,6 @@ export interface FrameScript {
   readonly pauseMs: number;
 }
 
-/** The long animation frame the switch ran in, its times relative to the frame's `startTime`. */
 export interface SwitchFrame {
   readonly switchAtMs: number;
   readonly durationMs: number;
@@ -459,15 +448,13 @@ function tally(entries: readonly Served[]): Readonly<Record<string, number>> {
   return requests;
 }
 
-/** What the transcript showed once the visit settled, read once at the end. */
 export interface Final {
   readonly prompts: number;
   readonly responses: number;
-  readonly skeletonInDom: boolean;
+  readonly loadingInDom: boolean;
   readonly noMessagesYet: boolean;
 }
 
-/** One switch, from the call that shows the chat until its transcript stops changing. */
 export interface Visit {
   readonly to: string;
   readonly from: string | null;
@@ -476,10 +463,8 @@ export interface Visit {
   readonly settled: boolean;
   readonly frames: number;
   readonly timeline: string;
-  readonly skeletonFrames: number;
-  readonly skeletonInDomFrames: number;
-  readonly skeletonShownMs: number | null;
-  readonly skeletonPulse: string | null;
+  readonly loadingFrames: number;
+  readonly loadingInDomFrames: number;
   readonly staleFrames: number;
   readonly emptyFrames: number;
   readonly oldRowsFrames: number;
@@ -551,13 +536,10 @@ export interface Visit {
   readonly rowKindsAtFirstRows: Readonly<Record<string, number>> | null;
   readonly answersAfterSwitch: number;
   readonly answersBeforeFirstRows: number | null;
-  /** Whether the highlight module was loaded when the switch began. */
   readonly highlightLoaded: boolean;
   readonly codeBlocksAtFirstRows: number | null;
   readonly unhighlightedAtFirstRows: number | null;
-  /** Frames with rows that show a code block unhighlighted though the module was loaded at the switch. */
   readonly unhighlightedFramesWhileLoaded: number;
-  /** Frames from the first with rows on that hold a code block's place with no code block in it. */
   readonly missingCodeFrames: number;
 }
 
@@ -681,7 +663,7 @@ async function measure({
 
     if (
       firstRows !== undefined &&
-      !sample.skeletonInDom &&
+      !sample.loadingInDom &&
       sample.placeholders === 0 &&
       sample.at - lastMutation >= QUIET_MS
     ) {
@@ -701,7 +683,6 @@ async function measure({
   const order = turnOrder(stage, to);
   const allShown = samples.findIndex((sample) => sample.rows.allTurns);
   const cleared = after.find((sample) => sample.placeholders === 0);
-  const firstShown = samples.find((sample) => sample.skeleton);
   const gaps = samples.map((sample, index) => sample.at - (samples[index - 1]?.at ?? switched));
   const moved = after.filter((sample, index) => {
     const before = after[index - 1]?.scroll;
@@ -722,14 +703,12 @@ async function measure({
     settled,
     frames: samples.length,
     timeline: samples.map(code).join("").slice(0, TIMELINE),
-    skeletonFrames: count(samples, (sample) => sample.skeleton),
-    skeletonInDomFrames: count(samples, (sample) => sample.skeletonInDom),
-    skeletonShownMs: firstShown === undefined ? null : ms(firstShown.at - switched),
-    skeletonPulse: firstShown?.pulse ?? null,
+    loadingFrames: count(samples, (sample) => sample.loading),
+    loadingInDomFrames: count(samples, (sample) => sample.loadingInDom),
     staleFrames: count(samples, (sample) => sample.prompts + sample.responses === 0),
     emptyFrames: count(
       samples,
-      (sample) => !sample.skeleton && sample.prompts + sample.responses === 0 && !sample.old,
+      (sample) => !sample.loading && sample.prompts + sample.responses === 0 && !sample.old,
     ),
     oldRowsFrames: count(samples, (sample) => sample.old),
     oldRowsSeen: samples.some((sample) => sample.old),
@@ -754,7 +733,7 @@ async function measure({
     final: {
       prompts: stage.querySelectorAll(rowSelector(to, "prompt")).length,
       responses: stage.querySelectorAll(rowSelector(to, "response")).length,
-      skeletonInDom: stage.querySelector(SKELETON) !== null,
+      loadingInDom: stage.querySelector(LOADING) !== null,
       noMessagesYet: stage.textContent.includes("No messages yet."),
     },
     scroll: {
@@ -842,16 +821,13 @@ export async function idleFrameMs(sentinel: Element): Promise<number> {
 
 export type { Callback } from "./chat-switch-timing.ts";
 
-/** Which switches a run makes and how the server answers them. */
 export type Scenario = "switches" | "slow-cold" | "reading" | "short" | "reconnect";
 
-/** What a fixture builds its React root with: `react-dom/client`, or `react-dom/profiling` to hear Profilers. */
 export type Mount = (container: Element) => {
   readonly render: (node: ReactNode) => void;
   readonly unmount: () => void;
 };
 
-/** A chat mounted, then switched to the next ones in turn. */
 export interface Run {
   readonly scenario: string;
   readonly delayMs: number;
@@ -863,7 +839,6 @@ export interface Run {
 export interface Step {
   readonly to: Chat;
   readonly answering?: Answering;
-  /** Before this switch, scroll the chat on screen up to its middle, so the reader leaves it partway through. */
   readonly leaveReading?: boolean;
 }
 
@@ -875,7 +850,6 @@ export function host(): HTMLElement {
   return element;
 }
 
-/** A chat mounted on a fresh fake server, then switched to each step's chat in turn. */
 export interface Plan {
   readonly name: string;
   readonly sentinel: Element;
@@ -888,7 +862,6 @@ export interface Plan {
   readonly fromTask?: boolean;
 }
 
-/** Runs a {@link Plan}, measuring each visit until its transcript settles, then unmounts. */
 export async function scenario({
   name,
   sentinel,
@@ -948,7 +921,6 @@ export async function scenario({
   }
 }
 
-/** The page a fixture measures in: light mode, console errors kept, and the 1px box each frame is sampled on. */
 export interface Page {
   readonly sentinel: Element;
   readonly errors: readonly string[];

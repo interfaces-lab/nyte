@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
+/>
+<body>
+  <script>
+    window.addEventListener("error", (event) => {
+      if (event.error === null && event.message.startsWith("ResizeObserver loop")) return;
+      window.fixtureFailure = event.error?.stack ?? event.message;
+    });
+  </script>
+  <script type="module">
+    import "../src/renderer/theme/global.css";
+
+    const fixtures = import.meta.glob([
+      "../src/**/*.browser-test.tsx",
+      "../bench/**/*.browser-test.tsx",
+    ]);
+
+    window.runFixture = async (path) => {
+      const { run } = await fixtures[path]();
+      const output = await run();
+
+      if (window.fixtureFailure !== undefined) throw new Error(window.fixtureFailure);
+
+      return output;
+    };
+  </script>
+</body>

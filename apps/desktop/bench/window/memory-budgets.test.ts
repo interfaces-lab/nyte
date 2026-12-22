@@ -5,7 +5,7 @@ import { BUDGETS, checkMemory, describeBreach } from "./memory-budgets.ts";
 function sample(
   label: string,
   sizes: { readonly window: number; readonly ioSurface: number; readonly windowHeap: number },
-  webContents: Readonly<Record<string, number>> = { window: 1 },
+  webContents: Readonly<Record<string, number>> = { window: 2 },
 ): MemorySample {
   return {
     label,
@@ -15,7 +15,7 @@ function sample(
     ],
     totals: { Browser: 70, GPU: 200, "renderer (windows)": sizes.window },
     idleCpu: {},
-    main: { windows: 1, webContents, heapMB: 8 },
+    main: { windows: 2, webContents, heapMB: 8 },
     windowHeapMB: sizes.windowHeap,
   };
 }
@@ -54,10 +54,10 @@ test("a heap that keeps growing each round breaches its budget, naming what grew
 });
 
 test("a window or a guest left behind after closing everything breaches its count", () => {
-  const breaches = checkMemory(session({}, { window: 2, webview: 7 }), false);
+  const breaches = checkMemory(session({}, { window: 3, webview: 7 }), false);
 
   expect(breaches.map((breach) => [breach.budget, breach.measured, breach.limit])).toEqual([
-    ["app windows' web contents left once everything is closed", 2, 1],
+    ["app windows' web contents left once everything is closed", 3, 2],
     ["browser guests left once everything is closed (the agent's warm pool)", 7, 6],
   ]);
 });

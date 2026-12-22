@@ -2,7 +2,6 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
-import "../theme/global.css";
 import "../theme/tokens.stylex.ts";
 import { App } from "./app.tsx";
 import { applyAppearance } from "./appearance.ts";
@@ -14,12 +13,13 @@ function stubConnection(): Connection {
   const openState = {
     kind: "open" as const,
     server: { version: "0.4.0", api: 1 },
-    sameSchema: true,
+    fit: "fits",
   };
   const stub = {
     state: { get: () => openState, subscribe: (): (() => void) => () => {} },
     wake: () => {},
     close: () => {},
+    supports: () => true,
     call: (): Promise<unknown> => new Promise(() => {}),
     watch: () => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }) }),
   };
@@ -96,8 +96,6 @@ export async function run(): Promise<string> {
     const show = await toggle(main, explorer, "Show sidebar");
 
     return JSON.stringify({ hide, show });
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
   } finally {
     root.unmount();
     host.remove();
