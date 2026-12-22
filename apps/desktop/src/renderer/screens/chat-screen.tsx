@@ -9,6 +9,7 @@ import type {
   StoreFile,
   StoreItem,
   StoreModel,
+  StoreSequence,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { create, props } from "@stylexjs/stylex";
@@ -82,7 +83,8 @@ import type { DraftOwner } from "../composer/drafts.ts";
 import { savedEdit } from "../composer/typed-while-sending.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
-import { useMentionFiles } from "../feeds/use-folder-files.ts";
+import { useMentionFiles } from "../lib/use-folder-files.ts";
+import { useSameItems } from "../lib/use-same-items.ts";
 import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
@@ -96,9 +98,9 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { ChatWindowContext } from "./chat-window.ts";
 import { absolutePath } from "../workbench/paths.ts";
-import { pinCanvas } from "../workbench/commands.ts";
+import { pinCanvas } from "../canvas/canvas-kind.ts";
 import { PaneWhenFocused } from "../layout/pane-layout.tsx";
-import { usePublishedChatStage } from "./published-stage.ts";
+import { usePublishedChatStage } from "../shared/published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
 import {
   askOnTheSide,
@@ -132,23 +134,15 @@ export interface ChatScreenProps {
   readonly fallbackFolder?: string;
   readonly modelsView: ModelsView | undefined;
   readonly activityRecords: readonly ActivityRecord[];
-  /** The `chats.watch` rows: a child chat is there while its run goes. */
   readonly chats?: readonly ChatsRow[];
   readonly onOpenChat?: Subagents["open"];
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
-  readonly onMarkRead?: (chatId: IdChat) => void;
-  /** On screen, so what lands in the chat is read as it lands. */
+  readonly onMarkRead?: (chatId: IdChat, unread: StoreSequence | undefined) => void;
   readonly visible?: boolean;
-  /** The chat this one is a side chat of: it shows in that chat's Side Chat tab, without a workbench of its own. */
   readonly sideOf?: IdChat;
 }
 
-/**
- * A chat on screen: its transcript, the trays of its agents, jobs and queued messages, and its
- * composer. It publishes its folder and runs to the workbench beside it, and opens files, links
- * and changes through the {@linkcode ChatWindowContext} it sits in.
- */
 export function ChatScreen({
   connection,
   chatId,
@@ -163,6 +157,44 @@ export function ChatScreen({
   visible = true,
   sideOf,
 }: ChatScreenProps): ReactElement {
+  const rows = useSameItems(chats.filter((row) => row.id === chatId || row.parent === chatId));
+  const records = useSameItems(
+    activityRecords.filter((record) => record.chat === chatId || record.state === "blocked"),
+  );
+
+  return (
+    <ChatView
+      connection={connection}
+      chatId={chatId}
+      fallbackFolder={fallbackFolder}
+      modelsView={modelsView}
+      activityRecords={records}
+      chats={rows}
+      onOpenChat={onOpenChat}
+      disabled={disabled}
+      inputRef={inputRef}
+      onMarkRead={onMarkRead}
+      visible={visible}
+      sideOf={sideOf}
+    />
+  );
+}
+
+function ChatView({
+  connection,
+  chatId,
+  fallbackFolder,
+  modelsView,
+  activityRecords,
+  chats,
+  onOpenChat,
+  disabled,
+  inputRef,
+  onMarkRead,
+  visible,
+  sideOf,
+}: ChatScreenProps &
+  Required<Pick<ChatScreenProps, "chats" | "disabled" | "visible">>): ReactElement {
   const owner: DraftOwner = `chat:${chatId}`;
   const draft = useComposerDraft(owner);
   const [intake, setIntake] = useState(NO_INTAKE);
@@ -234,7 +266,7 @@ export function ChatScreen({
   const unseen = row?.unread === true ? row.sequence : undefined;
   const due = hasSnapshot && looking && (row === undefined || unseen !== undefined);
   const markRead = useEffectEvent((id: IdChat) => {
-    onMarkRead?.(id);
+    onMarkRead?.(id, unseen);
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- a chat on show is read once its snapshot arrives, and again at each row that lands unread while the person looks at it
@@ -309,7 +341,6 @@ export function ChatScreen({
 
   const family = useFamilyRows(chats, chatId, listChildren);
   const openChild: Subagents["open"] = (child, parent, row) => onOpenChat?.(child, parent, row);
-  // WARNING: asks gets a list of its own; one shared with describeChildren keeps the compiler from memoizing subagents, so the transcript's agent context changed on every token.
   const asks = dockAsks(
     activityRecords,
     chatId,
@@ -764,7 +795,8 @@ export function ChatScreen({
             stopping={activeRun?.status === "stopping"}
             onStop={handleStop}
             onSteerQueued={steerQueued}
-            disabled={disabled || answering?.pending === true || answering?.settled === true}
+            disabled={answering?.pending === true || answering?.settled === true}
+            offline={disabled}
             modelsView={modelsView}
             model={chatModel}
             thinking={chatThinking}
@@ -856,11 +888,6 @@ export function ChatScreen({
   );
 }
 
-/**
- * Gives a chat's queued-message edit back to the composer's own draft once it unmounts, as when the
- * chat leaves its pane: the edit can't be saved from a screen that is gone. It sits beside the
- * chat's screen, outside the Activity that hides it, so a hidden screen keeps its edit.
- */
 export function QueuedEditRelease({ chat }: { readonly chat: IdChat }): null {
   useMountEffect(
     () => () =>
@@ -872,7 +899,6 @@ export function QueuedEditRelease({ chat }: { readonly chat: IdChat }): null {
   return null;
 }
 
-/** A side chat in the Side Chat tab of the workbench, inside the host the window gives it. */
 export function SideConversation({
   chat,
   inputRef,

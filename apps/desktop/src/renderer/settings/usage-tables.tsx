@@ -10,7 +10,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 import { formatTokens } from "@nyte-ai/sdk/view";
-import { formatPercent, formatUsd, formatUsdPrecise } from "./usage-format.ts";
+import { formatPercent, formatUsd, formatUsdPrecise } from "../lib/usage-format.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import {

@@ -8,18 +8,23 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   CHAT,
   FOLDER,
+  composerField,
   fakeConnection,
+  mainComposer,
   mounted,
   render,
   rerender,
   settle,
   shot,
   snapshot,
+  turnFor,
+  typeInComposer,
 } from "./chat-screen-kit.tsx";
 import type { Fake } from "./chat-screen-kit.tsx";
 import { composerDrafts } from "../composer/drafts.ts";
 import { resetTerminalStore } from "../terminal/terminal-store.ts";
 import { workbench } from "../workbench/store.ts";
+import "../shell/workbench-tabs.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
 
 declare global {
@@ -38,16 +43,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
-
-function mainComposer(host: HTMLElement): HTMLFormElement {
-  const form = [
-    ...host.querySelectorAll<HTMLFormElement>('form[data-composer-frame="follow-up"]'),
-  ].at(-1);
-
-  if (form === undefined) throw new Error("no composer");
-
-  return form;
-}
 
 async function pick(form: HTMLFormElement, file: File): Promise<void> {
   const input = form.querySelector<HTMLInputElement>('input[type="file"]');
@@ -309,7 +304,7 @@ test("a chat on show is marked read at each row that lands unread, and not while
     window.dispatchEvent(new Event("focus"));
   });
   expect(onMarkRead).toHaveBeenCalledTimes(3);
-  expect(onMarkRead).toHaveBeenLastCalledWith(CHAT);
+  expect(onMarkRead).toHaveBeenLastCalledWith(CHAT, "8");
   focused.mockRestore();
 });
 
@@ -430,6 +425,7 @@ test("a background job shows as a Terminals pill; its tray stops it with activit
     owner: "job",
   });
   expect(view.expanded).toBe(true);
+  await act(() => vi.dynamicImportSettled());
   expect(host.querySelector('section[aria-label="Terminal"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="Output"]')).toBeNull();
   act(() => resetTerminalStore());
@@ -484,24 +480,6 @@ function question(multiple: boolean): ChatScreenProps["activityRecords"][number]
       },
     ],
   };
-}
-
-function composerField(host: HTMLElement): HTMLElement {
-  const field = mainComposer(host).querySelector<HTMLElement>('[contenteditable="true"]');
-
-  if (field === null) throw new Error("no composer field");
-
-  return field;
-}
-
-async function typeInComposer(host: HTMLElement, value: string): Promise<void> {
-  const paragraph = composerField(host).querySelector("p");
-
-  if (paragraph === null) throw new Error("no composer paragraph");
-  await act(async () => {
-    paragraph.textContent = value;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
 }
 
 async function choose(host: HTMLElement, label: string): Promise<void> {
@@ -882,18 +860,6 @@ test("in a side chat, @Current conversation sends the chat beside it as it stand
     }),
   );
 });
-
-function turnFor(text: string, run: string): ChatsChange["turns"][number] {
-  return {
-    id: `entry_${run}`,
-    run: `run_${run}`,
-    created_at: "2026-12-12T00:00:00Z",
-    sequence: "1",
-    text,
-    work: {},
-    steps: [],
-  };
-}
 
 async function pressKey(host: HTMLElement, init: KeyboardEventInit): Promise<boolean> {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });

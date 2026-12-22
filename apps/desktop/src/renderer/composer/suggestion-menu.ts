@@ -7,8 +7,8 @@ import type { ComposerDocumentState, MentionRecency } from "@nyte-ai/sdk/view";
 import { composerEnterAction } from "./key-bindings.ts";
 import type { SuggestionFrecency } from "./recent-picks.ts";
 import type { FileSuggestion, MentionRanking, MentionSuggestion } from "./suggestion-ranking.ts";
-import { CONVERSATION_MENTION } from "./message-references.ts";
-import type { MessageReference } from "./message-references.ts";
+import { CONVERSATION_MENTION } from "../shared/message-references.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 
 interface SkillSuggestion {
   readonly kind: "skill";
@@ -80,7 +80,6 @@ export function argumentToken(
   return { kind: "argument", ...argument, end: document.text.length };
 }
 
-/** The token as the document holds it now; the rendered menu can trail typing by a frame. */
 export function liveToken(
   document: ComposerDocumentState,
   menu: SuggestionToken,
@@ -284,10 +283,6 @@ export type MenuPick =
   | { readonly kind: "select"; readonly id: string }
   | { readonly kind: "hold" };
 
-/**
- * When the shown rows trail the typed query, Enter accepts the active row only if the live
- * rows still hold it, and otherwise selects the first live row without accepting.
- */
 export function pickFor(
   fresh: boolean,
   shown: readonly ComposerSuggestion[],

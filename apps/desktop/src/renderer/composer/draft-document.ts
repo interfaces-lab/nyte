@@ -8,14 +8,14 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { Command, Transaction } from "@tiptap/pm/state";
 import { Value } from "typebox/value";
-import type { ContentPart, MessageReference } from "./message-references.ts";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { ContentPart, MessageReference } from "../shared/message-references.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import {
   messageParts,
   messageReferenceSchema,
   referencePart,
   referenceText,
-} from "./message-references.ts";
+} from "../shared/message-references.ts";
 
 export const COMPOSER_RESTORE = "composerRestore";
 
@@ -316,11 +316,6 @@ export function insertComposerReference(
   ]);
 }
 
-/**
- * Replaces the clipboard chip just before the cursor with its text when the chip holds `body`, so
- * pasting the same text twice shows it in full. One space may sit between the chip and the cursor.
- * Answers undefined when there is no such chip.
- */
 export function expandComposerClipboard(tr: Transaction, body: string): Transaction | undefined {
   const cursor = tr.selection instanceof TextSelection ? tr.selection.$cursor : null;
 

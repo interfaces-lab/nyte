@@ -25,7 +25,7 @@ import {
 } from "react";
 import type { ReactElement, Ref } from "react";
 import { flushSync } from "react-dom";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import {
   firstUnread,
@@ -43,15 +43,15 @@ import { CompactingMarker, CompactionMarker } from "./compaction-marker.tsx";
 import { EarlierSteps } from "./earlier-steps.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
-import { StepsPlaceholder, TranscriptSkeleton } from "./transcript-skeleton.tsx";
-import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
+import { OpeningChat } from "./opening-chat.tsx";
+import { FileOpenerContext, useFileOpener } from "../shared/open-file-context.ts";
 import {
   TranscriptControlsContext,
-  TranscriptScopeContext,
+  TranscriptScopeProvider,
   useTranscriptScope,
 } from "./transcript-context.ts";
 import type { TranscriptScope } from "./transcript-context.ts";
-import type { OpenFile } from "./open-file-context.ts";
+import type { OpenFile } from "../shared/open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
 import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
@@ -84,7 +84,6 @@ import { useRevealHold } from "../lib/window-reveal.tsx";
 const STOPPED: Failure = { class: "aborted", message: "" };
 
 export interface TranscriptHandle {
-  /** Rule 2: sending follows the end. */
   readonly follow: () => void;
 }
 
@@ -93,22 +92,17 @@ export interface ChatTranscriptProps {
   readonly runs: readonly ChatsRunView[];
   readonly work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>;
   readonly live?: ChatsLive;
-  /** The chat's read mark from `turns.watch`: replies past it when the chat opens are new. */
   readonly readThrough?: StoreSequence;
   readonly steered?: readonly StoreItem[];
-  /** The chat holds its inbox since Stop: what waits lands with the owner's next message. */
   readonly held?: boolean;
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly loading?: boolean;
   readonly error?: string;
   readonly loadEarlier?: () => Promise<number>;
-  /** Reads the next steps before the ones held for a turn whose work has `earlier`. */
   readonly loadEarlierSteps?: (turn: IdEntry) => Promise<void>;
-  /** Opens the chat again after it couldn't load. */
   readonly onRetry?: () => void;
   readonly ref?: Ref<TranscriptHandle>;
-  /** The composer dock over the transcript's end: the transcript ends above its composer. */
   readonly dock?: TranscriptDock;
   readonly messageEditing?: MessageEditing;
   readonly scope?: TranscriptScope;
@@ -287,12 +281,6 @@ function TurnRows({
         </div>
       )}
 
-      {!shown.loaded && (turn.work.calls ?? 0) > 0 && (
-        <div data-row-key={`steps:${turn.id}`} {...props(transcriptStyles.row)}>
-          <StepsPlaceholder />
-        </div>
-      )}
-
       {(reply === undefined ? groups : [...groups, reply]).map((group, index) => {
         const key = turnGroupKey(group);
 
@@ -341,11 +329,6 @@ function TurnRows({
   );
 }
 
-/**
- * A chat's turns, with the live turn, the messages waiting to land, and the scroll rules that keep
- * the reader's place. A chat that opens at its end mounts its last screens first and the earlier
- * turns in a transition after, so it paints sooner. The window waits to show while `loading`.
- */
 export function ChatTranscript({
   turns,
   runs,
@@ -444,7 +427,7 @@ export function ChatTranscript({
   const unread = firstUnread(observed, replies)?.row;
 
   return (
-    <TranscriptScopeContext value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
+    <TranscriptScopeProvider value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
       <TranscriptControlsContext value={{ hold: onHold, reveal: onReveal }}>
         <FileOpenerContext value={onOpenFile}>
           <div data-testid="transcript" {...props(transcriptStyles.frame)}>
@@ -480,7 +463,7 @@ export function ChatTranscript({
                   </div>
                 )}
 
-                {loading && turns.length === 0 && error === undefined && <TranscriptSkeleton />}
+                {loading && turns.length === 0 && error === undefined && <OpeningChat />}
 
                 {error !== undefined && (
                   <Marker
@@ -633,6 +616,6 @@ export function ChatTranscript({
           </div>
         </FileOpenerContext>
       </TranscriptControlsContext>
-    </TranscriptScopeContext>
+    </TranscriptScopeProvider>
   );
 }

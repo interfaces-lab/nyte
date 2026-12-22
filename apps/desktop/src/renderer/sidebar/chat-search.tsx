@@ -20,6 +20,7 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import type { OpenSection } from "../settings/sections.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { chatSearchStyles as styles } from "./chat-search.stylex.ts";
+import { useWarmAtRest } from "./use-warm-at-rest.ts";
 
 const SEARCH_TABS = ["all", "chats", "actions", "settings"] as const;
 
@@ -49,9 +50,9 @@ export interface ChatSearchProps {
   readonly blockedChatIds?: ReadonlySet<IdChat>;
   readonly mac: boolean;
   readonly onSelectChat: (chatId: IdChat) => void;
+  readonly onWarmChat?: (chatId: IdChat) => void;
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
-  /** Opens the Settings window, on `page` or the page it last showed. */
   readonly onOpenSettings?: (page?: OpenSection) => void;
   readonly onOpenCustomize?: () => void;
 }
@@ -222,30 +223,42 @@ function emptySearchMessage(tab: ChatSearchTab, needle: string, mac: boolean): s
   return `${missed} Press ${mac ? "Return" : "Enter"} to clear the search.`;
 }
 
-export function ChatSearch({
-  open,
-  onOpenChange,
+export function ChatSearch({ open, onOpenChange, ...palette }: ChatSearchProps): ReactElement {
+  const [shown, setShown] = useState(open);
+
+  if (open && !shown) setShown(true);
+
+  return (
+    <Command.Root
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(opened) => {
+        if (!opened) setShown(false);
+      }}
+    >
+      {shown && <SearchPalette onClose={() => onOpenChange(false)} {...palette} />}
+    </Command.Root>
+  );
+}
+
+function SearchPalette({
+  onClose,
   chats,
   blockedChatIds,
   mac,
   onSelectChat,
+  onWarmChat,
   onNewChat,
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
-}: ChatSearchProps): ReactElement {
+}: Omit<ChatSearchProps, "open" | "onOpenChange"> & {
+  readonly onClose: () => void;
+}): ReactElement {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ChatSearchTab>("all");
-  const [previousOpen, setPreviousOpen] = useState(open);
   const now = useNowMinute();
-
-  if (open !== previousOpen) {
-    setPreviousOpen(open);
-    if (open) {
-      setTab("all");
-      setQuery("");
-    }
-  }
+  const warming = useWarmAtRest(onWarmChat);
 
   const needle = query.trim();
   const includeChats = tab === "all" || tab === "chats";
@@ -273,7 +286,7 @@ export function ChatSearch({
   const clearable = rows.length === 0 && needle.length > 0;
 
   const runAndClose = (action: () => void): void => {
-    onOpenChange(false);
+    onClose();
     action();
   };
 
@@ -319,50 +332,53 @@ export function ChatSearch({
   );
 
   return (
-    <Command.Root open={open} onOpenChange={onOpenChange}>
-      <Command.Popup
-        title="Search chats and actions"
-        items={rows}
-        value={query}
-        onValueChange={setQuery}
+    <Command.Popup
+      title="Search chats and actions"
+      items={rows}
+      value={query}
+      onValueChange={setQuery}
+      onItemHighlighted={(row) => {
+        const chat = shownChats.find((each) => each.id === row);
+        if (chat === undefined) warming.leave();
+        else warming.rest(chat.id);
+      }}
+    >
+      <Command.Input
+        aria-label="Search"
+        placeholder="Search chats and actions…"
+        trailing={<Kbd keys={primaryShortcut("K", mac)} variant="plain" />}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
+          event.preventDefault();
+          setQuery("");
+        }}
+      />
+      <Tabs.Root
+        variant="plain"
+        value={tab}
+        xstyle={[styles.tabsBar, hairline.blockEnd]}
+        onValueChange={(value) => {
+          const parsed = SEARCH_TABS.find((option) => option === value);
+          if (parsed !== undefined) setTab(parsed);
+        }}
       >
-        <Command.Input
-          aria-label="Search"
-          placeholder="Search chats and actions…"
-          trailing={<Kbd keys={primaryShortcut("K", mac)} variant="plain" />}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
-            event.preventDefault();
-            setQuery("");
-          }}
-        />
-        <Tabs.Root
-          variant="plain"
-          value={tab}
-          xstyle={[styles.tabsBar, hairline.blockEnd]}
-          onValueChange={(value) => {
-            const parsed = SEARCH_TABS.find((option) => option === value);
-            if (parsed !== undefined) setTab(parsed);
-          }}
-        >
-          <Tabs.List aria-label="Search categories" xstyle={styles.tabs}>
-            {SEARCH_TABS.map((option) => (
-              <Tabs.Tab key={option} value={option} variant="bare" xstyle={[text.base, styles.tab]}>
-                {TAB_LABELS[option]}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs.Root>
-        <div role="status" {...props(srOnly)}>
-          {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
-        </div>
-        <Command.List aria-label={TAB_LABELS[tab]}>
-          <Command.Empty>{emptySearchMessage(tab, needle, mac)}</Command.Empty>
-          {actionsFirst ? actionGroup : chatGroup}
-          {actionsFirst ? chatGroup : actionGroup}
-        </Command.List>
-        <Command.Footer />
-      </Command.Popup>
-    </Command.Root>
+        <Tabs.List aria-label="Search categories" xstyle={styles.tabs}>
+          {SEARCH_TABS.map((option) => (
+            <Tabs.Tab key={option} value={option} variant="bare" xstyle={[text.base, styles.tab]}>
+              {TAB_LABELS[option]}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+      </Tabs.Root>
+      <div role="status" {...props(srOnly)}>
+        {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
+      </div>
+      <Command.List aria-label={TAB_LABELS[tab]}>
+        <Command.Empty>{emptySearchMessage(tab, needle, mac)}</Command.Empty>
+        {actionsFirst ? actionGroup : chatGroup}
+        {actionsFirst ? chatGroup : actionGroup}
+      </Command.List>
+      <Command.Footer />
+    </Command.Popup>
   );
 }

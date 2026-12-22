@@ -1,8 +1,8 @@
 import type { UploadFile } from "@nyte-ai/sdk/connect";
 import type { ComposerAttachment } from "./composer.tsx";
 import type { ComposerFile } from "./file-drop.ts";
-import { mentionFileAt } from "../feeds/use-folder-files.ts";
-import type { MessageReference } from "./message-references.ts";
+import { mentionFileAt } from "../lib/use-folder-files.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 
 const INLINE_IMAGE_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   ["bmp", "image/bmp"],
@@ -33,10 +33,6 @@ function attachesInline({ kind, file }: ComposerFile): boolean {
   return kind === "file" && inlineImageType(file) !== undefined;
 }
 
-/**
- * Images are attached; every other file and folder is mentioned by its path on disk.
- * What has no path stays in `attach`, so attaching it names it.
- */
 export function mentionComposerFiles(
   files: readonly ComposerFile[],
   pathForFile: (file: File) => string,

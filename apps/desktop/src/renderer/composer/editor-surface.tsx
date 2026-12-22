@@ -20,9 +20,9 @@ import {
   composerReference,
   composerReferencesPlugin,
 } from "./draft-document.ts";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { messageParts } from "./message-references.ts";
+import { messageParts } from "../shared/message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 

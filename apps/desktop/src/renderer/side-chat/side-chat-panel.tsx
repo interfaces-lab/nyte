@@ -10,7 +10,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { addToChat } from "../composer/add-to-chat.ts";
+import { addToChat } from "../shared/add-to-chat.ts";
 import { Composer } from "../composer/composer.tsx";
 import type { ComposerFocus } from "../composer/composer.tsx";
 import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
@@ -76,7 +76,6 @@ const styles = create({
   starting: { display: "flex", alignItems: "center", gap: space.s2, color: role.contentTertiary },
 });
 
-/** The Side Chat tab: the side chats of the chat on screen. */
 export function SideChatPanel({ visible }: { readonly visible: boolean }): ReactElement {
   const host = use(SideChatHostContext);
   const input = useRef<ComposerFocus | null>(null);
@@ -93,10 +92,6 @@ export function SideChatPanel({ visible }: { readonly visible: boolean }): React
   );
 }
 
-/**
- * The chat on screen's side chat keys: ⌘J on a Mac, Ctrl+J elsewhere, shows its side chat or
- * returns to the chat from it, whose composer takes the focus back.
- */
 export function SideChatKeys({
   folder,
   inputRef,

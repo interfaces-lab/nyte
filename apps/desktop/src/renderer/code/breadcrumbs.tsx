@@ -140,7 +140,6 @@ function FolderCrumb({
   );
 }
 
-// WARNING: scans the whole file list; render it only inside an open menu.
 function DirectoryItems({
   files,
   directory,
@@ -165,7 +164,7 @@ function DirectoryItems({
   }
 
   return (
-    <MenuRadioGroup value={currentPath} onValueChange={(next) => onSelectFile(String(next))}>
+    <MenuRadioGroup value={currentPath} onValueChange={(next) => onSelectFile(next)}>
       {entries.map((entry) => (
         <MenuRadioItem
           key={entry.path}

@@ -5,11 +5,11 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent } from "@nyte-ai/ui/surface-theme";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { tray } from "../../theme/schema.stylex.ts";
+import { tray } from "../theme/schema.stylex.ts";
+import { TrayCard, TrayStatus } from "./tray-surface.tsx";
 
 const styles = create({
   surface: {
@@ -61,22 +61,6 @@ const styles = create({
     "--_row-padding-inline": `calc(${tray.paddingInline} - ${tray.rowInset})`,
   },
   rowActions: { marginInlineEnd: `calc(${space.s0_5} + ${tray.rowInset} - ${tray.paddingInline})` },
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s2,
-    minHeight: 0,
-    paddingBlock: space.s3,
-    paddingInline: tray.paddingInline,
-  },
-  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.s2 },
-  end: { marginInlineStart: "auto" },
-  status: {
-    margin: 0,
-    color: role.contentSecondary,
-    textWrap: "pretty",
-    overflowWrap: "anywhere",
-  },
 });
 
 function FocusSection({ within }: { readonly within: RefObject<HTMLDivElement | null> }): null {
@@ -118,10 +102,6 @@ function TrayContent({
   );
 }
 
-/**
- * The animated surface above the composer. With a `viewport`, the tray never grows past the
- * viewport's top; its list or card shrinks and scrolls instead.
- */
 export function Tray({
   open,
   id,
@@ -285,49 +265,6 @@ function TrayRowActions({ children }: { readonly children: ReactNode }): ReactEl
   return <Row.Actions xstyle={styles.rowActions}>{children}</Row.Actions>;
 }
 
-function TrayCard({
-  xstyle,
-  ...rest
-}: Omit<ComponentProps<"div">, "className" | "style"> & {
-  readonly xstyle?: StyleXStyles;
-}): ReactElement {
-  return <div {...rest} {...props(styles.card, xstyle)} />;
-}
-
-function TrayActions({
-  start,
-  children,
-}: {
-  readonly start?: ReactNode;
-  readonly children: ReactNode;
-}): ReactElement {
-  return (
-    <div {...props(styles.actions)}>
-      {start}
-      {start === undefined ? (
-        children
-      ) : (
-        <div {...props(styles.actions, styles.end)}>{children}</div>
-      )}
-    </div>
-  );
-}
-
-function TrayStatus({
-  role,
-  ...rest
-}: Omit<ComponentProps<"p">, "className" | "style" | "role"> & {
-  readonly role?: "alert" | "status";
-}): ReactElement {
-  return (
-    <p
-      role={role}
-      {...rest}
-      {...props(text.sm, role === "alert" && intent.danger, styles.status)}
-    />
-  );
-}
-
 Tray.Header = TrayHeader;
 
 Tray.Title = TrayTitle;
@@ -339,7 +276,5 @@ Tray.Row = TrayRow;
 Tray.RowActions = TrayRowActions;
 
 Tray.Card = TrayCard;
-
-Tray.Actions = TrayActions;
 
 Tray.Status = TrayStatus;

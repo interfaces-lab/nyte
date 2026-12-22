@@ -16,7 +16,7 @@ import { TaskMark } from "../../shared/task-mark.tsx";
 import { groupMark, taskEnded, taskLabel } from "@nyte-ai/sdk/view";
 import type { Task, TaskState } from "@nyte-ai/sdk/view";
 import { tray } from "../../theme/schema.stylex.ts";
-import { Tray } from "./tray.tsx";
+import { Tray } from "../../shared/tray.tsx";
 import { chatTrays } from "./tray-view.ts";
 
 const BULK_MIN = 2;
@@ -353,10 +353,6 @@ function TaskList<T extends Task>({
   );
 }
 
-/**
- * A pill that counts a chat's background tasks and opens them in a tray. Closing the tray, or
- * emptying it, hands focus held inside it to `onRelease`.
- */
 export function TaskTray<T extends Task>({
   parent,
   icon,
@@ -382,7 +378,6 @@ export function TaskTray<T extends Task>({
   readonly label: (task: T) => string;
   readonly stop: StopTasks<T["id"]>;
   readonly open: boolean;
-  /** One task shown in place of the list, under a header that leads back to it. */
   readonly detail?: {
     readonly id: T["id"];
     readonly title: string;

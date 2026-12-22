@@ -6,6 +6,7 @@ import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
+import { formatBytes } from "../lib/format-bytes.ts";
 import type { MediaFile } from "./file-reads.ts";
 
 export const viewerStyles = create({
@@ -217,18 +218,4 @@ export function FileVideo(input: {
 
 function mediaDetails(document: MediaFile): string {
   return `${document.mime} · ${formatBytes(document.size)}`;
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${String(bytes)} B`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let unit = 0;
-
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-
-  return `${value < 10 ? value.toFixed(1) : String(Math.round(value))} ${units[unit] ?? "GB"}`;
 }

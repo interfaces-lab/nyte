@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { PairDeviceDialog } from "./pair-device.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -23,14 +24,6 @@ afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   document.body.innerHTML = "";
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 4; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 function fakeConnection(window: TailscaleWindow): {
   readonly calls: { readonly method: string; readonly params: unknown }[];

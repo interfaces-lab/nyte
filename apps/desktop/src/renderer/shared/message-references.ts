@@ -4,8 +4,8 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { ExcerptSourceType } from "./excerpt-source.ts";
 import type { ExcerptSource } from "./excerpt-source.ts";
-import { mentionFileAt, mentionFileSchema } from "../feeds/use-folder-files.ts";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import { mentionFileAt, mentionFileSchema } from "../lib/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 
 export const messageReferenceSchema = Type.Union([
   Type.ReadonlyObject(
@@ -106,7 +106,6 @@ function nextLengthToken(
   return undefined;
 }
 
-/** A clipboard chip for pasted text long enough to collapse, or undefined to paste it as text. */
 export function clipboardReferenceFromPaste(text: string): ClipboardReference | undefined {
   const body = pastedText(text);
 
@@ -244,7 +243,6 @@ export function referenceLabel(reference: MessageReference): string {
   }
 }
 
-/** `text` as the composer and the transcript show it: each reference token as its chip's label. */
 export function shownText(text: string): string {
   return messageParts(text, { complete: true })
     .map((part) => (part.kind === "text" ? part.text : referenceLabel(part.reference)))

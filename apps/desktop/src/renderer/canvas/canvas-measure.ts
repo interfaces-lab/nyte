@@ -15,7 +15,7 @@ import { canvasFrameEffects } from "./canvas-frame.ts";
 import { loadCanvasShell } from "./canvas-shell.ts";
 import { currentCanvasTheme, hostContext, hostInfo } from "./canvas-theme.ts";
 
-const CHAT_WIDTH_THE_AGENT_IS_TOLD = 808;
+const CHAT_WIDTH_THE_AGENT_IS_TOLD = 688;
 const SETTLED_AFTER_LAST_CHANGE_MS = 400;
 const SETTLED_WHILE_STILL_BLANK_MS = 3000;
 const DRAW_TIMEOUT_MS = 10_000;
@@ -46,13 +46,6 @@ function mergeFindings(
   return [...merged.values()].slice(0, FINDINGS_KEPT);
 }
 
-/**
- * NEW GLUE, the desktop's half of the server's `canvas.render` callback, standing in for the old
- * host's measuring preview: draws the canvas once out of sight at the chat's width, then answers
- * with the height it settled at and what failed to load or render, for the model to fix. A canvas
- * that drew has its layout checked there and at a phone's width. One that reports no height is in a
- * window the system has stopped drawing, where sizes can't be trusted, so it goes unchecked.
- */
 export async function drawCanvasOutOfSight(
   params: CanvasClientRenderParams,
   signal: AbortSignal,
@@ -73,7 +66,6 @@ export async function drawCanvasOutOfSight(
     width: `${String(CHAT_WIDTH_THE_AGENT_IS_TOLD)}px`,
     height: `${String(params.height ?? CANVAS_DEFAULT_HEIGHT)}px`,
     border: "0",
-    // WARNING: Chromium stops drawing a frame at opacity 0, and the canvas then never hears its width change.
     opacity: "0.001",
     pointerEvents: "none",
     zIndex: "-1",

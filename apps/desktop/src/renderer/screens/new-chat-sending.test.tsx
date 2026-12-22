@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
 import { NewChatScreen } from "./new-chat-screen.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -87,14 +88,6 @@ afterEach(() => {
   for (const chat of created.splice(0)) composerDrafts.forget(`chat:${chat}`);
   document.body.innerHTML = "";
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 async function type(host: HTMLElement, text: string): Promise<void> {
   const paragraph = host.querySelector('form[data-composer-frame="new-chat"] p');

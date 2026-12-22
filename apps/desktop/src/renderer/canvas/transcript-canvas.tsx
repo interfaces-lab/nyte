@@ -7,11 +7,11 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Suspense, use, useDeferredValue, useState } from "react";
 import type { ReactElement } from "react";
 import { clampCanvasHeight, CANVAS_DEFAULT_HEIGHT, readState } from "@nyte-ai/canvas/protocol";
+import { ChatCanvasesContext } from "./canvas-context.ts";
 import type { ChatCanvases, CanvasSave } from "./canvas-context.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import type { DrawnCanvas as FrameState } from "./canvas-frame.tsx";
-import { PaneAction } from "../shell/pane-chrome.tsx";
-import { useTranscriptScope } from "../chat/transcript-context.ts";
+import { PaneAction } from "../chrome/pane-chrome.tsx";
 
 interface Held {
   readonly key: string;
@@ -46,12 +46,6 @@ const styles = create({
   },
 });
 
-/**
- * NEW GLUE: a canvas the agent drew, shown in the transcript at the tool call that drew it. Only
- * the latest version is live; one the agent has since updated is a line that points to the newer
- * one, with no frame mounted. While the call runs, its draft streams into one frame, which then
- * loads the version the call kept.
- */
 export function TranscriptCanvasView({ part }: { readonly part: CanvasPart }): ReactElement | null {
   const view = part.canvas;
 
@@ -80,10 +74,6 @@ function CallCanvas({
   return view === undefined ? null : <LiveCanvas view={view} />;
 }
 
-/**
- * The version `view` names, read once: undefined until the read answers or with no view, and null
- * when it couldn't be read.
- */
 export function useKeptVersion(
   canvases: ChatCanvases | undefined,
   view: CanvasView | undefined,
@@ -113,7 +103,7 @@ function DraftedCanvas({
   readonly view: CanvasView | undefined;
   readonly draft: CanvasDraftView | undefined;
 }): ReactElement | null {
-  const canvases = useTranscriptScope()?.canvases;
+  const canvases = use(ChatCanvasesContext);
   const [shownDraft, setShownDraft] = useState(draft);
   const kept = useKeptVersion(canvases, view);
 
@@ -198,7 +188,7 @@ function CanvasHeader({
 }
 
 function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | null {
-  const canvases = useTranscriptScope()?.canvases;
+  const canvases = use(ChatCanvasesContext);
   const shown = useDeferredValue(view);
   const key = `${shown.canvas}@${String(shown.version)}`;
   const [held, setHeld] = useState<Held | undefined>();
@@ -229,7 +219,6 @@ function LiveCanvas({ view }: { readonly view: CanvasView }): ReactElement | nul
   );
 }
 
-/** The canvas a read answers with, in a frame, or a line saying it couldn't be loaded. */
 export function DrawnCanvas({
   read,
   save,

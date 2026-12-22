@@ -4,10 +4,6 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 
-/**
- * What the workbench beside the chat panes needs of a chat: its folder, its runs as turns, the
- * chat that started it, if one did, and how much of its model's context it took.
- */
 export interface ChatStage {
   readonly folder: string | undefined;
   readonly runs: readonly ChatsRunView[];
@@ -19,14 +15,6 @@ const publishers = new Map<IdChat, readonly RefObject<ChatStage | undefined>[]>(
 
 const listeners = listenerSet();
 
-/**
- * Hands a chat's folder, runs, parent and context to the workbench, which sits beside the chat
- * panes rather than inside a chat. The stage is published while the calling screen is shown. An
- * undefined `stage` publishes nothing yet, as before the chat's first snapshot. A stage equal to
- * the one held keeps its identity, so a streamed token doesn't render the workbench again. When
- * several screens show one chat, the workbench reads the stage of the last one shown, and the
- * others' stages stay until those screens go.
- */
 export function usePublishedChatStage(chat: IdChat, stage: ChatStage | undefined): void {
   const publisher = useRef<ChatStage | undefined>(undefined);
 
@@ -66,7 +54,6 @@ export function usePublishedChatStage(chat: IdChat, stage: ChatStage | undefined
   });
 }
 
-/** The stage a screen on show published for the chat, or undefined while none has. */
 export function useChatStage(chat: IdChat | undefined): ChatStage | undefined {
   const read = (): ChatStage | undefined =>
     chat === undefined

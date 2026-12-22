@@ -1,14 +1,10 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import type { CodeViewFind } from "./code-view-find.ts";
+import type { CodeViewFind } from "../workbench/code-view-find.ts";
 import { FindWidget } from "../workbench/find-widget.tsx";
 import type { FindWidgetHandle } from "../workbench/find-widget.tsx";
 
-/**
- * Nyte's find widget for the file editor, shown while the editor's find session is open. Takes
- * focus again each time the editor asks, as when the user presses ⌘F with find already open.
- */
 export function EditorFind({
   search,
   onClose,

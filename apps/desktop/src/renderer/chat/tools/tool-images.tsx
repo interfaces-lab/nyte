@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import type { ReactElement } from "react";
-import { BlobImage } from "../user-message-text.tsx";
+import { BlobImage } from "../../images/blob-image.tsx";
 import type { StoreFile } from "@nyte-ai/sdk/server";
 
 const styles = create({
@@ -14,7 +14,6 @@ const styles = create({
   },
 });
 
-/** The images a tool call returned, as a row of small previews. Renders nothing when there are none. */
 export function ToolImages({
   images,
 }: {

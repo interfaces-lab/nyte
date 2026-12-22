@@ -1,9 +1,10 @@
 import { create, keyframes } from "@stylexjs/stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 
+// WARNING: animate opacity, not color, which costs the main thread a style pass and a paint every frame.
 const pulse = keyframes({
-  "0%, 100%": { color: role.contentSecondary },
-  "50%": { color: role.contentTertiary },
+  "0%, 100%": { opacity: 1 },
+  "50%": { opacity: 0.8 },
 });
 
 export const activityStyles = create({

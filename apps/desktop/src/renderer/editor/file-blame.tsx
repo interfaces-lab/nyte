@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
-import { editorSettings, useEditorSetting } from "./editor-settings.ts";
+import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import { BlameText } from "./file-code-view.tsx";
 import type { FileTab } from "./file-store.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -48,7 +48,6 @@ async function readBlame(
   return lines;
 }
 
-/** The status bar's Git blame for the caret's line, while the setting is on. A file with unsaved edits waits for its save. */
 export function FileBlame(input: {
   readonly connection: Connection;
   readonly viewKey: WorkbenchViewKey;

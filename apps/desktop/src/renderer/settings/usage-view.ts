@@ -1,8 +1,7 @@
 import type { IconName } from "@nyte-ai/ui/icon";
 import { formatTokens } from "@nyte-ai/sdk/view";
-import { formatUsd, groupDigits } from "./usage-format.ts";
+import { formatUsd, groupDigits } from "../lib/usage-format.ts";
 
-/** Days are local `YYYY-MM-DD`; a window without `sinceDay` reaches back to the first spend. */
 export interface UsageWindow {
   readonly sinceDay: string | null;
   readonly untilDay: string;
@@ -18,7 +17,6 @@ export interface UsageTotals {
   readonly cacheSavings: number;
 }
 
-/** What `usage.list` read for a window, in the shape the old host's history had. */
 export interface UsageSnapshot {
   readonly entries: readonly {
     readonly day: string;

@@ -10,21 +10,18 @@ import type { TabRoom } from "../shared/tab-fit.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
-import { mentionFileAt } from "../feeds/use-folder-files.ts";
+import { mentionFileAt } from "../lib/use-folder-files.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { editorTabStyles as styles } from "../editing/editor-tabs.stylex.ts";
 
-/** The Editor's row of file tabs. Files that don't fit go into its Open Files menu. */
 export function EditorTabs(input: {
   readonly viewKey: WorkbenchViewKey;
   readonly tabs: readonly FileTab[];
   readonly active: FileTab | undefined;
   readonly onClose: (id: WorkbenchTabId) => void;
   readonly leading?: ReactNode;
-  /** The active file's folders, between the tabs and the actions. */
   readonly path?: ReactNode;
-  /** Leads the actions, so the tabs leave it room instead of running under it. */
   readonly view?: ReactNode;
   readonly actions?: ReactNode;
 }): ReactElement {

@@ -302,17 +302,6 @@ export function applyVscodeTheme(theme: VscodeTheme | null): void {
   }
 }
 
-export function themeSwatch(
-  theme: VscodeTheme,
-): Readonly<Record<"base" | "chrome" | "ink" | "accent", string | undefined>> {
-  return {
-    base: pick(theme, KEYS.base),
-    chrome: pick(theme, KEYS.chrome),
-    ink: pick(theme, KEYS.ink),
-    accent: readableAccent(theme),
-  };
-}
-
 function pick(theme: VscodeTheme, keys: readonly string[]): string | undefined {
   return keys.map((key) => theme.colors[key]).find((color) => color !== undefined);
 }

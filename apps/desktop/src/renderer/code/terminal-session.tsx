@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { loadGhostty } from "../terminal/ghostty.ts";
+import { holdsTerminal, LANE_RESET } from "../terminal/holds-terminal.ts";
 import { findLink } from "../terminal/terminal-links.ts";
 import { attachPointer } from "../terminal/terminal-pointer.ts";
 import { openTerminalSurface } from "../terminal/terminal-surface.ts";
@@ -20,8 +21,6 @@ import { errorMessage } from "../../shared/error-message.ts";
 const RESIZE_DEBOUNCE_MS = 60;
 const RETRY_FIRST_MS = 250;
 const RETRY_MOST_MS = 5000;
-
-const TERMINAL_GONE = 4012;
 
 const DEVICE_NAMES: Readonly<Record<string, string>> = {
   darwin: "Mac",
@@ -473,11 +472,34 @@ function mountTerminalSession(input: {
 
     screenElement.addEventListener("focus", focusInput);
 
+    const reveal = (): void => {
+      if (!visible || disposed) return;
+      surface.show();
+
+      if (screenElement.checkVisibility()) focusInput();
+    };
+
+    const later = (step: () => void | Promise<void>): void => {
+      const queued = (restoring ?? Promise.resolve()).then(step);
+
+      restoring = queued;
+      void queued.then(
+        () => {
+          if (restoring === queued) restoring = undefined;
+        },
+        (cause: unknown) => {
+          if (!disposed) end({ kind: "failed", message: errorMessage(cause) });
+        },
+      );
+    };
+
     activeHandle = {
       show() {
         visible = true;
-        surface.show();
-        if (screenElement.checkVisibility()) focusInput();
+        const waking = surface.wake();
+
+        if (waking === undefined) reveal();
+        else later(() => waking.then(reveal));
       },
       hide() {
         visible = false;
@@ -526,39 +548,26 @@ function mountTerminalSession(input: {
       writeText(queued);
     }
 
-    const later = (step: () => void | Promise<void>): void => {
-      const queued = (restoring ?? Promise.resolve()).then(step);
-
-      restoring = queued;
-      void queued.then(
-        () => {
-          if (restoring === queued) restoring = undefined;
-        },
-        (cause: unknown) => {
-          if (!disposed) end({ kind: "failed", message: errorMessage(cause) });
-        },
-      );
-    };
-
     const receive = (frame: TerminalFrame): void => {
       switch (frame.type) {
         case "snapshot": {
           const snapshot = frame.snapshot.slice();
 
           later(async () => {
-            terminal.clearSelection();
+            if (!surface.asleep()) terminal.clearSelection();
             await surface.restore(snapshot);
           });
           break;
         }
         case "data":
-          if (restoring === undefined) {
+          if (restoring === undefined && !surface.asleep()) {
             terminal.write(frame.bytes);
             surface.draw(false);
           } else {
             const bytes = frame.bytes.slice();
 
-            later(() => {
+            later(async () => {
+              await surface.wake();
               terminal.write(bytes);
               surface.draw(false);
             });
@@ -625,8 +634,15 @@ function mountTerminalSession(input: {
 
           if (ended instanceof Error) {
             end({ kind: "failed", message: ended.message });
-          } else if (closedWith === TERMINAL_GONE) {
-            end({ kind: "failed", message: "This terminal was closed on the server." });
+          } else if (closedWith === LANE_RESET) {
+            void holdsTerminal(input.connection, input.terminalId)
+              .catch(() => true)
+              .then((held) => {
+                if (held) reconnect();
+                else if (!disposed) {
+                  end({ kind: "failed", message: "This terminal was closed on the server." });
+                }
+              });
           } else {
             reconnect();
           }
@@ -768,11 +784,6 @@ function TerminalTabSession(propsInput: {
   );
 }
 
-/**
- * One terminal's shell, drawn into its host for as long as the terminal has a tab, shown or put
- * away. Its last unmount stops the shell. A reload of the page leaves it running, and the tab the
- * next page shows from `kept` takes it up again.
- */
 export function TerminalSession({
   connection,
   folder,
@@ -787,13 +798,9 @@ export function TerminalSession({
   readonly folder: string;
   readonly host: HTMLElement;
   readonly visible: boolean;
-  /** The shell the page before this one started for the tab, to show again. */
   readonly kept: () => IdTerminal | undefined;
-  /** The shell set a new title, which the tab shows. */
   readonly onTitle: (title: string) => void;
-  /** The tab shows `terminal`: its first shell, or the one Restart made. */
   readonly onStart: (terminal: IdTerminal) => void;
-  /** The tab is gone, and its shell with it. */
   readonly onClose: () => void;
 }): ReactElement {
   const [run, setRun] = useState<TerminalRun>(() => ({

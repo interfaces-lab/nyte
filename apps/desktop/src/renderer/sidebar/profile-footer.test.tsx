@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -15,14 +16,6 @@ const mounted: (() => void)[] = [];
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 async function click(element: HTMLElement | undefined): Promise<void> {
   if (element === undefined) throw new Error("nothing to click");

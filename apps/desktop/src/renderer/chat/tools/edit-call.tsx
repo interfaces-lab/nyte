@@ -10,15 +10,19 @@ import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
+import { deferredComponent } from "../../lib/deferred-component.ts";
 import { ChangeStats } from "../../shared/change-stats.tsx";
-import { DiffView } from "../../shared/diff-view.tsx";
 import { filesChangedStyles } from "../files-changed-card.stylex.ts";
-import { useFileOpener } from "../open-file-context.ts";
+import { useFileOpener } from "../../shared/open-file-context.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { errorMessage } from "../../../shared/error-message.ts";
+
+const DiffView = deferredComponent(
+  async () => (await import("../../shared/diff-view.tsx")).DiffView,
+);
 
 type EditToolClass = Extract<ToolClass, { readonly kind: "edit" }>;
 
@@ -98,10 +102,6 @@ const styles = create({
   },
 });
 
-/**
- * A file edit as one line: the verb, the file's name with its full path in a tooltip, and the lines added and removed.
- * The name opens the file. When both sides of the edit were kept, the line opens to its diff, read on first open.
- */
 export function EditCallView({
   call,
   toolClass,

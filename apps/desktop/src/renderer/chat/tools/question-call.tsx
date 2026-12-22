@@ -46,6 +46,7 @@ const styles = create({
     overflow: "hidden",
     color: role.contentPrimary,
     whiteSpace: "pre-wrap",
+    textWrap: "pretty",
     overflowWrap: "anywhere",
   },
   missing: { margin: 0, color: role.contentSecondary, fontStyle: "italic" },
@@ -53,10 +54,6 @@ const styles = create({
 
 const NEEDS_INPUT = { tense: "running", tone: "attention", word: "Needs input" } as const;
 
-/**
- * A question the agent asked: one line while the docked card asks it, then the record of what was
- * asked and answered.
- */
 export function QuestionCallView({
   call,
   toolClass,

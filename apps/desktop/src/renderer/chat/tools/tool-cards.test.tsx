@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
-import { TranscriptScopeContext } from "../transcript-context.ts";
+import { TranscriptScopeProvider } from "../transcript-context.ts";
 import { ChatTranscript } from "../transcript.tsx";
 import { StepEntryView } from "../steps/group.tsx";
 import { ToolCallView } from "./tool-call.tsx";
@@ -58,9 +58,9 @@ function mount(
 
   act(() =>
     rendered(host).render(
-      <TranscriptScopeContext value={{ chatId: "chat_1", readEntry }}>
+      <TranscriptScopeProvider value={{ chatId: "chat_1", readEntry }}>
         <ToolCallView call={message} cwd="/repo" />
-      </TranscriptScopeContext>,
+      </TranscriptScopeProvider>,
     ),
   );
 

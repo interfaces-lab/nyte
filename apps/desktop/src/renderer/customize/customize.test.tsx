@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { workbench } from "../workbench/store.ts";
 import { CustomizeSurface } from "./customize.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -92,14 +93,6 @@ afterEach(() => {
   revealed.length = 0;
   delete window.nyteShell;
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 4; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 function fakeConnection(feeds: {
   readonly servers?: readonly ExtensionsMCPView[];

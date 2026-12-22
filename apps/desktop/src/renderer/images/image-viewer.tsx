@@ -12,7 +12,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
-import { loadDeferred, useDeferred } from "../markdown/lazy-modules.tsx";
+import { useDeferred } from "../lib/deferred.ts";
+import { imageRuntime } from "./image-runtime.ts";
 import { imageViewerStyles } from "./image-viewer.stylex.ts";
 import type { Mark } from "./markup.ts";
 
@@ -35,17 +36,11 @@ const styles = create({
   status: { flex: 1, display: "flex", alignItems: "center", gap: space.s2 },
 });
 
-/** Where a marked-up image goes instead of the chat's composer, such as back over the attachment it came from. */
 export interface ImageMarkup {
   readonly label: string;
-  /** Takes the marked image; answers the element to focus once the viewer closes. */
   readonly apply: (file: File, signal: AbortSignal) => Promise<HTMLElement | undefined>;
 }
 
-/**
- * A thumbnail that opens its image large over the window, where Markup crops, straightens and
- * draws on it and adds the result to the chat, or hands it to `markup`.
- */
 export function ImageViewer(input: {
   readonly src: string;
   readonly name: string;
@@ -59,8 +54,8 @@ export function ImageViewer(input: {
   const sequence = useRef(0);
   const current = useRef<AbortController | undefined>(undefined);
   const [open, setOpen] = useState(false);
-  const images = useDeferred("images");
-  const runtime = images === "failed" ? undefined : images;
+  const images = useDeferred(imageRuntime);
+  const runtime = images.kind === "ready" ? images.module : undefined;
   const [error, setError] = useState(false);
   const [marking, setMarking] = useState(false);
   const [draft, setDraft] = useState<Mark | undefined>(undefined);
@@ -118,7 +113,7 @@ export function ImageViewer(input: {
         setAway(false);
         setError(false);
         setOpen(true);
-        void loadDeferred("images").catch(() => {
+        void imageRuntime.load().catch(() => {
           if (current.current === controller && !controller.signal.aborted) setError(true);
         });
       }}

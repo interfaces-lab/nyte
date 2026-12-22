@@ -4,7 +4,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import { replyAge, replySegments, workedFor } from "@nyte-ai/sdk/view";
 import type { TextPart } from "@nyte-ai/sdk/view";
 import { ReplyIsland } from "../canvas/reply-island.tsx";
@@ -18,15 +18,12 @@ const SENT_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 
 export interface MarkdownAnswerProps {
   readonly markdown: string;
-  /** The text parts `markdown` joins, whose `ui` islands draw in place. */
   readonly parts: readonly TextPart[];
   readonly streaming: boolean;
-  /** It is the answer of a turn that ended, so it says how long the turn worked and has actions. */
   readonly ended: boolean;
   readonly latest: boolean;
   readonly atMs?: number;
   readonly workedMs?: number;
-  /** Reads the reply whole for Copy, when `markdown` can be cut short. */
   readonly readWhole?: () => Promise<string>;
   readonly files?: readonly MentionFile[];
   readonly onFork?: () => void;

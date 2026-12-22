@@ -119,7 +119,11 @@ describe("Sidebar", () => {
 
   test("renders chat states (working, waiting, failed, unread, done), ask subtitle, and hover actions", () => {
     const chats: readonly ChatsRow[] = [
-      makeChat("c_working", { title: "Keep pinned chats visible", status: "running" }),
+      makeChat("c_working", {
+        title: "Keep pinned chats visible",
+        status: "running",
+        pinned: true,
+      }),
       makeChat("c_done", { title: "Port StyleX sidebar tokens", status: "completed" }),
       makeChat("c_waiting", { title: "Review release approval flow" }),
       makeChat("c_failed", {
@@ -145,7 +149,6 @@ describe("Sidebar", () => {
           selectedChatId="c_working"
           blockedChatIds={new Set<IdChat>(["c_working", "c_waiting"])}
           askByChatId={askByChatId}
-          pinnedChatIds={new Set<IdChat>(["c_working"])}
           mac
           {...SIDEBAR_HANDLERS}
         />

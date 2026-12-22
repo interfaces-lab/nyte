@@ -1,9 +1,8 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import type { RefObject } from "react";
-import { receiveChatExcerpts } from "./add-to-chat.ts";
+import { receiveChatExcerpts } from "../shared/add-to-chat.ts";
 import type { ComposerEditorHandle } from "./editor.tsx";
 
-/** Takes what other panels add to the chat, such as a Browser tab's pick, into this composer. */
 export function ReceiveExcerpts({
   input,
 }: {

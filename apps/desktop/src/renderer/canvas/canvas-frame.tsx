@@ -14,8 +14,8 @@ import type { CanvasMeasuredHeight, CanvasModule, CanvasState } from "@nyte-ai/c
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { useFileOpener } from "../chat/open-file-context.ts";
-import type { OpenFile } from "../chat/open-file-context.ts";
+import { useFileOpener } from "../shared/open-file-context.ts";
+import type { OpenFile } from "../shared/open-file-context.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { canvasFrameEffects, canvasFrameHeight } from "./canvas-frame.ts";
 import type { CanvasPost } from "./canvas-frame.ts";
@@ -104,12 +104,7 @@ export interface DrawnCanvas {
   readonly title: string;
   readonly height: number | null;
   readonly heights?: readonly CanvasMeasuredHeight[];
-  /** The state the version was saved with, which the canvas starts from. */
   readonly saved?: CanvasState;
-  /**
-   * It is a draft of a canvas still streaming in. The shell keeps the last draft that rendered
-   * through one that fails, and the frame doesn't shrink while drafts follow one another.
-   */
   readonly draft?: boolean;
 }
 
@@ -123,13 +118,9 @@ export function CanvasFrame({
   bare = false,
 }: {
   readonly state: DrawnCanvas;
-  /** Saves what the owner set in the canvas once it has settled for 300 ms. */
   readonly onSave?: (state: CanvasState) => void;
-  /** Hears what failed to load or render, which the frame shows below the canvas too. */
   readonly onError?: (message: string) => void;
-  /** Hears each height the canvas reports drawing at. */
   readonly onHeight?: (height: number) => void;
-  /** It sits in a reply as its content, with no margin of its own. */
   readonly bare?: boolean;
 }): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null);

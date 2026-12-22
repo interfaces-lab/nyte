@@ -1,19 +1,22 @@
 import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { toast } from "@nyte-ai/ui/toast";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { preferences } from "./sidebar-view.ts";
+import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
 import { useChatListContext, useFlatList } from "./hooks.ts";
 import { ChatsList, FolderList, ListedRows, StatusList, WorkspaceRow } from "./lists.tsx";
 import { folderView, localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
 import type { SessionPlace } from "@nyte-ai/sdk/view";
+import { errorMessage } from "../../shared/error-message.ts";
 
 export function ChatsSection({
   onOpenFolder,
@@ -81,6 +84,8 @@ export function ChatsSection({
   );
 }
 
+const FOLDER_BUSY = "A chat in this folder is still working. Stop it, then try again.";
+
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const list = useChatListContext();
   const { entries, groups, openWorkspace, selectedChatId, settling } = list;
@@ -101,6 +106,26 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
       ...folded.filter((candidate) => candidate !== workspace),
       ...(expanded ? [] : [workspace]),
     ]);
+
+  const removeFolder = (workspace: IdWorkspace, name: string): void => {
+    if (confirmations.removeFolder.get()) {
+      forgetWorkspace.reset();
+      setRemoving({ workspace, name });
+
+      return;
+    }
+
+    const failed = (description: string): void => {
+      toast.add({ type: "error", title: `Couldn't remove ${name}`, description });
+    };
+
+    list.onRemoveWorkspace(workspace).then(
+      (kind) => {
+        if (kind === "busy") failed(FOLDER_BUSY);
+      },
+      (cause: unknown) => failed(errorMessage(cause)),
+    );
+  };
 
   const newWorkspaceChat = (place: SessionPlace): void => {
     setExpanded(place.workspace, true);
@@ -163,10 +188,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             onRemove={
               entry.kind === "home"
                 ? () => preferences.homeVisible.set(false)
-                : () => {
-                    forgetWorkspace.reset();
-                    setRemoving({ workspace: entry.id, name });
-                  }
+                : () => removeFolder(entry.id, name)
             }
             arrange={
               entry.kind === "home"
@@ -199,7 +221,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           pending={forgetWorkspace.isPending}
           error={
             forgetWorkspace.data?.kind === "busy"
-              ? "A chat in this folder is still working. Stop it, then try again."
+              ? FOLDER_BUSY
               : forgetWorkspace.isError
                 ? "Couldn't remove this folder. Try again."
                 : undefined
@@ -208,6 +230,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           title={`Remove ${removing.name}`}
           description="The folder leaves the sidebar. Its chats stay and move to Home, and the files on disk stay."
           confirmLabel="Remove Folder"
+          onDontAskAgain={() => confirmations.removeFolder.set(false)}
           onClose={() => setRemoving(undefined)}
           onConfirm={() =>
             forgetWorkspace.mutate(removing.workspace, {

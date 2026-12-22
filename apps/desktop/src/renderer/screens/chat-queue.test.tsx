@@ -10,6 +10,13 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { ChatScreen } from "./chat-screen.tsx";
 import { composerDrafts } from "../composer/drafts.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
+import {
+  composerField,
+  mainComposer,
+  settle,
+  turnFor,
+  typeInComposer,
+} from "./chat-screen-kit.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -35,7 +42,7 @@ function fakeConnection(options: {
       get: () => ({
         kind: "open",
         server: { id: "server", name: "Studio", version: "1", build: "1", schema: "s" },
-        sameSchema: true,
+        fit: "fits",
       }),
       subscribe: () => () => undefined,
     },
@@ -90,18 +97,6 @@ function fakeConnection(options: {
   };
 }
 
-function turnFor(text: string, run: string): ChatsChange["turns"][number] {
-  return {
-    id: `entry_${run}`,
-    run: `run_${run}`,
-    created_at: "2026-12-12T00:00:00Z",
-    sequence: "1",
-    text,
-    work: {},
-    steps: [],
-  };
-}
-
 function working(inbox: readonly StoreItem[], held = false): ChatsChange {
   const turn = turnFor("Fix the reconnect loop.", "a");
 
@@ -129,14 +124,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
-
 async function render(fake: Fake, props: Partial<ChatScreenProps> = {}): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
@@ -159,32 +146,6 @@ async function render(fake: Fake, props: Partial<ChatScreenProps> = {}): Promise
   await settle();
 
   return host;
-}
-
-function composer(host: HTMLElement): HTMLFormElement {
-  const form = host.querySelector<HTMLFormElement>('form[data-composer-frame="follow-up"]');
-
-  if (form === null) throw new Error("no composer");
-
-  return form;
-}
-
-function composerField(host: HTMLElement): HTMLElement {
-  const field = composer(host).querySelector<HTMLElement>('[contenteditable="true"]');
-
-  if (field === null) throw new Error("no composer field");
-
-  return field;
-}
-
-async function typeInComposer(host: HTMLElement, value: string): Promise<void> {
-  const paragraph = composerField(host).querySelector("p");
-
-  if (paragraph === null) throw new Error("no composer paragraph");
-  await act(async () => {
-    paragraph.textContent = value;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
 }
 
 async function pressEnter(host: HTMLElement): Promise<void> {
@@ -385,13 +346,13 @@ test.each([
   const host = await render(fake);
 
   await press(queueRow(host, first.id), "Edit Queued Message");
-  expect(composer(host).textContent).toContain("Editing queued message");
+  expect(mainComposer(host).textContent).toContain("Editing queued message");
 
   await act(async () => fake.push(after));
   await settle();
 
-  expect(composer(host).querySelector('[role="alert"]')?.textContent).toBe(notice);
-  expect(composer(host).textContent).not.toContain("Editing queued message");
+  expect(mainComposer(host).querySelector('[role="alert"]')?.textContent).toBe(notice);
+  expect(mainComposer(host).textContent).not.toContain("Editing queued message");
 });
 
 test("a message with no files that the server refuses comes back to the composer with the reason", async () => {
@@ -406,7 +367,9 @@ test("a message with no files that the server refuses comes back to the composer
   await pressEnter(host);
 
   expect(composerField(host).textContent).toBe("Check dark mode too");
-  expect(composer(host).querySelector('[role="alert"]')?.textContent).toBe("The model is offline");
+  expect(mainComposer(host).querySelector('[role="alert"]')?.textContent).toBe(
+    "The model is offline",
+  );
 });
 
 test("editing a queued message the watch clipped opens all of it, and saving sends all of it", async () => {
@@ -515,7 +478,7 @@ test("Stop on a run that answered nothing puts its message and files back ahead 
 
   await typeInComposer(host, "and the retry");
   await act(async () => {
-    composer(host).querySelector<HTMLButtonElement>('[data-testid="stop-button"]')?.click();
+    mainComposer(host).querySelector<HTMLButtonElement>('[data-testid="stop-button"]')?.click();
   });
   await settle();
 
@@ -524,5 +487,5 @@ test("Stop on a run that answered nothing puts its message and files back ahead 
     run: "run_a",
   });
   expect(composerField(host).textContent).toBe("Fix the reconnect loop.and the retry");
-  expect(composer(host).textContent).toContain("note.txt");
+  expect(mainComposer(host).textContent).toContain("note.txt");
 });

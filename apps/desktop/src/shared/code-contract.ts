@@ -96,34 +96,18 @@ export interface CodeCommitDropResult {
   readonly shouldCloseSource?: boolean;
 }
 
-/** A file to show in Nyte Code, and the line to show it at. */
 export interface CodeFile {
   readonly path: string;
   readonly line?: number;
 }
 
-/** `window.nyteCode`: how a window opens Nyte Code, and what a Nyte Code window asks of the app. */
 export interface CodeBridge {
-  /**
-   * Shows the folder in Nyte Code: the window already on it, or a new one over this window. That
-   * window shows `file`, an absolute path, when it lies inside the folder.
-   */
   readonly open: (folder: string, file?: CodeFile) => void;
-  /** Shows the chat window, opening one when none is left; with `chat`, on that chat. */
   readonly openNyte: (chat?: string) => void;
-  /** Opens the Settings window both apps share, on `page` or the page it last showed. */
-  readonly openSettings: (page?: string) => void;
-  /** Asks for a folder and moves this Nyte Code window to it. Null when the person cancels. */
   readonly openFolder: () => Promise<string | null>;
   readonly onCommand: (listener: (command: CodeMenuCommand) => void) => () => void;
-  /** A file opened from Finder, the Dock or a switch, by its path inside this window's folder. */
   readonly onOpenFile: (listener: (path: string, line?: number) => void) => () => void;
-  /**
-   * Whether this window is closing, asked as its page unloads: a close stops its terminals, a
-   * reload leaves them running for the page that loads next.
-   */
   readonly closing: () => boolean;
-  /** Tabs dragged between Nyte Code windows on one folder. */
   readonly windows: {
     readonly dragMove: (payload: CodeDragMove) => void;
     readonly dragCancel: (dragId: string) => void;

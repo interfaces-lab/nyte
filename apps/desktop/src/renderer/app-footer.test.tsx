@@ -13,7 +13,7 @@ declare global {
 const OPEN: ConnectionState = {
   kind: "open",
   server: { id: "server", name: "Studio.local", version: "1", build: "1", schema: "s" },
-  sameSchema: true,
+  fit: "fits",
 };
 
 let unmount = (): void => undefined;
@@ -30,6 +30,7 @@ test("the window's footer names the server's machine, then the GitHub account on
 
   const stub = {
     state: { get: () => OPEN, subscribe: () => () => undefined },
+    supports: () => true,
     async *watch(method: string) {
       if (method === "workspaces.watch") {
         yield {

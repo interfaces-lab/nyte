@@ -6,7 +6,7 @@ import type { PaneMetrics } from "../layout/geometry.ts";
 import { PaneLayout } from "../layout/pane-layout.tsx";
 import type { DropPreview } from "../layout/pane-layout.tsx";
 import type { Edge, LayoutAction } from "../layout/tree.ts";
-import { CARD_GAP, cardDrop, cardPane } from "../shell/pane-chrome.tsx";
+import { CARD_GAP, cardDrop, cardPane } from "../chrome/pane-chrome.tsx";
 import type { DocumentDiagnostics } from "../language/diagnostics.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { EditorPane } from "./editor.tsx";
@@ -18,7 +18,6 @@ import type { DocumentSymbol } from "../language/symbols.ts";
 import type { DropTarget } from "./tab-drag.ts";
 
 interface StageCallbacks {
-  /** A focus, a resize or a zoom the layout's view asks for. */
   readonly onLayoutAction: (action: LayoutAction<PaneTabs>) => void;
   readonly onActivateTab: (paneId: string, key: string) => void;
   readonly onPinTab: (paneId: string, key: string) => void;
@@ -36,7 +35,6 @@ interface StageCallbacks {
   readonly onClosePane: (paneId: string) => void;
   readonly onQuickOpen: () => void;
   readonly onToggleTerminal: () => void;
-  /** Shows or hides the docked chat; a window without one leaves the toggle out. */
   readonly onToggleChat?: () => void;
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
@@ -69,13 +67,9 @@ interface StageProps {
   readonly findReplace: boolean;
   readonly dropTarget: DropTarget | null;
   readonly dragging: DraggingTab | null;
-  /** The outline of each open file, by path. */
   readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
-  /** Whether any pane shows a terminal. */
   readonly terminalOpen: boolean;
-  /** Whether the docked chat shows. */
   readonly chatOpen?: boolean;
-  /** The element the terminal with this ID draws in. */
   readonly terminalHost: (id: string) => HTMLElement;
   readonly callbacks: StageCallbacks;
 }
@@ -94,10 +88,6 @@ function renderPane(pane: Pane): ReactNode {
   return <StagePane pane={pane} />;
 }
 
-/**
- * The editor's panes, as cards on the window: the shared pane layout places them, parts them with
- * its separators and draws where a dragged tab would land.
- */
 export function PaneStage({
   layout,
   ...stage

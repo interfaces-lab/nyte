@@ -15,6 +15,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { confirmations } from "../lib/confirmations.ts";
 import { baseName } from "./format.ts";
 import { moveEntry } from "./move-entry.ts";
 import type { MovedEntry } from "./move-entry.ts";
@@ -120,7 +121,6 @@ function promptMetadata(prompt: ExplorerPrompt): {
   }
 }
 
-/** Says, in a toast, that an entry moved but the language servers didn't update all that refers to it. */
 export function warnMoved(from: string, moved: MovedEntry): void {
   if (moved.warning === undefined) return;
   toast.add({
@@ -309,6 +309,28 @@ export function ExplorerActionBar({
   );
 }
 
+export async function deleteEntry(
+  connection: Connection,
+  folder: string,
+  target: ExplorerDeleteTarget,
+  onDeleted: (path: string) => void,
+): Promise<void> {
+  const path = stripTrailingSlash(target.path);
+
+  try {
+    await connection.call("files.remove", { folder, paths: [path] });
+  } catch (cause: unknown) {
+    toast.add({
+      type: "error",
+      title: `Couldn’t delete ${baseName(path)}`,
+      description: errorMessage(cause),
+    });
+
+    return;
+  }
+  onDeleted(path);
+}
+
 export function ExplorerDeleteDialog({
   handle,
   connection,
@@ -321,7 +343,7 @@ export function ExplorerDeleteDialog({
   readonly onDeleted: (path: string) => void;
 }): ReactElement {
   return (
-    <ConfirmDialog handle={handle}>
+    <ConfirmDialog handle={handle} onDontAskAgain={() => confirmations.deleteFile.set(false)}>
       {(target) => {
         const path = stripTrailingSlash(target.path);
         const name = baseName(path);
@@ -335,16 +357,7 @@ export function ExplorerDeleteDialog({
           confirmLabel: "Delete",
           onConfirm: () => {
             handle.close();
-            void connection.call("files.remove", { folder, paths: [path] }).then(
-              () => onDeleted(path),
-              (cause: unknown) => {
-                toast.add({
-                  type: "error",
-                  title: `Couldn’t delete ${name}`,
-                  description: errorMessage(cause),
-                });
-              },
-            );
+            void deleteEntry(connection, folder, target, onDeleted);
           },
         };
       }}

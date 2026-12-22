@@ -53,6 +53,10 @@ const DESK = {
 const unmounts: (() => void)[] = [];
 
 beforeEach(() => {
+  vi.stubGlobal("requestIdleCallback", (callback: () => void) => setTimeout(callback, 0));
+  vi.stubGlobal("cancelIdleCallback", (handle: ReturnType<typeof setTimeout>) =>
+    clearTimeout(handle),
+  );
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 });
@@ -76,9 +80,10 @@ function fakeServer() {
     "activity.watch": { records: [] },
     "workspaces.watch": { workspaces: [] },
   };
-  const state = { kind: "open", server: { name: "Studio" }, sameSchema: true };
+  const state = { kind: "open", server: { name: "Studio" }, fit: "fits" };
   const stub = {
     state: { get: () => state, subscribe: () => () => undefined },
+    supports: () => true,
     async *watch(method: string) {
       if (Object.hasOwn(first, method)) yield first[method];
       if (method === "chats.watch") yield { chats: [await created.promise] };

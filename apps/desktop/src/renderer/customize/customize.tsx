@@ -11,7 +11,7 @@ import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { openFile } from "../workbench/commands.ts";
+import { openFile } from "../editor/open-file.ts";
 import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settingsStyles as page } from "../settings/settings.stylex.ts";
@@ -43,10 +43,6 @@ function matches(query: string, candidates: readonly (string | undefined)[]): bo
   );
 }
 
-/**
- * The Customize page: the MCP servers and skills Nyte loads, with a search and a tab for each.
- * `section` is the tab shown, and `onSection` reports the one picked.
- */
 export function CustomizeSurface({
   connection,
   section,
@@ -56,10 +52,8 @@ export function CustomizeSurface({
 }: {
   readonly connection: Connection;
   readonly section: string | undefined;
-  /** The folder whose skills show beside the home's: the chat's, when Customize was opened. */
   readonly folder: string | undefined;
   readonly onSection: (section: CustomizeTab) => void;
-  /** Goes back to the chat panes, as they were. */
   readonly onClose: () => void;
 }): ReactElement {
   const [search, setSearch] = useState("");

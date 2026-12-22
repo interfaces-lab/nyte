@@ -59,7 +59,7 @@ test("the stored appearance lands on the window when it boots", async () => {
     uiFontSize: 15,
     codeFontSize: 14,
     uiFont: "local:Avenir Next",
-    chatWidth: 1000,
+    fullWidthChat: true,
     codeBlockWordWrap: true,
   });
 
@@ -70,7 +70,7 @@ test("the stored appearance lands on the window when it boots", async () => {
   expect(variable("--nyte-font-size-base")).toBe("15px");
   expect(variable("--nyte-font-size-code")).toBe("14px");
   expect(variable("--nyte-font-family-sans")).toBe('"Avenir Next", system-ui, sans-serif');
-  expect(variable("--nyte-conversation-measure")).toBe("1000px");
+  expect(variable("--nyte-conversation-measure")).toBe("100%");
   expect(root.dataset["nyteCodeBlockWordWrap"]).toBe("true");
 });
 
@@ -90,13 +90,13 @@ test("Nyte at contrast 30 writes no theme variables, so the built-in tokens draw
   expect(written()).toEqual([]);
 });
 
-test("a window with nothing stored is untinted, 13px, 840px wide and uses arrow cursors", async () => {
+test("a window with nothing stored is untinted, 13px, at the default chat width and uses arrow cursors", async () => {
   const { preferences } = await boot({});
   const arrow = [...root.classList];
 
   expect(written()).toEqual([]);
   expect(variable("--nyte-font-size-base")).toBe("13px");
-  expect(variable("--nyte-conversation-measure")).toBe("840px");
+  expect(variable("--nyte-conversation-measure")).toBe("");
 
   preferences.pointerCursors.set(true);
 
@@ -108,12 +108,12 @@ test("one unreadable value falls back alone and the rest still apply", async () 
     theme: "light",
     palette: { ...claude, light: { ...claude.light, contrast: 400 } },
     uiFontSize: "huge",
-    chatWidth: 1200,
+    fullWidthChat: true,
   });
 
   expect(written()).toEqual([]);
   expect(variable("--nyte-font-size-base")).toBe("13px");
-  expect(variable("--nyte-conversation-measure")).toBe("1200px");
+  expect(variable("--nyte-conversation-measure")).toBe("100%");
 });
 
 test("the old Hue and Intensity become a tinted base in both modes", async () => {
@@ -205,15 +205,15 @@ test("a System accent follows the Mac's, now and when it changes", async () => {
 });
 
 test("a changed preference repaints this window and is kept for the next one", async () => {
-  const { preferences } = await boot({ chatWidth: 700 });
+  const { preferences } = await boot({ fullWidthChat: false });
 
-  preferences.chatWidth.set(800);
+  preferences.fullWidthChat.set(true);
   preferences.palette.set(claude);
 
-  expect(variable("--nyte-conversation-measure")).toBe("800px");
+  expect(variable("--nyte-conversation-measure")).toBe("100%");
   expect(variable("--nyte-accent-80")).toBe("#c6613f");
   expect(JSON.parse(localStorage.getItem(APPEARANCE) ?? "{}")).toEqual({
-    chatWidth: 800,
+    fullWidthChat: true,
     palette: claude,
   });
 });

@@ -12,6 +12,7 @@ import { READING_TOOLS } from "../composer/harness.ts";
 import { lastUsed } from "../composer/last-used.ts";
 import { ManageProviders } from "../models/picker.tsx";
 import { NewChatScreen } from "./new-chat-screen.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -136,14 +137,6 @@ afterEach(() => {
   lastUsed.set({ answers: "code", agents: {} });
   document.body.innerHTML = "";
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 async function render(
   calls: Call[],

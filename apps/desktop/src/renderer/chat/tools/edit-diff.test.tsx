@@ -1,7 +1,7 @@
 import type { ChatsStep, WorkspaceSide } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { TranscriptScopeContext } from "../transcript-context.ts";
+import { TranscriptScopeProvider } from "../transcript-context.ts";
 import type { TranscriptScope } from "../transcript-context.ts";
 import { turnParts } from "@nyte-ai/sdk/view";
 import { editDiff, readEditDiff } from "./edit-diff.ts";
@@ -48,11 +48,11 @@ function edited(edit: NonNullable<ChatsStep["edits"]>[number]): ToolPart {
 
 function row(message: ToolPart, scope: Partial<TranscriptScope> = { readBlob }): string {
   return renderToStaticMarkup(
-    <TranscriptScopeContext
+    <TranscriptScopeProvider
       value={{ chatId: "chat_1", readEntry: () => new Promise(() => {}), ...scope }}
     >
       <ToolCallView call={message} cwd="/repo" />
-    </TranscriptScopeContext>,
+    </TranscriptScopeProvider>,
   );
 }
 

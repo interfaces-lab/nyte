@@ -6,7 +6,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import {
   clearComposerHistory,
   COMPOSER_RESTORE,
@@ -30,8 +30,8 @@ import {
   focusComposer,
   useComposerLinkHandlers,
 } from "./editor-surface.tsx";
-import { clipboardReferenceFromPaste } from "./message-references.ts";
-import type { MessageReference } from "./message-references.ts";
+import { clipboardReferenceFromPaste } from "../shared/message-references.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 import { IME_KEY_CODE } from "./key-bindings.ts";
 import { transferredFiles } from "./file-drop.ts";

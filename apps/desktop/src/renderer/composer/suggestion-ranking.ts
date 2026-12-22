@@ -1,7 +1,7 @@
 import { createMentionRanking, MENTION_FILE_ID } from "@nyte-ai/sdk/view";
 import type { MentionRecency, RankedMention } from "@nyte-ai/sdk/view";
-import { mentionFile } from "../feeds/use-folder-files.ts";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import { mentionFile } from "../lib/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 
 const CONVERSATION_SUGGESTION = {
   kind: "mention",

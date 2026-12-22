@@ -1,4 +1,4 @@
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 
 export interface ComposerFile {
   readonly file: File;
@@ -25,7 +25,6 @@ export function carriesFiles(event: TransferEvent): boolean {
 
 let workbenchDrag: readonly MentionFile[] = [];
 
-/** The explorer rows or editor tab being dragged, so the composer can mention them when they land on it. */
 export function setWorkbenchDrag(files: readonly MentionFile[]): void {
   workbenchDrag = files;
 }

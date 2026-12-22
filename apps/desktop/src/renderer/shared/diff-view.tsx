@@ -19,22 +19,7 @@ import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { appearance as appearanceStore, useAppearance } from "../theme/appearance-store.ts";
 import type { Appearance } from "../theme/appearance-store.ts";
 import { diffStyles } from "./diff.stylex.ts";
-
-/** A short digest of a patch's text, for cache keys and the viewed marks that follow a file's changes. */
-export function patchDigest(patch: string): string {
-  let low = 0x81_1c_9d_c5;
-  let high = 0x01_00_01_93;
-
-  for (let index = 0; index < patch.length; index += 1) {
-    const code = patch.charCodeAt(index);
-    low = Math.imul(low ^ code, 0x01_00_01_93);
-    high = Math.imul(high ^ (code + index), 0x85_eb_ca_6b);
-  }
-
-  const part = (value: number): string => (value >>> 0).toString(16).padStart(8, "0");
-
-  return `${part(low)}${part(high)}:${patch.length.toString(16)}`;
-}
+import { patchDigest } from "./patch-digest.ts";
 
 export const DIFF_SEPARATOR_HEIGHT = `calc(${control.heightMd} + 16px)`;
 
@@ -233,7 +218,6 @@ function diffScopeValues(): readonly (readonly [string, string])[] {
   return values;
 }
 
-/** Gives `node` the change colours the diffs under it inherit, resolved once per appearance. */
 export function applyDiffScopes(node: HTMLElement): void {
   for (const entry of diffScopeValues()) node.style.setProperty(entry[0], entry[1]);
 }

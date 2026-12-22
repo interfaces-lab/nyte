@@ -180,9 +180,9 @@ export const composerStyles = create({
   referenceWrapper: { whiteSpace: "normal" },
   composerUrlPill: {
     color: role.contentSecondary,
-    backgroundColor: role.bgMutedTranslucent,
-    borderRadius: radius.control,
-    paddingInline: space.s1,
+    backgroundColor: role.fillTertiary,
+    borderRadius: radius.pill,
+    paddingInline: space.s1_5,
     paddingBlock: 0,
     textDecorationLine: "none",
   },

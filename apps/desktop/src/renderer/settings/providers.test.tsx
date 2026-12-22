@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { cancelLogin } from "../account/login-attempts.ts";
 import { ProvidersSettings } from "./providers.tsx";
+import { settle } from "../../../test/settle.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -94,14 +95,6 @@ afterEach(() => {
   cancelLogin("anthropic");
   document.body.innerHTML = "";
 });
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 4; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 async function render(connection: Connection): Promise<HTMLElement> {
   const host = document.createElement("div");

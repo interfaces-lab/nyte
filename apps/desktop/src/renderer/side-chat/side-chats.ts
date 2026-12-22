@@ -12,8 +12,8 @@ import type { ComponentType, RefObject } from "react";
 import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { ComposerFocus } from "../composer/composer.tsx";
 import type { ComposerSuggestionCatalog } from "../composer/use-suggestions.tsx";
-import { messageParts, referenceText } from "../composer/message-references.ts";
-import type { ExcerptReference } from "../composer/message-references.ts";
+import { messageParts, referenceText } from "../shared/message-references.ts";
+import type { ExcerptReference } from "../shared/message-references.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { focusSideChat, showSideChatTab } from "./side-chat-focus.ts";
@@ -27,7 +27,6 @@ const NONE: readonly ChatsRow[] = [];
 
 const LIVE = new Set(["queued", "running", "stopping", "unresponsive"]);
 
-/** `/sidechat`, the desktop's own command beside the server's. */
 export const SIDECHAT_COMMAND = {
   name: "sidechat",
   description: "Ask in a side chat without interrupting this one",
@@ -42,14 +41,11 @@ interface SideChatScreen {
   readonly disabled: boolean;
 }
 
-/** The chat on screen as its Side Chat tab sees it: where its side chats are listed and drawn. */
 export interface SideChatHost {
   readonly connection: Connection;
   readonly parent: IdChat;
-  /** The folder whose workbench holds the Side Chat tab. */
   readonly folder: WorkbenchViewKey;
   readonly screen: SideChatScreen;
-  /** Draws a side chat's conversation and its composer. */
   readonly Conversation: ComponentType<{
     readonly chat: IdChat;
     readonly inputRef: RefObject<ComposerFocus | null>;
@@ -87,11 +83,6 @@ async function refreshSideChats(connection: Connection, parent: IdChat): Promise
   listeners.notify();
 }
 
-/**
- * Keeps the parent's side chats listed while its chat is on screen, none for no parent. `busy`
- * names the side chats `chats.watch` holds while their runs go, so a run that starts or ends lists
- * them again.
- */
 export function useSideChatList(
   connection: Connection,
   parent: IdChat | undefined,
@@ -103,7 +94,6 @@ export function useSideChatList(
   }, [connection, parent, busy]);
 }
 
-/** What `/` offers in a chat that has a Side Chat tab: its own commands and `/sidechat`. */
 export function withSideChatCommand(catalog: ComposerSuggestionCatalog): ComposerSuggestionCatalog {
   return catalog.status === "ready"
     ? {
@@ -113,7 +103,6 @@ export function withSideChatCommand(catalog: ComposerSuggestionCatalog): Compose
     : catalog;
 }
 
-/** Marks a side chat read, so the Side Chat tab drops its unread mark. */
 export async function markSideChatRead(
   connection: Connection,
   parent: IdChat,
@@ -129,7 +118,6 @@ export function useSideChats(parent: IdChat): readonly ChatsRow[] {
   );
 }
 
-/** What the Side Chat tab draws for `parent`, whose side chats are `sides`. */
 export function useShownSideChat(parent: IdChat, sides: readonly ChatsRow[]): SideChatShown {
   return resolveSideChat(
     useSyncExternalStore(listeners.subscribe, () => state.kept.get(parent)),
@@ -137,7 +125,6 @@ export function useShownSideChat(parent: IdChat, sides: readonly ChatsRow[]): Si
   );
 }
 
-/** How the Side Chat tab marks the side chat drawn for `parent`: working while it runs, unread while its reply is unseen. */
 export function useSideChatMark(parent: IdChat): {
   readonly working: boolean;
   readonly unread: boolean;
@@ -152,10 +139,6 @@ export function useSideChatMark(parent: IdChat): {
   };
 }
 
-/**
- * `/sidechat`: brings the Side Chat tab to the front on the chat `question` starts and leaves focus where it is,
- * or on a new question, which takes focus.
- */
 export function askOnTheSide(
   host: Pick<SideChatHost, "connection" | "parent" | "folder">,
   question: string,
@@ -248,10 +231,6 @@ async function currentConversation(
   return sideChatExcerpt(parent, read.chat.title, read.turns, CONVERSATION_BUDGET);
 }
 
-/**
- * The text a chat sends for `text`: in a side chat of `sideOf`, each `@current-conversation`
- * becomes that chat as it stands now.
- */
 export async function sentFrom(
   connection: Connection,
   sideOf: IdChat | undefined,

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ManageProviders, ModelPicker } from "./picker.tsx";
 import type { ModelPickerChange } from "./picker.tsx";
 import { modelSettings } from "./saved-settings.ts";
+import { settle } from "../../../test/settle.ts";
 
 const VIEW: ModelsView = {
   connected: true,
@@ -92,14 +93,6 @@ function render(element: ReactElement): void {
     act(() => root.unmount());
     host.remove();
   });
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
 }
 
 async function click(element: Element | null | undefined): Promise<void> {

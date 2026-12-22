@@ -8,6 +8,7 @@ import { ChatScreen } from "./chat-screen.tsx";
 import { ChatStage } from "./chat-stage.tsx";
 import { TrustDialogHost } from "./folder-trust.tsx";
 import type { ChatScreenProps } from "./chat-screen.tsx";
+import { settle } from "../../../test/settle.ts";
 
 export const CHAT = "chat_parent";
 export const FOLDER = "/work/repo";
@@ -64,7 +65,7 @@ export function fakeConnection(options: {
       get: () => ({
         kind: "open",
         server: { id: "server", name: "Studio", version: "1", build: "1", schema: "s" },
-        sameSchema: true,
+        fit: "fits",
       }),
       subscribe: () => () => undefined,
     },
@@ -130,12 +131,46 @@ export function snapshot(
 
 export const mounted: (() => void)[] = [];
 
-export async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
+export { settle };
+
+export function mainComposer(host: HTMLElement): HTMLFormElement {
+  const form = [
+    ...host.querySelectorAll<HTMLFormElement>('form[data-composer-frame="follow-up"]'),
+  ].at(-1);
+
+  if (form === undefined) throw new Error("no composer");
+
+  return form;
+}
+
+export function composerField(host: HTMLElement): HTMLElement {
+  const field = mainComposer(host).querySelector<HTMLElement>('[contenteditable="true"]');
+
+  if (field === null) throw new Error("no composer field");
+
+  return field;
+}
+
+export function turnFor(text: string, run: string): ChatsChange["turns"][number] {
+  return {
+    id: `entry_${run}`,
+    run: `run_${run}`,
+    created_at: "2026-12-12T00:00:00Z",
+    sequence: "1",
+    text,
+    work: {},
+    steps: [],
+  };
+}
+
+export async function typeInComposer(host: HTMLElement, value: string): Promise<void> {
+  const paragraph = composerField(host).querySelector("p");
+
+  if (paragraph === null) throw new Error("no composer paragraph");
+  await act(async () => {
+    paragraph.textContent = value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
 }
 
 function tree(fake: Fake, props: Partial<ChatScreenProps>): ReactElement {
@@ -169,7 +204,6 @@ function tree(fake: Fake, props: Partial<ChatScreenProps>): ReactElement {
 
 const roots = new WeakMap<HTMLElement, Root>();
 
-/** Renders the screen again in `host` with other props, as its owner would on a new row. */
 export async function rerender(
   host: HTMLElement,
   fake: Fake,

@@ -40,20 +40,10 @@ type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
 
 const SUBAGENT_TITLE = "Subagent";
 
-/**
- * The child chats a chat's agents started, and how to open them. `family` is read once for every
- * card, line and link of the transcript: `chats.list{parent}`, with the `chats.watch` rows of the
- * running ones laid over it.
- */
 export interface Subagents {
   readonly family: FamilyRows;
   readonly blocked: ReadonlySet<IdChat>;
-  /**
-   * Opens a child chat, with its row when one was read, in place of the focused pane, whose
-   * header then offers the way back to the parent.
-   */
   readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
-  /** The models the server offers, which name an agent's model beside its title. */
   readonly models: ModelsView | undefined;
 }
 
@@ -172,6 +162,7 @@ const styles = create({
     overflowY: "auto",
     color: role.contentSecondary,
     whiteSpace: "pre-wrap",
+    textWrap: "pretty",
     overflowWrap: "anywhere",
     userSelect: "text",
   },
@@ -323,12 +314,6 @@ function findChild(rows: readonly ChatsRow[], toolClass: DelegateToolClass): Cha
   return toolClass.child === null ? undefined : rows.find((row) => row.id === toolClass.child);
 }
 
-/**
- * Where a delegate call's agent stands by the call alone, before its chat's row is read. A
- * background call answers at once, so until the row arrives its agent is starting up, not done.
- * A row that will never arrive is told apart by the listing: it has answered and holds a child
- * made after the call did, so this one's row is off its page and the call's own state stands.
- */
 export function callTaskState(
   call: ToolPart,
   toolClass: DelegateToolClass,
@@ -347,10 +332,6 @@ export function callTaskState(
     : toolTaskState(status);
 }
 
-/**
- * One delegate call as its agent's row: the title, what the agent is doing and how it ended.
- * `task` is the child chat's row once it is read. Until then the call's own state stands.
- */
 export function SubagentCallView({
   call,
   toolClass,
@@ -380,7 +361,6 @@ export function SubagentCallView({
   );
 }
 
-/** The agents a run of delegate calls started, one row each, under a line that counts them when there are several. */
 export function SubagentGroupView({
   calls,
   parent,
@@ -434,10 +414,6 @@ export function SubagentGroupView({
   );
 }
 
-/**
- * A call that messages, reads or stops an agent, as one line. The agent's name opens its chat, and the
- * line opens to the call's result when it has one.
- */
 export function SubagentLineView({
   toolClass,
   call,

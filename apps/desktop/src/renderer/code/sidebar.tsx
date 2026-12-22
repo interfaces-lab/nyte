@@ -3,8 +3,8 @@ import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { useWindowActive } from "../lib/window-active.ts";
-import { titlebarStyles } from "../shell/titlebar.stylex.ts";
-import { SidebarHead } from "../shell/titlebar.tsx";
+import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
+import { SidebarHead } from "../chrome/titlebar.tsx";
 import { sidebar } from "../theme/schema.stylex.ts";
 
 const SIDEBAR_MIN = 250;
@@ -16,11 +16,6 @@ function clampSidebar(width: number): number {
   return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
 }
 
-/**
- * The Code window's sidebar, with `head` at its top and a handle that resizes it. It sits in a seat whose width
- * is the editor card's leading edge. The seat's width animates as the sidebar opens and closes, while the
- * sidebar inside keeps its open width, so the card slides over it as the chat window's does.
- */
 export function Sidebar({
   open,
   head,

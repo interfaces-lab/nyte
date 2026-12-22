@@ -2,13 +2,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SwitchField } from "@nyte-ai/ui/switch";
 import type { SwitchFieldProps } from "@nyte-ai/ui/switch";
 import type { PickerTriggerProps } from "@nyte-ai/ui/button";
-import {
-  NumberField,
-  NumberFieldDecrement,
-  NumberFieldGroup,
-  NumberFieldIncrement,
-  NumberFieldInput,
-} from "@nyte-ai/ui/number-field";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { type } from "@nyte-ai/ui/styles/vars.stylex";
@@ -36,11 +29,6 @@ const styles = create({
   headText: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
 });
 
-/**
- * The row that leads a status card, such as the server's or the update's. It shows what the card
- * is about and where it stands in `title` and `detail`, after the `leading` image that stands for
- * it, with the actions that change it as `children`.
- */
 export function SettingsCardHead({
   leading,
   title,
@@ -182,15 +170,12 @@ export function SettingsSwitchRow({
   );
 }
 
-/** A settings row tied to a value kept on this Mac. */
 interface Bound<T> {
-  /** The stored value the row shows and sets. */
   readonly setting: Persisted<T>;
   readonly title: string;
   readonly description?: string;
 }
 
-/** A row with a switch that shows and sets a stored boolean. */
 export function SwitchRow(input: Bound<boolean>): ReactElement {
   const value = usePersisted(input.setting);
 
@@ -248,51 +233,5 @@ export function OptionSelect<T extends string>({
         ))}
       </SelectContent>
     </Select>
-  );
-}
-
-/** A row with a menu that shows and sets a stored choice from `options`. */
-export function SelectRow<T extends string>(
-  input: Bound<T> & { readonly options: readonly [Option<NoInfer<T>>, ...Option<NoInfer<T>>[]] },
-): ReactElement {
-  const value = usePersisted(input.setting);
-
-  return (
-    <SettingsRow title={input.title} description={input.description}>
-      <OptionSelect
-        label={input.title}
-        options={input.options}
-        value={value}
-        xstyle={settingsStyles.valueField}
-        onValueChange={(next) => input.setting.set(next)}
-      />
-    </SettingsRow>
-  );
-}
-
-/** A row with a number field that sets a stored number between `min` and `max` once committed. */
-export function NumberRow(
-  input: Bound<number> & { readonly min: number; readonly max: number },
-): ReactElement {
-  const value = usePersisted(input.setting);
-
-  return (
-    <SettingsRow title={input.title} description={input.description}>
-      <NumberField
-        key={value}
-        defaultValue={value}
-        min={input.min}
-        max={input.max}
-        onValueCommitted={(next) => {
-          if (next !== null) input.setting.set(next);
-        }}
-      >
-        <NumberFieldGroup xstyle={settingsStyles.valueField}>
-          <NumberFieldDecrement />
-          <NumberFieldInput aria-label={input.title} />
-          <NumberFieldIncrement />
-        </NumberFieldGroup>
-      </NumberField>
-    </SettingsRow>
   );
 }

@@ -9,11 +9,6 @@ export const sidebarMotion = defineVars({
     "@media (prefers-reduced-motion: reduce)": "0s",
   },
   "--nyte-sidebar-slide-offset": "-100%",
-  /**
-   * How long the sidebar takes to open and close. The card's edge and its first row's inset move
-   * together on a critically damped spring (stiffness 1000, damping 2√1000, mass 1), sampled into
-   * the `linear()` easing below. It is 99.8% of the way there at 275ms and never overshoots.
-   */
   "--nyte-sidebar-resize-duration": {
     default: "400ms",
     "@media (prefers-reduced-motion: reduce)": "0s",
@@ -33,19 +28,12 @@ export const settingsDensity = defineVars({
 
 export const layout = defineVars({
   "--nyte-shell-header-height": "34px",
-  /**
-   * Where the window's title row starts, 15px past the traffic lights. `macOSTrafficLightPosition`
-   * places the lights so they end 78px in.
-   */
   "--nyte-titlebar-traffic-light-inset": "calc(93px / var(--nyte-window-zoom, 1))",
   "--nyte-shell-card-inset": "8px",
   "--nyte-shell-lead-clear": "0px",
   "--nyte-shell-region-padding-block-start": "6px",
-  /** With the 8px inset, a card at a window corner stays inside the window's own 16px curve. */
   "--nyte-shell-card-radius": { default: "10px", "@media (pointer: coarse)": "14px" },
-  /** How strongly the cards' lit edges and shadows show, on top of the window's transparency. */
   "--nyte-shell-edge-light": "1",
-  /** What an unfocused pane's content dims to. Dark ink on white loses contrast sooner. */
   "--nyte-shell-pane-dim": { default: "0.92", "@media (prefers-color-scheme: dark)": "0.8" },
   "--nyte-tab-min-width": "72px",
   "--nyte-tab-width": "200px",
@@ -71,7 +59,8 @@ export const layout = defineVars({
   "--nyte-settings-row-min-height": "calc(var(--nyte-control-height-md) + 16px)",
   "--nyte-settings-row-padding-inline": "16px",
   "--nyte-settings-control-max-width": "160px",
-  "--nyte-conversation-measure": "840px",
+  "--nyte-reading-measure": "720px",
+  "--nyte-conversation-measure": "var(--nyte-reading-measure)",
   "--nyte-prose-paragraph-gap": "16px",
   "--nyte-conversation-gutter": "16px",
   "--nyte-conversation-turn-gap": "14px",

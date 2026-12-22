@@ -2,7 +2,7 @@ import type { ChatsRow, ChatsStep, ModelsView } from "@nyte-ai/sdk/server";
 import { turnParts } from "@nyte-ai/sdk/view";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { TranscriptScopeContext } from "../transcript-context.ts";
+import { TranscriptScopeProvider } from "../transcript-context.ts";
 import { SubagentGroupView, SubagentsContext } from "./subagent-call.tsx";
 import { ToolCallView } from "./tool-call.tsx";
 
@@ -71,7 +71,7 @@ function render(
   if (message === undefined) throw new Error("The step isn't a tool.");
 
   return renderToStaticMarkup(
-    <TranscriptScopeContext value={{ chatId: PARENT, readEntry: () => new Promise(() => {}) }}>
+    <TranscriptScopeProvider value={{ chatId: PARENT, readEntry: () => new Promise(() => {}) }}>
       <SubagentsContext
         value={{
           family: { rows, listed: true },
@@ -86,7 +86,7 @@ function render(
           <ToolCallView call={message} cwd="/repo" />
         )}
       </SubagentsContext>
-    </TranscriptScopeContext>,
+    </TranscriptScopeProvider>,
   );
 }
 

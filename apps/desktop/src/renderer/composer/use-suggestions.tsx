@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactElement, RefObject } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
 import type { ExtensionsListed, ResourcesSkill } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
@@ -49,8 +49,8 @@ import type {
   SuggestionToken,
 } from "./suggestion-menu.ts";
 import { mentionPreviewRows } from "./mention-preview.ts";
-import { sameReference } from "./message-references.ts";
-import type { MessageReference } from "./message-references.ts";
+import { sameReference } from "../shared/message-references.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 
 const NONE: readonly never[] = [];
@@ -67,7 +67,6 @@ export type ComposerSuggestionCatalog = ComposerSource<{
   readonly skills: readonly ResourcesSkill[];
 }>;
 
-/** A folder's files for mentions, and `load`, which lists them once the person starts a mention. */
 export type ComposerMentionFiles = ComposerSource<readonly MentionFile[]> & {
   readonly load?: () => void;
 };

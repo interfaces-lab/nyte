@@ -17,7 +17,7 @@ type Identity = ReturnType<typeof useFooterIdentity>;
 const OPEN: ConnectionState = {
   kind: "open",
   server: { id: "server", name: "Studio.local", version: "1", build: "1", schema: "s" },
-  sameSchema: true,
+  fit: "fits",
 };
 
 const OCTOCAT: Identity = {

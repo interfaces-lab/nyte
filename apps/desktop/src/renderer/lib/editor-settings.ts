@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
-import { persisted } from "../lib/persisted.ts";
-import type { Persisted } from "../lib/persisted.ts";
+import { persisted } from "./persisted.ts";
+import type { Persisted } from "./persisted.ts";
 
 const EDITOR = "nyte.desktop.editor.v1";
 
@@ -18,10 +18,6 @@ const NAMES = Object.keys(SWITCHES).filter((name): name is EditorSwitch =>
   Object.hasOwn(SWITCHES, name),
 );
 
-/**
- * Moves the switches that Nyte Code and the Editor tab stored under separate keys into the one
- * record both read, then removes the separate keys. Does nothing once the record exists.
- */
 export function migrateEditorSettings(area: Storage): void {
   if (area.getItem(EDITOR) !== null) return;
   const moved: Partial<Record<EditorSwitch, boolean>> = {};
@@ -60,10 +56,6 @@ function readRecord(area: Storage, key: string): Readonly<Record<string, unknown
     : undefined;
 }
 
-/**
- * Word wrap is one switch for the editors and chat code blocks. When the editor record has no
- * word wrap value, it takes the chat's code block switch. A value set in the editor wins.
- */
 export function mergeWordWrap(area: Storage): void {
   const editor = readRecord(area, EDITOR) ?? {};
   const chat = readRecord(area, APPEARANCE)?.["codeBlockWordWrap"];
@@ -97,11 +89,6 @@ function editorSwitch(name: EditorSwitch): Persisted<boolean> {
   };
 }
 
-/**
- * The switches that Nyte Code's editor and Nyte's Editor tab share: line numbers, word wrap
- * (which chat code blocks follow too), Git blame for the caret's line in the status bar, and the
- * outline under the explorer.
- */
 export const editorSettings = {
   lineNumbers: editorSwitch("lineNumbers"),
   wordWrap: editorSwitch("wordWrap"),
@@ -109,7 +96,6 @@ export const editorSettings = {
   outline: editorSwitch("outline"),
 } as const satisfies Record<EditorSwitch, Persisted<boolean>>;
 
-/** Reads one of the {@link editorSettings} and re-renders when it changes. */
 export function useEditorSetting(setting: Persisted<boolean>): boolean {
   return useSyncExternalStore(setting.subscribe, setting.get, setting.get);
 }

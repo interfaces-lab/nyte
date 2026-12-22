@@ -6,7 +6,7 @@ import type { ShellTheme } from "../../shared/bridge-contract.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import { persisted } from "../lib/persisted.ts";
 import type { Persisted } from "../lib/persisted.ts";
-import { editorSettings } from "../editor/editor-settings.ts";
+import { editorSettings } from "../lib/editor-settings.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "./appearance.ts";
 import { formatHex, rgbToOklch, toGamut } from "./color.ts";
 import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
@@ -49,8 +49,6 @@ function definePreference<S extends TSchema>(
   };
 }
 
-export const CHAT_WIDTH = { min: 600, max: 1600, step: 20 } as const;
-
 const integer = (minimum: number, maximum: number) => Type.Integer({ minimum, maximum });
 
 const PRESETS = [
@@ -73,19 +71,12 @@ const ModeThemeSchema = Type.Object({
 
 const PaletteSchema = Type.Object({ light: ModeThemeSchema, dark: ModeThemeSchema });
 
-/**
- * One mode's theme as the owner chose it. `preset` is the preset it came from, or `"custom"` once
- * edited. `base`, `accent` and `contrast` are what the theme is generated from, and `accent` is
- * `"system"` to follow the Mac's accent colour.
- */
 export type ModeTheme = Static<typeof ModeThemeSchema>;
 
-/** The owner's theme for each mode. */
 export type Palette = Static<typeof PaletteSchema>;
 
 const TintSchema = Type.Object({ hue: integer(0, 359), strength: integer(0, 100) });
 
-/** Nyte's own theme in both modes, and the palette when nothing is stored. */
 export const NYTE_PALETTE: Palette = {
   light: { preset: "nyte", ...NYTE_INPUTS.light },
   dark: { preset: "nyte", ...NYTE_INPUTS.dark },
@@ -95,11 +86,6 @@ const TINT_CHROMA = 0.03;
 
 const TINT_LIGHTNESS: Readonly<Record<ThemeMode, number>> = { light: 0.975, dark: 0.2221 };
 
-/**
- * Builds a palette from the stored Hue and Intensity slider values that older settings carry. The
- * hue tints the base in both modes, as strongly as the intensity asks, up to the most a base may
- * carry. Missing values or zero intensity give {@link NYTE_PALETTE}.
- */
 export function paletteFromTint(hue: unknown, intensity: unknown): Palette {
   if (typeof intensity !== "number" || !(intensity > 0) || typeof hue !== "number") {
     return NYTE_PALETTE;
@@ -183,16 +169,8 @@ function definePalette(): Persisted<Palette> {
   };
 }
 
-/** The accent colour macOS last reported, kept so the next window paints with it straight away. */
 export const systemAccent = persisted("nyte:system-accent:v1", HexSchema, null);
 
-/**
- * The appearance settings the owner chose on this Mac. `tint` lays a hue over whichever theme is
- * picked, and `glass` is how see-through the window's surfaces are, 0 to 100. Nothing shows or
- * follows `pointerCursors`, `fontSmoothing`, `reduceTransparency` or `codeBlockWordWrap`. The
- * cursor and font smoothing follow macOS, `glass` replaced `reduceTransparency`, and word wrap is
- * the editor's setting. They stay for renderers that read them.
- */
 export const preferences = {
   theme: definePreference("theme", Type.Enum(["system", "light", "dark"]), "system"),
   pointerCursors: definePreference("pointerCursors", Type.Boolean(), false),
@@ -215,15 +193,13 @@ export const preferences = {
   ),
   reduceTransparency: definePreference("reduceTransparency", Type.Boolean(), false),
   codeBlockWordWrap: definePreference("codeBlockWordWrap", Type.Boolean(), false),
-  chatWidth: definePreference("chatWidth", integer(CHAT_WIDTH.min, CHAT_WIDTH.max), 840),
+  fullWidthChat: definePreference("fullWidthChat", Type.Boolean(), false),
 } as const;
 
-/** What the window shows, with the owner's settings resolved against the system's. */
 export interface Appearance {
   readonly theme: ShellTheme;
   readonly dark: boolean;
   readonly pointerCursors: boolean;
-  /** The active mode's theme inputs, with a `"system"` accent resolved. */
   readonly themeInputs: ThemeInputs;
   readonly vscodeTheme: VscodeTheme | null;
   readonly uiFont: UiFont;
@@ -231,10 +207,9 @@ export interface Appearance {
   readonly uiFontSize: number;
   readonly codeFontSize: number;
   readonly antialiased: boolean;
-  /** How opaque translucent surfaces are, 0 to 1. 1 when macOS reduces transparency. */
   readonly reduceTransparency: number;
   readonly codeBlockWordWrap: boolean;
-  readonly chatWidth: number;
+  readonly fullWidthChat: boolean;
 }
 
 function readAppearance(system: {
@@ -265,15 +240,10 @@ function readAppearance(system: {
     antialiased: true,
     reduceTransparency: system.reducesTransparency ? 1 : 1 - preferences.glass.get() / 100,
     codeBlockWordWrap: editorSettings.wordWrap.get(),
-    chatWidth: preferences.chatWidth.get(),
+    fullWidthChat: preferences.fullWidthChat.get(),
   };
 }
 
-/**
- * Turns a mode's stored theme into inputs the generator takes. A `"system"` accent becomes
- * `system`, the accent macOS reports, or Nyte's own accent when that is `null`, and the base takes
- * `tint`.
- */
 export function resolveInputs(theme: ModeTheme, system: string | null, tint: Tint): ThemeInputs {
   return {
     base: tintBase(theme.base, tint),
@@ -317,7 +287,6 @@ function watch(): Appearance {
   return read();
 }
 
-/** What the window shows: the owner's appearance preferences resolved against the system's. */
 export const appearance = {
   get: (): Appearance => (current ??= watch()),
   subscribe: listeners.subscribe,
@@ -326,7 +295,6 @@ export const appearance = {
 const unrenderedAppearance = (): Appearance =>
   (unrendered ??= readAppearance({ dark: false, reducesTransparency: false }));
 
-/** Returns {@link appearance} and re-renders when it changes. */
 export function useAppearance(): Appearance {
   return useSyncExternalStore(appearance.subscribe, appearance.get, unrenderedAppearance);
 }

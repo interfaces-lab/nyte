@@ -40,7 +40,7 @@ import {
 import type { Answerer } from "../composer/harness.ts";
 import { lastUsed, recordUse } from "../composer/last-used.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { useMentionFiles } from "../feeds/use-folder-files.ts";
+import { useMentionFiles } from "../lib/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
 import { TrustDialogHost, TrustOffer } from "./folder-trust.tsx";
@@ -86,10 +86,6 @@ interface Failure {
 }
 
 export interface NewChatScreenProps {
-  /**
-   * The New Chat's ID. Its draft is kept under it when the person switches away and when the app
-   * relaunches, with the model, the answerer and the worktree picked for it alone.
-   */
   readonly draftId: string;
   readonly connection: Connection;
   readonly folder: string | undefined;
@@ -102,13 +98,6 @@ export interface NewChatScreenProps {
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
 
-/**
- * A New Chat: a composer with the folder, branch or worktree, and the agent that answers. It opens
- * on the model, thinking level and answerer used last, and keeps them once something is typed, so
- * using another in a chat elsewhere doesn't change a draft. Sending creates the chat and sends the
- * first message, then calls `onCreatedChat`. What the person typed while it sent moves to the new
- * chat's draft. A failed send stays here with Try Again.
- */
 export function NewChatScreen({
   draftId,
   connection,
@@ -263,7 +252,7 @@ export function NewChatScreen({
 
             return handleSubmit(payload);
           }}
-          disabled={disabled}
+          offline={disabled}
           modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
           model={sentModel}
           thinking={sentThinking}

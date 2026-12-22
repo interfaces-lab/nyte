@@ -12,7 +12,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 
 const FEEDBACK_URL = "https://github.com/interfaces-lab/nyte/issues/new/choose";
 
@@ -51,9 +51,7 @@ function GitHubGroup({
 }
 
 export interface ProfileFooterProps {
-  /** The GitHub CLI's account on the server's machine; absent until the server has said. */
   readonly account?: ProfileAccount;
-  /** The server's machine, which names the footer when no account is signed in. */
   readonly machineName?: string;
   readonly mac: boolean;
   readonly onCheckForUpdates: () => void;

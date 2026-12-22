@@ -13,7 +13,7 @@ import {
   formatUsdPrecise,
   formatUsdShort,
   groupDigits,
-} from "./usage-format.ts";
+} from "../lib/usage-format.ts";
 import { Bone, focusRing, tipSurface, useChartCursor } from "./usage-parts.tsx";
 import { usageStyles } from "./usage-settings.stylex.ts";
 import { dayLabel, promptTokens } from "./usage-view.ts";

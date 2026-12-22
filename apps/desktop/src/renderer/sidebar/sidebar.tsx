@@ -11,7 +11,7 @@ import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement } from "react";
 import {
   backgroundAsk,
   backgroundByParent,
@@ -32,6 +32,7 @@ import {
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import type { ChatStatus, Settling, TaskState } from "@nyte-ai/sdk/view";
+import { chatBeside } from "./chat-steps.ts";
 import { ChatsSection } from "./chats-section.tsx";
 import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
 import type { ChatLine, WorkspaceChange } from "./hooks.ts";
@@ -40,20 +41,19 @@ import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences } from "./sidebar-view.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
+import { useWarmAtRest } from "./use-warm-at-rest.ts";
 import type { ChatPages } from "@nyte-ai/sdk/react";
-import { beginChatDrag, takeDragClick } from "../shell/chat-drag.ts";
+import { beginChatDrag, takeDragClick } from "../layout/chat-drag.ts";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 
-/** Where a chat opens: in the focused pane, or in a new pane beside it. */
 export type OpenChatIntent = "here" | "beside";
 
 export interface SidebarDraft {
   readonly id: string;
   readonly title?: string;
   readonly updatedAt: number;
-  /** The chat this draft starts. Its own row stays hidden while the draft is listed. */
   readonly chat?: IdChat;
 }
 
@@ -64,43 +64,31 @@ export interface SidebarProps {
   readonly activeDraftId?: string;
   readonly blockedChatIds?: ReadonlySet<IdChat>;
   readonly askByChatId?: ReadonlyMap<IdChat, string>;
-  /** Chats with a background job still running. */
   readonly jobChatIds?: ReadonlySet<IdChat>;
-  readonly pinnedChatIds?: ReadonlySet<IdChat>;
-  /** How long a stopped chat stays quiet before it settles, in milliseconds. Never when absent. */
   readonly settleAfter?: number;
-  /** The server has older chats than `chats`; `onLoadMore` asks for them. */
   readonly more?: boolean;
   readonly onLoadMore?: () => void;
-  /** The archived chats, read while the Archived filter is on. */
   readonly archivedChats?: ChatPages;
   readonly workspaces?: readonly WorkspacesWorkspace[];
-  /** The folder the window works in: the open chat's, or the new chat's. */
   readonly openFolder?: string;
   readonly mac: boolean;
-  /** Who the footer names: the GitHub account when one is signed in, else the machine. */
   readonly account?: ProfileAccount;
   readonly machineName?: string;
-  /** A row over the footer, such as the update the server has still to finish. */
-  readonly notice?: ReactNode;
   readonly customizeActive?: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenCustomize?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenFolder: () => void;
-  /** Starts a chat in a workspace's folder, or with null, in no folder. */
   readonly onNewChatInFolder?: (folder: string | null) => void;
   readonly onMarkRead?: (chatIds: readonly IdChat[]) => void;
   readonly onRemoveWorkspace?: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
   readonly onUpdateWorkspace?: (workspace: IdWorkspace, change: WorkspaceChange) => void;
   readonly onSelectChat: (chatId: IdChat, intent: OpenChatIntent) => void;
-  /** Starts reading a chat the pointer rests on or presses, so it opens with its rows drawn. */
   readonly onWarmChat?: (chatId: IdChat) => void;
   readonly onSelectDraft: (draftId: string) => void;
   readonly onDeleteDraft: (draftId: string) => void;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
-  /** `next` is the chat the list shows after the archived one, or before it when that was last. */
   readonly onArchiveChat: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onSettleChat?: (chatId: IdChat) => void;
   readonly onDeleteChat: (chatId: IdChat) => void;
@@ -271,8 +259,6 @@ function DraftRow({
   );
 }
 
-const WARM_AFTER_MS = 150;
-
 function ChatMark({
   mark,
   status,
@@ -345,11 +331,7 @@ function ChatRow({
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
   const [confirmDialog] = useState(() => createConfirmHandle<"delete">());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
-  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const stopResting = (): void => {
-    clearTimeout(resting.current);
-    resting.current = undefined;
-  };
+  const warming = useWarmAtRest(onWarm);
 
   const commitRename = (): void => {
     if (draftName === undefined) return;
@@ -388,18 +370,7 @@ function ChatRow({
   }
 
   const handleArchive = (): void => {
-    const rows = returnFocusRef.current
-      ?.closest("[data-nyte-scrollport]")
-      ?.querySelectorAll<HTMLElement>("[data-chat-id]");
-    const listed = [...(rows ?? [])].map((row) => row.dataset.chatId);
-    const at = listed.indexOf(chat.id);
-    const other = (id: string | undefined): id is IdChat => id !== undefined && id !== chat.id;
-
-    onArchive(
-      chat.id,
-      !archived,
-      listed.slice(at + 1).find(other) ?? listed.slice(0, at).findLast(other),
-    );
+    onArchive(chat.id, !archived, chatBeside(chat.id, 1) ?? chatBeside(chat.id, -1));
   };
 
   const titleLine = (
@@ -427,13 +398,11 @@ function ChatRow({
         ref={returnFocusRef}
         aria-current={selected ? "page" : undefined}
         onPointerEnter={() => {
-          if (onWarm === undefined || selected) return;
-          stopResting();
-          resting.current = setTimeout(() => onWarm(chat.id), WARM_AFTER_MS);
+          if (!selected) warming.rest(chat.id);
         }}
-        onPointerLeave={stopResting}
+        onPointerLeave={warming.leave}
         onPointerDown={(event) => {
-          stopResting();
+          warming.leave();
           if (!selected) onWarm?.(chat.id);
           beginChatDrag(chat.id, title, event);
         }}
@@ -567,7 +536,6 @@ export function Sidebar({
   blockedChatIds,
   askByChatId,
   jobChatIds,
-  pinnedChatIds,
   settleAfter = Infinity,
   more = false,
   onLoadMore,
@@ -577,7 +545,6 @@ export function Sidebar({
   mac,
   account,
   machineName,
-  notice,
   customizeActive = false,
   onNewChat,
   onOpenSearch,
@@ -647,7 +614,7 @@ export function Sidebar({
         key={chat.id}
         chat={chat}
         selected={chat.id === selectedChatId && activeDraftId === undefined}
-        pinned={pinnedChatIds?.has(chat.id) ?? chat.pinned === true}
+        pinned={chat.pinned === true}
         mark={mark}
         status={status}
         detail={describeRow(chat, project !== undefined)}
@@ -721,8 +688,6 @@ export function Sidebar({
           <ChatsSection onOpenFolder={onOpenFolder} />
         </ScrollArea>
         {byStatus && <SettledSection />}
-        {notice}
-
         <ProfileFooter
           account={account}
           machineName={machineName}

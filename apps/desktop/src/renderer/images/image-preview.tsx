@@ -5,8 +5,8 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { ImageViewer } from "../images/image-viewer.tsx";
-import type { ImageMarkup } from "../images/image-viewer.tsx";
+import { ImageViewer } from "./image-viewer.tsx";
+import type { ImageMarkup } from "./image-viewer.tsx";
 import { imageViewer } from "../theme/schema.stylex.ts";
 
 const styles = create({
@@ -28,7 +28,6 @@ const styles = create({
   removed: { padding: space.s1, textAlign: "center" },
 });
 
-/** Why a thumbnail shows no image: still loading, failed to load, or no longer kept by the server. */
 export type ImageMissing = "loading" | "failed" | "removed";
 
 export function ImagePreview(input: {

@@ -68,7 +68,7 @@ afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
 });
 
-test("a chat that is opening shows the skeleton, and one that couldn't load offers to try again", () => {
+test("a chat that is opening says so only to a screen reader at first, and one that couldn't load offers to try again", () => {
   const opening = shown(<ChatTranscript turns={[]} runs={[]} work={new Map()} loading />);
 
   expect(opening.querySelector('[role="status"][aria-label="Loading chat"]')).not.toBeNull();
@@ -93,32 +93,6 @@ test("a chat that is opening shows the skeleton, and one that couldn't load offe
   act(() => button(failed, "Try Again")?.click());
 
   expect(retry).toHaveBeenCalledOnce();
-});
-
-test("a turn holds a row for its steps until they are read, and only when it has any", () => {
-  const waiting = shown(
-    <ChatTranscript
-      turns={[turn, { ...turn, id: "turn_2", work: { steps: 1 } }]}
-      runs={runs}
-      work={new Map([["turn_1", { status: "loading" }]])}
-    />,
-  );
-  const held = waiting.querySelector('[data-row-key="steps:turn_1"]');
-
-  expect(held).not.toBeNull();
-  expect(held?.nextElementSibling?.getAttribute("data-row-key")).toBe("response:reply_1");
-  expect(waiting.querySelector('[data-row-key="steps:turn_2"]')).toBeNull();
-
-  const read = shown(
-    <ChatTranscript
-      turns={[turn]}
-      runs={runs}
-      work={new Map([["turn_1", { status: "ready", data: { steps: [check] } }]])}
-    />,
-  );
-
-  expect(read.querySelector('[data-row-key="steps:turn_1"]')).toBeNull();
-  expect(read.textContent).toContain("pnpm check");
 });
 
 test("a turn with older steps left offers them under its prompt, and reads them when asked", async () => {

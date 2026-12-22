@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { ImagePlaceholder } from "../shared/image-preview.tsx";
-import { missingImage } from "./user-message-text.tsx";
+import { ImagePlaceholder } from "./image-preview.tsx";
+import { missingImage } from "./blob-image.tsx";
 
 const src = "/api/attachments?chat=chat_1&path=%2Fsrv%2Fshot.png";
 

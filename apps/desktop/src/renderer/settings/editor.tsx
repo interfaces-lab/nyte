@@ -1,11 +1,8 @@
 import type { ReactElement } from "react";
-import { editorSettings } from "../editor/editor-settings.ts";
+import { confirmations } from "../lib/confirmations.ts";
+import { editorSettings } from "../lib/editor-settings.ts";
 import { SettingsSection, SwitchRow } from "./rows.tsx";
 
-/**
- * The editor settings page. One set of switches serves both editors, Nyte Code's and the Editor tab
- * in Nyte. Word wrap applies to code blocks in chat too.
- */
 export function EditorSettings(): ReactElement {
   return (
     <SettingsSection>
@@ -24,6 +21,11 @@ export function EditorSettings(): ReactElement {
         setting={editorSettings.gitBlame}
         title="Git blame"
         description="Who last changed the line under the cursor"
+      />
+      <SwitchRow
+        setting={confirmations.deleteFile}
+        title="Confirm before deleting files"
+        description="In Nyte Code. Deleted files go to the Trash"
       />
     </SettingsSection>
   );

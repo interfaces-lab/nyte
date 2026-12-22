@@ -10,7 +10,7 @@ import {
 import { create } from "@stylexjs/stylex";
 import type { ReactElement, RefObject } from "react";
 import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
-import { editorSettings, useEditorSetting } from "./editor-settings.ts";
+import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
 
@@ -21,24 +21,17 @@ const styles = create({
   },
 });
 
-/**
- * The active file's options menu: save, copy and reveal its path, open it in Nyte Code, Git blame,
- * and discard.
- */
 export function FileOptionsMenu({
   activeFile,
   editors,
   menuRef,
   onCopyPath,
-  onOpenInCode,
   onDiscard,
 }: {
   readonly activeFile: FileTab | undefined;
   readonly editors: RefObject<Map<string, FileEditorHandle>>;
   readonly menuRef: RefObject<HTMLButtonElement | null>;
   readonly onCopyPath: (path: string) => void;
-  /** Shows the file in Nyte Code at its caret line. Left out where the client has no Nyte Code. */
-  readonly onOpenInCode?: () => void;
   readonly onDiscard: (path: string | undefined) => void;
 }): ReactElement {
   const unsaved = activeFile?.dirty === true;
@@ -97,15 +90,6 @@ export function FileOptionsMenu({
             }}
           >
             {revealLabel(bridge.platform)}
-          </MenuItem>
-        )}
-        {onOpenInCode !== undefined && (
-          <MenuItem
-            layout="plain"
-            disabled={activeFile === undefined || activeFile.external}
-            onClick={onOpenInCode}
-          >
-            Open in Nyte Code
           </MenuItem>
         )}
         <MenuSeparator inset />

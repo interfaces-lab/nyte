@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { Events } from "@nyte-ai/sdk/server";
+import type { Events, Result } from "@nyte-ai/sdk/server";
 import { FileTree } from "@nyte-ai/ui/trees";
 import type { FileTreeGitStatusPatch, GitStatusEntry } from "@nyte-ai/ui/trees";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -52,10 +52,10 @@ function expand(model: FileTree, path: string): void {
   item.expand();
 }
 
-function fakeConnection(
-  root: string,
-  folders: Readonly<Record<string, FilesEvent>>,
-): { readonly connection: Connection; readonly send: (event: FilesEvent) => void } {
+function fakeConnection(folders: Readonly<Record<string, Result<"files.list">>>): {
+  readonly connection: Connection;
+  readonly send: (event: FilesEvent) => void;
+} {
   const queue: FilesEvent[] = [];
   let wake: (() => void) | undefined;
 
@@ -75,22 +75,18 @@ function fakeConnection(
 
   const watch = async function* (
     method: string,
-    params: { readonly folder: string },
+    _params: unknown,
     options?: { readonly signal?: AbortSignal },
   ): AsyncGenerator<FilesEvent> {
     if (method !== "files.watch") return;
-    if (params.folder === root) {
-      yield* rootEvents(options?.signal);
-      return;
-    }
-    const event = folders[params.folder];
-
-    if (event !== undefined) yield event;
+    yield* rootEvents(options?.signal);
   };
+  const call = async (_method: string, { folder }: { readonly folder: string }) =>
+    folders[folder] ?? new Promise(() => {});
 
   return {
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the one stream the feeds open.
-    connection: { watch } as unknown as Connection,
+    connection: { watch, call } as unknown as Connection,
     send(event) {
       queue.push(event);
       wake?.();
@@ -188,13 +184,11 @@ describe("ignored folders in the tree feed", () => {
 });
 
 describe("a workspace feed with an ignored folder read open", () => {
-  test("lists only direct children on demand, and a full listing again keeps what was read until the folder is gone", async () => {
+  test("a full listing again keeps what was read until the folder is gone", async () => {
     vi.stubGlobal("requestIdleCallback", () => 0);
-    const { connection, send } = fakeConnection("/repo", {
+    const { connection, send } = fakeConnection({
       "/repo/dist": {
-        cursor: "1",
-        root: "/repo/dist",
-        files: ["sub/", "sub/deep.js"],
+        files: ["sub/"],
         ignored: ["app.js"],
       },
     });
@@ -210,7 +204,6 @@ describe("a workspace feed with an ignored folder read open", () => {
     expand(model, "dist/");
     await vi.waitFor(() => expect(model.getItem("dist/app.js")).not.toBeNull());
     expect(model.getItem("dist/sub/")).not.toBeNull();
-    expect(model.getItem("dist/sub/deep.js")).toBeNull();
 
     send({
       cursor: "2",

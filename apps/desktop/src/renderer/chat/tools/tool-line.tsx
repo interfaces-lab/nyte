@@ -16,7 +16,7 @@ import {
   toolVerbs,
 } from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolPart, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
-import { useFileOpener } from "../open-file-context.ts";
+import { useFileOpener } from "../../shared/open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolImages } from "./tool-images.tsx";
@@ -209,7 +209,6 @@ export function ToolOutcome({ status }: { readonly status: ToolStatus }): ReactE
   );
 }
 
-/** A tool's line, and under it the images the call returned. */
 export function ToolLineView(input: {
   call: ToolPart;
   toolClass: LineToolClass;

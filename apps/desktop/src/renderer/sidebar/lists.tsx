@@ -15,7 +15,7 @@ import { useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { preferences } from "./sidebar-view.ts";
 import { usePersisted } from "../lib/persisted.ts";
-import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
 import {
   useChatListContext,
   useFill,
@@ -118,7 +118,6 @@ export function ListedRows({
   projects = false,
 }: {
   readonly rows: readonly ListedChat[];
-  /** Each row names its project and its status, for a list that spans projects. */
   readonly projects?: boolean;
 }): ReactElement {
   const showUpdated = usePersisted(preferences.sidebarView).show.includes("updated");
@@ -200,7 +199,6 @@ function urgency(mark: TaskState): number {
   return mark === "waiting" || mark === "failed" ? 0 : 1;
 }
 
-/** Every project's chats that aren't settled, by what each wants of the person. */
 export function StatusList({ listId }: { readonly listId: string }): ReactElement {
   const view = usePersisted(preferences.sidebarView);
   const { listed, marks, drafts: openDrafts, activeDraftId } = useChatListContext();
@@ -247,7 +245,6 @@ export function StatusList({ listId }: { readonly listId: string }): ReactElemen
   );
 }
 
-/** The settled chats, at the sidebar's end under the status list, as Outline is in Nyte Code. */
 export function SettledSection(): ReactElement | null {
   const panelId = useId();
   const open = usePersisted(preferences.settledOpen);
@@ -314,7 +311,6 @@ export function FolderList({
   readonly place: SessionPlace;
   readonly sessions: readonly SessionInfo[] | undefined;
   readonly open: boolean;
-  /** How many chats the server keeps in this folder, when it says. */
   readonly stored?: number;
 }): ReactElement | null {
   const view = usePersisted(preferences.sidebarView);
@@ -415,7 +411,6 @@ export interface WorkspaceArrange {
   readonly pinned: boolean;
   readonly onPin: (pinned: boolean) => void;
   readonly onRename: (name: string) => void;
-  /** Absent for the first workspace among the pinned, or among the others. */
   readonly onMoveUp: (() => void) | undefined;
   readonly onMoveDown: (() => void) | undefined;
 }
@@ -447,7 +442,6 @@ export function WorkspaceRow({
   readonly onMarkAllRead?: () => void;
   readonly onArchiveAll: (() => void) | undefined;
   readonly onRemove: () => void;
-  /** Pin, rename and move a workspace the owner added; Home has none of these. */
   readonly arrange?: WorkspaceArrange;
   readonly retained?: ReactNode;
   readonly children: ReactNode;

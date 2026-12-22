@@ -1,5 +1,5 @@
-import type { MentionFile } from "../feeds/use-folder-files.ts";
-import type { MessageReference } from "../composer/message-references.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
+import type { MessageReference } from "./message-references.ts";
 
 const LOCATION =
   /^(?<path>.+?)(?::(?<start>\d+)(?:-(?<end>\d+)|:\d+)?|#L(?<anchorStart>\d+)(?:-L(?<anchorEnd>\d+))?)$/u;

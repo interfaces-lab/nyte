@@ -9,12 +9,12 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { holdsTerminal, LANE_RESET } from "../../terminal/holds-terminal.ts";
 import { terminalHost } from "../../terminal/terminal-host.ts";
 import { tray } from "../../theme/schema.stylex.ts";
 
 const KEPT_BYTES = 256 * 1024;
 const RETRY_MS = 1000;
-const TERMINAL_GONE = 4012;
 
 const styles = create({
   scroll: {
@@ -47,12 +47,6 @@ interface Followed {
   decoder: TextDecoder;
 }
 
-/**
- * Follows a job's terminal over `/api/data` from the first byte the server still keeps, and shows
- * it as plain text. The view stays at the end while it is scrolled there. When the view is shown
- * again or the connection drops, it goes on from the last byte it showed. When the job runs again,
- * it starts over. `fallback`, such as the job's exit note, shows while there is no output.
- */
 export function JobOutput({
   connection,
   terminal,
@@ -135,8 +129,16 @@ export function JobOutput({
         },
         (end) => {
           if (stopped || end === "exited") return;
-          if (closedWith === TERMINAL_GONE) {
-            show((current) => ({ ...current, error: "The server no longer has this job." }));
+          if (closedWith === LANE_RESET) {
+            void holdsTerminal(connection, id)
+              .catch(() => true)
+              .then((holds) => {
+                if (stopped) return;
+                if (holds) retry = setTimeout(() => void connect(), RETRY_MS);
+                else {
+                  show((current) => ({ ...current, error: "The server no longer has this job." }));
+                }
+              });
           } else if (end instanceof Error) {
             show((current) => ({ ...current, error: end.message }));
           } else {

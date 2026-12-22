@@ -3,36 +3,29 @@ import { Markdown } from "@nyte-ai/ui/markdown";
 import type { MarkdownFile, MarkdownFileTarget } from "@nyte-ai/ui/markdown";
 import { createContext, use } from "react";
 import type { ReactElement, ReactNode } from "react";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { fileFromUrl, referenceTitle } from "../composer/message-references.ts";
-import type { MessageReference } from "../composer/message-references.ts";
+import type { MentionFile } from "../lib/use-folder-files.ts";
+import { fileFromUrl, referenceTitle } from "./message-references.ts";
+import type { MessageReference } from "./message-references.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { inlineCodeReference } from "../markdown/code-citations.ts";
+import { inlineCodeReference } from "./code-citations.ts";
 
 const NO_FILES: readonly MentionFile[] = [];
 
-/** The file or folder a citation in {@linkcode Prose} opens, with its lines when it names them. */
 export type ProseFileTarget = MarkdownFileTarget;
 
 export interface ProseProps {
   readonly markdown: string;
-  /** Marks Markdown that is still arriving. */
   readonly streaming?: boolean;
-  /** The folder's files, so the relative paths that links and code spans name show as citations. */
   readonly files?: readonly MentionFile[];
-  /** Opens a cited file or folder. */
   readonly onOpenFile?: (target: ProseFileTarget) => void;
-  /** Opens an `http` or `https` link. Outside the app by default. */
   readonly onOpenUrl?: (url: string) => void;
 }
 
-/** Draws an `agent:` link in Markdown from the cited session and the link's text. */
 export type AgentCitation = (citation: {
   readonly session: string;
   readonly label: string;
 }) => ReactNode;
 
-/** The renderer for `agent:` links. Without a provider a citation shows its plain text. */
 export const AgentCitationContext = createContext<AgentCitation>(({ label }) => label);
 
 function linkReference(href: string, files: readonly MentionFile[]): MessageReference | undefined {
@@ -80,7 +73,6 @@ function openExternally(url: string): void {
     .catch(() => undefined);
 }
 
-/** Markdown in a chat, with the folder's paths cited and `agent:` links drawn by the provider. */
 export function Prose({
   markdown,
   streaming = false,

@@ -11,7 +11,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
-import { Tray } from "../chat/trays/tray.tsx";
+import { Tray } from "../shared/tray.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { tray } from "../theme/schema.stylex.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -56,16 +56,10 @@ type RowAction =
   | { readonly kind: "moving" }
   | { readonly kind: "failed"; readonly message: string };
 
-/** Where a move puts the message: just before `before` in the inbox, or last without one. */
 interface Placement {
   readonly before: IdEntry | undefined;
 }
 
-/**
- * Adapted from the old `composer-queue.tsx` `placeAfter`: up goes before the queued message above,
- * down before whatever is delivered after the queued message below. `order` is the whole inbox in
- * delivery order, steers included, since `inbox.move` places among all of it.
- */
 export function placement(
   items: readonly StoreItem[],
   order: readonly IdEntry[],
@@ -89,10 +83,6 @@ export function placement(
   return { before: at < 0 ? undefined : order[at + 1] };
 }
 
-/**
- * The queued tray's row actions while they are in flight. `steerNext` steers the first queued message not already busy. A held inbox has nothing to steer
- * into, so there Steer delivers what waits instead.
- */
 export function useQueuedRows(
   connection: Connection,
   chat: IdChat,
@@ -179,28 +169,19 @@ export function useQueuedRows(
 }
 
 export interface QueuedTrayProps {
-  /** The rows: after Stop the steers that never landed, then the queued messages. */
   readonly items: readonly StoreItem[];
-  /** How many more wait behind the ones the watch sent. */
   readonly more?: number;
-  /** Every waiting message's ID in delivery order; the items' own order without it. */
   readonly order?: readonly IdEntry[];
   readonly queue: ReturnType<typeof useQueuedRows>;
-  /** Stop held the inbox: nothing lands until the next message, or Send Now. */
   readonly held?: boolean;
   readonly editingId?: IdEntry;
   readonly editBlock?: "asking" | "editing" | null;
   readonly enterSteers: boolean;
   readonly onEdit: (item: StoreItem) => void;
   readonly onEditBlocked: (reason: string) => void;
-  /** Gives focus back to the composer. */
   readonly onReturn: () => void;
 }
 
-/**
- * Adapted from the old `composer-queue.tsx` `ComposerQueue`: the rows take focus one at a time,
- * and each answers the keys its `aria-description` names.
- */
 export function QueuedTray({
   items,
   more = 0,

@@ -1,4 +1,4 @@
-import type { ExcerptSource } from "./excerpt-source.ts";
+import type { ExcerptSource } from "../shared/excerpt-source.ts";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -8,8 +8,8 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Button } from "@nyte-ai/ui/button";
-import { referenceLabel, referenceTitle } from "./message-references.ts";
-import type { MessageReference } from "./message-references.ts";
+import { referenceLabel, referenceTitle } from "../shared/message-references.ts";
+import type { MessageReference } from "../shared/message-references.ts";
 import { useReferenceOpener } from "./reference-opener.tsx";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { composerStyles } from "./composer.stylex.ts";

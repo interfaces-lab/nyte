@@ -28,17 +28,13 @@ function apply(shown: Appearance): void {
   root.style.setProperty("--nyte-font-size-code", `${String(shown.codeFontSize)}px`);
   root.style.setProperty("--nyte-font-smoothing", shown.antialiased ? "antialiased" : "auto");
   root.style.setProperty("--nyte-moz-font-smoothing", shown.antialiased ? "grayscale" : "auto");
-  root.style.setProperty("--nyte-conversation-measure", `${String(shown.chatWidth)}px`);
+  root.style.setProperty("--nyte-conversation-measure", shown.fullWidthChat ? "100%" : "");
 }
 
 function keepSystemAccent(color: string | null): void {
   if (color !== null && color !== systemAccent.get()) systemAccent.set(color);
 }
 
-/**
- * Applies the stored appearance to the window and keeps it applied as settings, the system accent,
- * full screen, zoom and the active window change. Call it once, before the first render.
- */
 export function initTheme(): void {
   const shell = getShellBridge();
   const root = document.documentElement;

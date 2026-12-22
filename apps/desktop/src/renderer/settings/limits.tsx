@@ -1,6 +1,8 @@
 import { Button } from "@nyte-ai/ui/button";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
+import { planLimits } from "@nyte-ai/sdk/view";
+import type { AccountLimits, LimitMeter } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -14,8 +16,6 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { providerIcon } from "../models/picker-state.ts";
 import { settings } from "../theme/schema.stylex.ts";
-import { deriveAccount } from "./limits-view.ts";
-import type { AccountLimits, LimitMeter } from "./limits-view.ts";
 
 const focusRing = focus.ringInset;
 
@@ -102,7 +102,7 @@ export function LimitCards({
   const reread = useMutation({ mutationFn: () => connection.call("models.refresh", {}) });
 
   const accounts = providers
-    .map((provider) => deriveAccount(provider, now))
+    .map((provider) => planLimits(provider, now))
     .filter((account) => account !== null);
 
   const refresh = (

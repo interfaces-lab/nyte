@@ -21,10 +21,11 @@ import type {
   ComposerMentionFiles,
   ComposerSuggestionCatalog,
 } from "../composer/use-suggestions.tsx";
-import { shownText } from "../composer/message-references.ts";
+import { shownText } from "../shared/message-references.ts";
 import { MorphText } from "../shared/morph-text.tsx";
 import { useTranscriptControls, useTranscriptScope } from "./transcript-context.ts";
-import { BlobImage, UserMessageText, messageImages } from "./user-message-text.tsx";
+import { BlobImage } from "../images/blob-image.tsx";
+import { UserMessageText, messageImages } from "./user-message-text.tsx";
 import {
   USER_MESSAGE_PREVIEW_LINES,
   bubbleStyles,
@@ -102,19 +103,16 @@ function UserMessagePreview({
   );
 }
 
-/** What the in-place editor offers besides the message: the chat folder's skills, commands and files. */
 export interface UserMessageSources {
   readonly suggestionCatalog: ComposerSuggestionCatalog;
   readonly mentionFiles: ComposerMentionFiles;
   readonly folder: string | undefined;
 }
 
-/** How the chat edits one of the owner's messages in place. */
 export interface MessageEditing {
   readonly branchModel: BranchModelPicker;
   readonly sources: UserMessageSources;
   readonly onStarModel: (model: StoreModel, starred: boolean) => void;
-  /** Puts an attached file on the server's host, as the chat's composer does. */
   readonly upload: UploadFile;
   readonly onEdit: (
     entry: IdEntry,

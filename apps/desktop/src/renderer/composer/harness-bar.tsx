@@ -14,6 +14,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
 import { use } from "react";
 import type { ReactElement } from "react";
+import { keepShown, ScrollStrip } from "../shared/scroll-strip.tsx";
 import { ManageProviders } from "../models/picker.tsx";
 import { providerIcon } from "../models/picker-state.ts";
 import type { Answerer } from "./harness.ts";
@@ -37,23 +38,15 @@ function answererKey(answerer: Answerer): string {
 
 export interface HarnessBarProps {
   readonly answerer: Answerer;
-  /** The server's name, which labels Code: Nyte with every tool, on that machine. */
   readonly host: string;
-  /** The harnesses and ACP agents this host can use, switched on or off. */
   readonly agents: readonly ModelsProvider[];
-  /** The IDs of the ones switched off, as models.watch names them. */
   readonly off: readonly string[];
-  /** No model provider is added, so Chat and Code have no model. */
   readonly needsProvider?: boolean;
   readonly disabled?: boolean;
   readonly onSelect: (answerer: Answerer) => void;
   readonly onSwitch: (provider: string, enabled: boolean) => void;
 }
 
-/**
- * Chat and Code, named for the host, then every harness and ACP agent switched on, each kind in a group of its own.
- * The plus menu switches them on and off, as Settings does.
- */
 export function HarnessBar({
   answerer,
   host,
@@ -71,39 +64,55 @@ export function HarnessBar({
     on: agents.filter((provider) => provider.kind === group.kind && !off.includes(provider.id)),
   })).filter(({ on }) => on.length > 0);
 
-  const toggle = (next: Answerer, label: string, icon: Parameters<typeof Toggle>[0]["icon"]) => (
-    <Toggle
-      key={answererKey(next)}
-      size="sm"
-      icon={icon}
-      disabled={disabled}
-      title={
-        needsProvider && (next.kind === "chat" || next.kind === "code")
-          ? "Add a model provider first"
-          : undefined
-      }
-      pressed={answererKey(next) === selected}
-      onPressedChange={(pressed) => {
-        if (pressed) onSelect(next);
-      }}
-    >
-      {label}
-    </Toggle>
-  );
+  const toggle = (next: Answerer, label: string, icon: Parameters<typeof Toggle>[0]["icon"]) => {
+    const own = next.kind === "chat" || next.kind === "code";
+
+    return (
+      <Toggle
+        key={answererKey(next)}
+        ref={answererKey(next) === selected ? keepShown : undefined}
+        size="sm"
+        icon={icon}
+        disabled={disabled}
+        title={own ? (needsProvider ? "Add a model provider first" : label) : undefined}
+        pressed={answererKey(next) === selected}
+        onPressedChange={(pressed) => {
+          if (pressed) onSelect(next);
+        }}
+      >
+        {own ? <span {...props(styles.label)}>{label}</span> : label}
+      </Toggle>
+    );
+  };
 
   return (
     <div {...props(styles.row)}>
       <div role="group" aria-label="Answered By" {...props(styles.group)}>
         {toggle({ kind: "chat" }, "Chat", "bubble")}
         {toggle({ kind: "code" }, host, "laptop")}
-        {shown.length > 0 && <span aria-hidden="true" {...props(styles.divider)} />}
-        {shown.map(({ group, on }) => (
-          <div key={group.kind} role="group" aria-label={group.label} {...props(styles.group)}>
-            {on.map((provider) =>
-              toggle({ kind: group.kind, provider }, provider.name, providerIcon(provider.id)),
-            )}
-          </div>
-        ))}
+        {shown.length > 0 && (
+          <>
+            <span aria-hidden="true" {...props(styles.divider)} />
+            <ScrollStrip>
+              {shown.map(({ group, on }) => (
+                <div
+                  key={group.kind}
+                  role="group"
+                  aria-label={group.label}
+                  {...props(styles.group)}
+                >
+                  {on.map((provider) =>
+                    toggle(
+                      { kind: group.kind, provider },
+                      provider.name,
+                      providerIcon(provider.id),
+                    ),
+                  )}
+                </div>
+              ))}
+            </ScrollStrip>
+          </>
+        )}
       </div>
       {(agents.length > 0 || manageProviders !== undefined) && (
         <Menu>

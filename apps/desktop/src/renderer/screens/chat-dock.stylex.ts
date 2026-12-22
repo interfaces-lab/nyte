@@ -2,14 +2,10 @@ import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { conversation, tray } from "../theme/schema.stylex.ts";
 
-/** The CSS anchor of the composer at a chat's bottom, which toasts stay clear of. */
-export const COMPOSER_ANCHOR = "--nyte-composer";
-
 const SCROLL_SLOT = `calc(${control.heightMd} + ${tray.gap})`;
 
 export const chatDockStyles = create({
   dock: {
-    anchorName: COMPOSER_ANCHOR,
     position: "absolute",
     insetInline: conversation.gutter,
     bottom: 0,

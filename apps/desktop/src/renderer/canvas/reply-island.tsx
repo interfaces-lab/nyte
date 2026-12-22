@@ -5,11 +5,11 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { CANVAS_DEFAULT_HEIGHT } from "@nyte-ai/canvas/protocol";
 import type { CanvasState } from "@nyte-ai/canvas/protocol";
-import { useTranscriptScope } from "../chat/transcript-context.ts";
+import { ChatCanvasesContext } from "./canvas-context.ts";
 import type { ChatCanvases } from "./canvas-context.ts";
 import { CanvasFrame } from "./canvas-frame.tsx";
 import type { DrawnCanvas } from "./canvas-frame.tsx";
@@ -29,15 +29,8 @@ const styles = create({
 
 const NEAR_PX = 1200;
 
-/**
- * NEW GLUE: a `ui` island in a reply, drawn in place with no chrome, at the reply's width. While
- * its text streams it shows the drafts canvas.watch lists for it, and once its message is saved the
- * same frame loads the canvas the island was kept as, so what the owner set carries over. Its frame
- * mounts only near the transcript's viewport. An island that fails to compile or render shows its
- * source with a line saying why, and a render failure is reported to the server.
- */
 export function ReplyIsland({ island }: { readonly island: IslandSegment }): ReactElement | null {
-  const canvases = useTranscriptScope()?.canvases;
+  const canvases = use(ChatCanvasesContext);
 
   if (canvases === undefined) return <IslandSource island={island} failure={undefined} />;
 

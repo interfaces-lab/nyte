@@ -2,17 +2,13 @@ import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { loadDeferred, useDeferred } from "../markdown/lazy-modules.tsx";
-import type { DeferredRuntimes } from "../markdown/lazy-modules.tsx";
-import {
-  FileMessage,
-  formatBytes,
-  RevealButton,
-  viewerRoot,
-  viewerStyles,
-} from "./file-viewers.tsx";
+import { useDeferred } from "../lib/deferred.ts";
+import { pdfRuntime } from "./pdf-runtime.ts";
+import type { PdfRuntime } from "./pdf-runtime.ts";
+import { FileMessage, RevealButton, viewerRoot, viewerStyles } from "./file-viewers.tsx";
 import type { MediaFile } from "./file-reads.ts";
 import { readPdf } from "./pdf-query.ts";
+import { formatBytes } from "../lib/format-bytes.ts";
 import type { PdfFile } from "./pdf/pdfjs.ts";
 
 type Opened =
@@ -24,13 +20,13 @@ export function FilePdf(input: {
   readonly document: MediaFile;
   readonly url: string;
 }): ReactElement {
-  const runtime = useDeferred("pdf");
+  const loaded = useDeferred(pdfRuntime);
 
   useMountEffect(() => {
-    void loadDeferred("pdf").catch(() => undefined);
+    void pdfRuntime.load().catch(() => undefined);
   });
 
-  if (runtime === "failed") {
+  if (loaded.kind === "failed") {
     return (
       <FileMessage active={input.active} title="PDFs can't be previewed here.">
         <span>PDF · {formatBytes(input.document.size)}</span>
@@ -39,16 +35,16 @@ export function FilePdf(input: {
     );
   }
 
-  if (runtime === undefined) return <FileMessage active={input.active} title="Opening file…" />;
+  if (loaded.kind === "loading") return <FileMessage active={input.active} title="Opening file…" />;
 
-  return <PdfDocument {...input} runtime={runtime} />;
+  return <PdfDocument {...input} runtime={loaded.module} />;
 }
 
 function PdfDocument(input: {
   readonly active: boolean;
   readonly document: MediaFile;
   readonly url: string;
-  readonly runtime: DeferredRuntimes["pdf"];
+  readonly runtime: PdfRuntime;
 }): ReactElement {
   const path = input.document.path;
   const runtime = input.runtime;
@@ -110,7 +106,7 @@ function PdfDocument(input: {
 function OpenPdf(input: {
   readonly url: string;
   readonly version: string;
-  readonly runtime: DeferredRuntimes["pdf"];
+  readonly runtime: PdfRuntime;
   readonly onOpened: (opened: Opened) => void;
 }): null {
   useMountEffect(() => {

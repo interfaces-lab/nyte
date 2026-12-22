@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { mentionFile } from "../feeds/use-folder-files.ts";
-import { referenceText } from "./message-references.ts";
+import { mentionFile } from "../lib/use-folder-files.ts";
+import { referenceText } from "../shared/message-references.ts";
 import { createMentionSuggestionRanking } from "./suggestion-ranking.ts";
 import {
   CLOSED_MENU,

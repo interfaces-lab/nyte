@@ -14,7 +14,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useImperativeHandle, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement, Ref } from "react";
-import { addToChat, ADD_TO_CHAT_LABEL } from "../composer/add-to-chat.ts";
+import { addToChat, ADD_TO_CHAT_LABEL } from "../shared/add-to-chat.ts";
 import { imageViewerStyles } from "./image-viewer.stylex.ts";
 import type { ImageMarkup } from "./image-viewer.tsx";
 import { MarkupDragOut } from "./markup-drag-out.tsx";
@@ -167,7 +167,6 @@ export function ImageViewerPopup(input: {
   readonly onDraft: (mark: Mark | undefined) => void;
   readonly onDragOut: (away: boolean) => void;
   readonly onClose: (target?: HTMLElement) => void;
-  /** Where the marked image goes; without it, Add to Chat attaches it to the chat's composer. */
   readonly markup: ImageMarkup | undefined;
 }): ReactElement {
   const [photo] = useState(() => ({

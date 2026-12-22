@@ -5,7 +5,7 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { useSyncExternalStore } from "react";
 import type { ComposerAttachment } from "./composer.tsx";
-import { shownText } from "./message-references.ts";
+import { shownText } from "../shared/message-references.ts";
 import { EMPTY_DRAFT, persistedDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraft, ComposerView } from "@nyte-ai/sdk/view";
 
@@ -15,23 +15,12 @@ const FLUSH_DEBOUNCE_MS = 200;
 
 const STORED_IMAGE_LIMIT = 256 * 1024;
 
-/**
- * Whose draft it is: a chat's, or a New Chat's by its draft ID, under the `tab:` key it had when
- * New Chats were tabs.
- */
 export type DraftOwner = `chat:${string}` | `tab:${string}`;
 
-/** A New Chat that starts in a new worktree, on a new branch. */
 export interface DraftWorktree {
-  /** The branch the new branch starts from. Absent, it starts from the folder's current branch. */
   readonly from?: string;
 }
 
-/**
- * What the person chose for the chat a New Chat starts: its model with a thinking level, whether
- * Chat or Code answers, and whether it starts in a new worktree. What they left alone is absent,
- * and follows the server's default.
- */
 export interface DraftStart {
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
@@ -44,7 +33,6 @@ const NO_START: DraftStart = {};
 export interface KeptDraft {
   readonly draft: ComposerDraft;
   readonly updatedAt: number;
-  /** The chat a New Chat's uploads go under: the one its first send creates. */
   readonly chat?: IdChat;
   readonly start?: DraftStart;
 }
@@ -52,7 +40,6 @@ export interface KeptDraft {
 export interface ListedDraft {
   readonly title: string;
   readonly updatedAt: number;
-  /** The chat its first send creates, once claimed. */
   readonly chat?: IdChat;
 }
 
@@ -181,13 +168,6 @@ function images(draft: ComposerDraft): readonly ImageAttachment[] {
   );
 }
 
-/**
- * What the person typed and attached, kept per chat and per New Chat when they switch away and
- * when the app relaunches. Writes wait briefly and go out when the page hides. Attachments are
- * already on the server, so a kept draft holds their paths. An image keeps its preview when it is
- * small enough to store, and comes back as a file chip when not. An image's object URL is revoked
- * once no draft and no send in flight holds it.
- */
 export class ComposerDrafts {
   private readonly kept = new Map<DraftOwner, KeptDraft>();
   private readonly keyed = new Map<DraftOwner, Set<() => void>>();
@@ -205,7 +185,6 @@ export class ComposerDrafts {
   constructor(
     storage?: StorageArea,
     options: {
-      /** Reads an image's object URL as a data URL to store. The page's `fetch` and `FileReader` by default. */
       readonly readPreview?: (url: string) => Promise<string>;
     } = {},
   ) {
@@ -214,16 +193,10 @@ export class ComposerDrafts {
     this.restore();
   }
 
-  /** The image previews kept to store with drafts, read or being read. */
   previewCount(): number {
     return this.previews.size;
   }
 
-  /**
-   * Keeps the images of `sent`, a view about to be taken out of its draft and sent, until the
-   * answered function is called: a send that fails puts the view back, and its images have to
-   * still show. Call it once the send has settled, after a failed one has put the view back.
-   */
   sending(sent: ComposerView): () => void {
     const held = sent.attachments.filter(
       (attachment): attachment is ImageAttachment => attachment.kind === "image",
@@ -289,7 +262,6 @@ export class ComposerDrafts {
     return draft;
   }
 
-  /** The chat a New Chat's uploads go under, claimed once and kept with the draft. */
   claimChat(owner: DraftOwner): IdChat {
     const previous = this.kept.get(owner);
 
@@ -303,12 +275,10 @@ export class ComposerDrafts {
     return chat;
   }
 
-  /** What a New Chat's chat starts with, where the person chose it. */
   start(owner: DraftOwner): DraftStart {
     return this.kept.get(owner)?.start ?? NO_START;
   }
 
-  /** Keeps a choice for the chat a New Chat starts, for that New Chat alone. */
   choose(owner: DraftOwner, choice: DraftStart): void {
     const previous = this.kept.get(owner);
     this.kept.set(owner, {
@@ -339,7 +309,6 @@ export class ComposerDrafts {
     this.letGo(images(before).filter((image) => !still.has(image.id)));
   }
 
-  // WARNING: an image's object URL holds its file for the life of the window until it is revoked.
   private letGo(gone: readonly ImageAttachment[]): void {
     if (gone.length === 0) return;
     const held = new Set([
@@ -354,10 +323,6 @@ export class ComposerDrafts {
     }
   }
 
-  /**
-   * Drops what New Chats no pane shows kept without anything typed. A typed draft stays, listed in
-   * the sidebar, until it is sent or deleted.
-   */
   keepDrafts(open: ReadonlySet<string>): void {
     for (const [owner, kept] of this.kept) {
       if (owner.startsWith("tab:") && !open.has(owner.slice(4)) && !draftHasContent(kept.draft)) {
