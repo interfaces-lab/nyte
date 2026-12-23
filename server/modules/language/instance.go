@@ -292,6 +292,12 @@ func (in *instance) initialize(ctx context.Context) {
 			Settings jsontext.Value `json:"settings"`
 		}{Settings: in.server.settings})
 	}
+	if errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE) {
+		// The server is gone, and wait says why.
+		_ = in.cmd.Process.Kill()
+		<-in.done
+		return
+	}
 	if err != nil {
 		in.fail(err.Error())
 		_ = in.cmd.Process.Kill()
@@ -342,13 +348,13 @@ func (in *instance) closeStdin() {
 
 func (in *instance) read(ctx context.Context, stdout io.Reader) {
 	err := in.receive(ctx, bufio.NewReader(stdout))
-	in.closeStdin()
 	if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
 		in.mu.Lock()
 		in.broke = err
 		in.mu.Unlock()
 		_ = in.cmd.Process.Kill()
 	}
+	in.closeStdin()
 }
 
 // Wait closes stdout once the server has exited, so a
