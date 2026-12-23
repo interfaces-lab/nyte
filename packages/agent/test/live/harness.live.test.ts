@@ -380,4 +380,36 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     },
     TURN_MS,
   );
+
+  test(
+    "each harness lists the levels and modes it offers, and runs with them",
+    async () => {
+      const offers = Object.fromEntries(
+        providers.flatMap(({ models }) =>
+          models.map(({ id, modes, thinking }) => [id, { modes, thinking }]),
+        ),
+      );
+
+      console.log(offers);
+      expect(offers["haiku"]?.modes).toEqual(["ultracode"]);
+      expect(offers["gpt-6.3-astra"]).toMatchObject({
+        modes: ["fast"],
+        thinking: expect.arrayContaining(["ultra", "persistent"]),
+      });
+      const claude = await chatWith({ ...CLAUDE, pick: () => "haiku-ultracode" });
+      const planned = await rig.ask(
+        claude.chat,
+        claude.events,
+        "Is ultracode on in this session, by what your instructions say? Answer ON or OFF, nothing else.",
+      );
+
+      console.log(planned.landed);
+      expect(planned.landed.at(-1)).toMatch(/\bON\b/u);
+      const fast = await chatWith({ ...CODEX, pick: () => "gpt-6-sol-fast", thinking: "ultra" });
+      const answered = await rig.ask(fast.chat, fast.events, "Reply with OK only.");
+
+      expect(answered.run.status, answered.run.error).toBe("completed");
+    },
+    TURN_MS,
+  );
 });

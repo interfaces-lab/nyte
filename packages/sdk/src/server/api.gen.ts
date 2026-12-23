@@ -777,7 +777,7 @@ export interface ModelsLimits {
   windows: ModelsWindow[];
   observed_at: number;
 }
-export type ModelsMode = "fast" | "daybreak";
+export type ModelsMode = "fast" | "daybreak" | "ultracode";
 export interface ModelsModel {
   id: string;
   name: string;
@@ -1035,7 +1035,7 @@ export interface StoreSide {
   chat: IdChat;
   entry?: IdEntry;
 }
-export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type StoreThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
 export interface StoreUsage {
   input?: number;
   output?: number;

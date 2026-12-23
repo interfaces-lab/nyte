@@ -50,7 +50,7 @@ func New(s *store.Store) *Models {
 type Mode string
 
 func (Mode) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak"}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak", "ultracode"}}
 }
 
 type Kind string

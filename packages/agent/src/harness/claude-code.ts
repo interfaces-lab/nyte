@@ -2,15 +2,23 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import type {
   EffortLevel,
   HookCallback,
   ModelInfo,
   Options,
   PermissionResult,
+  Query,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ModelsModel, StoreFailure, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
+import type {
+  ModelsMode,
+  ModelsModel,
+  StoreFailure,
+  StoreThinking,
+  StoreUsage,
+} from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../thinking.ts";
@@ -36,6 +44,7 @@ import type {
   Harness,
   HarnessDetectionResult,
   HarnessSession,
+  SessionModel,
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
@@ -46,10 +55,12 @@ import { readToolEdits } from "./claude-edits.ts";
 import { NYTE_TOOLS, nyteCall, writeSubagentMessage } from "./claude-messages.ts";
 import { readFirstFields } from "./partial-input.ts";
 
+type ClaudeSettings = Parameters<Query["applyFlagSettings"]>[0];
+
 export interface ClaudeRun extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
-  applyFlagSettings(settings: { effortLevel?: EffortLevel | null }): Promise<void>;
+  applyFlagSettings(settings: ClaudeSettings): Promise<void>;
   initializationResult(): Promise<{ readonly models: readonly ModelInfo[] }>;
   stopTask(taskId: string): Promise<void>;
   close(): void;
@@ -92,6 +103,7 @@ const SUBJECTS: ReadonlySet<string> = new Set([
   "description",
 ]);
 const EDITING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit";
+const ULTRACODE_NEEDS: StoreThinking = "xhigh";
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 const API_DEFAULT_EFFORT: StoreThinking = "high";
 const ROOT_ERROR = /root\/sudo|bypass_root|running as root/iu;
@@ -253,13 +265,23 @@ function toModel(model: ModelInfo): ModelsModel {
     ? API_DEFAULT_EFFORT
     : thinking.at(-1);
 
+  const modes: ModelsMode[] = [
+    ...(model.supportsFastMode === true ? (["fast"] as const) : []),
+    ...(thinking.includes(ULTRACODE_NEEDS) ? (["ultracode"] as const) : []),
+  ];
+
   return {
     id: model.value,
     name: model.displayName,
     images: true,
     steer: true,
     ...(thinking.length === 0 ? {} : { thinking, default_thinking }),
+    ...(modes.length === 0 ? {} : { modes }),
   };
+}
+
+function modeSettings({ modes }: SessionModel): { fastMode: boolean; ultracode: boolean } {
+  return { fastMode: modes.includes("fast"), ultracode: modes.includes("ultracode") };
 }
 
 function thinkingToEffort(thinking: StoreThinking | undefined): EffortLevel | undefined {
@@ -348,7 +370,6 @@ async function startSession(
   let unfollowed: Json[] = [];
   let awake = false;
   let model = session.model;
-  let effort = thinkingToEffort(session.thinking);
   let cumulativeCostUsd = 0;
 
   const background = trackBackground({
@@ -367,8 +388,8 @@ async function startSession(
       pathToClaudeCodeExecutable: claude,
       cwd: session.cwd,
       env: claudeEnv(session.env),
-      model: session.model,
-      effort,
+      model: model.id,
+      effort: thinkingToEffort(model.thinking),
       resume: session.resume,
       persistSession: session.ephemeral !== true,
       systemPrompt: { type: "preset", preset: "claude_code" },
@@ -397,7 +418,7 @@ async function startSession(
         ],
         SubagentStop: [{ hooks: [heard((hook) => background.subagentStopped(hook))] }],
       },
-      settings: { bashEditDiffEnabled: true },
+      settings: { bashEditDiffEnabled: true, ...modeSettings(model) },
       // WARNING: the flag the SDK sends for `thinking.display`; setting `thinking` instead forces a thinking type some models refuse.
       extraArgs: { "thinking-display": "summarized" },
       ...(session.tools !== undefined
@@ -576,17 +597,18 @@ async function startSession(
       return hasExited || spent;
     },
 
-    async configure(requestedModel, thinking) {
-      if (requestedModel !== model) {
-        await run.setModel(requestedModel);
-        model = requestedModel;
-      }
+    async configure(requested) {
+      const before = model;
 
-      const requestedEffort = thinkingToEffort(thinking);
+      if (requested.id !== before.id) await run.setModel(requested.id);
+      model = requested;
+      const settings: ClaudeSettings = {
+        effortLevel: thinkingToEffort(requested.thinking) ?? null,
+        ...modeSettings(requested),
+      };
 
-      if (requestedEffort !== effort) {
-        await run.applyFlagSettings({ effortLevel: requestedEffort ?? null });
-        effort = requestedEffort;
+      if (!isDeepStrictEqual({ ...requested, id: "" }, { ...before, id: "" })) {
+        await run.applyFlagSettings(settings);
       }
     },
 

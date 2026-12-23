@@ -1,3 +1,4 @@
+import { MODEL_THINKING_LEVELS } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { persisted } from "../lib/persisted.ts";
@@ -5,9 +6,10 @@ import { persisted } from "../lib/persisted.ts";
 const ModelSettingsType = Type.Record(
   Type.String(),
   Type.Object({
-    thinking: Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    thinking: Type.Enum([...MODEL_THINKING_LEVELS]),
     fast: Type.Boolean(),
     daybreak: Type.Optional(Type.Boolean()),
+    ultracode: Type.Optional(Type.Boolean()),
   }),
 );
 

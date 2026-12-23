@@ -106,7 +106,7 @@ export function acpHarness(agent: AcpAgent): Harness {
       }
     },
 
-    async open({ cwd, env, resume, ephemeral, model, thinking, tools, signal }) {
+    async open({ cwd, env, resume, ephemeral, model, tools, signal }) {
       const client = await connectAcp({
         command: command(env, cwd),
         timeoutMs: SETUP_TIMEOUT_MS,
@@ -142,7 +142,7 @@ export function acpHarness(agent: AcpAgent): Harness {
           signedOut,
         });
 
-        await opened.configure(model, thinking, signal);
+        await opened.configure(model, signal);
 
         return opened;
       } catch (error) {
@@ -209,7 +209,7 @@ function openSession(
       return client.hasExited;
     },
 
-    async configure(model, thinking, signal) {
+    async configure({ id: model, thinking }, signal) {
       const setup = { signal, timeoutMs: SETUP_TIMEOUT_MS };
 
       if (!(await session.selectModel(model, setup))) {

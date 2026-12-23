@@ -154,9 +154,11 @@ export function supportedThinkingLevels(
   if (!model.reasoning) return [];
   const levels = model.thinkingLevelMap ?? {};
   return THINKING_LEVELS.filter((level) =>
-    level === "xhigh" || level === "max"
-      ? typeof levels[level] === "string"
-      : levels[level] !== null,
+    level === "ultra" || level === "persistent"
+      ? false
+      : level === "xhigh" || level === "max"
+        ? typeof levels[level] === "string"
+        : levels[level] !== null,
   );
 }
 
@@ -173,7 +175,9 @@ export function resolveThinkingEffort(
     level,
     supportedThinkingLevels(model).filter((each) => each !== "off"),
   );
-  return picked === undefined ? undefined : (levels[picked] ?? picked);
+  if (picked === undefined || picked === "ultra" || picked === "persistent") return undefined;
+
+  return levels[picked] ?? picked;
 }
 
 export function calculateUsageCost(

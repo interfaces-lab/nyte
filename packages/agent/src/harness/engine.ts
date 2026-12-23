@@ -18,13 +18,20 @@ import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provide
 import { summaryInstructions } from "../history.ts";
 import { errorMessage, untilAborted } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
+import { resolveModes } from "../model-modes.ts";
 import { pickThinking } from "../thinking.ts";
 import { userEntriesForTurn } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
 import { GO_ON, handOff, missedEntries, writeHistory } from "./handoff.ts";
-import type { Harness, HarnessDetectionResult, HarnessSession, TurnSink } from "./harness.ts";
+import type {
+  Harness,
+  HarnessDetectionResult,
+  HarnessSession,
+  SessionModel,
+  TurnSink,
+} from "./harness.ts";
 import {
   awaitPromptOrStop,
   createWarmPool,
@@ -55,6 +62,11 @@ const CONTINUE_TRIES = 10;
 const CONTINUE_FIRST_WAIT_MS = 50;
 const CONTINUE_MAX_WAIT_MS = 5000;
 
+interface ChosenModel {
+  readonly offered: ModelsModel;
+  readonly modes: SessionModel["modes"];
+}
+
 interface Opened {
   readonly session: HarnessSession;
   readonly tools: AgentTools | undefined;
@@ -64,7 +76,7 @@ interface Opened {
   readonly handoffFolder: string;
   readonly stopped?: boolean;
   readonly run?: IdRun;
-  readonly model: ModelsModel;
+  readonly model: ChosenModel;
   readonly hasExited: () => boolean;
   readonly isBusy: () => boolean;
   readonly close: () => Promise<void>;
@@ -232,7 +244,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const openSession = async (
     turn: Turn,
     harness: Harness,
-    model: ModelsModel,
+    model: ChosenModel,
     cwd: string,
     tree: string,
     signal: AbortSignal,
@@ -261,8 +273,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         cwd,
         env: agentEnv(env, { NYTE_TREE: tree }),
         resume: resumeId,
-        model: model.id,
-        thinking: pickThinking(turn.thinking, model.thinking),
+        model: sessionModel(turn, model),
         tools,
         signal,
         events:
@@ -341,7 +352,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const runConversationTurn = async (
     turn: Turn,
     harness: Harness,
-    model: ModelsModel,
+    model: ChosenModel,
     cwd: string,
     signal: AbortSignal,
     following?: Warm,
@@ -362,11 +373,11 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         progress: (item, kind, text) => turn.progress(item, kind, text),
         reportJob: (id, report) => turn.reportJob(id, report),
       };
-      const images = model.images === true;
+      const images = model.offered.images === true;
       let prompted = false;
       const work = async (): Promise<TurnOutcome> => {
         if (warm !== undefined && following === undefined) {
-          await session.configure(model.id, pickThinking(turn.thinking, model.thinking), signal);
+          await session.configure(sessionModel(turn, model), signal);
         }
         const start = async (): Promise<AgentPrompt> => ({
           ...(turn.cutOff === true
@@ -462,7 +473,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const runCompactionTurn = async (
     turn: Turn,
     harness: Harness,
-    model: ModelsModel,
+    model: ChosenModel,
     cwd: string,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -481,8 +492,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           cwd,
           env: agentEnv(env, { NYTE_TREE: tree }),
           ephemeral: true,
-          model: model.id,
-          thinking: pickThinking(turn.thinking, model.thinking),
+          model: { ...sessionModel(turn, model), modes: [] },
           signal,
           log,
         });
@@ -576,16 +586,15 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const harness = requireHarness(turn.model.provider);
 
       assertAllToolKinds(turn, harness.name);
-      const model = (await findModels(harness, signal)).find(
-        (offered) => offered.id === turn.model.id,
-      );
+      const found = resolveModes(await findModels(harness, signal), turn.model.id);
 
-      if (model === undefined) {
+      if (found === undefined) {
         throw new Error(
           `${harness.name} doesn't offer the model ${turn.model.id} any more. Choose another model, then send again.`,
         );
       }
 
+      const model: ChosenModel = { offered: found.model, modes: found.modes };
       const cwd = turn.chat.folder ?? home;
 
       try {
@@ -614,6 +623,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       await warmPool.closeAll();
     },
   };
+}
+
+function sessionModel(turn: Turn, { offered, modes }: ChosenModel): SessionModel {
+  return { id: offered.id, thinking: pickThinking(turn.thinking, offered.thinking), modes };
 }
 
 function movedPast(turn: Turn, warm: Warm): boolean {

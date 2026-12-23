@@ -4,7 +4,12 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import { beginTextEdit, draftAfterEdit, draftWithReturned } from "@nyte-ai/sdk/view";
+import {
+  beginTextEdit,
+  draftAfterEdit,
+  draftWithReturned,
+  MODEL_THINKING_LEVELS,
+} from "@nyte-ai/sdk/view";
 import type { EditedMessage, TextEdit } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { parseStagedFiles } from "../media/staged-files.ts";
@@ -116,7 +121,7 @@ const START_KEY = JSON.stringify(["start", "new"]);
 
 const StartChoiceSchema = Type.Object({
   model: Type.Object({ provider: Type.String(), id: Type.String() }),
-  thinking: Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+  thinking: Type.Enum([...MODEL_THINKING_LEVELS]),
 });
 
 type StartChoice = Static<typeof StartChoiceSchema>;

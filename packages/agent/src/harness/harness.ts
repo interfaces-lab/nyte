@@ -5,6 +5,7 @@ import type {
   ChatsLiveKind,
   ChatsOutcome,
   IdChat,
+  ModelsMode,
   ModelsModel,
   StoreFailure,
   StoreThinking,
@@ -82,13 +83,19 @@ export interface SessionEvents {
   woke(): void;
 }
 
+/** What to run on: a model the harness listed, with the level and modes chosen from what it offers. */
+export interface SessionModel {
+  readonly id: string;
+  readonly thinking?: StoreThinking;
+  readonly modes: readonly ModelsMode[];
+}
+
 export interface SessionOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
   readonly resume?: string;
   readonly ephemeral?: boolean;
-  readonly model: string;
-  readonly thinking?: StoreThinking;
+  readonly model: SessionModel;
   readonly tools?: Pick<AgentTools, "url" | "token">;
   readonly signal?: AbortSignal;
   readonly events?: SessionEvents;
@@ -106,11 +113,7 @@ export interface TurnSink {
 export interface HarnessSession {
   readonly id: string | undefined;
   readonly hasExited: boolean;
-  configure(
-    model: string,
-    thinking: StoreThinking | undefined,
-    signal?: AbortSignal,
-  ): Promise<void>;
+  configure(model: SessionModel, signal?: AbortSignal): Promise<void>;
   prompt(input: AgentPrompt, sink: TurnSink): Promise<void>;
   steer(input: AgentPrompt): Promise<boolean>;
   /** Whether closing the session would cut off work that goes on without a prompt. */

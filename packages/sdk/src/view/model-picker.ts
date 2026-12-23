@@ -59,6 +59,7 @@ export function modelRefFor(option: ModelOption, modes: readonly ModelMode[]): M
 export const MODE_LABELS: Readonly<Record<ModelMode, string>> = {
   fast: "Fast",
   daybreak: "Daybreak",
+  ultracode: "Ultracode",
 };
 
 export function supportedModes(
@@ -76,6 +77,8 @@ export const THINKING_LABELS: Readonly<Record<ModelThinkingLevel, string>> = {
   high: "High",
   xhigh: "Extra High",
   max: "Max",
+  ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 export function thinkingLevelsFor(option: ModelOption | undefined): readonly ModelThinkingLevel[] {

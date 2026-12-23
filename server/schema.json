@@ -5689,7 +5689,7 @@
       },
       "required": ["windows", "observed_at"]
     },
-    "models.Mode": { "type": "string", "enum": ["fast", "daybreak"] },
+    "models.Mode": { "type": "string", "enum": ["fast", "daybreak", "ultracode"] },
     "models.Model": {
       "type": "object",
       "properties": {
@@ -6292,7 +6292,7 @@
     },
     "store.Thinking": {
       "type": "string",
-      "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+      "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     },
     "store.Usage": {
       "type": "object",
@@ -7086,7 +7086,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "ec233d61db50",
+  "hash": "456698dc655f",
   "services": {
     "type": "object",
     "properties": {

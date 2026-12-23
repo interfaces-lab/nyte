@@ -29,10 +29,14 @@ const (
 	ThinkingHigh    Thinking = "high"
 	ThinkingXHigh   Thinking = "xhigh"
 	ThinkingMax     Thinking = "max"
+
+	// Levels only an agent such as Codex offers.
+	ThinkingUltra      Thinking = "ultra"
+	ThinkingPersistent Thinking = "persistent"
 )
 
 func (Thinking) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax, ThinkingUltra, ThinkingPersistent}}
 }
 
 type Chat struct {

@@ -120,7 +120,8 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
       {
         id: "fake-max",
         name: "Fake Max",
-        thinking: ["low", "xhigh"],
+        thinking: ["low", "xhigh", "ultra", "persistent"],
+        modes: ["fast"],
         default_thinking: "xhigh",
         steer: true,
       },
@@ -200,7 +201,7 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
   const openedSession = await dirtyClaude.open({
     cwd: tempFolder(),
     env: dirtyEnv,
-    model: "haiku",
+    model: { id: "haiku", modes: [] },
     log: () => undefined,
   });
   const sessionEnv = sanitized.sessions.at(-1)?.options.env;
@@ -324,6 +325,40 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
   }
 
   expect(blocked.records.slice(beforeBlocked)).toEqual([]);
+});
+
+test("a model's modes and levels reach the harness that offers them, and can be changed mid-chat", async () => {
+  expect(claudeListed.models.map(({ id, modes }) => [id, modes])).toEqual([
+    ["haiku", undefined],
+    ["opus", ["fast", "ultracode"]],
+  ]);
+  const claude = await openChat(claudeModel("opus-fast-ultracode"), { thinking: "high" });
+
+  expect((await rig.ask(claude.chat, claude.events, "hello")).run.status).toBe("completed");
+  const session = fake.sessions.at(-1);
+
+  expect(session?.options).toMatchObject({
+    model: "opus",
+    effort: "high",
+    settings: { fastMode: true, ultracode: true },
+  });
+  await rig.server.call("chats.update", {
+    chat: claude.chat,
+    model: claudeModel("opus-ultracode"),
+    thinking: "low",
+  });
+  await rig.ask(claude.chat, claude.events, "hello again");
+  expect(fake.sessions.at(-1)).toBe(session);
+  expect(session?.settings).toEqual([{ effortLevel: "low", fastMode: false, ultracode: true }]);
+
+  const openai = await openChat(codexModel("fake-max-fast"), { thinking: "ultra" });
+
+  await rig.ask(openai.chat, openai.events, "hello");
+  expect(codexCalls("turn/start").at(-1)?.params).toMatchObject({
+    model: "fake-max",
+    effort: "ultra",
+    serviceTier: "priority",
+  });
 });
 
 test("a chat that may use only some tools is refused", async () => {

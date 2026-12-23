@@ -207,6 +207,7 @@ describe("ModelPicker", () => {
       thinking: "low",
       fast: true,
       daybreak: false,
+      ultracode: false,
     });
     expect(open()).toBe(true);
   });

@@ -28,6 +28,7 @@ import type {
 } from "../providers/provider.ts";
 import { errorMessage, parseJson, record } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
+import { resolveModes } from "../model-modes.ts";
 import type { Turn } from "../turn.ts";
 import { accountStore, activeAccount } from "./accounts.ts";
 import type { Account, Accounts } from "./accounts.ts";
@@ -100,15 +101,7 @@ function findModel(
   provider: Provider,
   id: string,
 ): { readonly model: Model; readonly modes: readonly Mode[] } | undefined {
-  const exact = provider.models.find((model) => model.id === id);
-  if (exact !== undefined) return { model: exact, modes: [] };
-  for (const model of provider.models) {
-    if (!id.startsWith(`${model.id}-`)) continue;
-    const named = id.slice(model.id.length + 1).split("-");
-    const modes = (model.modes ?? []).filter((mode) => named.includes(mode));
-    if (modes.length > 0 && modes.join("-") === named.join("-")) return { model, modes };
-  }
-  return undefined;
+  return resolveModes(provider.models, id);
 }
 
 function toModelsModel(model: Model): ModelsModel {

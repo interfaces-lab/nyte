@@ -210,6 +210,7 @@ export function ModelPicker({
         thinking: next.thinking,
         fast: next.modes.includes("fast"),
         daybreak: next.modes.includes("daybreak"),
+        ultracode: next.modes.includes("ultracode"),
       },
     });
     onChange({ option, thinkingLevel: next.thinking, modes: next.modes });

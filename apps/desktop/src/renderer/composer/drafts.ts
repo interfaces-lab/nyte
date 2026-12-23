@@ -6,7 +6,7 @@ import { Value } from "typebox/value";
 import { useSyncExternalStore } from "react";
 import type { ComposerAttachment } from "./composer.tsx";
 import { shownText } from "../shared/message-references.ts";
-import { EMPTY_DRAFT, persistedDraft } from "@nyte-ai/sdk/view";
+import { EMPTY_DRAFT, MODEL_THINKING_LEVELS, persistedDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraft, ComposerView } from "@nyte-ai/sdk/view";
 
 const STORAGE_KEY = "nyte.desktop.drafts.v1";
@@ -79,9 +79,7 @@ const storedDraftSchema = Type.Object(
       Type.Object(
         {
           model: Type.Optional(Type.Object({ provider: Type.String(), id: Type.String() }, strict)),
-          thinking: Type.Optional(
-            Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
-          ),
+          thinking: Type.Optional(Type.Enum([...MODEL_THINKING_LEVELS])),
           answers: Type.Optional(Type.Enum(["chat", "code"])),
           worktree: Type.Optional(
             Type.Object({ from: Type.Optional(Type.String({ minLength: 1 })) }, strict),

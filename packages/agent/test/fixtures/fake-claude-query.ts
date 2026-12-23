@@ -18,6 +18,7 @@ export const FAKE_CLAUDE_MODELS: ModelInfo[] = [
     displayName: "Opus 5.5",
     description: "For complex work",
     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+    supportsFastMode: true,
   },
 ];
 
@@ -29,6 +30,7 @@ export interface FakeClaudeSession {
   closed: boolean;
   readonly closing: Promise<void>;
   readonly stoppedTasks: string[];
+  readonly settings: unknown[];
   took(count: number): Promise<void>;
   /** Sends what Claude Code sends on its own, with no message to answer. */
   sends(...events: Record<string, unknown>[]): void;
@@ -94,6 +96,7 @@ export function fakeClaude(): FakeClaude {
       closed: false,
       closing: closed.promise,
       stoppedTasks: [],
+      settings: [],
       sends: (...events) => events.forEach(push),
       async hook(input) {
         const matchers = options.hooks?.[input.hook_event_name] ?? [];
@@ -557,7 +560,9 @@ export function fakeClaude(): FakeClaude {
         session.stoppedTasks.push(task);
       },
       async setModel() {},
-      async applyFlagSettings() {},
+      async applyFlagSettings(settings) {
+        session.settings.push(settings);
+      },
       async initializationResult() {
         return { models: FAKE_CLAUDE_MODELS };
       },

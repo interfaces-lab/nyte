@@ -8,11 +8,13 @@ export const MODEL_THINKING_LEVELS = [
   "high",
   "xhigh",
   "max",
+  "ultra",
+  "persistent",
 ] as const;
 
 export type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
 
-export const MODEL_MODES = ["fast", "daybreak"] as const;
+export const MODEL_MODES = ["fast", "daybreak", "ultracode"] as const;
 
 export type ModelMode = (typeof MODEL_MODES)[number];
 

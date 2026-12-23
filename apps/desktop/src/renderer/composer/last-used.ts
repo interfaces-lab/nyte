@@ -1,5 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView } from "@nyte-ai/sdk/server";
+import { MODEL_THINKING_LEVELS } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { persisted } from "../lib/persisted.ts";
@@ -8,7 +9,7 @@ import type { ModelChoice } from "./harness.ts";
 
 const ChoiceType = Type.Object({
   model: Type.Object({ provider: Type.String(), id: Type.String() }),
-  thinking: Type.Optional(Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
+  thinking: Type.Optional(Type.Enum([...MODEL_THINKING_LEVELS])),
 });
 
 const LastUsedType = Type.Object({

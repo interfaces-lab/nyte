@@ -8,6 +8,8 @@ export const THINKING_LEVELS: readonly StoreThinking[] = [
   "high",
   "xhigh",
   "max",
+  "ultra",
+  "persistent",
 ];
 
 export function parseThinkingLevel(value: unknown): StoreThinking | undefined {

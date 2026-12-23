@@ -1,6 +1,6 @@
 import os from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ModelsMode, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
@@ -42,6 +42,7 @@ const NOT_INSTALLED =
 const SIGNED_OUT =
   "Codex isn't signed in. Run `codex login` in a terminal, then refresh the models.";
 
+const FAST_TIER = "priority";
 const START_TIMEOUT_MS = 30_000;
 const TOOL_TIMEOUT_S = 24 * 60 * 60;
 const CLOSE_GRACE_MS = 3000;
@@ -192,6 +193,11 @@ function toModel(model: Json): ModelsModel | undefined {
   const thinking = records(model["supportedReasoningEfforts"]).flatMap(
     (option) => parseThinkingLevel(option["reasoningEffort"]) ?? [],
   );
+  const modes: ModelsMode[] = records(model["serviceTiers"]).some(
+    (tier) => tier["id"] === FAST_TIER,
+  )
+    ? ["fast"]
+    : [];
   const preferred = parseThinkingLevel(model["defaultReasoningEffort"]);
 
   return {
@@ -200,6 +206,7 @@ function toModel(model: Json): ModelsModel | undefined {
     images: list(model["inputModalities"]).includes("image"),
     steer: true,
     ...(thinking.length === 0 ? {} : { thinking }),
+    ...(modes.length === 0 ? {} : { modes }),
     ...(preferred !== undefined && thinking.includes(preferred)
       ? { default_thinking: preferred }
       : {}),
@@ -232,7 +239,6 @@ interface ActiveTurn {
 async function startSession(command: string, session: SessionOptions): Promise<HarnessSession> {
   let activeTurn: ActiveTurn | undefined;
   let model = session.model;
-  let effort = thinkingToEffort(session.thinking);
   let threadId: string | undefined;
 
   const threads = trackThreads({
@@ -263,7 +269,7 @@ async function startSession(command: string, session: SessionOptions): Promise<H
   const openThread = async (): Promise<string> => {
     const shared = {
       cwd: session.cwd,
-      model: session.model,
+      model: session.model.id,
       sandbox: "danger-full-access",
       approvalPolicy: FULL_ACCESS_APPROVALS,
       approvalsReviewer: "user",
@@ -327,9 +333,8 @@ async function startSession(command: string, session: SessionOptions): Promise<H
     },
     stopTask: (id) => threads.stop(id),
 
-    async configure(requestedModel, thinking) {
-      model = requestedModel;
-      effort = thinkingToEffort(thinking);
+    async configure(requested) {
+      model = requested;
     },
 
     async prompt(promptInput, sink) {
@@ -353,13 +358,15 @@ async function startSession(command: string, session: SessionOptions): Promise<H
       void turn.turnIdDeferred.promise.catch(() => undefined);
 
       activeTurn = turn;
+      const effort = thinkingToEffort(model.thinking);
 
       try {
         const started = record(
           await rpcProcess.request("turn/start", {
             threadId,
             input: formatPromptInput(promptInput),
-            model,
+            model: model.id,
+            serviceTier: model.modes.includes("fast") ? FAST_TIER : null,
             ...(effort === undefined ? {} : { effort }),
             summary: "auto",
             cwd: session.cwd,
