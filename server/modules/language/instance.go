@@ -292,15 +292,13 @@ func (in *instance) initialize(ctx context.Context) {
 			Settings jsontext.Value `json:"settings"`
 		}{Settings: in.server.settings})
 	}
-	if errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE) {
-		// The server is gone, and wait says why.
+	if err != nil {
+		// A server that is gone can't be written to, and wait says why.
+		if !errors.Is(err, os.ErrClosed) && !errors.Is(err, syscall.EPIPE) {
+			in.fail(err.Error())
+		}
 		_ = in.cmd.Process.Kill()
 		<-in.done
-		return
-	}
-	if err != nil {
-		in.fail(err.Error())
-		_ = in.cmd.Process.Kill()
 		return
 	}
 

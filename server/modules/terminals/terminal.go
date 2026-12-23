@@ -40,8 +40,6 @@ type terminal struct {
 
 	returned chan struct{}
 	exited   chan struct{}
-	// drained closes after exited, once all the output is read.
-	drained chan struct{}
 
 	settleMu      sync.Mutex
 	settle        *time.Timer
@@ -160,7 +158,11 @@ func (term *terminal) closeResources() {
 }
 
 func (t *Terminals) run(term *terminal) {
-	go t.wait(term)
+	ended := make(chan struct{})
+	go func() {
+		t.wait(term)
+		close(ended)
+	}()
 	go t.follow(term)
 
 	raw, _ := term.master.SyscallConn()
@@ -222,7 +224,7 @@ func (t *Terminals) run(term *terminal) {
 		}
 	}
 
-	<-term.exited
+	<-ended
 
 	_ = term.master.Close()
 	term.stopSettle()
@@ -240,7 +242,7 @@ func (t *Terminals) run(term *terminal) {
 	term.finishScreen()
 	term.finishLog()
 	term.wake()
-	close(term.drained)
+	close(term.exited)
 }
 
 func (t *Terminals) follow(term *terminal) {
@@ -293,8 +295,6 @@ func (t *Terminals) wait(term *terminal) {
 	t.mu.Unlock()
 
 	t.changeStatus(term, (*statusSet).ended)
-
-	close(term.exited)
 }
 
 func (term *terminal) record(output []byte) {
