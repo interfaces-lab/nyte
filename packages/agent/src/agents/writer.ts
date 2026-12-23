@@ -70,7 +70,7 @@ const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u"
 const LOCATE_EVERY_MS = 20;
 const LOCATE_TRIES = 50;
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
-export function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
+function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
   const tool = NYTE_TOOL.exec(name)?.[1];
 
   return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
@@ -110,14 +110,15 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
     turn.progress(last.item, type, delta);
   };
 
-  const drainBufferedParts = (): ChatsPart[] => {
+  const drainBufferedParts = (): { readonly parts: ChatsPart[]; readonly shown: string[] } => {
     const parts = bufferedParts
       .filter((part) => part.text.trim() !== "")
       .map((part): ChatsPart => ({ type: part.type, text: part.text }));
+    const shown = bufferedParts.map((part) => part.item);
 
     bufferedParts = [];
 
-    return parts;
+    return { parts, shown };
   };
 
   const drainPendingUsage = (): StoreUsage | undefined => {
@@ -141,29 +142,31 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
       name: existingTool?.name ?? "tool",
       input: existingTool?.input ?? {},
     };
-    const parts = [...drainBufferedParts(), call];
+    const { parts, shown } = drainBufferedParts();
     const usage = drainPendingUsage();
 
     enqueueWrite(async () => {
-      await turn.append(parts, usage);
+      const child = await result.child;
+
+      await turn.append([...parts, call], usage, [...shown, id]);
       await turn.result({
         call: id,
         text: result.text,
         outcome: result.outcome,
         edits: edits.length === 0 ? undefined : edits,
-        child: await result.child,
+        child,
       });
     });
   };
 
   const flush = (): void => {
     if (textOnly) return;
-    const parts = drainBufferedParts();
+    const { parts, shown } = drainBufferedParts();
 
     if (parts.length === 0) return;
     const usage = drainPendingUsage();
 
-    enqueueWrite(() => turn.append(parts, usage));
+    enqueueWrite(() => turn.append(parts, usage, shown));
   };
 
   return {
@@ -223,11 +226,11 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
       const trimmed = summary.trim();
 
       if (trimmed === "") return;
-      const parts = drainBufferedParts();
+      const { parts, shown } = drainBufferedParts();
       const usage = parts.length > 0 ? drainPendingUsage() : undefined;
 
       enqueueWrite(async () => {
-        if (parts.length > 0) await turn.append(parts, usage);
+        if (parts.length > 0) await turn.append(parts, usage, shown);
         await turn.compact(trimmed);
       });
     },

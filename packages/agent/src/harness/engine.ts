@@ -271,6 +271,13 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             : {
                 subagent: (id, start) => subagents.open(id, start),
                 background: (id, report) => records.report(id, report),
+                commandEnded: ({ command, text, outcome }) =>
+                  void link
+                    ?.server(shutdown.signal)
+                    .then((server) => server.call("runs.report", { chat, command, text, outcome }))
+                    .catch((error: unknown) =>
+                      log(`a command's end couldn't be reported: ${errorMessage(error)}`),
+                    ),
                 woke: () => void followAwake(harness, chat),
               },
         log,

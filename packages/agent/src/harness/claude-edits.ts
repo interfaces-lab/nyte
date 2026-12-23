@@ -1,10 +1,9 @@
 import path from "node:path";
 import type { ChatsWrite } from "@nyte-ai/sdk/server";
-import { nonEmpty, num, record, records, str, strings } from "../read.ts";
+import { nonEmpty, record, records, str } from "../read.ts";
 import type { Json } from "../read.ts";
 import { readFileText } from "./harness.ts";
-
-const NO_NEWLINE = "\\";
+import { undoHunks } from "./hunks.ts";
 
 /** The files a call changed, from its structured result. */
 export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
@@ -55,35 +54,4 @@ function readCommandEdits(diff: Json, cwd: string): ChatsWrite[] {
 
     return before === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
   });
-}
-
-/** What a file held before the hunks, or undefined when it no longer holds what they wrote. */
-export function undoHunks(after: string, hunks: readonly Json[]): string | undefined {
-  const lines = after === "" ? [] : (after.match(/[^\n]*\n|[^\n]+$/gu) ?? []);
-  const before: string[] = [];
-  let at = 0;
-
-  for (const hunk of hunks) {
-    const added = num(hunk["newLines"]) ?? 0;
-    const start = (num(hunk["newStart"]) ?? 1) - (added === 0 ? 0 : 1);
-
-    if (start > at) before.push(...lines.slice(at, start));
-    at = Math.max(at, added === 0 && lines.length === 0 ? 0 : start);
-    const changes = strings(hunk["lines"]);
-
-    for (const [index, change] of changes.entries()) {
-      const kind = change[0];
-
-      if (kind === NO_NEWLINE) continue;
-      const line = `${change.slice(1)}${changes[index + 1]?.[0] === NO_NEWLINE ? "" : "\n"}`;
-
-      if (kind !== "-") {
-        if (lines[at] !== line) return undefined;
-        at += 1;
-      }
-      if (kind !== "+") before.push(line);
-    }
-  }
-
-  return [...before, ...lines.slice(at)].join("");
 }

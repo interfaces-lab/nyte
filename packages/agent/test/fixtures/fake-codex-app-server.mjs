@@ -13,6 +13,7 @@ let nextRequest = 0;
 let experimental = false;
 let steered;
 let interrupted;
+let terminated;
 let turns = 0;
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -52,7 +53,7 @@ const MODELS = [
 
 const item = (threadId, kind, value) => notify(`item/${kind}`, { threadId, item: value });
 const say = (threadId, id, text) => {
-  item(threadId, "started", { type: "agentMessage", id, text: "" });
+  item(threadId, "started", { type: "agentMessage", id, text: "", phase: "final_answer" });
   notify("item/agentMessage/delta", { threadId, itemId: id, delta: text });
   item(threadId, "completed", { type: "agentMessage", id, text });
 };
@@ -216,6 +217,81 @@ async function runTurn(threadId, turnId, text) {
     return;
   }
 
+  if (text.includes("team")) {
+    const cwd = threads.get(threadId);
+    const child = `child-${n}`;
+    const childTurn = `child-turn-${n}`;
+    const activity = (id, kind) => {
+      const value = { type: "subAgentActivity", id, kind, model: "fake-max", agentThreadId: child };
+
+      item(threadId, "started", { ...value, agentPath: "/root/fix_parser" });
+      item(threadId, "completed", { ...value, agentPath: "/root/fix_parser" });
+    };
+    const report = (answer) => {
+      const patch = {
+        type: "fileChange",
+        id: `child-patch-${n}`,
+        status: "inProgress",
+        changes: [{ path: join(cwd, "parser.txt"), kind: { type: "add" }, diff: "" }],
+      };
+
+      item(child, "started", patch);
+      writeFileSync(join(cwd, "parser.txt"), "fixed\n");
+      item(child, "completed", { ...patch, status: "completed" });
+      say(child, `child-msg-${n}`, answer);
+      usage(child);
+      activity(`done-${n}`, "completed");
+      complete(child, childTurn, "completed");
+    };
+
+    threads.set(child, cwd);
+    activity(`spawn-${n}`, "started");
+    notify("turn/started", { threadId: child, turn: { id: childTurn, status: "inProgress" } });
+    usage(threadId);
+
+    if (text.includes("wait for")) {
+      const waited = {
+        type: "collabAgentToolCall",
+        id: `wait-${n}`,
+        tool: "wait",
+        agentsStates: {},
+      };
+
+      item(threadId, "started", waited);
+      report("The parser is fixed.");
+      item(threadId, "completed", { ...waited, status: "completed" });
+      usage(threadId);
+      say(threadId, `msg-${n}-waited`, "It is fixed.");
+      usage(threadId);
+      complete(threadId, turnId, "completed");
+
+      return;
+    }
+    if (text.includes("stop")) {
+      const done = command(threadId, `exec-awaited-${n}`, "sleep 60", { processId: "awaited" });
+
+      await new Promise((resolve) => (interrupted = resolve));
+      done("", "failed", -1);
+      complete(threadId, turnId, "interrupted");
+      setTimeout(() => report("Still fixed it."), 200);
+
+      return;
+    }
+
+    const done = command(threadId, `exec-left-${n}`, "pnpm dev", { processId: "left" });
+
+    usage(threadId);
+    say(threadId, `msg-${n}-team`, "They are working.");
+    usage(threadId);
+    complete(threadId, turnId, "completed");
+    terminated = () => done("", "failed", -1);
+    if (text.includes("leave")) return;
+    setTimeout(() => report("The parser is fixed."), 200);
+    setTimeout(() => done("listening\n", "completed", 0), 1000);
+
+    return;
+  }
+
   if (text.includes("spawn")) {
     const collab = (id, tool, extra) => {
       const value = {
@@ -358,7 +434,16 @@ function handle({ id, method, params }) {
 
       return { result: { turnId: params.expectedTurnId } };
     }
+    case "thread/backgroundTerminals/terminate":
+      setImmediate(() => terminated?.());
+
+      return { result: { terminated: true } };
     case "turn/interrupt":
+      if (params.threadId.startsWith("child-")) {
+        complete(params.threadId, params.turnId, "interrupted");
+
+        return { result: {} };
+      }
       interrupted?.();
       interrupted = undefined;
 

@@ -2288,6 +2288,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       after?: IdEntry;
+      background?: boolean;
     };
     events: {
       run: StoreRun;
@@ -2311,6 +2312,7 @@ export interface Methods {
       call?: string;
       title?: string;
       task: string;
+      model?: string;
       background?: boolean;
     };
     events: {
@@ -2380,6 +2382,15 @@ export interface Methods {
     result: {
       text: string;
     };
+  };
+  "runs.report": {
+    params: {
+      chat: IdChat;
+      command: string;
+      text?: string;
+      outcome?: ChatsOutcome;
+    };
+    result: {};
   };
   "runs.result": {
     params: {
@@ -3251,6 +3262,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "runs.read": {
     "repeatable": true
   },
+  "runs.report": {},
   "runs.result": {},
   "runs.stop": {
     "repeatable": true

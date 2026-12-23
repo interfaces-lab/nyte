@@ -127,6 +127,52 @@ func TestAStoppedAgentKeepsTheProcessesItLeftWorking(t *testing.T) {
 	s.engine.Watch("runs.continue", params{"chat": s.chat}).Next().Equals("run.status", "running")
 }
 
+func TestASubagentGivenMoreToDoReportsAgain(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "model": params{"provider": "agent", "id": "big"}}).AssertOK()
+	s.say("go", "")
+	s.claims()
+	child := s.engine.Delegate(params{"chat": s.chat, "task": "one", "background": true, "model": "small"})
+	child.Equals("model.id", "small")
+	head := child.Reply("one is done")
+	child.Call("runs.finish", params{"told": true}).AssertOK()
+	child.End()
+
+	again := s.engine.Watch("runs.continue", params{"chat": child.Chat, "after": head, "background": true})
+	run := again.Next().String("run.id")
+	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": s.held.ID}).AssertOK()
+	s.engine.Call("runs.append", params{"run": run, "id": newID("entry"), "parts": []params{enginetest.Text("two is done")}}).AssertOK()
+	s.engine.Call("runs.finish", params{"run": run}).AssertOK()
+
+	next := s.engine.Claim()
+	next.Equals("chat.id", s.chat)
+	history := next.Decode[[]entry]("history")
+	if last := history[len(history)-1].Message; last.text() != "two is done" {
+		t.Errorf("the parent was told %q, want the second report", last.text())
+	}
+}
+
+func TestACommandAnAgentLeftRunningReportsItsEnd(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	s.held.Reply("it is running")
+	s.held.Finish()
+	s.engine.Call("runs.report", params{"chat": s.chat, "command": "pnpm test", "text": "3 failed", "outcome": "error"}).AssertOK()
+
+	told := s.engine.Claim()
+	told.Equals("chat.id", s.chat)
+	history := told.Decode[[]entry]("history")
+	if last := history[len(history)-1].Message.text(); !strings.Contains(last, "pnpm test") || !strings.Contains(last, "3 failed") {
+		t.Errorf("the chat was told %q, want the command and what it printed", last)
+	}
+}
+
 func TestASubagentCutOffWithItsAgentFailsAndItsParentIsTold(t *testing.T) {
 	t.Parallel()
 

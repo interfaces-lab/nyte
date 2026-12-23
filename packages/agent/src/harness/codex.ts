@@ -1,16 +1,13 @@
-import { randomUUID } from "node:crypto";
 import os from "node:os";
-import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ChatsWrite, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
 import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import type { AgentToolResult } from "../agents/writer.ts";
-import { list, nonEmpty, num, record, records, str, strings } from "../read.ts";
+import { list, nonEmpty, record, records, str, strings } from "../read.ts";
 import type { Json } from "../read.ts";
 import { VERSION } from "../version.ts";
 import type {
@@ -21,7 +18,9 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser, readFileText } from "./harness.ts";
+import { trackThreads, threadView } from "./codex-threads.ts";
+import type { ThreadView } from "./codex-threads.ts";
+import { classifyRunError, promptUser } from "./harness.ts";
 
 export interface CodexOptions {
   readonly executable?: string;
@@ -46,6 +45,7 @@ const SIGNED_OUT =
 const START_TIMEOUT_MS = 30_000;
 const TOOL_TIMEOUT_S = 24 * 60 * 60;
 const CLOSE_GRACE_MS = 3000;
+const COMMAND_GRACE_MS = 1000;
 
 const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
   contextWindowExceeded: "context_window",
@@ -222,12 +222,9 @@ function formatPromptInput(prompt: AgentPrompt): unknown[] {
 
 interface ActiveTurn {
   readonly sink: TurnSink;
-  readonly cwd: string;
+  readonly view: ThreadView;
   readonly completion: PromiseWithResolvers<void>;
   readonly turnIdDeferred: PromiseWithResolvers<string>;
-  readonly streamedItemIds: Set<string>;
-  readonly fileSnapshots: Map<string, Map<string, string>>;
-  readonly delegateCallByAgentThread: Map<string, string>;
   interrupted: boolean;
   lastError: Json | undefined;
 }
@@ -238,6 +235,12 @@ async function startSession(command: string, session: SessionOptions): Promise<H
   let effort = thinkingToEffort(session.thinking);
   let threadId: string | undefined;
 
+  const threads = trackThreads({
+    cwd: session.cwd,
+    main: () => threadId,
+    events: session.events,
+    request: (method, params) => rpcProcess.request(method, params),
+  });
   const rpcProcess = await connect(
     command,
     session.cwd,
@@ -246,9 +249,11 @@ async function startSession(command: string, session: SessionOptions): Promise<H
       onNotification(method, params) {
         const notification = record(params);
 
-        if (activeTurn === undefined || notification === undefined) return;
-        if (threadId !== undefined && str(notification["threadId"]) !== threadId) return;
-        handleNotification(activeTurn, method, notification);
+        if (notification === undefined) return;
+        threads.hear(method, notification, activeTurn?.view);
+        if (activeTurn === undefined || str(notification["threadId"]) !== threadId) return;
+        // WARNING: cleared here, not once the prompt returns, or what a subagent says next counts as heard in this turn.
+        if (handleTurnNotification(activeTurn, method, notification)) activeTurn = undefined;
       },
       onRequest: (method, params) => handleServerRequest(activeTurn, method, record(params) ?? {}),
     },
@@ -305,6 +310,7 @@ async function startSession(command: string, session: SessionOptions): Promise<H
     const exit = await rpcProcess.exited;
     const exitError = new Error(exitReason("Codex", exit));
 
+    threads.endAll("Codex stopped before this finished.");
     activeTurn?.turnIdDeferred.reject(exitError);
     activeTurn?.completion.reject(exitError);
   });
@@ -316,6 +322,10 @@ async function startSession(command: string, session: SessionOptions): Promise<H
     get hasExited() {
       return rpcProcess.hasExited;
     },
+    get busy() {
+      return !rpcProcess.hasExited && threads.working;
+    },
+    stopTask: (id) => threads.stop(id),
 
     async configure(requestedModel, thinking) {
       model = requestedModel;
@@ -332,12 +342,9 @@ async function startSession(command: string, session: SessionOptions): Promise<H
 
       const turn: ActiveTurn = {
         sink,
-        cwd: session.cwd,
+        view: threadView(sink.writer),
         completion: Promise.withResolvers<void>(),
         turnIdDeferred: Promise.withResolvers<string>(),
-        streamedItemIds: new Set(),
-        fileSnapshots: new Map(),
-        delegateCallByAgentThread: new Map(),
         interrupted: false,
         lastError: undefined,
       };
@@ -409,6 +416,10 @@ async function startSession(command: string, session: SessionOptions): Promise<H
       turn.interrupted = true;
       const turnId = await turn.turnIdDeferred.promise;
 
+      await Promise.race([
+        threads.endAwaitedCommands(),
+        sleep(COMMAND_GRACE_MS, undefined, { ref: false }),
+      ]);
       await rpcProcess.request("turn/interrupt", { threadId, turnId });
     },
 
@@ -416,74 +427,14 @@ async function startSession(command: string, session: SessionOptions): Promise<H
   };
 }
 
-function handleNotification(turn: ActiveTurn, method: string, notification: Json): void {
-  const { writer } = turn.sink;
-  const itemId = str(notification["itemId"]) ?? "";
-  const delta = str(notification["delta"]) ?? "";
-
+function handleTurnNotification(turn: ActiveTurn, method: string, notification: Json): boolean {
   switch (method) {
     case "turn/started": {
       const id = nonEmpty(record(notification["turn"])?.["id"]);
 
       if (id !== undefined) turn.turnIdDeferred.resolve(id);
-      break;
-    }
-    case "item/agentMessage/delta":
-      if (itemId !== "") turn.streamedItemIds.add(itemId);
-      writer.text(delta);
-      break;
-    case "item/reasoning/summaryPartAdded":
-      if (itemId !== "" && turn.streamedItemIds.has(`${itemId}:summary`)) writer.thinking("\n\n");
-      break;
-    case "item/reasoning/summaryTextDelta":
-      if (itemId !== "") {
-        turn.streamedItemIds.add(itemId);
-        turn.streamedItemIds.add(`${itemId}:summary`);
-      }
-      writer.thinking(delta);
-      break;
-    case "item/reasoning/textDelta":
-      if (itemId === "" || !turn.streamedItemIds.has(`${itemId}:summary`)) {
-        if (itemId !== "") turn.streamedItemIds.add(itemId);
-        writer.thinking(delta);
-      }
-      break;
-    case "item/commandExecution/outputDelta":
-    case "item/fileChange/outputDelta":
-      writer.toolOutput(itemId, delta);
-      break;
-    case "item/started": {
-      const startedItem = record(notification["item"]);
-      const id = nonEmpty(startedItem?.["id"]);
-      const tool = startedItem === undefined ? undefined : extractToolCall(startedItem);
 
-      if (id !== undefined && startedItem?.["type"] === "fileChange") {
-        turn.fileSnapshots.set(
-          id,
-          snapshotFiles(startedItem, nonEmpty(startedItem["cwd"]) ?? turn.cwd),
-        );
-      }
-      if (id !== undefined && tool !== undefined) writer.tool({ id, ...tool });
-      break;
-    }
-    case "item/completed":
-      handleItemCompleted(turn, record(notification["item"]));
-      break;
-    case "turn/plan/updated":
-      handlePlanUpdated(turn, notification);
-      break;
-    case "thread/tokenUsage/updated": {
-      const last = record(record(notification["tokenUsage"])?.["last"]);
-      const input = num(last?.["inputTokens"]) ?? 0;
-      const cached = num(last?.["cachedInputTokens"]) ?? 0;
-
-      writer.usage({
-        input: Math.max(0, input - cached),
-        output: num(last?.["outputTokens"]),
-        cache_read: cached,
-        cache_write: num(last?.["cacheWriteInputTokens"]),
-      });
-      break;
+      return false;
     }
     case "error": {
       const error = record(notification["error"]);
@@ -493,221 +444,15 @@ function handleNotification(turn: ActiveTurn, method: string, notification: Json
       } else {
         turn.lastError = error;
       }
-      break;
+
+      return false;
     }
     case "turn/completed":
       handleTurnCompleted(turn, record(notification["turn"]));
-      break;
-  }
-}
 
-function commandCall(item: Json): { readonly name: string; readonly input: Json } {
-  const cwd = nonEmpty(item["cwd"]);
-  const command = { command: item["command"], cwd };
-  const actions = records(item["commandActions"]);
-  const [action] = actions;
-  const file = nonEmpty(action?.["path"]);
-  const at = file === undefined || cwd === undefined ? file : path.resolve(cwd, file);
-
-  if (
-    file !== undefined &&
-    actions.every((each) => each["type"] === "read" && each["path"] === file)
-  ) {
-    return { name: "read", input: { path: at, ...command } };
-  }
-  if (actions.length !== 1) return { name: "shell", input: command };
-  if (action?.["type"] === "listFiles") return { name: "list", input: { path: at, ...command } };
-  if (action?.["type"] === "search" && nonEmpty(action["query"]) !== undefined) {
-    return { name: "search", input: { query: action["query"], path: at, ...command } };
-  }
-
-  return { name: "shell", input: command };
-}
-
-const NYTE_TOOL_BY_COLLAB_TOOL = new Map([
-  ["spawnAgent", "delegate"],
-  ["wait", "await"],
-  ["sendInput", "send"],
-  ["sendMessage", "send"],
-  ["followupTask", "send"],
-  ["interruptAgent", "stop"],
-  ["closeAgent", "stop"],
-]);
-
-const OUTCOME_BY_ENDED_AGENT_STATUS = new Map<string, AgentToolResult["outcome"]>([
-  ["completed", "ok"],
-  ["interrupted", "stopped"],
-  ["shutdown", "stopped"],
-  ["errored", "error"],
-  ["notFound", "error"],
-]);
-
-function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
-  switch (item["type"]) {
-    case "commandExecution":
-      return commandCall(item);
-    case "fileChange":
-      return {
-        name: "edit",
-        input: { path: str(records(item["changes"])[0]?.["path"]), changes: item["changes"] },
-      };
-    case "mcpToolCall":
-      return {
-        name: `mcp__${nonEmpty(item["server"]) ?? "mcp"}__${nonEmpty(item["tool"]) ?? "tool"}`,
-        input: record(item["arguments"]) ?? {},
-      };
-    case "dynamicToolCall":
-      return { name: nonEmpty(item["tool"]) ?? "tool", input: record(item["arguments"]) ?? {} };
-    case "collabAgentToolCall": {
-      const tool = nonEmpty(item["tool"]) ?? "agent";
-
-      return { name: NYTE_TOOL_BY_COLLAB_TOOL.get(tool) ?? tool, input: { task: item["prompt"] } };
-    }
-    case "webSearch":
-      return { name: "web_search", input: { query: item["query"] } };
-    case "imageView":
-      return { name: "read", input: { path: item["path"] } };
+      return true;
     default:
-      return undefined;
-  }
-}
-
-function handleItemCompleted(turn: ActiveTurn, item: Json | undefined): void {
-  const id = nonEmpty(item?.["id"]);
-
-  if (item === undefined || id === undefined) return;
-  const { writer } = turn.sink;
-
-  if (item["type"] === "agentMessage") {
-    if (!turn.streamedItemIds.has(id)) writer.text(str(item["text"]) ?? "");
-
-    return;
-  }
-
-  if (item["type"] === "reasoning") {
-    if (!turn.streamedItemIds.has(id)) writer.thinking(strings(item["summary"]).join("\n\n"));
-
-    return;
-  }
-
-  const tool = extractToolCall(item);
-
-  if (tool === undefined) return;
-  if (item["type"] === "collabAgentToolCall") {
-    const spawnCompleted = item["tool"] === "spawnAgent" && item["status"] === "completed";
-
-    if (spawnCompleted) {
-      writer.tool({ id, ...tool });
-      for (const thread of strings(item["receiverThreadIds"])) {
-        turn.delegateCallByAgentThread.set(thread, id);
-      }
-    }
-    for (const [thread, state] of Object.entries(record(item["agentsStates"]) ?? {})) {
-      const call = turn.delegateCallByAgentThread.get(thread);
-      const outcome = OUTCOME_BY_ENDED_AGENT_STATUS.get(str(record(state)?.["status"]) ?? "");
-
-      if (call === undefined || outcome === undefined) continue;
-      turn.delegateCallByAgentThread.delete(thread);
-      writer.toolResult(call, { text: str(record(state)?.["message"]) ?? "", outcome });
-    }
-    if (spawnCompleted) return;
-  }
-  const snapshot = turn.fileSnapshots.get(id);
-
-  writer.tool({ id, ...tool });
-  writer.toolResult(id, {
-    ...buildToolResult(item),
-    edits:
-      snapshot === undefined || str(item["status"]) !== "completed"
-        ? []
-        : readFileChangeEdits(item, nonEmpty(item["cwd"]) ?? turn.cwd, snapshot),
-  });
-}
-
-function snapshotFiles(item: Json, cwd: string): Map<string, string> {
-  const snapshot = new Map<string, string>();
-
-  for (const change of records(item["changes"])) {
-    const file = path.resolve(cwd, str(change["path"]) ?? "");
-    const text = readFileText(file);
-
-    if (text !== undefined) snapshot.set(file, text);
-  }
-
-  return snapshot;
-}
-
-function readFileChangeEdits(item: Json, cwd: string, snapshot: Map<string, string>): ChatsWrite[] {
-  return records(item["changes"]).flatMap((change) => {
-    const kind = record(change["kind"]);
-    const file = path.resolve(cwd, str(change["path"]) ?? "");
-    const moved = nonEmpty(kind?.["move_path"]);
-    const to = moved === undefined ? file : path.resolve(cwd, moved);
-    const edits: ChatsWrite[] =
-      to === file
-        ? [
-            {
-              path: file,
-              old_text: snapshot.get(file),
-              new_text: kind?.["type"] === "delete" ? undefined : readFileText(file),
-            },
-          ]
-        : [
-            { path: file, old_text: snapshot.get(file) },
-            { path: to, new_text: readFileText(to) },
-          ];
-
-    return edits.filter((edit) => edit.old_text !== undefined || edit.new_text !== undefined);
-  });
-}
-
-function handlePlanUpdated(turn: ActiveTurn, notification: Json): void {
-  const id = `plan_${randomUUID()}`;
-
-  turn.sink.writer.tool({
-    id,
-    name: "update_plan",
-    input: { plan: notification["plan"], explanation: notification["explanation"] },
-  });
-  turn.sink.writer.toolResult(id, { text: "Plan updated", outcome: "ok" });
-}
-
-function buildToolResult(item: Json): AgentToolResult {
-  const status = str(item["status"]);
-  const failed = status === "failed" || status === "declined";
-
-  switch (item["type"]) {
-    case "commandExecution": {
-      const exitCode = num(item["exitCode"]);
-
-      return {
-        text: str(item["aggregatedOutput"]) ?? "",
-        outcome: failed || (exitCode !== undefined && exitCode !== 0) ? "error" : "ok",
-      };
-    }
-    case "fileChange":
-      return {
-        text: records(item["changes"])
-          .map(
-            (change) =>
-              `${nonEmpty(record(change["kind"])?.["type"]) ?? "update"} ${str(change["path"]) ?? ""}`,
-          )
-          .join("\n"),
-        outcome: failed ? "error" : "ok",
-      };
-    case "mcpToolCall": {
-      const error = str(record(item["error"])?.["message"]);
-
-      return {
-        text: error ?? extractContentText(record(item["result"])?.["content"]),
-        outcome: failed || error !== undefined ? "error" : "ok",
-      };
-    }
-    default:
-      return {
-        text: JSON.stringify(item["result"] ?? item["action"] ?? status ?? ""),
-        outcome: failed ? "error" : "ok",
-      };
+      return false;
   }
 }
 

@@ -3,6 +3,7 @@ import type {
   ActivityAct,
   ActivityAction,
   ChatsLiveKind,
+  ChatsOutcome,
   IdChat,
   ModelsModel,
   StoreFailure,
@@ -38,6 +39,7 @@ export interface SubagentStart {
   readonly call?: string;
   readonly title: string;
   readonly task: string;
+  readonly model?: string;
   readonly background: boolean;
 }
 
@@ -63,11 +65,19 @@ export interface BackgroundReport {
   readonly msg?: string;
 }
 
+interface CommandEnd {
+  readonly command: string;
+  readonly text: string;
+  readonly outcome?: ChatsOutcome;
+}
+
 /** What a session tells, whether or not a prompt of its own is going. */
 export interface SessionEvents {
   /** A subagent started, or one that had ended goes on. */
   subagent(id: string, start: SubagentStart): SubagentChat;
   background(id: string, report: BackgroundReport | undefined): void;
+  /** A command left running has ended, and the agent won't go on by itself. */
+  commandEnded(ended: CommandEnd): void;
   /** The agent began a turn nobody prompted, which `follow` takes up. */
   woke(): void;
 }

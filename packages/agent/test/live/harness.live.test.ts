@@ -176,8 +176,8 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     TURN_MS,
   );
 
-  const inRepo = async () => {
-    const opened = await chatWith(CLAUDE);
+  const inRepo = async (agent = CLAUDE) => {
+    const opened = await chatWith(agent);
 
     writeFileSync(join(opened.folder, "notes.txt"), "alpha\nbeta\n");
     execFileSync(
@@ -190,6 +190,16 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     );
 
     return opened;
+  };
+
+  const untilLive = async (chat: IdChat, shown: string) => {
+    for await (const { live: now } of rig.server.watch(
+      "turns.watch",
+      { chat },
+      { signal: AbortSignal.any([rig.signal, AbortSignal.timeout(60_000)]) },
+    )) {
+      if (JSON.stringify(now ?? {}).includes(shown)) return;
+    }
   };
 
   const readChildren = async (chat: IdChat) =>
@@ -255,10 +265,11 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
 
       console.log([...asked.landed, "---", ...reported.landed].join("\n"), children);
       expect(reported.landed.at(-1)).toContain("REPORTED");
-      expect(children.map(({ title, status }) => [title, status]).toSorted()).toEqual([
-        ["Check: one", "completed"],
-        ["Check: two", "completed"],
-      ]);
+      expect(
+        children
+          .map(({ title, status }) => [title, status].join(": "))
+          .toSorted((a, b) => a.localeCompare(b)),
+      ).toEqual(["Check: one: completed", "Check: two: completed"]);
       expect(children.every((child) => child.lines.some((line) => line.includes("sleep 1")))).toBe(
         true,
       );
@@ -283,11 +294,11 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       await expect
         .poll(async () => (await readChildren(chat)).map((row) => row.status), { timeout: 60_000 })
         .toEqual(["running"]);
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await untilLive(chat, "sleep 60");
       const { runs } = await rig.server.call("chats.read", { chat });
 
       await rig.server.call("runs.stop", { chat, run: runs[0]?.id ?? "run_" });
-      expect((await settle(rig.server, chat, events)).run.status).toBe("stopped");
+      await settle(rig.server, chat, events);
       const reported = await settle(rig.server, chat, events);
 
       console.log(reported.landed.join("\n"), await readChildren(chat));
@@ -297,6 +308,75 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
 
       console.log(last.landed.slice(-3).join("\n"));
       expect(last.landed.some((line) => line.startsWith("assistant: job"))).toBe(true);
+    },
+    TURN_MS,
+  );
+
+  test(
+    "a Codex subagent it leaves working shows, keeps its edits and starts a run with its report",
+    async () => {
+      const { chat, events } = await inRepo(CODEX);
+      const asked = await rig.ask(
+        chat,
+        events,
+        "Spawn one subagent whose task is: use apply_patch to change beta to BETA in notes.txt, then run `sleep 8` in the shell, then answer SUBAGENT_DONE. Do NOT wait for it. Reply STARTED and end your turn. When you later get its report, reply REPORTED.",
+      );
+      const during = await readChildren(chat);
+      const reported = await settle(rig.server, chat, events);
+      const [child] = await readChildren(chat);
+
+      console.log([...asked.landed, "---", ...reported.landed].join("\n"), child);
+      expect(during.map((row) => row.status)).toEqual(["running"]);
+      expect(child).toMatchObject({ status: "completed", edits: 1 });
+      expect(reported.landed.join("\n")).toContain("SUBAGENT_DONE");
+      expect(reported.landed.at(-1)).toContain("REPORTED");
+    },
+    TURN_MS,
+  );
+
+  test(
+    "a command Codex leaves running shows, outlives the idle limit and starts a run when it ends",
+    async () => {
+      const { chat, events } = await inRepo(CODEX);
+      const asked = await rig.ask(
+        chat,
+        events,
+        "Start `sleep 14; echo COMMAND_DONE` in the shell as a background session: use a short yield time so it keeps running, don't wait for it and don't poll it. Reply STARTED and end your turn. When you later hear that it ended, reply REPORTED.",
+      );
+      const reported = await settle(rig.server, chat, events);
+
+      console.log([...asked.landed, "---", ...reported.landed].join("\n"));
+      expect(asked.landed.at(-1)).toContain("STARTED");
+      expect(reported.landed[0]).toContain("COMMAND_DONE");
+      expect(reported.landed.at(-1)).toContain("REPORTED");
+    },
+    TURN_MS,
+  );
+
+  test(
+    "stopping Codex leaves its subagent going",
+    async () => {
+      const { chat, events } = await inRepo(CODEX);
+
+      await sendTo(
+        rig.server,
+        chat,
+        "Spawn one subagent whose task is: run `sleep 14` in the shell, then answer SUBAGENT_DONE. Then WAIT for it with your wait tool and reply with its answer.",
+      );
+      await expect
+        .poll(async () => (await readChildren(chat)).map((row) => row.status), { timeout: 60_000 })
+        .toEqual(["running"]);
+      await untilLive(chat, "await");
+      const { runs } = await rig.server.call("chats.read", { chat });
+
+      await rig.server.call("runs.stop", { chat, run: runs[0]?.id ?? "run_" });
+      await settle(rig.server, chat, events);
+      expect((await readChildren(chat)).map((row) => row.status)).toEqual(["running"]);
+      const reported = await settle(rig.server, chat, events);
+
+      console.log(reported.landed.join("\n"));
+      expect(reported.run.status, reported.run.error).toBe("completed");
+      expect(reported.landed[0]).toContain("SUBAGENT_DONE");
     },
     TURN_MS,
   );

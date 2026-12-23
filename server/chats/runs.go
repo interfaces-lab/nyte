@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,8 +77,16 @@ type (
 	}
 	continueParams struct {
 		api.Object
-		Chat  id.Chat   `json:"chat"`
-		After *id.Entry `json:"after,omitzero" jsonschema:"where the chat must still stand; without it the run goes on from wherever the chat is"`
+		Chat       id.Chat   `json:"chat"`
+		After      *id.Entry `json:"after,omitzero" jsonschema:"where the chat must still stand; without it the run goes on from wherever the chat is"`
+		Background bool      `json:"background,omitzero" jsonschema:"the chat is a subagent's from runs.delegate, whose agent gave it more to do; its next report goes to the parent chat too"`
+	}
+	reportParams struct {
+		api.Object
+		Chat    id.Chat `json:"chat"`
+		Command string  `json:"command"`
+		Text    string  `json:"text,omitzero" jsonschema:"what it printed"`
+		Outcome Outcome `json:"outcome,omitzero"`
 	}
 	delegateParams struct {
 		api.Object
@@ -85,6 +94,7 @@ type (
 		Call       string  `json:"call,omitzero" jsonschema:"the call that started it, so the call shows the subagent's chat; leave it out when no one call did, as for the agents of a workflow"`
 		Title      string  `json:"title,omitzero"`
 		Task       string  `json:"task"`
+		Model      string  `json:"model,omitzero" jsonschema:"the model it runs on, of the parent's provider; the parent's own unless given"`
 		Background bool    `json:"background,omitzero" jsonschema:"the call doesn't wait for the subagent, whose report goes to the chat as a message"`
 	}
 	holdParams struct {
@@ -189,7 +199,23 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 		} else if live {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s already has a live run", p.Chat)
 		}
-		run, startErr := store.StartContinuation(ctx, tx, id.NewRun(), p.Chat, *chat.Head)
+		start := store.StartContinuation
+		if chat.Parent != nil {
+			latest, _, err := store.LatestRun(ctx, tx, p.Chat)
+			if err != nil {
+				return store.Run{}, store.Chat{}, err
+			}
+			if latest.Inner {
+				start = store.StartInner
+			}
+			if p.Background {
+				chat.Parent.Background, chat.Parent.Reported = true, false
+				if err := store.SetParent(ctx, tx, chat.ID, *chat.Parent); err != nil {
+					return store.Run{}, store.Chat{}, err
+				}
+			}
+		}
+		run, startErr := start(ctx, tx, id.NewRun(), p.Chat, *chat.Head)
 		return run, chat, startErr
 	})
 	if err != nil {
@@ -218,13 +244,17 @@ func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegatePa
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s has had no run, so nothing in it started a subagent", p.Chat)
 		}
 		parentRun = latest.ID
+		model := cmp.Or(latest.Model, parent.Model)
+		if model != nil && p.Model != "" {
+			model = &store.Model{Provider: model.Provider, ID: p.Model}
+		}
 		now := time.Now().UTC()
 		chat := store.Chat{
 			ID:        id.NewChat(),
 			Title:     titleFrom(cmp.Or(p.Title, p.Task)),
 			Folder:    parent.Folder,
 			Project:   parent.Project,
-			Model:     cmp.Or(latest.Model, parent.Model),
+			Model:     model,
 			Thinking:  parent.Thinking,
 			Parent:    &store.Parent{Chat: parent.ID, Run: latest.ID, Call: p.Call, Background: p.Background},
 			Tools:     parent.Tools,
@@ -473,6 +503,21 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		}
 		return api.None{}, ctx.Err()
 	}
+}
+
+// reportCommand tells a chat that a command its external agent left running has
+// ended, as ReportJob does for the server's own.
+func (c *Chats) reportCommand(ctx context.Context, _ api.Engine, p reportParams) (api.None, error) {
+	code, note := 0, "It ended."
+	switch p.Outcome {
+	case OutcomeError:
+		code, note = 1, "It failed."
+	case OutcomeStopped:
+		code, note = -1, "It was stopped."
+	default:
+	}
+	job := Job{ID: id.NewTerminal(), Command: p.Command}
+	return api.None{}, c.ReportJob(ctx, p.Chat, job, code, strings.TrimSpace(fmt.Sprintf("[background command ended] %s\n$ %s\n%s", note, p.Command, p.Text)))
 }
 
 // keepRun leaves the processes a stopping run's hold names alone: the agent's

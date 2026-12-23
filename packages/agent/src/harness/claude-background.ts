@@ -28,7 +28,7 @@ interface Task {
 }
 
 /** Something that worked in the background and ended, which Claude then answers by itself. */
-export interface Finished {
+interface Finished {
   readonly kind: "subagent" | BackgroundReport["kind"];
   readonly title: string;
   readonly text: string;

@@ -99,7 +99,8 @@ export interface Turn {
   progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
   retrying(attempt: number, delayMs: number, reason: string): void;
   reportJob(id: string, report: JobReport): void;
-  append(parts: ChatsPart[], usage?: StoreUsage): Promise<ChatsEntry>;
+  /** Saves a message. `shown` names the progress items it is made of, which it takes the place of. */
+  append(parts: ChatsPart[], usage?: StoreUsage, shown?: readonly string[]): Promise<ChatsEntry>;
   compact(summary: string): Promise<ChatsEntry>;
   result(result: ToolResult): Promise<ChatsEntry>;
   callTool(call: string): Promise<ChatsMessage>;
@@ -160,6 +161,18 @@ export function openTurn(
 
     await progressOnTheWire;
     await Promise.allSettled([...jobEntries.values()].map((entry) => entry.settled));
+  };
+
+  const settleProgress = async (saved: readonly string[]): Promise<void> => {
+    for (const item of saved) {
+      pendingProgress.delete(item);
+      pendingProgress.delete(`tool_input:${item}`);
+    }
+    if (pendingProgress.size === 0) {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+    }
+    await progressOnTheWire;
   };
 
   const advanceLatestEntry = (entry: ChatsEntry): ChatsEntry => {
@@ -306,8 +319,8 @@ export function openTurn(
         })();
       },
 
-      async append(parts, usage) {
-        await drainProgress();
+      async append(parts, usage, shown) {
+        await (shown === undefined ? drainProgress() : settleProgress(shown));
         const id: IdEntry = `entry_${randomUUIDv7()}`;
 
         return advanceLatestEntry(
@@ -332,7 +345,7 @@ export function openTurn(
       },
 
       async result(result) {
-        await drainProgress();
+        await settleProgress([result.call]);
 
         return advanceLatestEntry(
           (await server.call("runs.result", { run: runId, ...result }, { signal: claimSignal }))

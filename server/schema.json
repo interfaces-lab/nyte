@@ -2449,6 +2449,10 @@
             "after": {
               "$ref": "#/$defs/id.Entry",
               "description": "where the chat must still stand; without it the run goes on from wherever the chat is"
+            },
+            "background": {
+              "type": "boolean",
+              "description": "the chat is a subagent's from runs.delegate, whose agent gave it more to do; its next report goes to the parent chat too"
             }
           },
           "required": ["chat"],
@@ -2500,6 +2504,10 @@
             },
             "title": { "type": "string" },
             "task": { "type": "string" },
+            "model": {
+              "type": "string",
+              "description": "the model it runs on, of the parent's provider; the parent's own unless given"
+            },
             "background": {
               "type": "boolean",
               "description": "the call doesn't wait for the subagent, whose report goes to the chat as a message"
@@ -2673,6 +2681,27 @@
       "additionalProperties": false,
       "callers": ["engine"],
       "repeatable": true
+    },
+    "runs.report": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "command": { "type": "string" },
+            "text": { "type": "string", "description": "what it printed" },
+            "outcome": { "$ref": "#/$defs/chats.Outcome" }
+          },
+          "required": ["chat", "command"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Tell a chat that a command its external agent left running has ended. The message joins the chat's run in progress, or starts one, as the end of a job the server ran does. For an agent that doesn't go on by itself when a command ends.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
     },
     "runs.result": {
       "type": "object",
@@ -6932,6 +6961,7 @@
     "runs.keep",
     "runs.progress",
     "runs.read",
+    "runs.report",
     "runs.result",
     "runs.stop",
     "runs.take",
@@ -7056,7 +7086,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "f50b3612f2eb",
+  "hash": "ec233d61db50",
   "services": {
     "type": "object",
     "properties": {

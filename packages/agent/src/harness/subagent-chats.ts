@@ -72,7 +72,11 @@ export function subagentChats(options: {
         const resumed = await before?.opened;
 
         if (resumed !== undefined) {
-          await continueChat(manager, { chat: resumed, after: before?.lastEntry }, engine);
+          await continueChat(
+            manager,
+            { chat: resumed, after: before?.lastEntry, background: start.background },
+            engine,
+          );
 
           return;
         }
@@ -84,6 +88,7 @@ export function subagentChats(options: {
             chat: (await parent?.opened) ?? chat,
             call: start.call,
             title: start.title,
+            model: start.model,
             task: start.task,
             background: start.background,
           },
