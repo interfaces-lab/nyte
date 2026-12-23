@@ -375,9 +375,10 @@ SELECT
 	CAST(coalesce(part.value ->> '$.name', '') AS TEXT) AS name,
 	CAST(coalesce(part.value ->> '$.mime', '') AS TEXT) AS mime,
 	CAST(coalesce(part.value ->> '$.size', 0) AS INTEGER) AS size
-FROM entries, json_each(entries.body, '$.parts') AS part
+FROM entries INDEXED BY entries_with_files, json_each(entries.body, '$.parts') AS part
 WHERE entries.chat = sqlc.arg(chat)
 	AND entries.role IN ('user', 'tool')
+	AND instr(entries.body, '"type":"file"') > 0
 	AND part.value ->> '$.type' = 'file'
 	AND part.value ->> '$.path' = CAST(sqlc.arg(path) AS TEXT)
 ORDER BY entries.number DESC, part.key DESC
