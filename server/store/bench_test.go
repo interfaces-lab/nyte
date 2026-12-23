@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -199,7 +200,16 @@ func BenchmarkStore(b *testing.B) {
 		{"RowsByID/one", func(from store.Reader) (int, error) { return size(store.RowsByID(ctx, from, []id.Chat{s.big})) }},
 		{"BusyFolders", func(from store.Reader) (int, error) { n, err := store.BusyFolders(ctx, from); return len(n) + 1, err }},
 		{"ChatsByFolder", func(from store.Reader) (int, error) { n, err := store.ChatsByFolder(ctx, from); return len(n), err }},
-		{"OutlineTail", func(from store.Reader) (int, error) {
+		{"OutlineTail/unheld", func(from store.Reader) (int, error) {
+			path, _, err := store.ReadOutlineTail(ctx, from, s.big, s.tip, 20)
+			return len(path), err
+		}},
+		{"Outline/unheld", func(from store.Reader) (int, error) {
+			path, _, err := store.ReadOutlineTail(ctx, from, s.big, s.tip, math.MaxInt)
+			return len(path), err
+		}},
+		{"Outline/held", func(from store.Reader) (int, error) { return size(store.Outline(ctx, from, s.big, s.tip)) }},
+		{"OutlineTail/held", func(from store.Reader) (int, error) {
 			path, _, err := store.OutlineTail(ctx, from, s.big, s.tip, 20)
 			return len(path), err
 		}},

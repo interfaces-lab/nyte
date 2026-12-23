@@ -76,6 +76,8 @@ type Store struct {
 	chatSeqMu sync.RWMutex
 	chatSeq   map[id.Chat]Sequence
 
+	outlines *outlines
+
 	chatWatchers  waiters[id.Chat]
 	queueWatchers waiters[struct{}]
 	deskWatchers  waiters[struct{}]
@@ -115,6 +117,7 @@ type writeReq struct {
 
 type Tx struct {
 	write    *db.Queries
+	outlines outlineReader
 	at       time.Time
 	now      string
 	latest   Sequence
@@ -140,7 +143,8 @@ type touched struct {
 }
 
 type Snapshot struct {
-	read *db.Queries
+	read     *db.Queries
+	outlines outlineReader
 }
 
 type Sequence int64
@@ -157,6 +161,8 @@ type waiting struct {
 
 type Reader interface {
 	queries() *db.Queries
+	// outlined says whether the reader sees writes not committed yet.
+	outlined() (from outlineReader, uncommitted bool)
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -233,6 +239,7 @@ func open(ctx context.Context, path string) (*Store, error) {
 		read:         db.New(readStmts),
 		maxReadConns: readersKept - readersKept/2,
 		chatSeq:      map[id.Chat]Sequence{},
+		outlines:     newOutlines(),
 		written:      make(chan struct{}),
 		rebuilt:      rebuilt,
 	}
@@ -532,6 +539,7 @@ func (s *Store) commit(first *writeReq) {
 		close(first.done)
 		return
 	}
+	defer s.outlines.settle()
 	batch := []*writeReq{first}
 	began := time.Now()
 	_, failed := s.wdb.ExecContext(context.Background(), "BEGIN IMMEDIATE")
@@ -581,6 +589,7 @@ func (s *Store) commit(first *writeReq) {
 			delete(s.chatSeq, chat)
 		}
 		s.chatSeqMu.Unlock()
+		s.outlines.forget(tx.deleted)
 	}
 
 	s.held(began, batch...)
@@ -593,7 +602,7 @@ func (s *Store) commit(first *writeReq) {
 }
 
 func (s *Store) execReq(req *writeReq, now time.Time, latest Sequence) {
-	req.tx = Tx{write: s.writeQueries, at: now, now: timestamp(now), latest: latest, forgetting: s.Forget}
+	req.tx = Tx{write: s.writeQueries, outlines: s.outlines.reader(), at: now, now: timestamp(now), latest: latest, forgetting: s.Forget}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			req.panicked, req.panicVal = true, recovered
@@ -628,6 +637,7 @@ func (s *Store) savepoint(req *writeReq, now time.Time, latest Sequence) error {
 }
 
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
+	outlines := s.outlines.reader()
 	rc, err := s.getReadConn(ctx)
 	if err != nil {
 		return err
@@ -644,7 +654,7 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 		s.putReadConn(rc)
 	}()
 
-	return read(&Snapshot{read: db.New(rc)})
+	return read(&Snapshot{read: db.New(rc), outlines: outlines})
 }
 
 func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
@@ -810,6 +820,10 @@ func (Sequence) JSONSchema() *jsonschema.Schema {
 func (s *Store) queries() *db.Queries    { return s.read }
 func (t *Tx) queries() *db.Queries       { return t.write }
 func (s *Snapshot) queries() *db.Queries { return s.read }
+
+func (s *Store) outlined() (outlineReader, bool)    { return s.outlines.reader(), false }
+func (t *Tx) outlined() (outlineReader, bool)       { return t.outlines, true }
+func (s *Snapshot) outlined() (outlineReader, bool) { return s.outlines, false }
 
 func (t *Tx) bump() Sequence {
 	t.sequence = t.latest + 1

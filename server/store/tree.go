@@ -78,6 +78,7 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 	}
 
 	node := Node[T]{ID: entry, Chat: chat, Number: int(number), Parent: parent, Run: run, At: time.Now().UTC(), Sequence: Sequence(sequence), Body: body}
+	tx.outlines.from.wrote(chat, node.Number)
 	err = tx.write.InsertEntry(ctx, db.InsertEntryParams{
 		ID:       node.ID,
 		Chat:     chat,
@@ -116,10 +117,44 @@ func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Ou
 	return outlined, err
 }
 
-// OutlineTail reads the path to tip from where its last maxTurns turns start.
-// It guesses how many of the chat's entries hold them, because the branches
-// beside the path are read with it, and reads more when that was too few.
+// OutlineTail reads the path to tip from where its last maxTurns turns start,
+// and says whether more came before.
 func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
+	outlines, uncommitted := from.outlined()
+	held := outlines.get(chat)
+	if len(held.ids) == 0 && maxTurns < math.MaxInt {
+		return readOutlineTail(ctx, from, chat, tip, maxTurns)
+	}
+	for {
+		if at := held.find(tip); at >= 0 {
+			return held.path(at, maxTurns)
+		}
+		rows, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, After: int64(held.last()), Count: -1})
+		if err != nil {
+			return nil, false, err
+		}
+		grown, whole, err := held.grow(rows)
+		if err != nil {
+			return nil, false, err
+		}
+		at := grown.find(tip)
+		if len(held.ids) > 0 && (at < 0 || !whole) {
+			held = columns{}
+			continue
+		}
+		if at < 0 {
+			return nil, false, nil
+		}
+		outlines.put(chat, grown, uncommitted)
+		return grown.path(at, maxTurns)
+	}
+}
+
+// readOutlineTail is OutlineTail for a chat whose outline isn't held, which
+// opening the chat isn't worth reading whole. It guesses how many of the chat's
+// entries hold the turns, because the branches beside the path are read with
+// it, and reads more when that was too few.
+func readOutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
 	for count := max(128, 9*min(maxTurns, math.MaxInt32)); ; count *= 4 {
 		before, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, Count: int64(count)})
 		if err != nil || len(before) == 0 {

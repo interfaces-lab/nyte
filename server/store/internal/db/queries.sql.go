@@ -1799,15 +1799,16 @@ SELECT
 	entry_outlines.number,
 	CAST(entry_outlines.role AS TEXT) AS role
 FROM entry_outlines
-WHERE entry_outlines.chat = ?1 AND entry_outlines.number <= (
-	SELECT entries.number FROM entries WHERE entries.id = ?2 AND entries.chat = ?1
+WHERE entry_outlines.chat = ?1 AND entry_outlines.number > ?2 AND entry_outlines.number <= (
+	SELECT entries.number FROM entries WHERE entries.id = ?3 AND entries.chat = ?1
 )
 ORDER BY entry_outlines.number DESC
-LIMIT ?3
+LIMIT ?4
 `
 
 type OutlineBeforeParams struct {
 	Chat  id.Chat
+	After int64
 	Tip   id.Entry
 	Count int64
 }
@@ -1821,7 +1822,12 @@ type OutlineBeforeRow struct {
 }
 
 func (q *Queries) OutlineBefore(ctx context.Context, arg OutlineBeforeParams) ([]OutlineBeforeRow, error) {
-	rows, err := q.db.QueryContext(ctx, outlineBefore, arg.Chat, arg.Tip, arg.Count)
+	rows, err := q.db.QueryContext(ctx, outlineBefore,
+		arg.Chat,
+		arg.After,
+		arg.Tip,
+		arg.Count,
+	)
 	if err != nil {
 		return nil, err
 	}

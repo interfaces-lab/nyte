@@ -170,6 +170,7 @@ func TakeBack(ctx context.Context, tx *Tx, run Run, messages []Item, head *id.En
 	if err := tx.write.DeleteRun(ctx, run.ID); err != nil {
 		return err
 	}
+	tx.outlines.from.cutting(run.Chat)
 	return tx.write.DeleteRunEntries(ctx, run.ID)
 }
 

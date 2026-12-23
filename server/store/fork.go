@@ -15,6 +15,8 @@ func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Cha
 	}
 	sequence := tx.touch(to)
 
+	tx.outlines.from.wrote(to, 1)
+
 	entries := make(map[id.Entry]id.Entry, len(rows))
 	runs := map[id.Run]id.Run{}
 	var parent *id.Entry

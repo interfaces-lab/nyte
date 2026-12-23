@@ -349,7 +349,7 @@ SELECT
 	entry_outlines.number,
 	CAST(entry_outlines.role AS TEXT) AS role
 FROM entry_outlines
-WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number <= (
+WHERE entry_outlines.chat = sqlc.arg(chat) AND entry_outlines.number > sqlc.arg(after) AND entry_outlines.number <= (
 	SELECT entries.number FROM entries WHERE entries.id = sqlc.arg(tip) AND entries.chat = sqlc.arg(chat)
 )
 ORDER BY entry_outlines.number DESC

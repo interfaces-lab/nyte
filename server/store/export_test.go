@@ -9,6 +9,8 @@ import (
 	"modernc.org/libc"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/interfaces-lab/nyte/server/internal/id"
 )
 
 func (s *Store) WaitQueued(n int) {
@@ -149,4 +151,24 @@ func (s *Store) FailedRebuild(why error) {
 		s.rebuilt = why
 		return nil
 	})
+}
+
+// ReadOutlineTail is OutlineTail without the outlines held in memory.
+func ReadOutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
+	return readOutlineTail(ctx, from, chat, tip, maxTurns)
+}
+
+func (s *Store) OutlinesHeld(chat id.Chat) (ofChat, total int) {
+	s.outlines.mu.Lock()
+	defer s.outlines.mu.Unlock()
+	if held := s.outlines.chats[chat]; held != nil {
+		ofChat = len(held.ids)
+	}
+	return ofChat, s.outlines.total
+}
+
+const OutlinesHeldMost = outlinesHeld
+
+func (s *Store) HoldOutline(chat id.Chat, entries int) {
+	s.outlines.reader().put(chat, columns{ids: make([]id.Entry, entries)}, false)
 }
