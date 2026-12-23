@@ -430,11 +430,16 @@ func TestEveryQueryReadsEntriesAndRunsThroughAnIndex(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
+		recursive := map[int]bool{}
 		for _, step := range plan {
 			scans := strings.HasPrefix(step.Detail, "SCAN entries") || strings.HasPrefix(step.Detail, "SCAN runs")
 			if reads, allowed := scansAllowed[name]; scans && (!allowed || !strings.Contains(step.Detail, reads)) {
 				t.Errorf("%s: %q reads every row of a table that grows with every chat. Give it an index in a migration in store/migrations, or, when the scan is bounded, add it to scansAllowed with why", name, step.Detail)
 			}
+			if recursive[step.Parent] && strings.HasPrefix(step.Detail, "SEARCH entries") && strings.Contains(step.Detail, "(chat=?)") {
+				t.Errorf("%s: %q reads the whole chat again for each step of the recursion. Write +entries.chat in the join, so SQLite looks each entry up by its ID", name, step.Detail)
+			}
+			recursive[step.ID] = step.Detail == "RECURSIVE STEP"
 			if step.Parent == 0 && strings.HasPrefix(step.Detail, "USE TEMP B-TREE") && sortsBodies.MatchString(query) {
 				t.Errorf("%s: %q sorts whole entries, bodies included, in memory SQLite can't hold to its budget. Sort the IDs in a subquery with LIMIT -1 and join the rows after, as EntriesAfter does", name, step.Detail)
 			}

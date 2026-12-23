@@ -1856,7 +1856,8 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
 	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
+	-- The + keeps SQLite from finding each parent by reading the whole chat.
+	CROSS JOIN entries ON entries.id = path.parent AND +entries.chat = ?1
 )
 SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.sequence, entries.role
 FROM (

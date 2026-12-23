@@ -188,7 +188,8 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	UNION ALL
 	SELECT entries.id, entries.parent, path.depth + 1
 	FROM path
-	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = sqlc.arg(chat)
+	-- The + keeps SQLite from finding each parent by reading the whole chat.
+	CROSS JOIN entries ON entries.id = path.parent AND +entries.chat = sqlc.arg(chat)
 )
 -- Sorting the IDs alone and joining the rows after keeps whole bodies out of
 -- the temporary B-tree, which SQLite keeps in memory past its heap budget.
