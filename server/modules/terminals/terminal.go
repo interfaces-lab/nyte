@@ -40,6 +40,8 @@ type terminal struct {
 
 	returned chan struct{}
 	exited   chan struct{}
+	// drained closes after exited, once all the output is read.
+	drained chan struct{}
 
 	settleMu      sync.Mutex
 	settle        *time.Timer
@@ -238,6 +240,7 @@ func (t *Terminals) run(term *terminal) {
 	term.finishScreen()
 	term.finishLog()
 	term.wake()
+	close(term.drained)
 }
 
 func (t *Terminals) follow(term *terminal) {

@@ -211,6 +211,7 @@ func (t *Terminals) Recover(ctx context.Context) (lost []Terminal, err error) {
 			Terminal: listed,
 			returned: exited,
 			exited:   exited,
+			drained:  exited,
 			changed:  t.cursor,
 			ring:     newRingBuf(logLimit),
 			done:     true,
@@ -444,6 +445,7 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 		screen:   screen,
 		returned: make(chan struct{}),
 		exited:   make(chan struct{}),
+		drained:  make(chan struct{}),
 		wrote:    make(chan struct{}),
 		base:     size{columns: listed.Columns, rows: listed.Rows},
 		token:    token,
@@ -709,13 +711,15 @@ func (t *Terminals) Start(ctx context.Context, listed Terminal) error {
 	return err
 }
 
+// Exited answers with a channel that closes when the command returns, and one
+// that closes once everything it started has ended and Text has all it printed.
 func (t *Terminals) Exited(termID id.Terminal) (returned, exited <-chan struct{}, err error) {
 	term, err := t.find(termID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return term.returned, term.exited, nil
+	return term.returned, term.drained, nil
 }
 
 func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
