@@ -1,3 +1,6 @@
+-- INDEXED BY makes a query fail to prepare once its index is gone, where SQLite
+-- would otherwise pick another and may read a whole chat for each row.
+
 -- name: ServerID :one
 SELECT id FROM server;
 
@@ -129,7 +132,7 @@ DELETE FROM entries WHERE chat IN (sqlc.slice(chats));
 
 -- name: NewestEntries :one
 SELECT CAST(coalesce(min(number), 0) AS INTEGER) AS cutoff, count(*) AS entries FROM (
-	SELECT number FROM entries WHERE chat = sqlc.arg(chat) ORDER BY number DESC LIMIT sqlc.arg(count)
+	SELECT number FROM entries INDEXED BY entries_chat_outline WHERE chat = sqlc.arg(chat) ORDER BY number DESC LIMIT sqlc.arg(count)
 );
 
 -- name: DeleteRunsFrom :exec
@@ -161,7 +164,7 @@ DELETE FROM chats WHERE id IN (sqlc.slice(chats));
 UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 
 -- name: NextNumber :one
-SELECT CAST(coalesce(max(number), 0) + 1 AS INTEGER) FROM entries WHERE chat = sqlc.arg(chat);
+SELECT CAST(coalesce(max(number), 0) + 1 AS INTEGER) FROM entries INDEXED BY entries_chat_outline WHERE chat = sqlc.arg(chat);
 
 -- name: InsertEntry :exec
 -- RETURNING would make SQLite keep a copy of every page the insert changes.
@@ -207,7 +210,7 @@ ORDER BY ordered.number;
 -- name: EntriesAfter :many
 SELECT entries.*
 FROM (
-	SELECT entries.id, entries.number FROM entries
+	SELECT entries.id, entries.number FROM entries INDEXED BY entries_chat_seq_role
 	WHERE entries.chat = sqlc.arg(chat) AND entries.sequence > sqlc.arg(after)
 	ORDER BY entries.number LIMIT -1
 ) AS wanted
@@ -215,7 +218,7 @@ CROSS JOIN entries ON entries.id = wanted.id
 ORDER BY wanted.number;
 
 -- name: RunEntries :many
-SELECT * FROM entries WHERE run = sqlc.arg(run) ORDER BY number;
+SELECT * FROM entries INDEXED BY entries_run_number WHERE run = sqlc.arg(run) ORDER BY number;
 
 -- name: InsertRun :exec
 INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
@@ -235,7 +238,7 @@ VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(creat
 
 -- name: CompactionRun :one
 -- No CAST around the entry: SQLite can't use the index on json_extract(compact, '$.id') for a value cast.
-SELECT * FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = sqlc.arg(entry) ORDER BY id DESC LIMIT 1;
+SELECT * FROM runs INDEXED BY runs_compact WHERE compact != '' AND json_extract(compact, '$.id') = sqlc.arg(entry) ORDER BY id DESC LIMIT 1;
 
 -- name: GetRun :one
 SELECT * FROM runs WHERE id = sqlc.arg(id);
@@ -246,22 +249,22 @@ FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted
 CROSS JOIN runs ON runs.id = wanted.value;
 
 -- name: RunsAfter :many
-SELECT * FROM runs WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY id;
+SELECT * FROM runs INDEXED BY runs_chat_seq_status WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY id;
 
 -- name: LiveRun :one
-SELECT * FROM runs WHERE chat = sqlc.arg(chat) AND status IN ('queued', 'running', 'stopping');
+SELECT * FROM runs INDEXED BY runs_live WHERE chat = sqlc.arg(chat) AND status IN ('queued', 'running', 'stopping');
 
 -- name: LatestRun :one
-SELECT * FROM runs WHERE chat = sqlc.arg(chat) ORDER BY id DESC LIMIT 1;
+SELECT * FROM runs INDEXED BY runs_chat_id WHERE chat = sqlc.arg(chat) ORDER BY id DESC LIMIT 1;
 
 -- name: OldestQueuedRun :one
-SELECT * FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
+SELECT * FROM runs INDEXED BY runs_status WHERE status = 'queued' ORDER BY id LIMIT 1;
 
 -- name: UnfinishedRuns :many
-SELECT * FROM runs WHERE status IN ('running', 'stopping') ORDER BY id;
+SELECT * FROM runs INDEXED BY runs_status WHERE status IN ('running', 'stopping') ORDER BY id;
 
 -- name: LiveRuns :many
-SELECT * FROM runs WHERE status IN ('queued', 'running', 'stopping') ORDER BY id;
+SELECT * FROM runs INDEXED BY runs_status WHERE status IN ('queued', 'running', 'stopping') ORDER BY id;
 
 -- name: SetRunStatus :exec
 UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
@@ -289,12 +292,12 @@ UPDATE runs SET provider = sqlc.arg(provider), model = sqlc.arg(model) WHERE id 
 UPDATE runs SET external = 1 WHERE id = sqlc.arg(id);
 
 -- name: Spending :many
-SELECT created_at, chat, provider, model, usage FROM runs
+SELECT created_at, chat, provider, model, usage FROM runs INDEXED BY runs_spent
 WHERE usage != '' AND copied = 0 AND created_at >= sqlc.arg(since) AND created_at < sqlc.arg(until)
 ORDER BY created_at;
 
 -- name: FirstSpent :one
-SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs WHERE usage != '' AND copied = 0;
+SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs INDEXED BY runs_spent WHERE usage != '' AND copied = 0;
 
 -- name: Enqueue :exec
 INSERT INTO inbox (id, chat, delivery, text, source, ended, question, job, files, place)
@@ -412,13 +415,13 @@ CROSS JOIN chat_rows ON chat_rows.id = wanted.value;
 -- name: RunTips :many
 SELECT entries.run, CAST(max(entries.number) AS INTEGER) AS number
 FROM json_each(CAST(sqlc.arg(runs) AS TEXT)) AS wanted
-CROSS JOIN entries ON entries.run = wanted.value
+CROSS JOIN entries INDEXED BY entries_run_number ON entries.run = wanted.value
 GROUP BY entries.run;
 
 -- name: Outcomes :many
 SELECT entries.id, CAST(coalesce(entries.body ->> '$.outcome', '') AS TEXT) AS outcome
 FROM json_each(CAST(sqlc.arg(ids) AS TEXT)) AS wanted
-CROSS JOIN entries ON entries.chat = sqlc.arg(chat) AND entries.id = wanted.value;
+CROSS JOIN entries INDEXED BY entries_outcome ON entries.chat = sqlc.arg(chat) AND entries.id = wanted.value;
 -- name: InsertTerminal :exec
 INSERT INTO terminals (id, chat, folder, command, title, columns, rows, pid, started_at, status)
 VALUES (sqlc.arg(id), sqlc.narg(chat), sqlc.arg(folder), sqlc.arg(command), sqlc.arg(title), sqlc.arg(columns), sqlc.arg(rows), sqlc.arg(pid), sqlc.arg(started_at), 'running');
