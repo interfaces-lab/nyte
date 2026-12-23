@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.4 — 2026-12-23
+
+Nyte 0.4.4 fixes background commands that lost the end of their output.
+
+### Chats
+
+- A background command's result has everything it printed. One that ended quickly could answer without its last lines.
+
+### Nyte Code
+
+- A language server that fails as it starts says why, instead of "file already closed" or "stopped".
+
 ## v0.4.3 — 2026-12-22
 
 Nyte 0.4.3 fixes quitting the app when its server is older than the app.
