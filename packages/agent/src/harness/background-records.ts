@@ -4,8 +4,7 @@ import type { Link } from "../link.ts";
 import type { BackgroundReport } from "./harness.ts";
 
 const UPDATE_EVERY_MS = 250;
-const ID_BYTES = 256;
-const TEXT_CHARS = 250;
+const TITLE_CHARS = 250;
 
 interface Held {
   next: BackgroundReport | undefined;
@@ -42,11 +41,11 @@ export function backgroundRecords(options: {
         const before = record.shown;
         const shown = new AbortController();
         const params = {
-          id: `${chat}/task_${task}`.slice(0, ID_BYTES),
+          id: `${chat}/task_${task}`,
           app: APPS[kind],
           state,
-          title: title.slice(0, TEXT_CHARS),
-          ...(msg === undefined ? {} : { msg: msg.slice(0, TEXT_CHARS) }),
+          title: title.slice(0, TITLE_CHARS),
+          msg,
           chat,
           ...(state === "working" ? { actions: [{ id: "stop", label: "Stop" }] } : {}),
         } satisfies Params<"activity.notify">;
@@ -66,8 +65,6 @@ export function backgroundRecords(options: {
         await sleep(UPDATE_EVERY_MS, undefined, { signal: closing.signal });
         before?.abort();
       }
-    } catch (error) {
-      if (!closing.signal.aborted) throw error;
     } finally {
       record.publishing = false;
     }

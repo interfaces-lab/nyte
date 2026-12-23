@@ -577,7 +577,7 @@ test("Codex command actions, file changes, plan updates and its own agents land 
 
   writeFileSync(join(folder, "edit.txt"), "one\ntwo\n");
   writeFileSync(join(folder, "gone.txt"), "bye\n");
-  writeFileSync(join(folder, "old-name.txt"), "moved\n");
+  writeFileSync(join(folder, "old-name.txt"), "was here\n");
   const { chat, events } = await rig.newChat({ model: codexModel(), folder });
 
   const inspected = await rig.ask(chat, events, "inspect");

@@ -8,13 +8,13 @@ const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/u;
 export function readHunks(diff: string): Json[] {
   const hunks: { newStart: number; newLines: number; lines: string[] }[] = [];
 
-  for (const line of diff.replace(/\n$/u, "").split("\n")) {
+  for (const line of diff.split("\n")) {
     const header = HUNK.exec(line);
 
     if (header !== null) {
       hunks.push({ newStart: Number(header[1]), newLines: Number(header[2] ?? 1), lines: [] });
-    } else {
-      hunks.at(-1)?.lines.push(line === "" ? " " : line);
+    } else if (/^[ +\-\\]/u.test(line)) {
+      hunks.at(-1)?.lines.push(line);
     }
   }
 

@@ -88,7 +88,7 @@ export interface WarmEntry {
   readonly lastEntry: IdEntry;
   readonly close: () => Promise<void>;
   readonly hasExited: () => boolean;
-  readonly isBusy?: () => boolean;
+  readonly isBusy: () => boolean;
 }
 
 export interface WarmPool<Entry extends WarmEntry> {
@@ -134,7 +134,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     setTimeout(() => {
       const held = parked.get(key);
 
-      if (held?.entry.isBusy?.() === true) held.idleTimer = evictOnceIdle(key);
+      if (held?.entry.isBusy() === true) held.idleTimer = evictOnceIdle(key);
       else void evict(key);
     }, idleMs).unref();
 
@@ -161,7 +161,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     },
 
     park(key, entry) {
-      if (closed || (idleMs <= 0 && entry.isBusy?.() !== true)) {
+      if (closed || (idleMs <= 0 && !entry.isBusy())) {
         void entry.close().catch(() => undefined);
 
         return;

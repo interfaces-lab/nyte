@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -227,21 +226,15 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 // delegateRun gives a subagent that an external agent runs inside itself a chat
 // below the agent's own, and a run there for the engine to record it in.
 func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegateParams, emit func(claimed) error) (claimResult, error) {
-	if strings.TrimSpace(p.Task) == "" {
-		return claimResult{}, apiErr(api.CodeBadRequest, "runs.delegate: task is empty")
-	}
 	var parentRun id.Run
 	taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
 		parent, err := requireChat(ctx, tx, p.Chat)
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
 		}
-		latest, ran, err := store.LatestRun(ctx, tx, p.Chat)
+		latest, _, err := store.LatestRun(ctx, tx, p.Chat)
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
-		}
-		if !ran {
-			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s has had no run, so nothing in it started a subagent", p.Chat)
 		}
 		parentRun = latest.ID
 		model := cmp.Or(latest.Model, parent.Model)
@@ -508,16 +501,12 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 // reportCommand tells a chat that a command its external agent left running has
 // ended, as ReportJob does for the server's own.
 func (c *Chats) reportCommand(ctx context.Context, _ api.Engine, p reportParams) (api.None, error) {
-	code, note := 0, "It ended."
-	switch p.Outcome {
-	case OutcomeError:
-		code, note = 1, "It failed."
-	case OutcomeStopped:
-		code, note = -1, "It was stopped."
-	default:
+	code, note := 0, "ended"
+	if p.Outcome == OutcomeError {
+		code, note = 1, "failed"
 	}
 	job := Job{ID: id.NewTerminal(), Command: p.Command}
-	return api.None{}, c.ReportJob(ctx, p.Chat, job, code, strings.TrimSpace(fmt.Sprintf("[background command ended] %s\n$ %s\n%s", note, p.Command, p.Text)))
+	return api.None{}, c.ReportJob(ctx, p.Chat, job, code, fmt.Sprintf("[background command %s]\n$ %s\n%s", note, p.Command, p.Text))
 }
 
 // keepRun leaves the processes a stopping run's hold names alone: the agent's

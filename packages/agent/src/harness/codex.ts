@@ -53,7 +53,6 @@ const FAST_TIER = "priority";
 const START_TIMEOUT_MS = 30_000;
 const TOOL_TIMEOUT_S = 24 * 60 * 60;
 const CLOSE_GRACE_MS = 3000;
-const COMMAND_GRACE_MS = 1000;
 
 const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
   contextWindowExceeded: "context_window",
@@ -285,8 +284,9 @@ async function startSession(command: string, session: SessionOptions): Promise<H
         }
         threads.hear(method, notification, activeTurn?.view);
         if (activeTurn === undefined || str(notification["threadId"]) !== threadId) return;
+        handleTurnNotification(activeTurn, method, notification);
         // WARNING: cleared here, not once the prompt returns, or what a subagent says next counts as heard in this turn.
-        if (handleTurnNotification(activeTurn, method, notification)) activeTurn = undefined;
+        if (method === "turn/completed") activeTurn = undefined;
       },
       onRequest: (method, params) => handleServerRequest(activeTurn, method, record(params) ?? {}),
     },
@@ -468,10 +468,7 @@ async function startSession(command: string, session: SessionOptions): Promise<H
       turn.interrupted = true;
       const turnId = await turn.turnIdDeferred.promise;
 
-      await Promise.race([
-        threads.endAwaitedCommands(),
-        sleep(COMMAND_GRACE_MS, undefined, { ref: false }),
-      ]);
+      await threads.endAwaitedCommands();
       await rpcProcess.request("turn/interrupt", { threadId, turnId });
     },
 
@@ -479,14 +476,13 @@ async function startSession(command: string, session: SessionOptions): Promise<H
   };
 }
 
-function handleTurnNotification(turn: ActiveTurn, method: string, notification: Json): boolean {
+function handleTurnNotification(turn: ActiveTurn, method: string, notification: Json): void {
   switch (method) {
     case "turn/started": {
       const id = nonEmpty(record(notification["turn"])?.["id"]);
 
       if (id !== undefined) turn.turnIdDeferred.resolve(id);
-
-      return false;
+      break;
     }
     case "error": {
       const error = record(notification["error"]);
@@ -496,15 +492,11 @@ function handleTurnNotification(turn: ActiveTurn, method: string, notification: 
       } else {
         turn.lastError = error;
       }
-
-      return false;
+      break;
     }
     case "turn/completed":
       handleTurnCompleted(turn, record(notification["turn"]));
-
-      return true;
-    default:
-      return false;
+      break;
   }
 }
 

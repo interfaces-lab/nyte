@@ -168,7 +168,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       );
 
       await answered;
-      console.log(`claude-code (${CLAUDE.why}):\n${landed.join("\n")}`);
       expect(run.status, run.error).toBe("completed");
       expect(await asked).toMatchObject({ kind: "question", chat });
       expect(landed.at(-1)?.toLowerCase()).toContain("blue");
@@ -234,11 +233,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
         made?.map((edit) => `${edit.path.slice(folder.length)} +${edit.added} -${edit.removed}`),
       ]);
 
-      console.log(
-        [...asked.landed, "---", ...reported.landed, "--- child"].join("\n"),
-        child,
-        edits,
-      );
       expect(asked.run.status, asked.run.error).toBe("completed");
       expect(reported.run.status, reported.run.error).toBe("completed");
       expect(during.map((row) => row.status)).toEqual(["running"]);
@@ -255,7 +249,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     "an ultracode run shows its agents, outlives the idle limit and reports back",
     async () => {
       const { chat, events } = await chatWith({ ...CLAUDE, pick: () => "sonnet" });
-      const asked = await rig.ask(
+      await rig.ask(
         chat,
         events,
         "ultracode: run exactly two agents in parallel in one phase called Check. Agent one runs `sleep 12` with Bash and answers ONE, agent two runs `sleep 15` and answers TWO. Start it, reply STARTED, end your turn. When it reports, reply REPORTED.",
@@ -263,7 +257,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       const reported = await settle(rig.server, chat, events);
       const children = await readChildren(chat);
 
-      console.log([...asked.landed, "---", ...reported.landed].join("\n"), children);
       expect(reported.landed.at(-1)).toContain("REPORTED");
       expect(
         children
@@ -301,12 +294,10 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       await settle(rig.server, chat, events);
       const reported = await settle(rig.server, chat, events);
 
-      console.log(reported.landed.join("\n"), await readChildren(chat));
       expect(reported.run.status, reported.run.error).toBe("completed");
       expect(reported.landed.join("\n")).toContain("SUBAGENT_DONE");
       const last = await settle(rig.server, chat, events);
 
-      console.log(last.landed.slice(-3).join("\n"));
       expect(last.landed.some((line) => line.startsWith("assistant: job"))).toBe(true);
     },
     TURN_MS,
@@ -316,18 +307,17 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     "a Codex subagent it leaves working shows, keeps its edits and starts a run with its report",
     async () => {
       const { chat, events } = await inRepo(CODEX);
-      const asked = await rig.ask(
+      await rig.ask(
         chat,
         events,
-        "Spawn one subagent whose task is: use apply_patch to change beta to BETA in notes.txt, then run `sleep 8` in the shell, then answer SUBAGENT_DONE. Do NOT wait for it. Reply STARTED and end your turn. When you later get its report, reply REPORTED.",
+        "Spawn one subagent whose task is: use apply_patch once to move notes.txt to moved.txt while changing beta to BETA in it, then run `sleep 8` in the shell, then answer SUBAGENT_DONE. Do NOT wait for it. Reply STARTED and end your turn. When you later get its report, reply REPORTED.",
       );
       const during = await readChildren(chat);
       const reported = await settle(rig.server, chat, events);
       const [child] = await readChildren(chat);
 
-      console.log([...asked.landed, "---", ...reported.landed].join("\n"), child);
       expect(during.map((row) => row.status)).toEqual(["running"]);
-      expect(child).toMatchObject({ status: "completed", edits: 1 });
+      expect(child).toMatchObject({ status: "completed", edits: 2 });
       expect(reported.landed.join("\n")).toContain("SUBAGENT_DONE");
       expect(reported.landed.at(-1)).toContain("REPORTED");
     },
@@ -345,7 +335,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       );
       const reported = await settle(rig.server, chat, events);
 
-      console.log([...asked.landed, "---", ...reported.landed].join("\n"));
       expect(asked.landed.at(-1)).toContain("STARTED");
       expect(reported.landed[0]).toContain("COMMAND_DONE");
       expect(reported.landed.at(-1)).toContain("REPORTED");
@@ -374,7 +363,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       expect((await readChildren(chat)).map((row) => row.status)).toEqual(["running"]);
       const reported = await settle(rig.server, chat, events);
 
-      console.log(reported.landed.join("\n"));
       expect(reported.run.status, reported.run.error).toBe("completed");
       expect(reported.landed[0]).toContain("SUBAGENT_DONE");
     },
@@ -390,7 +378,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
         ),
       );
 
-      console.log(offers);
       expect(offers["haiku"]?.modes).toEqual(["ultracode"]);
       expect(offers["gpt-6.3-astra"]).toMatchObject({
         modes: ["fast"],
@@ -403,7 +390,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
         "Is ultracode on in this session, by what your instructions say? Answer ON or OFF, nothing else.",
       );
 
-      console.log(planned.landed);
       expect(planned.landed.at(-1)).toMatch(/\bON\b/u);
       const fast = await chatWith({ ...CODEX, pick: () => "gpt-6-sol-fast", thinking: "ultra" });
       const answered = await rig.ask(fast.chat, fast.events, "Reply with OK only.");
@@ -433,7 +419,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       );
       const { limits } = providers.find(({ id }) => id === agent.provider) ?? {};
 
-      console.log(entry.message.parts[0]?.text, landed, limits);
       expect(entry.message.role).toBe("compaction");
       expect(run.status, run.error).toBe("completed");
       expect(landed.at(-1)).toContain("PELICAN");

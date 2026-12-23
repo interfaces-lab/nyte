@@ -8,7 +8,7 @@ const SUMMARY_END = "\n\nIf you need specific details from before compaction";
 
 const DELEGATE_KEYS = { prompt: "task", description: "title", run_in_background: "background" };
 
-export const NYTE_TOOLS = new Map<
+const NYTE_TOOLS = new Map<
   string,
   readonly [name: string, keys?: Readonly<Record<string, string>>]
 >([
@@ -26,6 +26,7 @@ export const NYTE_TOOLS = new Map<
   ["LS", ["list"]],
   ["Task", ["delegate", DELEGATE_KEYS]],
   ["Agent", ["delegate", DELEGATE_KEYS]],
+  ["Workflow", ["delegate"]],
   ["WebFetch", ["web_fetch"]],
   ["WebSearch", ["web_search"]],
 ]);
@@ -39,15 +40,6 @@ export function nyteCall(name: string, input: Json | undefined): { name: string;
           step: todo["content"],
           status: todo["status"],
         })),
-      },
-    };
-  }
-  if (name === "Workflow") {
-    return {
-      name: "delegate",
-      input: input && {
-        title: nonEmpty(input["title"]) ?? nonEmpty(input["name"]) ?? "Workflow",
-        background: true,
       },
     };
   }

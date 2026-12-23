@@ -164,14 +164,7 @@ export function openTurn(
   };
 
   const settleProgress = async (saved: readonly string[]): Promise<void> => {
-    for (const item of saved) {
-      pendingProgress.delete(item);
-      pendingProgress.delete(`tool_input:${item}`);
-    }
-    if (pendingProgress.size === 0) {
-      clearTimeout(flushTimer);
-      flushTimer = undefined;
-    }
+    for (const item of saved) pendingProgress.delete(item);
     await progressOnTheWire;
   };
 

@@ -172,7 +172,6 @@ function TaskList<T extends Task>({
   noun,
   label,
   stop,
-  opens,
   onOpen,
 }: {
   readonly parent: IdChat;
@@ -180,7 +179,6 @@ function TaskList<T extends Task>({
   readonly noun: string;
   readonly label: (task: T) => string;
   readonly stop: StopTasks<T["id"]>;
-  readonly opens: (task: T) => boolean;
   readonly onOpen: (task: T) => void;
 }): ReactElement {
   const reduced = useReducedMotion() === true;
@@ -208,7 +206,7 @@ function TaskList<T extends Task>({
   );
 
   const row = (task: T): ReactElement => {
-    const note = task.kind === "subagent" ? task.note : undefined;
+    const opens = task.kind !== "subagent";
     const content = (
       <>
         <Row.Leading>
@@ -221,15 +219,17 @@ function TaskList<T extends Task>({
         </Row.Leading>
         <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>
           {label(task)}
-          {note !== undefined && <span {...props(styles.secondary)}>{` ${note}`}</span>}
+          {task.kind === "subagent" && task.note !== undefined && (
+            <span {...props(styles.secondary)}>{` ${task.note}`}</span>
+          )}
         </Row.Label>
       </>
     );
 
     return placed(
       task.id,
-      <Tray.Row interactive={opens(task)}>
-        {opens(task) ? (
+      <Tray.Row interactive={opens}>
+        {opens ? (
           <Row.Primary
             aria-label={`Open ${label(task)}`}
             title={label(task)}
@@ -384,7 +384,6 @@ export function TaskTray<T extends Task>({
   viewport,
   onOpen,
   onClose,
-  opens = () => true,
   onPick,
   onRelease,
 }: {
@@ -406,7 +405,6 @@ export function TaskTray<T extends Task>({
   readonly viewport: HTMLElement | null;
   readonly onOpen: () => void;
   readonly onClose: () => void;
-  readonly opens?: (task: T) => boolean;
   readonly onPick: (task: T) => void;
   readonly onRelease: () => void;
 }): ReactElement {
@@ -482,7 +480,6 @@ export function TaskTray<T extends Task>({
             noun={noun.many}
             label={label}
             stop={stop}
-            opens={opens}
             onOpen={onPick}
           />
         ) : (

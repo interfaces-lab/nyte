@@ -5,7 +5,6 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
@@ -14,7 +13,6 @@ func TestASubagentInsideAnAgentHasAChatItsCallShows(t *testing.T) {
 	t.Parallel()
 
 	s := play(t)
-	s.engine.Call("runs.delegate", params{"chat": s.chat, "task": "too early"}).AssertCode(api.CodeConflict)
 	s.say("go", "")
 	s.claims()
 	parent := s.held
@@ -58,32 +56,6 @@ func TestStoppingAnAgentLeavesItsBackgroundSubagentWorking(t *testing.T) {
 	s.Owner().Call("runs.stop", params{"chat": background.Chat, "run": background.ID}).AssertOK()
 	background.End().JSON().Equals("run.id", background.ID)
 	s.Owner().Call("chats.read", params{"chat": background.Chat}).JSON().Equals("runs.0.status", "stopped")
-}
-
-func TestABackgroundSubagentReportsToItsParentUnlessItsAgentWasTold(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	s.say("go", "")
-	s.claims()
-	told := s.engine.Delegate(params{"chat": s.chat, "task": "one", "background": true})
-	reports := s.engine.Delegate(params{"chat": s.chat, "task": "two", "background": true})
-	s.held.Reply("both are working")
-	s.held.Finish()
-
-	told.Reply("one is done")
-	told.Call("runs.finish", params{"told": true}).AssertOK()
-	told.End()
-	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Count("runs", 1)
-
-	reports.Reply("two is done")
-	reports.Finish()
-	next := s.engine.Claim()
-	next.Equals("chat.id", s.chat)
-	history := next.Decode[[]entry]("history")
-	if last := history[len(history)-1].Message; last.Role != "user" || last.text() != "two is done" {
-		t.Errorf("the parent was told %+v, want the report of the subagent its agent wasn't told about", last)
-	}
 }
 
 func TestASubagentThatOutlivesItsCallIsABackgroundOne(t *testing.T) {
@@ -152,24 +124,6 @@ func TestASubagentGivenMoreToDoReportsAgain(t *testing.T) {
 	history := next.Decode[[]entry]("history")
 	if last := history[len(history)-1].Message; last.text() != "two is done" {
 		t.Errorf("the parent was told %q, want the second report", last.text())
-	}
-}
-
-func TestACommandAnAgentLeftRunningReportsItsEnd(t *testing.T) {
-	t.Parallel()
-
-	s := play(t)
-	s.say("go", "")
-	s.claims()
-	s.held.Reply("it is running")
-	s.held.Finish()
-	s.engine.Call("runs.report", params{"chat": s.chat, "command": "pnpm test", "text": "3 failed", "outcome": "error"}).AssertOK()
-
-	told := s.engine.Claim()
-	told.Equals("chat.id", s.chat)
-	history := told.Decode[[]entry]("history")
-	if last := history[len(history)-1].Message.text(); !strings.Contains(last, "pnpm test") || !strings.Contains(last, "3 failed") {
-		t.Errorf("the chat was told %q, want the command and what it printed", last)
 	}
 }
 

@@ -45,15 +45,9 @@ import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
 import { trackBackground } from "./claude-background.ts";
 import type { ClaudeBackground } from "./claude-background.ts";
 import { readToolEdits } from "./claude-edits.ts";
-import {
-  NYTE_TOOLS,
-  nyteCall,
-  readCompactSummary,
-  writeSubagentMessage,
-} from "./claude-messages.ts";
+import { nyteCall, readCompactSummary, writeSubagentMessage } from "./claude-messages.ts";
 import { readLimits, readUsage } from "./claude-usage.ts";
 import type { TellsUsage } from "./claude-usage.ts";
-import { readFirstFields } from "./partial-input.ts";
 
 type ClaudeSettings = Parameters<Query["applyFlagSettings"]>[0];
 
@@ -92,17 +86,8 @@ const LIMITS_EVERY_MS = 60_000;
 const TOOL_TIMEOUT_MS = 24 * 60 * 60_000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_STDERR_CHARS = 4000;
-const OPEN_INPUT_CHARS = 64 * 1024;
-const SUBJECTS: ReadonlySet<string> = new Set([
-  "file_path",
-  "notebook_path",
-  "path",
-  "command",
-  "pattern",
-  "query",
-  "url",
-  "description",
-]);
+const FIRST_FIELD =
+  /^\s*\{\s*"[^"\\]*"\s*:\s*(?:"[^"\\]*(?:\\.[^"\\]*)*"|true|false|null|-?[\d.]+(?=[\s,}]))/u;
 const EDITING_TOOLS = "Bash|Edit|MultiEdit|Write|NotebookEdit";
 const ULTRACODE_NEEDS: StoreThinking = "xhigh";
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
@@ -620,18 +605,13 @@ async function startSession(
     },
 
     async configure(requested) {
-      const before = model;
-
-      if (requested.id !== before.id) await run.setModel(requested.id);
-      model = requested;
-      const settings: ClaudeSettings = {
+      if (isDeepStrictEqual(requested, model)) return;
+      if (requested.id !== model.id) await run.setModel(requested.id);
+      await run.applyFlagSettings({
         effortLevel: thinkingToEffort(requested.thinking) ?? null,
         ...modeSettings(requested),
-      };
-
-      if (!isDeepStrictEqual({ ...requested, id: "" }, { ...before, id: "" })) {
-        await run.applyFlagSettings(settings);
-      }
+      });
+      model = requested;
     },
 
     get busy() {
@@ -725,7 +705,7 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
 
     if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
       writer.tool({ id, ...nyteCall(name, undefined) });
-      if (index !== undefined && NYTE_TOOLS.has(name)) {
+      if (index !== undefined) {
         turn.openInputs.set(index, { id, name, json: "" });
       }
     }
@@ -759,22 +739,16 @@ function showOpenInput(turn: ActiveTurn, index: number, partial: string): void {
 
   if (open === undefined) return;
   open.json += partial;
-  if (!partial.includes('"')) return;
-  const fields = readFirstFields(open.json);
+  const first = FIRST_FIELD.exec(open.json)?.[0];
 
-  if (Object.keys(fields).some((key) => SUBJECTS.has(key))) {
-    turn.openInputs.delete(index);
-    turn.sink.writer.tool({ id: open.id, ...nyteCall(open.name, fields) });
-  } else if (open.json.length > OPEN_INPUT_CHARS) {
-    turn.openInputs.delete(index);
-  }
+  if (first === undefined) return;
+  turn.openInputs.delete(index);
+  turn.sink.writer.tool({ id: open.id, ...nyteCall(open.name, parseJson(`${first}}`)) });
 }
 
 function heard(listen: (hook: Json) => void): HookCallback {
   return async (input) => {
-    const hook = record(input);
-
-    if (hook !== undefined) listen(hook);
+    listen({ ...input });
 
     return {};
   };

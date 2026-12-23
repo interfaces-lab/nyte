@@ -206,13 +206,17 @@ async function runTurn(threadId, turnId, text) {
       id: `patch-${n}`,
       status: "inProgress",
       changes: [
-        { path: join(cwd, "edit.txt"), kind: { type: "update", move_path: null }, diff: "" },
-        { path: "added.txt", kind: { type: "add" }, diff: "" },
-        { path: join(cwd, "gone.txt"), kind: { type: "delete" }, diff: "" },
+        {
+          path: join(cwd, "edit.txt"),
+          kind: { type: "update", move_path: null },
+          diff: "@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n",
+        },
+        { path: "added.txt", kind: { type: "add" }, diff: "fresh\n" },
+        { path: join(cwd, "gone.txt"), kind: { type: "delete" }, diff: "bye\n" },
         {
           path: join(cwd, "old-name.txt"),
           kind: { type: "update", move_path: join(cwd, "new-name.txt") },
-          diff: "",
+          diff: `@@ -1 +1 @@\n-was here\n+moved\n\n\nMoved to: ${join(cwd, "new-name.txt")}`,
         },
       ],
     };

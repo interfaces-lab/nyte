@@ -12,7 +12,7 @@ import { serveTools } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
-import { continueChat } from "../manager.ts";
+import { holdRun } from "../manager.ts";
 import type { Link } from "../link.ts";
 import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
 import { summaryInstructions } from "../history.ts";
@@ -115,9 +115,13 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         const server = await link.server(shutdown.signal);
 
         try {
-          await continueChat(
+          await holdRun(
             { server, signal: shutdown.signal, log },
-            { chat, after: parked.stopped ? undefined : parked.lastEntry },
+            server.watch(
+              "runs.continue",
+              { chat, after: parked.stopped ? undefined : parked.lastEntry },
+              { signal: shutdown.signal },
+            ),
             {
               name: harness.id,
               answers: () => true,
@@ -144,7 +148,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           );
           tries = awake()?.lastEntry === parked.lastEntry ? CONTINUE_TRIES : -1;
         } catch (error) {
-          const refusal = error instanceof Error ? (error.cause ?? error) : error;
+          const refusal = error instanceof Error ? error.cause : undefined;
 
           if (!(refusal instanceof ServerError && refusal.code === "conflict")) throw error;
           await sleep(
@@ -272,7 +276,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const { id: chat } = turn.chat;
       const stop = async (id: string): Promise<void> => session.stopTask?.(id);
       const records = link && backgroundRecords({ link, chat, stop });
-      const subagents = link && subagentChats({ link, chat, stop, log, name: harness.name });
+      const { signal: closing } = shutdown;
+      const subagent =
+        link && subagentChats({ link, chat, stop, log, name: harness.name, signal: closing });
       const session = await harness.open({
         cwd,
         env: agentEnv(env, { NYTE_TREE: tree }),
@@ -281,12 +287,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         tools,
         signal,
         events:
-          records === undefined || subagents === undefined
+          records === undefined || subagent === undefined
             ? undefined
             : {
-                subagent: (id, start) => subagents.open(id, start),
+                subagent,
                 background: (id, report) => records.report(id, report),
-                commandEnded: ({ command, text, outcome }) =>
+                commandEnded: (command, text, outcome) =>
                   void link
                     ?.server(shutdown.signal)
                     .then((server) => server.call("runs.report", { chat, command, text, outcome }))
@@ -320,7 +326,6 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         async close() {
           await session.close().catch(() => undefined);
           records?.close();
-          subagents?.close();
           await sessionTools?.close().catch(() => undefined);
           rmSync(handoffFolder, { recursive: true, force: true });
         },
@@ -500,32 +505,24 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
 
       if (opened === undefined) return true;
-      const { session, lastEntry } = opened;
+      const { session } = opened;
 
       if (
         session.compact === undefined ||
         session.hasExited ||
         opened.cwd !== cwd ||
-        lastEntry === undefined ||
-        movedPast(turn, { lastEntry, run: opened.run })
+        movedPast(turn, opened)
       ) {
         await opened.close();
 
         return false;
       }
-      const sink: TurnSink = {
-        writer: agentWriter(turn, { textOnly: true }),
-        ask: () => Promise.resolve({ dismiss: true }),
-        retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
-        progress: () => undefined,
-        reportJob: () => undefined,
-      };
       const focus = turn.compaction?.instructions?.trim() ?? "";
+      const sink = summarySink(turn);
       let summary = "";
-      let outcome: TurnOutcome | undefined;
 
       try {
-        outcome = await awaitPromptOrStop({
+        const outcome = await awaitPromptOrStop({
           promptPromise: session.compact(focus, summaryInstructions(turn), sink).then((text) => {
             summary = text;
           }),
@@ -534,31 +531,18 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           interrupt: () => session.interrupt(),
           close: () => session.close(),
         });
-      } catch (error) {
-        log(`${harness.name} couldn't compact its own context: ${errorMessage(error)}`);
-      }
-      if (outcome === "completed" && summary !== "") await turn.compact(summary);
-      else if (session.busy !== true || session.hasExited) {
-        await opened.close();
 
-        return outcome === "stopped";
-      } else if (outcome === "stopped") {
-        await turn.keepProcesses().catch(() => undefined);
+        if (outcome === "stopped") await turn.keepProcesses();
+        else await turn.compact(summary);
+      } finally {
+        warmPool.park(key, { ...opened, model, lastEntry: turn.lastEntry(), run: turn.run });
       }
-      const compactedTo = turn.lastEntry();
-
-      warmPool.park(key, { ...opened, model, lastEntry: compactedTo, run: turn.run });
       if (session.id !== undefined) {
         await writeCheckpoint(turn, harness.id, {
           session: session.id,
           cwd,
-          lastEntry: compactedTo,
+          lastEntry: turn.lastEntry(),
         });
-      }
-      if (summary === "" && outcome !== "stopped") {
-        throw new Error(
-          `${harness.name} couldn't shorten its context while its background work goes on. Try again once that has ended.`,
-        );
       }
 
       return true;
@@ -598,14 +582,8 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         throw error;
       }
 
-      const writer = agentWriter(turn, { textOnly: true });
-      const sink: TurnSink = {
-        writer,
-        ask: () => Promise.resolve({ dismiss: true }),
-        retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
-        progress: () => undefined,
-        reportJob: () => undefined,
-      };
+      const sink = summarySink(turn);
+      const { writer } = sink;
 
       try {
         const outcome = await awaitPromptOrStop({
@@ -721,11 +699,21 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   };
 }
 
+function summarySink(turn: Turn): TurnSink {
+  return {
+    writer: agentWriter(turn, { textOnly: true }),
+    ask: () => Promise.resolve({ dismiss: true }),
+    retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
+    progress: () => undefined,
+    reportJob: () => undefined,
+  };
+}
+
 function sessionModel(turn: Turn, { offered, modes }: ChosenModel): SessionModel {
   return { id: offered.id, thinking: pickThinking(turn.thinking, offered.thinking), modes };
 }
 
-function movedPast(turn: Turn, warm: Pick<Warm, "lastEntry" | "run">): boolean {
+function movedPast(turn: Turn, warm: Pick<Opened, "lastEntry" | "run">): boolean {
   const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
 
   return at < 0 || turn.history.slice(at + 1).some((entry) => entry.run !== warm.run);

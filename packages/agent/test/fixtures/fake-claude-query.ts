@@ -158,7 +158,7 @@ export function fakeClaude(): FakeClaude {
       push({
         type: "assistant",
         message: { id, content: [{ type: "tool_use", id: call, name, input }] },
-        ...(parent === undefined ? {} : { parent_tool_use_id: parent }),
+        ...(parent === undefined ? {} : { parent_tool_use_id: parent, agent_id: "task_look" }),
       });
 
       return call;
@@ -345,7 +345,7 @@ export function fakeClaude(): FakeClaude {
         return;
       }
 
-      if (text.startsWith("/compact") && !text.includes("refuse")) {
+      if (text.startsWith("/compact")) {
         push({ type: "system", subtype: "status", status: "compacting" });
         push({ type: "system", subtype: "compact_boundary", compact_metadata: {} });
         push({
@@ -525,11 +525,13 @@ export function fakeClaude(): FakeClaude {
         push({
           type: "user",
           parent_tool_use_id: task,
+          agent_id: "task_look",
           message: { content: [{ type: "tool_result", tool_use_id: read, content: "the app" }] },
         });
         push({
           type: "assistant",
           parent_tool_use_id: task,
+          agent_id: "task_look",
           message: { content: [{ type: "text", text: "Looked around." }] },
         });
         for (const waiter of waiters) waiter(session);

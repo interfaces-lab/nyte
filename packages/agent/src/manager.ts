@@ -1,14 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type {
-  Events,
-  IdRun,
-  Params,
-  Server,
-  Serving,
-  StoreFailure,
-  StoreModel,
-} from "@nyte-ai/sdk/server";
+import type { Events, IdRun, Server, Serving, StoreFailure, StoreModel } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import type { Link } from "./link.ts";
 import { errorMessage } from "./read.ts";
@@ -112,33 +104,13 @@ async function claimRuns(manager: ManagerContext): Promise<never> {
   }
 }
 
-/**
- * Opens a run on an idle chat without a message from anyone, and does its work. A chat that isn't
- * idle, or has moved past `after`, refuses it as a conflict.
- */
-export async function continueChat(
+/** Does an engine's work in a run that a call other than `runs.claim` opened. The call's refusal is the error's cause. */
+export async function holdRun(
   manager: Omit<ManagerContext, "engines">,
-  params: Params<"runs.continue">,
+  claims: AsyncIterable<Events<"runs.claim">>,
   engine: Engine,
 ): Promise<void> {
-  await holdClaim(
-    { ...manager, engines: [engine] },
-    manager.server.watch("runs.continue", params, { signal: manager.signal }),
-    () => undefined,
-  );
-}
-
-/** Makes a chat for a subagent that the agent of another chat runs inside itself, and does its work there. */
-export async function delegateChat(
-  manager: Omit<ManagerContext, "engines">,
-  params: Params<"runs.delegate">,
-  engine: Engine,
-): Promise<void> {
-  await holdClaim(
-    { ...manager, engines: [engine] },
-    manager.server.watch("runs.delegate", params, { signal: manager.signal }),
-    () => undefined,
-  );
+  await holdClaim({ ...manager, engines: [engine] }, claims, () => undefined);
 }
 
 async function holdClaim(

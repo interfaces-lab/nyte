@@ -7,7 +7,6 @@ import {
   extractToolCall,
   OUTCOME_BY_ENDED_AGENT_STATUS,
   readFileChangeEdits,
-  snapshotFiles,
 } from "./codex-items.ts";
 import type { SessionEvents, SubagentChat } from "./harness.ts";
 
@@ -15,13 +14,11 @@ import type { SessionEvents, SubagentChat } from "./harness.ts";
 export interface ThreadView {
   readonly writer: AgentWriter;
   readonly streamedItemIds: Set<string>;
-  readonly fileSnapshots: Map<string, Map<string, string>>;
 }
 
 export const threadView = (writer: AgentWriter): ThreadView => ({
   writer,
   streamedItemIds: new Set(),
-  fileSnapshots: new Map(),
 });
 
 interface Subagent {
@@ -41,8 +38,7 @@ interface Command {
   readonly process: string | undefined;
   readonly line: string;
   output: string;
-  stepsSince: number;
-  asked: boolean;
+  awaited: boolean;
   left: boolean;
 }
 
@@ -61,6 +57,12 @@ export interface CodexThreads {
   stop(id: string): Promise<void>;
   endAll(error: string): void;
 }
+
+const ACTIVITIES = new Map<unknown, readonly [name: string, text: string]>([
+  ["started", ["delegate", "Working in the background."]],
+  ["interacted", ["send", "Sent."]],
+  ["interrupted", ["stop", "Stopped."]],
+]);
 
 /** Follows the subagents Codex runs as threads of their own, and the commands its threads leave running. */
 export function trackThreads(options: {
@@ -103,16 +105,6 @@ export function trackThreads(options: {
   const end = (ended: Ended, told: boolean): void =>
     ended.subagent.chat?.end({ error: ended.error, told });
 
-  const goOn = (subagent: Subagent): void => {
-    const heard = unheard.filter((ended) => ended.subagent === subagent);
-
-    unheard = unheard.filter((ended) => ended.subagent !== subagent);
-    for (const ended of heard) end(ended, true);
-    const again = startSubagent(subagent, { call: "", task: subagent.title });
-
-    again.turn = subagent.turn;
-  };
-
   const writeReport = (view: ThreadView, { subagent, error }: Ended): void => {
     const id = `await_${randomUUID()}`;
 
@@ -143,27 +135,20 @@ export function trackThreads(options: {
     const child = nonEmpty(item["agentThreadId"]);
 
     if (id === undefined || child === undefined) return;
-    const known = subagents.get(child);
-    const title = known?.title ?? readTitle(nonEmpty(item["agentPath"]));
+    const [name, text] = ACTIVITIES.get(item["kind"]) ?? [];
 
-    if (item["kind"] === "started" && known === undefined) {
-      const started = startSubagent(
-        { thread: child, parent: thread, title },
-        { call: id, task: title, model: nonEmpty(item["model"]) },
-      );
+    if (name === undefined || text === undefined) return;
+    const title = readTitle(nonEmpty(item["agentPath"]));
+    const subagent =
+      item["kind"] === "started"
+        ? startSubagent(
+            { thread: child, parent: thread, title },
+            { call: id, task: title, model: nonEmpty(item["model"]) },
+          )
+        : subagents.get(child);
 
-      view?.writer.tool({ id, name: "delegate", input: { title, background: true } });
-      view?.writer.toolResult(id, {
-        text: "Working in the background.",
-        child: started.chat?.opened,
-      });
-    } else if (item["kind"] === "interacted") {
-      view?.writer.tool({ id, name: "send", input: { title } });
-      view?.writer.toolResult(id, { text: "Sent.", child: known?.chat?.opened });
-    } else if (item["kind"] === "interrupted") {
-      view?.writer.tool({ id, name: "stop", input: { title } });
-      view?.writer.toolResult(id, { text: "Stopped.", child: known?.chat?.opened });
-    }
+    view?.writer.tool({ id, name, input: { title } });
+    view?.writer.toolResult(id, { text, child: subagent?.chat?.opened });
   };
 
   const hearSpawned = (thread: string, item: Json, view: ThreadView | undefined): void => {
@@ -206,7 +191,9 @@ export function trackThreads(options: {
 
     unheard = [];
     for (const ended of reported) end(ended, true);
-    view.writer.tool({ id, name: "await", input: titles(reported) });
+    const title = reported.map(({ subagent }) => subagent.title).join(", ");
+
+    view.writer.tool({ id, name: "await", input: title === "" ? {} : { title } });
     view.writer.toolResult(id, {
       text:
         reported.length === 0
@@ -251,8 +238,7 @@ export function trackThreads(options: {
             process: nonEmpty(item["processId"]),
             line: str(item["command"]) ?? "",
             output: "",
-            stepsSince: 0,
-            asked: false,
+            awaited: true,
             left: false,
           });
 
@@ -286,13 +272,13 @@ export function trackThreads(options: {
       stopped ? undefined : { kind: "command", state: outcome === "ok" ? "done" : "error", title },
     );
     if (stopped || command.thread !== main()) return;
-    if (command.asked && view !== undefined) {
+    if (command.awaited && view !== undefined) {
       const line = `job_${randomUUID()}`;
 
       view.writer.tool({ id: line, name: "job", input: { id: title } });
       view.writer.toolResult(line, { text, outcome });
     } else {
-      events?.commandEnded({ command: title, text, outcome });
+      events?.commandEnded(title, text, outcome);
     }
   };
 
@@ -300,6 +286,7 @@ export function trackThreads(options: {
     for (const [id, command] of commands) {
       if (command.thread !== thread || command.left) continue;
       command.left = true;
+      command.awaited = false;
       view?.writer.toolResult(id, { text: `Running in the background.\n${command.output}` });
       events?.background(id, {
         kind: "command",
@@ -323,8 +310,11 @@ export function trackThreads(options: {
 
       if (thread === undefined || (thread !== main() && subagent === undefined)) return;
       if (method === "turn/started" && subagent !== undefined) {
-        subagent.turn = nonEmpty(record(sent["turn"])?.["id"]);
-        if (!subagent.live) goOn(subagent);
+        const going = subagent.live
+          ? subagent
+          : startSubagent(subagent, { call: "", task: subagent.title });
+
+        going.turn = nonEmpty(record(sent["turn"])?.["id"]);
       }
       const view = subagent === undefined ? mainView : subagents.get(thread)?.view;
       const command = commands.get(str(sent["itemId"]) ?? "");
@@ -333,12 +323,10 @@ export function trackThreads(options: {
       if (method === "item/commandExecution/outputDelta" && command !== undefined) {
         command.output += str(sent["delta"]) ?? "";
       } else if (method === "item/commandExecution/terminalInteraction" && command !== undefined) {
-        command.asked = true;
+        command.awaited = true;
       } else if (method === "thread/tokenUsage/updated") {
         for (const running of commands.values()) {
-          if (running.thread !== thread) continue;
-          running.stepsSince += 1;
-          running.asked = false;
+          if (running.thread === thread) running.awaited = false;
         }
         if (subagent === undefined) for (const ended of unheard) ended.stepOver = true;
       } else if (method === "item/started" && subagent === undefined && mainView !== undefined) {
@@ -396,7 +384,7 @@ export function trackThreads(options: {
 
     async endAwaitedCommands() {
       const awaited = [...commands.values()].filter(
-        (command) => command.thread === main() && (command.stepsSince === 0 || command.asked),
+        (command) => command.thread === main() && command.awaited,
       );
 
       await Promise.allSettled(awaited.map((command) => terminate(command)));
@@ -432,12 +420,6 @@ export function trackThreads(options: {
   }
 }
 
-function titles(reported: readonly Ended[]): Json {
-  return reported.length === 0
-    ? {}
-    : { title: reported.map(({ subagent }) => subagent.title).join(", ") };
-}
-
 function readTitle(agentPath: string | undefined): string {
   const name = agentPath?.split("/").at(-1)?.replaceAll("_", " ") ?? "";
 
@@ -449,7 +431,7 @@ function shortLine(command: string): string {
 }
 
 function showThread(view: ThreadView, method: string, sent: Json, cwd: string): void {
-  const { writer, streamedItemIds, fileSnapshots } = view;
+  const { writer, streamedItemIds } = view;
   const itemId = str(sent["itemId"]) ?? "";
   const delta = str(sent["delta"]) ?? "";
 
@@ -483,9 +465,6 @@ function showThread(view: ThreadView, method: string, sent: Json, cwd: string): 
       const id = nonEmpty(item?.["id"]);
       const tool = item === undefined ? undefined : extractToolCall(item);
 
-      if (id !== undefined && item?.["type"] === "fileChange") {
-        fileSnapshots.set(id, snapshotFiles(item, nonEmpty(item["cwd"]) ?? cwd));
-      }
       if (id !== undefined && tool !== undefined) writer.tool({ id, ...tool });
       break;
     }
@@ -531,16 +510,12 @@ function showCompleted(view: ThreadView, item: Json | undefined, cwd: string): v
     if (!view.streamedItemIds.has(id)) writer.thinking(strings(item["summary"]).join("\n\n"));
   } else {
     const tool = extractToolCall(item);
-    const snapshot = view.fileSnapshots.get(id);
 
     if (tool === undefined) return;
     writer.tool({ id, ...tool });
     writer.toolResult(id, {
       ...buildToolResult(item),
-      edits:
-        snapshot === undefined || str(item["status"]) !== "completed"
-          ? []
-          : readFileChangeEdits(item, nonEmpty(item["cwd"]) ?? cwd, snapshot),
+      edits: item["status"] === "completed" ? readFileChangeEdits(item, cwd) : [],
     });
   }
 }

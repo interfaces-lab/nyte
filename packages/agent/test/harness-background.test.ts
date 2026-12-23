@@ -394,7 +394,7 @@ test("a Codex subagent works on in its own chat, and its report and a command's 
 
   expect(asked.landed).toEqual([
     "user: run a team",
-    'assistant: delegate {"title":"Fix parser","background":true}',
+    'assistant: delegate {"title":"Fix parser"}',
     "tool ok: Working in the background.",
     `assistant: shell ${JSON.stringify({ command: "/bin/zsh -lc 'pnpm dev'", cwd: folder })}`,
     "tool ok: Running in the background.\n",

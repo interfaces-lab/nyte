@@ -51,7 +51,6 @@ export function SubagentTray({
       viewport={viewport}
       onOpen={() => onViewChange({ kind: "agents", openedOver: agents.map((agent) => agent.id) })}
       onClose={() => onViewChange({ kind: "closed" })}
-      opens={(agent) => agent.kind === "child"}
       onPick={(agent) => {
         if (agent.kind !== "child") return;
         onViewChange({ kind: "closed" });

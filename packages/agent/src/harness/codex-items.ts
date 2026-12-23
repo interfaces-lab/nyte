@@ -80,24 +80,7 @@ export function extractToolCall(
   }
 }
 
-export function snapshotFiles(item: Json, cwd: string): Map<string, string> {
-  const snapshot = new Map<string, string>();
-
-  for (const change of records(item["changes"])) {
-    const file = path.resolve(cwd, str(change["path"]) ?? "");
-    const text = readFileText(file);
-
-    if (text !== undefined) snapshot.set(file, text);
-  }
-
-  return snapshot;
-}
-
-export function readFileChangeEdits(
-  item: Json,
-  cwd: string,
-  snapshot: Map<string, string>,
-): ChatsWrite[] {
+export function readFileChangeEdits(item: Json, cwd: string): ChatsWrite[] {
   return records(item["changes"]).flatMap((change) => {
     const kind = record(change["kind"]);
     const file = path.resolve(cwd, str(change["path"]) ?? "");
@@ -108,12 +91,12 @@ export function readFileChangeEdits(
         ? [
             {
               path: file,
-              old_text: readBefore(change, file, file, snapshot),
+              old_text: readBefore(change, file),
               new_text: kind?.["type"] === "delete" ? undefined : readFileText(file),
             },
           ]
         : [
-            { path: file, old_text: readBefore(change, file, to, snapshot) },
+            { path: file, old_text: readBefore(change, to) },
             { path: to, new_text: readFileText(to) },
           ];
 
@@ -121,23 +104,15 @@ export function readFileChangeEdits(
   });
 }
 
-function readBefore(
-  change: Json,
-  file: string,
-  now: string,
-  snapshot: ReadonlyMap<string, string>,
-): string | undefined {
+function readBefore(change: Json, now: string): string | undefined {
   const diff = str(change["diff"]) ?? "";
   const kind = record(change["kind"])?.["type"];
 
   if (kind === "add") return undefined;
-  if (diff === "") return snapshot.get(file);
-  if (kind === "delete") return snapshot.get(file) ?? diff;
+  if (kind === "delete") return diff;
   const after = readFileText(now);
 
-  return (
-    (after === undefined ? undefined : undoHunks(after, readHunks(diff))) ?? snapshot.get(file)
-  );
+  return after === undefined ? undefined : undoHunks(after, readHunks(diff));
 }
 
 export function buildToolResult(item: Json): AgentToolResult {

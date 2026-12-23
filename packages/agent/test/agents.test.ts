@@ -273,22 +273,6 @@ test.each([
   },
 );
 
-test("a summary is asked of a new session when Claude Code can't compact its own", async () => {
-  const { chat, events } = await openChat(CLAUDE.model);
-
-  await rig.ask(chat, events, "hello");
-  const before = CLAUDE.last();
-  const { entry } = await rig.server.call("chats.compact", {
-    chat,
-    id: `entry_${randomUUIDv7()}`,
-    instructions: "refuse",
-  });
-
-  await settle(rig.server, chat, events);
-  expect(entry.message.role).toBe("compaction");
-  expect(CLAUDE.last().session).not.toBe(before.session);
-});
-
 test.each([
   {
     agent: CLAUDE,

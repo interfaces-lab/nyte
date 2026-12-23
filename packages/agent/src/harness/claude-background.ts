@@ -50,16 +50,11 @@ export interface ClaudeBackground {
   endAll(error: string): void;
 }
 
-const ENDS = {
-  completed: { outcome: "ok", state: "done" },
-  failed: { outcome: "error", state: "error" },
-  killed: { outcome: "stopped", state: undefined },
-  stopped: { outcome: "stopped", state: undefined },
-} as const;
-
-type End = (typeof ENDS)[keyof typeof ENDS];
-
-const END_BY_STATUS = new Map<unknown, End>(Object.entries(ENDS));
+const OUTCOMES = new Map<unknown, ChatsOutcome>([
+  ["completed", "ok"],
+  ["failed", "error"],
+  ["stopped", "stopped"],
+]);
 
 /** Follows what Claude Code has working outside its own turns, from what it reports of each. */
 export function trackBackground(options: {
@@ -111,11 +106,11 @@ export function trackBackground(options: {
     });
   };
 
-  const endSubagent = (subagent: Subagent, end: End, error?: string): void => {
+  const endSubagent = (subagent: Subagent, outcome: ChatsOutcome, error?: string): void => {
     if (!subagent.live) return;
     for (const sent of subagent.transcript?.() ?? []) show(subagent, sent);
     subagent.live = false;
-    const failed = end.outcome === "ok" ? undefined : (error ?? "It ended before it finished.");
+    const failed = outcome === "ok" ? undefined : (error ?? "It ended before it finished.");
 
     subagent.chat?.end({ error: failed, told: true });
     const parent = subagent.parent === undefined ? undefined : subagents.get(subagent.parent);
@@ -150,9 +145,9 @@ export function trackBackground(options: {
 
       if (subagent === undefined) continue;
       for (const said of subagent.transcript?.() ?? []) show(subagent, said);
-      if (agent["state"] === "done") endSubagent(subagent, ENDS.completed);
+      if (agent["state"] === "done") endSubagent(subagent, "ok");
       else if (agent["state"] === "error") {
-        endSubagent(subagent, ENDS.failed, nonEmpty(agent["error"]));
+        endSubagent(subagent, "error", nonEmpty(agent["error"]));
       }
     }
   };
@@ -172,16 +167,16 @@ export function trackBackground(options: {
     });
   };
 
-  const endTask = (id: string, task: Task, end: End, summary: string | undefined): void => {
+  const endTask = (id: string, task: Task, outcome: ChatsOutcome, summary?: string): void => {
     if (!task.live) return;
     task.live = false;
     for (const agentId of task.agents.keys()) {
       const subagent = subagents.get(agentId);
 
-      if (subagent !== undefined) endSubagent(subagent, ENDS.stopped);
+      if (subagent !== undefined) endSubagent(subagent, "stopped");
     }
-    if (end.state === undefined) events?.background(id, undefined);
-    else reportTask(id, task, end.state);
+    if (outcome === "stopped") events?.background(id, undefined);
+    else reportTask(id, task, outcome === "ok" ? "done" : "error");
     if (task.owner !== undefined) return;
     const answers = [...task.agents.values()].flatMap((agent) => {
       const said = subagents.get(nonEmpty(agent["agentId"]) ?? "")?.said;
@@ -194,7 +189,7 @@ export function trackBackground(options: {
       kind: task.kind,
       title: task.title,
       text: answers.length === 0 ? (summary ?? "") : answers.join("\n\n"),
-      outcome: end.outcome,
+      outcome,
       edits: [...task.agents.keys()].flatMap(
         (agent) => subagents.get(agent)?.edits.splice(0) ?? [],
       ),
@@ -223,10 +218,7 @@ export function trackBackground(options: {
       reportTask(id, added, "working");
     }
     for (const [id, task] of tasks) {
-      if (!listed.has(id)) endTask(id, task, ENDS.stopped, undefined);
-    }
-    for (const subagent of subagents.values()) {
-      if (listed.has(subagent.id)) subagent.background = true;
+      if (!listed.has(id)) endTask(id, task, "stopped");
     }
   };
 
@@ -253,7 +245,6 @@ export function trackBackground(options: {
       switch (sent["subtype"]) {
         case "task_started":
           if (sent["task_type"] !== "local_agent" || sent["ambient"] === true) return;
-          if (subagent?.live === true) return;
           start(id, {
             call: nonEmpty(sent["tool_use_id"]),
             parent: nonEmpty(sent["parent_task_id"]),
@@ -277,23 +268,23 @@ export function trackBackground(options: {
           break;
         }
         case "task_notification": {
-          const end = END_BY_STATUS.get(sent["status"]) ?? ENDS.completed;
+          const outcome = OUTCOMES.get(sent["status"]) ?? "ok";
           const summary = nonEmpty(sent["summary"]);
 
           if (task !== undefined) {
             followWorkflow(id, task, sent);
-            endTask(id, task, end, summary);
+            endTask(id, task, outcome, summary);
           }
           if (subagent?.live !== true) return;
           const { background, parent } = subagent;
 
-          endSubagent(subagent, end, summary);
+          endSubagent(subagent, outcome, summary);
           if (!background || (parent !== undefined && subagents.has(parent))) return;
           finished.push({
             kind: "subagent",
             title: subagent.title,
             text: summary ?? subagent.said ?? "",
-            outcome: end.outcome,
+            outcome,
             edits: subagent.edits.splice(0),
             child: subagent.chat?.opened,
           });
@@ -303,11 +294,7 @@ export function trackBackground(options: {
     },
 
     message(sent) {
-      const id = nonEmpty(sent["agent_id"]);
-      const call = nonEmpty(sent["parent_tool_use_id"]);
-      const subagent =
-        (id === undefined ? undefined : subagents.get(id)) ??
-        [...subagents.values()].findLast((known) => known.call === call);
+      const subagent = subagents.get(nonEmpty(sent["agent_id"]) ?? "");
 
       if (subagent !== undefined) show(subagent, sent);
     },
@@ -348,16 +335,13 @@ export function trackBackground(options: {
       const subagent = subagents.values().find((known) => known.call === call);
 
       if (subagent === undefined) return undefined;
-      const child = subagent.chat?.opened;
+      if (output?.["isAsync"] === true) subagent.background = true;
+      if (!subagent.background) endSubagent(subagent, "ok");
 
-      if (output?.["isAsync"] === true) {
-        subagent.background = true;
-
-        return { edits: [], child };
-      }
-      if (!subagent.background) endSubagent(subagent, ENDS.completed);
-
-      return { edits: subagent.live ? [] : subagent.edits.splice(0), child };
+      return {
+        edits: subagent.live ? [] : subagent.edits.splice(0),
+        child: subagent.chat?.opened,
+      };
     },
 
     takeFinished() {
@@ -369,16 +353,8 @@ export function trackBackground(options: {
     },
 
     endAll(error) {
-      listed = new Set();
-      for (const subagent of subagents.values()) {
-        if (!subagent.live) continue;
-        subagent.live = false;
-        subagent.chat?.end({ error, told: false });
-      }
-      for (const [id, task] of tasks) {
-        if (task.live) events?.background(id, undefined);
-        task.live = false;
-      }
+      for (const { live, chat } of subagents.values()) if (live) chat?.end({ error, told: false });
+      for (const [id, { live }] of tasks) if (live) events?.background(id, undefined);
     },
   };
 }
