@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import type {
   EffortLevel,
   ModelInfo,
@@ -10,13 +9,7 @@ import type {
   PermissionResult,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  ChatsWrite,
-  ModelsModel,
-  StoreFailure,
-  StoreThinking,
-  StoreUsage,
-} from "@nyte-ai/sdk/server";
+import type { ModelsModel, StoreFailure, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../thinking.ts";
@@ -45,13 +38,18 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser, readFileText } from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
+import { readToolEdits } from "./claude-edits.ts";
+import { trackSubagents } from "./claude-subagents.ts";
+import type { SubagentTracker } from "./claude-subagents.ts";
+import { readFirstFields } from "./partial-input.ts";
 
 export interface ClaudeRun extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
   applyFlagSettings(settings: { effortLevel?: EffortLevel | null }): Promise<void>;
   initializationResult(): Promise<{ readonly models: readonly ModelInfo[] }>;
+  stopTask(taskId: string): Promise<void>;
   close(): void;
 }
 
@@ -80,6 +78,17 @@ const STATUS_TIMEOUT_MS = 15_000;
 const TOOL_TIMEOUT_MS = 24 * 60 * 60_000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_STDERR_CHARS = 4000;
+const OPEN_INPUT_CHARS = 64 * 1024;
+const SUBJECTS: ReadonlySet<string> = new Set([
+  "file_path",
+  "notebook_path",
+  "path",
+  "command",
+  "pattern",
+  "query",
+  "url",
+  "description",
+]);
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 const API_DEFAULT_EFFORT: StoreThinking = "high";
 const ROOT_ERROR = /root\/sudo|bypass_root|running as root/iu;
@@ -304,12 +313,20 @@ function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserM
 interface ActiveTurn {
   readonly sink: TurnSink;
   readonly cwd: string;
+  readonly subagents: SubagentTracker;
+  readonly openInputs: Map<number, OpenInput>;
   readonly pendingMessageUuids: Set<string>;
   readonly streamedBlocks: Set<string>;
   readonly completion: PromiseWithResolvers<void>;
   currentMessageId: string | undefined;
   interrupted: boolean;
   lastErrorCode: string | undefined;
+}
+
+interface OpenInput {
+  readonly id: string;
+  readonly name: string;
+  json: string;
 }
 
 async function startSession(
@@ -325,9 +342,16 @@ async function startSession(
   let spent = false;
   let streamError: unknown;
   let activeTurn: ActiveTurn | undefined;
+  let unfollowed: Json[] = [];
+  let awake = false;
   let model = session.model;
   let effort = thinkingToEffort(session.thinking);
   let cumulativeCostUsd = 0;
+
+  const subagents = trackSubagents({
+    cwd: session.cwd,
+    report: (task, report) => session.events?.subagent(task, report),
+  });
 
   const run = query({
     prompt: messageQueue.messages,
@@ -356,6 +380,7 @@ async function startSession(
           : { behavior: "allow", updatedInput: { ...toolInput, answers } };
       },
       includePartialMessages: true,
+      settings: { bashEditDiffEnabled: true },
       // WARNING: the flag the SDK sends for `thinking.display`; setting `thinking` instead forces a thinking type some models refuse.
       extraArgs: { "thinking-display": "summarized" },
       ...(session.tools !== undefined
@@ -393,12 +418,32 @@ async function startSession(
 
     if (sent === undefined) return;
     sessionId = nonEmpty(sent["session_id"]) ?? sessionId;
-    const turn = activeTurn;
+    const parentCall = nonEmpty(sent["parent_tool_use_id"]);
 
-    if (turn === undefined) return;
+    if (parentCall !== undefined) {
+      subagents.message(parentCall, sent);
+      if (activeTurn !== undefined && sent["type"] === "assistant") {
+        writeInnerCalls(activeTurn, parentCall, sent);
+      }
+
+      return;
+    }
+    if (sent["type"] === "system") subagents.system(sent);
+    if (activeTurn !== undefined) {
+      handleRootMessage(activeTurn, sent);
+
+      return;
+    }
+    unfollowed.push(sent);
+    if (awake || !startsTurn(sent)) return;
+    awake = true;
+    session.events?.woke();
+  };
+
+  const handleRootMessage = (turn: ActiveTurn, sent: Json): void => {
     switch (sent["type"]) {
       case "stream_event":
-        if (sent["parent_tool_use_id"] === null) handleStreamEvent(turn, record(sent["event"]));
+        handleStreamEvent(turn, record(sent["event"]));
         break;
       case "assistant":
         handleAssistantMessage(turn, sent);
@@ -407,24 +452,51 @@ async function startSession(
         handleToolResults(turn, sent);
         break;
       case "system":
-        if (sent["subtype"] === "api_retry") {
-          const status = num(sent["error_status"]);
-          const reason = nonEmpty(sent["error"]) ?? "error";
-
-          turn.sink.retrying(
-            num(sent["attempt"]) ?? 1,
-            num(sent["retry_delay_ms"]) ?? 0,
-            status === undefined ? reason : `${status} ${reason}`,
-          );
-        } else if (sent["subtype"] === "local_command_output") {
-          turn.sink.writer.text(str(sent["content"]) ?? "");
-        }
+        handleSystemMessage(turn, sent);
         break;
       case "result":
-        cumulativeCostUsd = handleResultMessage(turn, sent, cumulativeCostUsd);
+        writeReply(turn, sent);
+        // WARNING: cleared here, not once the prompt returns, or the start of Claude's next turn lands in this one.
+        if (settleTurn(turn, sent)) activeTurn = undefined;
         break;
     }
   };
+
+  const writeReply = (turn: ActiveTurn, result: Json): void => {
+    turn.sink.writer.usage(readUsage(result, cumulativeCostUsd));
+    cumulativeCostUsd = num(result["total_cost_usd"]) ?? cumulativeCostUsd;
+    turn.sink.writer.flush();
+  };
+
+  const openTurn = (sink: TurnSink): ActiveTurn => {
+    if (activeTurn !== undefined) {
+      throw new Error("Claude Code already has a prompt in progress.");
+    }
+    if (hasExited) throw buildProcessError(streamError ?? new Error("its process ended"));
+
+    const turn: ActiveTurn = {
+      sink,
+      cwd: session.cwd,
+      subagents,
+      openInputs: new Map(),
+      pendingMessageUuids: new Set(),
+      streamedBlocks: new Set(),
+      completion: Promise.withResolvers<void>(),
+      currentMessageId: undefined,
+      interrupted: false,
+      lastErrorCode: undefined,
+    };
+
+    void turn.completion.promise.catch(() => undefined);
+    activeTurn = turn;
+    awake = false;
+    writeFinishedSubagents(turn);
+
+    return turn;
+  };
+
+  const failTurn = (): void =>
+    activeTurn?.completion.reject(buildProcessError(streamError ?? new Error("its process ended")));
 
   const messageLoopPromise = (async () => {
     try {
@@ -434,9 +506,8 @@ async function startSession(
     } finally {
       hasExited = true;
       messageQueue.end();
-      activeTurn?.completion.reject(
-        buildProcessError(streamError ?? new Error("its process ended")),
-      );
+      subagents.stopAll();
+      failTurn();
     }
   })();
 
@@ -448,6 +519,7 @@ async function startSession(
       CLOSE_GRACE_MS,
       `Claude Code didn't close in ${CLOSE_GRACE_MS / 1000} s.`,
     ).catch(() => undefined);
+    failTurn();
   };
 
   const initPromise = run.initializationResult();
@@ -505,24 +577,20 @@ async function startSession(
       }
     },
 
+    get busy() {
+      return !hasExited && (awake || subagents.working);
+    },
+    get awake() {
+      return awake;
+    },
+
     async prompt(prompt, sink) {
-      if (activeTurn !== undefined) {
-        throw new Error("Claude Code already has a prompt in progress.");
+      const turn = openTurn(sink);
+
+      for (const sent of unfollowed.splice(0)) {
+        if (sent["type"] === "result") writeReply(turn, sent);
+        else handleRootMessage(turn, sent);
       }
-      if (hasExited) throw buildProcessError(streamError ?? new Error("its process ended"));
-
-      const turn: ActiveTurn = {
-        sink,
-        cwd: session.cwd,
-        pendingMessageUuids: new Set(),
-        streamedBlocks: new Set(),
-        completion: Promise.withResolvers<void>(),
-        currentMessageId: undefined,
-        interrupted: false,
-        lastErrorCode: undefined,
-      };
-
-      activeTurn = turn;
       enqueuePrompt(prompt, turn);
 
       try {
@@ -535,6 +603,26 @@ async function startSession(
         if (activeTurn === turn) activeTurn = undefined;
       }
     },
+
+    async follow(sink) {
+      const turn = openTurn(sink);
+      const waiting = unfollowed;
+      const end = waiting.findIndex((sent) => sent["type"] === "result");
+
+      unfollowed = end < 0 ? [] : waiting.slice(end + 1);
+      awake = unfollowed.some(startsTurn);
+      for (const sent of end < 0 ? waiting : waiting.slice(0, end + 1)) {
+        handleRootMessage(turn, sent);
+      }
+
+      try {
+        await turn.completion.promise;
+      } finally {
+        if (activeTurn === turn) activeTurn = undefined;
+      }
+    },
+
+    stopSubagent: (task) => run.stopTask(task),
 
     async steer(prompt) {
       if (activeTurn === undefined || activeTurn.interrupted || hasExited) return false;
@@ -558,6 +646,8 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
   const { writer } = turn.sink;
 
   if (event["type"] === "message_start") {
+    writeFinishedSubagents(turn);
+    turn.openInputs.clear();
     turn.currentMessageId = nonEmpty(record(event["message"])?.["id"]);
   } else if (event["type"] === "message_stop") {
     turn.currentMessageId = undefined;
@@ -565,12 +655,23 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
     const block = record(event["content_block"]);
     const id = nonEmpty(block?.["id"]);
     const name = nonEmpty(block?.["name"]);
+    const index = num(event["index"]);
 
     if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
       writer.tool({ id, ...nyteCall(name, undefined) });
+      if (index !== undefined && NYTE_TOOLS.has(name)) {
+        turn.openInputs.set(index, { id, name, json: "" });
+      }
     }
   } else if (event["type"] === "content_block_delta") {
     const delta = record(event["delta"]);
+    const partial = str(delta?.["partial_json"]);
+
+    if (delta?.["type"] === "input_json_delta" && partial !== undefined) {
+      showOpenInput(turn, num(event["index"]) ?? -1, partial);
+
+      return;
+    }
     let blockType: "text" | "thinking" | undefined;
 
     if (delta?.["type"] === "text_delta" && typeof delta["text"] === "string") {
@@ -587,6 +688,62 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
   }
 }
 
+function showOpenInput(turn: ActiveTurn, index: number, partial: string): void {
+  const open = turn.openInputs.get(index);
+
+  if (open === undefined) return;
+  open.json += partial;
+  if (!partial.includes('"')) return;
+  const fields = readFirstFields(open.json);
+
+  if (Object.keys(fields).some((key) => SUBJECTS.has(key))) {
+    turn.openInputs.delete(index);
+    turn.sink.writer.tool({ id: open.id, ...nyteCall(open.name, fields) });
+  } else if (open.json.length > OPEN_INPUT_CHARS) {
+    turn.openInputs.delete(index);
+  }
+}
+
+function writeFinishedSubagents(turn: ActiveTurn): void {
+  const { writer } = turn.sink;
+
+  for (const { title, text, outcome, edits } of turn.subagents.takeFinished()) {
+    const id = `subagent_${randomUUID()}`;
+
+    writer.tool({ id, name: "await", input: { title } });
+    writer.toolResult(id, { text, outcome, edits });
+  }
+}
+
+function writeInnerCalls(turn: ActiveTurn, parentCall: string, sent: Json): void {
+  for (const block of records(record(sent["message"])?.["content"])) {
+    if (block["type"] !== "tool_use") continue;
+    turn.sink.writer.toolOutput(
+      parentCall,
+      `${describeInnerCall(nonEmpty(block["name"]) ?? "tool", record(block["input"]) ?? {}, turn.cwd)}\n`,
+    );
+  }
+}
+
+function handleSystemMessage(turn: ActiveTurn, sent: Json): void {
+  const { sink } = turn;
+
+  if (sent["subtype"] === "api_retry") {
+    const status = num(sent["error_status"]);
+    const reason = nonEmpty(sent["error"]) ?? "error";
+
+    sink.retrying(
+      num(sent["attempt"]) ?? 1,
+      num(sent["retry_delay_ms"]) ?? 0,
+      status === undefined ? reason : `${status} ${reason}`,
+    );
+  } else if (sent["subtype"] === "local_command_output") {
+    sink.writer.text(str(sent["content"]) ?? "");
+  } else if (sent["subtype"] === "status" && sent["status"] === "compacting") {
+    sink.progress(`compaction_${randomUUID()}`, "compaction", "");
+  }
+}
+
 function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
   if (typeof sent["error"] === "string") {
     turn.lastErrorCode = sent["error"];
@@ -596,22 +753,7 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
 
   const message = record(sent["message"]);
   const blocks = records(message?.["content"]);
-  const parentToolUseId = nonEmpty(sent["parent_tool_use_id"]);
   const { writer } = turn.sink;
-
-  if (parentToolUseId !== undefined) {
-    for (const block of blocks) {
-      if (block["type"] === "tool_use") {
-        writer.toolOutput(
-          parentToolUseId,
-          `${describeInnerCall(nonEmpty(block["name"]) ?? "tool", record(block["input"]) ?? {}, turn.cwd)}\n`,
-        );
-      }
-    }
-
-    return;
-  }
-
   const messageId = nonEmpty(message?.["id"]);
 
   for (const block of blocks) {
@@ -639,7 +781,6 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
 }
 
 function handleToolResults(turn: ActiveTurn, sent: Json): void {
-  if (nonEmpty(sent["parent_tool_use_id"]) !== undefined) return;
   const results = records(record(sent["message"])?.["content"]).filter(
     (block) => block["type"] === "tool_result",
   );
@@ -650,36 +791,17 @@ function handleToolResults(turn: ActiveTurn, sent: Json): void {
 
     if (id === undefined) continue;
     const failed = block["is_error"] === true;
+    const launched = output?.["isAsync"] === true;
 
     turn.sink.writer.toolResult(id, {
-      text: extractContentText(block["content"]),
+      text: launched ? "Working in the background." : extractContentText(block["content"]),
       outcome: failed ? "error" : "ok",
-      edits: failed || output === undefined ? [] : readToolEdits(output, turn.cwd),
+      edits: [
+        ...(launched ? [] : turn.subagents.takeEdits(id)),
+        ...(output === undefined ? [] : readToolEdits(output, turn.cwd)),
+      ],
     });
   }
-}
-
-function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
-  const file = nonEmpty(output["filePath"]);
-  const before = str(output["originalFile"]);
-  const content = str(output["content"]);
-  const oldString = nonEmpty(output["oldString"]);
-
-  if (file === undefined || output["staged"] === true) return [];
-  const absolute = path.resolve(cwd, file);
-
-  if ((output["type"] === "create" || output["type"] === "update") && content !== undefined) {
-    return [{ path: absolute, old_text: before, new_text: content }];
-  }
-  if (before === undefined || oldString === undefined) return [];
-  const newString = str(output["newString"]) ?? "";
-  const after = !before.includes(oldString)
-    ? readFileText(absolute)
-    : output["replaceAll"] === true
-      ? before.split(oldString).join(newString)
-      : before.replace(oldString, () => newString);
-
-  return after === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
 }
 
 const DELEGATE_KEYS = { prompt: "task", description: "title", run_in_background: "background" };
@@ -749,33 +871,35 @@ function describeInnerCall(name: string, input: Json, cwd: string): string {
   return line === undefined ? verb : `${verb} ${line}`;
 }
 
-function handleResultMessage(turn: ActiveTurn, result: Json, cumulativeCostUsd: number): number {
-  turn.sink.writer.usage(readUsage(result, cumulativeCostUsd));
+function startsTurn(sent: Json): boolean {
+  return sent["type"] === "stream_event" || sent["type"] === "assistant";
+}
 
+function settleTurn(turn: ActiveTurn, result: Json): boolean {
   const answeredUuids = strings([
     ...list(result["user_message_uuids"]),
     result["user_message_uuid"],
   ]);
+  const unprompted = record(result["origin"])?.["kind"] === "task-notification";
   let matchedAny = false;
 
   for (const uuid of answeredUuids) {
     if (turn.pendingMessageUuids.delete(uuid)) matchedAny = true;
   }
-  if (!matchedAny && (num(result["queued_turn_count"]) ?? 0) === 0) {
+  if (!matchedAny && !unprompted && (num(result["queued_turn_count"]) ?? 0) === 0) {
     turn.pendingMessageUuids.clear();
   }
-
-  if (turn.interrupted) {
-    turn.completion.resolve();
-  } else if (result["subtype"] !== "success" || result["is_error"] === true) {
-    turn.completion.reject(buildResultError(turn, result));
-  } else if (turn.pendingMessageUuids.size === 0) {
-    turn.completion.resolve();
-  }
+  const waiting = turn.pendingMessageUuids.size > 0;
+  const failed = result["subtype"] !== "success" || result["is_error"] === true;
+  const failure = failed ? buildResultError(turn, result) : undefined;
 
   turn.lastErrorCode = undefined;
+  if (turn.interrupted) turn.completion.resolve();
+  else if (failure !== undefined && !(unprompted && waiting)) turn.completion.reject(failure);
+  else if (!waiting) turn.completion.resolve();
+  else return false;
 
-  return num(result["total_cost_usd"]) ?? cumulativeCostUsd;
+  return true;
 }
 
 function buildResultError(turn: ActiveTurn, result: Json): Error {

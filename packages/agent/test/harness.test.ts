@@ -2,7 +2,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type { ModelsProvider, Params, StoreModel } from "@nyte-ai/sdk/server";
+import type {
+  ActivityRecord,
+  IdChat,
+  ModelsProvider,
+  Params,
+  StoreModel,
+} from "@nyte-ai/sdk/server";
 import { claudeCode, ROOT_REFUSAL } from "../src/harness/claude-code.ts";
 import { codex, FULL_ACCESS_APPROVALS } from "../src/harness/codex.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
@@ -58,8 +64,9 @@ async function liveToolText(events: Events, includes: string): Promise<string> {
 
 beforeAll(async () => {
   writeFileSync(CODEX_LOG, "");
-  rig = await startRig(() => [
+  rig = await startRig((link) => [
     harnessEngine({
+      link,
       env: { ...process.env, FAKE_CODEX_LOG: CODEX_LOG },
       harnesses: [
         claudeCode({ executable: FAKE_CLAUDE, query: fake.query, uid: () => uid }),
@@ -516,6 +523,180 @@ test("a Claude Code subagent's calls stream as readable lines on its Task", asyn
     'assistant: delegate {"title":"Look around","task":"Read the app"}',
     "tool ok: Looked around.",
   ]);
+});
+
+test("a shell command shows as Claude writes it, and the files it changed land on its result", async () => {
+  const folder = tempFolder();
+  const notes = join(folder, "notes.txt");
+
+  writeFileSync(notes, "alpha\nbeta\ngamma\n");
+  const { chat, events } = await rig.newChat({ model: claudeModel(), folder });
+  const waiting = fake.waiting();
+
+  await sendTo(rig.server, chat, "shell edit");
+  await waiting;
+  for (;;) {
+    const { live } = await events.next();
+    const input = live?.items.find((item) => item.kind === "tool")?.input;
+
+    if (input !== undefined) {
+      expect(input).toEqual({ command: "python3 fix.py" });
+      break;
+    }
+  }
+  fake.release();
+  await settle(rig.server, chat, events);
+
+  expect((await toolResults(rig, chat)).map((message) => message.edits)).toEqual([
+    [expect.objectContaining({ path: notes, status: "modified", added: 1, removed: 1 })],
+  ]);
+});
+
+async function subagentRows(
+  chat: IdChat,
+  ready: (rows: readonly ActivityRecord[]) => boolean,
+): Promise<readonly ActivityRecord[]> {
+  for await (const { records } of rig.server.watch(
+    "activity.watch",
+    {},
+    { signal: AbortSignal.any([rig.signal, AbortSignal.timeout(10_000)]) },
+  )) {
+    const rows = records
+      .filter((row) => row.chat === chat && row.app === "subagent")
+      .toSorted((left, right) => (left.title ?? "").localeCompare(right.title ?? ""));
+
+    if (ready(rows)) return rows;
+  }
+
+  throw new Error("activity.watch ended before the subagents were shown.");
+}
+
+test("Claude's own subagents show while they work on after the reply, and their reports start a run", async () => {
+  const folder = tempFolder();
+  const notes = join(folder, "notes.txt");
+
+  writeFileSync(notes, "alpha\nbeta\n");
+  const { chat, events } = await rig.newChat({ model: claudeModel(), folder });
+  const asked = await rig.ask(chat, events, "run agents");
+  const session = fake.sessions.at(-1);
+  const calls = asked.landed.filter((line) => line.startsWith("assistant: delegate"));
+
+  if (session === undefined) throw new Error("Claude Code wasn't started.");
+  expect(asked.run.status).toBe("completed");
+  expect(calls).toHaveLength(2);
+  expect(asked.landed.filter((line) => line.startsWith("tool"))).toEqual([
+    "tool ok: Working in the background.",
+    "tool ok: Working in the background.",
+  ]);
+  expect(asked.landed.at(-1)).toBe("assistant: Both are working.");
+
+  const parser = (await toolResults(rig, chat))[0]?.call;
+
+  session.sends({
+    type: "system",
+    subtype: "task_progress",
+    task_id: "task_a",
+    description: "Editing notes.txt",
+  });
+  const working = await subagentRows(chat, (rows) => rows.some((row) => row.msg !== undefined));
+
+  expect(working.map(({ title, state, msg }) => [title, state, msg])).toEqual([
+    ["Parser", "working", "Editing notes.txt"],
+    ["Wrapper", "working", undefined],
+  ]);
+
+  await rig.server.call("activity.act", { id: working[1]?.id ?? "", action: "stop" });
+  await expect.poll(() => session.stoppedTasks).toEqual(["task_b"]);
+
+  writeFileSync(notes, "alpha\nBETA\n");
+  session.sends(
+    {
+      type: "assistant",
+      parent_tool_use_id: parser,
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id: "inner",
+            name: "Edit",
+            input: { file_path: notes, old_string: "beta", new_string: "BETA" },
+          },
+        ],
+      },
+    },
+    {
+      type: "user",
+      parent_tool_use_id: parser,
+      message: { content: [{ type: "tool_result", tool_use_id: "inner", content: "Updated" }] },
+    },
+    {
+      type: "system",
+      subtype: "task_notification",
+      task_id: "task_a",
+      status: "completed",
+      summary: "The parser is faster.",
+    },
+  );
+  session.wakes("The parser is done.");
+  const reported = await settle(rig.server, chat, events);
+
+  expect(reported.run.status).toBe("completed");
+  expect(reported.landed.slice(asked.landed.length)).toEqual([
+    'assistant: await {"title":"Parser"}',
+    "tool ok: The parser is faster.",
+    "assistant: The parser is done.",
+  ]);
+  expect((await toolResults(rig, chat)).at(-1)?.edits).toEqual([
+    expect.objectContaining({ path: notes, status: "modified", added: 1, removed: 1 }),
+  ]);
+  expect(
+    (await subagentRows(chat, (rows) => rows.some((row) => row.state === "done"))).map((row) => [
+      row.title,
+      row.state,
+    ]),
+  ).toEqual([
+    ["Parser", "done"],
+    ["Wrapper", "working"],
+  ]);
+
+  session.sends({
+    type: "system",
+    subtype: "task_notification",
+    task_id: "task_b",
+    status: "stopped",
+  });
+  session.wakes("The wrapper was stopped.");
+  session.wakes("Nothing is left.");
+  expect((await settle(rig.server, chat, events)).run.status).toBe("completed");
+  expect((await settle(rig.server, chat, events)).landed.slice(-2)).toEqual([
+    "assistant: The wrapper was stopped.",
+    "assistant: Nothing is left.",
+  ]);
+  await subagentRows(chat, (rows) => rows.length === 1);
+
+  const { landed } = await rig.ask(chat, events, "and now?");
+
+  expect(landed.at(-1)).toBe("assistant: Answered: and now?");
+  expect(fake.sessions.at(-1)).toBe(session);
+});
+
+test("a turn Claude began by itself neither answers nor fails the message sent during it", async () => {
+  const { chat, events } = await openChat(claudeModel());
+  const waiting = fake.waiting();
+
+  await sendTo(rig.server, chat, "hold on");
+  const session = await waiting;
+
+  session.wakes("An agent reported.", {
+    subtype: "error_during_execution",
+    is_error: true,
+    result: "API Error: 529 Overloaded",
+  });
+  fake.release();
+  const { landed, run } = await settle(rig.server, chat, events);
+
+  expect(run.status).toBe("completed");
+  expect(landed.at(-1)).toBe("assistant: Held.");
 });
 
 test("Codex command actions, file changes, plan updates and its own agents land with what the chat needs", async () => {

@@ -84,6 +84,22 @@ const LINEAR: Partial<ChatsStep> = {
   ended_at: "2026-12-11T16:58:02.200Z",
 };
 
+test("a command and a subagent's report list the files they changed under their line", () => {
+  const edits = [
+    { path: "/repo/src/parse.py", status: "modified", added: 12, removed: 4 },
+    { path: "/repo/src/new.py", status: "added", added: 3, removed: 0 },
+  ] as const;
+
+  for (const call of [
+    { name: "shell", input: { command: "python3 fix.py" }, outcome: "error" },
+    { name: "await", input: { title: "Parser" }, outcome: "ok" },
+  ] as const) {
+    const shown = words(mount({ ...call, edits: [...edits], result: "entry_2" }));
+
+    expect(shown).toMatch(/Edited parse\.py.*12.*4.*Created new\.py.*3/u);
+  }
+});
+
 test("an MCP call is a card that reads ran, its title, in its server, over its input and output", () => {
   const card = mount({
     ...LINEAR,

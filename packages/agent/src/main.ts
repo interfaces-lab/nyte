@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   const externalEngines: ProviderEngine[] = isTestMode
     ? []
     : [
-        harnessEngine(),
+        harnessEngine({ link }),
         harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
       ];
   const providers = createProviders({

@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ActivityRecord, ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
 import { harnessEngine } from "../../src/harness/engine.ts";
+import { toolResults } from "../agents.ts";
+import { settle } from "../chats.ts";
 import { SERVER_START_MS, startRig } from "../rig.ts";
 import type { Rig } from "../rig.ts";
 
@@ -72,7 +75,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
   let providers: ModelsProvider[];
 
   beforeAll(async () => {
-    rig = await startRig(() => [harnessEngine()]);
+    rig = await startRig((link) => [harnessEngine({ link })]);
     blocked = watchBlocked(rig);
     providers = await rig.published((published) =>
       [CLAUDE, CODEX].every((cheap) =>
@@ -169,6 +172,72 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       expect(run.status, run.error).toBe("completed");
       expect(await asked).toMatchObject({ kind: "question", chat });
       expect(landed.at(-1)?.toLowerCase()).toContain("blue");
+    },
+    TURN_MS,
+  );
+
+  test(
+    "a file Claude Code changes with a shell command, and a subagent it leaves working, both show",
+    async () => {
+      const { chat, events, folder } = await chatWith(CLAUDE);
+      const notes = join(folder, "notes.txt");
+
+      writeFileSync(notes, "alpha\nbeta\n");
+      execFileSync(
+        "sh",
+        [
+          "-c",
+          "git init -q . && git add . && git -c user.name=nyte -c user.email=nyte@example.com commit -qm notes",
+        ],
+        { cwd: folder },
+      );
+      const shown: string[] = [];
+      const watching = new AbortController();
+
+      void (async () => {
+        for await (const { records } of rig.server.watch(
+          "activity.watch",
+          {},
+          { signal: AbortSignal.any([watching.signal, rig.signal]) },
+        )) {
+          for (const row of records) {
+            if (row.chat !== chat || row.app !== "subagent") continue;
+            const line = `${row.state} ${row.title ?? ""}: ${row.msg ?? ""}`;
+
+            if (shown.at(-1) !== line) shown.push(line);
+          }
+        }
+      })().catch(() => undefined);
+
+      const asked = await rig.ask(
+        chat,
+        events,
+        [
+          `First run exactly this with the Bash tool: perl -pi -e s/beta/BETA/ notes.txt`,
+          `Then start ONE general-purpose subagent in the background with the Agent tool. Its job: run "sleep 8" with Bash, then use the Read tool on ${notes}, then use the Edit tool to change alpha to ALPHA there, then answer SUBAGENT_DONE.`,
+          "Then answer STARTED at once and end your turn. When the subagent reports, answer REPORTED.",
+        ].join("\n"),
+      );
+      const reported = await settle(rig.server, chat, events);
+      const edits = (await toolResults(rig, chat)).map(({ name, edits: made }) => [
+        name,
+        made?.map((edit) => `${edit.path.slice(folder.length)} +${edit.added} -${edit.removed}`),
+      ]);
+
+      watching.abort();
+      console.log(
+        [...asked.landed, "--- the next run", ...reported.landed, "--- records", ...shown].join(
+          "\n",
+        ),
+        edits,
+      );
+      expect(asked.run.status, asked.run.error).toBe("completed");
+      expect(reported.run.status, reported.run.error).toBe("completed");
+      expect(shown.some((line) => line.startsWith("working"))).toBe(true);
+      expect(shown.at(-1)).toMatch(/^done/u);
+      expect(reported.landed.at(-1)).toContain("REPORTED");
+      expect(edits).toContainEqual(["shell", ["/notes.txt +1 -1"]]);
+      expect(edits).toContainEqual(["await", ["/notes.txt +1 -1"]]);
     },
     TURN_MS,
   );

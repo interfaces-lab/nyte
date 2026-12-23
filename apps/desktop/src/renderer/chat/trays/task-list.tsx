@@ -172,6 +172,7 @@ function TaskList<T extends Task>({
   noun,
   label,
   stop,
+  opens,
   onOpen,
 }: {
   readonly parent: IdChat;
@@ -179,6 +180,7 @@ function TaskList<T extends Task>({
   readonly noun: string;
   readonly label: (task: T) => string;
   readonly stop: StopTasks<T["id"]>;
+  readonly opens: (task: T) => boolean;
   readonly onOpen: (task: T) => void;
 }): ReactElement {
   const reduced = useReducedMotion() === true;
@@ -205,25 +207,39 @@ function TaskList<T extends Task>({
     </motion.div>
   );
 
-  const row = (task: T): ReactElement =>
-    placed(
+  const row = (task: T): ReactElement => {
+    const note = task.kind === "subagent" ? task.note : undefined;
+    const content = (
+      <>
+        <Row.Leading>
+          <TaskGlyph
+            state={task.state}
+            unread={task.kind === "child" && task.unread}
+            job={task.kind === "job"}
+            stopped={task.stopped}
+          />
+        </Row.Leading>
+        <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>
+          {label(task)}
+          {note !== undefined && <span {...props(styles.secondary)}>{` ${note}`}</span>}
+        </Row.Label>
+      </>
+    );
+
+    return placed(
       task.id,
-      <Tray.Row>
-        <Row.Primary
-          aria-label={`Open ${label(task)}`}
-          title={label(task)}
-          onClick={() => onOpen(task)}
-        >
-          <Row.Leading>
-            <TaskGlyph
-              state={task.state}
-              unread={task.kind === "child" && task.unread}
-              job={task.kind === "job"}
-              stopped={task.stopped}
-            />
-          </Row.Leading>
-          <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>{label(task)}</Row.Label>
-        </Row.Primary>
+      <Tray.Row interactive={opens(task)}>
+        {opens(task) ? (
+          <Row.Primary
+            aria-label={`Open ${label(task)}`}
+            title={label(task)}
+            onClick={() => onOpen(task)}
+          >
+            {content}
+          </Row.Primary>
+        ) : (
+          content
+        )}
         {(task.live || taskEnded(task.state)) && (
           <Tray.RowActions>
             {task.live ? (
@@ -250,6 +266,7 @@ function TaskList<T extends Task>({
         )}
       </Tray.Row>,
     );
+  };
 
   const heading = (key: string, name: string, count: number, later: boolean, action: ReactNode) =>
     placed(
@@ -367,6 +384,7 @@ export function TaskTray<T extends Task>({
   viewport,
   onOpen,
   onClose,
+  opens = () => true,
   onPick,
   onRelease,
 }: {
@@ -388,6 +406,7 @@ export function TaskTray<T extends Task>({
   readonly viewport: HTMLElement | null;
   readonly onOpen: () => void;
   readonly onClose: () => void;
+  readonly opens?: (task: T) => boolean;
   readonly onPick: (task: T) => void;
   readonly onRelease: () => void;
 }): ReactElement {
@@ -463,6 +482,7 @@ export function TaskTray<T extends Task>({
             noun={noun.many}
             label={label}
             stop={stop}
+            opens={opens}
             onOpen={onPick}
           />
         ) : (

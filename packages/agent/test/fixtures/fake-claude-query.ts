@@ -28,7 +28,12 @@ export interface FakeClaudeSession {
   interrupts: number;
   closed: boolean;
   readonly closing: Promise<void>;
+  readonly stoppedTasks: string[];
   took(count: number): Promise<void>;
+  /** Sends what Claude Code sends on its own, with no message to answer. */
+  sends(...events: Record<string, unknown>[]): void;
+  /** Starts a turn nobody prompted, as Claude does when a subagent reports. */
+  wakes(text: string, fields?: Record<string, unknown>): void;
 }
 
 export interface FakeClaude {
@@ -86,6 +91,13 @@ export function fakeClaude(): FakeClaude {
       interrupts: 0,
       closed: false,
       closing: closed.promise,
+      stoppedTasks: [],
+      sends: (...events) => events.forEach(push),
+      wakes(text, fields = {}) {
+        push({ type: "system", subtype: "init" });
+        says("text", text);
+        ends([], { origin: { kind: "task-notification" }, ...fields });
+      },
       took: (count) =>
         session.prompts.length >= count
           ? Promise.resolve()
@@ -320,6 +332,97 @@ export function fakeClaude(): FakeClaude {
         return;
       }
 
+      if (text.includes("run agents")) {
+        for (const [task, title] of [
+          ["task_a", "Parser"],
+          ["task_b", "Wrapper"],
+        ] as const) {
+          const call = uses("Agent", {
+            description: title,
+            prompt: `Work on the ${title}`,
+            run_in_background: true,
+          });
+
+          push({
+            type: "system",
+            subtype: "task_started",
+            task_id: task,
+            task_type: "local_agent",
+            tool_use_id: call,
+            description: title,
+            is_backgrounded: true,
+          });
+          result(call, "Async agent launched successfully. agentId: secret", false, {
+            tool_use_result: { isAsync: true, status: "async_launched" },
+          });
+        }
+        says("text", "Both are working.");
+        ends(answered);
+
+        return;
+      }
+
+      if (text.includes("shell edit")) {
+        const notes = join(options.cwd ?? ".", "notes.txt");
+        const id = startMessage();
+        const call = "toolu_shell_edit";
+        const command = "python3 fix.py";
+
+        stream({
+          type: "content_block_start",
+          index: 1,
+          content_block: { type: "tool_use", id: call, name: "Bash" },
+        });
+        for (const partial_json of ['{"comm', 'and": "python3', ' fix.py"', ', "descr']) {
+          stream({
+            type: "content_block_delta",
+            index: 1,
+            delta: { type: "input_json_delta", partial_json },
+          });
+        }
+        for (const waiter of waiters) waiter(session);
+        waiters = [];
+        await released.promise;
+        released = Promise.withResolvers<void>();
+        push({
+          type: "assistant",
+          message: {
+            id,
+            content: [
+              { type: "tool_use", id: call, name: "Bash", input: { command, description: "Fix" } },
+            ],
+          },
+        });
+        writeFileSync(notes, "alpha\nBETA\ngamma\n");
+        result(call, "", false, {
+          tool_use_result: {
+            stdout: "",
+            stderr: "",
+            bashEditDiff: {
+              files: [
+                {
+                  filePath: notes,
+                  hunks: [
+                    {
+                      oldStart: 1,
+                      oldLines: 3,
+                      newStart: 1,
+                      newLines: 3,
+                      lines: [" alpha", "-beta", "+BETA", " gamma"],
+                    },
+                  ],
+                },
+              ],
+              moreFiles: 0,
+              screened: false,
+            },
+          },
+        });
+        ends(answered);
+
+        return;
+      }
+
       if (text.includes("edit notes")) {
         edits();
         says("text", "Edited.");
@@ -375,6 +478,9 @@ export function fakeClaude(): FakeClaude {
         interrupted.resolve();
 
         return { still_queued: [] };
+      },
+      async stopTask(task) {
+        session.stoppedTasks.push(task);
       },
       async setModel() {},
       async applyFlagSettings() {},

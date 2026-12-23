@@ -30,6 +30,19 @@ export interface DetectOptions {
   readonly log: (line: string) => void;
 }
 
+export interface SubagentReport {
+  readonly state: "working" | "done" | "error";
+  readonly title: string;
+  readonly msg?: string;
+}
+
+/** What a session tells while no prompt of its own may be going. */
+export interface SessionEvents {
+  subagent(task: string, report: SubagentReport | undefined): void;
+  /** The agent began a turn nobody prompted, which `follow` takes up. */
+  woke(): void;
+}
+
 export interface SessionOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
@@ -39,6 +52,7 @@ export interface SessionOptions {
   readonly thinking?: StoreThinking;
   readonly tools?: Pick<AgentTools, "url" | "token">;
   readonly signal?: AbortSignal;
+  readonly events?: SessionEvents;
   readonly log: (line: string) => void;
 }
 
@@ -60,6 +74,12 @@ export interface HarnessSession {
   ): Promise<void>;
   prompt(input: AgentPrompt, sink: TurnSink): Promise<void>;
   steer(input: AgentPrompt): Promise<boolean>;
+  /** Whether closing the session would cut off work that goes on without a prompt. */
+  readonly busy?: boolean;
+  /** Whether the agent began a turn nobody prompted that hasn't been followed yet. */
+  readonly awake?: boolean;
+  follow?(sink: TurnSink): Promise<void>;
+  stopSubagent?(task: string): Promise<void>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }

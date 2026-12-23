@@ -45,6 +45,8 @@ export interface AgentWriter {
   compact(summary: string): void;
   usage(usage: StoreUsage): void;
   takeText(): string;
+  /** Saves what was said so far, so what comes next is a message of its own. */
+  flush(): void;
   finish(): Promise<void>;
 }
 
@@ -150,6 +152,16 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
     });
   };
 
+  const flush = (): void => {
+    if (textOnly) return;
+    const parts = drainBufferedParts();
+
+    if (parts.length === 0) return;
+    const usage = drainPendingUsage();
+
+    enqueueWrite(() => turn.append(parts, usage));
+  };
+
   return {
     text: (delta) => appendBufferedDelta("text", delta),
     thinking: (delta) => appendBufferedDelta("thinking", delta),
@@ -231,6 +243,8 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
       return text;
     },
 
+    flush,
+
     async finish() {
       if (textOnly) {
         bufferedParts = [];
@@ -243,10 +257,7 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
         commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
       }
 
-      const parts = drainBufferedParts();
-      const usage = drainPendingUsage();
-
-      if (parts.length > 0) enqueueWrite(() => turn.append(parts, usage));
+      flush();
       await writeQueue;
 
       if (

@@ -12,7 +12,7 @@ import { taskEnded } from "./task-state.ts";
 import type { TaskState } from "./task-state.ts";
 import type { ToolStatus } from "./tool-words.ts";
 
-export type Task = ChildTask | JobTask;
+export type Task = ChildTask | JobTask | SubagentTask;
 
 export interface ChildTask {
   readonly kind: "child";
@@ -81,6 +81,42 @@ export function taskCounts(tasks: readonly Pick<Task, "state">[]): TaskCounts {
   };
 }
 
+/** A subagent an agent such as Claude Code runs inside itself, so it has no chat to open. */
+export interface SubagentTask {
+  readonly kind: "subagent";
+  readonly id: string;
+  readonly title: string;
+  readonly state: TaskState;
+  readonly live: boolean;
+  readonly stopped: false;
+  readonly note: string | undefined;
+}
+
+export function describeSubagents(
+  records: readonly ActivityRecord[],
+  chat: IdChat,
+): readonly SubagentTask[] {
+  return records.flatMap((record) =>
+    record.app !== "subagent" || record.chat !== chat
+      ? []
+      : [
+          {
+            kind: "subagent",
+            id: record.id,
+            title: record.title ?? "Subagent",
+            state: jobState(record.state),
+            live: canStop(record),
+            stopped: false,
+            note: record.state === "working" ? record.msg : undefined,
+          },
+        ],
+  );
+}
+
+function canStop(record: ActivityRecord): boolean {
+  return record.state === "working" && (record.actions ?? []).some(({ id }) => id === "stop");
+}
+
 export interface JobTask {
   readonly kind: "job";
   readonly id: string;
@@ -119,7 +155,7 @@ export function describeJobs(
         id: record.id,
         title: record.title ?? record.id,
         state: stopped ? "done" : jobState(record.state),
-        live: record.state === "working" && (record.actions ?? []).some((a) => a.id === "stop"),
+        live: canStop(record),
         stopped,
         terminal,
         run: record.run,
@@ -147,10 +183,13 @@ function jobState(state: ActivityRecord["state"]): TaskState {
   }
 }
 
+/** The chats with work going on that no run holds: jobs, and subagents an agent runs inside itself. */
 export function chatsWithJobs(records: readonly ActivityRecord[]): ReadonlySet<IdChat> {
   return new Set(
     records.flatMap((record) =>
-      record.app === "job" && record.state === "working" && record.chat !== undefined
+      (record.app === "job" || record.app === "subagent") &&
+      record.state === "working" &&
+      record.chat !== undefined
         ? [record.chat]
         : [],
     ),

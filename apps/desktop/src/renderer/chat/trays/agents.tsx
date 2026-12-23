@@ -1,16 +1,18 @@
 import type { ReactElement } from "react";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { trayTasks } from "@nyte-ai/sdk/view";
-import type { ChildTask, Task } from "@nyte-ai/sdk/view";
+import type { ChildTask, SubagentTask, Task } from "@nyte-ai/sdk/view";
 import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
+
+export type AgentTask = ChildTask | SubagentTask;
 
 export function listAgents(
   tasks: readonly Task[],
   cleared: ReadonlySet<string>,
-): readonly ChildTask[] {
+): readonly AgentTask[] {
   return trayTasks(
-    tasks.filter((task): task is ChildTask => task.kind === "child"),
+    tasks.filter((task): task is AgentTask => task.kind !== "job"),
     cleared,
   );
 }
@@ -22,19 +24,19 @@ export function SubagentTray({
   onViewChange,
   onRelease,
   viewport,
-  stopChat,
+  stopAgent,
   openChat,
 }: {
   readonly parentSessionId: IdChat;
-  readonly agents: readonly ChildTask[];
+  readonly agents: readonly AgentTask[];
   readonly view: TrayView;
   readonly onViewChange: (view: TrayView) => void;
   readonly onRelease: () => void;
   readonly viewport: HTMLElement | null;
-  readonly stopChat: (chat: IdChat) => Promise<void>;
+  readonly stopAgent: (id: AgentTask["id"]) => Promise<void>;
   readonly openChat: (chat: IdChat) => void;
 }): ReactElement {
-  const stop = useStopTasks(stopChat);
+  const stop = useStopTasks(stopAgent);
 
   return (
     <TaskTray
@@ -49,7 +51,9 @@ export function SubagentTray({
       viewport={viewport}
       onOpen={() => onViewChange({ kind: "agents", openedOver: agents.map((agent) => agent.id) })}
       onClose={() => onViewChange({ kind: "closed" })}
+      opens={(agent) => agent.kind === "child"}
       onPick={(agent) => {
+        if (agent.kind !== "child") return;
         onViewChange({ kind: "closed" });
         openChat(agent.id);
       }}

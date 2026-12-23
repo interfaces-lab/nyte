@@ -7,6 +7,7 @@ import {
   chatsWithJobs,
   describeChildren,
   describeJobs,
+  describeSubagents,
   taskStateForChat,
   trayTasks,
 } from "@nyte-ai/sdk/view";
@@ -68,6 +69,35 @@ test("only chats with a job still running carry the background mark", () => {
   expect([...chatsWithJobs([record("t1", "working"), record("t2", "done", "chat_b")])]).toEqual([
     "chat_a",
   ]);
+});
+
+test("a subagent an agent runs itself lists with what it does, and marks its chat as working in the background", () => {
+  const subagent = (id: string, state: ActivityRecord["state"], msg?: string): ActivityRecord => ({
+    ...record(id, state),
+    app: "subagent",
+    title: id,
+    ...(msg === undefined ? {} : { msg }),
+  });
+  const records = [
+    subagent("parser", "working", "Editing parse.py"),
+    subagent("wrapper", "done", "Editing wrap.py"),
+    { ...subagent("other", "working"), chat: "chat_b" as const },
+    record("t1", "working"),
+  ];
+
+  expect(
+    describeSubagents(records, "chat_a").map((task) => [
+      task.title,
+      task.state,
+      task.live,
+      task.note,
+    ]),
+  ).toEqual([
+    ["parser", "working", true, "Editing parse.py"],
+    ["wrapper", "done", false, undefined],
+  ]);
+  expect(chatsWithJobs(records.slice(0, 1))).toEqual(new Set(["chat_a"]));
+  expect(chatsWithJobs(records.slice(1, 2))).toEqual(new Set());
 });
 
 test("a chat whose run ended while a job still runs reads as working in the background", () => {

@@ -1,6 +1,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { Events, IdRun, Server, Serving, StoreFailure, StoreModel } from "@nyte-ai/sdk/server";
+import type {
+  Events,
+  IdRun,
+  Params,
+  Server,
+  Serving,
+  StoreFailure,
+  StoreModel,
+} from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import type { Link } from "./link.ts";
 import { errorMessage } from "./read.ts";
@@ -89,7 +97,8 @@ async function claimRuns(manager: ManagerContext): Promise<never> {
   try {
     for (;;) {
       const claimAcquired = Promise.withResolvers<void>();
-      const claimTask = holdClaim(manager, claimAcquired.resolve);
+      const claims = manager.server.watch("runs.claim", { wait: true }, { signal: manager.signal });
+      const claimTask = holdClaim(manager, claims, claimAcquired.resolve);
       const removeClaim = (): boolean => activeClaims.delete(claimTask);
 
       activeClaims.add(claimTask);
@@ -101,15 +110,35 @@ async function claimRuns(manager: ManagerContext): Promise<never> {
   }
 }
 
-async function holdClaim(manager: ManagerContext, onClaimed: () => void): Promise<void> {
-  const { server, signal, log } = manager;
+/**
+ * Opens a run on an idle chat without a message from anyone, and does its work. A chat that isn't
+ * idle, or has moved past `after`, refuses it as a conflict.
+ */
+export async function continueChat(
+  manager: Omit<ManagerContext, "engines">,
+  params: Params<"runs.continue">,
+  engine: Engine,
+): Promise<void> {
+  await holdClaim(
+    { ...manager, engines: [engine] },
+    manager.server.watch("runs.continue", params, { signal: manager.signal }),
+    () => undefined,
+  );
+}
+
+async function holdClaim(
+  manager: ManagerContext,
+  claims: AsyncIterable<Events<"runs.claim">>,
+  onClaimed: () => void,
+): Promise<void> {
+  const { signal, log } = manager;
   const claimAbort = new AbortController();
   let runId: IdRun | undefined;
   let runTask: Promise<void> | undefined;
   let claimError: unknown;
 
   try {
-    for await (const event of server.watch("runs.claim", { wait: true }, { signal })) {
+    for await (const event of claims) {
       if (runTask !== undefined) continue;
       runId = event.run.id;
       onClaimed();

@@ -88,10 +88,14 @@ export interface WarmEntry {
   readonly lastEntry: IdEntry;
   readonly close: () => Promise<void>;
   readonly hasExited: () => boolean;
+  readonly isBusy?: () => boolean;
 }
 
 export interface WarmPool<Entry extends WarmEntry> {
   takeIfValid(key: string, turn: Turn, cwd: string): Promise<Entry | undefined>;
+  /** The parked entry itself, for a run that goes on from where it stopped. */
+  take(key: string): Entry | undefined;
+  peek(key: string): Entry | undefined;
   park(key: string, entry: Entry): void;
   evict(key: string): Promise<void>;
   evictByPrefix(prefix: string): Promise<void>;
@@ -100,7 +104,7 @@ export interface WarmPool<Entry extends WarmEntry> {
 
 interface Parked<Entry extends WarmEntry> {
   readonly entry: Entry;
-  readonly idleTimer: NodeJS.Timeout;
+  idleTimer: NodeJS.Timeout;
 }
 
 export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPool<Entry> {
@@ -116,15 +120,32 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     await held.entry.close().catch(() => undefined);
   };
 
-  return {
-    async takeIfValid(key, turn, cwd) {
+  const take = (key: string): Entry | undefined => {
+    const held = parked.get(key);
+
+    if (held === undefined) return undefined;
+    parked.delete(key);
+    clearTimeout(held.idleTimer);
+
+    return held.entry;
+  };
+
+  const evictOnceIdle = (key: string): NodeJS.Timeout =>
+    setTimeout(() => {
       const held = parked.get(key);
 
-      if (held === undefined) return undefined;
-      parked.delete(key);
-      clearTimeout(held.idleTimer);
+      if (held?.entry.isBusy?.() === true) held.idleTimer = evictOnceIdle(key);
+      else void evict(key);
+    }, idleMs).unref();
 
-      const { entry } = held;
+  return {
+    take,
+    peek: (key) => parked.get(key)?.entry,
+
+    async takeIfValid(key, turn, cwd) {
+      const entry = take(key);
+
+      if (entry === undefined) return undefined;
 
       if (
         entry.hasExited() ||
@@ -140,7 +161,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     },
 
     park(key, entry) {
-      if (closed || idleMs <= 0) {
+      if (closed || (idleMs <= 0 && entry.isBusy?.() !== true)) {
         void entry.close().catch(() => undefined);
 
         return;
@@ -153,9 +174,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
         void previous.entry.close().catch(() => undefined);
       }
 
-      const idleTimer = setTimeout(() => void evict(key), idleMs).unref();
-
-      parked.set(key, { entry, idleTimer });
+      parked.set(key, { entry, idleTimer: evictOnceIdle(key) });
     },
 
     evict,
@@ -225,13 +244,14 @@ export async function runTurnWithSteering(options: {
   readonly stopSignal: AbortSignal;
   readonly graceMs: number;
   readonly supportsImages: boolean;
-  readonly initialPrompt: AgentPrompt;
+  /** What to start with, or how to join a turn the agent began by itself. */
+  readonly start: AgentPrompt | (() => Promise<void>);
   readonly session: SteeringSession;
 }): Promise<TurnOutcome> {
   const { turn, stopSignal, graceMs, supportsImages, session } = options;
-  let nextPrompt: AgentPrompt | undefined = options.initialPrompt;
+  let next: AgentPrompt | (() => Promise<void>) | undefined = options.start;
 
-  while (nextPrompt !== undefined) {
+  while (next !== undefined) {
     const steeringAbort = new AbortController();
     const unsteeredEntriesPromise = forwardSteeredMessages(
       turn,
@@ -239,7 +259,7 @@ export async function runTurnWithSteering(options: {
       supportsImages,
       steeringAbort.signal,
     );
-    const promptPromise = session.prompt(nextPrompt);
+    const promptPromise = typeof next === "function" ? next() : session.prompt(next);
 
     let outcome: TurnOutcome;
 
@@ -271,7 +291,7 @@ export async function runTurnWithSteering(options: {
     const lateUserEntries = (await turn.take()).filter((entry) => entry.message.role === "user");
     const followUpEntries = [...pendingEntries, ...lateUserEntries];
 
-    nextPrompt =
+    next =
       followUpEntries.length === 0
         ? undefined
         : await buildAgentPrompt(followUpEntries, turn, { images: supportsImages });

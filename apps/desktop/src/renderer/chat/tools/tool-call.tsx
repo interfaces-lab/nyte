@@ -14,15 +14,26 @@ import { SubagentLineView } from "./subagent-call.tsx";
 import { ToolLineView } from "./tool-line.tsx";
 import { FetchCallView, SearchCallView } from "./web-call.tsx";
 
-export function ToolCallView({
-  call,
-  calls = [],
-  cwd,
-}: {
-  call: ToolPart;
-  calls?: readonly ToolPart[];
-  cwd: string | undefined;
-}): ReactElement {
+interface ToolCallViewProps {
+  readonly call: ToolPart;
+  readonly calls?: readonly ToolPart[];
+  readonly cwd: string | undefined;
+}
+
+export function ToolCallView(view: ToolCallViewProps): ReactElement {
+  const { call, cwd } = view;
+
+  if (call.class.kind === "edit" || call.edits.length === 0) return <CallView {...view} />;
+
+  return (
+    <div {...props(toolCardStyles.stack)}>
+      <CallView {...view} />
+      <EditedFiles call={{ ...call, phase: "ok" }} cwd={cwd} />
+    </div>
+  );
+}
+
+function CallView({ call, calls = [], cwd }: ToolCallViewProps): ReactElement {
   const toolClass = call.class;
 
   switch (toolClass.kind) {
@@ -66,16 +77,26 @@ function EditCallsView({
 
   return (
     <div {...props(toolCardStyles.stack)}>
-      {call.edits.map((edit) => (
-        <EditCallView
-          key={edit.path}
-          call={{ ...call, edits: [edit] }}
-          toolClass={{ kind: "edit", path: edit.path }}
-          cwd={cwd}
-        />
-      ))}
+      <EditedFiles call={call} cwd={cwd} />
     </div>
   );
+}
+
+function EditedFiles({
+  call,
+  cwd,
+}: {
+  readonly call: ToolPart;
+  readonly cwd: string | undefined;
+}): ReactElement[] {
+  return call.edits.map((edit, index) => (
+    <EditCallView
+      key={`${edit.path}:${String(index)}`}
+      call={{ ...call, edits: [edit] }}
+      toolClass={{ kind: "edit", path: edit.path }}
+      cwd={cwd}
+    />
+  ));
 }
 
 function CustomCallView({

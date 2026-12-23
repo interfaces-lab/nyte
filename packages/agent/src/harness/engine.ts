@@ -2,13 +2,18 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { IdEntry, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { IdChat, IdEntry, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
 import { agentEnv } from "../agents/find.ts";
 import { buildAgentPrompt } from "../agents/prompt.ts";
+import type { AgentPrompt } from "../agents/prompt.ts";
 import { serveTools } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
+import { continueChat } from "../manager.ts";
+import type { Link } from "../link.ts";
 import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
 import { summaryInstructions } from "../history.ts";
 import { errorMessage, untilAborted } from "../read.ts";
@@ -30,10 +35,13 @@ import {
   writeCheckpoint,
 } from "./session.ts";
 import type { TurnOutcome, WarmEntry } from "./session.ts";
+import { subagentRecords } from "./subagent-records.ts";
 
 export interface HarnessEngineOptions {
   readonly kind?: Extract<Kind, "harness" | "acp">;
   readonly harnesses?: readonly Harness[];
+  /** Where to show what an agent does between its chat's runs. Without it that waits for the next run. */
+  readonly link?: Link;
   readonly env?: NodeJS.ProcessEnv;
   readonly log?: (line: string) => void;
   readonly idleMs?: number;
@@ -42,6 +50,9 @@ export interface HarnessEngineOptions {
 const IDLE_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 5000;
 const SUMMARIZED_BYTES = 400_000;
+const CONTINUE_TRIES = 10;
+const CONTINUE_FIRST_WAIT_MS = 50;
+const CONTINUE_MAX_WAIT_MS = 5000;
 
 interface Opened {
   readonly session: HarnessSession;
@@ -50,7 +61,9 @@ interface Opened {
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
   readonly handoffFolder: string;
+  readonly model: ModelsModel;
   readonly hasExited: () => boolean;
+  readonly isBusy: () => boolean;
   readonly close: () => Promise<void>;
 }
 
@@ -63,6 +76,71 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const harnesses = options.harnesses ?? [claudeCode(), codex()];
   const home = env["HOME"] ?? os.homedir();
   const warmPool = createWarmPool<Warm>(options.idleMs ?? IDLE_MS);
+  const { link } = options;
+  const shutdown = new AbortController();
+  const continuing = new Set<string>();
+
+  const followAwake = async (harness: Harness, chat: IdChat): Promise<void> => {
+    const key = `${harness.id}/${chat}`;
+    const awake = (): Warm | undefined => {
+      const parked = warmPool.peek(key);
+
+      return parked?.session.awake === true ? parked : undefined;
+    };
+
+    if (link === undefined || continuing.has(key)) return;
+    continuing.add(key);
+
+    try {
+      // WARNING: the chat refuses while the run that parked the session is still ending, so a conflict is tried again.
+      for (let tries = 0; tries < CONTINUE_TRIES; tries++) {
+        const parked = awake();
+
+        if (parked === undefined) return;
+        const server = await link.server(shutdown.signal);
+
+        try {
+          await continueChat(
+            { server, signal: shutdown.signal, log },
+            { chat, after: parked.lastEntry },
+            {
+              name: harness.id,
+              answers: () => true,
+              async run(turn, signal) {
+                const following = warmPool.take(key);
+
+                if (following === undefined) return;
+                await runConversationTurn(
+                  turn,
+                  harness,
+                  following.model,
+                  following.cwd,
+                  signal,
+                  following,
+                );
+              },
+            },
+          );
+          tries = -1;
+        } catch (error) {
+          const refusal = error instanceof Error ? (error.cause ?? error) : error;
+
+          if (!(refusal instanceof ServerError && refusal.code === "conflict")) throw error;
+          await sleep(
+            Math.min(CONTINUE_FIRST_WAIT_MS * 2 ** tries, CONTINUE_MAX_WAIT_MS),
+            undefined,
+            { signal: shutdown.signal },
+          );
+        }
+      }
+    } catch (error) {
+      if (!shutdown.signal.aborted) {
+        log(`${harness.name} went on by itself, but its chat couldn't: ${errorMessage(error)}`);
+      }
+    } finally {
+      continuing.delete(key);
+    }
+  };
 
   const probeCache = createProbeCache({
     async probeItem(harness, signal) {
@@ -166,6 +244,14 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         return undefined;
       });
     const open = async (resumeId: string | undefined): Promise<Opened> => {
+      const records =
+        link === undefined
+          ? undefined
+          : subagentRecords({
+              link,
+              chat: turn.chat.id,
+              stop: async (task) => session.stopSubagent?.(task),
+            });
       const session = await harness.open({
         cwd,
         env: agentEnv(env, { NYTE_TREE: tree }),
@@ -174,6 +260,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         thinking: pickThinking(turn.thinking, model.thinking),
         tools,
         signal,
+        events: {
+          subagent: (task, report) => records?.report(task, report),
+          woke: () => void followAwake(harness, turn.chat.id),
+        },
         log,
       });
       const sessionTools = tools;
@@ -186,8 +276,11 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         cwd,
         lastEntry: resumeId === undefined ? undefined : checkpoint?.lastEntry,
         handoffFolder,
+        model,
         hasExited: () => session.hasExited,
+        isBusy: () => session.busy === true,
         async close() {
+          records?.close();
           await session.close().catch(() => undefined);
           await sessionTools?.close().catch(() => undefined);
           rmSync(handoffFolder, { recursive: true, force: true });
@@ -234,9 +327,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     model: ModelsModel,
     cwd: string,
     signal: AbortSignal,
+    following?: Warm,
   ): Promise<void> => {
     const key = `${harness.id}/${turn.chat.id}`;
-    const warm = await warmPool.takeIfValid(key, turn, cwd);
+    const warm = following ?? (await warmPool.takeIfValid(key, turn, cwd));
     const tree = warm?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
     const ran = await underHold(turn, tree, async () => {
       const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
@@ -254,23 +348,28 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const images = model.images === true;
       let prompted = false;
       const work = async (): Promise<TurnOutcome> => {
-        if (warm !== undefined) {
+        if (warm !== undefined && following === undefined) {
           await session.configure(model.id, pickThinking(turn.thinking, model.thinking), signal);
         }
-        const prompt =
-          turn.cutOff === true
+        const start = async (): Promise<AgentPrompt> => ({
+          ...(turn.cutOff === true
             ? { text: GO_ON, images: [] }
-            : await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
+            : await buildAgentPrompt(userEntriesForTurn(turn), turn, { images })),
+          context: handOff(turn, opened.lastEntry, opened.handoffFolder),
+        });
 
         return runTurnWithSteering({
           turn,
           stopSignal: signal,
           graceMs: STOP_GRACE_MS,
           supportsImages: images,
-          initialPrompt: {
-            ...prompt,
-            context: handOff(turn, opened.lastEntry, opened.handoffFolder),
-          },
+          start:
+            following === undefined
+              ? await start()
+              : async () => {
+                  prompted = true;
+                  await session.follow?.(sink);
+                },
           session: {
             prompt: (input) => {
               prompted = true;
@@ -319,8 +418,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     const { session } = opened;
     const lastEntry = turn.lastEntry();
 
-    if (kept && !session.hasExited) warmPool.park(key, { ...opened, lastEntry });
-    else await opened.close();
+    if (kept && !session.hasExited) {
+      warmPool.park(key, { ...opened, model, lastEntry });
+      if (session.awake === true) void followAwake(harness, turn.chat.id);
+    } else {
+      await opened.close();
+    }
     if (taken) {
       await writeCheckpoint(
         turn,
@@ -481,6 +584,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     },
 
     async close() {
+      shutdown.abort();
       probeCache.close();
       await warmPool.closeAll();
     },

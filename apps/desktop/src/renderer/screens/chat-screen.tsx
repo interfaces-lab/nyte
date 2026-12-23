@@ -35,11 +35,13 @@ import {
 import { SecretCard } from "../chat/secret-card.tsx";
 import { AgentsScope } from "../chat/tools/agent-citation.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
+import type { AgentTask } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
 import {
   chatContext,
   describeChildren,
   describeJobs,
+  describeSubagents,
   EDIT_ENDED_NOTICES,
   loadedPrompts,
   nextDraft,
@@ -372,12 +374,20 @@ function ChatView({
   );
   const subagents: Subagents = { family, blocked, open: openChild, models: modelsView };
   const childRows = family.rows.filter((row) => row.parent === chatId);
-  const agents = listAgents(describeChildren(childRows, blocked), cleared);
+  const agents = listAgents(
+    [...describeChildren(childRows, blocked), ...describeSubagents(activityRecords, chatId)],
+    cleared,
+  );
   const trayView = showTray(kept, {
     agents: agents.map((agent) => agent.id),
     terminals: terminals.map((terminal) => terminal.id),
   });
-  const stopChat = async (child: IdChat): Promise<void> => {
+  const stopAgent = async (id: AgentTask["id"]): Promise<void> => {
+    const child = childRows.find((row) => row.id === id)?.id;
+    if (child === undefined) {
+      await connection.call("activity.act", { id, action: "stop" });
+      return;
+    }
     const { runs } = await connection.call("chats.read", { chat: child });
     const going = runs.find((run) => runIsActive(run));
     if (going !== undefined) await connection.call("runs.stop", { chat: child, run: going.id });
@@ -760,7 +770,7 @@ function ChatView({
               onViewChange={(view) => chatTrays.act({ kind: "tray", parent: chatId, view })}
               onRelease={() => inputRef?.current?.focus()}
               viewport={stage}
-              stopChat={stopChat}
+              stopAgent={stopAgent}
               openChat={(child) =>
                 onOpenChat?.(
                   child,

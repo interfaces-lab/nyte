@@ -254,11 +254,12 @@ function TrayList({
 
 function TrayRow(
   row: Omit<ComponentProps<"div">, "className" | "style"> & {
+    readonly interactive?: boolean;
     readonly selected?: boolean;
     readonly revealActions?: boolean;
   },
 ): ReactElement {
-  return <Row {...row} interactive xstyle={styles.row} />;
+  return <Row interactive {...row} xstyle={styles.row} />;
 }
 
 function TrayRowActions({ children }: { readonly children: ReactNode }): ReactElement {
