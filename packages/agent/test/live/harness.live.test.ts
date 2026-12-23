@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUIDv7 } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -409,6 +409,36 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       const answered = await rig.ask(fast.chat, fast.events, "Reply with OK only.");
 
       expect(answered.run.status, answered.run.error).toBe("completed");
+    },
+    TURN_MS,
+  );
+
+  test.each([CLAUDE, CODEX])(
+    "$provider compacts in its own session, still knows what was said, and lists its limits",
+    async (agent) => {
+      const { chat, events } = await chatWith(agent);
+
+      await rig.ask(chat, events, "Remember the code word PELICAN and the number 42. Reply OK.");
+      const { entry } = await rig.server.call("chats.compact", {
+        chat,
+        id: `entry_${randomUUIDv7()}`,
+        instructions: "Keep the code word and the number.",
+      });
+
+      await settle(rig.server, chat, events);
+      const { landed, run } = await rig.ask(
+        chat,
+        events,
+        "What were the code word and the number? Answer in a few words.",
+      );
+      const { limits } = providers.find(({ id }) => id === agent.provider) ?? {};
+
+      console.log(entry.message.parts[0]?.text, landed, limits);
+      expect(entry.message.role).toBe("compaction");
+      expect(run.status, run.error).toBe("completed");
+      expect(landed.at(-1)).toContain("PELICAN");
+      expect(landed.at(-1)).toContain("42");
+      expect(limits?.windows.length).toBeGreaterThan(0);
     },
     TURN_MS,
   );

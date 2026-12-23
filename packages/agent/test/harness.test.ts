@@ -361,6 +361,17 @@ test("a model's modes and levels reach the harness that offers them, and can be 
   });
 });
 
+test("each harness lists how full its plan's windows are", () => {
+  expect(claudeListed.limits).toMatchObject({
+    plan: "max",
+    windows: [{ id: "seven_day", label: "Weekly", used_percent: 1 }],
+  });
+  expect(codexListed.limits).toMatchObject({
+    plan: "pro",
+    windows: [{ id: "seven_day", label: "Weekly", used_percent: 7, resets_at: 1_798_410_052_000 }],
+  });
+});
+
 test("a chat that may use only some tools is refused", async () => {
   const { chat, events } = await openChat(claudeModel(), { tools: ["read"] });
   const before = fake.sessions.length;

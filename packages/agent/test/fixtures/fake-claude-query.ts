@@ -84,6 +84,7 @@ export function fakeClaude(): FakeClaude {
   const sessions: FakeClaudeSession[] = [];
   let waiters: ((session: FakeClaudeSession) => void)[] = [];
   let released = Promise.withResolvers<void>();
+  let used = 0;
 
   const query: ClaudeQuery = ({ prompt, options }) => {
     const closed = Promise.withResolvers<void>();
@@ -344,6 +345,22 @@ export function fakeClaude(): FakeClaude {
         return;
       }
 
+      if (text.startsWith("/compact") && !text.includes("refuse")) {
+        push({ type: "system", subtype: "status", status: "compacting" });
+        push({ type: "system", subtype: "compact_boundary", compact_metadata: {} });
+        push({
+          type: "user",
+          isSynthetic: true,
+          message: {
+            role: "user",
+            content: `This session is being continued.\n\nSummary:\nWhat Claude kept: ${text}\n\nIf you need specific details from before compaction, read the transcript.`,
+          },
+        });
+        ends(answered);
+
+        return;
+      }
+
       if (text.includes("run agents")) {
         for (const [task, title] of [
           ["task_a", "Parser"],
@@ -555,6 +572,15 @@ export function fakeClaude(): FakeClaude {
         interrupted.resolve();
 
         return { still_queued: [] };
+      },
+      async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET() {
+        return {
+          subscription_type: "max",
+          rate_limits: {
+            five_hour: null,
+            seven_day: { utilization: (used += 1), resets_at: null },
+          },
+        };
       },
       async stopTask(task) {
         session.stoppedTasks.push(task);

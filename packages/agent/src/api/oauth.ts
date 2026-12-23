@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelsLimits, ModelsWindow } from "@nyte-ai/sdk/server";
+import type { ModelsLimits } from "@nyte-ai/sdk/server";
 import type { SignIn } from "../providers/provider.ts";
-import { list, nonEmpty, num, parseJson, record, str } from "../read.ts";
+import { nonEmpty, num, parseJson, record, str } from "../read.ts";
 import type { Json } from "../read.ts";
+import { readChatgptLimits, readClaudeLimits } from "../plan-limits.ts";
 import type { Credential } from "./accounts.ts";
 import { OPENAI_ORIGINATOR } from "./types.ts";
 
@@ -37,8 +38,6 @@ interface TokenEndpoint {
 
 const TOKEN_EXPIRY_BUFFER_MS = 5 * 60_000;
 const LIMITS_TIMEOUT_MS = 10_000;
-const FIVE_HOURS_MINUTES = 5 * 60;
-const WEEK_MINUTES = 7 * 24 * 60;
 
 const CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const CLAUDE_AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
@@ -285,12 +284,6 @@ async function browserLogin(options: {
   }
 }
 
-function parseResetTimestamp(value: unknown): number | undefined {
-  if (typeof value === "number") return value < 1_000_000_000_000 ? value * 1000 : value;
-  const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 async function fetchUsageJson(
   url: string,
   headers: Record<string, string>,
@@ -392,13 +385,6 @@ async function chatgptDeviceLogin(signIn: SignIn, fetcher: typeof fetch): Promis
   );
 }
 
-function formatDurationLabel(minutes: number): string {
-  if (minutes === WEEK_MINUTES) return "Weekly";
-  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}-day`;
-  if (minutes % 60 === 0) return `${minutes / 60}-hour`;
-  return `${Math.round(minutes)}-minute`;
-}
-
 const claudeFlow: OAuthFlow = {
   id: "anthropic",
   name: "Claude Pro or Max",
@@ -439,40 +425,8 @@ const claudeFlow: OAuthFlow = {
       signal,
     );
     if (usage === undefined) return undefined;
-    const windows: ModelsWindow[] = [];
-    for (const [id, label, minutes] of [
-      ["five_hour", "5-hour", FIVE_HOURS_MINUTES],
-      ["seven_day", "Weekly", WEEK_MINUTES],
-      ["seven_day_sonnet", "Sonnet weekly", WEEK_MINUTES],
-      ["seven_day_opus", "Opus weekly", WEEK_MINUTES],
-    ] as const) {
-      const window = record(usage[id]);
-      const used = num(window?.["utilization"]);
-      if (used !== undefined) {
-        windows.push({
-          id,
-          label,
-          used_percent: used,
-          resets_at: parseResetTimestamp(window?.["resets_at"]),
-          window_minutes: minutes,
-        });
-      }
-    }
-    for (const entry of list(usage["limits"])) {
-      const window = record(entry);
-      const name = str(record(record(window?.["scope"])?.["model"])?.["display_name"])?.trim();
-      const used = num(window?.["percent"]);
-      if (window?.["kind"] === "weekly_scoped" && name && used !== undefined) {
-        windows.push({
-          id: `seven_day_${name}`,
-          label: `${name} weekly`,
-          used_percent: used,
-          resets_at: parseResetTimestamp(window["resets_at"]),
-          window_minutes: WEEK_MINUTES,
-        });
-      }
-    }
-    return windows.length === 0 ? undefined : { windows, observed_at: Date.now() };
+
+    return readClaudeLimits(usage);
   },
 };
 
@@ -524,38 +478,8 @@ const chatgptFlow: OAuthFlow = {
       signal,
     );
     if (usage === undefined) return undefined;
-    const rateLimit = record(usage["rate_limit"]);
-    const windows: ModelsWindow[] = [];
-    for (const [fallback, key] of [
-      ["primary", "primary_window"],
-      ["secondary", "secondary_window"],
-    ] as const) {
-      const window = record(rateLimit?.[key]);
-      const used = num(window?.["used_percent"]);
-      const seconds = num(window?.["limit_window_seconds"]);
-      const minutes = seconds === undefined ? undefined : seconds / 60;
-      if (used === undefined) continue;
-      windows.push({
-        id:
-          minutes === FIVE_HOURS_MINUTES
-            ? "five_hour"
-            : minutes === WEEK_MINUTES
-              ? "seven_day"
-              : fallback,
-        label:
-          minutes === undefined
-            ? fallback === "primary"
-              ? "Primary"
-              : "Secondary"
-            : formatDurationLabel(minutes),
-        used_percent: used,
-        resets_at: parseResetTimestamp(window?.["reset_at"]),
-        window_minutes: minutes,
-      });
-    }
-    return windows.length === 0
-      ? undefined
-      : { plan: str(usage["plan_type"]), windows, observed_at: Date.now() };
+
+    return readChatgptLimits(usage);
   },
 };
 

@@ -12,18 +12,11 @@ import type {
   Query,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  ModelsMode,
-  ModelsModel,
-  StoreFailure,
-  StoreThinking,
-  StoreUsage,
-} from "@nyte-ai/sdk/server";
+import type { ModelsMode, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import { addUsage } from "../agents/writer.ts";
 import {
   errorMessage,
   list,
@@ -52,12 +45,19 @@ import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
 import { trackBackground } from "./claude-background.ts";
 import type { ClaudeBackground } from "./claude-background.ts";
 import { readToolEdits } from "./claude-edits.ts";
-import { NYTE_TOOLS, nyteCall, writeSubagentMessage } from "./claude-messages.ts";
+import {
+  NYTE_TOOLS,
+  nyteCall,
+  readCompactSummary,
+  writeSubagentMessage,
+} from "./claude-messages.ts";
+import { readLimits, readUsage } from "./claude-usage.ts";
+import type { TellsUsage } from "./claude-usage.ts";
 import { readFirstFields } from "./partial-input.ts";
 
 type ClaudeSettings = Parameters<Query["applyFlagSettings"]>[0];
 
-export interface ClaudeRun extends AsyncIterable<unknown> {
+export interface ClaudeRun extends AsyncIterable<unknown>, TellsUsage {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
   applyFlagSettings(settings: ClaudeSettings): Promise<void>;
@@ -88,6 +88,7 @@ const SIGNED_OUT =
 
 const START_TIMEOUT_MS = 60_000;
 const STATUS_TIMEOUT_MS = 15_000;
+const LIMITS_EVERY_MS = 60_000;
 const TOOL_TIMEOUT_MS = 24 * 60 * 60_000;
 const CLOSE_GRACE_MS = 5000;
 const MAX_STDERR_CHARS = 4000;
@@ -198,7 +199,7 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
 
         return models.length === 0
           ? { unavailableReason: SIGNED_OUT, signedOut: true }
-          : { models: models.map(toModel) };
+          : { models: models.map(toModel), limits: await readLimits(run) };
       } finally {
         keepAliveDeferred.resolve();
         run.close();
@@ -345,6 +346,8 @@ interface ActiveTurn {
   readonly completion: PromiseWithResolvers<void>;
   currentMessageId: string | undefined;
   interrupted: boolean;
+  compacted: boolean;
+  summary: string;
   lastErrorCode: string | undefined;
 }
 
@@ -371,6 +374,7 @@ async function startSession(
   let awake = false;
   let model = session.model;
   let cumulativeCostUsd = 0;
+  let limitsToldAt = 0;
 
   const background = trackBackground({
     cwd: session.cwd,
@@ -451,6 +455,12 @@ async function startSession(
     );
   };
 
+  const tellLimits = (): void => {
+    if (session.events === undefined || Date.now() - limitsToldAt < LIMITS_EVERY_MS) return;
+    limitsToldAt = Date.now();
+    void readLimits(run).then((limits) => limits && session.events?.limits(limits));
+  };
+
   const handleSdkMessage = (message: unknown): void => {
     const sent = record(message);
 
@@ -463,6 +473,7 @@ async function startSession(
       return;
     }
     if (sent["type"] === "system") background.system(sent);
+    if (sent["type"] === "rate_limit_event") tellLimits();
     if (activeTurn !== undefined) {
       handleRootMessage(activeTurn, sent);
 
@@ -482,9 +493,18 @@ async function startSession(
       case "assistant":
         handleAssistantMessage(turn, sent);
         break;
-      case "user":
-        handleToolResults(turn, sent);
+      case "user": {
+        const summary = turn.compacted ? readCompactSummary(sent) : undefined;
+
+        if (summary === undefined) {
+          handleToolResults(turn, sent);
+        } else {
+          turn.compacted = false;
+          turn.summary = summary;
+          turn.sink.writer.compact(summary);
+        }
         break;
+      }
       case "system":
         handleSystemMessage(turn, sent);
         break;
@@ -518,6 +538,8 @@ async function startSession(
       completion: Promise.withResolvers<void>(),
       currentMessageId: undefined,
       interrupted: false,
+      compacted: false,
+      summary: "",
       lastErrorCode: undefined,
     };
 
@@ -637,6 +659,15 @@ async function startSession(
       } finally {
         if (activeTurn === turn) activeTurn = undefined;
       }
+    },
+
+    async compact(focus, _instructions, sink) {
+      const turn = openTurn(sink);
+
+      enqueuePrompt({ text: `/compact ${focus}`.trim(), images: [] }, turn);
+      await turn.completion.promise;
+
+      return turn.summary;
     },
 
     async follow(sink) {
@@ -780,6 +811,8 @@ function handleSystemMessage(turn: ActiveTurn, sent: Json): void {
     sink.writer.text(str(sent["content"]) ?? "");
   } else if (sent["subtype"] === "status" && sent["status"] === "compacting") {
     sink.progress(`compaction_${randomUUID()}`, "compaction", "");
+  } else if (sent["subtype"] === "compact_boundary") {
+    turn.compacted = true;
   } else if (sent["subtype"] === "task_started" && sent["task_type"] === "local_workflow") {
     const id = nonEmpty(sent["tool_use_id"]);
 
@@ -900,38 +933,6 @@ function buildResultError(turn: ActiveTurn, result: Json): Error {
   const message = `Claude Code ended the turn with an error: ${details.trim() === "" ? String(result["subtype"]) : details.trim()}`;
 
   return classifyRunError(CLAUDE_FAILURES, turn.lastErrorCode, message, statusFallback);
-}
-
-function readUsage(result: Json, cumulativeCostUsd: number): StoreUsage {
-  const usageByModel = record(result["model_usage_since_last_result"]);
-
-  if (usageByModel !== undefined) {
-    return Object.values(usageByModel).reduce<StoreUsage>(
-      (used, value) => {
-        const modelUsage = record(value);
-
-        return addUsage(used, {
-          input: num(modelUsage?.["inputTokens"]),
-          output: num(modelUsage?.["outputTokens"]),
-          cache_read: num(modelUsage?.["cacheReadInputTokens"]),
-          cache_write: num(modelUsage?.["cacheCreationInputTokens"]),
-          cost: num(modelUsage?.["costUSD"]),
-        });
-      },
-      { input: 0, output: 0, cache_read: 0, cache_write: 0 },
-    );
-  }
-
-  const usage = record(result["usage"]);
-  const totalCostUsd = num(result["total_cost_usd"]);
-
-  return {
-    input: num(usage?.["input_tokens"]),
-    output: num(usage?.["output_tokens"]),
-    cache_read: num(usage?.["cache_read_input_tokens"]),
-    cache_write: num(usage?.["cache_creation_input_tokens"]),
-    cost: totalCostUsd === undefined ? undefined : Math.max(0, totalCostUsd - cumulativeCostUsd),
-  };
 }
 
 async function answerQuestions(

@@ -215,7 +215,7 @@ test.each(EVERY_KIND)(
   },
 );
 
-test.each(EVERY_KIND)(
+test.each([ANTIGRAVITY_AGENT, OPENCODE_AGENT])(
   "compacting asks a new $name session for the summary, and the next turn starts from it",
   async (agent) => {
     const { chat, events } = await openChat(agent.model);
@@ -244,6 +244,50 @@ test.each(EVERY_KIND)(
     expect(agent.last().text).toMatch(/Summary of what came before: [\s\S]*after$/u);
   },
 );
+
+test.each([
+  { agent: CLAUDE, summary: "What Claude kept: /compact Keep the numbers." },
+  { agent: CODEX, summary: "What Codex kept: The user asked the summary to: Keep the numbers." },
+])(
+  "$agent.name compacts its own context and goes on in its session",
+  async ({ agent, summary }) => {
+    const { chat, events } = await openChat(agent.model);
+
+    await rig.ask(chat, events, "hello");
+    const before = agent.last();
+    const id: IdEntry = `entry_${randomUUIDv7()}`;
+    const { entry } = await rig.server.call("chats.compact", {
+      chat,
+      id,
+      instructions: "Keep the numbers.",
+    });
+
+    await settle(rig.server, chat, events);
+    const { run } = await rig.ask(chat, events, "after");
+
+    expect(entry).toMatchObject({ id, message: { role: "compaction" } });
+    expect(entry.message.parts[0]?.text).toBe(summary);
+    expect(run.status).toBe("completed");
+    expect(agent.last().session).toBe(before.session);
+    expect(agent.last().text).toMatch(/^after$/u);
+  },
+);
+
+test("a summary is asked of a new session when Claude Code can't compact its own", async () => {
+  const { chat, events } = await openChat(CLAUDE.model);
+
+  await rig.ask(chat, events, "hello");
+  const before = CLAUDE.last();
+  const { entry } = await rig.server.call("chats.compact", {
+    chat,
+    id: `entry_${randomUUIDv7()}`,
+    instructions: "refuse",
+  });
+
+  await settle(rig.server, chat, events);
+  expect(entry.message.role).toBe("compaction");
+  expect(CLAUDE.last().session).not.toBe(before.session);
+});
 
 test.each([
   {

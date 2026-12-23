@@ -1,10 +1,17 @@
 import os from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelsMode, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
+import type {
+  ModelsLimits,
+  ModelsMode,
+  ModelsModel,
+  StoreFailure,
+  StoreThinking,
+} from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
+import { readCodexLimits } from "../plan-limits.ts";
 import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import { list, nonEmpty, record, records, str, strings } from "../read.ts";
@@ -93,7 +100,10 @@ export function codex(options: CodexOptions = {}): Harness {
 
         return requiresAuth && record(account?.["account"]) === undefined
           ? { unavailableReason: SIGNED_OUT, signedOut: true }
-          : { models: await listModels(rpcProcess, signal) };
+          : {
+              models: await listModels(rpcProcess, signal),
+              limits: await readLimits(rpcProcess, signal),
+            };
       } finally {
         await stopRpcProcess(rpcProcess);
       }
@@ -154,6 +164,18 @@ async function connect(
   }
 
   return rpcProcess;
+}
+
+async function readLimits(
+  rpcProcess: RpcProcess,
+  signal: AbortSignal,
+): Promise<ModelsLimits | undefined> {
+  const read = await rpcProcess
+    .request("account/rateLimits/read", {}, { signal, timeoutMs: START_TIMEOUT_MS })
+    .catch(() => undefined);
+  const limits = record(record(read)?.["rateLimits"]);
+
+  return limits && readCodexLimits(limits);
 }
 
 async function listModels(rpcProcess: RpcProcess, signal: AbortSignal): Promise<ModelsModel[]> {
@@ -256,6 +278,11 @@ async function startSession(command: string, session: SessionOptions): Promise<H
         const notification = record(params);
 
         if (notification === undefined) return;
+        if (method === "account/rateLimits/updated") {
+          const limits = readCodexLimits(record(notification["rateLimits"]) ?? {});
+
+          if (limits !== undefined) session.events?.limits(limits);
+        }
         threads.hear(method, notification, activeTurn?.view);
         if (activeTurn === undefined || str(notification["threadId"]) !== threadId) return;
         // WARNING: cleared here, not once the prompt returns, or what a subagent says next counts as heard in this turn.
@@ -321,6 +348,58 @@ async function startSession(command: string, session: SessionOptions): Promise<H
     activeTurn?.completion.reject(exitError);
   });
 
+  const runTurn = async (sink: TurnSink, method: string, params: Json): Promise<void> => {
+    if (activeTurn !== undefined) {
+      throw new Error("Codex already has a prompt in progress.");
+    }
+    if (rpcProcess.hasExited) {
+      throw new Error(exitReason("Codex", await rpcProcess.exited));
+    }
+
+    const turn: ActiveTurn = {
+      sink,
+      view: threadView(sink.writer),
+      completion: Promise.withResolvers<void>(),
+      turnIdDeferred: Promise.withResolvers<string>(),
+      interrupted: false,
+      lastError: undefined,
+    };
+
+    void turn.completion.promise.catch(() => undefined);
+    void turn.turnIdDeferred.promise.catch(() => undefined);
+    activeTurn = turn;
+
+    try {
+      const started = record(await rpcProcess.request(method, { threadId, ...params }));
+      const turnId = nonEmpty(record(started?.["turn"])?.["id"]);
+
+      if (turnId !== undefined) turn.turnIdDeferred.resolve(turnId);
+      await turn.completion.promise;
+    } catch (error) {
+      turn.turnIdDeferred.reject(error);
+
+      throw error;
+    } finally {
+      if (activeTurn === turn) activeTurn = undefined;
+    }
+  };
+
+  const prompt = (promptInput: AgentPrompt, sink: TurnSink): Promise<void> => {
+    const effort = thinkingToEffort(model.thinking);
+
+    return runTurn(sink, "turn/start", {
+      input: formatPromptInput(promptInput),
+      model: model.id,
+      serviceTier: model.modes.includes("fast") ? FAST_TIER : null,
+      ...(effort === undefined ? {} : { effort }),
+      summary: "auto",
+      cwd: session.cwd,
+      approvalPolicy: FULL_ACCESS_APPROVALS,
+      approvalsReviewer: "user",
+      sandboxPolicy: { type: "dangerFullAccess" },
+    });
+  };
+
   return {
     get id() {
       return threadId;
@@ -337,63 +416,29 @@ async function startSession(command: string, session: SessionOptions): Promise<H
       model = requested;
     },
 
-    async prompt(promptInput, sink) {
-      if (activeTurn !== undefined) {
-        throw new Error("Codex already has a prompt in progress.");
-      }
-      if (rpcProcess.hasExited) {
-        throw new Error(exitReason("Codex", await rpcProcess.exited));
-      }
+    prompt,
 
-      const turn: ActiveTurn = {
-        sink,
-        view: threadView(sink.writer),
-        completion: Promise.withResolvers<void>(),
-        turnIdDeferred: Promise.withResolvers<string>(),
-        interrupted: false,
-        lastError: undefined,
-      };
+    async compact(_focus, instructions, sink) {
+      await prompt({ text: instructions, images: [] }, sink);
+      const summary = sink.writer.takeText().trim();
 
-      void turn.completion.promise.catch(() => undefined);
-      void turn.turnIdDeferred.promise.catch(() => undefined);
+      if (summary === "") return "";
+      await runTurn(sink, "thread/compact/start", {});
+      // WARNING: Codex's compaction alone leaves the thread without what was said, so the summary goes back in.
+      await rpcProcess.request("thread/inject_items", {
+        threadId,
+        items: [
+          {
+            type: "message",
+            role: "user",
+            content: [
+              { type: "input_text", text: `Summary of the conversation so far:\n\n${summary}` },
+            ],
+          },
+        ],
+      });
 
-      activeTurn = turn;
-      const effort = thinkingToEffort(model.thinking);
-
-      try {
-        const started = record(
-          await rpcProcess.request("turn/start", {
-            threadId,
-            input: formatPromptInput(promptInput),
-            model: model.id,
-            serviceTier: model.modes.includes("fast") ? FAST_TIER : null,
-            ...(effort === undefined ? {} : { effort }),
-            summary: "auto",
-            cwd: session.cwd,
-            approvalPolicy: FULL_ACCESS_APPROVALS,
-            approvalsReviewer: "user",
-            sandboxPolicy: { type: "dangerFullAccess" },
-          }),
-        );
-        const turnId = nonEmpty(record(started?.["turn"])?.["id"]);
-
-        if (turnId === undefined) {
-          const missingIdError = new Error("Codex started a turn without an id.");
-
-          turn.turnIdDeferred.reject(missingIdError);
-
-          throw missingIdError;
-        }
-
-        turn.turnIdDeferred.resolve(turnId);
-        await turn.completion.promise;
-      } catch (error) {
-        turn.turnIdDeferred.reject(error);
-
-        throw error;
-      } finally {
-        if (activeTurn === turn) activeTurn = undefined;
-      }
+      return summary;
     },
 
     async steer(promptInput) {

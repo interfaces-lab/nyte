@@ -3,6 +3,9 @@ import { nonEmpty, record, records, str } from "../read.ts";
 import type { Json } from "../read.ts";
 import { extractContentText } from "./harness.ts";
 
+const SUMMARY_START = "\nSummary:\n";
+const SUMMARY_END = "\n\nIf you need specific details from before compaction";
+
 const DELEGATE_KEYS = { prompt: "task", description: "title", run_in_background: "background" };
 
 export const NYTE_TOOLS = new Map<
@@ -84,4 +87,14 @@ export function writeSubagentMessage(
       });
     }
   }
+}
+
+/** The summary Claude Code goes on from, without what it says around it to itself. */
+export function readCompactSummary(sent: Json): string | undefined {
+  if (sent["isSynthetic"] !== true) return undefined;
+  const text = extractContentText(record(sent["message"])?.["content"]);
+  const start = text.indexOf(SUMMARY_START);
+  const end = text.lastIndexOf(SUMMARY_END);
+
+  return text.slice(start < 0 ? 0 : start + SUMMARY_START.length, end < 0 ? undefined : end).trim();
 }

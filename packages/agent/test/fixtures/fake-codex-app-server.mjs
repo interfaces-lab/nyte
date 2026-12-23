@@ -52,6 +52,12 @@ const MODELS = [
   ],
 ];
 
+const RATE_LIMITS = {
+  planType: "pro",
+  primary: { usedPercent: 7, windowDurationMins: 10_080, resetsAt: 1_798_410_052 },
+  secondary: null,
+};
+
 const item = (threadId, kind, value) => notify(`item/${kind}`, { threadId, item: value });
 const say = (threadId, id, text) => {
   item(threadId, "started", { type: "agentMessage", id, text: "", phase: "final_answer" });
@@ -97,6 +103,13 @@ async function runTurn(threadId, turnId, text) {
       message: "You've hit your usage limit.",
       codexErrorInfo: "usageLimitExceeded",
     });
+
+    return;
+  }
+
+  if (text.includes("asked the summary to")) {
+    say(threadId, `msg-${n}-summary`, `What Codex kept: ${text}`);
+    complete(threadId, turnId, "completed");
 
     return;
   }
@@ -428,6 +441,20 @@ function handle({ id, method, params }) {
 
       return { result: { turn: { id: turnId } } };
     }
+    case "account/rateLimits/read":
+      return { result: { rateLimits: RATE_LIMITS } };
+    case "thread/compact/start":
+      setImmediate(() => {
+        notify("turn/started", { threadId: params.threadId, turn: { id: "compact" } });
+        notify("account/rateLimits/updated", {
+          rateLimits: { ...RATE_LIMITS, primary: { ...RATE_LIMITS.primary, usedPercent: 9 } },
+        });
+        complete(params.threadId, "compact", "completed");
+      });
+
+      return { result: {} };
+    case "thread/inject_items":
+      return { result: {} };
     case "turn/steer": {
       if (steered === undefined) return { error: { code: -32_600, message: "no active turn" } };
       steered(params.input.find((input) => input.type === "text")?.text ?? "");

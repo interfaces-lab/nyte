@@ -194,6 +194,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             configured: true,
             sign_in: [],
             accounts: result.accounts ?? [],
+            limits: result.limits,
             models: [...result.models],
           });
         } else if (result.signedOut === true && harness.signIn !== undefined) {
@@ -251,7 +252,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   ): Promise<Opened | undefined> => {
     const checkpoint = await readCheckpoint(turn, harness.id, signal);
     const resume =
-      checkpoint?.cwd === cwd && missedEntries(turn, checkpoint.lastEntry) !== undefined
+      checkpoint?.cwd === cwd &&
+      (turn.compaction === undefined
+        ? missedEntries(turn, checkpoint.lastEntry) !== undefined
+        : turn.history.at(-1)?.id === checkpoint.lastEntry)
         ? checkpoint.session
         : undefined;
     let tools = await turn
@@ -289,6 +293,13 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
                     .catch((error: unknown) =>
                       log(`a command's end couldn't be reported: ${errorMessage(error)}`),
                     ),
+                limits: (limits) => {
+                  const found = probeCache.get(harness.id);
+
+                  if (found !== undefined && "models" in found) {
+                    probeCache.set(harness.id, { ...found, limits });
+                  }
+                },
                 woke: () => void followAwake(harness, chat),
               },
         log,
@@ -470,6 +481,90 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     if (failure !== undefined) throw failure;
   };
 
+  const compactInPlace = async (
+    turn: Turn,
+    harness: Harness,
+    model: ChosenModel,
+    cwd: string,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const key = `${harness.id}/${turn.chat.id}`;
+    const warm = warmPool.take(key);
+
+    if (warm === undefined && (await readCheckpoint(turn, harness.id, signal)) === undefined) {
+      return false;
+    }
+    const tree = warm?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
+
+    return underHold(turn, tree, async () => {
+      const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
+
+      if (opened === undefined) return true;
+      const { session, lastEntry } = opened;
+
+      if (
+        session.compact === undefined ||
+        session.hasExited ||
+        opened.cwd !== cwd ||
+        lastEntry === undefined ||
+        movedPast(turn, { lastEntry, run: opened.run })
+      ) {
+        await opened.close();
+
+        return false;
+      }
+      const sink: TurnSink = {
+        writer: agentWriter(turn, { textOnly: true }),
+        ask: () => Promise.resolve({ dismiss: true }),
+        retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
+        progress: () => undefined,
+        reportJob: () => undefined,
+      };
+      const focus = turn.compaction?.instructions?.trim() ?? "";
+      let summary = "";
+      let outcome: TurnOutcome | undefined;
+
+      try {
+        outcome = await awaitPromptOrStop({
+          promptPromise: session.compact(focus, summaryInstructions(turn), sink).then((text) => {
+            summary = text;
+          }),
+          stopSignal: signal,
+          graceMs: STOP_GRACE_MS,
+          interrupt: () => session.interrupt(),
+          close: () => session.close(),
+        });
+      } catch (error) {
+        log(`${harness.name} couldn't compact its own context: ${errorMessage(error)}`);
+      }
+      if (outcome === "completed" && summary !== "") await turn.compact(summary);
+      else if (session.busy !== true || session.hasExited) {
+        await opened.close();
+
+        return outcome === "stopped";
+      } else if (outcome === "stopped") {
+        await turn.keepProcesses().catch(() => undefined);
+      }
+      const compactedTo = turn.lastEntry();
+
+      warmPool.park(key, { ...opened, model, lastEntry: compactedTo, run: turn.run });
+      if (session.id !== undefined) {
+        await writeCheckpoint(turn, harness.id, {
+          session: session.id,
+          cwd,
+          lastEntry: compactedTo,
+        });
+      }
+      if (summary === "" && outcome !== "stopped") {
+        throw new Error(
+          `${harness.name} couldn't shorten its context while its background work goes on. Try again once that has ended.`,
+        );
+      }
+
+      return true;
+    });
+  };
+
   const runCompactionTurn = async (
     turn: Turn,
     harness: Harness,
@@ -483,6 +578,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     );
 
     if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
+    if (await compactInPlace(turn, harness, model, cwd, signal)) return;
     const tree = treeTag(`${harness.id}-${randomUUID()}`, env);
     const summary = await underHold(turn, tree, async () => {
       let session: HarnessSession;
@@ -629,7 +725,7 @@ function sessionModel(turn: Turn, { offered, modes }: ChosenModel): SessionModel
   return { id: offered.id, thinking: pickThinking(turn.thinking, offered.thinking), modes };
 }
 
-function movedPast(turn: Turn, warm: Warm): boolean {
+function movedPast(turn: Turn, warm: Pick<Warm, "lastEntry" | "run">): boolean {
   const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
 
   return at < 0 || turn.history.slice(at + 1).some((entry) => entry.run !== warm.run);

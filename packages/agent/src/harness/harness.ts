@@ -5,6 +5,7 @@ import type {
   ChatsLiveKind,
   ChatsOutcome,
   IdChat,
+  ModelsLimits,
   ModelsMode,
   ModelsModel,
   StoreFailure,
@@ -19,7 +20,11 @@ import { RunFailure } from "../run-failure.ts";
 import type { JobReport } from "../turn.ts";
 
 export type HarnessDetectionResult =
-  | { readonly models: readonly ModelsModel[]; readonly accounts?: Listed["accounts"] }
+  | {
+      readonly models: readonly ModelsModel[];
+      readonly accounts?: Listed["accounts"];
+      readonly limits?: ModelsLimits;
+    }
   | {
       readonly unavailableReason: string;
       readonly signedOut?: boolean;
@@ -79,6 +84,8 @@ export interface SessionEvents {
   background(id: string, report: BackgroundReport | undefined): void;
   /** A command left running has ended, and the agent won't go on by itself. */
   commandEnded(ended: CommandEnd): void;
+  /** How full the plan's usage windows are now. */
+  limits(limits: ModelsLimits): void;
   /** The agent began a turn nobody prompted, which `follow` takes up. */
   woke(): void;
 }
@@ -123,6 +130,11 @@ export interface HarnessSession {
   follow?(sink: TurnSink): Promise<void>;
   /** Stops one subagent, command or workflow, by the ID the session gave it. */
   stopTask?(id: string): Promise<void>;
+  /**
+   * Has the agent shorten its own context and answers with a summary of what was in it. `focus` is
+   * what the owner asked to keep, and `instructions` ask for a summary where the agent gives none.
+   */
+  compact?(focus: string, instructions: string, sink: TurnSink): Promise<string>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }

@@ -1,3 +1,4 @@
+import { randomUUIDv7 } from "node:crypto";
 import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -469,4 +470,39 @@ test("a Codex subagent and a command it left can each be stopped alone", async (
   await backgroundRows(chat, (rows) => rows.length === 0);
   expect(await readStatus(chat, "Fix parser")).toBe("stopped");
   expect((await rig.server.call("chats.read", { chat })).runs).toHaveLength(1);
+});
+
+test("compacting Claude's context leaves its background work going, and new limits are listed as they come", async () => {
+  const { chat, events } = await rig.newChat({ model: claudeModel(), folder: tempFolder() });
+
+  await rig.ask(chat, events, "leave work");
+  const session = fake.sessions.at(-1);
+  const listed = rig.published((published) =>
+    published.some(
+      ({ id, limits }) => id === "claude-code" && (limits?.windows[0]?.used_percent ?? 0) > 1,
+    ),
+  );
+
+  await rig.server.call("chats.compact", { chat, id: `entry_${randomUUIDv7()}` });
+  await settle(rig.server, chat, events);
+  expect(session?.closed).toBe(false);
+  expect(await backgroundRows(chat, (rows) => rows.length === 2)).toHaveLength(2);
+  session?.sends({ type: "rate_limit_event", rate_limit_info: { status: "allowed" } });
+  await listed;
+});
+
+test("the summary Codex wrote goes back into its thread once it has compacted", async () => {
+  const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
+
+  await rig.ask(chat, events, "hello");
+  await rig.server.call("chats.compact", {
+    chat,
+    id: `entry_${randomUUIDv7()}`,
+    instructions: "Keep the numbers.",
+  });
+  await settle(rig.server, chat, events);
+  const sent = readLog(CODEX_LOG).slice(-2);
+
+  expect(sent.map(({ method }) => method)).toEqual(["thread/compact/start", "thread/inject_items"]);
+  expect(JSON.stringify(sent[1]?.params)).toContain("What Codex kept: ");
 });
