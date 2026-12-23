@@ -191,12 +191,20 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium-headless-shell
-      - run: |
-          pnpm format
-          pnpm lint
-          pnpm typecheck
-          pnpm build
-          NYTE_BIN="$PWD/server/nyte" pnpm exec turbo run test --concurrency=1 --continue
+      - run: pnpm format
+        timeout-minutes: 5
+      - run: pnpm lint
+        timeout-minutes: 15
+      - run: pnpm typecheck
+        timeout-minutes: 10
+      - run: pnpm build
+        timeout-minutes: 15
+      - name: Run the server's tests
+        timeout-minutes: 30
+        run: pnpm exec turbo run test --filter=server
+      - name: Run unit tests
+        timeout-minutes: 30
+        run: NYTE_BIN="$PWD/server/nyte" pnpm exec turbo run test --filter=!server --concurrency=1 --continue
 
   tui:
     needs: [version, assets]
