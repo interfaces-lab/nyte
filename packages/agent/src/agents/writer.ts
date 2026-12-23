@@ -7,6 +7,7 @@ import type {
   ChatsOutcome,
   ChatsPart,
   ChatsWrite,
+  IdChat,
   StoreUsage,
 } from "@nyte-ai/sdk/server";
 import type { ToolPlace, Turn } from "../turn.ts";
@@ -26,6 +27,8 @@ export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
+  /** The chat of the subagent the call started or waited on, once it is there. */
+  readonly child?: Promise<IdChat | undefined>;
 }
 
 export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact">;
@@ -148,6 +151,7 @@ export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions =
         text: result.text,
         outcome: result.outcome,
         edits: edits.length === 0 ? undefined : edits,
+        child: await result.child,
       });
     });
   };

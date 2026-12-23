@@ -233,8 +233,8 @@ FROM runs
 WHERE runs.id = sqlc.arg(original);
 
 -- name: InsertRunningRun :exec
-INSERT INTO runs (id, chat, input, status, created_at, sequence, compact, external)
-VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(created_at), sqlc.arg(sequence), '', 1);
+INSERT INTO runs (id, chat, input, status, created_at, sequence, compact, external, inner_run)
+VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'running', sqlc.arg(created_at), sqlc.arg(sequence), '', 1, sqlc.arg(inner_run));
 
 -- name: CompactionRun :one
 -- No CAST around the entry: SQLite can't use the index on json_extract(compact, '$.id') for a value cast.

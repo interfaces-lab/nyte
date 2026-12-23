@@ -181,6 +181,13 @@ func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run stor
 	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported {
 		return nil
 	}
+	if run.Inner {
+		// A subagent of a subagent reports inside their agent, and no run of the
+		// parent's own could take the report up.
+		if parent, err := requireChat(ctx, tx, chat.Parent.Chat); err != nil || parent.Parent != nil {
+			return err
+		}
+	}
 	if run.Status == store.RunStopped {
 		parent, err := requireRun(ctx, tx, chat.Parent.Run)
 		if err != nil || !parent.Status.Stopping() {

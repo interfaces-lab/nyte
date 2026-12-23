@@ -159,6 +159,7 @@ type Run struct {
 	Copied    bool
 	Failure   string
 	ResetsAt  string
+	InnerRun  bool
 }
 
 type Server struct {

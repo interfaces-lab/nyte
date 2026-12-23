@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { IdChat, IdEntry, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
+import type { IdChat, IdEntry, IdRun, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
 import { agentEnv } from "../agents/find.ts";
 import { buildAgentPrompt } from "../agents/prompt.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
@@ -35,7 +35,8 @@ import {
   writeCheckpoint,
 } from "./session.ts";
 import type { TurnOutcome, WarmEntry } from "./session.ts";
-import { subagentRecords } from "./subagent-records.ts";
+import { backgroundRecords } from "./background-records.ts";
+import { subagentChats } from "./subagent-chats.ts";
 
 export interface HarnessEngineOptions {
   readonly kind?: Extract<Kind, "harness" | "acp">;
@@ -61,6 +62,8 @@ interface Opened {
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
   readonly handoffFolder: string;
+  readonly stopped?: boolean;
+  readonly run?: IdRun;
   readonly model: ModelsModel;
   readonly hasExited: () => boolean;
   readonly isBusy: () => boolean;
@@ -102,7 +105,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         try {
           await continueChat(
             { server, signal: shutdown.signal, log },
-            { chat, after: parked.lastEntry },
+            { chat, after: parked.stopped ? undefined : parked.lastEntry },
             {
               name: harness.id,
               answers: () => true,
@@ -110,6 +113,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
                 const following = warmPool.take(key);
 
                 if (following === undefined) return;
+                // WARNING: entries of a later run are news to the agent, and following here would mark them as seen.
+                if (movedPast(turn, following)) {
+                  warmPool.park(key, following);
+
+                  return;
+                }
                 await runConversationTurn(
                   turn,
                   harness,
@@ -121,7 +130,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
               },
             },
           );
-          tries = -1;
+          tries = awake()?.lastEntry === parked.lastEntry ? CONTINUE_TRIES : -1;
         } catch (error) {
           const refusal = error instanceof Error ? (error.cause ?? error) : error;
 
@@ -244,14 +253,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         return undefined;
       });
     const open = async (resumeId: string | undefined): Promise<Opened> => {
-      const records =
-        link === undefined
-          ? undefined
-          : subagentRecords({
-              link,
-              chat: turn.chat.id,
-              stop: async (task) => session.stopSubagent?.(task),
-            });
+      const { id: chat } = turn.chat;
+      const stop = async (id: string): Promise<void> => session.stopTask?.(id);
+      const records = link && backgroundRecords({ link, chat, stop });
+      const subagents = link && subagentChats({ link, chat, stop, log, name: harness.name });
       const session = await harness.open({
         cwd,
         env: agentEnv(env, { NYTE_TREE: tree }),
@@ -260,10 +265,14 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         thinking: pickThinking(turn.thinking, model.thinking),
         tools,
         signal,
-        events: {
-          subagent: (task, report) => records?.report(task, report),
-          woke: () => void followAwake(harness, turn.chat.id),
-        },
+        events:
+          records === undefined || subagents === undefined
+            ? undefined
+            : {
+                subagent: (id, start) => subagents.open(id, start),
+                background: (id, report) => records.report(id, report),
+                woke: () => void followAwake(harness, chat),
+              },
         log,
       });
       const sessionTools = tools;
@@ -280,8 +289,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         hasExited: () => session.hasExited,
         isBusy: () => session.busy === true,
         async close() {
-          records?.close();
           await session.close().catch(() => undefined);
+          records?.close();
+          subagents?.close();
           await sessionTools?.close().catch(() => undefined);
           rmSync(handoffFolder, { recursive: true, force: true });
         },
@@ -395,31 +405,39 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       try {
         await writer.finish();
       } catch (error) {
-        return { opened, failure: failure ?? toError(error), taken, kept: false };
+        if (!signal.aborted) {
+          return {
+            opened,
+            failure: failure ?? toError(error),
+            taken,
+            kept: false,
+            stopped: false,
+          };
+        }
       }
 
-      return {
-        opened,
-        failure,
-        taken,
-        kept:
-          taken &&
-          outcome !== "stopped" &&
-          !signal.aborted &&
-          (failure === undefined || !session.hasExited),
-      };
+      const stopped = outcome === "stopped" || signal.aborted;
+      const kept =
+        taken &&
+        (stopped
+          ? session.busy === true && !session.hasExited
+          : failure === undefined || !session.hasExited);
+
+      if (stopped && kept) await turn.keepProcesses().catch(() => undefined);
+
+      return { opened, failure, taken, kept, stopped };
     }).catch(async (error: unknown) => {
       await warm?.close();
       throw error;
     });
 
     if (ran === undefined) return;
-    const { opened, failure, taken, kept } = ran;
+    const { opened, failure, taken, kept, stopped } = ran;
     const { session } = opened;
     const lastEntry = turn.lastEntry();
 
     if (kept && !session.hasExited) {
-      warmPool.park(key, { ...opened, model, lastEntry });
+      warmPool.park(key, { ...opened, model, lastEntry, stopped, run: turn.run });
       if (session.awake === true) void followAwake(harness, turn.chat.id);
     } else {
       await opened.close();
@@ -589,6 +607,12 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       await warmPool.closeAll();
     },
   };
+}
+
+function movedPast(turn: Turn, warm: Warm): boolean {
+  const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
+
+  return at < 0 || turn.history.slice(at + 1).some((entry) => entry.run !== warm.run);
 }
 
 function toError(error: unknown): Error {

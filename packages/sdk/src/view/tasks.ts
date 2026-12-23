@@ -81,7 +81,7 @@ export function taskCounts(tasks: readonly Pick<Task, "state">[]): TaskCounts {
   };
 }
 
-/** A subagent an agent such as Claude Code runs inside itself, so it has no chat to open. */
+/** Subagents an agent such as Claude Code runs as one workflow. Each has a chat, and the whole has a Stop. */
 export interface SubagentTask {
   readonly kind: "subagent";
   readonly id: string;

@@ -6,7 +6,7 @@ import { readFileText } from "./harness.ts";
 
 const NO_NEWLINE = "\\";
 
-/** The files a call of the main agent changed, from the structured result Claude Code sends with it. */
+/** The files a call changed, from its structured result. */
 export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
   const commandDiff = record(output["bashEditDiff"]);
 
@@ -86,37 +86,4 @@ export function undoHunks(after: string, hunks: readonly Json[]): string | undef
   }
 
   return [...before, ...lines.slice(at)].join("");
-}
-
-const CREATED = /^File created/u;
-
-/** The file a subagent's call changed. Claude Code sends only the call and its text for these, so a change that can't be told for certain is left out. */
-export function readSubagentEdit(call: Json, resultText: string, cwd: string): ChatsWrite[] {
-  const input = record(call["input"]);
-  const file = nonEmpty(input?.["file_path"]);
-
-  if (input === undefined || file === undefined) return [];
-  const absolute = path.resolve(cwd, file);
-  const after = readFileText(absolute);
-
-  if (after === undefined) return [];
-  if (call["name"] === "Write") {
-    return CREATED.test(resultText) ? [{ path: absolute, new_text: after }] : [];
-  }
-  const newString = nonEmpty(input["new_string"]);
-
-  if (call["name"] !== "Edit" || input["replace_all"] === true || newString === undefined) {
-    return [];
-  }
-  const [head, tail, ...more] = after.split(newString);
-
-  if (head === undefined || tail === undefined || more.length > 0) return [];
-
-  return [
-    {
-      path: absolute,
-      old_text: `${head}${str(input["old_string"]) ?? ""}${tail}`,
-      new_text: after,
-    },
-  ];
 }

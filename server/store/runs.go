@@ -73,7 +73,9 @@ type Run struct {
 
 	Compact  *Compaction `json:"-"`
 	External bool        `json:"-"`
-	Model    *Model      `json:"-"`
+	// Inner marks the run of a subagent an external agent runs inside itself.
+	Inner bool   `json:"-"`
+	Model *Model `json:"-"`
 }
 
 type Compaction struct {
@@ -121,12 +123,17 @@ func admit(ctx context.Context, tx *Tx, insert db.InsertRunParams) error {
 }
 
 func StartContinuation(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry) (Run, error) {
-	sequence := tx.touch(chat)
-	now := time.Now().UTC()
-	if err := tx.write.InsertRunningRun(ctx, db.InsertRunningRunParams{ID: run, Chat: chat, Input: input, CreatedAt: timestamp(now), Sequence: sequence}); err != nil {
-		return Run{}, err
-	}
-	return Run{ID: run, Chat: chat, Input: input, Status: RunRunning, External: true, CreatedAt: now}, nil
+	return startExternal(ctx, tx, Run{ID: run, Chat: chat, Input: input})
+}
+
+func StartInner(ctx context.Context, tx *Tx, run id.Run, chat id.Chat, input id.Entry) (Run, error) {
+	return startExternal(ctx, tx, Run{ID: run, Chat: chat, Input: input, Inner: true})
+}
+
+func startExternal(ctx context.Context, tx *Tx, run Run) (Run, error) {
+	run.Status, run.External, run.CreatedAt = RunRunning, true, time.Now().UTC()
+	sequence := tx.touch(run.Chat)
+	return run, tx.write.InsertRunningRun(ctx, db.InsertRunningRunParams{ID: run.ID, Chat: run.Chat, Input: run.Input, CreatedAt: timestamp(run.CreatedAt), Sequence: sequence, InnerRun: run.Inner})
 }
 
 func SetRunModel(ctx context.Context, tx *Tx, run id.Run, model Model) error {
@@ -254,7 +261,7 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 
 	run := Run{
 		ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status),
-		Error: row.Error, Failure: Failure(row.Failure), Before: row.Before, After: row.After, External: row.External,
+		Error: row.Error, Failure: Failure(row.Failure), Before: row.Before, After: row.After, External: row.External, Inner: row.InnerRun,
 	}
 	if run.Status == RunStopping && run.Error != "" {
 		run.Status = RunUnresponsive

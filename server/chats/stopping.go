@@ -51,6 +51,7 @@ type conclusion struct {
 	reason  string
 	failure store.Failure
 	by      stopper
+	told    bool
 	read    shown
 	after   string
 	net     trees
@@ -139,9 +140,10 @@ func (c *Chats) Recover(ctx context.Context) error {
 
 // resumes says whether the next server takes the run up again. A continuation
 // run can't be: its input is an entry of an earlier run, and only the engine
-// that started it knew what it was recording.
+// that started it knew what it was recording. An inner run ended with the
+// process of the agent it ran in.
 func resumes(run store.Run, written []store.Node[Message]) bool {
-	return run.Compact != nil || slices.ContainsFunc(written, func(node store.Node[Message]) bool { return node.ID == run.Input })
+	return !run.Inner && (run.Compact != nil || slices.ContainsFunc(written, func(node store.Node[Message]) bool { return node.ID == run.Input }))
 }
 
 func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (stopResult, error) {
@@ -310,6 +312,11 @@ func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling,
 		live, found, err := store.LiveRun(ctx, c.store, child.ID)
 		if err != nil || !found {
 			errs = append(errs, err)
+			continue
+		}
+		// An external agent goes on with the subagents no call waits on once its
+		// own turn is interrupted. Each has a Stop of its own.
+		if live.Inner && (child.Parent.Background || child.Parent.Call == "") {
 			continue
 		}
 		halted, err := c.halt(ctx, live, stopOnTheWay)
@@ -512,7 +519,12 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	}
 
 	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure
-	if err := reportToParent(ctx, tx, chat, run); err != nil {
+	if end.told {
+		err = store.SetReported(ctx, tx, chat.ID)
+	} else {
+		err = reportToParent(ctx, tx, chat, run)
+	}
+	if err != nil {
 		return nil, err
 	}
 	waiting, err := store.Inbox(ctx, tx, run.Chat)
@@ -563,6 +575,9 @@ func takeBack(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run,
 	if err != nil || len(written) == 0 || slices.ContainsFunc(written, func(node store.Node[Message]) bool {
 		return node.Body.Role != RoleUser || node.Body.From != nil || node.Body.Job != nil || node.Body.Answers != nil
 	}) {
+		return nil, waiting, err
+	}
+	if started, err := store.ChildrenOfRun(ctx, tx, run.ID); err != nil || len(started) > 0 {
 		return nil, waiting, err
 	}
 

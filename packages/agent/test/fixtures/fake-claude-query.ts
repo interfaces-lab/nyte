@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ModelInfo, Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { HookInput, ModelInfo, Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeQuery, ClaudeRun } from "../../src/harness/claude-code.ts";
 import { record, str } from "../../src/read.ts";
 import { callNyteTool } from "./nyte-tool.ts";
@@ -32,6 +32,8 @@ export interface FakeClaudeSession {
   took(count: number): Promise<void>;
   /** Sends what Claude Code sends on its own, with no message to answer. */
   sends(...events: Record<string, unknown>[]): void;
+  /** Calls the host's hooks as Claude Code does, before it sends the result they are about. */
+  hook(input: HookInput): Promise<void>;
   /** Starts a turn nobody prompted, as Claude does when a subagent reports. */
   wakes(text: string, fields?: Record<string, unknown>): void;
 }
@@ -93,6 +95,13 @@ export function fakeClaude(): FakeClaude {
       closing: closed.promise,
       stoppedTasks: [],
       sends: (...events) => events.forEach(push),
+      async hook(input) {
+        const matchers = options.hooks?.[input.hook_event_name] ?? [];
+
+        for (const hook of matchers.flatMap((matcher) => matcher.hooks)) {
+          await hook(input, undefined, { signal: new AbortController().signal });
+        }
+      },
       wakes(text, fields = {}) {
         push({ type: "system", subtype: "init" });
         says("text", text);
@@ -350,6 +359,7 @@ export function fakeClaude(): FakeClaude {
             task_type: "local_agent",
             tool_use_id: call,
             description: title,
+            prompt: `Work on the ${title}`,
             is_backgrounded: true,
           });
           result(call, "Async agent launched successfully. agentId: secret", false, {
@@ -357,6 +367,51 @@ export function fakeClaude(): FakeClaude {
           });
         }
         says("text", "Both are working.");
+        ends(answered);
+
+        return;
+      }
+
+      if (text.includes("leave work")) {
+        const command = uses("Bash", { command: "sleep 60", run_in_background: true });
+        const workflow = uses("Workflow", { script: "..." });
+
+        push({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [
+            { task_id: "task_cmd", task_type: "local_bash", description: "Dev server" },
+            { task_id: "task_flow", task_type: "local_workflow", description: "Check it all" },
+            { task_id: "task_quiet", task_type: "monitor", description: "Watcher", ambient: true },
+          ],
+        });
+        push({
+          type: "system",
+          subtype: "task_started",
+          task_id: "task_flow",
+          task_type: "local_workflow",
+          tool_use_id: workflow,
+          description: "Check it all",
+        });
+        result(command, "Command running in background with ID: task_cmd.");
+        result(workflow, "Workflow launched in background.", false, {
+          tool_use_result: {
+            status: "async_launched",
+            taskId: "task_flow",
+            taskType: "local_workflow",
+            transcriptDir: options.cwd,
+          },
+        });
+        if (text.includes("then wait")) {
+          for (const waiter of waiters) waiter(session);
+          waiters = [];
+          await interrupted.promise;
+          interrupted = Promise.withResolvers<void>();
+          ends(answered, { subtype: "error_during_execution", is_error: true });
+
+          return;
+        }
+        says("text", "They are going.");
         ends(answered);
 
         return;
@@ -435,9 +490,28 @@ export function fakeClaude(): FakeClaude {
         const cwd = options.cwd ?? ".";
         const task = uses("Task", { description: "Look around", prompt: "Read the app" });
 
-        uses("Read", { file_path: join(cwd, "src", "app.ts") }, task);
-        uses("Bash", { command: "pnpm test" }, task);
-        uses("Grep", { pattern: "useState", path: join(cwd, "src") }, task);
+        push({
+          type: "system",
+          subtype: "task_started",
+          task_id: "task_look",
+          task_type: "local_agent",
+          tool_use_id: task,
+          description: "Look around",
+          prompt: "Read the app",
+          is_backgrounded: false,
+        });
+        const read = uses("Read", { file_path: join(cwd, "src", "app.ts") }, task);
+
+        push({
+          type: "user",
+          parent_tool_use_id: task,
+          message: { content: [{ type: "tool_result", tool_use_id: read, content: "the app" }] },
+        });
+        push({
+          type: "assistant",
+          parent_tool_use_id: task,
+          message: { content: [{ type: "text", text: "Looked around." }] },
+        });
         for (const waiter of waiters) waiter(session);
         waiters = [];
         await released.promise;

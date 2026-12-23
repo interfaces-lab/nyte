@@ -98,6 +98,8 @@ sql:
             go_type: github.com/interfaces-lab/nyte/server/internal/id.Entry
           - column: runs.external
             go_type: bool
+          - column: runs.inner_run
+            go_type: bool
           - column: runs.copied
             go_type: bool
           - column: inbox.id

@@ -2287,7 +2287,31 @@ export interface Methods {
   "runs.continue": {
     params: {
       chat: IdChat;
-      after: IdEntry;
+      after?: IdEntry;
+    };
+    events: {
+      run: StoreRun;
+      chat: StoreChat;
+      history: ChatsEntry[];
+      model?: StoreModel;
+      thinking?: StoreThinking;
+      instructions?: ResourcesInstructions;
+      compact?: StoreCompaction;
+      untitled?: boolean;
+      cut_off?: boolean;
+      tools?: ChatsToolKind[];
+    };
+    result: {
+      run?: StoreRun;
+    };
+  };
+  "runs.delegate": {
+    params: {
+      chat: IdChat;
+      call?: string;
+      title?: string;
+      task: string;
+      background?: boolean;
     };
     events: {
       run: StoreRun;
@@ -2310,6 +2334,7 @@ export interface Methods {
       run: IdRun;
       error?: string;
       failure?: StoreFailure;
+      told?: boolean;
       resets_at?: string;
     };
     result: {
@@ -2323,6 +2348,12 @@ export interface Methods {
     };
     events: {
       state: string;
+    };
+    result: {};
+  };
+  "runs.keep": {
+    params: {
+      run: IdRun;
     };
     result: {};
   };
@@ -2357,6 +2388,7 @@ export interface Methods {
       text: string;
       outcome?: ChatsOutcome;
       edits?: ChatsWrite[];
+      child?: IdChat;
     };
     result: {
       entry: ChatsEntry;
@@ -3205,9 +3237,15 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "runs.continue": {
     "stream": true
   },
+  "runs.delegate": {
+    "stream": true
+  },
   "runs.finish": {},
   "runs.hold": {
     "stream": true
+  },
+  "runs.keep": {
+    "repeatable": true
   },
   "runs.progress": {},
   "runs.read": {

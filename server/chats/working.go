@@ -34,6 +34,7 @@ type working struct {
 	external bool
 	ending   bool
 	byOwner  bool
+	keeps    bool
 	settling *settling
 
 	head     id.Entry

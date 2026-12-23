@@ -24,6 +24,8 @@ export interface Engine {
   readonly name: string;
   answers(model: StoreModel): boolean;
   run(turn: Turn, signal: AbortSignal): Promise<void>;
+  /** Whether the agent that started the subagent whose run this was has its report already. */
+  told?(): boolean;
 }
 
 export interface ManagerOptions {
@@ -126,6 +128,19 @@ export async function continueChat(
   );
 }
 
+/** Makes a chat for a subagent that the agent of another chat runs inside itself, and does its work there. */
+export async function delegateChat(
+  manager: Omit<ManagerContext, "engines">,
+  params: Params<"runs.delegate">,
+  engine: Engine,
+): Promise<void> {
+  await holdClaim(
+    { ...manager, engines: [engine] },
+    manager.server.watch("runs.delegate", params, { signal: manager.signal }),
+    () => undefined,
+  );
+}
+
 async function holdClaim(
   manager: ManagerContext,
   claims: AsyncIterable<Events<"runs.claim">>,
@@ -175,6 +190,7 @@ async function executeRun(
   let error: string | undefined;
   let failure: StoreFailure | undefined;
   let resets_at: string | undefined;
+  let told: boolean | undefined;
 
   try {
     if (model === undefined) {
@@ -190,7 +206,9 @@ async function executeRun(
 
     opened = openTurn(server, { ...claimed, model }, claimSignal);
     log(`working ${runId} of ${claimed.chat.id} with ${engine.name}`);
-    await engine.run(opened.turn, claimSignal);
+    await engine.run(opened.turn, claimSignal).finally(() => {
+      told = engine.told?.();
+    });
   } catch (thrown) {
     if (thrown instanceof ServerError && thrown.code === "ended") return;
     error = errorMessage(thrown);
@@ -210,7 +228,7 @@ async function executeRun(
   try {
     await server.call(
       "runs.finish",
-      { run: runId, error, failure, resets_at },
+      { run: runId, error, failure, resets_at, told },
       { signal: manager.signal },
     );
   } catch (finishError) {

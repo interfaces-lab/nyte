@@ -3,10 +3,10 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { ActivityRecord, ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, IdChat, ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
 import { harnessEngine } from "../../src/harness/engine.ts";
 import { toolResults } from "../agents.ts";
-import { settle } from "../chats.ts";
+import { sendTo, settle, transcript } from "../chats.ts";
 import { SERVER_START_MS, startRig } from "../rig.ts";
 import type { Rig } from "../rig.ts";
 
@@ -75,7 +75,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
   let providers: ModelsProvider[];
 
   beforeAll(async () => {
-    rig = await startRig((link) => [harnessEngine({ link })]);
+    rig = await startRig((link) => [harnessEngine({ link, idleMs: 4000 })]);
     blocked = watchBlocked(rig);
     providers = await rig.published((published) =>
       [CLAUDE, CODEX].every((cheap) =>
@@ -176,68 +176,127 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     TURN_MS,
   );
 
+  const inRepo = async () => {
+    const opened = await chatWith(CLAUDE);
+
+    writeFileSync(join(opened.folder, "notes.txt"), "alpha\nbeta\n");
+    execFileSync(
+      "sh",
+      [
+        "-c",
+        "git init -q . && git add . && git -c user.name=nyte -c user.email=nyte@example.com commit -qm notes",
+      ],
+      { cwd: opened.folder },
+    );
+
+    return opened;
+  };
+
+  const readChildren = async (chat: IdChat) =>
+    Promise.all(
+      (await rig.server.call("chats.list", { parent: chat })).chats.map(async (row) => ({
+        id: row.id,
+        title: row.title,
+        status: row.status ?? "completed",
+        lines: await transcript(rig.server, row.id),
+        edits: (await toolResults(rig, row.id)).flatMap((message) => message.edits ?? []).length,
+      })),
+    );
+
   test(
     "a file Claude Code changes with a shell command, and a subagent it leaves working, both show",
     async () => {
-      const { chat, events, folder } = await chatWith(CLAUDE);
-      const notes = join(folder, "notes.txt");
-
-      writeFileSync(notes, "alpha\nbeta\n");
-      execFileSync(
-        "sh",
-        [
-          "-c",
-          "git init -q . && git add . && git -c user.name=nyte -c user.email=nyte@example.com commit -qm notes",
-        ],
-        { cwd: folder },
-      );
-      const shown: string[] = [];
-      const watching = new AbortController();
-
-      void (async () => {
-        for await (const { records } of rig.server.watch(
-          "activity.watch",
-          {},
-          { signal: AbortSignal.any([watching.signal, rig.signal]) },
-        )) {
-          for (const row of records) {
-            if (row.chat !== chat || row.app !== "subagent") continue;
-            const line = `${row.state} ${row.title ?? ""}: ${row.msg ?? ""}`;
-
-            if (shown.at(-1) !== line) shown.push(line);
-          }
-        }
-      })().catch(() => undefined);
-
+      const { chat, events, folder } = await inRepo();
       const asked = await rig.ask(
         chat,
         events,
         [
-          `First run exactly this with the Bash tool: perl -pi -e s/beta/BETA/ notes.txt`,
-          `Then start ONE general-purpose subagent in the background with the Agent tool. Its job: run "sleep 8" with Bash, then use the Read tool on ${notes}, then use the Edit tool to change alpha to ALPHA there, then answer SUBAGENT_DONE.`,
+          "First run exactly this with the Bash tool: perl -pi -e s/beta/BETA/ notes.txt",
+          `Then start ONE general-purpose subagent in the background with the Agent tool. Its job: run "sleep 8; perl -pi -e s/alpha/ALPHA/ notes.txt" with Bash, then answer SUBAGENT_DONE.`,
           "Then answer STARTED at once and end your turn. When the subagent reports, answer REPORTED.",
         ].join("\n"),
       );
+      const during = await readChildren(chat);
       const reported = await settle(rig.server, chat, events);
+      const [child] = await readChildren(chat);
       const edits = (await toolResults(rig, chat)).map(({ name, edits: made }) => [
         name,
         made?.map((edit) => `${edit.path.slice(folder.length)} +${edit.added} -${edit.removed}`),
       ]);
 
-      watching.abort();
       console.log(
-        [...asked.landed, "--- the next run", ...reported.landed, "--- records", ...shown].join(
-          "\n",
-        ),
+        [...asked.landed, "---", ...reported.landed, "--- child"].join("\n"),
+        child,
         edits,
       );
       expect(asked.run.status, asked.run.error).toBe("completed");
       expect(reported.run.status, reported.run.error).toBe("completed");
-      expect(shown.some((line) => line.startsWith("working"))).toBe(true);
-      expect(shown.at(-1)).toMatch(/^done/u);
+      expect(during.map((row) => row.status)).toEqual(["running"]);
+      expect(child).toMatchObject({ status: "completed", edits: 1 });
+      expect(child?.lines.at(-1)).toContain("SUBAGENT_DONE");
       expect(reported.landed.at(-1)).toContain("REPORTED");
       expect(edits).toContainEqual(["shell", ["/notes.txt +1 -1"]]);
       expect(edits).toContainEqual(["await", ["/notes.txt +1 -1"]]);
+    },
+    TURN_MS,
+  );
+
+  test(
+    "an ultracode run shows its agents, outlives the idle limit and reports back",
+    async () => {
+      const { chat, events } = await chatWith({ ...CLAUDE, pick: () => "sonnet" });
+      const asked = await rig.ask(
+        chat,
+        events,
+        "ultracode: run exactly two agents in parallel in one phase called Check. Agent one runs `sleep 12` with Bash and answers ONE, agent two runs `sleep 15` and answers TWO. Start it, reply STARTED, end your turn. When it reports, reply REPORTED.",
+      );
+      const reported = await settle(rig.server, chat, events);
+      const children = await readChildren(chat);
+
+      console.log([...asked.landed, "---", ...reported.landed].join("\n"), children);
+      expect(reported.landed.at(-1)).toContain("REPORTED");
+      expect(children.map(({ title, status }) => [title, status]).toSorted()).toEqual([
+        ["Check: one", "completed"],
+        ["Check: two", "completed"],
+      ]);
+      expect(children.every((child) => child.lines.some((line) => line.includes("sleep 1")))).toBe(
+        true,
+      );
+    },
+    TURN_MS,
+  );
+
+  test(
+    "stopping Claude Code leaves its background subagent and command going",
+    async () => {
+      const { chat, events } = await inRepo();
+
+      await sendTo(
+        rig.server,
+        chat,
+        [
+          "First run `sleep 14; echo COMMAND_DONE` with Bash using run_in_background: true.",
+          'Then start ONE general-purpose subagent in the background with the Agent tool. Its job: run "sleep 10" with Bash, then answer SUBAGENT_DONE.',
+          "Then run `sleep 60` yourself with Bash in the foreground.",
+        ].join("\n"),
+      );
+      await expect
+        .poll(async () => (await readChildren(chat)).map((row) => row.status), { timeout: 60_000 })
+        .toEqual(["running"]);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const { runs } = await rig.server.call("chats.read", { chat });
+
+      await rig.server.call("runs.stop", { chat, run: runs[0]?.id ?? "run_" });
+      expect((await settle(rig.server, chat, events)).run.status).toBe("stopped");
+      const reported = await settle(rig.server, chat, events);
+
+      console.log(reported.landed.join("\n"), await readChildren(chat));
+      expect(reported.run.status, reported.run.error).toBe("completed");
+      expect(reported.landed.join("\n")).toContain("SUBAGENT_DONE");
+      const last = await settle(rig.server, chat, events);
+
+      console.log(last.landed.slice(-3).join("\n"));
+      expect(last.landed.some((line) => line.startsWith("assistant: job"))).toBe(true);
     },
     TURN_MS,
   );

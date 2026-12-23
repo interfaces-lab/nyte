@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -33,17 +34,19 @@ type (
 	}
 	resultParams struct {
 		api.Object
-		Run     id.Run  `json:"run"`
-		Call    string  `json:"call"`
-		Text    string  `json:"text"`
-		Outcome Outcome `json:"outcome,omitzero"`
-		Edits   []Write `json:"edits,omitzero"`
+		Run     id.Run   `json:"run"`
+		Call    string   `json:"call"`
+		Text    string   `json:"text"`
+		Outcome Outcome  `json:"outcome,omitzero"`
+		Edits   []Write  `json:"edits,omitzero"`
+		Child   *id.Chat `json:"child,omitzero" jsonschema:"the chat of the subagent the call waited on, from runs.delegate"`
 	}
 	finishParams struct {
 		api.Object
 		Run      id.Run        `json:"run"`
 		Error    string        `json:"error,omitzero"`
 		Failure  store.Failure `json:"failure,omitzero" jsonschema:"what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"`
+		Told     bool          `json:"told,omitzero" jsonschema:"the run is a subagent's from runs.delegate, and the agent that started it has its report already, so the server doesn't send it on"`
 		ResetsAt time.Time     `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets, which turns.watch shows with it; leave it out when the provider didn't say"`
 	}
 	runResult struct {
@@ -73,13 +76,25 @@ type (
 	}
 	continueParams struct {
 		api.Object
-		Chat  id.Chat  `json:"chat"`
-		After id.Entry `json:"after"`
+		Chat  id.Chat   `json:"chat"`
+		After *id.Entry `json:"after,omitzero" jsonschema:"where the chat must still stand; without it the run goes on from wherever the chat is"`
+	}
+	delegateParams struct {
+		api.Object
+		Chat       id.Chat `json:"chat" jsonschema:"the chat whose agent started the subagent"`
+		Call       string  `json:"call,omitzero" jsonschema:"the call that started it, so the call shows the subagent's chat; leave it out when no one call did, as for the agents of a workflow"`
+		Title      string  `json:"title,omitzero"`
+		Task       string  `json:"task"`
+		Background bool    `json:"background,omitzero" jsonschema:"the call doesn't wait for the subagent, whose report goes to the chat as a message"`
 	}
 	holdParams struct {
 		api.Object
 		Run  id.Run `json:"run"`
 		Tree string `json:"tree,omitzero"`
+	}
+	keepParams struct {
+		api.Object
+		Run id.Run `json:"run"`
 	}
 	holdEvent struct {
 		api.Object
@@ -163,8 +178,8 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 		if err != nil {
 			return store.Run{}, store.Chat{}, err
 		}
-		if chat.Head == nil || *chat.Head != p.After {
-			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s moved past %s; can't continue from it", p.Chat, p.After)
+		if chat.Head == nil || p.After != nil && *chat.Head != *p.After {
+			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s isn't at the entry to continue from", p.Chat)
 		}
 		if chat.Held {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s is held; can't continue while its inbox is held", p.Chat)
@@ -179,6 +194,68 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 	})
 	if err != nil {
 		return claimResult{}, err
+	}
+	return c.serveClaim(ctx, taken, work, emit)
+}
+
+// delegateRun gives a subagent that an external agent runs inside itself a chat
+// below the agent's own, and a run there for the engine to record it in.
+func (c *Chats) delegateRun(ctx context.Context, engine api.Engine, p delegateParams, emit func(claimed) error) (claimResult, error) {
+	if strings.TrimSpace(p.Task) == "" {
+		return claimResult{}, apiErr(api.CodeBadRequest, "runs.delegate: task is empty")
+	}
+	var parentRun id.Run
+	taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
+		parent, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		latest, ran, err := store.LatestRun(ctx, tx, p.Chat)
+		if err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		if !ran {
+			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s has had no run, so nothing in it started a subagent", p.Chat)
+		}
+		parentRun = latest.ID
+		now := time.Now().UTC()
+		chat := store.Chat{
+			ID:        id.NewChat(),
+			Title:     titleFrom(cmp.Or(p.Title, p.Task)),
+			Folder:    parent.Folder,
+			Project:   parent.Project,
+			Model:     cmp.Or(latest.Model, parent.Model),
+			Thinking:  parent.Thinking,
+			Parent:    &store.Parent{Chat: parent.ID, Run: latest.ID, Call: p.Call, Background: p.Background},
+			Tools:     parent.Tools,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := store.InsertChat(ctx, tx, chat); err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		run := id.NewRun()
+		input, err := appendItem(ctx, tx, chat.ID, nil, run, store.Item{ID: id.NewEntry(), Text: p.Task})
+		if err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		if err := store.MoveHead(ctx, tx, chat.ID, input); err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
+		chat.Head = &input
+		started, err := store.StartInner(ctx, tx, run, chat.ID, input)
+		return started, chat, err
+	})
+	if err != nil {
+		return claimResult{}, err
+	}
+	if p.Call != "" {
+		c.mu.Lock()
+		if parent := c.working[parentRun]; parent != nil {
+			parent.keep(p.Call).child = &taken.Chat.ID
+		}
+		c.mu.Unlock()
+		c.store.Wake(p.Chat)
 	}
 	return c.serveClaim(ctx, taken, work, emit)
 }
@@ -381,6 +458,11 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
+			c.mu.Lock()
+			if work.keeps {
+				reap = nil
+			}
+			c.mu.Unlock()
 		case <-forced:
 			reap = held.Kill
 		}
@@ -391,6 +473,19 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		}
 		return api.None{}, ctx.Err()
 	}
+}
+
+// keepRun leaves the processes a stopping run's hold names alone: the agent's
+// own turn has ended, and what it left working in the background goes on.
+func (c *Chats) keepRun(_ context.Context, engine api.Engine, p keepParams) (api.None, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	work := c.working[p.Run]
+	if work == nil || work.connection != engine.Connection {
+		return api.None{}, apiErrf(api.CodeNotFound, "this connection holds no run %s", p.Run)
+	}
+	work.keeps = true
+	return api.None{}, nil
 }
 
 // goExternal keeps a stopping server from pausing the run: what it does outside
@@ -540,16 +635,35 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 	c.mu.Lock()
 	running := work.calls[p.Call]
 	nested, more, child := work.inside(p.Call)
-	answered.Calls, answered.MoreCalls, answered.Child = settledCalls(nested), more, child
+	answered.Calls, answered.MoreCalls, answered.Child = settledCalls(nested), more, cmp.Or(p.Child, child)
 	c.mu.Unlock()
 	if running != nil && !running.direct {
 		return entryResult{}, apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
 	}
 	added, err := c.add(ctx, work, id.NewEntry(), answered, c.going)
+	if err == nil && child != nil {
+		err = c.outlives(ctx, *child)
+	}
 	if err != nil {
 		return entryResult{}, err
 	}
 	return entryResult{Entry: entryFrom(added)}, nil
+}
+
+// outlives has a subagent that works on once its call has a result count as a
+// background one. An agent can move one there while it works.
+func (c *Chats) outlives(ctx context.Context, child id.Chat) error {
+	return c.store.Write(ctx, func(tx *store.Tx) error {
+		live, found, err := store.LiveRun(ctx, tx, child)
+		if err != nil || !found || !live.Inner {
+			return err
+		}
+		chat, err := requireChat(ctx, tx, child)
+		if err != nil || chat.Parent.Background {
+			return err
+		}
+		return reportLater(ctx, tx, chat)
+	})
 }
 
 func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams) (runResult, error) {
@@ -587,8 +701,10 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 			return runResult{}, apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", run.ID, open[0].ID)
 		}
 	}
-	if err := c.end(ctx, run, outcome, p.Error, failure); err != nil {
-		return runResult{}, err
+	s := c.settle(ctx, run, conclusion{outcome: outcome, reason: p.Error, failure: failure, told: p.Told}, nil)
+	<-s.done
+	if s.err != nil {
+		return runResult{}, s.err
 	}
 	run, err = requireRun(context.WithoutCancel(ctx), c.store, p.Run)
 	return runResult{Run: run}, err

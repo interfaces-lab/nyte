@@ -3,6 +3,7 @@ import type {
   ActivityAct,
   ActivityAction,
   ChatsLiveKind,
+  IdChat,
   ModelsModel,
   StoreFailure,
   StoreThinking,
@@ -30,15 +31,43 @@ export interface DetectOptions {
   readonly log: (line: string) => void;
 }
 
-export interface SubagentReport {
+/** A subagent the agent runs inside itself. */
+export interface SubagentStart {
+  /** The subagent that started it, when the agent itself didn't. */
+  readonly parent?: string;
+  readonly call?: string;
+  readonly title: string;
+  readonly task: string;
+  readonly background: boolean;
+}
+
+export interface SubagentEnd {
+  readonly error?: string;
+  /** Whether the agent that started it has its report already. */
+  readonly told: boolean;
+}
+
+/** Where a subagent's work shows: a chat below the one that started it. */
+export interface SubagentChat {
+  readonly writer: AgentWriter;
+  /** The chat once it is there, or undefined when it couldn't be made. */
+  readonly opened: Promise<IdChat | undefined>;
+  end(ended: SubagentEnd): void;
+}
+
+/** Work other than a subagent that goes on after the call that started it: a command, or a workflow of several subagents. */
+export interface BackgroundReport {
+  readonly kind: "command" | "workflow";
   readonly state: "working" | "done" | "error";
   readonly title: string;
   readonly msg?: string;
 }
 
-/** What a session tells while no prompt of its own may be going. */
+/** What a session tells, whether or not a prompt of its own is going. */
 export interface SessionEvents {
-  subagent(task: string, report: SubagentReport | undefined): void;
+  /** A subagent started, or one that had ended goes on. */
+  subagent(id: string, start: SubagentStart): SubagentChat;
+  background(id: string, report: BackgroundReport | undefined): void;
   /** The agent began a turn nobody prompted, which `follow` takes up. */
   woke(): void;
 }
@@ -79,7 +108,8 @@ export interface HarnessSession {
   /** Whether the agent began a turn nobody prompted that hasn't been followed yet. */
   readonly awake?: boolean;
   follow?(sink: TurnSink): Promise<void>;
-  stopSubagent?(task: string): Promise<void>;
+  /** Stops one subagent, command or workflow, by the ID the session gave it. */
+  stopTask?(id: string): Promise<void>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
 }

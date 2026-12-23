@@ -32,6 +32,12 @@ func (e *Engine) Continue(chat, after string) *Run {
 	return e.hold(e.Watch("runs.continue", nytetest.Params{"chat": chat, "after": after}))
 }
 
+func (e *Engine) Delegate(params nytetest.Params) *Run {
+	e.t.Helper()
+
+	return e.hold(e.Watch("runs.delegate", params))
+}
+
 func (e *Engine) hold(claim *nytetest.Stream) *Run {
 	e.t.Helper()
 

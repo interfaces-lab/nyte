@@ -2446,9 +2446,12 @@
           "type": "object",
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
-            "after": { "$ref": "#/$defs/id.Entry" }
+            "after": {
+              "$ref": "#/$defs/id.Entry",
+              "description": "where the chat must still stand; without it the run goes on from wherever the chat is"
+            }
           },
-          "required": ["chat", "after"],
+          "required": ["chat"],
           "additionalProperties": false
         },
         "events": {
@@ -2476,7 +2479,61 @@
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message. Refused as a conflict if the chat moved past after, is held, or already has a live run. Continuation runs are marked external and never requeued after a restart.",
+      "description": "Start and hold a continuation run on an idle chat, so an external engine can record detached work without inventing a user message. Refused as a conflict if the chat moved past after, when given, is held, or already has a live run. Continuation runs are marked external and never requeued after a restart.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
+    },
+    "runs.delegate": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "$ref": "#/$defs/id.Chat",
+              "description": "the chat whose agent started the subagent"
+            },
+            "call": {
+              "type": "string",
+              "description": "the call that started it, so the call shows the subagent's chat; leave it out when no one call did, as for the agents of a workflow"
+            },
+            "title": { "type": "string" },
+            "task": { "type": "string" },
+            "background": {
+              "type": "boolean",
+              "description": "the call doesn't wait for the subagent, whose report goes to the chat as a message"
+            }
+          },
+          "required": ["chat", "task"],
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/store.Run" },
+            "chat": { "$ref": "#/$defs/store.Chat" },
+            "history": { "type": "array", "items": { "$ref": "#/$defs/chats.Entry" } },
+            "model": { "$ref": "#/$defs/store.Model" },
+            "thinking": { "$ref": "#/$defs/store.Thinking" },
+            "instructions": { "$ref": "#/$defs/resources.Instructions" },
+            "compact": { "$ref": "#/$defs/store.Compaction" },
+            "untitled": { "type": "boolean" },
+            "cut_off": {
+              "type": "boolean",
+              "description": "the server stopped while an engine held the run with runs.hold; what it did last may be missing from history, so go on from there instead of answering the message anew"
+            },
+            "tools": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/chats.ToolKind" },
+              "description": "the tool kinds the run may use, which its chat was made with, absent when it may use every kind; offer it only the tools tools.list names for it, and run no engine whose own tools are beyond them"
+            }
+          },
+          "required": ["run", "chat", "history"]
+        },
+        "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
+      },
+      "description": "Start and hold a run for a subagent that the agent of chat runs inside itself, as Claude Code and Codex do, so the subagent has a chat of its own that shows its work. The chat is made below the given one, with task as its first message, and the call sends one event as runs.claim does. The engine records the subagent's messages and calls in the run and ends it with runs.finish. A background subagent's report then goes to the parent chat as a message, unless told says its agent has it. runs.stop on the subagent's run ends the claim, which tells the engine to stop that subagent alone, and stopping the parent's run ends only the subagents its calls wait on. No later server can take the run up again: one the server's stop cuts off fails as interrupted, which a background one's parent chat is told.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2492,6 +2549,10 @@
             "failure": {
               "$ref": "#/$defs/store.Failure",
               "description": "what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"
+            },
+            "told": {
+              "type": "boolean",
+              "description": "the run is a subagent's from runs.delegate, and the agent that started it has its report already, so the server doesn't send it on"
             },
             "resets_at": {
               "type": "string",
@@ -2532,6 +2593,23 @@
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
+    },
+    "runs.keep": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "run": { "$ref": "#/$defs/id.Run" } },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Say of a run that is stopping that its agent goes on working in the background, on subagents or commands. Releasing the run's hold then ends none of the processes under its tree. Call it before the release. A force stop still kills them.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"],
+      "repeatable": true
     },
     "runs.progress": {
       "type": "object",
@@ -2606,7 +2684,11 @@
             "call": { "type": "string" },
             "text": { "type": "string" },
             "outcome": { "$ref": "#/$defs/chats.Outcome" },
-            "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Write" } }
+            "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Write" } },
+            "child": {
+              "$ref": "#/$defs/id.Chat",
+              "description": "the chat of the subagent the call waited on, from runs.delegate"
+            }
           },
           "required": ["run", "call", "text"],
           "additionalProperties": false
@@ -6844,8 +6926,10 @@
     "runs.claim",
     "runs.compact",
     "runs.continue",
+    "runs.delegate",
     "runs.finish",
     "runs.hold",
+    "runs.keep",
     "runs.progress",
     "runs.read",
     "runs.result",
@@ -6972,7 +7056,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "143de2af8d6b",
+  "hash": "f50b3612f2eb",
   "services": {
     "type": "object",
     "properties": {

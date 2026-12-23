@@ -1,32 +1,34 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { IdChat, Params } from "@nyte-ai/sdk/server";
 import type { Link } from "../link.ts";
-import type { SubagentReport } from "./harness.ts";
+import type { BackgroundReport } from "./harness.ts";
 
 const UPDATE_EVERY_MS = 250;
 const ID_BYTES = 256;
 const TEXT_CHARS = 250;
 
 interface Held {
-  next: SubagentReport | undefined;
+  next: BackgroundReport | undefined;
   shown: AbortController | undefined;
   publishing: boolean;
 }
 
-export interface SubagentRecords {
-  report(task: string, report: SubagentReport | undefined): void;
+export interface BackgroundRecords {
+  report(task: string, report: BackgroundReport | undefined): void;
   close(): void;
 }
 
+const APPS = { command: "job", workflow: "subagent" } as const;
+
 /**
- * Shows the subagents an agent runs itself as activity records of its chat. The records belong to
- * the agent's session, not to a run, because such a subagent works on after the run that started it.
+ * Shows the commands and workflows an agent runs itself as activity records of its chat. The records
+ * belong to the agent's session, not to a run, because these go on after the run that started them.
  */
-export function subagentRecords(options: {
+export function backgroundRecords(options: {
   readonly link: Link;
   readonly chat: IdChat;
   readonly stop: (task: string) => Promise<void>;
-}): SubagentRecords {
+}): BackgroundRecords {
   const { link, chat, stop } = options;
   const held = new Map<string, Held>();
   const closing = new AbortController();
@@ -36,12 +38,12 @@ export function subagentRecords(options: {
 
     try {
       while (record.next !== undefined && !closing.signal.aborted) {
-        const { state, title, msg } = record.next;
+        const { kind, state, title, msg } = record.next;
         const before = record.shown;
         const shown = new AbortController();
         const params = {
-          id: `${chat}/agent_${task}`.slice(0, ID_BYTES),
-          app: "subagent",
+          id: `${chat}/task_${task}`.slice(0, ID_BYTES),
+          app: APPS[kind],
           state,
           title: title.slice(0, TEXT_CHARS),
           ...(msg === undefined ? {} : { msg: msg.slice(0, TEXT_CHARS) }),

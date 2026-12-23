@@ -12,6 +12,7 @@ import type {
   ChatsWrite,
   ExtensionsTool,
   Events,
+  IdChat,
   IdEntry,
   IdRun,
   Params,
@@ -60,6 +61,7 @@ interface ToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
+  readonly child?: IdChat;
 }
 
 interface RunningTool {
@@ -114,6 +116,8 @@ export interface Turn {
   writeBlob(name: string, value: string, callSignal?: AbortSignal): Promise<void>;
   setTitle(title: string, callSignal?: AbortSignal): Promise<void>;
   hold(tree?: string): Promise<() => Promise<void>>;
+  /** Has a stopped run's release of its hold leave alone what the agent has working in the background. */
+  keepProcesses(): Promise<void>;
 }
 
 type ProgressParams = Params<"runs.progress">;
@@ -404,6 +408,10 @@ export function openTurn(
 
       async setTitle(title, callSignal) {
         await server.call("chats.title", { chat: claimed.chat.id, title }, { signal: callSignal });
+      },
+
+      async keepProcesses() {
+        await server.call("runs.keep", { run: runId });
       },
 
       async hold(tree) {
