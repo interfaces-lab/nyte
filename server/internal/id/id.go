@@ -69,10 +69,18 @@ func (i ID[K]) MarshalText() ([]byte, error) {
 }
 
 func (i *ID[K]) UnmarshalText(text []byte) error {
+	return i.parse(string(text))
+}
+
+// parse makes no copy of text: every ID a query reads goes through it.
+func (i *ID[K]) parse(text string) error {
 	prefix, _ := specOf[K]()
-	body, ok := strings.CutPrefix(string(text), prefix+"_")
+	body, ok := strings.CutPrefix(text, prefix)
+	if ok {
+		body, ok = strings.CutPrefix(body, "_")
+	}
 	value, err := uuid.Parse(body)
-	if !ok || err != nil || value.String() != body || value == uuid.Nil() {
+	if !ok || err != nil || len(body) != len("01890a5d-ac96-774b-bcce-b302099a8057") || strings.ContainsAny(body, "ABCDEF") || value == uuid.Nil() {
 		return fmt.Errorf("%q isn't a %s ID; it should be %s_ and a lowercase UUID", text, prefix, prefix)
 	}
 	i.value = value
@@ -89,7 +97,7 @@ func (i *ID[K]) Scan(src any) error {
 	if !ok {
 		return fmt.Errorf("an ID is stored as text, not %T", src)
 	}
-	return i.UnmarshalText([]byte(text))
+	return i.parse(text)
 }
 
 func (ID[K]) SchemaName() string {
