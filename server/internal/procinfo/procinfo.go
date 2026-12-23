@@ -20,10 +20,6 @@ var executable, executableErr = func() (string, error) {
 
 func Executable() (string, error) { return executable, executableErr }
 
-type EnvReader struct {
-	buf []byte
-}
-
 func (r *EnvReader) Any(pid int, match func(entry []byte) bool) (matched, readable bool) {
 	env, err := r.read(pid)
 	if err != nil {

@@ -663,6 +663,8 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 }
 
 func TestUnsavedTextMovesWithItsFile(t *testing.T) {
+	t.Parallel()
+
 	server := nytetest.New(t).Owner()
 	folder := t.TempDir()
 	at := func(path string) params { return params{"folder": folder, "path": path} }
@@ -676,12 +678,14 @@ func TestUnsavedTextMovesWithItsFile(t *testing.T) {
 		t.Errorf("after its file moved, documents.read answers %+v, want the unsaved text", moved)
 	}
 	server.Call("documents.save", at("lib/b.txt")).AssertOK()
-	if saved, err := os.ReadFile(filepath.Join(folder, "lib/b.txt")); err != nil || string(saved) != "unsaved\n" {
+	if saved, err := os.ReadFile(filepath.Join(folder, "lib", "b.txt")); err != nil || string(saved) != "unsaved\n" {
 		t.Errorf("the saved file holds %q, %v", saved, err)
 	}
 }
 
 func TestAFileThatLeavesAndComesBackIsNoConflict(t *testing.T) {
+	t.Parallel()
+
 	server := nytetest.New(t).Owner()
 	folder := t.TempDir()
 	file := filepath.Join(folder, "a.txt")

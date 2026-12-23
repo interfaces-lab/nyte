@@ -170,6 +170,17 @@ async function waitForScroller(): Promise<HTMLElement> {
   throw new Error("Editor scroller never became scrollable");
 }
 
+async function pageDownScrolls(scroller: HTMLElement): Promise<boolean> {
+  const before = scroller.scrollTop;
+
+  await sendKey({ key: "PageDown", code: "PageDown", keyCode: 34 });
+  for (let attempt = 0; attempt < 60 && scroller.scrollTop <= before; attempt += 1) {
+    await nextFrame();
+  }
+
+  return scroller.scrollTop > before;
+}
+
 export async function run(): Promise<string> {
   applyDisplayMode("dark");
   applyAppearance(deviceSettings);
@@ -212,11 +223,7 @@ export async function run(): Promise<string> {
 
     await wait(160);
     const activeRoleAfterCmdP = deepActiveElement()?.getAttribute("role") ?? null;
-    const beforePageDown = scroller.scrollTop;
-
-    await sendKey({ key: "PageDown", code: "PageDown", keyCode: 34 });
-    await wait(60);
-    const afterPageDown = scroller.scrollTop;
+    const scrolledAfterCmdP = await pageDownScrolls(scroller);
 
     await sendKey({ key: "p", code: "KeyP", keyCode: 80, modifiers: 4 });
     await wait(160);
@@ -234,20 +241,15 @@ export async function run(): Promise<string> {
     await nextFrame();
 
     const activeRoleAfterTabSwitch = deepActiveElement()?.getAttribute("role") ?? null;
-    const alphaScroller = await waitForScroller();
-    const beforeTabPageDown = alphaScroller.scrollTop;
-
-    await sendKey({ key: "PageDown", code: "PageDown", keyCode: 34 });
-    await wait(60);
-    const afterTabPageDown = alphaScroller.scrollTop;
+    const scrolledAfterTabSwitch = await pageDownScrolls(await waitForScroller());
 
     return JSON.stringify({
       backdropPointerEvents,
       hitTagDuringFade,
       activeRoleAfterCmdP,
-      scrolledAfterCmdP: afterPageDown > beforePageDown,
+      scrolledAfterCmdP,
       activeRoleAfterTabSwitch,
-      scrolledAfterTabSwitch: afterTabPageDown > beforeTabPageDown,
+      scrolledAfterTabSwitch,
     });
   } finally {
     root.unmount();

@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case os.Getenv(playServer) != "":
 		for _, script := range []string{os.Getenv(playFirst), os.Getenv(playServer)} {
-			_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: os.TempDir()})
+			_, _ = supervisor.Run(context.Background(), supervisor.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: os.TempDir(), Output: os.Stdout})
 		}
 		os.Exit(0)
 	}
@@ -67,6 +67,40 @@ func mkfifo(t *testing.T, dir, name string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// endsWithItsServer kills a server once its command, which holds fifo open, has
+// printed a line: a server passes output on only after it told its guard of the
+// command.
+func endsWithItsServer(t *testing.T, fifo string, env ...string) {
+	t.Helper()
+
+	server := exec.CommandContext(t.Context(), os.Args[0])
+	server.Env = append(os.Environ(), env...)
+	printed, err := server.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	child, err := os.Open(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	if _, err := printed.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := server.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = server.Wait()
+
+	if left, err := io.ReadAll(child); err != nil || len(left) != 0 {
+		t.Errorf("the command wrote %q, %v; want EOF", left, err)
+	}
 }
 
 func TestACommandEndsWhenItsServerIsKilled(t *testing.T) {
@@ -85,26 +119,7 @@ func TestACommandEndsWhenItsServerIsKilled(t *testing.T) {
 			t.Parallel()
 
 			fifo := mkfifo(t, t.TempDir(), "hold")
-			server := exec.CommandContext(t.Context(), os.Args[0])
-			server.Env = append(os.Environ(), playServer+"="+c.prepare+"sleep 600 > '"+fifo+"' & wait")
-			if err := server.Start(); err != nil {
-				t.Fatal(err)
-			}
-
-			child, err := os.Open(fifo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = child.Close() }()
-
-			if err := server.Process.Kill(); err != nil {
-				t.Fatal(err)
-			}
-			_ = server.Wait()
-
-			if left, err := io.ReadAll(child); err != nil || len(left) != 0 {
-				t.Errorf("background process wrote %q, %v; want EOF", left, err)
-			}
+			endsWithItsServer(t, fifo, playServer+"="+c.prepare+"sleep 600 > '"+fifo+"' & echo started; wait")
 		})
 	}
 }
@@ -306,24 +321,6 @@ func TestAnotherGuardTakesOverFromOneThatDied(t *testing.T) {
 	t.Parallel()
 
 	fifo := mkfifo(t, t.TempDir(), "hold")
-	server := exec.CommandContext(t.Context(), os.Args[0])
 	// The server's children are its guard and the command that ends it.
-	server.Env = append(os.Environ(), playFirst+"=for child in $(pgrep -P $PPID); do [ $child = $$ ] || kill -9 $child; done", playServer+"=exec sleep 600 > '"+fifo+"'")
-	if err := server.Start(); err != nil {
-		t.Fatal(err)
-	}
-	child, err := os.Open(fifo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer child.Close()
-
-	if err := server.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	_ = server.Wait()
-
-	if left, err := io.ReadAll(child); err != nil || len(left) != 0 {
-		t.Errorf("the command wrote %q, %v; want EOF", left, err)
-	}
+	endsWithItsServer(t, fifo, playFirst+"=for child in $(pgrep -P $PPID); do [ $child = $$ ] || kill -9 $child; done", playServer+"=echo started; exec sleep 600 > '"+fifo+"'")
 }

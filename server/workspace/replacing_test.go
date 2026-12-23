@@ -7,7 +7,9 @@ import (
 )
 
 func TestReplacingTurnsOneTextIntoTheOther(t *testing.T) {
-	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a repeatable test.
+	t.Parallel()
+
+	random := rand.New(rand.NewPCG(1, 2))
 	lines := []string{"a\n", "b\n", "aa\n", "\n", "é😀\n", "x\r\n", "a", "b"}
 	text := func() string {
 		var made strings.Builder

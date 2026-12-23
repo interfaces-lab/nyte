@@ -48,6 +48,8 @@ func Own() ([]int, error) {
 	return own, nil
 }
 
+type EnvReader struct{}
+
 func (*EnvReader) read(pid int) ([]byte, error) {
 	return os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 }

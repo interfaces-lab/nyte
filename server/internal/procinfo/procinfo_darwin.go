@@ -97,6 +97,10 @@ func Argv(pid int) ([]string, error) {
 	return strings.Split(string(argv[:len(argv)-1]), "\x00"), nil
 }
 
+type EnvReader struct {
+	buf []byte
+}
+
 func (r *EnvReader) read(pid int) ([]byte, error) {
 	if err := libproc(); err != nil {
 		return nil, err
