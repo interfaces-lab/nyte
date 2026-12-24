@@ -17,6 +17,7 @@ type Work struct {
 	Runs      []WorkRun      `json:"runs" jsonschema:"every run queued, running or stopping, in every chat, archived ones included, oldest first"`
 	Terminals []WorkTerminal `json:"terminals" jsonschema:"every terminal a command runs in, sorted by ID"`
 	Documents []WorkDocument `json:"documents" jsonschema:"every open document with unsaved text, which goes with the server when it stops, sorted by path"`
+	Debugging []WorkDebug    `json:"debugging" jsonschema:"every program under a debugger, which ends with the server where it is, sorted by the ID of its session"`
 }
 
 type WorkRun struct {
@@ -37,6 +38,13 @@ type WorkTerminal struct {
 	Name    string      `json:"name" jsonschema:"what the owner knows the terminal by: the title terminals.rename gave it, else the command it was started with, else the command line of the program in its foreground, such as pnpm dev; empty when none can be read"`
 	Chat    *id.Chat    `json:"chat,omitzero" jsonschema:"the chat the terminal was started in, as for an agent's background job"`
 	Resumes bool        `json:"resumes,omitzero" jsonschema:"the next server starts the terminal's program again, as terminals.watch's resume says; without it the command ends with the server"`
+}
+
+type WorkDebug struct {
+	Session string   `json:"session" jsonschema:"the session's ID, as debug.list has it"`
+	Target  string   `json:"target" jsonschema:"what is debugged, relative to folder: a package's folder or a file"`
+	Folder  string   `json:"folder" jsonschema:"an absolute path"`
+	Chat    *id.Chat `json:"chat,omitzero" jsonschema:"the chat it belongs to; absent when it is the owner's"`
 }
 
 type WorkDocument struct {
@@ -66,6 +74,11 @@ func (s *services) work(ctx context.Context) (Work, error) {
 
 	for _, path := range s.files.Unsaved() {
 		work.Documents = append(work.Documents, WorkDocument{Path: path})
+	}
+
+	work.Debugging = []WorkDebug{}
+	for _, going := range s.debug.Sessions(nil) {
+		work.Debugging = append(work.Debugging, WorkDebug{Session: going.ID, Target: going.Target, Folder: going.Folder, Chat: going.Chat})
 	}
 
 	return work, nil
