@@ -99,6 +99,25 @@ func TestAPlaceRunToIsGoneFromTheAdapterBeforeTheStopIsSeen(t *testing.T) {
 	differ(t, "the stop", place(stops(owner, id)), "cart.fake:3 in main on breakpoint")
 }
 
+func TestAChatIsToldWhoseStopEndedItsProgram(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.fake": "hold disconnect left\nset a 1\n"})
+	owner := nytetest.New(t).Owner()
+	chat := nytetest.NewID("chat")
+	owner.Call("chats.create", params{"id": chat, "folder": dir}).AssertOK()
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "chat": chat, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("").Session.ID
+
+	// The owner's stop comes while the chat's is ending the program.
+	first := owner.Watch("debug.stop", params{"session": id, "chat": chat})
+	awaits(filepath.Join(dir, "left.asked"))
+	second := owner.Watch("debug.stop", params{"session": id})
+	first.End().AssertOK()
+	second.End().AssertOK()
+	if err := owner.Call("debug.next", params{"session": id, "chat": chat}).AssertCode(api.CodeEnded).Err(); !strings.HasSuffix(err.Message, "has ended: it was stopped") {
+		t.Errorf("the chat that stopped its program is told %q", err.Message)
+	}
+}
+
 func TestAProgramTheOwnerHasOpenOutlastsItsChatsRunAndTheListSaysWhoseItIs(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"cart.fake": cart})

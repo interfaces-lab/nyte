@@ -2233,6 +2233,7 @@ func (s *session) end(why End) {
 		}
 		clear(s.partly)
 		s.ended = &why
+		ender := s.ender
 		s.mu.Unlock()
 
 		s.leave()
@@ -2287,7 +2288,7 @@ func (s *session) end(why End) {
 		case Asked:
 			said = "the call that started it answered"
 		case StoppedByOwner:
-			said = cmp.Or(s.ender, "it was stopped")
+			said = cmp.Or(ender, "it was stopped")
 		case TimedOut:
 			said = "the wait of the call that started it was over"
 		case Idle:
