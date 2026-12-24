@@ -76,7 +76,7 @@ export class SignatureHelp {
     if (character !== undefined && SIGNATURE_TRIGGERS.has(character)) {
       return this.trigger(2, character);
     }
-    if (this.state === undefined) return;
+    if (!this.shownOrAsked) return;
     if (character !== undefined && SIGNATURE_RETRIGGERS.has(character)) {
       return this.trigger(2, character);
     }
@@ -84,7 +84,11 @@ export class SignatureHelp {
   }
 
   caretMoved(): void {
-    if (this.state !== undefined) this.schedule();
+    if (this.shownOrAsked) this.schedule();
+  }
+
+  private get shownOrAsked(): boolean {
+    return this.abort !== undefined;
   }
 
   cycle(step: 1 | -1): void {
