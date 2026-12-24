@@ -2455,6 +2455,10 @@
               "type": "integer",
               "description": "the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"
             },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "count": {
               "type": "integer",
               "description": "debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"
@@ -2466,7 +2470,7 @@
             },
             "wait": {
               "type": "integer",
-              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent"
+              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"
             }
           },
           "required": ["session"],
@@ -2489,7 +2493,7 @@
           "required": ["answer"]
         }
       },
-      "description": "Let a stopped program run on to its next stop or its end. Where other threads stopped after the one at the stop, that one goes on and the next of them is the stop at once. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop. The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. When the session is ended meanwhile, as by its chat's run ending, the answer is partial and says why. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted. session is an ID debug.launch or debug.list answered. One that is not there is not_found, and one that has ended is ended, with why it ended. With chat, only that chat's sessions are reached. answer ends the result and says how the call ended. Its state is complete when all that was asked for is in the result; partial when unchecked lists what is not, each with why: a breakpoint the adapter did not bind, with its words, an expression it did not evaluate, or the program, still running when the wait was over; and unavailable, with reason, when nothing was debugged: no row debugs the target, the row's adapter is not installed, with what to install, the adapter lacks what was asked of it, as one without logpoints does, it refused to launch the program, in its words, as when the program does not build, or no breakpoint that was asked for bound, in which case the program was not run. provider is the adapter's row. declared says what the folder's .nyte/code.json declares for the adapter that was not used, and why. Partial and unavailable are results, not errors.",
+      "description": "Let a stopped program run on to its next stop or its end. Where other threads stopped after the one at the stop, that one goes on and the next of them is the stop at once. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop. The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. When the session is ended meanwhile, as by its chat's run ending, the answer is partial and says why. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted. session is an ID debug.launch or debug.list answered. One that is not there is not_found, and one that has ended is ended, with why it ended. With chat, only that chat's sessions are reached. The owner reaches a chat's sessions too. When the owner has moved or paused a chat's program, or set a variable in it, since the chat's last call, the chat's next call that moves the program or asks about its stop is a conflict that says what the owner did and where the program is, and does nothing. The one after it is taken. answer ends the result and says how the call ended. Its state is complete when all that was asked for is in the result; partial when unchecked lists what is not, each with why: a breakpoint the adapter did not bind, with its words, an expression it did not evaluate, or the program, still running when the wait was over; and unavailable, with reason, when nothing was debugged: no row debugs the target, the row's adapter is not installed, with what to install, the adapter lacks what was asked of it, as one without logpoints does, it refused to launch the program, in its words, as when the program does not build, or no breakpoint that was asked for bound, in which case the program was not run. provider is the adapter's row. declared says what the folder's .nyte/code.json declares for the adapter that was not used, and why. Partial and unavailable are results, not errors.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2506,6 +2510,10 @@
               "type": "array",
               "items": { "type": "string" },
               "description": "up to 16"
+            },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
             },
             "thread": {
               "type": "integer",
@@ -2673,6 +2681,10 @@
               "type": "integer",
               "description": "seconds to wait for the program to stop or end, up to 1800; 120 when absent. 0 answers at once and keeps the session, as an editor that follows debug.watch wants"
             },
+            "idle": {
+              "type": "integer",
+              "description": "seconds the session is kept with nothing asking it anything, from 60 to 600; 600 when absent. An editor that follows it gives a short one, so that a window that went away leaves no program running"
+            },
             "chat": {
               "$ref": "#/$defs/id.Chat",
               "description": "the chat the session belongs to; the owner when absent"
@@ -2763,6 +2775,10 @@
               "type": "integer",
               "description": "the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"
             },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "count": {
               "type": "integer",
               "description": "debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"
@@ -2774,7 +2790,7 @@
             },
             "wait": {
               "type": "integer",
-              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent"
+              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"
             }
           },
           "required": ["session"],
@@ -2830,6 +2846,10 @@
               "type": "integer",
               "description": "the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"
             },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "count": {
               "type": "integer",
               "description": "debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"
@@ -2841,7 +2861,7 @@
             },
             "wait": {
               "type": "integer",
-              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent"
+              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"
             }
           },
           "required": ["session"],
@@ -2869,6 +2889,39 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "debug.sessions": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "$ref": "#/$defs/id.Chat",
+              "description": "list this chat's sessions; every session when absent"
+            }
+          },
+          "additionalProperties": false
+        },
+        "events": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/debug.Session" },
+              "description": "sorted by ID; each without its locals, its output and its hits"
+            },
+            "answer": { "$ref": "#/$defs/code.Answer" }
+          },
+          "required": ["sessions", "answer"]
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the debug sessions there are. The first event is the list as debug.list answers it, and another comes whenever a session begins, stops, runs on or ends, or a chat's becomes the owner's. A change of a breakpoint is no event of its own. Following the list keeps no session from ending as idle, and starts nothing. With chat, that chat's. Cancel the call to stop following.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "debug.set": {
       "type": "object",
       "properties": {
@@ -2877,6 +2930,10 @@
           "properties": {
             "session": { "type": "string" },
             "chat": { "$ref": "#/$defs/id.Chat" },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "thread": {
               "type": "integer",
               "description": "the ID of the thread whose frame it is; the one at the stop when absent"
@@ -2928,6 +2985,10 @@
           "properties": {
             "session": { "type": "string" },
             "chat": { "$ref": "#/$defs/id.Chat" },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "thread": {
               "type": "integer",
               "description": "the ID of a thread that is stopped; the one at the stop when absent"
@@ -2983,6 +3044,10 @@
               "type": "integer",
               "description": "the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"
             },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "count": {
               "type": "integer",
               "description": "debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"
@@ -2994,7 +3059,7 @@
             },
             "wait": {
               "type": "integer",
-              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent"
+              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"
             }
           },
           "required": ["session"],
@@ -3050,6 +3115,10 @@
               "type": "integer",
               "description": "the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"
             },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "count": {
               "type": "integer",
               "description": "debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"
@@ -3061,7 +3130,7 @@
             },
             "wait": {
               "type": "integer",
-              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent"
+              "description": "seconds to wait for the program to stop or end, up to 1800; 30 when absent. 0 answers once the program is on its way, as an editor that follows debug.watch wants"
             }
           },
           "required": ["session"],
@@ -3133,9 +3202,10 @@
           "type": "object",
           "properties": {
             "session": { "type": "string" },
-            "chat": {
-              "$ref": "#/$defs/id.Chat",
-              "description": "the chat that asks; a chat reaches only its own sessions"
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
             }
           },
           "required": ["session"],
@@ -3202,6 +3272,10 @@
           "properties": {
             "session": { "type": "string" },
             "chat": { "$ref": "#/$defs/id.Chat" },
+            "stop": {
+              "type": "integer",
+              "description": "the number of the stop the call is about: when the program is at another by then, or runs, the call is a conflict and does nothing. The program is taken as it is when absent"
+            },
             "thread": {
               "type": "integer",
               "description": "the ID of the thread whose frame it is; the one at the stop when absent"
@@ -3250,6 +3324,10 @@
             "chat": {
               "$ref": "#/$defs/id.Chat",
               "description": "the chat that asks; a chat reaches only its own sessions"
+            },
+            "keep": {
+              "type": "boolean",
+              "description": "when the run of the session's chat ends while this follows it, the session is not ended but becomes the owner's, as an editor the owner has it open in wants"
             },
             "printed": {
               "type": "integer",
@@ -8720,6 +8798,10 @@
     "debug.Stop": {
       "type": "object",
       "properties": {
+        "number": {
+          "type": "integer",
+          "description": "which stop of the session it is, counted from 1: what the calls that move the program or ask about it take as stop"
+        },
         "reason": {
           "type": "string",
           "description": "why it stopped, as the adapter names it: breakpoint, step, exception, pause, entry"
@@ -8777,7 +8859,7 @@
           "description": "how many variables after those were left out; debug.variables lists them"
         }
       },
-      "required": ["reason", "frames", "locals"]
+      "required": ["number", "reason", "frames", "locals"]
     },
     "debug.Thread": {
       "type": "object",
@@ -11209,6 +11291,7 @@
     "debug.list",
     "debug.next",
     "debug.pause",
+    "debug.sessions",
     "debug.set",
     "debug.stack",
     "debug.step_in",
@@ -11435,7 +11518,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "21f7bc5c109a",
+  "hash": "7e88899a3169",
   "services": {
     "type": "object",
     "properties": {

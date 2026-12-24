@@ -780,6 +780,7 @@ export interface DebugSession {
 }
 export type DebugStatus = "starting" | "running" | "stopped" | "ended";
 export interface DebugStop {
+  number?: number;
   reason: string;
   message?: string;
   path?: string;
@@ -2587,6 +2588,7 @@ export interface Methods {
         log?: string;
       };
       thread?: number;
+      stop?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2602,6 +2604,7 @@ export interface Methods {
       session: string;
       chat?: IdChat;
       expressions: string[];
+      stop?: number;
       thread?: number;
       frame?: number;
       length?: number;
@@ -2653,6 +2656,7 @@ export interface Methods {
       evaluate?: string[];
       keep?: boolean;
       wait?: number;
+      idle?: number;
       chat?: IdChat;
     };
     result: {
@@ -2682,6 +2686,7 @@ export interface Methods {
         log?: string;
       };
       thread?: number;
+      stop?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2704,6 +2709,7 @@ export interface Methods {
         log?: string;
       };
       thread?: number;
+      stop?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2714,10 +2720,21 @@ export interface Methods {
       answer: CodeAnswer;
     };
   };
+  "debug.sessions": {
+    params: {
+      chat?: IdChat;
+    };
+    events: {
+      sessions: DebugSession[];
+      answer: CodeAnswer;
+    };
+    result: {};
+  };
   "debug.set": {
     params: {
       session: string;
       chat?: IdChat;
+      stop?: number;
       thread?: number;
       frame?: number;
       ref?: number;
@@ -2734,6 +2751,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      stop?: number;
       thread?: number;
     };
     result: {
@@ -2755,6 +2773,7 @@ export interface Methods {
         log?: string;
       };
       thread?: number;
+      stop?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2777,6 +2796,7 @@ export interface Methods {
         log?: string;
       };
       thread?: number;
+      stop?: number;
       count?: number;
       evaluate?: string[];
       wait?: number;
@@ -2802,6 +2822,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      stop?: number;
     };
     result: {
       folder: string;
@@ -2824,6 +2845,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      stop?: number;
       thread?: number;
       frame?: number;
       ref?: number;
@@ -2839,6 +2861,7 @@ export interface Methods {
     params: {
       session: string;
       chat?: IdChat;
+      keep?: boolean;
       printed?: number;
     };
     events: DebugSession;
@@ -4567,12 +4590,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "debug.continue": {
     "since": 11,
     "params": {
-      "thread": 13
+      "thread": 13,
+      "stop": 14
     }
   },
   "debug.evaluate": {
     "since": 11,
     "params": {
+      "stop": 14,
       "thread": 13
     }
   },
@@ -4587,7 +4612,8 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "since": 11,
     "params": {
       "anyway": 13,
-      "stops": 13
+      "stops": 13,
+      "idle": 14
     }
   },
   "debug.list": {
@@ -4597,41 +4623,57 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "debug.next": {
     "since": 11,
     "params": {
-      "thread": 13
+      "thread": 13,
+      "stop": 14
     }
   },
   "debug.pause": {
     "since": 11,
     "params": {
-      "thread": 13
+      "thread": 13,
+      "stop": 14
     }
   },
+  "debug.sessions": {
+    "since": 14,
+    "repeatable": true,
+    "stream": true
+  },
   "debug.set": {
-    "since": 13
+    "since": 13,
+    "params": {
+      "stop": 14
+    }
   },
   "debug.stack": {
     "since": 11,
     "params": {
+      "stop": 14,
       "thread": 13
     }
   },
   "debug.step_in": {
     "since": 11,
     "params": {
-      "thread": 13
+      "thread": 13,
+      "stop": 14
     }
   },
   "debug.step_out": {
     "since": 11,
     "params": {
-      "thread": 13
+      "thread": 13,
+      "stop": 14
     }
   },
   "debug.stop": {
     "since": 11
   },
   "debug.threads": {
-    "since": 13
+    "since": 13,
+    "params": {
+      "stop": 14
+    }
   },
   "debug.uninstall": {
     "since": 13
@@ -4639,12 +4681,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "debug.variables": {
     "since": 11,
     "params": {
+      "stop": 14,
       "thread": 13
     }
   },
   "debug.watch": {
     "since": 11,
     "params": {
+      "keep": 14,
       "printed": 13
     },
     "repeatable": true,
@@ -5009,4 +5053,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":13,"oldestServer":0} as const;
+export const api = {"revision":14,"oldestServer":0} as const;
