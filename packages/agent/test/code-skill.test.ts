@@ -156,8 +156,8 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
   const section = /<0085-code\/skill>\n(?<text>[^]*)\n<\/0085-code\/skill>/u.exec(taught.own)
     ?.groups?.["text"];
 
-  expect(section).toMatch(/^`nyte code` in your shell asks language servers about symbols:\n/u);
-  expect(section).toContain(`More detail, if you need it: ${SKILL}`);
+  expect(section).toMatch(/^`nyte code` in your shell asks language servers:\n/u);
+  expect(section).toContain(`Reference: ${SKILL}`);
   expect(taught.own).toContain(`\nIn ${join(scratch, "skills")}: nyte-code*\n</0090-skills>`);
   expect(taught.claude).toEqual({ type: "preset", preset: "claude_code", append: section });
   expect(taught.codex["developerInstructions"]).toBe(section);
@@ -176,8 +176,8 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
   expect((await told()).claude).toEqual({ type: "preset", preset: "claude_code", append: section });
 });
 
-test("the prompt and the skill each have a line for every command nyte code has, and the prompt is enough to run one", () => {
-  const commands = new Set([
+test("the skill has a line for every command, and the prompt is enough to run the ones it names", () => {
+  const inPrompt = [
     "refs",
     "calls",
     "impls",
@@ -185,10 +185,14 @@ test("the prompt and the skill each have a line for every command nyte code has,
     "def",
     "outline",
     "symbols",
-    "rename",
     "check",
-    "status",
-  ]);
+    "rename",
+    "extract",
+    "inline",
+    "move",
+    "signature",
+    "actions",
+  ];
   let taught: Extension | undefined;
   const dir = join(scratch, "lines");
 
@@ -197,21 +201,40 @@ test("the prompt and the skill each have a line for every command nyte code has,
   }).settings?.({ [CODE_SKILL_SETTING]: true });
   const section = taught?.manifest.prompts?.[0]?.text ?? "";
   const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
-  const named = (text: string, line: RegExp) =>
-    new Set([...text.matchAll(line)].map((match) => match.groups?.["command"]));
+  const list = section.split("\n").filter((line) => line.startsWith("- "));
+  const named = [...list.join("\n").matchAll(/^- `(?<command>[a-z]+)[ `]/gmu)].map(
+    (match) => match.groups?.["command"],
+  );
 
-  expect(named(section, /^- `(?<command>[a-z]+)[ `]/gmu)).toEqual(commands);
-  expect(named(skill, /^- `nyte code (?<command>[a-z]+)[ `]/gmu)).toEqual(commands);
+  expect(named).toEqual(inPrompt);
+  expect(section).toContain("`act` does one");
+  expect(section).toContain("\n`nyte test [<PATH>...]`: ");
+  expect(section).toContain("\n`nyte profile test <PATH> --bench <PATTERN>`: ");
+  expect(
+    [...skill.matchAll(/^- `nyte (?<command>[a-z]+ [a-z|]+)[ `]/gmu)].map(
+      (match) => match.groups?.["command"],
+    ),
+  ).toEqual([
+    ...inPrompt.map((command) => `code ${command}`),
+    "code act",
+    "code status",
+    "profile test",
+    "profile top|peek|lines",
+  ]);
+  expect(skill).toContain("\n- `nyte test [<PATH>...]`: ");
   expect(section).toContain("`server/cli/cli.go:env.report`");
   expect(section).toContain(
-    "`complete` needs no confirming search, `partial` names what to search yourself, `unavailable` means use text search",
+    "`complete` needs no confirming search, `partial` names what to search yourself, `unavailable` means the language server can't, as TypeScript's can't refactor beyond `rename`: search text or edit by hand, and don't retry.",
   );
   expect(section).toContain("Use text search for strings, comments and config keys.");
+  expect(section).toContain(
+    "Refactor with `rename` to `signature`, not the edit tool; `--plan` only prints the diff. Run `check` and `nyte test` on what you changed before you say done.",
+  );
   expect(section).not.toMatch(/\bread\b/iu);
-  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(890);
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1600);
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );
   expect(`${section}${skill}`).not.toMatch(/\u2014|!/u);
-  expect(Buffer.byteLength(skill)).toBeLessThan(4500);
+  expect(Buffer.byteLength(skill)).toBeLessThan(8500);
 });
