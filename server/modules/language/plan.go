@@ -34,6 +34,9 @@ func ReadEdit(raw jsontext.Value) (*Edit, error) {
 	return &Edit{steps: steps}, err
 }
 
+// Empty says the edit changes nothing: it has no change in it.
+func (e *Edit) Empty() bool { return len(e.steps) == 0 }
+
 // Join adds to an edit what another does that it doesn't: the edits to a
 // file's text that it lacks, and the files it doesn't touch. A server that
 // answers for a file from one view of the code and for another file from a
@@ -80,14 +83,39 @@ func (in *instance) text(file string) (text string, there bool, err error) {
 // Plan says what applying an edit would do, file by file in path order,
 // without doing it. The text before is the text the server is shown, unsaved
 // text included, which is the text the edit was made for. An edit that can't
-// be applied to it, such as one to a file that isn't there, is a conflict.
+// be applied to it, such as one to a file that isn't there, or one made for a
+// version of a text the server is no longer shown, is a conflict.
 func (s *Server) Plan(e *Edit) ([]Planned, error) {
+	s.in.syncing.Lock()
+	for _, step := range e.steps {
+		rel, _ := s.in.within(step.path)
+		if was, shown := s.in.shown[rel]; step.version != nil && shown && was.number != *step.version {
+			s.in.syncing.Unlock()
+			return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s changed since %s made the edit; nothing was changed", rel, s.in.server.name)}
+		}
+	}
+	s.in.syncing.Unlock()
+	return s.Further(nil, e)
+}
+
+// Further says what a plan would do if an edit were applied after it: an
+// edit made for the texts the plan leaves, as a server answers one that was
+// shown them. A file the plan doesn't change is read as Plan reads it. The
+// spans are the plan's own: those of the further edit are of a text no file
+// has.
+func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 	// While the steps are followed, Made says a file wasn't there before.
 	type file struct {
 		Planned
 		there bool
 	}
 	files := map[string]*file{}
+	spans := map[string][]workspace.Span{}
+	for _, p := range planned {
+		files[p.File] = &file{Planned: p, there: !p.Gone}
+		files[p.File].Gone = false
+		spans[p.File] = p.Spans
+	}
 	load := func(path string) (*file, error) {
 		if f, ok := files[path]; ok {
 			return f, nil
@@ -146,15 +174,18 @@ func (s *Server) Plan(e *Edit) ([]Planned, error) {
 			f.After, f.there = "", false
 		}
 	}
-	var planned []Planned
+	var further []Planned
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		f := files[path]
 		f.Gone, f.Made = !f.Made && !f.there, f.Made && f.there
+		if planned != nil {
+			f.Spans = spans[path]
+		}
 		if f.Made || f.Gone || f.Before != f.After {
-			planned = append(planned, f.Planned)
+			further = append(further, f.Planned)
 		}
 	}
-	return planned, nil
+	return further, nil
 }
 
 // Apply applies an edit as language.apply applies one, if every file is
