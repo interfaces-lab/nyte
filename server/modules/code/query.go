@@ -77,8 +77,8 @@ type query struct {
 	// unloaded is the files a server refused until it was shown them in this
 	// query: it had not loaded them, and answers for them from another view
 	// than the ones it started with.
-	unloading sync.Mutex
-	unloaded  map[servedFile]bool
+	unloadedMu sync.Mutex
+	unloaded   map[servedFile]bool
 	// unused is what the folder declares for the providers asked that they
 	// were started without, and why. without is those providers.
 	unused  string
@@ -293,29 +293,26 @@ func (q *query) asked(server *language.Server, file string, ask func() error) er
 	return ask()
 }
 
-func (q *query) markUnloaded(server *language.Server, files ...string) {
-	if len(files) == 0 {
-		return
-	}
-	q.unloading.Lock()
+func (q *query) markUnloaded(server *language.Server, file string) {
+	q.unloadedMu.Lock()
 	if q.unloaded == nil {
 		q.unloaded = map[servedFile]bool{}
 	}
-	for _, file := range files {
-		q.unloaded[servedFile{server: server, file: file}] = true
-	}
-	q.unloading.Unlock()
+	q.unloaded[servedFile{server: server, file: file}] = true
+	q.unloadedMu.Unlock()
 }
 
 func (q *query) wasUnloaded(server *language.Server, file string) bool {
-	q.unloading.Lock()
+	q.unloadedMu.Lock()
 	ok := q.unloaded[servedFile{server: server, file: file}]
-	q.unloading.Unlock()
+	q.unloadedMu.Unlock()
 	return ok
 }
 
 var includeDeclaration = map[string]any{"context": map[string]bool{"includeDeclaration": true}}
 
+// referencesAt, definitionAt and outlineAt ask through q.asked: a file the
+// server refuses is shown to it, recorded as unloaded, and asked about again.
 func (q *query) referencesAt(server *language.Server, at place) ([]place, error) {
 	var found []place
 	err := q.asked(server, at.file, func() (err error) {

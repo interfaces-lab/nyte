@@ -71,6 +71,10 @@ func (q *query) uses(t *target) (used, error) {
 		unlisted = nil
 	}
 
+	// A root-loading server loads a file's package to answer about it, so once
+	// each unlisted file has been asked about, the symbol's references asked
+	// again reach every file but the unproven. That holds only if no view
+	// changed in between.
 	loaded := 0
 	if whole && len(unlisted) > 0 {
 		unproven, err := q.unprovenLoaded(server, found, unlisted, declared)
@@ -85,9 +89,11 @@ func (q *query) uses(t *target) (used, error) {
 			if listed, err = q.referencesAt(server, t.place); err != nil {
 				return used{}, err
 			}
-			stillUnlisted := filesWithoutRows(found.files, listed)
-			unlisted = slices.DeleteFunc(slices.Clone(stillUnlisted), func(file string) bool { return !slices.Contains(unproven, file) })
-			loaded = len(stillUnlisted) - len(unlisted)
+			relisted := filesWithoutRows(found.files, listed)
+			unlisted = slices.DeleteFunc(slices.Clone(relisted), func(file string) bool {
+				return !slices.Contains(unproven, file) // keep only the unproven
+			})
+			loaded = len(relisted) - len(unlisted)
 		}
 	}
 
@@ -138,10 +144,11 @@ func leadsTo(leads, declared []place) bool {
 }
 
 // unprovenLoaded asks a root-loading server for the references at the first
-// mention in each unlisted file, skipping files an earlier answer covered. It
-// returns the files the server did not prove it had loaded: those it refused,
-// and those where the mention leads to the symbol although the answer for the
-// symbol had no row there, so it answers for them from another view.
+// mention in each unlisted file, skipping files an earlier answer covered, and
+// returns the files it did not prove it had loaded: those it refused, and
+// those whose mention leads to the symbol although its references had no row
+// there. It asks without showing a refused file, which would change the
+// server's views before the references are asked again.
 func (q *query) unprovenLoaded(server *language.Server, found mentioned, unlisted []string, declared []place) ([]string, error) {
 	covered := map[string]bool{}
 	var unproven []string
@@ -202,7 +209,7 @@ func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAns
 	}
 	outside := server.Places()
 	for why, files := range unasked {
-		var unplaced, refused []string
+		var unplaced, stillRefused []string
 		for _, file := range files {
 			if outside != "" {
 				if placed, err := server.Placed(q.ctx, file); err == nil && !placed {
@@ -210,13 +217,13 @@ func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAns
 					continue
 				}
 			}
-			refused = append(refused, file)
+			stillRefused = append(stillRefused, file)
 		}
 		if len(unplaced) > 0 {
 			q.leave("mentions in ", unplaced, outside)
 		}
-		if len(refused) > 0 {
-			q.leave("mentions in ", refused, why)
+		if len(stillRefused) > 0 {
+			q.leave("mentions in ", stillRefused, why)
 		}
 	}
 }
