@@ -72,6 +72,10 @@ func same(a, b code.Answer) bool {
 	return a.State == b.State && a.Provider == b.Provider && a.Checked == b.Checked && a.Reason == b.Reason && slices.Equal(a.Unchecked, b.Unchecked)
 }
 
+func offers(p code.Provider, operations ...string) bool {
+	return !slices.ContainsFunc(operations, func(op string) bool { return !slices.Contains(p.Offers, op) || slices.Contains(p.Lacks, op) })
+}
+
 func rows(references []code.Reference) []string {
 	lines := make([]string, len(references))
 	for i, r := range references {
@@ -274,13 +278,14 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 		{Name: "pyright", State: "ready", Root: filepath.Join(dir, "one"), Files: 3, Offers: []string{"definition", "references", "symbols"}},
 		{Name: "typescript", State: "ready", Root: filepath.Join(dir, "lib"), Files: 1, Offers: []string{"definition", "symbols"}, Lacks: []string{"references"}},
 	}
+	// Later operations join the lists; these are the ones this test is about.
 	if !slices.EqualFunc(status.Providers, want, func(a, b code.Provider) bool {
-		return a.Name == b.Name && a.State == b.State && a.Root == b.Root && a.Files == b.Files && slices.Equal(a.Offers, b.Offers) && slices.Equal(a.Lacks, b.Lacks)
+		return a.Name == b.Name && a.State == b.State && a.Root == b.Root && a.Files == b.Files && offers(a, b.Offers...) && slices.Contains(a.Lacks, "references") == slices.Contains(b.Lacks, "references")
 	}) || status.Answer.State != code.Complete {
 		t.Errorf("the folder's providers are\n%+v\n%+v\nwant\n%+v", status.Providers, status.Answer, want)
 	}
 	one := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
-	if len(one.Providers) != 1 || one.Providers[0].Name != "typescript" || !slices.Equal(one.Providers[0].Lacks, []string{"references"}) {
+	if len(one.Providers) != 1 || one.Providers[0].Name != "typescript" || !slices.Contains(one.Providers[0].Lacks, "references") {
 		t.Errorf("the provider of lib/host.ts is %+v, want typescript without references", one.Providers)
 	}
 }
@@ -369,7 +374,7 @@ func TestAnOperationAServerRegistersLaterIsOffered(t *testing.T) {
 	owner := nytetest.New(t).Owner()
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || !slices.Equal(status.Providers[0].Offers, []string{"definition", "references", "symbols"}) || status.Providers[0].Lacks != nil {
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "definition", "references", "symbols") {
 		t.Errorf("the provider is %+v, want it to offer references, which it registered", status.Providers)
 	}
 	if got := owner.Call("code.references", params{"folder": dir, "symbol": "Box.open"}).Decode[referenced](""); len(got.References) != 2 || got.Answer.State != code.Complete {
@@ -415,7 +420,7 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 	if len(status.Providers) != 1 || status.Providers[0].State != "ready" {
 		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
 	}
-	if status.Providers[0].Root != dir || !slices.Equal(status.Providers[0].Offers, []string{"definition", "references", "symbols"}) {
+	if status.Providers[0].Root != dir || !offers(status.Providers[0], "definition", "references", "symbols", "check", "rename") {
 		t.Errorf("the provider of lib/src/host.ts is %+v, want it at the workspace's root, offering each operation", status.Providers[0])
 	}
 
@@ -499,7 +504,7 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 	}
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "app/main.go"}).Decode[served]("")
-	if len(status.Providers) != 1 || status.Providers[0].Root != dir || !slices.Equal(status.Providers[0].Offers, []string{"definition", "references", "symbols"}) {
+	if len(status.Providers) != 1 || status.Providers[0].Root != dir || !offers(status.Providers[0], "definition", "references", "symbols", "check", "rename") {
 		t.Errorf("the provider of app/main.go is %+v, want gopls for the whole workspace, offering each operation", status.Providers)
 	}
 

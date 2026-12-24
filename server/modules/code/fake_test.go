@@ -23,8 +23,10 @@ import (
 //	class <name>      declares a class; the lines after it that start with two spaces and def declare its methods
 //	alias <name>      exports under the same name what an imported file declares
 //	use <name>        uses what the file or an imported file declares; a method is written Class.name
+//	warn <text>       is a warning, and note <text> a hint
 //
-// and anything else is prose. A project is a folder's files. Like tsc --lsp,
+// and anything else is prose. A use of what nothing declares is an error.
+// Asked to rename to refused, it refuses. A project is a folder's files. Like tsc --lsp,
 // the server answers references from the projects that have a file open, and
 // with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
 // about. With NYTE_TEST_FLAT it lists a method beside its class, named
@@ -137,7 +139,8 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				ContentChanges []struct {
 					Text string `json:"text"`
 				} `json:"contentChanges"`
-				Position point `json:"position"`
+				Position point  `json:"position"`
+				NewName  string `json:"newName"`
 				Context  struct {
 					IncludeDeclaration bool `json:"includeDeclaration"`
 				} `json:"context"`
@@ -151,7 +154,7 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
-		if m.Method == "textDocument/definition" || m.Method == "textDocument/references" {
+		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename"}, m.Method) {
 			if _, shown := f.open[file]; !shown && unloaded(file) {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + file}})
 				continue
@@ -162,7 +165,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		case "exit":
 			return
 		case "initialize":
-			capabilities := map[string]any{"textDocumentSync": 1, "documentSymbolProvider": true, "definitionProvider": true, "referencesProvider": true}
+			capabilities := map[string]any{
+				"textDocumentSync": 1, "documentSymbolProvider": true, "definitionProvider": true, "referencesProvider": true,
+				"renameProvider": map[string]any{"prepareProvider": true}, "diagnosticProvider": map[string]any{"interFileDependencies": true},
+			}
 			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
 				delete(capabilities, lacked)
 			}
@@ -199,12 +205,64 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 		case "textDocument/references":
 			result = f.references(file, m.Params.Position, m.Params.Context.IncludeDeclaration)
+		case "textDocument/diagnostic":
+			result = map[string]any{"kind": "full", "items": f.diagnose(file)}
+		case "textDocument/prepareRename":
+			if at, ok := f.at(file, m.Params.Position); ok {
+				result = map[string]any{"range": located(file, at).Range, "placeholder": at.name}
+			}
+		case "textDocument/rename":
+			if m.Params.NewName == "refused" {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32803, "message": "nothing may be named refused"}})
+				continue
+			}
+			// It answers edits file by file as gopls does when it loads its
+			// root, and as a map of them, as tsc does, when it doesn't.
+			var (
+				byFile  = map[string][]any{}
+				ordered []any
+			)
+			for _, use := range f.references(file, m.Params.Position, true) {
+				if byFile[use.URI] == nil {
+					ordered = append(ordered, use.URI)
+				}
+				byFile[use.URI] = append(byFile[use.URI], map[string]any{"range": use.Range, "newText": m.Params.NewName})
+			}
+			if os.Getenv("NYTE_TEST_LOADS") == "" {
+				result = map[string]any{"changes": byFile}
+				break
+			}
+			for i, uri := range ordered {
+				ordered[i] = map[string]any{"textDocument": map[string]any{"uri": uri, "version": nil}, "edits": byFile[uri.(string)]}
+			}
+			result = map[string]any{"documentChanges": ordered}
 		}
 		if len(m.ID) == 0 {
 			continue
 		}
 		write(map[string]any{"id": m.ID, "result": result})
 	}
+}
+
+func (f *fake) diagnose(file string) []any {
+	found := []any{}
+	finding := func(line, from, to, severity int, code, message string) {
+		found = append(found, map[string]any{"range": span{Start: point{line, from}, End: point{line, to}}, "severity": severity, "code": code, "source": "fake", "message": message})
+	}
+	for n, line := range strings.Split(f.text(file), "\n") {
+		if text, ok := strings.CutPrefix(line, "warn "); ok {
+			finding(n, 0, len(line), 2, "warned", text)
+		}
+		if text, ok := strings.CutPrefix(line, "note "); ok {
+			finding(n, 0, len(line), 4, "noted", text)
+		}
+	}
+	for _, w := range f.words(file) {
+		if _, _, ok := f.resolve(file, w); !ok && w.verb == "use" {
+			finding(w.line, w.column, w.column+len(w.name), 1, "undefined", "undefined: "+w.name)
+		}
+	}
+	return found
 }
 
 func unloaded(file string) bool {
