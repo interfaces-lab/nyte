@@ -10,12 +10,14 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/modules/debug"
@@ -36,8 +38,13 @@ const fakeVar = "NYTE_TEST_DEBUG_ADAPTER"
 //	fork             start a child that sleeps, in a session of its own, and set child to its PID
 //	pids             print the adapter's PID and the child's
 //	wait             run until paused
+//	until FILE       run until there is such a file beside the program
+//	throw TEXT       stop as an exception that is caught does, where all are asked for
+//	part FILE        ask the client to open a child session that runs FILE, by that name
+//	drop             the connection closes, with no word to the client
 //	crash            the adapter exits at once, with no word to its client
 //	exit CODE        end; a program that runs off its end exits 0
+//	# slow: FILE     as the first line, the launch is answered once there is such a file
 //	# TEXT           a line with no code; so is an empty one
 func fakeRows(self string) []debug.Adapter {
 	launch := map[string]debug.Launch{
@@ -54,6 +61,17 @@ func fakeRows(self string) []debug.Adapter {
 		row("fake", debug.Stdio),
 		row("dials", debug.Dials, "{socket}"),
 		row("listens", debug.Listens, "{port}"),
+		// parts takes any number of connections, each a program of its own,
+		// and says nothing of what any but its first does to its end. It is
+		// over once all of them are.
+		func() debug.Adapter { r := row("parts", debug.Serves, "{socket}"); r.Lazy = true; return r }(),
+		// marks prints a logpoint's message as the program does its own, and
+		// writes the exit code to a file.
+		func() debug.Adapter {
+			r := row("marks", debug.Serves, "{socket}")
+			r.Places, r.Marks, r.Exit, r.Stops, r.Chatter = false, true, "{tmp}/exit", []string{}, `(?m)^being debugged\n`
+			return r
+		}(),
 		// plain offers no conditions, hit counts or logpoints, lazy binds a
 		// breakpoint only once the program runs, and asks depends on a
 		// request of its client's.
@@ -65,13 +83,19 @@ func fakeRows(self string) []debug.Adapter {
 }
 
 type fake struct {
-	kind    string
-	out     io.Writer
+	kind string
+	out  io.WriteCloser
+	// family is what the parts of one program share, and child says this is
+	// not the first.
+	family  *family
+	child   bool
+	catches bool
 	writing sync.Mutex
 	seq     int
 
 	mu      sync.Mutex
 	file    string
+	tmp     string
 	lines   []string
 	pc      int
 	vars    []string
@@ -81,6 +105,12 @@ type fake struct {
 	running bool
 	pausing bool
 	woken   chan struct{}
+}
+
+type family struct {
+	alive sync.WaitGroup
+	mu    sync.Mutex
+	first *fake
 }
 
 type fakeBreak struct {
@@ -93,8 +123,14 @@ type fakeBreak struct {
 
 type fakeRequest struct {
 	Seq       int    `json:"seq"`
+	Type      string `json:"type"`
 	Command   string `json:"command"`
+	Success   bool   `json:"success"`
 	Arguments struct {
+		Name    string   `json:"name"`
+		Value   string   `json:"value"`
+		Filters []string `json:"filters"`
+		Tmp     string   `json:"tmp"`
 		Program string   `json:"program"`
 		Args    []string `json:"args"`
 		Source  struct {
@@ -108,7 +144,7 @@ type fakeRequest struct {
 }
 
 var (
-	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|crash|exit)\b`)
+	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|crash|exit|until|throw|part|drop)\b`)
 	fakeNamed = regexp.MustCompile(`\{(\w+)\}`)
 )
 
@@ -136,7 +172,34 @@ func serveFake(kind string, args []string) {
 		}
 		in, out = accepted, accepted
 	}
-	f := &fake{kind: kind, out: out, values: map[string]string{}, breaks: map[int]*fakeBreak{}, woken: make(chan struct{}, 1)}
+	all := &family{}
+	if kind == "parts" || kind == "marks" {
+		listener, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", args[0])
+		if err != nil {
+			os.Exit(3)
+		}
+		for {
+			accepted, err := listener.Accept()
+			if err != nil {
+				os.Exit(3)
+			}
+			go newFake(kind, accepted, all).serve(accepted)
+		}
+	}
+	newFake(kind, out, all).serve(in)
+}
+
+func newFake(kind string, out io.WriteCloser, all *family) *fake {
+	f := &fake{kind: kind, out: out, family: all, values: map[string]string{}, breaks: map[int]*fakeBreak{}, woken: make(chan struct{}, 1)}
+	all.mu.Lock()
+	defer all.mu.Unlock()
+	if f.child = all.first != nil; !f.child {
+		all.first = f
+	}
+	return f
+}
+
+func (f *fake) serve(in io.Reader) {
 	reader := bufio.NewReader(in)
 	for {
 		length := 0
@@ -157,7 +220,7 @@ func serveFake(kind string, args []string) {
 			return
 		}
 		var r fakeRequest
-		if json.Unmarshal(body, &r) != nil || r.Command == "" {
+		if json.Unmarshal(body, &r) != nil || r.Command == "" || r.Type == "response" {
 			continue
 		}
 		if !f.handle(r) {
@@ -204,7 +267,7 @@ func (f *fake) handle(r fakeRequest) bool {
 		offers := f.kind != "plain"
 		f.answer(r, map[string]any{
 			"supportsConfigurationDoneRequest": true, "supportsConditionalBreakpoints": offers, "supportsHitConditionalBreakpoints": offers,
-			"supportsLogPoints": offers, "supportsExceptionInfoRequest": true,
+			"supportsLogPoints": offers, "supportsExceptionInfoRequest": true, "supportsSetVariable": offers,
 			"exceptionBreakpointFilters": []map[string]any{{"filter": "uncaught", "default": true}, {"filter": "all"}},
 		})
 	case "launch":
@@ -213,6 +276,10 @@ func (f *fake) handle(r fakeRequest) bool {
 			f.refuse(r, "can't read the program: "+err.Error())
 			return true
 		}
+		if file, slow := strings.CutPrefix(strings.SplitN(string(text), "\n", 2)[0], "# slow: "); slow {
+			awaits(filepath.Join(filepath.Dir(a.Program), file))
+		}
+		f.tmp = a.Tmp
 		f.file, f.lines = a.Program, strings.Split(strings.TrimRight(string(text), "\n"), "\n")
 		f.stack = []string{"main"}
 		if said, broken := strings.CutPrefix(f.lines[0], "# broken: "); broken {
@@ -233,6 +300,14 @@ func (f *fake) handle(r fakeRequest) bool {
 	case "setBreakpoints":
 		f.mu.Lock()
 		answers := make([]map[string]any, len(a.Breakpoints))
+		if a.Source.Path != f.file {
+			f.mu.Unlock()
+			for i := range answers {
+				answers[i] = map[string]any{"verified": false, "message": "no such file in the program"}
+			}
+			f.answer(r, map[string]any{"breakpoints": answers})
+			return true
+		}
 		clear(f.breaks)
 		for i, asked := range a.Breakpoints {
 			// A line with no code under it moves down to the next that has
@@ -255,7 +330,15 @@ func (f *fake) handle(r fakeRequest) bool {
 		f.mu.Unlock()
 		f.answer(r, map[string]any{"breakpoints": answers})
 	case "setExceptionBreakpoints":
+		f.mu.Lock()
+		f.catches = slices.Contains(a.Filters, "all")
+		f.mu.Unlock()
 		f.answer(r, nil)
+	case "setVariable":
+		f.mu.Lock()
+		f.set(a.Name, a.Value)
+		f.mu.Unlock()
+		f.answer(r, map[string]any{"value": a.Value, "type": "string"})
 	case "configurationDone":
 		f.answer(r, nil)
 		f.mu.Lock()
@@ -333,7 +416,7 @@ func (f *fake) handle(r fakeRequest) bool {
 		f.answer(r, map[string]any{"result": value, "type": "string", "variablesReference": 0})
 	case "exceptionInfo":
 		f.mu.Lock()
-		said := strings.TrimPrefix(f.lines[f.pc], "panic ")
+		_, said, _ := strings.Cut(f.lines[f.pc], " ")
 		f.mu.Unlock()
 		f.answer(r, map[string]any{"exceptionId": "panic", "description": said})
 	case "continue", "next", "stepIn", "stepOut":
@@ -355,6 +438,16 @@ func (f *fake) handle(r fakeRequest) bool {
 		f.refuse(r, "the fake does not do "+r.Command)
 	}
 	return true
+}
+
+// awaits waits for a file, which is how a test says when.
+func awaits(file string) {
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // run runs the program from where it is until it stops or ends. The line a
@@ -382,6 +475,14 @@ func (f *fake) run(step string) {
 			case !holds || hits > 0 && at.seen != hits:
 			case at.Log != "":
 				said := fakeNamed.ReplaceAllStringFunc(at.Log, func(name string) string { return f.values[name[1:len(name)-1]] })
+				if f.kind == "marks" {
+					// It comes in pieces, as what a program prints does.
+					for _, piece := range []string{"before " + said[:3], said[3:20], said[20 : len(said)-4], said[len(said)-4:] + "\n"} {
+						f.event("output", map[string]any{"category": "stdout", "output": piece})
+					}
+					f.event("output", map[string]any{"category": "stderr", "output": "being debugged\n"})
+					break
+				}
 				f.event("output", map[string]any{"category": "stdout", "output": "LOG: " + said + "\n", "source": map[string]any{"path": f.file}, "line": f.pc + 1})
 			default:
 				stop("breakpoint")
@@ -415,6 +516,25 @@ func (f *fake) run(step string) {
 			f.running = false
 			f.mu.Unlock()
 			f.event("stopped", map[string]any{"reason": "exception", "description": "panic", "text": rest, "threadId": 7})
+			return
+		case "throw":
+			if f.catches && !first {
+				stop("exception")
+				return
+			}
+		case "until":
+			f.mu.Unlock()
+			awaits(filepath.Join(filepath.Dir(f.file), rest))
+			f.mu.Lock()
+		case "part":
+			f.family.alive.Add(1)
+			f.write(map[string]any{"type": "request", "command": "startDebugging", "arguments": map[string]any{
+				"request": "launch", "configuration": map[string]any{"name": rest, "program": filepath.Join(filepath.Dir(f.file), rest)},
+			}})
+		case "drop":
+			_ = f.out.Close()
+			f.mu.Unlock()
+			f.family.alive.Done()
 			return
 		case "fork":
 			// The child is this binary, since the system hides the
@@ -456,6 +576,16 @@ func (f *fake) run(step string) {
 }
 
 func (f *fake) exit(code int) {
-	f.event("exited", map[string]any{"exitCode": code})
+	if f.child {
+		f.event("terminated", jsontext.Value(`{}`))
+		f.family.alive.Done()
+		return
+	}
+	f.family.alive.Wait()
+	if f.kind == "marks" {
+		_ = os.WriteFile(filepath.Join(f.tmp, "exit"), fmt.Appendf(nil, "%d\n", code), 0o600)
+	} else {
+		f.event("exited", map[string]any{"exitCode": code})
+	}
 	f.event("terminated", jsontext.Value(`{}`))
 }

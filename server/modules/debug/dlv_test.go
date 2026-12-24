@@ -292,3 +292,82 @@ func TestDlvRunsAMainPackageAndSaysWhatDoesNotBuildInTheCompilersWords(t *testin
 		t.Errorf("the answer is %+v with the values %+v, want complete", trusted.Answer, trusted.Values)
 	}
 }
+
+func TestDlvListsTheGoroutinesOfAStoppedTestAndItsOutputComesInPieces(t *testing.T) {
+	t.Parallel()
+	dlv(t)
+	files := map[string]string{"wait_test.go": `package shop
+
+import (
+	"fmt"
+	"os"
+	"testing"
+	"time"
+)
+
+func waits(held chan int) int { return <-held }
+
+func TestWaits(t *testing.T) {
+	held, summed := make(chan int), make(chan int)
+	go func() { summed <- waits(held) }()
+	time.Sleep(time.Millisecond)
+	fmt.Println("first")
+	held <- Total([]Item{{"tea", 450}}, 0)
+	fmt.Println("last", <-summed)
+}
+
+func TestLoops(t *testing.T) {
+	fmt.Println("up")
+	for n := 0; ; n++ {
+		if _, err := os.Stat("go"); err == nil {
+			Must(n)
+			return
+		}
+	}
+}
+`}
+	maps.Copy(files, shop)
+	dir := tree(t, files)
+	owner := nytetest.New(t).Owner()
+	zero := 0
+
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": ".", "run": "^TestWaits$", "keep": true, "breakpoints": []params{{"path": "price.go", "line": 26}}}).Decode[outcome]("").Session.ID
+	listed := owner.Call("debug.threads", params{"session": id}).Decode[[]debug.Thread]("threads")
+	at := listed[0]
+	if !at.Current || at.Status != debug.Stopped || at.Reason != "breakpoint" || at.Frames[0].Path != "price.go" || at.Frames[1].Path != "wait_test.go" {
+		t.Errorf("the first thread is %+v, want the one at the stop with its stack", at)
+	}
+	other := slices.IndexFunc(listed, func(thread debug.Thread) bool {
+		return len(thread.Frames) > 0 && thread.Frames[0].Function == "shop.waits"
+	})
+	if other < 1 {
+		t.Fatalf("the threads are %+v, want the goroutine that waits at its place in the folder", listed)
+	}
+	if waiting := listed[other]; waiting.Status != debug.Stopped || waiting.Current || waiting.Above == 0 || waiting.Frames[0].Line != 10 {
+		t.Errorf("the goroutine that waits is %+v, want it stopped with the others, under the runtime's frames", waiting)
+	}
+	stack := owner.Call("debug.stack", params{"session": id, "thread": listed[other].ID}).Decode[[]debug.Frame]("frames")
+	if !slices.ContainsFunc(stack, func(f debug.Frame) bool { return f.Function == "shop.waits" }) {
+		t.Errorf("its stack is %+v", stack)
+	}
+	set := owner.Call("debug.set", params{"session": id, "name": "sum", "value": "7"}).Decode[outcome]("")
+	differ(t, "a variable that was set", []string{value(t, set.Values, "sum"), local(t, set.Session.Stop, "sum")}, []string{"7", "7"})
+
+	// A client that joins now has what was printed before the stop.
+	following := owner.Watch("debug.watch", params{"session": id, "printed": zero})
+	first := until(following, func(debug.Session) bool { return true })
+	differ(t, "what the first event has", *first.Printed, debug.Printed{Next: 16, Text: "first\ntotal 450\n"})
+	owner.Call("debug.continue", params{"session": id}).AssertOK()
+	text := ""
+	until(following, func(s debug.Session) bool { text += s.Printed.Text; return s.Status == debug.Ended })
+	differ(t, "what came after", text, "last 7\nPASS\n")
+
+	// A breakpoint is changed while the test runs.
+	id = owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": ".", "run": "^TestLoops$", "wait": zero}).Decode[outcome]("").Session.ID
+	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "up\n" })
+	bound := owner.Call("debug.breakpoint", params{"session": id, "path": "price.go", "line": 33}).Decode[outcome]("").Session
+	differ(t, "a breakpoint set while it runs", []any{bound.Status, bound.Breakpoints}, []any{debug.Running, []debug.Breakpoint{{Path: "price.go", Line: 33, Bound: true}}})
+	touch(t, dir, "go")
+	differ(t, "the stop there", place(owner.Call("debug.continue", params{"session": id}).Decode[outcome]("").Session.Stop), "price.go:33 in shop.Must on breakpoint")
+	owner.Call("debug.stop", params{"session": id}).AssertOK()
+}

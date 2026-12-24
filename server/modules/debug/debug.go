@@ -13,6 +13,7 @@
 package debug
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -79,8 +80,14 @@ const (
 	// saidLimit is how much of what an adapter wrote outside the protocol is
 	// kept, to say why it failed.
 	saidLimit = 4 << 10
+	// printedLimit is how much of what a program wrote is kept for a client
+	// that follows it, and hitsKept how many logpoint hits.
+	printedLimit = 256 << 10
+	hitsKept     = 2000
+	// threadLimit is how many threads debug.threads lists.
+	threadLimit = 100
 
-	breakLimit    = 32
+	breakLimit    = 500
 	evaluateLimit = 16
 	// goneKept is how many ended sessions are remembered, so that a call
 	// for one says why it is gone.
@@ -99,6 +106,10 @@ type Debug struct {
 	// scratch holds a folder for each session: the socket its adapter dials
 	// and the program its adapter builds.
 	scratch string
+	// fetched holds the builds of adapters that were fetched, and fetching
+	// is held while one is fetched or removed.
+	fetched  string
+	fetching chan struct{}
 
 	mu       sync.Mutex
 	closed   bool
@@ -118,13 +129,18 @@ func New(trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan 
 	if after == nil {
 		after = time.After
 	}
-	d := &Debug{trees: trees, env: env, after: after, declares: declares, sessions: map[string]*session{}}
+	d := &Debug{trees: trees, env: env, after: after, declares: declares, sessions: map[string]*session{}, fetching: make(chan struct{}, 1)}
 	if env.Home != "" {
 		// The folder is short, since a Unix socket's path is, and is the
 		// same for a home each time, so that what was left is found.
 		sum := sha256.Sum256([]byte(env.Home))
 		d.scratch = filepath.Join(os.TempDir(), "nyte-debug-"+hex.EncodeToString(sum[:4]))
 		_ = os.RemoveAll(d.scratch)
+		d.fetched = filepath.Join(env.Home, "server", "adapters")
+		left, _ := filepath.Glob(filepath.Join(d.fetched, unpacking+"*"))
+		for _, half := range left {
+			_ = os.RemoveAll(half)
+		}
 	}
 	return d
 }
@@ -215,6 +231,15 @@ type Session struct {
 	Output      string       `json:"output,omitzero" jsonschema:"what the program printed since it last stopped, or since it started: its first 512 bytes and its last 1536, with a line between them that says how many bytes were cut. In a session whose launch was refused, what the adapter printed, such as a compiler's errors"`
 	Logged      []Hit        `json:"logged,omitzero" jsonschema:"the logpoint hits since it last stopped, or since it started, in order, up to 200"`
 	LoggedCut   int          `json:"logged_cut,omitzero" jsonschema:"how many hits after those were left out"`
+	Printed     *Printed     `json:"printed,omitzero" jsonschema:"what the program printed since what the client has had; only in the events of a debug.watch that asked with printed"`
+}
+
+// Printed is a piece of all a program printed since it started, by its place
+// in bytes.
+type Printed struct {
+	From int    `json:"from" jsonschema:"where the piece begins, in bytes from the start of what the program printed. When that is past what the client asked from, the bytes between are no longer kept"`
+	Next int    `json:"next" jsonschema:"where the piece ends: what to give as printed to go on from here in another debug.watch"`
+	Text string `json:"text"`
 }
 
 // Stop is where a program is stopped and what it holds there: the compact
@@ -224,10 +249,13 @@ type Stop struct {
 	Message string `json:"message,omitzero" jsonschema:"what an exception says, as the adapter gives it: for a Go panic, panic and its value"`
 	Path    string `json:"path,omitzero" jsonschema:"the file of the place, relative to folder, with slashes; absolute when it is outside. The place is the top frame, and for an exception or a pause the first frame in a file under folder, since the top ones are the runtime's"`
 	Line    int    `json:"line,omitzero" jsonschema:"counted from 1"`
+	Unwound bool   `json:"unwound,omitzero" jsonschema:"the place is where the exception says it was thrown: the program stopped after those frames had gone, as at an error that ends a JavaScript module, so frames are of where it is now, and there are no locals"`
 	// Function is the function the place is in, as the adapter names it.
 	Function string `json:"function,omitzero"`
 	Text     string `json:"text,omitzero" jsonschema:"that line as the file has it now, without the space around it, cut at 200 bytes"`
-	Thread   int    `json:"thread,omitzero" jsonschema:"the adapter's ID of the thread that stopped"`
+	Thread   int    `json:"thread,omitzero" jsonschema:"the ID of the thread that stopped, as debug.threads lists it"`
+	Child    string `json:"child,omitzero" jsonschema:"the part of the program that thread is in, such as a worker thread or a child process, as the adapter names it; absent for an adapter that starts no child sessions"`
+	Waiting  int    `json:"waiting,omitzero" jsonschema:"how many other threads stopped by themselves after this one and wait where they are: debug.continue goes to the next of them"`
 
 	Frames []Frame `json:"frames" jsonschema:"the stack from the place outward, the place first, up to 8"`
 	Above  int     `json:"above,omitzero" jsonschema:"how many frames are above the place, for an exception or a pause"`
@@ -242,6 +270,7 @@ type Frame struct {
 	Function string `json:"function"`
 	Path     string `json:"path,omitzero" jsonschema:"relative to folder, or absolute outside it; absent when the adapter knows no file"`
 	Line     int    `json:"line,omitzero"`
+	Library  bool   `json:"library,omitzero" jsonschema:"it is in a file under folder that the adapter counts as not the program's own, such as one in node_modules"`
 }
 
 type Variable struct {
@@ -285,13 +314,44 @@ type End struct {
 	Message string `json:"message,omitzero" jsonschema:"what the adapter said, for refused and failed"`
 }
 
+// Thread is a thread of a program that is stopped: a goroutine, a worker
+// thread, the one thread of a child process.
+type Thread struct {
+	ID      int     `json:"id" jsonschema:"what debug.stack, debug.evaluate, debug.variables, debug.set and the calls that move a program take as thread; the adapter's own ID, unless a thread of another part has the same"`
+	Name    string  `json:"name" jsonschema:"as the adapter names it"`
+	Status  Status  `json:"status" jsonschema:"stopped or running: in a program in several parts the others run on while one is stopped"`
+	Current bool    `json:"current,omitzero" jsonschema:"it is the thread the session's stop is of"`
+	Reason  string  `json:"reason,omitzero" jsonschema:"why it stopped, when it stopped by itself"`
+	Frames  []Frame `json:"frames,omitzero" jsonschema:"its stack from its place outward, up to 8, where its place is its first frame in a file under folder, else its top one; absent while it runs"`
+	Above   int     `json:"above,omitzero" jsonschema:"how many frames are above the place"`
+	More    int     `json:"more,omitzero" jsonschema:"how many frames are below those listed"`
+}
+
+// Exceptions is a kind of exception an adapter can stop the program at.
+type Exceptions struct {
+	Filter      string `json:"filter" jsonschema:"what stops takes"`
+	Label       string `json:"label,omitzero" jsonschema:"as the adapter writes it for its owner to read"`
+	Description string `json:"description,omitzero"`
+	Stops       bool   `json:"stops" jsonschema:"the program stops at them"`
+}
+
+// Build is the build of an adapter that debug.install fetches.
+type Build struct {
+	Version   string `json:"version"`
+	URL       string `json:"url"`
+	Size      int64  `json:"size" jsonschema:"bytes to download"`
+	Installed bool   `json:"installed" jsonschema:"it was fetched and is in the server's home; one on the PATH is used before it"`
+}
+
 // Row is an adapter's row as debug.adapters lists it.
 type Row struct {
 	Name     string   `json:"name"`
 	Files    []string `json:"files,omitzero" jsonschema:"the names of the files it debugs, as globs"`
-	State    string   `json:"state" jsonschema:"ready, missing when its program is not installed, or unsupported when it needs of its client what the engine does not do"`
-	Message  string   `json:"message,omitzero" jsonschema:"what to install, or what it needs"`
+	State    string   `json:"state" jsonschema:"ready, or missing when its program is not installed"`
+	Message  string   `json:"message,omitzero" jsonschema:"what to install"`
 	Launches []string `json:"launches" jsonschema:"the kinds of target it launches, sorted"`
+	Program  string   `json:"program,omitzero" jsonschema:"what is used: the adapter's program on the PATH, or the folder of the build that was fetched"`
+	Build    *Build   `json:"build,omitzero" jsonschema:"the build debug.install fetches; absent for an adapter Nyte fetches none of"`
 }
 
 type (
@@ -312,6 +372,8 @@ type (
 		Run         string        `json:"run,omitzero" jsonschema:"for a test: run the tests whose name matches, written as the adapter's row passes it on"`
 		Args        []string      `json:"args,omitzero" jsonschema:"the program's arguments"`
 		Breakpoints []breakParams `json:"breakpoints,omitzero"`
+		Anyway      bool          `json:"anyway,omitzero" jsonschema:"run the program though none of the breakpoints bound, as an editor wants that sends all it has"`
+		Stops       []string      `json:"stops,omitzero" jsonschema:"the exceptions to stop at, as the adapter names its filters for them, such as uncaught and all for js-debug; empty for none, and the row's own or the adapter's defaults when absent"`
 		Evaluate    []string      `json:"evaluate,omitzero" jsonschema:"expressions to evaluate at the stop, in the place's frame"`
 		Keep        bool          `json:"keep,omitzero" jsonschema:"leave the session as it is when the call answers; without it the session is ended before the call answers, whatever happened"`
 		Wait        *int          `json:"wait,omitzero" jsonschema:"seconds to wait for the program to stop or end, up to 1800; 120 when absent. 0 answers at once and keeps the session, as an editor that follows debug.watch wants"`
@@ -322,6 +384,7 @@ type (
 		Session  string       `json:"session"`
 		Chat     *id.Chat     `json:"chat,omitzero" jsonschema:"the chat that asks; a chat reaches only its own sessions"`
 		To       *breakParams `json:"to,omitzero" jsonschema:"debug.continue: a place to run to, as a breakpoint that is removed once the program stops"`
+		Thread   *int         `json:"thread,omitzero" jsonschema:"the thread to move, or for debug.pause to stop; the one at the stop when absent. The thread that was at the stop then waits where it is"`
 		Count    int          `json:"count,omitzero" jsonschema:"debug.next, debug.step_in and debug.step_out: how many times, up to 100; 1 when absent. It ends early at a stop that is not a step's"`
 		Evaluate []string     `json:"evaluate,omitzero" jsonschema:"expressions to evaluate at the stop, in the place's frame"`
 		Wait     *int         `json:"wait,omitzero" jsonschema:"seconds to wait for the program to stop or end, up to 1800; 30 when absent"`
@@ -336,6 +399,7 @@ type (
 		Session     string   `json:"session"`
 		Chat        *id.Chat `json:"chat,omitzero"`
 		Expressions []string `json:"expressions" jsonschema:"up to 16"`
+		Thread      *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
 		Frame       *int     `json:"frame,omitzero" jsonschema:"the index of the frame to evaluate in; the place's when absent"`
 		Length      int      `json:"length,omitzero" jsonschema:"bytes a value is cut at, up to 16384; 400 when absent"`
 	}
@@ -343,11 +407,39 @@ type (
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero"`
+		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of a thread that is stopped; the one at the stop when absent"`
+	}
+	watchParams struct {
+		api.Object
+		Session string   `json:"session"`
+		Chat    *id.Chat `json:"chat,omitzero" jsonschema:"the chat that asks; a chat reaches only its own sessions"`
+		Printed *int     `json:"printed,omitzero" jsonschema:"send what the program prints in pieces, from this many bytes of it on: 0 at first, and the last event's printed.next to go on after a break"`
+	}
+	exceptionsParams struct {
+		api.Object
+		Session string   `json:"session"`
+		Chat    *id.Chat `json:"chat,omitzero"`
+		Stops   []string `json:"stops,omitzero" jsonschema:"stop at these from now on, and at no others; empty for none. Nothing changes when absent"`
+	}
+	assignParams struct {
+		api.Object
+		Session string   `json:"session"`
+		Chat    *id.Chat `json:"chat,omitzero"`
+		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
+		Frame   *int     `json:"frame,omitzero" jsonschema:"the index of the frame whose variable it is; the place's when absent"`
+		Ref     int      `json:"ref,omitzero" jsonschema:"the ref of the variable it is inside, for a field or an element"`
+		Name    string   `json:"name" jsonschema:"as debug.variables lists it"`
+		Value   string   `json:"value" jsonschema:"an expression in the program's language, as the adapter reads it"`
+	}
+	adapterParams struct {
+		api.Object
+		Adapter string `json:"adapter" jsonschema:"the name of the row"`
 	}
 	variablesParams struct {
 		api.Object
 		Session string   `json:"session"`
 		Chat    *id.Chat `json:"chat,omitzero"`
+		Thread  *int     `json:"thread,omitzero" jsonschema:"the ID of the thread whose frame it is; the one at the stop when absent"`
 		Frame   *int     `json:"frame,omitzero" jsonschema:"the index of the frame whose arguments and local variables to list; the place's when absent"`
 		Ref     int      `json:"ref,omitzero" jsonschema:"list what is inside the variable or the value that has this ref, not a frame's"`
 		Length  int      `json:"length,omitzero" jsonschema:"bytes a value is cut at, up to 16384; 400 when absent"`
@@ -397,9 +489,22 @@ type (
 		Sessions []Session   `json:"sessions" jsonschema:"sorted by ID; each without its locals, its output and its hits"`
 		Answer   code.Answer `json:"answer"`
 	}
+	threadsResult struct {
+		api.Object
+		Folder  string      `json:"folder" jsonschema:"the session's folder, which the paths are relative to"`
+		Threads []Thread    `json:"threads" jsonschema:"the one at the stop first, then those that wait at a stop of their own, in the order they are gone to, then the others as the adapter lists them"`
+		More    int         `json:"more,omitzero" jsonschema:"how many threads after the 100 listed were left out"`
+		Answer  code.Answer `json:"answer"`
+	}
+	exceptionsResult struct {
+		api.Object
+		Exceptions []Exceptions `json:"exceptions" jsonschema:"every kind the adapter offers, in its order"`
+		Answer     code.Answer  `json:"answer"`
+	}
 	adaptersResult struct {
 		api.Object
 		Adapters []Row       `json:"adapters"`
+		Fetched  bool        `json:"fetched,omitzero" jsonschema:"debug.install fetched the adapter; it was there before when absent"`
 		Answer   code.Answer `json:"answer"`
 	}
 )
@@ -411,20 +516,25 @@ func (d *Debug) Methods() []api.Method {
 		moved    = " The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. When the session is ended meanwhile, as by its chat's run ending, the answer is partial and says why. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted."
 	)
 	return []api.Method{
-		api.Define("debug.adapters", "List the debug adapters. Each is a row of data: its name, the files it debugs, the kinds of target it launches, and whether it can be used here: ready, missing when its program is not on the PATH the Nyte server gives what it starts, with what to install, or unsupported when it depends on something the engine does not do, with what. With path, a file or a folder relative to folder, adapters has the one row that debugs it, the first whose files match the file's name or the name of a file in the folder, and none when no row does. dlv debugs Go. js-debug, the DAP server of vscode-js-debug, debugs TypeScript and JavaScript, and is unsupported: it starts the program in a second session it asks its client to open."+answered, d.adapters, api.Repeatable),
-		api.Define("debug.launch", "Start a program under the debug adapter for its language, run it to a stop, and answer with what it holds there. Only a program this call starts is debugged: nothing attaches to a process or to a port. folder is an absolute path, and path, relative to it, is what to launch as kind: a test, the tests of a package, which run selects by name; a program, a main package or a script; or a binary, a file already built, for which adapter names the row. The adapter is the first row whose files match, started in the target's folder with the environment a chat's shell command gets, and with what the folder's .nyte/code.json declares for it once the folder is trusted: words before its command, variables, and launch arguments such as build flags. For Go that is dlv, which builds the program without optimizations into a folder of the session's, removed with it. breakpoints are set before the program runs: each a path and a line, with a condition, a number of hits to stop at, or a log message that makes it a logpoint, which does not stop the program. One the adapter did not bind is in session.breakpoints with bound false and its words, and in the unchecked of this answer, and of no later one. When none of those asked for bound, and the adapter binds a breakpoint when it is set, the program is not run and the answer is unavailable. The program also stops where the adapter's own defaults stop it, as dlv does at a Go panic nothing recovers: session.stop then has the reason exception, the panic's value as message, and as its place the first frame in a file under folder. With no breakpoint that stops, the program runs to its end, and session.logged has each logpoint hit in order: what an expression was every time a line ran, in one call."+moved+" Without keep the session is ended before the call answers, whatever happened, and everything it started is gone: the adapter, the program and what the program started. session.stop then still says where it was. With keep the session stays as it is for debug.continue, debug.next, debug.step_in, debug.step_out, debug.evaluate, debug.stack, debug.variables and debug.breakpoint, until debug.stop ends it, its chat's run ends, or nothing has asked it anything for ten minutes. A canceled call ends its session. A chat, or the owner, may have 4 sessions: one more is a conflict. An expression in evaluate, a condition or a log message runs code in the program and can change what it does next."+answered, d.launch),
-		api.Define("debug.continue", "Let a stopped program run on to its next stop or its end. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop."+moved+session+answered, d.move("continue")),
+		api.Define("debug.adapters", "List the debug adapters. Each is a row of data: its name, the files it debugs, the kinds of target it launches, and whether it can be used here: ready, or missing when its program is not on the PATH the Nyte server gives what it starts, with what to install. build is there for an adapter Nyte can fetch one build of, with whether it has: debug.install fetches it, and nothing else does. With path, a file or a folder relative to folder, adapters has the one row that debugs it, the first whose files match the file's name or the name of a file in the folder, and none when no row does; a TypeScript file has js-debug whoever runs its tests, and whether those can be debugged is debug.launch's to say. dlv debugs Go. js-debug, the DAP server of vscode-js-debug, debugs TypeScript and JavaScript that node runs."+answered, d.adapters, api.Repeatable),
+		api.Define("debug.install", "Fetch the one build of an adapter that its row names, and unpack it in the server's home. Only this call fetches anything. The build is downloaded from build.url, checked against the size and the sha256 this server has for it, and unpacked only when both are right; its folder gets its name last, so half a build is never used. An adapter that is on the PATH already, or was fetched before, is left as it is: the answer is complete, without fetched, and nothing is downloaded. Of two calls at once one fetches, and the other waits and finds it there. When it can't be fetched the answer is unavailable, with why, and nothing is left behind: the machine is offline, the address answers with an error, what it sent is not the build, or the disk is full. A row that names no build is unavailable, with what to install. adapters has the row as it is then.", d.install, api.Repeatable),
+		api.Define("debug.uninstall", "Remove the build of an adapter that debug.install fetched. While a debug session runs under it that is a conflict, and when none was fetched it is not_found. An adapter on the PATH is not Nyte's, and stays.", d.uninstall),
+		api.Define("debug.launch", "Start a program under the debug adapter for its language, run it to a stop, and answer with what it holds there. Only a program this call starts is debugged: nothing attaches to a process or to a port. folder is an absolute path, and path, relative to it, is what to launch as kind: a test, the tests of a package or a file, which run selects by name; a program, a main package or a script; or a binary, a file already built, for which adapter names the row. The adapter is the first row whose files match, started in the target's folder with the environment a chat's shell command gets, and with what the folder's .nyte/code.json declares for it once the folder is trusted: words before its command, variables, and launch arguments such as build flags. For Go that is dlv, which builds the program without optimizations into a folder of the session's, removed with it. For JavaScript and TypeScript it is js-debug, under which node runs the script, or the package's own test runner runs the file or the folder: vitest or node --test, by the package's test script, with its test timeouts off. bun's tests can't be debugged, and are unavailable. A breakpoint in TypeScript binds to the line of the source, by the source maps of what runs. A program in several parts, as one with worker threads or child processes is, is one session: a breakpoint is set in each part, session.stop is of the thread that stopped first, with child for the part it is in, and waiting counts those that stopped after it. breakpoints are set before the program runs: each a path and a line, with a condition, a number of hits to stop at, or a log message that makes it a logpoint, which does not stop the program. One the adapter did not bind is in session.breakpoints with bound false and its words, and in the unchecked of this answer, and of no later one. When none of those asked for bound, and the adapter binds a breakpoint when it is set, the program is not run and the answer is unavailable. With anyway it is run all the same, as an editor wants that sends every breakpoint its owner set, of any language. The program also stops at the exceptions stops names, or without it where the adapter's own defaults stop it, as dlv does at a Go panic nothing recovers, and js-debug at an error nothing catches: session.stop then has the reason exception, the panic's value as message, and as its place the first frame in a file under folder. With no breakpoint that stops, the program runs to its end, and session.logged has each logpoint hit in order: what an expression was every time a line ran, in one call."+moved+" Without keep the session is ended before the call answers, whatever happened, and everything it started is gone: the adapter, the program and what the program started. session.stop then still says where it was. With keep the session stays as it is for debug.continue, debug.next, debug.step_in, debug.step_out, debug.evaluate, debug.stack, debug.variables and debug.breakpoint, until debug.stop ends it, its chat's run ends, or nothing has asked it anything for ten minutes. A canceled call ends its session. A chat, or the owner, may have 4 sessions: one more is a conflict. An expression in evaluate, a condition or a log message runs code in the program and can change what it does next."+answered, d.launch),
+		api.Define("debug.continue", "Let a stopped program run on to its next stop or its end. Where other threads stopped after the one at the stop, that one goes on and the next of them is the stop at once. With to, a path and a line, it runs to that place: a breakpoint is set there and removed once the program stops, wherever that is. When to does not bind, nothing runs and the answer is unavailable. On a program that is running, nothing is sent and the call waits for the stop."+moved+session+answered, d.move("continue")),
 		api.Define("debug.next", "Run a stopped program to the next line of the function it is in, stepping over calls. count repeats it, and ends early at a stop that is not a step's, as at a breakpoint in a function it called. A program that is not stopped is a conflict."+moved+session+answered, d.move("next")),
 		api.Define("debug.step_in", "Run a stopped program to the next line, stepping into the function a call there enters. count repeats it. A program that is not stopped is a conflict."+moved+session+answered, d.move("stepIn")),
 		api.Define("debug.step_out", "Run a stopped program until the function it is in returns to its caller. count repeats it. A program that is not stopped is a conflict."+moved+session+answered, d.move("stepOut")),
-		api.Define("debug.pause", "Stop a running program where it is. session.stop then has the reason pause, and as its place the first frame in a file under folder, since a program that waits is in its runtime. A program that is already stopped stays there, and the call answers with that stop."+moved+session+answered, d.move("pause")),
+		api.Define("debug.pause", "Stop a running program where it is. session.stop then has the reason pause, and as its place the first frame in a file under folder, since a program that waits is in its runtime. A program that is already stopped stays there, and the call answers with that stop. In a program in several parts every part is asked, the first thread to stop is the answer, and the others are let go on; thread names one instead."+moved+session+answered, d.move("pause")),
 		api.Define("debug.evaluate", "Evaluate expressions in a stopped program. Each is written in the program's language as its adapter reads it, and is evaluated in the frame named by its index in session.stop.frames or debug.stack, the place's when absent. values has each in the order asked, with its type and its value as the adapter writes them, cut at length bytes with the cut counted, or with error, the adapter's words for why not. An expression the adapter did not evaluate is in unchecked too, and makes the answer partial. Evaluating runs code in the program: an expression that calls a function or assigns can change what the program does next, and the adapter is not asked to prevent it. A program that is not stopped is a conflict."+session+answered, d.evaluate),
-		api.Define("debug.stack", "List the frames of the thread that stopped, from the top, up to 50: each with its index, its function, its file and its line. more counts those below. A program that is not stopped is a conflict."+session+answered, d.stack),
+		api.Define("debug.stack", "List the frames of the thread that stopped, or of the one thread names, from the top, up to 50: each with its index, its function, its file and its line. more counts those below. A program that is not stopped is a conflict."+session+answered, d.stack),
 		api.Define("debug.variables", "List the arguments and the local variables of a frame of a stopped program, up to 100, each value cut at length bytes with the cut counted. frame is the frame's index, the place's when absent. With ref, what a variable or a value has inside it is listed instead: the fields of a struct, the elements of a slice. A ref is good while the session stays at the stop it came from. A program that is not stopped is a conflict."+session+answered, d.variables),
-		api.Define("debug.breakpoint", "Set or remove a breakpoint in a session, and answer with the session as it is then. path and line name the place, and condition, hits and log are as in debug.launch. A breakpoint already at the line is replaced. session.breakpoints has every breakpoint of the session afterwards. One the adapter did not bind, as on a line with no code, is not set: the answer is unavailable, with the adapter's words, and so it is when the adapter lacks what the breakpoint asks for, as one without logpoints does. An adapter that binds a breakpoint only once its file loads keeps one it has not bound, with bound false. With remove, the one at the line is removed, and none there is not_found."+session+answered, d.breakpoint),
+		api.Define("debug.breakpoint", "Set or remove a breakpoint in a session, and answer with the session as it is then. path and line name the place, and condition, hits and log are as in debug.launch. A breakpoint already at the line is replaced. session.breakpoints has every breakpoint of the session afterwards. One the adapter did not bind, as on a line with no code, is not set: the answer is unavailable, with the adapter's words, and so it is when the adapter lacks what the breakpoint asks for, as one without logpoints does. An adapter that binds a breakpoint only once its file loads, as js-debug does, keeps one it has not bound, with bound false, and binds it when the file does. One set while the program is still being launched goes with the launch's own. With remove, the one at the line is removed, and none there is not_found."+session+answered, d.breakpoint),
 		api.Define("debug.stop", "End a session: the adapter is asked to end the program and itself, and after 2 seconds everything the session started is killed, the program and what the program started included. The call answers once they are gone and the session's folder is removed. session.stop says where the program was, when it was stopped."+session+answered, d.stop),
 		api.Define("debug.list", "List the debug sessions there are, sorted by ID, each as debug.watch sends it but without its locals, its output and its hits. With chat, that chat's. answer is complete: the list is all of them.", d.list, api.Repeatable),
-		api.Stream("debug.watch", "Follow a session. The first event is the session as it is, and another comes whenever it changes: when it starts running, at each stop, with the same stop a call that waited for it answers with, when the program prints, when a breakpoint binds, and when it ends. The call answers after the event of an ended session. Following a session keeps it from ending as idle. Cancel the call to stop following."+session, d.watch, api.Repeatable),
+		api.Define("debug.threads", "List the threads of a stopped program, up to 100, each with its stack from its place outward, up to 8 frames: goroutines for Go, and for JavaScript the one thread of each Node process and each worker thread. The one at the session's stop is first. A program in several parts, as one with workers or child processes is, has threads that run on while another is stopped, and those have no frames. One that stopped by itself after the session's stop has its own reason, and waits: debug.continue goes to it next. debug.stack lists the rest of a thread's frames. A program that is not stopped is a conflict."+session+answered, d.threads),
+		api.Define("debug.set", "Give a variable of a stopped program another value: an argument or a local variable of a frame by its name, or with ref a field or an element of what has that ref. value is an expression the adapter evaluates. values has the variable with the value it has now, and session.stop's own variables are read again. A name that is not there is not_found, and when the adapter does not offer it, or refuses the value, the answer is unavailable, in its words."+session+answered, d.assign),
+		api.Define("debug.exceptions", "List the kinds of exception the adapter can stop the program at, and whether it does. With stops, the program stops at those from now on, in every part of it, and at no others. js-debug has uncaught, which stops where an exception nothing catches is thrown and is on unless a launch says otherwise, and all, which stops at a caught one too. What nothing catches is node's guess: an error a test runner catches, or one an async function rejects with, is caught. A name the adapter has none of is unavailable."+session+answered, d.exceptions),
+		api.Stream("debug.watch", "Follow a session. The first event is the session as it is, and another comes whenever it changes: when it starts running, at each stop, with the same stop a call that waited for it answers with, when the program prints, when a breakpoint binds, and when it ends. The call answers after the event of an ended session. Following a session keeps it from ending as idle. Cancel the call to stop following. With printed, output is left out, and each event has instead in printed what the program printed since the event before, by its place in all it printed, and in logged the hits since the event before. The first event has all the text from the place given, as far back as 256 KiB are kept, and all the hits since the program started, as far back as 2000 are, so a client that joins late or comes back has the same as one that was there. A session whose launch was refused has output all the same."+session, d.watch, api.Repeatable),
 	}
 }
 
@@ -433,24 +543,8 @@ func unavailable(provider, reason, declared string) outcome {
 	return outcome{Answer: code.Answer{State: code.Unavailable, Provider: provider, Reason: reason, Declared: declared}}
 }
 
-// usable says why a row can't be used here: its program is not installed,
-// or it depends on what the engine does not do. state is ready when it can.
-func (d *Debug) usable(row *Adapter, chat *id.Chat) (state, message string) {
-	var gaps []string
-	state = "ready"
-	if len(row.Asks) > 0 {
-		state = "unsupported"
-		gaps = append(gaps, fmt.Sprintf("it asks its client for %s, which Nyte does not do yet", strings.Join(row.Asks, " and ")))
-	}
-	if row.Needs != "" && !slices.ContainsFunc(filepath.SplitList(d.path(chat)), func(dir string) bool {
-		info, err := os.Stat(filepath.Join(dir, row.Needs))
-		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
-	}) {
-		state = "missing"
-		gaps = slices.Insert(gaps, 0, fmt.Sprintf("%s is not on the PATH of the Nyte server; install %s", row.Needs, row.Install))
-	}
-	return state, strings.Join(gaps, "; ")
-}
+// kinds are the kinds of target a row launches.
+func kinds(row *Adapter) []string { return slices.Sorted(maps.Keys(row.Launch)) }
 
 // path is the PATH what the debugger starts gets.
 func (d *Debug) path(chat *id.Chat) string {
@@ -479,8 +573,7 @@ func (d *Debug) adapters(_ context.Context, _ api.Owner, p adaptersParams) (adap
 		if only != nil && row != only {
 			continue
 		}
-		listed := Row{Name: row.Name, Files: row.Files, Launches: slices.Sorted(maps.Keys(row.Launch))}
-		listed.State, listed.Message = d.usable(row, nil)
+		listed, _ := d.usable(row, nil)
 		result.Adapters = append(result.Adapters, listed)
 	}
 	if only != nil {
@@ -509,11 +602,17 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 
 	row := serving(at)
 	if p.Adapter != "" {
-		named := slices.IndexFunc(Adapters, func(a Adapter) bool { return a.Name == p.Adapter })
-		if named < 0 {
-			return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("adapter is %q; the rows are %s", p.Adapter, rows())}
+		if row, err = named(p.Adapter); err != nil {
+			return outcome{}, err
 		}
-		row = &Adapters[named]
+	}
+	// A package's folder may hold none of the files its tests are in.
+	for i := range Adapters {
+		if row == nil && info.IsDir() && Adapters[i].Launch[p.Kind].Takes == Tests {
+			if _, why := Adapters[i].runner(folder, at, ""); why == "" {
+				row = &Adapters[i]
+			}
+		}
 	}
 	if row == nil && info.IsDir() {
 		return unavailable("", fmt.Sprintf("no debug adapter debugs a file in %s itself, and the folders under it are not looked in: the rows are %s", filepath.ToSlash(p.Path), rows()), ""), nil
@@ -521,17 +620,21 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 	if row == nil {
 		return unavailable("", fmt.Sprintf("no debug adapter debugs %s: the rows are %s", filepath.ToSlash(p.Path), rows()), ""), nil
 	}
-	state, why := d.usable(row, p.Chat)
-	switch state {
-	case "missing":
-		return unavailable(row.Name, row.Name+" is not installed: "+why, ""), nil
-	case "unsupported":
-		return unavailable(row.Name, row.Name+" can't be used yet: "+why, ""), nil
+	listed, command := d.usable(row, p.Chat)
+	if command == nil {
+		return unavailable(row.Name, row.Name+" is not installed: "+listed.Message, ""), nil
 	}
+	l := launching{folder: folder, kind: p.Kind, chat: p.Chat, args: p.Args, breakpoints: p.Breakpoints, stops: p.Stops, anyway: p.Anyway}
 	how, ok := row.Launch[p.Kind]
 	switch {
 	case !ok:
-		return unavailable(row.Name, fmt.Sprintf("%s launches no %s: it launches %s", row.Name, p.Kind, strings.Join(slices.Sorted(maps.Keys(row.Launch)), ", ")), ""), nil
+		return unavailable(row.Name, fmt.Sprintf("%s launches no %s: it launches %s", row.Name, p.Kind, strings.Join(kinds(row), ", ")), ""), nil
+	case how.Takes == Tests:
+		var why string
+		if l.ran, why = row.runner(folder, at, p.Run); why != "" {
+			return unavailable(row.Name, fmt.Sprintf("the tests of %s can't be debugged: %s", filepath.ToSlash(p.Path), why), ""), nil
+		}
+		l.dir, l.run = l.ran.dir, l.ran.run
 	case p.Run != "" && len(how.Run) == 0:
 		return unavailable(row.Name, fmt.Sprintf("%s can't select what a %s runs by name", row.Name, p.Kind), ""), nil
 	case how.Takes == File && info.IsDir():
@@ -539,10 +642,22 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 	case how.Takes == Folder && !info.IsDir():
 		at = filepath.Dir(at)
 	}
+	if l.at = at; l.dir == "" {
+		l.dir = at
+		if how.Takes == File {
+			l.dir = filepath.Dir(at)
+		}
+	}
+	if p.Run != "" && len(how.Run) > 0 {
+		for _, word := range how.Run {
+			l.run = append(l.run, strings.ReplaceAll(word, "{pattern}", p.Run))
+		}
+	}
 
 	// What the folder declares for the row is used once the folder is
 	// trusted, and named when it is not.
 	started, left := *row, ""
+	started.Command = command
 	if d.declares != nil {
 		over, unused, err := d.declares(ctx, folder)
 		if err != nil {
@@ -560,14 +675,14 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		}
 	}
 
-	s, err := d.start(started, how, launching{folder: folder, at: at, kind: p.Kind, chat: p.Chat, run: p.Run, args: p.Args, breakpoints: p.Breakpoints})
+	s, err := d.start(started, how, l)
 	if err != nil {
 		return outcome{}, err
 	}
 	release := s.hold()
 	defer release()
 	if wait == 0 {
-		result := s.outcome(nil, "")
+		result := s.outcome(nil)
 		result.Answer.Declared = left
 		return result, nil
 	}
@@ -577,7 +692,7 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		s.end(End{Why: Asked})
 		return outcome{}, err
 	}
-	values, late := s.evaluated(ctx, p.Evaluate, nil, askedBytes), ""
+	values, late := s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes), ""
 	if timedOut {
 		late = s.late(wait)
 	}
@@ -589,7 +704,7 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 	default:
 		s.end(End{Why: Asked})
 	}
-	result := s.outcome(values, late)
+	result := s.moved(values, late)
 	result.Answer.Declared = left
 	return result, nil
 }
@@ -666,12 +781,12 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 
 		over, late := d.after(wait), ""
 		for range max(p.Count, 1) {
-			unbound, err := s.resume(ctx, command, p.To)
+			unbound, err := s.resume(ctx, command, p.Thread, p.To)
 			if err != nil {
 				return outcome{}, err
 			}
 			if unbound != "" {
-				result := s.outcome(nil, "")
+				result := s.outcome(nil)
 				result.Answer = code.Answer{State: code.Unavailable, Provider: s.row.Name, Reason: unbound + "; nothing ran"}
 				return result, nil
 			}
@@ -689,7 +804,7 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 				break
 			}
 		}
-		return s.outcome(s.evaluated(ctx, p.Evaluate, nil, askedBytes), late), nil
+		return s.moved(s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes), late), nil
 	}
 }
 
@@ -705,14 +820,18 @@ func (d *Debug) evaluate(ctx context.Context, _ api.Owner, p evaluateParams) (ou
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
-	if err := s.atStop(p.Frame); err != nil {
+	t, err := s.atStop(p.Thread)
+	if err != nil {
 		return outcome{}, err
+	}
+	if _, err := s.frameID(t, p.Frame); err != nil {
+		return outcome{}, s.lost(err)
 	}
 	length := askedBytes
 	if p.Length > 0 {
 		length = p.Length
 	}
-	return s.outcome(s.evaluated(ctx, p.Expressions, p.Frame, length), ""), nil
+	return s.outcome(s.evaluated(ctx, p.Expressions, p.Thread, p.Frame, length)), nil
 }
 
 func (d *Debug) stack(ctx context.Context, _ api.Owner, p stackParams) (stackResult, error) {
@@ -724,18 +843,159 @@ func (d *Debug) stack(ctx context.Context, _ api.Owner, p stackParams) (stackRes
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
-	if err := s.atStop(nil); err != nil {
+	t, err := s.atStop(p.Thread)
+	if err != nil {
 		return stackResult{}, err
 	}
-	total, err := s.frames(stackLimit)
+	frames, total, _, err := s.frames(t, stackLimit)
 	if err != nil {
 		return stackResult{}, s.lost(err)
 	}
+	result := stackResult{Folder: s.folder, Frames: make([]Frame, len(frames)), More: total - len(frames), Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
+	for i, held := range frames {
+		result.Frames[i] = held.Frame
+	}
+	return result, nil
+}
+
+func (d *Debug) threads(_ context.Context, _ api.Owner, p sessionParams) (threadsResult, error) {
+	s, err := d.live(p.Session, p.Chat)
+	if err != nil {
+		return threadsResult{}, err
+	}
+	release := s.hold()
+	defer release()
+	s.acting.Lock()
+	defer s.acting.Unlock()
+	if _, err := s.atStop(nil); err != nil {
+		return threadsResult{}, err
+	}
+	s.mu.Lock()
+	parts := slices.DeleteFunc(slices.Clone(s.parts), func(p *part) bool { return p.over })
+	halts := append([]halt{s.current}, s.queue...)
+	s.mu.Unlock()
+
+	type found struct {
+		thread
+		Thread
+	}
+	var all []found
+	for _, p := range parts {
+		listed, err := s.threadsOf(p)
+		if err != nil && p.number == 0 {
+			return threadsResult{}, s.lost(err)
+		}
+		for _, l := range listed {
+			all = append(all, found{thread{part: p, id: l.ID}, Thread{Name: l.Name}})
+		}
+	}
+	order := func(f found) int {
+		if at := slices.IndexFunc(halts, func(h halt) bool { return h.thread == f.thread }); at >= 0 {
+			return at
+		}
+		return len(halts)
+	}
+	slices.SortStableFunc(all, func(a, b found) int { return cmp.Compare(order(a), order(b)) })
+	result := threadsResult{Folder: s.folder, Threads: []Thread{}, More: max(0, len(all)-threadLimit), Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
+	for _, f := range all[:min(len(all), threadLimit)] {
+		t := f.Thread
+		s.mu.Lock()
+		t.ID, t.Status, t.Current = s.number(f.thread), Running, f.thread == s.current.thread
+		if s.status == Stopped && s.halted(f.thread) {
+			t.Status = Stopped
+		}
+		s.mu.Unlock()
+		if at := order(f); at < len(halts) {
+			t.Reason = halts[at].reason
+		}
+		if t.Status == Stopped {
+			frames, total, _, err := s.frames(f.thread, seekFrames)
+			if err != nil {
+				result.Answer.Unchecked = append(result.Answer.Unchecked, code.Unchecked{What: fmt.Sprintf("thread %d", t.ID), Why: "its stack was not read: " + err.Error()})
+			} else {
+				t.Above = ownFrame(frames)
+				for _, frame := range frames[t.Above:min(t.Above+frameLimit, len(frames))] {
+					t.Frames = append(t.Frames, frame.Frame)
+				}
+				t.More = total - t.Above - len(t.Frames)
+			}
+		}
+		result.Threads = append(result.Threads, t)
+	}
+	if len(result.Answer.Unchecked) > 0 {
+		result.Answer.State = code.Partial
+	}
+	return result, nil
+}
+
+func (d *Debug) assign(ctx context.Context, _ api.Owner, p assignParams) (outcome, error) {
+	if p.Name == "" || p.Value == "" {
+		return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: "give the variable's name and a value"}
+	}
+	s, err := d.live(p.Session, p.Chat)
+	if err != nil {
+		return outcome{}, err
+	}
+	release := s.hold()
+	defer release()
+	s.acting.Lock()
+	defer s.acting.Unlock()
+	if _, err := s.atStop(p.Thread); err != nil {
+		return outcome{}, err
+	}
+	var now Value
+	refused := s.row.Name + " does not offer to set a variable"
+	if s.offers.SetVariable {
+		refused = ""
+		now, err = s.assign(ctx, p)
+	}
+	if said, ok := errors.AsType[*refusedError](err); ok {
+		refused = said.Error()
+	} else if err != nil {
+		return outcome{}, s.lost(err)
+	}
+	if refused != "" {
+		result := s.outcome(nil)
+		result.Answer = code.Answer{State: code.Unavailable, Provider: s.row.Name, Reason: refused}
+		return result, nil
+	}
+	return s.outcome([]Value{now}), nil
+}
+
+func (d *Debug) exceptions(_ context.Context, _ api.Owner, p exceptionsParams) (exceptionsResult, error) {
+	s, err := d.live(p.Session, p.Chat)
+	if err != nil {
+		return exceptionsResult{}, err
+	}
+	release := s.hold()
+	defer release()
+	s.acting.Lock()
+	defer s.acting.Unlock()
+	s.mu.Lock()
+	status := s.status
+	s.mu.Unlock()
+	if status == Starting {
+		return exceptionsResult{}, &api.Error{Code: api.CodeConflict, Message: "the session is starting, and its adapter has not said yet what it offers"}
+	}
+	result := exceptionsResult{Exceptions: []Exceptions{}, Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
+	if lacks := s.lacksFilter(p.Stops); lacks != "" {
+		result.Answer.State, result.Answer.Reason = code.Unavailable, lacks+"; nothing was changed"
+	} else if p.Stops != nil {
+		// A part that starts meanwhile takes the new ones, or is told here.
+		s.mu.Lock()
+		s.stops = p.Stops
+		parts := slices.DeleteFunc(slices.Clone(s.parts), func(p *part) bool { return !p.told || p.over })
+		s.mu.Unlock()
+		for _, p := range parts {
+			if err := s.filter(p); err != nil && (p.number == 0 || !errors.Is(err, errGone)) {
+				return exceptionsResult{}, s.lost(s.gave(err))
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	result := stackResult{Folder: s.folder, Frames: make([]Frame, len(s.held)), More: total - len(s.held), Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
-	for i, held := range s.held {
-		result.Frames[i] = held.Frame
+	for _, filter := range s.offers.Filters {
+		result.Exceptions = append(result.Exceptions, Exceptions{Filter: filter.Filter, Label: filter.Label, Description: filter.Description, Stops: slices.Contains(s.stops, filter.Filter)})
 	}
 	return result, nil
 }
@@ -752,7 +1012,8 @@ func (d *Debug) variables(ctx context.Context, _ api.Owner, p variablesParams) (
 	defer release()
 	s.acting.Lock()
 	defer s.acting.Unlock()
-	if err := s.atStop(p.Frame); err != nil {
+	t, err := s.atStop(p.Thread)
+	if err != nil {
 		return variablesResult{}, err
 	}
 	length := askedBytes
@@ -761,9 +1022,13 @@ func (d *Debug) variables(ctx context.Context, _ api.Owner, p variablesParams) (
 	}
 	result := variablesResult{Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
 	if p.Ref != 0 {
-		result.Variables, result.Cut, err = s.inside(ctx, p.Ref, variableLimit, length)
+		in, own, stale := s.refers(p.Ref)
+		if stale != nil {
+			return variablesResult{}, stale
+		}
+		result.Variables, result.Cut, err = s.inside(ctx, in, own, variableLimit, length)
 	} else {
-		result.Variables, result.Cut, err = s.locals(ctx, p.Frame, variableLimit, length)
+		result.Variables, result.Cut, err = s.locals(ctx, t, p.Frame, variableLimit, length)
 	}
 	if refused, ok := errors.AsType[*refusedError](err); ok {
 		return variablesResult{Variables: []Variable{}, Answer: code.Answer{State: code.Unavailable, Provider: s.row.Name, Reason: refused.Error()}}, nil
@@ -786,13 +1051,13 @@ func (d *Debug) breakpoint(ctx context.Context, _ api.Owner, p breakpointParams)
 		if !s.unplace(asked) {
 			return outcome{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("the session has no breakpoint at %s:%d", p.Path, p.Line)}
 		}
-		return s.outcome(nil, ""), nil
+		return s.outcome(nil), nil
 	}
 	unset, err := s.place(ctx, asked)
 	if err != nil {
 		return outcome{}, s.lost(err)
 	}
-	result := s.outcome(nil, "")
+	result := s.outcome(nil)
 	if unset != "" {
 		result.Answer = code.Answer{State: code.Unavailable, Provider: s.row.Name, Reason: unset + "; nothing was set"}
 	}
@@ -805,7 +1070,7 @@ func (d *Debug) stop(_ context.Context, _ api.Owner, p sessionParams) (outcome, 
 		return outcome{}, err
 	}
 	s.end(End{Why: StoppedByOwner})
-	result := s.outcome(nil, "")
+	result := s.outcome(nil)
 	result.Answer = code.Answer{State: code.Complete, Provider: s.row.Name}
 	return result, nil
 }
@@ -823,12 +1088,18 @@ func (d *Debug) why(name string) string {
 }
 
 func (d *Debug) list(_ context.Context, _ api.Owner, p listParams) (listResult, error) {
+	return listResult{Sessions: d.Sessions(p.Chat), Answer: code.Answer{State: code.Complete}}, nil
+}
+
+// Sessions are a chat's sessions, or all there are, sorted by ID, each
+// without its locals, its output and its hits.
+func (d *Debug) Sessions(chat *id.Chat) []Session {
 	d.mu.Lock()
 	sessions := slices.Collect(maps.Values(d.sessions))
 	d.mu.Unlock()
-	result := listResult{Sessions: []Session{}, Answer: code.Answer{State: code.Complete}}
+	all := []Session{}
 	for _, s := range sessions {
-		if p.Chat != nil && s.chat != p.Chat.String() {
+		if chat != nil && s.chat != chat.String() {
 			continue
 		}
 		listed := s.snapshot()
@@ -838,24 +1109,29 @@ func (d *Debug) list(_ context.Context, _ api.Owner, p listParams) (listResult, 
 			brief.Locals, brief.LocalsCut = []Variable{}, 0
 			listed.Stop = &brief
 		}
-		result.Sessions = append(result.Sessions, listed)
+		all = append(all, listed)
 	}
-	slices.SortFunc(result.Sessions, func(a, b Session) int { return strings.Compare(a.ID, b.ID) })
-	return result, nil
+	slices.SortFunc(all, func(a, b Session) int { return strings.Compare(a.ID, b.ID) })
+	return all
 }
 
-func (d *Debug) watch(ctx context.Context, _ api.Owner, p sessionParams, emit func(Session) error) (api.None, error) {
+func (d *Debug) watch(ctx context.Context, _ api.Owner, p watchParams, emit func(Session) error) (api.None, error) {
 	s, err := d.find(p.Session, p.Chat)
 	if err != nil {
 		return api.None{}, err
 	}
 	release := s.hold()
 	defer release()
+	hits := 0
 	for {
 		s.mu.Lock()
 		changed := s.changed
 		s.mu.Unlock()
 		now := s.snapshot()
+		if p.Printed != nil {
+			now = s.following(*p.Printed, &hits)
+			*p.Printed = now.Printed.Next
+		}
 		if err := emit(now); err != nil {
 			return api.None{}, err
 		}

@@ -33,7 +33,7 @@ type message struct {
 	Seq        int            `json:"seq"`
 	Type       string         `json:"type"`
 	Command    string         `json:"command,omitzero"`
-	Arguments  any            `json:"arguments,omitzero"`
+	Arguments  jsontext.Value `json:"arguments,omitzero"`
 	RequestSeq int            `json:"request_seq,omitzero"`
 	Success    bool           `json:"success,omitzero"`
 	Message    string         `json:"message,omitzero"`
@@ -51,10 +51,13 @@ var errGone = errors.New("the adapter is gone")
 
 var variable = regexp.MustCompile(`\{(\w+)\}`)
 
-// connect reads the adapter's messages. A response goes to what asked, and
-// an event or a request of the adapter's to receive, in the order they came.
-func connect(adapter string, from io.Reader, to io.WriteCloser, receive func(message)) *conn {
-	c := &conn{adapter: adapter, to: to, waiting: map[int]chan message{}, done: make(chan struct{})}
+func connect(adapter string, to io.WriteCloser) *conn {
+	return &conn{adapter: adapter, to: to, waiting: map[int]chan message{}, done: make(chan struct{})}
+}
+
+// read reads the adapter's messages. A response goes to what asked, and an
+// event or a request of the adapter's to receive, in the order they came.
+func (c *conn) read(from io.Reader, receive func(message)) {
 	go func() {
 		defer close(c.done)
 		r := bufio.NewReader(from)
@@ -80,7 +83,6 @@ func connect(adapter string, from io.Reader, to io.WriteCloser, receive func(mes
 			}
 		}
 	}()
-	return c
 }
 
 func frame(r *bufio.Reader) ([]byte, error) {
@@ -128,10 +130,22 @@ func (c *conn) send(m message, answer chan message) error {
 	return nil
 }
 
+// ask sends a request, and has the response to it arrive on answer.
+func (c *conn) ask(command string, arguments any) (answer chan message, err error) {
+	m := message{Type: "request", Command: command}
+	if arguments != nil {
+		if m.Arguments, err = json.Marshal(arguments); err != nil {
+			return nil, err
+		}
+	}
+	answer = make(chan message, 1)
+	return answer, c.send(m, answer)
+}
+
 // request sends a request and reads the body of its response into result.
 func (c *conn) request(ctx context.Context, command string, arguments, result any) error {
-	answer := make(chan message, 1)
-	if err := c.send(message{Type: "request", Command: command, Arguments: arguments}, answer); err != nil {
+	answer, err := c.ask(command, arguments)
+	if err != nil {
 		return err
 	}
 	select {
