@@ -18,6 +18,7 @@ export * from "./message-edit-state.ts";
 export * from "./model-catalog.ts";
 export * from "./model-modes.ts";
 export * from "./model-picker.ts";
+export * from "./observation.ts";
 export * from "./open-asks.ts";
 export * from "./part-keys.ts";
 export * from "./plan-limits.ts";
