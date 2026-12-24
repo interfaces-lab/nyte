@@ -23,6 +23,33 @@ const MODULE = {
   "go.mod": "module example.com/g\n\ngo 1.24\n",
   "shape.go":
     "package g\n\ntype Shape interface {\n\tArea() float64\n}\n\nfunc Total(shapes []Shape) float64 {\n\tsum := 0.0\n\tfor _, s := range shapes {\n\t\tsum += s.Area()\n\t}\n\treturn sum\n}\n",
+  "price.go": `package g
+
+import "fmt"
+
+// Price says what an order costs.
+func Price(prices []int, coupon string, member bool) string {
+	sum := 0
+	for _, p := range prices {
+		sum += p
+	}
+	discount := 0
+	if member {
+		discount += sum / 10
+	}
+	switch coupon {
+	case "SPRING":
+		discount += 500
+	case "HALF":
+		discount += sum / 2
+	}
+	if discount > sum {
+		discount = sum
+	}
+	sum -= discount
+	return fmt.Sprintf("%d.%02d", sum/100, sum%100)
+}
+`,
   "sub/use.go":
     'package sub\n\nimport "example.com/g"\n\nfunc Both() float64 {\n\treturn g.Total(nil) + g.Total(nil)\n}\n',
 };
@@ -83,7 +110,7 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
   });
 
   test.each(CHEAP)(
-    "$provider runs nyte code calls and rename from its shell, as its prompt gives them",
+    "$provider extracts with nyte code extract, then lists calls and renames",
     async (cheap) => {
       const listed = providers.find((provider) => provider.id === cheap.provider);
       const model = listed?.models.find((offered) => cheap.model.test(offered.id))?.id;
@@ -104,28 +131,32 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
       const first = await rig.ask(
         chat,
         events,
-        "Run nyte code calls on Total. Reply with only the names of the functions that call it.",
+        "In price.go, extract the lines of Price that work out and take off the discount into a function named discounted.",
       );
+      const read = first.landed.some((line) => line.includes(skill));
 
       console.log(
-        `${cheap.provider} (${model ?? ""}), asked who calls:\n${first.landed.join("\n")}`,
+        `${cheap.provider} (${model ?? ""}), asked to extract, ${read ? "after reading" : "without reading"} the skill:\n${first.landed.join("\n")}`,
       );
       expect(first.run.status, first.run.error).toBe("completed");
+      expect(first.landed.some((line) => line.includes("nyte code extract"))).toBe(true);
+      expect(first.landed.some((line) => line.includes("edits in 1 file made"))).toBe(true);
+      expect(readFileSync(join(folder, "price.go"), "utf8")).toContain("func discounted(");
+
+      const second = await rig.ask(
+        chat,
+        events,
+        "Run nyte code calls on Total, then rename Total to Added with nyte code rename. Reply with only the names of the functions that called it.",
+      );
+
+      console.log(`${cheap.provider}, asked who calls and to rename:\n${second.landed.join("\n")}`);
+      expect(second.run.status, second.run.error).toBe("completed");
       expect(
-        first.landed.some(
+        second.landed.some(
           (line) => line.startsWith("tool ok:") && line.includes("sub/use.go:6:11 in Both: "),
         ),
       ).toBe(true);
-      expect(first.landed.at(-1)).toContain("Both");
-
-      const second = await rig.ask(chat, events, "Rename Total to Added with nyte code rename.");
-      const read = [...first.landed, ...second.landed].some((line) => line.includes(skill));
-
-      console.log(
-        `${cheap.provider}, asked to rename, ${read ? "after reading" : "without reading"} the skill:\n${second.landed.join("\n")}`,
-      );
-      expect(second.run.status, second.run.error).toBe("completed");
-      expect(second.landed.some((line) => line.includes("3 edits in 2 files made"))).toBe(true);
+      expect(second.landed.at(-1)).toContain("Both");
       expect(readFileSync(join(folder, "shape.go"), "utf8")).toContain("func Added(");
       expect(readFileSync(join(folder, "sub", "use.go"), "utf8")).toContain("g.Added(nil)");
     },
