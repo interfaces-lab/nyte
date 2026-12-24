@@ -503,6 +503,12 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Errorf("the name alone answered\n%s\nand with its file\n%s", a, b)
 	}
 
+	// What gopls refuses is answered as it said it.
+	builtin := owner.Call("code.references", params{"folder": dir, "path": "lib/lib.go", "line": 7, "column": 16}).Decode[referenced]("")
+	if want := (code.Answer{State: code.Unavailable, Provider: "gopls", Reason: `gopls: references to builtin "new" are not supported`}); !same(builtin.Answer, want) || len(builtin.References) != 0 {
+		t.Errorf("the references to new, which Go declares, answer %+v, want %+v", builtin, want)
+	}
+
 	status := owner.Call("code.status", params{"folder": dir, "path": "app/main.go"}).Decode[served]("")
 	if len(status.Providers) != 1 || status.Providers[0].Root != dir || !offers(status.Providers[0], "definition", "references", "symbols", "check", "rename") {
 		t.Errorf("the provider of app/main.go is %+v, want gopls for the whole workspace, offering each operation", status.Providers)
