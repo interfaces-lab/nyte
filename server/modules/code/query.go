@@ -71,6 +71,8 @@ type (
 		path []string
 		raw  string
 		kind int
+		// start and end are where all of it is written, its body included.
+		start, end position
 	}
 	target struct {
 		place
@@ -291,19 +293,25 @@ func (q *query) places(server *language.Server, method string, at place, more ma
 		if uri == "" {
 			uri, span = each.TargetURI, cmp.Or(each.TargetSelectionRange, each.TargetRange)
 		}
-		file, ok := language.Path(uri)
+		file, ok := q.file(uri)
 		if !ok || span == nil {
 			continue
-		}
-		// A server may name a file by where the folder's links lead.
-		for _, root := range q.roots[1:] {
-			if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
-				file = filepath.Join(q.folder, rel)
-			}
 		}
 		places = append(places, place{file: file, at: span.Start})
 	}
 	return places, nil
+}
+
+// file is the path a server's URI names, under the folder as the caller
+// wrote it: a server may name a file by where the folder's links lead.
+func (q *query) file(uri string) (string, bool) {
+	file, ok := language.Path(uri)
+	for _, root := range q.roots[1:] {
+		if rel, err := filepath.Rel(root, file); ok && err == nil && filepath.IsLocal(rel) {
+			file = filepath.Join(q.folder, rel)
+		}
+	}
+	return file, ok
 }
 
 // outline asks a server for the symbols of a file, each with the names that
@@ -315,6 +323,7 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 	}
 	type span struct {
 		Start position `json:"start"`
+		End   position `json:"end"`
 	}
 	// A server answers with symbols that hold their children, or with a flat
 	// list where each names its container.
@@ -346,7 +355,8 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 			return fmt.Errorf("the symbol %q has no range", s.Name)
 		}
 		path := slices.Concat(container, parts(s.ContainerName), parts(s.Name))
-		found = append(found, symbol{file: file, at: at.Start, path: path, raw: s.Name, kind: s.Kind})
+		whole := cmp.Or(s.Range, at)
+		found = append(found, symbol{file: file, at: at.Start, path: path, raw: s.Name, kind: s.Kind, start: whole.Start, end: whole.End})
 		for _, child := range s.Children {
 			if err := walk(child, path); err != nil {
 				return err
@@ -749,9 +759,7 @@ func (q *query) mentions(t *target) (mentioned, error) {
 			found.at[file], found.files = at, append(found.files, file)
 		}
 	}
-	for dir, files := range outside {
-		q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(dir)), fmt.Sprintf("outside %s, the root of %s", q.shown(server.Root()), server.Name()))
-	}
+	q.beyond(server, outside)
 	if most := limit(server); len(found.files) > most {
 		q.gap(q.some(found.files[most:]), fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
 		found.files = found.files[:most]
@@ -760,4 +768,12 @@ func (q *query) mentions(t *target) (mentioned, error) {
 		return found, nil
 	}
 	return found, server.Show(found.files...)
+}
+
+// beyond leaves in the query's gaps the packages that hold files a server
+// serves outside its root, where it can't be shown them, each with how many.
+func (q *query) beyond(server *language.Server, outside map[string]int) {
+	for dir, files := range outside {
+		q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(dir)), fmt.Sprintf("outside %s, the root of %s", q.shown(server.Root()), server.Name()))
+	}
 }
