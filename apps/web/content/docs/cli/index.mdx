@@ -298,7 +298,7 @@ complete: 4 edits in 3 files made
 | `signature` | `--remove` and `--order` take parameters by name or number; `--unused` removes the one at a place   |
 | `act`       | `--kind <KIND>` as `actions` lists it; `--title <TITLE>`; `--input <NAME>=<VALUE>` for what it asks |
 
-An edit that is `unavailable` says what would change the answer. When the language server needs an option, the line names it. When a range offers several actions, as statements in a method can be extracted to a function or to a method, each is a row and `--kind` takes one. A refusal is printed in the language server's words.
+An edit that is `unavailable` says what would change the answer. When the language server needs an option, the line names it. When a range offers several actions, as statements in a method can be extracted to a function or to a method, each is a row and `--kind` takes one. A refusal is printed in the language server's words. Code that is as asked already, as a function whose `--order` is the one it has, answers `complete: nothing to change`; an edit the language server passes over, as gopls does `--results`, is `unavailable`.
 
 ```sh
 $ nyte code move shapes.go:Describe
@@ -383,7 +383,7 @@ main.go:11:46 vulnerability GO-2022-1059 golang.org/x/text v0.3.0, fixed in v0.3
 complete: 2 upgrades, 2 vulnerabilities in go.mod
 ```
 
-`nyte code upgrade <MODULE> <VERSION>` edits the manifest, and what goes with it, to ask for that version, and `nyte code tidy` edits them to what the code needs. Both take `--plan`, `--expect <ID>`, and `--partial`. A path before the module names the project where a folder has several. With none, a folder that has no manifest in it or above it answers `unavailable` and lists the ones under it.
+`nyte code upgrade <MODULE> <VERSION>` edits the manifest, and what goes with it, to ask for that version, and `nyte code tidy` edits them to what the code needs. Where the manifest is so already, both answer `complete: nothing to change`. Both take `--plan`, `--expect <ID>`, and `--partial`. A path before the module names the project where a folder has several. With none, a folder that has no manifest in it or above it answers `unavailable` and lists the ones under it.
 
 ```sh
 $ nyte code upgrade golang.org/x/text v0.3.8

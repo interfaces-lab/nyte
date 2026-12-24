@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -154,6 +155,11 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "move")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
 		return changed{Changes: []Change{}, Answer: q.lacks(t.server, refers)}, nil
+	}
+	// Asked to move a declaration to the file it is in, gopls takes away
+	// imports that file needs.
+	if p.To != "" && filepath.Join(q.folder, p.To) == t.file {
+		return q.unchanged(t.server, p.planParams)
 	}
 	// A move changes the uses that then reach the symbol another way, so
 	// the provider is brought to load every file that could use it.
@@ -384,6 +390,9 @@ reading:
 			parameters = append(parameters, written)
 		}
 	}
+	// Every parameter where it is, with nothing else asked for, is how the
+	// function already is.
+	d.already = len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
 	d.values = map[string]any{"location": map[string]any{"uri": language.URI(t.file), "range": d.at}, "parameters": parameters}
 	if p.Results != nil {
 		results := make([]any, len(p.Results))

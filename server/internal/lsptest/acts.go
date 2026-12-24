@@ -388,6 +388,9 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(map[string]any
 			}
 			for n, line := range required {
 				if fields := strings.Fields(line); len(fields) == 3 && fields[1] == wanted {
+					if fields[2] == version {
+						return nil, "", true
+					}
 					return depend([]any{textEdit(n, 0, n, len(line), "require "+wanted+" "+version)}, summed+wanted+" "+version+" h1:fake\n")
 				}
 			}

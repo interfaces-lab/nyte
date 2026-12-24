@@ -377,6 +377,16 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 			t.Errorf("the answer is %+v, want it unavailable because %s", got, what)
 		}
 	}
+	// Asked for what is there already, nothing is to change. gopls answers
+	// the parameters with no change, and is not asked for the move.
+	for what, got := range map[string]acted{
+		"the parameters in the order they have": call("code.signature", params{"symbol": "Total", "order": []string{"price", "2", "label"}}),
+		"a move to the file it is in":           call("code.move", params{"symbol": "Describe", "to": "./shapes.go"}),
+	} {
+		if got.Applied || len(got.Changes) != 0 || got.Leaves != "" || got.Answer.State == code.Unavailable || got.Answer.Checked != "nothing is to change" {
+			t.Errorf("%s answers %+v, want nothing to change", what, got)
+		}
+	}
 	if taken := call("code.extract", params{"path": "price.go", "line": 8, "column": 2, "end_line": 14, "end_column": 3, "name": "Total"}); taken.Applied || taken.Answer.State != code.Unavailable || !strings.Contains(taken.Answer.Reason, "renaming this func \"newFunction\" to \"Total\"") || !strings.Contains(taken.Answer.Reason, "conflicts with func in same block") {
 		t.Errorf("extracting to a name that is taken answers %+v, want what gopls said of the name", taken)
 	}
