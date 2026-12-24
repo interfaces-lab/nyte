@@ -434,10 +434,7 @@ func (q *query) locationIn(lines []string, at place) Location {
 }
 
 func (q *query) location(server *language.Server, at place) Location {
-	lines, err := q.lines(server, at.file)
-	if err != nil {
-		lines = nil
-	}
+	lines, _ := q.lines(server, at.file) // a location without its line's text is still a location
 	return q.locationIn(lines, at)
 }
 
@@ -790,12 +787,10 @@ func (q *query) unread() string {
 	return "\nNot read: " + strings.Join(notes, "; ")
 }
 
-type unresolvedNameError struct {
+type unresolved struct {
 	several []string
 	passed  bool
 }
-
-func (e *unresolvedNameError) Error() string { return "unresolved symbol name" }
 
 func (q *query) target(p symbolParams) (*target, error) {
 	cursor := p.Path != "" || p.Line != 0 || p.Column != 0
@@ -892,25 +887,21 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 		}
 	}
 	// Try resolving symbols absent from outlines via uses, search, or embedded members.
-	var unresolved *unresolvedNameError
+	var missing unresolved
 	if len(exact) == 0 && path == "" {
-		t, err := q.targetOutsideOutline(name, want)
-		if t != nil {
-			return t, nil
+		t, u, err := q.targetOutsideOutline(name, want)
+		if t != nil || err != nil {
+			return t, err
 		}
-		if u, ok := errors.AsType[*unresolvedNameError](err); ok {
-			unresolved = u
-		} else if err != nil {
-			return nil, err
-		}
+		missing = u
 	}
 	switch len(exact) {
 	case 0:
-		if unresolved != nil && len(unresolved.several) > 0 {
-			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(unresolved.several), strings.Join(unresolved.several, "\n"), q.unread())}
+		if len(missing.several) > 0 {
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(missing.several), strings.Join(missing.several, "\n"), q.unread())}
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
-		if unresolved != nil && unresolved.passed {
+		if missing.passed {
 			message += fmt.Sprintf(", and not every place .%s is written was asked about: address it by the path, line and column of one", last)
 		}
 		if inside := slices.DeleteFunc(found, func(s symbol) bool { return !near(s) }); len(inside) > 0 {
@@ -934,17 +925,17 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 	return &target{place: one.place, server: server, name: last, declared: true}, nil
 }
 
-func (q *query) targetOutsideOutline(name string, want []string) (*target, error) {
-	if t, err := q.targetByUse(name, want); t != nil || err != nil {
-		return t, err
+func (q *query) targetOutsideOutline(name string, want []string) (*target, unresolved, error) {
+	if t, u, err := q.targetByUse(name, want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+		return t, u, err
 	}
-	if t, err := q.targetBySearch(name, want); t != nil || err != nil {
-		return t, err
+	if t, u, err := q.targetBySearch(name, want); t != nil || len(u.several) > 0 || u.passed || err != nil {
+		return t, u, err
 	}
 	if len(want) > 1 {
 		return q.member(want)
 	}
-	return nil, nil
+	return nil, unresolved{}, nil
 }
 
 // distinct collapses duplicate symbols (such as re-exports or overloads)

@@ -300,14 +300,13 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 			},
 		})
 	}
-	s, err := q.spot(placeParams{Folder: p.Folder, Path: p.Path, Line: p.Line, Column: p.Column})
+	file, server, at, err := q.spot(placeParams{Folder: p.Folder, Path: p.Path, Line: p.Line, Column: p.Column})
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
 	}
-	file, server, at := s.file, s.server, s.at
 	if server.Operation("fix").Kinds == nil {
 		return changed{Answer: q.unoffered(server, "fix")}, nil
 	}

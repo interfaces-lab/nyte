@@ -197,38 +197,32 @@ const (
 	toSome
 )
 
-type spot struct {
-	file   string
-	server *language.Server
-	at     span
-}
-
-func (q *query) spot(p placeParams) (spot, error) {
+func (q *query) spot(p placeParams) (file string, server *language.Server, at span, err error) {
 	if p.EndLine == 0 && p.EndColumn == 0 {
 		p.EndLine, p.EndColumn = p.Line, p.Column
 	}
 	if !filepath.IsLocal(p.Path) || p.Line < 1 || p.Column < 1 || p.EndLine < p.Line || p.EndColumn < 1 || p.EndLine == p.Line && p.EndColumn < p.Column {
-		return spot{}, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, a line and a column counted from 1, and an end, when there is one, at or after them"}
+		return "", nil, span{}, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, a line and a column counted from 1, and an end, when there is one, at or after them"}
 	}
-	file := filepath.Join(q.folder, p.Path)
-	server, err := q.serve(file)
+	file = filepath.Join(q.folder, p.Path)
+	server, err = q.serve(file)
 	if err != nil {
-		return spot{}, err
+		return "", nil, span{}, err
 	}
 	if err := q.present(file); err != nil {
-		return spot{}, err
+		return "", nil, span{}, err
 	}
 	lines, err := q.lines(server, file)
 	if err != nil {
-		return spot{}, err
+		return "", nil, span{}, err
 	}
-	at := span{Start: position{Line: p.Line - 1, Character: p.Column - 1}, End: position{Line: p.EndLine - 1, Character: p.EndColumn - 1}}
+	at = span{Start: position{Line: p.Line - 1, Character: p.Column - 1}, End: position{Line: p.EndLine - 1, Character: p.EndColumn - 1}}
 	for _, end := range []position{at.Start, at.End} {
 		if end.Line >= len(lines) || end.Character > units(lines[end.Line]) {
-			return spot{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.rel(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
+			return "", nil, span{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.rel(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
 		}
 	}
-	return spot{file: file, server: server, at: at}, nil
+	return file, server, at, nil
 }
 
 func (q *query) where(file string, at span) string {
@@ -657,7 +651,14 @@ func (q *query) made(d doing) (madeEdit, *changed, error) {
 		err     error
 	)
 	if row.Command != "" {
-		run, stopped, err = q.commandOf(d)
+		if !commands.offeredBy(server) {
+			return madeEdit{}, &changed{Answer: q.lacks(server, commands)}, nil
+		}
+		args, err := filled(row.Arguments, d.values)
+		if err != nil {
+			return madeEdit{}, nil, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+		}
+		run = command{Command: row.Command, Arguments: args}
 	} else {
 		var picked offer
 		picked, row, stopped, err = q.pickAction(d)
@@ -678,9 +679,15 @@ func (q *query) made(d doing) (madeEdit, *changed, error) {
 		}
 		return madeEdit{edit: edit, row: row, already: d.already}, nil, nil
 	}
-	run, stopped, err = q.answerInputs(d, run)
-	if err != nil || stopped != nil {
-		return madeEdit{}, stopped, err
+	run, wrong, err := q.answered(d, run)
+	if refused(err) {
+		return madeEdit{}, new(q.none(server, refusalText(err))), nil
+	}
+	if err != nil {
+		return madeEdit{}, nil, err
+	}
+	if len(wrong) > 0 {
+		return madeEdit{}, new(q.inputsNeeded(server, wrong)), nil
 	}
 	return q.runForEdit(d, run)
 }
@@ -689,17 +696,6 @@ func (q *query) inputsNeeded(server *language.Server, wrong []Input) changed {
 	because := q.none(server, fmt.Sprintf("%s needs %s that the call does not give, or gives as it does not take it; inputs says which", server.Name(), count(len(wrong), "input")))
 	because.Inputs = wrong
 	return because
-}
-
-func (q *query) commandOf(d doing) (command, *changed, error) {
-	if !commands.offeredBy(d.server) {
-		return command{}, &changed{Answer: q.lacks(d.server, commands)}, nil
-	}
-	args, err := filled(d.row.Arguments, d.values)
-	if err != nil {
-		return command{}, nil, fmt.Errorf("the arguments of %s are not JSON: %w", d.row.Command, err)
-	}
-	return command{Command: d.row.Command, Arguments: args}, nil, nil
 }
 
 func (q *query) pickAction(d doing) (offer, language.Operation, *changed, error) {
@@ -812,20 +808,6 @@ func (q *query) actionEdit(server *language.Server, picked offer) (*language.Edi
 		return nil, *picked.command, nil, nil
 	}
 	return edit, command{}, nil, nil
-}
-
-func (q *query) answerInputs(d doing, run command) (command, *changed, error) {
-	run, wrong, err := q.answered(d, run)
-	if refused(err) {
-		return command{}, new(q.none(d.server, refusalText(err))), nil
-	}
-	if err != nil {
-		return command{}, nil, err
-	}
-	if len(wrong) > 0 {
-		return command{}, new(q.inputsNeeded(d.server, wrong)), nil
-	}
-	return run, nil, nil
 }
 
 func (q *query) runForEdit(d doing, run command) (madeEdit, *changed, error) {
@@ -1090,14 +1072,13 @@ func rewritten(before, after string) []language.TextEdit {
 func (c *Code) actions(ctx context.Context, _ api.Owner, p actionsParams) (actionsResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	s, err := q.spot(p.placeParams)
+	file, server, at, err := q.spot(p.placeParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return actionsResult{Answer: because}, nil
 	}
 	if err != nil {
 		return actionsResult{}, err
 	}
-	file, server, at := s.file, s.server, s.at
 	if !acts.offeredBy(server) {
 		return actionsResult{Answer: q.lacks(server, acts)}, nil
 	}
@@ -1129,14 +1110,13 @@ func (c *Code) act(ctx context.Context, _ api.Owner, p actParams) (changed, erro
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	s, err := q.spot(p.placeParams)
+	file, server, at, err := q.spot(p.placeParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
 	}
-	file, server, at := s.file, s.server, s.at
 	var rows []language.Operation
 	for _, name := range server.Operations("") {
 		rows = append(rows, server.Operation(name))

@@ -98,14 +98,13 @@ func (q *query) unoffered(server *language.Server, name string) Answer {
 func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	s, err := q.spot(p.placeParams)
+	file, server, at, err := q.spot(p.placeParams)
 	if because, ok := unavailableAnswer(err); ok {
 		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
 	}
-	file, server, at := s.file, s.server, s.at
 	names := server.Operations("extract")
 	if len(names) == 0 {
 		return changed{Answer: q.unoffered(server, "extract")}, nil
