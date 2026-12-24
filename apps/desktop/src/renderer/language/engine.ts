@@ -1,4 +1,3 @@
-import type { Connection } from "@nyte-ai/sdk/connect";
 import type { CodeAnswer, CodeSymbol } from "@nyte-ai/sdk/server";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
 import {
@@ -7,7 +6,6 @@ import {
   lookupReferences,
   requestDocumentSymbols,
   requestRename,
-  requestWorkspaceSymbols,
 } from "./lsp-fallback.ts";
 import {
   applyWorkspaceEdit,
@@ -23,7 +21,7 @@ import type {
   LspPositionRequest,
   LspRange,
 } from "./lsp.ts";
-import type { DocumentSymbol, WorkspaceSymbolItem } from "./symbols.ts";
+import type { DocumentSymbol } from "./symbols.ts";
 
 /**
  * How much of a question the server's code engine (`code.*`) checked. The editor asks it the
@@ -42,13 +40,6 @@ export interface Outlined {
   readonly answer?: Answer;
 }
 
-export interface SymbolsFound {
-  readonly items: readonly WorkspaceSymbolItem[];
-  /** How many symbols matched, of which `items` has the first. */
-  readonly total: number;
-  readonly answer?: Answer;
-}
-
 export type Renamed =
   | { readonly kind: "applied" }
   | { readonly kind: "nothing" }
@@ -61,12 +52,6 @@ export type Renamed =
       readonly files: number;
       readonly answer: Answer;
     };
-
-/** How many symbols a search lists. The engine answers every match, in path order. */
-export const SYMBOLS_SHOWN = 200;
-
-/** What a symbol search says against a server without the engine, with no file to ask through. */
-export const SYMBOLS_NEED_FILE = "Open a source file to search its project's symbols";
 
 const UNCHECKED_NAMED = 3;
 
@@ -229,53 +214,6 @@ export async function readOutline(input: LspFileRequest): Promise<Outlined> {
   );
 
   return { symbols: outlineRows(found.symbols), answer: found.answer };
-}
-
-function symbolRank(name: string, query: string): number {
-  const lower = name.toLowerCase();
-  const wanted = query.slice(query.lastIndexOf(".") + 1);
-
-  return lower === wanted ? 0 : lower.startsWith(wanted) ? 1 : 2;
-}
-
-/**
- * The symbols under the folder whose name path has the query in it. `path` is a file whose
- * language server a server without the engine asks instead, which then answers for that
- * server's loaded projects only.
- */
-export async function searchSymbols(input: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly path: string | undefined;
-  readonly query: string;
-  readonly signal?: AbortSignal;
-}): Promise<SymbolsFound> {
-  if (!input.connection.supports("code.symbols")) {
-    if (input.path === undefined) throw new Error(SYMBOLS_NEED_FILE);
-    const items = await requestWorkspaceSymbols({ ...input, path: input.path });
-
-    return { items, total: items.length };
-  }
-  const found = await input.connection.call(
-    "code.symbols",
-    { folder: input.folder, query: input.query },
-    callOptions(input),
-  );
-  const query = input.query.toLowerCase();
-  const items = found.symbols
-    .map((row, index) => ({ row, index, rank: symbolRank(row.name, query) }))
-    .toSorted((one, two) => one.rank - two.rank || one.index - two.index)
-    .slice(0, SYMBOLS_SHOWN)
-    .map(({ row }) => ({
-      name: row.name,
-      kind: symbolKind(row.kind),
-      container: row.container ?? "",
-      path: row.path,
-      line: row.line,
-      column: row.column,
-    }));
-
-  return { items, total: found.symbols.length, answer: found.answer };
 }
 
 /**

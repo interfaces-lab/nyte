@@ -115,6 +115,42 @@ function parseDocumentHighlights(raw: unknown): readonly DocumentHighlightItem[]
   });
 }
 
+export interface WorkspaceSymbolItem {
+  readonly name: string;
+  readonly kind: SymbolKindName;
+  readonly container: string;
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+}
+
+function parseWorkspaceSymbols(raw: unknown, folder: string): readonly WorkspaceSymbolItem[] {
+  if (!Array.isArray(raw)) return [];
+
+  return raw.flatMap((entry) => {
+    if (!objectRecord(entry) || typeof entry["name"] !== "string" || entry["name"] === "") {
+      return [];
+    }
+    const location = entry["location"];
+    if (!objectRecord(location) || typeof location["uri"] !== "string") return [];
+    const path = fileUriToRelative(location["uri"], folder);
+    if (path === undefined) return [];
+    const start = parseRange(location["range"])?.start ?? { line: 0, character: 0 };
+    const rawKind = entry["kind"];
+
+    return [
+      {
+        name: entry["name"],
+        kind: typeof rawKind === "number" ? (SYMBOL_KINDS[rawKind - 1] ?? "variable") : "variable",
+        container: typeof entry["containerName"] === "string" ? entry["containerName"] : "",
+        path,
+        line: start.line + 1,
+        column: start.character + 1,
+      },
+    ];
+  });
+}
+
 export interface LinkedEditingRanges {
   readonly ranges: readonly LspRange[];
   readonly wordPattern: RegExp | undefined;
@@ -246,6 +282,15 @@ export async function lookupTargets(
 ): Promise<readonly DefinitionTarget[]> {
   return parseLocationTargets(
     await languageCall(input, `textDocument/${kind}`, positionParams(input)),
+    input.folder,
+  );
+}
+
+export async function requestWorkspaceSymbols(
+  input: LspFileRequest & { readonly query: string },
+): Promise<readonly WorkspaceSymbolItem[]> {
+  return parseWorkspaceSymbols(
+    await languageCall(input, "workspace/symbol", { query: input.query }),
     input.folder,
   );
 }

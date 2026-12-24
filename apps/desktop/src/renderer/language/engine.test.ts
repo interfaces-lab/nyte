@@ -9,8 +9,6 @@ import {
   outlineRows,
   readOutline,
   renameSymbol,
-  searchSymbols,
-  SYMBOLS_SHOWN,
   unavailableReason,
   uncheckedNote,
 } from "./engine.ts";
@@ -435,101 +433,6 @@ describe("outline", () => {
       ],
     });
     expect(before.calls.map((call) => call.method)).toEqual(["language.request"]);
-  });
-});
-
-describe("symbol search", () => {
-  test("asks code.symbols for the folder, puts the names that are the query first and cuts a long list", async () => {
-    const many = Array.from({ length: SYMBOLS_SHOWN + 40 }, (_, index) =>
-      row(`requestThing${String(index)}`, "function", [index + 1, 1, index + 1, 9], {
-        path: "lib/many.ts",
-      }),
-    );
-    const partial: CodeAnswer = {
-      state: "partial",
-      checked: "153 files read",
-      unchecked: [{ what: "apps/web/public/twin.js", why: "over 512 KiB" }],
-    };
-    const { connection, calls } = server({
-      engine: true,
-      answer: () => ({
-        symbols: [
-          ...many,
-          row("Request", "method", [377, 20, 380, 2], {
-            path: "server/modules/language/language.go",
-            container: "Language",
-          }),
-        ],
-        answer: partial,
-      }),
-    });
-    const found = await searchSymbols({
-      connection,
-      folder: FOLDER,
-      path: undefined,
-      query: "Language.Request",
-    });
-
-    expect(calls).toEqual([
-      { method: "code.symbols", params: { folder: FOLDER, query: "Language.Request" } },
-    ]);
-    expect(found.items).toHaveLength(SYMBOLS_SHOWN);
-    expect(found.total).toBe(SYMBOLS_SHOWN + 41);
-    expect(found.items[0]).toEqual({
-      name: "Request",
-      kind: "method",
-      container: "Language",
-      path: "server/modules/language/language.go",
-      line: 377,
-      column: 20,
-    });
-    expect(found.items[1]?.name).toBe("requestThing0");
-    expect(found.answer).toEqual(partial);
-  });
-
-  test("a server without code.* is asked workspace/symbol through the open file, and has none to ask without one", async () => {
-    const { connection, calls } = server({
-      engine: false,
-      answer: () => ({
-        result: [
-          {
-            name: "extensionHost",
-            kind: 12,
-            containerName: "",
-            location: { uri: uri(DECLARED), range: span(24, 16, 29) },
-          },
-        ],
-      }),
-    });
-    const found = await searchSymbols({ connection, folder: FOLDER, path: DECLARED, query: "ext" });
-
-    expect(calls).toEqual([
-      {
-        method: "language.request",
-        params: {
-          folder: FOLDER,
-          path: DECLARED,
-          method: "workspace/symbol",
-          params: { query: "ext" },
-        },
-      },
-    ]);
-    expect(found).toEqual({
-      items: [
-        {
-          name: "extensionHost",
-          kind: "function",
-          container: "",
-          path: DECLARED,
-          line: 25,
-          column: 17,
-        },
-      ],
-      total: 1,
-    });
-    await expect(
-      searchSymbols({ connection, folder: FOLDER, path: undefined, query: "ext" }),
-    ).rejects.toThrow("Open a source file to search its project's symbols");
   });
 });
 
