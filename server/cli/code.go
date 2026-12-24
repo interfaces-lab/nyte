@@ -186,12 +186,17 @@ type codeResult struct {
 	// Outside counts the rows of a hierarchy in files that are not the
 	// folder's own.
 	Outside int `json:"outside"`
+	// shared is how many symbols the rows are the uses of, when several of the
+	// name that was asked about share their uses.
+	shared int
 	// Actions and Inputs say why an edit is unavailable: the actions there
 	// were to take when it was not one, and what the provider asked for.
 	Actions []codeRow      `json:"actions"`
 	Inputs  []codeInput    `json:"inputs"`
 	Leaves  string         `json:"leaves"`
 	Result  jsontext.Value `json:"result"`
+	// shown is an answer of code.show.
+	shown shownCode
 }
 
 // codeQuestion is one call of the engine and how its answer reads.
@@ -211,6 +216,9 @@ type codeQuestion struct {
 	asked string
 	// outside asks for the rows in files that are not the folder's own too.
 	outside bool
+	// uses says the rows are uses of the symbol, and a name that several
+	// symbols share is asked about at each of them.
+	uses bool
 	// edit says how a question that ends in an edit was asked.
 	edit *codeEdit
 }
@@ -267,11 +275,12 @@ func codeCommand(e *env) *cobra.Command {
 			func(s codeScope) codeQuestion {
 				return codeQuestion{method: "code.definition", rows: "definitions", line: s.place, found: s.found("definition", "under "+s.shown(""))}
 			}),
+		e.showCommand(),
 		e.symbolAction("refs", "List every place a symbol is used, and its declaration",
 			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, as after an import that renames\nit, can be missing.",
 			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure",
 			func(s codeScope) codeQuestion {
-				return codeQuestion{method: "code.references", rows: "references", line: s.place, found: s.found("reference", "under "+s.shown(""))}
+				return codeQuestion{method: "code.references", rows: "references", uses: true, line: s.place, found: s.found("reference", "under "+s.shown(""))}
 			}),
 		e.implsCommand(),
 		e.callsCommand(),
@@ -336,17 +345,6 @@ func codeCommand(e *env) *cobra.Command {
 	return code
 }
 
-// symbolAction is a command that asks one method about one symbol.
-func (e *env) symbolAction(name, short, long, example string, ask func(codeScope) codeQuestion) *cobra.Command {
-	return e.codeAction(name+" <SYMBOL>", short, long+"\n\n"+symbolHelp+"\n\n"+answerHelp, example, one("a symbol"),
-		func(s codeScope, args []string) (q codeQuestion, err error) {
-			q = ask(s)
-			q.params, err = s.address(args[0])
-			q.asked = args[0]
-			return q, err
-		})
-}
-
 const outsideHelp = `Rows are listed for the folder's own files. The ones in other files, outside
 the folder as in a library, or ignored by git in it as under node_modules,
 are counted in the last line, and --outside lists them too, last.`
@@ -397,7 +395,7 @@ func (e *env) callsCommand() *cobra.Command {
 					return fmt.Sprintf("%s, %d outside %s", counted(len(r.rows), "callee"), r.Outside, s.shown(""))
 				}}
 			}
-			return codeQuestion{method: "code.callers", rows: "callers", line: s.call, found: s.reach("call", &wanted), outside: wanted}
+			return codeQuestion{method: "code.callers", rows: "callers", uses: true, line: s.call, found: s.reach("call", &wanted), outside: wanted}
 		}), &wanted)
 	cmd.Flags().BoolVar(&callees, "callees", false, "list what the symbol calls, not the calls of it")
 	takes := cmd.Args
@@ -826,13 +824,18 @@ func (e *env) ask(cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, 
 	return r, nil
 }
 
-// show prints an answer, and ends the command by how much the answer says
-// was checked.
-func (e *env) show(q codeQuestion, r codeResult, limit int) (err error) {
+// show prints an answer.
+func (e *env) show(q codeQuestion, r codeResult, limit int) error {
+	return e.print(r, q.text(r, limit))
+}
+
+// print writes an answer, as text or as the server gave it, and ends the
+// command by how much the answer says was checked.
+func (e *env) print(r codeResult, text string) (err error) {
 	if e.json {
 		err = e.printJSON(r.raw)
 	} else {
-		_, err = fmt.Fprint(e.stdout, q.text(r, limit))
+		_, err = fmt.Fprint(e.stdout, text)
 	}
 	switch {
 	case err != nil:
@@ -908,6 +911,9 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 	}
 	out.WriteString(r.Answer.left(limit, func(path string) string { return path }))
 	out.WriteString(r.Answer.State + ": " + q.found(r))
+	if r.shared > 0 {
+		fmt.Fprintf(&out, "; its %d declarations share their uses, as an interface's method and what implements it do", r.shared)
+	}
 	if left != "" {
 		out.WriteString("; " + left + ", --all prints every row")
 	}
@@ -966,6 +972,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 		}
 		return &failure{
 			reason:   failed.reason,
+			refused:  failed.refused,
 			headline: "Can't choose a symbol: " + printable(several),
 			rows:     listed,
 			next:     []step{{label: "Address one of them", argv: append(command, address)}},
@@ -974,6 +981,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 	case failed.refused.Code == api.CodeNotFound && q.asked != "":
 		return &failure{
 			reason:   failed.reason,
+			refused:  failed.refused,
 			headline: "Can't find the symbol " + printable(q.asked),
 			rows:     append([]row{{"Server reported", printable(said)}}, listed...),
 			next:     []step{{label: "Look for it by part of its name", argv: []string{"nyte", "code", "symbols", name[strings.LastIndexByte(name, '.')+1:]}}},
@@ -987,6 +995,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 		}
 		return &failure{
 			reason:   failed.reason,
+			refused:  failed.refused,
 			headline: "Couldn't make the edit: the Nyte server found a conflict",
 			rows:     []row{{"Server reported", printable(said)}},
 			next:     []step{next},
@@ -994,6 +1003,7 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 	}
 	return &failure{
 		reason:   failed.reason,
+		refused:  failed.refused,
 		headline: failed.headline,
 		rows:     append([]row{{"Server reported", printable(said)}}, listed...),
 		next:     []step{{label: "See what it takes", argv: append(command, "--help")}},

@@ -124,7 +124,33 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 	}
 }
 
-func TestANameSeveralSymbolsShareIsRefusedWithEachOnItsOwnLine(t *testing.T) {
+func TestSeveralSymbolsAreGroupsWithTheirOwnStateAndOneLastLine(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, hosts)
+	lsptest.Install(t, repo, "typescript-language-server")
+	home, app := serve(t), filepath.Join(repo, "app")
+
+	for _, tc := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		{[]string{"code", "refs", "Box.open", "../lib/host.ts:host"}, "== Box.open: complete: 2 references in 2 files under ..\nmain.ts:3:9 use Box.open\n../lib/host.ts:3:7 declaration: def open\n== ../lib/host.ts:host: complete: 3 references in 2 files under ..\nmain.ts:2:5 use host\n../lib/host.ts:1:5 declaration: def host\n../lib/host.ts:4:5 use host\ncomplete: 2 symbols\n", 0},
+		{[]string{"code", "show", "open", "nowhere"}, "== open: complete: 1 declaration\n../lib/host.ts:3 method Box.open\n  def open\n== nowhere: no symbol is named nowhere in the 0 files that mention it\npartial: 2 symbols; not all of: nowhere\n", 4},
+		{[]string{"code", "show", "open", "--refs"}, "../lib/host.ts:3 method Box.open\n  def open\nmain.ts:3 use Box.open\ncomplete: 1 declaration; 1 use in 1 place under ..\n", 0},
+	} {
+		if stdout, stderr, code := runIn(t, app, home, tc.args...); stdout != tc.want || stderr != "" || code != tc.code {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit %d and\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
+		}
+	}
+	if _, stderr, code := runIn(t, app, home, "code", "show", "nowhere"); code != 1 || !strings.HasPrefix(stderr, "Error: Can't find the symbol nowhere\n") {
+		t.Errorf("nyte code show nowhere = exit %d, stderr\n%s\nwant exit 1 and that there is none", code, stderr)
+	}
+}
+
+func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *testing.T) {
 	t.Parallel()
 
 	repo := gittest.New(t).Dir
@@ -133,9 +159,23 @@ func TestANameSeveralSymbolsShareIsRefusedWithEachOnItsOwnLine(t *testing.T) {
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	stdout, stderr, code := runIn(t, app, home, "code", "refs", "host")
-	want := "Error: Can't choose a symbol: host names 2 symbols\n  Matches         other.ts:1:5 function host\n                  ../lib/host.ts:1:5 function host\n\n  Address one of them:\n    nyte code refs <PATH>:host\n"
+	want := "== host at other.ts:1:5: complete: 2 references in 1 file under ..\nother.ts:1:5 declaration: def host\nother.ts:2:5 use host\n== host at ../lib/host.ts:1:5: complete: 3 references in 2 files under ..\nmain.ts:2:5 use host\n../lib/host.ts:1:5 declaration: def host\n../lib/host.ts:4:5 use host\ncomplete: 2 symbols\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("nyte code refs host = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", code, stderr, stdout, want)
+	}
+	stdout, stderr, code = runIn(t, app, home, "code", "show", "host", "--refs")
+	want = "== host at other.ts:1:5: complete: 1 declaration; 1 use in 1 place under ..\nother.ts:1 function host\ndef host\nother.ts:2 use host\n== host at ../lib/host.ts:1:5: complete: 1 declaration; 2 uses in 2 places under ..\n../lib/host.ts:1 function host\ndef host\nmain.ts:2 use host\n../lib/host.ts:4 use host\ncomplete: 2 symbols\n"
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("nyte code show host --refs = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", code, stderr, stdout, want)
+	}
+	if _, stderr, code = runIn(t, app, home, "code", "rename", "host", "guest"); code != 2 || !strings.HasPrefix(stderr, "Error: Can't choose a symbol: host names 2 symbols\n") {
+		t.Errorf("nyte code rename host = exit %d, stderr\n%s\nwant exit 2: an edit never takes a name for several symbols", code, stderr)
+	}
+
+	stdout, stderr, code = runIn(t, app, home, "code", "def", "host")
+	want = "Error: Can't choose a symbol: host names 2 symbols\n  Matches         other.ts:1:5 function host\n                  ../lib/host.ts:1:5 function host\n\n  Address one of them:\n    nyte code def <PATH>:host\n"
 	if code != 2 || stdout != "" || stderr != want {
-		t.Errorf("nyte code refs host = exit %d, stdout %q, stderr\n%s\nwant exit 2 and\n%s", code, stdout, stderr, want)
+		t.Errorf("nyte code def host = exit %d, stdout %q, stderr\n%s\nwant exit 2 and\n%s", code, stdout, stderr, want)
 	}
 
 	_, stderr, code = runIn(t, app, home, "code", "def", "host", "--json")
