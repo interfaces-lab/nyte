@@ -341,6 +341,28 @@ func TestCoverCountsTheStatementsTheTestsRanAndUncoveredListsTheLinesTheyDidNot(
 	differ(t, "what was not checked for a file the run did not measure", unchecked(other.Answer), []string{"sub/s.go (no run measured its coverage)"})
 }
 
+func TestASuiteThatPanicsWritesNoCoverageAndTheAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"price_test.go": "package shop\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif Total(100, 10) == 110 {\n\t\tpanic(\"no\")\n\t}\n}\n"}
+	for _, name := range []string{"go.mod", "price.go", "sub/s.go", "sub/s_test.go"} {
+		files[name] = module[name]
+	}
+	dir := tree(t, files)
+	owner := nytetest.New(t).Owner()
+
+	why := "go wrote no coverage of its tests, which did not run to their end"
+	got := owner.Call("tests.run", params{"folder": dir, "cover": true}).Decode[ran]("")
+	differ(t, "what was not checked", unchecked(got.Answer), []string{". (" + why + ")"})
+	if want := []tests.Covered{{Path: "sub/s.go", Covered: 1, Total: 1, Unit: "statements"}}; !slices.Equal(got.Coverage, want) || got.Answer.State != code.Partial || len(got.Failures) != 1 {
+		t.Errorf("the coverage is %+v with %d failures and the answer %+v, want only what sub has, the panic, and the answer partial", got.Coverage, len(got.Failures), got.Answer)
+	}
+	lines := owner.Call("tests.run", params{"folder": dir, "uncovered": "price.go"}).Decode[ran]("")
+	differ(t, "what was not checked of one file", unchecked(lines.Answer), []string{". (" + why + ")", "price.go (no run measured its coverage)"})
+	if plain := owner.Call("tests.run", params{"folder": dir}).Decode[ran](""); plain.Answer.State != code.Complete {
+		t.Errorf("without coverage asked for, the answer is %+v, want it complete", plain.Answer)
+	}
+}
+
 // waiting is a test script that starts a process, writes that process's ID
 // and the script's to a FIFO, and waits.
 func waiting(t *testing.T) (dir, fifo string) {

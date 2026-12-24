@@ -148,6 +148,11 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		if slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.Contains(s.text, "\t(cached)") }) {
 			r.cached = append(r.cached, suite)
 		}
+		// A test binary writes its coverage as it exits, which one that a
+		// panic or a timeout ends does not get to.
+		if p.ended == "fail" && !slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.HasPrefix(s.text, "coverage: ") }) {
+			r.unmeasured = append(r.unmeasured, suite)
+		}
 	}
 
 	// A package that didn't build is written once for itself and once for its
