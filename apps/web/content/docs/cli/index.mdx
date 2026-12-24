@@ -176,7 +176,7 @@ consumer.ts:3:18 in consumer.ts: export const a = area(2, 3);
 complete: 1 call under .
 ```
 
-Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, in `actions`, and in the commands that change code:
+Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, in `actions`, in the commands that change code, and in a `deps` row for a vulnerability the code does not reach, which has the manifest's path alone:
 
 | Command            | The rest of a row                                                                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -328,10 +328,10 @@ $ nyte code fix vetme/vet.go:31:9 --title "Format number as decimal (changes beh
 vetme/vet.go: 2 edits
 complete: 2 edits in 1 file made
 $ nyte code fix consumer.ts:3:26
-unavailable: typescript offers no action of kind quickfix at consumer.ts:3:26-3:27, for ts 2554: Expected 1 arguments, but got 2.; nothing changed
+unavailable: typescript offers no action of kind quickfix at consumer.ts:3:26-3:27 for ts(2554); nothing changed
 ```
 
-With a file or a folder, or with nothing for the whole folder, `fix` makes every fix the language server makes in one go, which for gopls is few. `format` and `imports` take files and folders the same way. Each makes one edit of all the files, and the last line counts the files left as they are. `format` reads no formatter configuration: gopls formats as gofmt does, and where a repository has a formatter of its own, that is the one to run.
+With a file or a folder, or with nothing for the whole folder, `fix` makes every fix the language server makes in one go, which for gopls is few. `format` and `imports` take files and folders the same way. Each makes one edit of all the files, and the last line counts the files left as they are and names any the language server can't parse, which makes the answer `partial`. `format` reads no formatter configuration: gopls formats as gofmt does, and where a repository has a formatter of its own, that is the one to run.
 
 ```sh
 $ nyte code format
@@ -342,7 +342,7 @@ broken/broken.go: 1 edit
 complete: 1 edit in 1 file made
 ```
 
-`nyte code implement <SYMBOL>` gives a type a method for each one an interface has and it lacks, with a body that panics or throws. gopls asks which interface: `--interface` names it in full, such as `io.Reader`, or short when only one has the name. The TypeScript servers do it for a class that says it implements an interface, and take the interface from the class.
+`nyte code implement <SYMBOL>` gives a type a method for each one an interface has and it lacks, with a body that panics or throws. gopls asks which interface: `--interface` names it in full, such as `io.Reader`, or short when only one has the name, and `--type-argument` gives a generic interface its types. The TypeScript servers do it for a class that says it implements an interface, and take the interface from the class.
 
 ```sh
 $ nyte code implement shapes.go:Circle --interface Reader
@@ -500,19 +500,19 @@ The server keeps 20 profiles, 64 MiB of them, for 7 days. A capture past a bound
 
 `nyte debug` has the Nyte server run a program under the debug adapter for its language, run it to a stop, and print what the program holds there. One command is one answer: where it stopped, how it got there, its local variables, each expression asked for, and what it printed. Only a program the command starts is debugged; nothing attaches to a process or a port. It needs a running server and never starts one.
 
-| Command                                       | Behavior                                                     |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `nyte debug test [<PATH>]`                    | Run a package's tests to a breakpoint and print the stop     |
-| `nyte debug run <PROGRAM> [-- <ARGUMENT>...]` | Run a main package, or with `--exec` a built file, to a stop |
-| `nyte debug continue <ID>`                    | Run a kept program to its next stop, or `--to <PATH>:<LINE>` |
-| `nyte debug next\|step\|out <ID>`             | Run to the next line, into a call, or back to the caller     |
-| `nyte debug pause <ID>`                       | Stop a kept program that is running, where it is             |
-| `nyte debug eval <ID> <EXPRESSION>...`        | Evaluate expressions where it is stopped, or in `--frame`    |
-| `nyte debug stack <ID>`                       | List its frames, each with the index `--frame` takes         |
-| `nyte debug vars <ID> [<FRAME>]`              | List the variables of a frame                                |
-| `nyte debug break <ID> <PATH>:<LINE>`         | Set a breakpoint, or `--remove` it                           |
-| `nyte debug stop <ID>`, `nyte debug list`     | End a kept program; list the ones there are                  |
-| `nyte debug adapters [<PATH>]`                | List the debug adapters, or the one for a file               |
+| Command                                       | Behavior                                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `nyte debug test [<PATH>]`                    | Run a package's tests to a breakpoint and print the stop                      |
+| `nyte debug run <PROGRAM> [-- <ARGUMENT>...]` | Run a main package, or with `--exec` a built file, to a stop                  |
+| `nyte debug continue <ID>`                    | Run a kept program to its next stop, or `--to <PATH>:<LINE>`                  |
+| `nyte debug next\|step\|out <ID>`             | Run to the next line, into a call, or back to the caller, `--count <N>` times |
+| `nyte debug pause <ID>`                       | Stop a kept program that is running, where it is                              |
+| `nyte debug eval <ID> <EXPRESSION>...`        | Evaluate expressions where it is stopped, or in `--frame`                     |
+| `nyte debug stack <ID>`                       | List its frames, each with the index `--frame` takes                          |
+| `nyte debug vars <ID> [<FRAME>]`              | List the variables of a frame                                                 |
+| `nyte debug break <ID> <PATH>:<LINE>`         | Set a breakpoint, or `--remove` it                                            |
+| `nyte debug stop <ID>`, `nyte debug list`     | End a kept program; list the ones there are                                   |
+| `nyte debug adapters [<PATH>]`                | List the debug adapters, or the one for a file                                |
 
 An adapter is a row of data: its command, how the Debug Adapter Protocol reaches it, the files it debugs, and the launch request it takes for each kind of target. `dlv` debugs Go: a test (`dlv`'s `test` mode, with `-test.run` for `--run`), a main package (`debug`), and a built binary (`exec`, with `--exec dlv`). It is started so that it dials a socket only the server can reach, and it builds the program without optimizations into a folder that is removed with the program. A TypeScript or JavaScript file answers unavailable: `js-debug`, the DAP server of vscode-js-debug, starts the program in a second session, which the server does not open yet. The adapter runs in the target's folder with the environment a chat's shell command gets, and with what the folder's [`.nyte/code.json`](/docs/configure/code#providers) declares under `adapters` once the folder is trusted: words before its command, variables, and launch arguments such as `buildFlags`.
 
