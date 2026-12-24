@@ -19,25 +19,25 @@ const COMMANDS: readonly Command[] = [
     afterNyte: "code refs <SYMBOL>",
     inPrompt: "every use and the declaration",
     inSkill:
-      "every use of a symbol, and its declaration, marked `declaration:`. Run it before you delete a symbol or change a signature other code may use.",
+      "every use of a symbol, and its declaration, marked `declaration:`, or `twin declaration:` where it is declared again for another build, as in a file for another system. Run it before you delete a symbol or change a signature other code may use.",
   },
   {
     afterNyte: "code calls <SYMBOL>",
     inPrompt: "every call with its function; `--callees`: what it calls",
     inSkill:
-      "every call of a function, as `path:line:column in <function>: <line>`. `--callees` lists what the function calls instead, once each, without calls through a value such as a parameter.",
+      "every call of a function, as `path:line:column in <function>: <line>`. `--callees` lists what the function calls instead, once each, without calls through a value such as a parameter. Calls in files that are not the repository's own, as under node_modules, are counted in the last line, and `--outside` lists them.",
   },
   {
     afterNyte: "code impls <SYMBOL>",
     inPrompt: "what implements it",
     inSkill:
-      "the types that implement an interface, or the methods that implement a method. For TypeScript it is always partial: it lists what names the type, not everything that fits it.",
+      "the types that implement an interface, or the methods that implement a method. For TypeScript it is always partial: it lists what names the type, not everything that fits it. Those outside the repository's own files, as in a library, are counted in the last line, and `--outside` lists them.",
   },
   {
     afterNyte: "code types <SYMBOL>",
     inPrompt: "supertypes and subtypes",
     inSkill:
-      "the types directly above and below a type, each row marked `supertype` or `subtype`. TypeScript servers answer unavailable: use `impls`.",
+      "the types directly above and below a type, each row marked `supertype` or `subtype`. Supertypes are listed wherever they are, and subtypes outside the repository's own files only with `--outside`. TypeScript servers answer unavailable: use `impls`.",
   },
   {
     afterNyte: "code def <SYMBOL>",
@@ -60,7 +60,7 @@ const COMMANDS: readonly Command[] = [
     afterNyte: "code check [<PATH>...]",
     inPrompt: "errors",
     inSkill:
-      "what the language servers find wrong in the files and folders you name. Name what you changed and what uses it: an edit can break another file, and with no path the whole repository is checked, which is slow in a large one. One row for each error, then one line that counts the warnings and hints not listed and names who checked. Clean is that one line. `--severity warning` lists more.",
+      "what the language servers find wrong in the files and folders you name, and what the checkers the repository declares find there, such as its linter. Name what you changed and what uses it: an edit can break another file, and with no path the whole repository is checked, which is slow in a large one. One row for each error, then one line that counts the warnings and hints not listed and names who checked. Clean is that one line. `--severity warning` lists more.",
   },
   {
     afterNyte: "code rename <SYMBOL> <NEW_NAME>",
@@ -93,6 +93,21 @@ const COMMANDS: readonly Command[] = [
       "removes parameters, or gives every one that stays in its new order, in the function and in every call. A parameter is its name or its number from 1. `--unused` removes the unused parameter at `<FILE>:<L>:<C>`. gopls refuses `--add` and `--results`, and removes a parameter only when the function still builds without it. Rename one with `rename`.",
   },
   {
+    afterNyte: "code fix <FILE>:<L>:<C>",
+    inSkill:
+      "makes the language server's fix for the finding `check` lists at that place. One fix is taken. Several are listed as `quickfix: <title>` and none is taken: add `--title`. `--code` says which finding where several are at the place. `fix <PATH>`, or `fix` alone, makes every fix the language server makes in one go, which for gopls is few. A finding with no fix answers unavailable, as most TypeScript errors do: edit by hand.",
+  },
+  {
+    afterNyte: "code implement <SYMBOL> --interface <I>",
+    inSkill:
+      "adds a method for each one the interface has and the type lacks, with a body that panics, for you to fill in. Name the interface in full, as `io.Reader`, or short when only one has the name: several are listed. `--type-argument` gives a generic interface its types, in order. For a TypeScript class that says it implements an interface, leave `--interface` out.",
+  },
+  {
+    afterNyte: "code generate test <SYMBOL>",
+    inSkill:
+      "writes a table test for the function into the package's test file, with the cases left for you to add, also where a test of that name exists, which then does not build. `generate fill <FILE>:<L>:<C>` writes every field the struct literal there leaves out. gopls has both, and the TypeScript server neither.",
+  },
+  {
     afterNyte: "code actions <FILE>:<L>:<C>",
     inPrompt: "what else is offered there; `act` does one",
     inSkill:
@@ -102,6 +117,31 @@ const COMMANDS: readonly Command[] = [
     afterNyte: "code act <FILE>:<L>:<C> --kind <KIND>",
     inSkill:
       "does the one action of that kind, or of a kind under it, such as `refactor.rewrite.fillStruct` or `source.addTest`. `--title` picks among several of a kind, and `--input name=value` answers what it asks. An action that answers with something other than an edit prints that.",
+  },
+  {
+    afterNyte: "code format [<PATH>...]",
+    inSkill:
+      "formats files as their language server does, gopls as gofmt. It reads no formatter configuration: where the repository has a formatter of its own, run that.",
+  },
+  {
+    afterNyte: "code imports [<PATH>...]",
+    inSkill:
+      "removes the imports nothing uses and sorts the rest, and with gopls adds the ones the code needs.",
+  },
+  {
+    afterNyte: "code deps [<PATH>]",
+    inSkill:
+      "lists from the manifest, go.mod for gopls, each dependency a newer version of is to be had, `go.mod:7:2 upgrade <module> <version> to <latest>`, and each known vulnerability in a version in use, with its ID, the version that fixes it and whether the code reaches the weak function, at the call that does. It reaches the network. No upgrade listed is partial: gopls is silent when it can't reach the module proxy. `--upgrades` or `--vulnerabilities` lists one kind.",
+  },
+  {
+    afterNyte: "code upgrade [<PATH>] <MODULE> <VERSION>",
+    inSkill:
+      "edits the manifest, and what goes with it, to ask for that version of a dependency, as `go get` does for go.mod and go.sum.",
+  },
+  {
+    afterNyte: "code tidy [<PATH>]",
+    inSkill:
+      "edits the manifest to what the code needs, as `go mod tidy` does, and answers unavailable when nothing is to change.",
   },
   {
     afterNyte: "code status [<PATH>]",
@@ -137,19 +177,27 @@ const inPrompt = (code: boolean): string[] =>
       : `\`nyte ${command.afterNyte}\`: ${command.inPrompt}.`,
   );
 
-const prompt = (skill: string): string =>
-  [
+function prompt(skill: string): string {
+  const taught = [
     "`nyte code` in your shell asks language servers:",
     ...inPrompt(true),
     `\`<SYMBOL>\`: \`[file:]Name.Member\` as \`server/cli/cli.go:env.report\`, or \`path:line:column\`. Last line: \`complete\` needs no confirming search, \`partial\` names what to search yourself, \`unavailable\` means the language server can't, as TypeScript's can't refactor beyond \`rename\`: search text or edit by hand, and don't retry. ${SEARCH}.`,
     ...inPrompt(false),
-    `Refactor with \`rename\` to \`signature\`, not the edit tool; \`--plan\` only prints the diff. Run \`check\` and \`nyte test\` on what you changed before you say done. Reference: ${skill}`,
+    "Refactor with `rename` to `signature`, not the edit tool; `--plan` only prints the diff. Run `check` and `nyte test` on what you changed before you say done.",
   ].join("\n");
+  const only = COMMANDS.map(
+    (command) => /^code (?<name>[a-z]+)/u.exec(command.afterNyte)?.groups?.["name"],
+  )
+    .filter((name) => name !== undefined && !taught.includes(`\`${name}`))
+    .map((name) => `\`${name}\``);
+
+  return `${taught} Reference, also for ${only.join(", ")}: ${skill}`;
+}
 
 const SKILL = [
   "---",
   "name: nyte-code",
-  "description: Reference for nyte code, which asks language servers about symbols, checks files and refactors, and for nyte test and nyte profile. The prompt has what it takes to run them. Read this for the details of an answer, an edit, a test run or a profile.",
+  "description: Reference for nyte code, which asks language servers about symbols, checks and fixes files, refactors and lists dependencies, and for nyte test and nyte profile. The prompt has what it takes to run most of them. Read this for the details of an answer, an edit, a test run or a profile.",
   "disable-model-invocation: true",
   "---",
   "",
@@ -184,12 +232,16 @@ const SKILL = [
   "",
   "## Edits",
   "",
-  "`rename`, `extract`, `inline`, `move`, `signature` and `act` make the edit in every file and print `path: N edits` for each, or `path: created`. They never check the result: run `check`.",
+  "`rename`, `extract`, `inline`, `move`, `signature`, `act`, `fix`, `implement`, `generate`, `format`, `imports`, `upgrade` and `tidy` make the edit in every file and print `path: N edits` for each, or `path: created`. They never check the result: run `check`.",
   "",
   "- `--plan` changes nothing and prints the edit as a diff, with an ID in the last line. `--expect <ID>` then makes the edit only if it is still that one.",
   "- A partial answer changes nothing, and its last line says so: `--partial` makes the edit anyway, after you have looked at what was not checked.",
-  "- `unavailable: gopls needs --to <FILE>` names the option to add. Rows above an unavailable line are the actions to choose from with `--kind`.",
-  "- The TypeScript language server has `rename` and none of the others.",
+  "- `unavailable: gopls needs --to <FILE>` names the option to add. Rows above an unavailable line are the actions to choose from, with `--kind`, or with `--title` where they have one kind, as fixes do.",
+  "- The TypeScript language server has `rename`, `format`, `imports`, `implement` and `fix` for some errors, and none of the others.",
+  "",
+  "## What a repository declares",
+  "",
+  "A repository may declare checkers, test runners and how its language servers start in `.nyte/code.json`, which is used once its owner trusts the folder. Until then a last line ends in what was left out, as `; .nyte/code.json declares how gopls starts, not used: the folder is not trusted`, and `check` is partial for the checkers not run. Only the owner can trust a folder: say what was left out.",
   "",
 ].join("\n");
 
