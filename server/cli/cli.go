@@ -89,6 +89,7 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 
 		return exitFailed
 	}
+	handOver(args)
 	root := newRoot(e)
 	root.SetArgs(args)
 	root.SetIn(stdin)
@@ -120,9 +121,12 @@ func Main(version string, args []string, stdin io.Reader, stdout, stderr *os.Fil
 
 func newRoot(e *env) *cobra.Command {
 	root := &cobra.Command{
-		Use:                "nyte",
-		Short:              "Chat with agents on this machine's Nyte server",
-		Long:               "With no command, nyte opens the chat in the terminal app, nyte-tui, and\npasses its options along.",
+		Use:   "nyte",
+		Short: "Chat with agents on this machine's Nyte server",
+		Long: "With no command, nyte opens the chat in the terminal app, nyte-tui, and\n" +
+			"passes its options along.\n\n" +
+			"A command for a server on another build than this nyte is run by that\n" +
+			"server's own nyte. nyte server and nyte version are always this nyte's own.",
 		Args:               cobra.ArbitraryArgs,
 		DisableFlagParsing: true,
 		SilenceErrors:      true,

@@ -31,6 +31,10 @@ type Env struct {
 	Bin string
 }
 
+// Nyte is the path of the link. A nyte of another build that is given a
+// command for this server runs the link in its place.
+func (e Env) Nyte() string { return filepath.Join(e.Bin, "nyte") }
+
 // Link points Bin's nyte at this executable. The link moves in one step, so a
 // process that runs nyte while a server starts gets the old build or the new
 // one, never a missing command.
@@ -42,7 +46,7 @@ func (e Env) Link() error {
 	if err := os.MkdirAll(e.Bin, 0o700); err != nil {
 		return err
 	}
-	link := filepath.Join(e.Bin, "nyte")
+	link := e.Nyte()
 	fresh := link + "." + strconv.Itoa(os.Getpid())
 	_ = os.Remove(fresh)
 	if err := os.Symlink(self, fresh); err != nil {
