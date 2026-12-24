@@ -54,6 +54,8 @@ func project(t *testing.T) (bench, instance) {
 		"steady/yes_test.go":  "package steady\n\nimport \"testing\"\n\nfunc TestYes(t *testing.T) {\n\tif !Yes() {\n\t\tt.Error(\"no\")\n\t}\n}\n",
 		"broken/broken.go":    "package broken\n\nfunc Bad() int { return \"no\" }\n",
 		"steady/obsolete.txt": "x\n",
+		"checks/a_test.go":    "package checks\n",
+		"vetted/vetted.go":    "package vetted\n\nimport \"fmt\"\n\nfunc Say() { fmt.Printf(\"%d\\n\", \"no\") }\n",
 	})
 	git := func(args ...string) string {
 		said, err := sweGit(t.Context(), dir, args...)
@@ -130,6 +132,9 @@ func TestTheOfficialPatchPassesAndTheUntouchedTreeFailsTwice(t *testing.T) {
 	}
 	if !slices.Equal(p.BaseBuild, []string{"example.com/own/broken"}) || len(p.PatchBuild) != 0 {
 		t.Errorf("the base fails to build %v and the patch adds %v, want the broken package and none", p.BaseBuild, p.PatchBuild)
+	}
+	if want := []string{"example.com/own/broken", "example.com/own/vetted"}; !slices.Equal(p.BaseVet, want) {
+		t.Errorf("the base fails vet in %v, want %v", p.BaseVet, want)
 	}
 }
 
