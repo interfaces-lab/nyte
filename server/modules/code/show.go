@@ -1,0 +1,297 @@
+package code
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/modules/language"
+	"github.com/interfaces-lab/nyte/server/workspace"
+)
+
+// usesAsked is the most declarations of one name a call finds the uses of.
+const usesAsked = 12
+
+type (
+	showParams struct {
+		symbolParams
+		Uses bool `json:"uses,omitzero" jsonschema:"answer with users too, the code around each use"`
+	}
+	showResult struct {
+		api.Object
+		Declarations []Declaration `json:"declarations"`
+		Users        []Declaration `json:"users,omitzero" jsonschema:"the declarations that use what declarations lists, with the param uses, sorted by where they begin"`
+		Answer       Answer        `json:"answer"`
+	}
+)
+
+// Declaration is a symbol with its code.
+type Declaration struct {
+	Symbol
+	Begins int    `json:"begins" jsonschema:"the line code begins on, counted from 1: the first of what is written right above the declaration, as a doc comment or a decorator, or its own first line"`
+	Code   string `json:"code" jsonschema:"the whole lines from begins to end_line, as they are written"`
+	Uses   []Use  `json:"uses,omitzero" jsonschema:"in users, the uses, one for each line that has any"`
+}
+
+// Use is a line that uses what was asked about.
+type Use struct {
+	Line int   `json:"line" jsonschema:"counted from 1"`
+	Of   []int `json:"of" jsonschema:"which of declarations the line uses, each by its index there. An interface's method and those that implement it share their uses, as the provider answers for them; two symbols that only have a name in common share none"`
+}
+
+func (c *Code) show(ctx context.Context, _ api.Owner, p showParams) (showResult, error) {
+	q := c.ask(ctx, string(p.Folder))
+	defer q.done()
+	declared, err := q.declaring(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return showResult{Answer: because}, nil
+	}
+	if err != nil {
+		return showResult{}, err
+	}
+	if p.Uses && len(declared) > usesAsked {
+		listed := make([]string, len(declared))
+		for i, t := range declared {
+			listed[i] = fmt.Sprintf("%s:%d:%d %s", q.rel(t.file), t.at.Line+1, t.at.Character+1, t.name)
+		}
+		return showResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols, and a call finds the uses of %d at most; address one with its file or what it is inside before the name:\n%s", p.Symbol, len(declared), usesAsked, strings.Join(listed, "\n"))}
+	}
+
+	result := showResult{Declarations: make([]Declaration, len(declared))}
+	provider := declared[0].server.Name()
+	for i, t := range declared {
+		if result.Declarations[i], err = q.declaration(t); err != nil {
+			return showResult{}, err
+		}
+		if t.server.Name() != provider {
+			provider = ""
+		}
+	}
+	checked := ""
+	if p.Uses {
+		if result.Users, checked, err = q.users(declared); err != nil {
+			return showResult{}, err
+		}
+	}
+	result.Answer = q.answer(provider, checked)
+	return result, nil
+}
+
+// declaring finds the declarations a call addresses. A name path stands for
+// every symbol whose own name path is it, and when there is none, for every
+// one whose name path ends in it: a reader who has a method's name from a call
+// of it does not know what it is inside.
+func (q *query) declaring(p symbolParams) ([]target, error) {
+	if p.Symbol != "" {
+		found, err := q.declaringNamed(p.Symbol)
+		if err != nil || len(found) > 0 {
+			return found, err
+		}
+	}
+	// What no outline has, such as a name of a dependency, is found as for the
+	// other methods, whose refusals say what was looked for.
+	t, err := q.target(p)
+	if err != nil {
+		return nil, err
+	}
+	if t.declared || !defines.offeredBy(t.server) {
+		return []target{*t}, nil
+	}
+	places, err := q.definitionAt(t.server, t.place)
+	if err != nil {
+		return nil, err
+	}
+	if len(places) == 0 {
+		return []target{*t}, nil
+	}
+	var found []target
+	for _, at := range sortedUnique(places) {
+		found = append(found, target{place: at, server: t.server, name: t.name, declared: true})
+	}
+	return found, nil
+}
+
+func (q *query) declaringNamed(address string) ([]target, error) {
+	path, name, inFile := strings.CutLast(address, ":")
+	if !inFile {
+		path, name = "", address
+	}
+	// The name may be written as code writes it, (*Cache).Evict or Evict().
+	want := parts(name)
+	if len(want) == 0 || !filepath.IsLocal(cmp.Or(path, ".")) {
+		return nil, nil
+	}
+	ends := func(s symbol) bool {
+		return len(s.path) >= len(want) && slices.Equal(s.path[len(s.path)-len(want):], want)
+	}
+
+	var (
+		found []symbol
+		by    = map[string]*language.Server{}
+	)
+	if inFile {
+		file := filepath.Join(q.folder, path)
+		server, err := q.serve(file)
+		if err != nil {
+			return nil, err
+		}
+		if !outlines.offeredBy(server) {
+			return nil, nil
+		}
+		if found, err = q.outlineAt(server, file); err != nil {
+			return nil, err
+		}
+		found, by[file] = slices.DeleteFunc(found, func(s symbol) bool { return !ends(s) }), server
+	} else {
+		looked := make([]workspace.Mention, len(want))
+		for i, word := range want {
+			looked[i] = workspace.Mention{Text: word, CaseSensitive: true, WholeWord: true}
+		}
+		read, err := q.scan(looked, ends)
+		if err != nil {
+			return nil, err
+		}
+		if read.none != nil {
+			return nil, &unavailableError{answer: *read.none}
+		}
+		found, by = read.symbols, read.by
+	}
+	if slices.ContainsFunc(found, func(s symbol) bool { return len(s.path) == len(want) }) {
+		found = slices.DeleteFunc(found, func(s symbol) bool { return len(s.path) > len(want) })
+	}
+	found, err := q.distinct(found, by)
+	if err != nil {
+		return nil, err
+	}
+	// What is outermost is what a reader most likely means.
+	slices.SortStableFunc(found, func(a, b symbol) int { return cmp.Compare(len(a.path), len(b.path)) })
+	declared := make([]target, len(found))
+	for i, s := range found {
+		// A scan reads a file with whichever server of its kind is at hand.
+		server, err := q.serve(s.file)
+		if err != nil {
+			return nil, err
+		}
+		declared[i] = target{place: s.place, server: server, name: want[len(want)-1], declared: true}
+	}
+	return declared, nil
+}
+
+// declaration reads the code of the symbol declared at a place. A place no
+// outline has a symbol at, as a parameter's, is shown with what it is inside.
+func (q *query) declaration(t target) (Declaration, error) {
+	outlines, err := q.outlined(t.server, []string{t.file})
+	if err != nil {
+		return Declaration{}, err
+	}
+	outline := outlines[t.file]
+	s := innermost(outline, t.at)
+	if at := slices.IndexFunc(outline, func(s symbol) bool { return s.place == t.place }); at >= 0 {
+		s = &outline[at]
+	}
+	if s == nil {
+		s = &symbol{place: t.place, raw: t.name, start: t.at, end: t.at}
+	}
+	return q.coded(t.server, *s, q.opening(t.server, outline, *s)), nil
+}
+
+// opening is the first line of a symbol with what is written right above it,
+// which outlines leave out: the lines up to a blank one, to another symbol, or
+// to the first line of what the symbol is inside.
+func (q *query) opening(server *language.Server, outline []symbol, s symbol) int {
+	lines, err := q.lines(server, s.file)
+	first := s.start.Line
+	if err != nil || first >= len(lines) {
+		return first
+	}
+	for first > 0 && strings.TrimSpace(lines[first-1]) != "" && !slices.ContainsFunc(outline, func(other symbol) bool {
+		return other.start.Line == first-1 || other.end.Line == first-1
+	}) {
+		first--
+	}
+	return first
+}
+
+// coded is a symbol with its lines, from the one given to its last.
+func (q *query) coded(server *language.Server, s symbol, first int) Declaration {
+	row := Declaration{Symbol: q.outlineRow(server, s), Begins: first + 1}
+	if lines, err := q.lines(server, s.file); err == nil && s.end.Line < len(lines) {
+		row.Code = strings.Join(lines[first:s.end.Line+1], "\n")
+	}
+	return row
+}
+
+// containers are the kinds of what holds other declarations: a use in a method
+// is shown with the method, not with its whole class.
+var containers = []string{"file", "module", "namespace", "package", "class", "interface", "struct", "enum"}
+
+// users finds the uses of what is declared, and what each use is in: the
+// outermost declaration around it that isn't only a container of others.
+func (q *query) users(declared []target) ([]Declaration, string, error) {
+	var (
+		uses    []place
+		of      = map[place][]int{}
+		checked []string
+		serving = map[string]*language.Server{}
+	)
+	for i, t := range declared {
+		if !refers.offeredBy(t.server) {
+			q.gap("uses of "+t.name, t.server.Name()+" has no "+refers.capability)
+			continue
+		}
+		found, err := q.uses(&t)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, use := range found.places {
+			if !slices.Contains(found.declared, use) {
+				uses, of[use], serving[use.file] = append(uses, use), append(of[use], i), t.server
+			}
+		}
+		if !slices.Contains(checked, found.checked) {
+			checked = append(checked, found.checked)
+		}
+	}
+
+	around := map[string][]symbol{}
+	for file, server := range serving {
+		outlines, err := q.outlined(server, []string{file})
+		if err != nil {
+			return nil, "", err
+		}
+		around[file] = outlines[file]
+	}
+	users := []Declaration{}
+	for _, use := range sortedUnique(uses) {
+		by := symbol{file: use.file, at: use.at, start: use.at, end: use.at}
+		for _, s := range around[use.file] {
+			if s.holds(use.at) && !slices.Contains(containers, kindName(s.kind)) {
+				by = s
+				break
+			}
+		}
+		// A function that calls itself, or a method the one it stands for, is
+		// there already.
+		if slices.ContainsFunc(declared, func(t target) bool { return t.place == by.place }) {
+			continue
+		}
+		last := len(users) - 1
+		if last < 0 || users[last].Path != q.rel(use.file) || users[last].Begins != by.start.Line+1 {
+			users = append(users, q.coded(serving[use.file], by, by.start.Line))
+			last++
+		}
+		line := Use{Line: use.at.Line + 1, Of: of[use]}
+		if had := len(users[last].Uses) - 1; had >= 0 && users[last].Uses[had].Line == line.Line {
+			line.Of = slices.Concat(users[last].Uses[had].Of, line.Of)
+			slices.Sort(line.Of)
+			users[last].Uses[had].Of = slices.Compact(line.Of)
+			continue
+		}
+		users[last].Uses = append(users[last].Uses, line)
+	}
+	return users, strings.Join(checked, "; "), nil
+}
