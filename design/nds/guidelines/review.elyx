@@ -1,0 +1,41 @@
+import "components/board.elyx" as sheet
+
+// Written by kit/foundations.mjs from packages/ui/skills/nds/SKILL.md. Change that, then run kit/build.sh.
+export reviewBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/skills/nds/SKILL.md"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(antiPatternsRules, after = header),
+    insert(preHandoffChecklistRules, after = antiPatternsRules)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Review"
+    }
+
+    summary {
+      contents: "What to remove, and what to check before handing a screen over."
+    }
+  }
+
+  antiPatternsRules = frame : sheet.boardRules {
+    heading {
+      contents: "Anti-patterns"
+    }
+
+    lines {
+      contents: "Remove or restructure these instead of shrinking or muting them:\n•  Tracking-expanded eyebrow labels above headings.\n•  Repeated heading + equal-box grids section after section.\n•  Equal metric card grids when a single structured comparison answers the question.\n•  Nested cards, or cards wrapping every chart, table, or setting.\n•  Borders or fills added to compensate for weak typography/spacing hierarchy.\n•  Decorative badges or pills for ordinary metadata (pills are controls or statuses only).\n•  Tinted icon tiles, oversized icons, or icons on every heading.\n•  Decorative gradients, glows, blobs, or grid backgrounds.\n•  Arbitrary color (green for high numbers, per-card hues without categorical meaning).\n•  Shrinking body copy to xs/sm to cram content, mismatched peer sizes, or misaligned baselines.\n•  Separate legends where direct labels fit, or charts duplicating an adjacent table at equal weight.\n•  Fabricated placeholder data in mocks (use real data or an explicit empty state).\n•  Centered marketing copy inside application chrome.\nAvoid overcorrecting into flat gray uniformity. Restraint comes from crisp type hierarchy, deliberate spacing, exact alignment, and a clear visual lead."
+    }
+  }
+
+  preHandoffChecklistRules = frame : sheet.boardRules {
+    heading {
+      contents: "Pre-handoff checklist"
+    }
+
+    lines {
+      contents: "Inspect the rendered UI in priority order and resolve the highest-impact issues first:\n1. Hierarchy. Is the lead obvious immediately and under a blur test?\n2. Surface fit. Do density, chrome, and type sizes match the surface?\n3. Spacing. Does every gap reflect a clear grouping? Is every heading closer to its content than to the preceding block?\n4. Typography. Do peers match exactly? Are numbers tabular with adjacent units? Is prose within measure?\n5. Data. Do peer bars share one scale? Is each metric shown once? Are empty, loading, and error states real?\n6. Restraint. Remove any fill, border, pill, icon, color, caption, or section that carries no information.\n7. Appearance modes. Verify light/dark, reduced transparency, increased contrast, and forced colors preserve hierarchy.\n8. Reflow. On narrow viewports, confirm content reflows before shrinking, tables/code scroll internally, and nothing clips.\n9. Accessibility. Verify reading-order tab sequence, visible focus rings, accessible control names, and non-color status indicators."
+    }
+  }
+}

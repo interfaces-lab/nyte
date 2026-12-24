@@ -1,0 +1,105 @@
+import "components/board.elyx" as sheet
+import "examples/table.tsx" as tableCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/table.doc.ts or the docs example, then run kit/build.sh.
+export tableBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/table.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(tableDefaultSection, after = header),
+    insert(tablePlainSection, after = tableDefaultSection),
+    insert(tableWithFooterSection, after = tablePlainSection),
+    insert(tableResizableSection, after = tableWithFooterSection),
+    insert(dos, after = tableResizableSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Table"
+    }
+
+    summary {
+      contents: "Shows rows of data in columns. Each column keeps a readable width, the table scrolls sideways when they don't fit, and columns can be resized by dragging their edge."
+    }
+  }
+
+  tableDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tableCode.TableDefault {}
+  }
+
+  tablePlainSection = frame : sheet.boardSection {
+    heading {
+      contents: "Plain"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tableCode.TablePlain {}
+  }
+
+  tableWithFooterSection = frame : sheet.boardSection {
+    heading {
+      contents: "With footer"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tableCode.TableWithFooter {}
+  }
+
+  tableResizableSection = frame : sheet.boardSection {
+    heading {
+      contents: "Resizable columns"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tableCode.TableResizable {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Use variant=\"plain\" when the table is the whole body of a section or sits in a card. Keep the framed default for a table among other content, such as in a chat message.\n•  Set align=\"end\" on both the TableHead and every TableCell of a number column.\n•  Use tone=\"secondary\" for supporting columns, such as dates or status, so the column that names each row reads first.\n•  Wrap file paths in TablePath, so a narrow column breaks them between folder names.\n•  To make columns resizable, build the table with useTable, tableFeatures, columnSizingFeature and columnResizingFeature, which this module re-exports from TanStack Table. Put a TableResizer in each TableHead, and pass table.getTotalSize() as the Table's width once any column has a size."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't expect a TableHead width to apply on its own. Column widths only apply when the Table has a width.\n•  Don't mark a row interactive unless it holds a button or link. The prop only adds the hover and focus fill.\n•  Don't wrap the table in a scrolling box of your own. It already scrolls sideways when its columns don't fit.\n•  Don't use a table for a list with one column. Use Row for that."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders native table, thead, tbody, tfoot, tr, th and td elements, so screen readers can move by row and by column.\n•  Give the table a name, with a caption inside it or an aria-label on Table, which passes it to the table element.\n•  selected only changes the fill. Show selection another way too, such as a checked checkbox in the row.\n•  TableResizer works with a mouse or touch only, and is hidden from assistive technology. Keep the default widths readable without it."
+    }
+  }
+}

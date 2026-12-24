@@ -1,0 +1,144 @@
+import "components/board.elyx" as sheet
+import "examples/menu.tsx" as menuCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/menu.doc.ts or the docs example, then run kit/build.sh.
+export menuBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/menu.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(menuDefaultOpenSection, after = header),
+    insert(menuShortcutsOpenSection, after = menuDefaultOpenSection),
+    insert(menuCheckboxOpenSection, after = menuShortcutsOpenSection),
+    insert(menuRadioGroupOpenSection, after = menuCheckboxOpenSection),
+    insert(menuSubmenuOpenSection, after = menuRadioGroupOpenSection),
+    insert(menuCheckboxSubmenuOpenSection, after = menuSubmenuOpenSection),
+    insert(menuInsetOpenSection, after = menuCheckboxSubmenuOpenSection),
+    insert(dos, after = menuInsetOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Menu"
+    }
+
+    summary {
+      contents: "A list of actions that opens from a button. Use it for commands on the thing the button belongs to, and for a few view toggles or a choice made in passing."
+    }
+  }
+
+  menuDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuDefaultOpen {}
+  }
+
+  menuShortcutsOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Shortcuts"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuShortcutsOpen {}
+  }
+
+  menuCheckboxOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Checkbox"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuCheckboxOpen {}
+  }
+
+  menuRadioGroupOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Radio group"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuRadioGroupOpen {}
+  }
+
+  menuSubmenuOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Submenu"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuSubmenuOpen {}
+  }
+
+  menuCheckboxSubmenuOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Checkbox submenu"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuCheckboxSubmenuOpen {}
+  }
+
+  menuInsetOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Inset"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : menuCode.MenuInsetOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Use a menu for actions. To pick a value for a form or setting, use Select, which shows the current value in its trigger.\n•  Group related items with MenuGroup and put a MenuSeparator between groups. Keep destructive items in their own group at the end.\n•  Set closeOnClick={false} on checkbox and switch items when people are likely to flip several in a row.\n•  Show a submenu's current choice with value on MenuSubTrigger, so people don't have to open it to find out.\n•  For a long list people will search, wrap the menu in MenuFilterProvider and add MenuInput and MenuList."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use variant=\"danger\" for an item that can be undone. Save it for deleting and other losses.\n•  Don't nest submenus more than one level deep. Move deeper choices into a dialog.\n•  Don't mix the menu and plain layouts in one popup. Labels stop lining up.\n•  Don't put a form field other than MenuInput in a menu. Use a Popover for content people type into."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Base UI gives the popup the menu role and each item menuitem, menuitemcheckbox or menuitemradio, so screen readers announce checked state. MenuSwitchItem is announced as a checkbox item.\n•  Arrow keys move between items, typing jumps to a matching label, Escape closes the menu and focus returns to the trigger.\n•  The arrow key that points toward a submenu opens it, and the opposite arrow closes it.\n•  Icons and leading content are hidden from screen readers. The label has to make sense on its own.\n•  An icon-only trigger needs an aria-label. A menu with MenuInput needs an aria-label on MenuContent and on the input."
+    }
+  }
+}

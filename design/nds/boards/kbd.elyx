@@ -1,0 +1,144 @@
+import "components/board.elyx" as sheet
+import "examples/kbd.tsx" as kbdCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/kbd.doc.ts or the docs example, then run kit/build.sh.
+export kbdBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/kbd.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(kbdDefaultSection, after = header),
+    insert(kbdSizesSection, after = kbdDefaultSection),
+    insert(kbdCombinationSection, after = kbdSizesSection),
+    insert(kbdLongLabelsSection, after = kbdCombinationSection),
+    insert(kbdInvertedSection, after = kbdLongLabelsSection),
+    insert(kbdInTooltipSection, after = kbdInvertedSection),
+    insert(kbdStatesSection, after = kbdInTooltipSection),
+    insert(dos, after = kbdStatesSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Kbd"
+    }
+
+    summary {
+      contents: "Shows a keyboard shortcut as its keys. Use it in menus, rows and hints wherever an action has a shortcut. It works on the web and in React Native."
+    }
+  }
+
+  kbdDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdDefault {}
+  }
+
+  kbdSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdSizes {}
+  }
+
+  kbdCombinationSection = frame : sheet.boardSection {
+    heading {
+      contents: "Combination"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdCombination {}
+  }
+
+  kbdLongLabelsSection = frame : sheet.boardSection {
+    heading {
+      contents: "Long labels"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdLongLabels {}
+  }
+
+  kbdInvertedSection = frame : sheet.boardSection {
+    heading {
+      contents: "Inverted"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdInverted {}
+  }
+
+  kbdInTooltipSection = frame : sheet.boardSection {
+    heading {
+      contents: "In a tooltip"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdInTooltip {}
+  }
+
+  kbdStatesSection = frame : sheet.boardSection {
+    heading {
+      contents: "States"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : kbdCode.KbdStates {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Pass each key as its own entry in keys, such as [\"⌘\", \"K\"]. Kbd draws them side by side, without a plus sign.\n•  Pass the keys of the platform the user is on, such as \"⌘\" on macOS and \"Ctrl\" elsewhere.\n•  Use variant=\"plain\" at the end of a menu item or list row, where a filled pill would compete with the label.\n•  Use variant=\"keycap\" where the shortcut itself is the point, such as a hint that teaches it.\n•  Set inverted when the keys sit on a strong fill, such as a solid button, so they stay readable."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't place a Kbd in a tooltip yourself. Pass the keys to the shortcut prop of TooltipContent.\n•  Don't use Kbd for text that isn't a key, such as a menu path or a command name.\n•  Don't use held for emphasis. It means the keys are pressed right now.\n•  Don't count on disabled to turn the shortcut off. It only dims the keys."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders a native kbd element.\n•  On the web, the keys ⌘, ↑, ↓ and ↵ draw as icons and keep the character as their accessible name. Every other key, and every key in React Native, is plain text.\n•  Kbd only shows a shortcut. Set aria-keyshortcuts on the control it triggers, so assistive technology can announce it there."
+    }
+  }
+}

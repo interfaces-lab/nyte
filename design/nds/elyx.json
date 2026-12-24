@@ -1,0 +1,27 @@
+{
+  "code": {
+    "include": [
+      "components",
+      "examples"
+    ]
+  },
+  "files": {
+    "include": [
+      ".",
+      "kit/out/nds.js",
+      "kit/out/nds.css"
+    ],
+    "exclude": [
+      "kit/node_modules",
+      "kit/gen"
+    ]
+  },
+  "exports": {
+    "./tokens/*": "./tokens/*",
+    "./components/*": "./components/*"
+  },
+  "canvasColor": {
+    "file": "tokens/color.elyx",
+    "token": "role.bg-chrome"
+  }
+}

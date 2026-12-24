@@ -1,0 +1,92 @@
+import "components/board.elyx" as sheet
+import "examples/toggle.tsx" as toggleCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/toggle.doc.ts or the docs example, then run kit/build.sh.
+export toggleBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/toggle.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(toggleDefaultSection, after = header),
+    insert(toggleGroupSection, after = toggleDefaultSection),
+    insert(toggleMultipleSection, after = toggleGroupSection),
+    insert(dos, after = toggleMultipleSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Toggle"
+    }
+
+    summary {
+      contents: "A button that stays pressed until it's pressed again. Use it in a toolbar or header to turn a view or tool on and off, such as the terminal panel."
+    }
+  }
+
+  toggleDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toggleCode.ToggleDefault {}
+  }
+
+  toggleGroupSection = frame : sheet.boardSection {
+    heading {
+      contents: "Group"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toggleCode.ToggleGroup {}
+  }
+
+  toggleMultipleSection = frame : sheet.boardSection {
+    heading {
+      contents: "Multiple"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toggleCode.ToggleMultiple {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Use a toggle for a state people switch while they work, such as a panel, a pin or a drawing tool.\n•  Use indicator=\"glyph\" when the icon already shows the state, such as a panel icon drawn open or closed, so the toggle doesn't add a fill.\n•  Drive it with pressed and onPressedChange when the state lives elsewhere, such as whether the sidebar is open, so a shortcut and the toggle stay in step.\n•  Put toggles that pick one of a few views in a ToggleGroup, so they share a frame and one tab stop."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a toggle for a setting on a settings page. Use Switch.\n•  Don't use a toggle for an action that runs once, such as refresh. Use Button.\n•  Don't swap the label between states, such as \"Show terminal\" and \"Hide terminal\". Name the thing, such as \"Terminal\", and let the pressed state say the rest."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders a native button with aria-pressed, so screen readers announce whether it's on.\n•  An icon-only toggle needs aria-label. The type requires it, and the label also shows as a tooltip.\n•  In forced colours mode a pressed toggle draws a system-colour border, since its fill doesn't show there."
+    }
+  }
+}

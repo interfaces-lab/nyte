@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/slider.tsx" as sliderCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/slider.doc.ts or the docs example, then run kit/build.sh.
+export sliderBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/slider.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(sliderDefaultSection, after = header),
+    insert(dos, after = sliderDefaultSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Slider"
+    }
+
+    summary {
+      contents: "Picks a value from a range by dragging a thumb along a track. Use it when the position matters more than the exact number, such as contrast or a width."
+    }
+  }
+
+  sliderDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : sliderCode.SliderDefault {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Show the current value beside the slider, with Slider.Value or your own text.\n•  Name the thumb with Slider.Label, or with aria-label on Slider.Thumb when the label sits elsewhere.\n•  Set aria-valuetext on Slider.Thumb when the number needs a unit to make sense, such as \"720 pixels\".\n•  Set step to the smallest change people can see.\n•  Run slow work in onValueCommitted, which fires when the drag ends. Keep onValueChange for the live preview."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a slider when people need to type an exact value. Use NumberField.\n•  Don't use a slider for a few named levels, such as low, medium and high. Use a ToggleGroup.\n•  Don't leave out Slider.Control. It takes the pointer and gives the thin track a hit area people can grab."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Each thumb holds a hidden range input. Arrow keys step the value, Page Up and Page Down take larger steps, and Home and End jump to the ends.\n•  The thumb has no name unless Slider.Label or aria-label gives it one.\n•  The thumb is 14px with a 24px hit area, and 22px with a 44px hit area on touch screens.\n•  The thumb shows a focus ring while its input has keyboard focus.\n•  With two thumbs, the thumbs ignore the pointer and a drag on the control moves the nearer one."
+    }
+  }
+}

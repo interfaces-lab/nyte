@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/preview-card.tsx" as previewCardCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/preview-card.doc.ts or the docs example, then run kit/build.sh.
+export previewCardBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/preview-card.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(previewCardDefaultOpenSection, after = header),
+    insert(dos, after = previewCardDefaultOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Preview card"
+    }
+
+    summary {
+      contents: "A small card that shows more about a link or chip while the pointer rests on it or it has keyboard focus. Use it to preview what something points to, such as a cited chat or the text behind a pasted reference, without opening it."
+    }
+  }
+
+  previewCardDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : previewCardCode.PreviewCardDefaultOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Keep the card to a few short lines. It is at most 260px wide.\n•  Put it on something that already works without the card, such as a link that opens the chat it previews.\n•  Pick a side that keeps the card off the content people are reading, such as top for a chip in the composer.\n•  Control it with open on PreviewCard and pass anchor when it should follow a highlighted row instead of the pointer, as the composer's suggestion list does."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't put buttons or links in the card. It closes when the pointer leaves, and keyboard users can't move focus into it. Use Popover.\n•  Don't put anything there that people can't find another way. Touch screens have no hover, and screen readers don't announce the card.\n•  Don't use it for a one-line label on a button. Use Tooltip."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The card opens when the trigger gets keyboard focus, and after a short delay when the pointer rests on it.\n•  The card has no role and isn't announced. Whatever it says must also be reachable from the trigger or the page it links to.\n•  PreviewCardTrigger renders an a element. Give it an href, or render a different element through render."
+    }
+  }
+}

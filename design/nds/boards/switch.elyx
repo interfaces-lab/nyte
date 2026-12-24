@@ -1,0 +1,92 @@
+import "components/board.elyx" as sheet
+import "examples/switch.tsx" as switchCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/switch.doc.ts or the docs example, then run kit/build.sh.
+export switchBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/switch.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(switchDefaultSection, after = header),
+    insert(switchWithLabelSection, after = switchDefaultSection),
+    insert(switchStatesSection, after = switchWithLabelSection),
+    insert(dos, after = switchStatesSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Switch"
+    }
+
+    summary {
+      contents: "Turns a setting on or off, and the change applies at once. Use it in settings pages and option lists."
+    }
+  }
+
+  switchDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : switchCode.SwitchDefault {}
+  }
+
+  switchWithLabelSection = frame : sheet.boardSection {
+    heading {
+      contents: "With label"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : switchCode.SwitchWithLabel {}
+  }
+
+  switchStatesSection = frame : sheet.boardSection {
+    heading {
+      contents: "States"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : switchCode.SwitchStates {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Use a switch when the change takes effect right away, such as turning on a provider or an MCP server.\n•  Use SwitchField in a settings list. The label and description sit at the start of the row and the switch lines up at the end.\n•  Name a bare Switch after what it turns on, such as \"Use Anthropic\", not \"Enabled\".\n•  Disable the switch while a change that can fail is saving, so it can't be flipped again before the first one lands."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a switch in a form that saves on submit. Use Checkbox.\n•  Don't use a switch to pick between two named options, such as unified and split diffs. Use a ToggleGroup.\n•  Don't use a switch in a toolbar to show or hide a panel. Use Toggle."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders role=\"switch\" with aria-checked. Space toggles it.\n•  Switch requires label, which becomes its aria-label. SwitchField names it from the visible label and links the description.\n•  The track is 30 by 18px with a hit area at least 24px tall. On touch screens it grows to 48 by 28px with a 44px hit area.\n•  Clicking a SwitchField label toggles the switch, but a shift-click or a click that ends a text selection doesn't.\n•  The thumb slides without animation when the user prefers reduced motion."
+    }
+  }
+}

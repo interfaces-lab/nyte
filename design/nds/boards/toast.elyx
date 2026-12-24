@@ -1,0 +1,157 @@
+import "components/board.elyx" as sheet
+import "examples/toast.tsx" as toastCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/toast.doc.ts or the docs example, then run kit/build.sh.
+export toastBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/toast.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(toastDefaultOpenSection, after = header),
+    insert(toastSuccessOpenSection, after = toastDefaultOpenSection),
+    insert(toastErrorOpenSection, after = toastSuccessOpenSection),
+    insert(toastWarningOpenSection, after = toastErrorOpenSection),
+    insert(toastInfoOpenSection, after = toastWarningOpenSection),
+    insert(toastLoadingOpenSection, after = toastInfoOpenSection),
+    insert(toastPromiseOpenSection, after = toastLoadingOpenSection),
+    insert(toastWithActionOpenSection, after = toastPromiseOpenSection),
+    insert(dos, after = toastWithActionOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Toast"
+    }
+
+    summary {
+      contents: "A short notice that appears in a stack. It goes away on its own, unless it is a warning or an error. Use it for the outcome of work the user didn't just watch finish, such as a background save that failed. Show one with toast.add."
+    }
+  }
+
+  toastDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastDefaultOpen {}
+  }
+
+  toastSuccessOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Success"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastSuccessOpen {}
+  }
+
+  toastErrorOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Error"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastErrorOpen {}
+  }
+
+  toastWarningOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Warning"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastWarningOpen {}
+  }
+
+  toastInfoOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Info"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastInfoOpen {}
+  }
+
+  toastLoadingOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Loading"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastLoadingOpen {}
+  }
+
+  toastPromiseOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Promise"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastPromiseOpen {}
+  }
+
+  toastWithActionOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "With action"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : toastCode.ToastWithActionOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Render one ToastProvider around the app and one ToastStack inside it. Then call toast.add({ type, title }) from anywhere.\n•  Set type so the icon matches the outcome: success, error, warning, info or loading.\n•  Write the title as the outcome, and the next step if there is one, such as \"Couldn't save model preferences. Try again.\"\n•  Offer a way back with actionProps, such as { children: \"Undo\", onClick }, after an action that changed several things at once.\n•  For work that takes a while, use toast.promise, or add a loading toast with timeout: 0 and close it with toast.close(id) when the work ends."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't toast a change the user can already see, such as a switch they just flipped.\n•  Don't give each call a fresh id. Without an id, adding the same toast while it still shows counts it up, such as \"×3\", instead of stacking copies.\n•  Don't rely on a success or info toast for anything the user must act on. Those leave by themselves. Only warning and error toasts stay until they are dismissed.\n•  Don't render a second ToastStack to show toasts in two places. Only the first one mounted shows toasts."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The stack is a region named \"Notifications\" and a polite live region, so screen readers read new toasts without moving focus.\n•  F6 moves focus to the stack. Tab then moves through the toasts and their buttons.\n•  Timers pause while the pointer is over the stack or focus is in it.\n•  Each toast has a Dismiss button labelled \"Dismiss notification\". Error toasts with a text title also get a Copy error button.\n•  Set priority: \"high\" in toast.add for a toast screen readers should announce right away, as an alert.\n•  With reduced motion, toasts appear and leave without moving."
+    }
+  }
+}

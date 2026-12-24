@@ -1,0 +1,342 @@
+import "components/board.elyx" as sheet
+import "tokens/color.elyx" as color
+import "tokens/type.elyx" as typo
+
+// Written by kit/foundations.mjs from packages/ui/src/styles/text.stylex.ts. Change that, then run kit/build.sh.
+export typeBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/styles/text.stylex.ts"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(scale, after = header),
+    insert(weights, after = scale)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Type"
+    }
+
+    summary {
+      contents: "Inter for the interface, JetBrains Mono for code. Pair a size with regular for reading and medium for labels and titles."
+    }
+  }
+
+  scale = frame : sheet.boardSection {
+    heading {
+      contents: "Scale"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(textXsLine, after = .nil),
+        insert(textSmLine, after = textXsLine),
+        insert(textBaseLine, after = textSmLine),
+        insert(textProseLine, after = textBaseLine),
+        insert(textCodeLine, after = textProseLine),
+        insert(textLgLine, after = textCodeLine),
+        insert(textXlLine, after = textLgLine),
+        insert(text2xlLine, after = textXlLine),
+        insert(text3xlLine, after = text2xlLine)
+      ],
+
+      textXsLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-xs,
+          line-height: typo.leading.text-xs,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.xs"
+          }
+
+          value {
+            contents: "11 pt"
+          }
+        }
+      }
+
+      textSmLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-sm,
+          line-height: typo.leading.text-sm,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.sm"
+          }
+
+          value {
+            contents: "12 pt"
+          }
+        }
+      }
+
+      textBaseLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-base,
+          line-height: typo.leading.text-base,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.base"
+          }
+
+          value {
+            contents: "13 pt"
+          }
+        }
+      }
+
+      textProseLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.prose"
+          }
+
+          value {
+            contents: "13 pt"
+          }
+        }
+      }
+
+      textCodeLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-code,
+          font-family: typo.family.mono,
+          line-height: typo.leading.text-code,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.code"
+          }
+
+          value {
+            contents: "12 pt"
+          }
+        }
+      }
+
+      textLgLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-lg,
+          line-height: typo.leading.text-lg,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.lg"
+          }
+
+          value {
+            contents: "15 pt"
+          }
+        }
+      }
+
+      textXlLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-xl,
+          line-height: typo.leading.text-xl,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.xl"
+          }
+
+          value {
+            contents: "19 pt"
+          }
+        }
+      }
+
+      text2xlLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-2xl,
+          line-height: typo.leading.text-2xl,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.2xl"
+          }
+
+          value {
+            contents: "24 pt"
+          }
+        }
+      }
+
+      text3xlLine = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-3xl,
+          line-height: typo.leading.text-3xl,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "text.3xl"
+          }
+
+          value {
+            contents: "28 pt"
+          }
+        }
+      }
+    }
+  }
+
+  weights = frame : sheet.boardSection {
+    heading {
+      contents: "Weights"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(regularWeight, after = .nil),
+        insert(mediumWeight, after = regularWeight),
+        insert(semiBoldWeight, after = mediumWeight)
+      ],
+
+      regularWeight = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-lg,
+          line-height: typo.leading.text-lg,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "Regular"
+          }
+
+          value {
+            contents: "400, body text"
+          }
+        }
+      }
+
+      mediumWeight = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-lg,
+          font-style: "Medium",
+          line-height: typo.leading.text-lg,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "Medium"
+          }
+
+          value {
+            contents: "500, labels, row titles and size-led titles"
+          }
+        }
+      }
+
+      semiBoldWeight = frame {
+        width: 600px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [sample, label],
+
+        sample = text : sheet.body {
+          contents: "Move the sidebar to any edge",
+          font-size: typo.font-size.text-lg,
+          font-style: "SemiBold",
+          line-height: typo.leading.text-lg,
+          fill[0].color: color.role.content-primary
+        }
+
+        label = frame : sheet.tokenLabel {
+          name {
+            contents: "SemiBold"
+          }
+
+          value {
+            contents: "600, body-size section headings and lead metrics"
+          }
+        }
+      }
+    }
+  }
+}

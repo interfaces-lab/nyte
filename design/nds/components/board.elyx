@@ -1,0 +1,173 @@
+import "tokens/color.elyx" as color
+import "tokens/size.elyx" as geo
+import "tokens/type.elyx" as typo
+
+// The page every NDS board is laid out on.
+export boardPage = frame {
+  left: 0px,
+  top: 0px,
+  width: 840px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s8}
+  },
+  fill: color.role.bg-base,
+  corner-radius: geo.radius.surface,
+  padding: 48px
+}
+
+// A board's title and one line on what it is for.
+export boardHeader = frame {
+  left: 900px,
+  top: 0px,
+  width: 744px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s2}},
+  children: [title, summary],
+
+  title = text {
+    fill: color.role.content-primary,
+    contents: "Button",
+    font-size: typo.font-size.text-3xl,
+    font-family: typo.family.sans,
+    font-style: "Medium",
+    line-height: typo.leading.text-3xl
+  }
+
+  summary = text {
+    width: 560px,
+    fill: color.role.content-secondary,
+    contents: "Starts an action when pressed.",
+    font-size: typo.font-size.text-lg,
+    font-family: typo.family.sans,
+    font-style: "Regular",
+    line-height: typo.leading.text-lg
+  }
+}
+
+// One example under its name. Insert it into stage.
+export boardSection = frame {
+  left: 900px,
+  top: 200px,
+  width: 744px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.s3}
+  },
+  children: [heading, stage],
+
+  heading = text : bodyStrong {
+    contents: "Variants"
+  }
+
+  stage = frame {
+    width: 100%,
+    min-height: 96px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: color.role.bg-base,
+    border: color.role.stroke-tertiary,
+    corner-radius: geo.radius.card,
+    padding: geo.space.s6
+  }
+}
+
+// A list of rules under a heading, held to a readable measure.
+export boardRules = frame {
+  left: 900px,
+  top: 420px,
+  width: 744px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s2}},
+  children: [heading, lines],
+
+  heading = text : bodyStrong {
+    contents: "Do"
+  }
+
+  lines = text : body {
+    width: 600px,
+    contents: "•  Name the action with a verb."
+  }
+}
+
+export body = text {
+  left: 900px,
+  top: 560px,
+  fill: color.role.content-secondary,
+  contents: "Body",
+  font-size: typo.font-size.text-prose,
+  font-family: typo.family.sans,
+  font-style: "Regular",
+  line-height: typo.leading.text-prose
+}
+
+export bodyStrong = text {
+  left: 900px,
+  top: 600px,
+  fill: color.role.content-primary,
+  contents: "Section",
+  font-size: typo.font-size.text-base,
+  font-family: typo.family.sans,
+  font-style: "SemiBold",
+  line-height: typo.leading.text-base
+}
+
+// A token's name over its value, as set beside a sample.
+export tokenLabel = frame {
+  left: 900px,
+  top: 640px,
+  layout: {stack: {direction: .column}},
+  children: [name, value],
+
+  name = text : body {
+    contents: "content-primary",
+    font-size: typo.font-size.text-sm,
+    line-height: typo.leading.text-sm,
+    fill[0].color: color.role.content-primary
+  }
+
+  value = text : body {
+    contents: "Body text",
+    font-size: typo.font-size.text-xs,
+    line-height: typo.leading.text-xs,
+    fill[0].color: color.role.content-tertiary
+  }
+}
+
+// A colour token's sample.
+export swatch = frame {
+  left: 900px,
+  top: 700px,
+  width: 216px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s2}},
+  children: [chip, label],
+
+  chip = frame {
+    width: 32px,
+    height: 32px,
+    fill: color.role.bg-base,
+    border: color.role.stroke-tertiary,
+    corner-radius: geo.radius.control
+  }
+
+  label = frame : tokenLabel {
+    name {
+      width: 176px
+    }
+
+    value {
+      width: 176px
+    }
+  }
+}
+
+// Samples in rows that wrap.
+export samples = frame {
+  left: 900px,
+  top: 760px,
+  width: 100%,
+  layout: {
+    stack: {
+      align-items: .end,
+      item-gap: geo.space.s4,
+      wrap: .true,
+      line-gap: geo.space.s4
+    }
+  }
+}

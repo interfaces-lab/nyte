@@ -1,0 +1,31 @@
+// Written by kit/tokens.mjs from packages/ui. Change the code, then run kit/build.sh.
+export family = tokens {
+  sans: "Inter",
+  mono: "Menlo"
+}
+
+// Font sizes, in points.
+export font-size = tokens {
+  text-xs: 11,
+  text-sm: 12,
+  text-base: 13,
+  text-prose: 13,
+  text-code: 12,
+  text-lg: 15,
+  text-xl: 19,
+  text-2xl: 24,
+  text-3xl: 28
+}
+
+// Line heights, as multiples of the font size.
+export leading = tokens {
+  text-xs: 1.273,
+  text-sm: 1.333,
+  text-base: 1.385,
+  text-prose: 1.538,
+  text-code: 1.5,
+  text-lg: 1.6,
+  text-xl: 1.263,
+  text-2xl: 1.333,
+  text-3xl: 1.214
+}

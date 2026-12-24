@@ -1,0 +1,82 @@
+import "./color.elyx" as base
+
+@context(appearance="dark")
+file {}
+
+// Written by kit/tokens.mjs from packages/ui. Change the code, then run kit/build.sh.
+export role-dark = tokens : base.role {
+  content-primary: #f0efed,
+  content-secondary: #bcbab6,
+  content-tertiary: #a19e99,
+  content-quaternary: #7d7a75,
+  content-disabled: #5f5e59,
+  content-accent: #adaaa5,
+  content-on-interactive-strong: .white,
+  content-on-control: .white,
+  stroke-primary: #8e8b86,
+  stroke-secondary: #fffaf135,
+  stroke-tertiary: #fffff022,
+  stroke-quaternary: #fffff315,
+  stroke-accent: #8e8b86,
+  fill-primary: #fffff022,
+  fill-secondary: #fffff315,
+  fill-tertiary: #ffffff0f,
+  bg-base: #1b1b1b,
+  bg-muted: #202020,
+  bg-elevated: #202020,
+  bg-interactive-strong: #5f5e59,
+  bg-control-selected: #5f5e59,
+  bg-control-selected-hover: #666560,
+  bg-control-selected-pressed: #6f6e69,
+  bg-control: #5f5e59,
+  bg-control-hover: #666560,
+  bg-control-pressed: #6f6e69,
+  bg-chrome: #151515,
+  bg-muted-translucent: #ffffff08,
+  bg-scrim-translucent: #fffceb4e,
+  bg-scrim: #00000099,
+  window-wash: #151515,
+  sidebar-material: #151515,
+  surface-material: #1b1b1b,
+  surface-recessed-material: #181818,
+  popup-material: #202020,
+  scrollbar-thumb: #7e7a7680,
+  chart-series: #7d7a75,
+  button-fill: #6b6864,
+  button-fill-hover: #64615c,
+  button-fill-pressed: #5a5752,
+  conversation-user-shell-bg: #19191999,
+  focus-color: #2783de
+}
+
+export intent-primary-dark = tokens : base.intent-primary {
+  content-secondary: #a0c0e4,
+  content-accent: #63afff,
+  fill-tertiary: #4c99ee1e,
+  stroke-tertiary: #4b9ff23d,
+  button-fill: #3884d2
+}
+
+export intent-success-dark = tokens : base.intent-success {
+  content-secondary: #9acca9,
+  content-accent: #0acb74,
+  fill-tertiary: #00ff8014,
+  stroke-tertiary: #00ff8628,
+  button-fill: #008532
+}
+
+export intent-warning-dark = tokens : base.intent-warning {
+  content-secondary: #ffb95d,
+  content-accent: #f79000,
+  fill-tertiary: #ffc54616,
+  stroke-tertiary: #ffb4213d,
+  button-fill: #aa4900
+}
+
+export intent-danger-dark = tokens : base.intent-danger {
+  content-secondary: #ff535a,
+  content-accent: #ff535a,
+  fill-tertiary: #ff1a3e1d,
+  stroke-tertiary: #ff193f3d,
+  button-fill: #d10010
+}

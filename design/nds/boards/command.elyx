@@ -1,0 +1,69 @@
+import "components/board.elyx" as sheet
+import "examples/command.tsx" as commandCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/command.doc.ts or the docs example, then run kit/build.sh.
+export commandBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/command.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(commandDefaultOpenSection, after = header),
+    insert(dos, after = commandDefaultOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Command"
+    }
+
+    summary {
+      contents: "A search palette that opens over the app behind a dimmed backdrop. Use it to find and run commands, files or other things from anywhere, usually from a keyboard shortcut."
+    }
+  }
+
+  commandDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : commandCode.CommandDefaultOpen {
+      width: 640px,
+      height: 440px
+    }
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Filter the results yourself and pass the matching ones as items to Command.Popup. The palette shows what you give it and doesn't filter on its own.\n•  Control the search text with value and onValueChange on Command.Popup, and clear it when the palette closes.\n•  Run the command from each item's onClick. Pressing Enter on the highlighted item fires it too.\n•  Show the command's keyboard shortcut with shortcut, and a file or command icon with leading.\n•  Set title to what the palette searches, such as \"Go to file\", so screen readers announce it."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use it for a choice tied to one control. Use Autocomplete or Select beside the field.\n•  Don't leave the list blank when nothing matches. Put a short message in Command.Empty.\n•  Don't put a Command.Group with no items in the list. Its heading would show with nothing under it.\n•  Don't put your own content in Command.Footer. It always shows the same key hints."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The palette is a modal dialog. Base UI keeps focus inside it, Escape closes it and focus returns to the element that opened it.\n•  The dialog's title is hidden on screen but read by screen readers. It defaults to \"Command palette\".\n•  The search field takes focus when the palette opens. It still needs an aria-label, since the placeholder isn't a label.\n•  Focus stays in the field while the arrow keys move the highlight. The first item is always highlighted, so Enter runs it straight away.\n•  Icons in leading and the footer's key hints are hidden from screen readers. The palette doesn't bind a shortcut to open itself, so the app has to."
+    }
+  }
+}

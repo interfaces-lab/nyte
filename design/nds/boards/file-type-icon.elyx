@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/file-type-icon.tsx" as fileTypeIconCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/file-type-icon.doc.ts or the docs example, then run kit/build.sh.
+export fileTypeIconBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/file-type-icon.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(fileTypeIconDefaultSection, after = header),
+    insert(dos, after = fileTypeIconDefaultSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "File type icon"
+    }
+
+    summary {
+      contents: "The icon for a file's language or format, picked from its path and tinted to match, such as a blue icon for TypeScript. Use it beside file names in lists, tabs and references."
+    }
+  }
+
+  fileTypeIconDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : fileTypeIconCode.FileTypeIconDefault {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Render one FileTypeIconSprite near the root of the page. Every icon draws its shape from that sprite, and shows nothing without it.\n•  Pass the whole path or file name, not only the extension. Some files get their icon from their name, such as package.json.\n•  Keep the file name as text beside the icon. The icon is decoration and has no accessible name.\n•  For HTML that React doesn't render, such as Markdown, use fileTypeIconHtml(path) and folderIconHtml(). They return the same markup as a string and draw from the same sprite."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't render a FileTypeIconSprite in each list or row. Each copy adds the whole sprite sheet to the page again.\n•  Don't use it for folders in React. It always picks a file icon, so use Icon name=\"folder\" there.\n•  Don't use its colour to show a file's state, such as changed or deleted. The colour only comes from the file type."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  FileTypeIcon and FileTypeIconSprite are hidden from assistive technology.\n•  Write the file's name as text next to the icon, so screen readers have something to read."
+    }
+  }
+}

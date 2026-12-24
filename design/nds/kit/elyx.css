@@ -1,0 +1,31 @@
+/* Loaded only inside Elyx, from root.tsx. These rules draw what its renderer leaves out. None is a design change. */
+
+[data-kit-example="row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+[data-kit-example="column"] {
+  width: 480px;
+}
+
+/* The selected tab's and toggle's pill is placed by measuring the button under it. */
+[data-slot="tabs-indicator"] {
+  display: none !important;
+}
+
+[role="tablist"]:has([data-slot="tabs-indicator"]) > [role="tab"][data-active] {
+  background-color: var(--nyte-bg-elevated);
+  box-shadow: var(--nyte-shadow-sm);
+}
+
+[role="tablist"][data-variant="underline"] > [role="tab"][data-active] {
+  background-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--nyte-content-primary);
+}
+
+[role="group"] > [aria-pressed="true"] {
+  background-color: var(--nyte-fill-secondary);
+}

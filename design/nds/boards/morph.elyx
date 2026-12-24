@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/morph.tsx" as morphCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/morph.doc.ts or the docs example, then run kit/build.sh.
+export morphBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/morph.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(morphDefaultOpenSection, after = header),
+    insert(dos, after = morphDefaultOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Morph"
+    }
+
+    summary {
+      contents: "A modal dialog that grows out of its trigger and shrinks back into it when it closes. Use it when the trigger and the dialog show the same thing at two sizes, such as an image thumbnail that opens the image viewer."
+    }
+  }
+
+  morphDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : morphCode.MorphDefaultOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Control it with open and onOpenChange on Morph.Root. The animation starts from open, so the root requires it.\n•  Style Morph.Popup yourself, with a background, corner radius, padding and shadow. It comes with none, so it can match what the trigger shows.\n•  Put Morph.Backdrop and then Morph.Popup inside Morph.Portal.\n•  Give it a Morph.Title, hidden with a visually hidden style when the view has no heading.\n•  Give each Morph.Root one Morph.Trigger. The popup grows from the trigger that shares its root."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use it for an ordinary dialog. Use Dialog, which looks the same across Nyte and needs no styling.\n•  Don't pass render to Morph.Trigger, Morph.Backdrop or Morph.Popup. They render their own animated elements and ignore it.\n•  Don't put a TooltipTrigger inside Morph.Trigger. Render Morph.Trigger through the tooltip trigger's render instead, so there is one button."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  It is a Base UI dialog underneath. The popup has the dialog role, keeps focus inside while open, and returns focus to the trigger when it closes.\n•  Escape and a click on the backdrop close it.\n•  Morph.Trigger renders a native button. When it shows only an image, give it an aria-label, such as \"Preview screenshot.png\".\n•  With reduced motion, the popup fades in place instead of growing from the trigger."
+    }
+  }
+}

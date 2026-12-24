@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/number-field.tsx" as numberFieldCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/number-field.doc.ts or the docs example, then run kit/build.sh.
+export numberFieldBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/number-field.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(numberFieldDefaultSection, after = header),
+    insert(dos, after = numberFieldDefaultSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Number field"
+    }
+
+    summary {
+      contents: "Edits a number with minus and plus buttons on either side of the value. Use it for a small setting with a known range, such as a font size."
+    }
+  }
+
+  numberFieldDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : numberFieldCode.NumberFieldDefault {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Set min and max. The buttons disable at the limits, and Home and End jump to them.\n•  Name the value with aria-label on NumberFieldInput, or aria-labelledby pointing at the setting's visible title.\n•  Save a setting in onValueCommitted. It fires when a button is released or the field loses focus, not on every keystroke.\n•  Widen NumberFieldGroup with xstyle when the value runs past a few digits. Its default width fits a short number."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use it when the exact number matters less than the feel, such as contrast. Use Slider.\n•  Don't use it for digits that aren't an amount, such as a port or a code. Stepping them makes no sense, so use an Input.\n•  Don't put words in the buttons. They're square and sized for one glyph."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The value is a text input with aria-roledescription=\"Number field\". Arrow keys step it, and Home and End jump to min and max when they're set.\n•  The buttons are named \"Increase\" and \"Decrease\" and stay out of the tab order, so the whole field is one tab stop.\n•  The value has no name of its own. Give NumberFieldInput an aria-label or aria-labelledby.\n•  The frame shows a focus ring while the value has focus."
+    }
+  }
+}

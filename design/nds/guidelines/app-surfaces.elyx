@@ -1,0 +1,74 @@
+import "components/board.elyx" as sheet
+
+// Written by kit/foundations.mjs from .agents/skills/nyte-design/SKILL.md. Change that, then run kit/build.sh.
+export appSurfacesBoard = frame : sheet.boardPage {
+  meta: {code: ".agents/skills/nyte-design/SKILL.md"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(surfaceTaxonomyRules, after = header),
+    insert(rhythmAndTypographyRules, after = surfaceTaxonomyRules),
+    insert(settingsAndUsageComponentsRules, after = rhythmAndTypographyRules),
+    insert(copyConventionsRules, after = settingsAndUsageComponentsRules),
+    insert(reviewChecklistRules, after = copyConventionsRules)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Nyte's surfaces"
+    }
+
+    summary {
+      contents: "One visual language. Surfaces differ in density and chrome, not vocabulary."
+    }
+  }
+
+  surfaceTaxonomyRules = frame : sheet.boardRules {
+    heading {
+      contents: "Surface taxonomy"
+    }
+
+    lines {
+      contents: "Nyte uses a single visual language; surfaces vary density and chrome, not vocabulary. Identify the target surface before designing layout. Inside apps/desktop, prefer semantic desktop spacing tokens from apps/desktop/src/renderer/theme/schema.stylex.ts over raw space.* values. Outside desktop, select space.* steps by relationship per the NDS spacing table.\n•  Surface  ·  Usage  ·  Primary focus  ·  Rhythm and framing\n•  Chrome (titlebar, tab strip, sidebar)  ·  Scanned at a glance  ·  Current location and next navigation target  ·  sidebar.*, tab.*, text.base rows, no headings, sidebarMaterial\n•  Transcript  ·  Read sequentially, including live streams  ·  Latest response and pending user prompts  ·  conversation.measure, conversation.rowGap, turnGap, text.prose\n•  Workbench panes (editor, browser, diff, terminal)  ·  Sustained focus  ·  Content first; minimal chrome  ·  shell.*, diffView.*, minimal toolbars\n•  Popups (menu, select, tooltip, preview card, command)  ·  Transient single choice  ·  Options ordered by frequency  ·  menu.*, command.*, floatingSurfaceStyles, popupMaterial\n•  Dialogs  ·  Blocking single decision  ·  Prompt and explicit confirm action  ·  Dialog / AlertDialog parts, one primary action\n•  Settings  ·  Quick lookup and toggle  ·  Setting label and control  ·  settings.*, single settings.contentWidth column, section titles, row cards\n•  Data views (usage, limits, dashboards)  ·  Quantitative breakdown  ·  Summary metric and supporting breakdown  ·  BarChart, Meter, Table; reuse settings/usage-* (Empty, Bone), use Table (not role=\"table\" divs from usage-tables.tsx). Outside Settings, single centered column <= conversation.measure\n•  Docs (apps/web)  ·  Reference reading  ·  Documented API with live <Preview>  ·  See apps/web/AGENTS.md\n•  Lab prototypes  ·  Isolated interaction test  ·  Behavior under evaluation  ·  See packages/lab/AGENTS.md\nDo not mix surface conventions across contexts. Settings pages are not dashboards, popups are not miniature pages, transcripts are not card feeds, and in-app data views stay on the 13px base with standard app materials (no marketing heroes)."
+    }
+  }
+
+  rhythmAndTypographyRules = frame : sheet.boardRules {
+    heading {
+      contents: "Rhythm and typography"
+    }
+
+    lines {
+      contents: "•  Use desktop rhythm tokens: row.gap (within a unit), sidebar.listGap and conversation.rowGap (list items), settings.cardGap (groups), and settings.sectionGap / conversation.turnGap (sections).\n•  Titles leading by font size use type.weightMedium (settingsPatterns.pageTitle). Body-size section headings and primary lead metrics (amount in settings/usage-spend.tsx) use type.weightSemibold (settingsPatterns.sectionTitle).\n•  Constrain prose to the surface measure (conversation.measure or settings.contentWidth).\n•  Separate rows inside a card with hairline.tableCell."
+    }
+  }
+
+  settingsAndUsageComponentsRules = frame : sheet.boardRules {
+    heading {
+      contents: "Settings and usage components"
+    }
+
+    lines {
+      contents: "•  Reuse ShareBar, Bone, and usage Empty from apps/desktop/src/renderer/settings/usage-parts.tsx inside apps/desktop. Outside desktop, copy the required primitive rather than inventing a divergent component.\n•  Preserve final layout geometry during loading using Bone and SpendBone."
+    }
+  }
+
+  copyConventionsRules = frame : sheet.boardRules {
+    heading {
+      contents: "Copy conventions"
+    }
+
+    lines {
+      contents: "•  Follow macOS Title Case for buttons, menu items, tabs, and noun-phrase settings sections/rows (\"Paired Devices\", \"Preferred Hostname\").\n•  Controls in data views use Title Case while section headings use sentence case (for example, tab \"Chat Cost\" opens section \"Chat cost\" in settings/usage-tables.tsx).\n•  Window titles keep the macOS Name — App separator.\n•  Apply the clean-copy skill to remove redundant captions and defensive hints."
+    }
+  }
+
+  reviewChecklistRules = frame : sheet.boardRules {
+    heading {
+      contents: "Review checklist"
+    }
+
+    lines {
+      contents: "•  Never start a dev server. Inspect existing running windows read-only or request screenshots from the user.\n•  Verify Glass and Classic (Reduce Transparency), light and dark modes, Increase Contrast, and forced colors."
+    }
+  }
+}

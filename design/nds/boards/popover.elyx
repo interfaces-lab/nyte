@@ -1,0 +1,79 @@
+import "components/board.elyx" as sheet
+import "examples/popover.tsx" as popoverCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/popover.doc.ts or the docs example, then run kit/build.sh.
+export popoverBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/popover.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(popoverDefaultOpenSection, after = header),
+    insert(popoverPositionsOpenSection, after = popoverDefaultOpenSection),
+    insert(dos, after = popoverPositionsOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Popover"
+    }
+
+    summary {
+      contents: "A small floating panel that opens from a trigger and stays next to it. Use it for a picker, a short form or a list tied to one control, such as a branch switcher or the notifications under a bell."
+    }
+  }
+
+  popoverDefaultOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Picker"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : popoverCode.PopoverDefaultOpen {}
+  }
+
+  popoverPositionsOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Positions"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : popoverCode.PopoverPositionsOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Build it from Popover.Root, Popover.Trigger, Popover.Portal, Popover.Positioner and Popover.Popup. Unlike Dialog.Popup and TooltipContent, the popup doesn't render its own portal or positioner.\n•  Name the panel with Popover.Title, or with aria-label on Popover.Popup when it has no visible heading.\n•  Set matchAnchorWidth when the panel lists choices for a wide trigger, so the two line up.\n•  Control it with open and onOpenChange when picking a value should close it, and close it in the same handler that saves the value."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a popover for a list of commands. Use Menu, which gives each item a menu role and arrow key movement.\n•  Don't use it for a hint on hover. Use Tooltip for a label or PreviewCard for a summary. A popover opens on press.\n•  Don't put a task in it that must be finished before anything else, such as a destructive confirm. Use Dialog or ConfirmDialog.\n•  Don't give the popup a background, border or shadow. Popover.Popup already has them, and its xstyle takes only size, padding, content layout and motion."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The trigger sets aria-haspopup=\"dialog\" and aria-expanded. The popup has the dialog role, labelled by Popover.Title and described by Popover.Description.\n•  Escape and a click outside close it, and focus returns to the trigger.\n•  It isn't modal by default, so Tab can leave the panel. Set modal=\"trap-focus\" on Popover.Root to keep focus inside, and render a Popover.Close in the panel so touch screen reader users can still get out.\n•  A popup without Popover.Title needs an aria-label, or screen readers announce an unnamed dialog."
+    }
+  }
+}

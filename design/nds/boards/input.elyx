@@ -1,0 +1,157 @@
+import "components/board.elyx" as sheet
+import "examples/input.tsx" as inputCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/input.doc.ts or the docs example, then run kit/build.sh.
+export inputBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/input.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(inputVariantsSection, after = header),
+    insert(inputSizesSection, after = inputVariantsSection),
+    insert(inputWithLabelSection, after = inputSizesSection),
+    insert(inputWithIconSection, after = inputWithLabelSection),
+    insert(inputStatesSection, after = inputWithIconSection),
+    insert(inputTextareaVariantsSection, after = inputStatesSection),
+    insert(inputTextareaSizesSection, after = inputTextareaVariantsSection),
+    insert(inputTextareaStatesSection, after = inputTextareaSizesSection),
+    insert(dos, after = inputTextareaStatesSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Input"
+    }
+
+    summary {
+      contents: "Text fields. Input takes one line, Textarea takes several and grows as people type, and InputGroup puts icons and buttons in the same frame as an Input."
+    }
+  }
+
+  inputVariantsSection = frame : sheet.boardSection {
+    heading {
+      contents: "Variants"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputVariants {}
+  }
+
+  inputSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputSizes {}
+  }
+
+  inputWithLabelSection = frame : sheet.boardSection {
+    heading {
+      contents: "With label"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputWithLabel {}
+  }
+
+  inputWithIconSection = frame : sheet.boardSection {
+    heading {
+      contents: "With icon"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputWithIcon {}
+  }
+
+  inputStatesSection = frame : sheet.boardSection {
+    heading {
+      contents: "States"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputStates {}
+  }
+
+  inputTextareaVariantsSection = frame : sheet.boardSection {
+    heading {
+      contents: "Textarea"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputTextareaVariants {}
+  }
+
+  inputTextareaSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Textarea sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputTextareaSizes {}
+  }
+
+  inputTextareaStatesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Textarea states"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : inputCode.InputTextareaStates {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Give every field a label. Use a visible label element in forms, and aria-label only where the context names the field, such as a search field with a search icon.\n•  Use Textarea for text that can run past one line, such as a comment or a commit message.\n•  Put a button, toggle or shortcut hint that belongs to the field inside an InputGroup with the Input, so they share one frame.\n•  Set state=\"invalid\" and point aria-describedby at the error message, so the field and the reason are read together.\n•  Use variant=\"code\" for API keys, commands and paths.\n•  Use PasswordField for a password, API key or other secret. It masks the value and adds the button that shows it."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use the placeholder as the label. It disappears once someone types.\n•  Don't set variant, size, icon or focusRing on an Input inside an InputGroup. The input ignores them and takes the group's.\n•  Don't use ghost, bare or focusRing={false} unless something else shows where focus is.\n•  Don't use an Input for a number with a fixed range. Use NumberField, which steps with the arrow keys and stops at min and max."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders a native input or textarea, so labels, autofill and form validation work as they do in plain HTML.\n•  The field has no label of its own. Pair it with a label element, or give it aria-label or aria-labelledby.\n•  state=\"invalid\" sets aria-invalid. Link the error text with aria-describedby yourself.\n•  Keyboard focus draws a focus ring. A click draws a darker border instead.\n•  On touch screens the text renders at 16px or more, so mobile Safari doesn't zoom the page when the field gets focus.\n•  ghost, bare and focusRing={false} draw no focus ring, so show focus some other way."
+    }
+  }
+}

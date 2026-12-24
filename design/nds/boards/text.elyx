@@ -1,0 +1,79 @@
+import "components/board.elyx" as sheet
+import "examples/text.tsx" as textCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/text.doc.ts or the docs example, then run kit/build.sh.
+export textBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/text.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(textSizesSection, after = header),
+    insert(textTonesSection, after = textSizesSection),
+    insert(dos, after = textTonesSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Text"
+    }
+
+    summary {
+      contents: "Text in one of the type scale's sizes and a tone, such as a caption under a title, a timestamp or a status line. It works on the web and in React Native."
+    }
+  }
+
+  textSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : textCode.TextSizes {}
+  }
+
+  textTonesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Tones"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : textCode.TextTones {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Keep most text at the default \"base\" size, and step down to \"sm\" or \"xs\" for details people read second, such as a time or a count.\n•  Use the tone to rank text: \"primary\" for what people read first, \"secondary\" for supporting details and \"tertiary\" for the least important.\n•  Set tabular on numbers that change in place, such as a timer or a count, so the digits keep their width.\n•  Pass a p or a heading in render when the text is a paragraph or a heading, such as render={<p />}."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use the colour tones alone to say something went wrong. Say it in the words too.\n•  Don't use \"info\", \"success\", \"warning\" or \"danger\" for decoration. Keep them for text that reports a state.\n•  Don't set a font size or colour by hand. Pick the size and tone that match."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  A plain span on the web and a text element in React Native, read as part of the text around it. The tone isn't announced, so the words have to carry the meaning."
+    }
+  }
+}

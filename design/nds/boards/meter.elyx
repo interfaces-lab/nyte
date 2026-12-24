@@ -1,0 +1,66 @@
+import "components/board.elyx" as sheet
+import "examples/meter.tsx" as meterCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/meter.doc.ts or the docs example, then run kit/build.sh.
+export meterBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/meter.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(meterDefaultSection, after = header),
+    insert(dos, after = meterDefaultSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Meter"
+    }
+
+    summary {
+      contents: "Shows how much of a known range is used, such as a context window or a usage limit. Use it for an amount, not for how far a task has got."
+    }
+  }
+
+  meterDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : meterCode.MeterDefault {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Put a Meter.Label in every meter. It names the meter for screen readers.\n•  Pass format to Meter.Root when the value isn't a percentage, such as { style: \"unit\", unit: \"megabyte\" }. Meter.Value and the value screen readers hear both use it.\n•  Set min and max on Meter.Root when the range isn't 0 to 100. The fill and the percentage come from them.\n•  Lay out the label and value yourself, such as in a row above the track. Meter.Root only stacks its children in a column."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a meter for a task's progress, such as a download. Screen readers announce a meter as a measurement.\n•  Don't leave out Meter.Track. It gives the bar its 4px height and gray background, and Meter.Indicator fills it.\n•  Don't count on colour to warn that an amount is high. The fill is always the accent colour, so say it in the label or value."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Meter.Root has the meter role, with the value, the range and a value text from format.\n•  Meter.Label names the meter. Without one, give Meter.Root an aria-label.\n•  Meter.Value is hidden from screen readers, since the root already reports the value.\n•  With reduced motion on, the fill jumps to a new width instead of easing."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+import "components/board.elyx" as sheet
+import "examples/spinner.tsx" as spinnerCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/spinner.doc.ts or the docs example, then run kit/build.sh.
+export spinnerBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/spinner.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(spinnerDefaultSection, after = header),
+    insert(spinnerSizesSection, after = spinnerDefaultSection),
+    insert(dos, after = spinnerSizesSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Spinner"
+    }
+
+    summary {
+      contents: "A small moon that cycles through its phases while an AI agent works. For loading that isn't AI work, use Loader. It works on the web and in React Native."
+    }
+  }
+
+  spinnerDefaultSection = frame : sheet.boardSection {
+    heading {
+      contents: "Default"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : spinnerCode.SpinnerDefault {}
+  }
+
+  spinnerSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : spinnerCode.SpinnerSizes {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Show a Spinner while an agent is thinking, running a tool or writing a reply.\n•  Pass a label, such as \"Working\", when the Spinner is the only sign that the agent is busy.\n•  Match the size to the icons around it. md is 16px, the size of a default Icon.\n•  Show as many as you need. Every Spinner on the page runs in the same phase, so several in a list move together."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a Spinner for files, pages or the network. Use Loader, so the moon keeps meaning that an agent is at work.\n•  Don't put a Spinner in a Button to show a pending action. Set loading on the button instead.\n•  Don't give a Spinner a label when text beside it already says the agent is working. Screen readers would hear it twice.\n•  Don't try to colour the Spinner itself. It draws in the colour of the text around it, so set the colour on its container."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  With label, the Spinner has the status role and the label as its name. Without one, it's hidden from assistive technology.\n•  With reduced motion on, the moon stops on one phase.\n•  When the work ends, replace the Spinner with the result or a message, so screen reader users learn that it's done."
+    }
+  }
+}

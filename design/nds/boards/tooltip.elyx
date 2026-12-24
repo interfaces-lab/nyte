@@ -1,0 +1,92 @@
+import "components/board.elyx" as sheet
+import "examples/tooltip.tsx" as tooltipCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/tooltip.doc.ts or the docs example, then run kit/build.sh.
+export tooltipBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/tooltip.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(tooltipPositionsOpenSection, after = header),
+    insert(tooltipAlignmentOpenSection, after = tooltipPositionsOpenSection),
+    insert(tooltipWithShortcutOpenSection, after = tooltipAlignmentOpenSection),
+    insert(dos, after = tooltipWithShortcutOpenSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Tooltip"
+    }
+
+    summary {
+      contents: "A short label that appears beside a control on hover or keyboard focus. Use it to name an icon-only button and to show its keyboard shortcut."
+    }
+  }
+
+  tooltipPositionsOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Positions"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tooltipCode.TooltipPositionsOpen {}
+  }
+
+  tooltipAlignmentOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "Alignment"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tooltipCode.TooltipAlignmentOpen {}
+  }
+
+  tooltipWithShortcutOpenSection = frame : sheet.boardSection {
+    heading {
+      contents: "With shortcut"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : tooltipCode.TooltipWithShortcutOpen {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Wrap the app in one TooltipProvider. Inside it, moving from one trigger to the next opens the next tooltip at once instead of waiting again.\n•  Use the same words as the trigger's aria-label, such as \"Copy output\".\n•  Pass a keyboard shortcut as shortcut, one key per item, such as [\"⌘\", \"C\"]. It renders as keycaps after the label.\n•  Keep it to a few words. The tooltip wraps at 260px."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't put links or buttons in a tooltip. Keyboard users can't move focus into it. Use Popover.\n•  Don't use it for anything people need to finish a task. Touch screens have no hover, so put that text on the page.\n•  Don't use a tooltip to explain a disabled button. Set disabledReason on the Button.\n•  Don't repeat a label that is already visible on the trigger."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  The tooltip opens on hover and on keyboard focus, and Escape closes it.\n•  The tooltip isn't linked to its trigger, so screen readers don't read it. The trigger needs its own accessible name, such as an aria-label with the same words.\n•  TooltipTrigger removes the trigger's title, so the browser's own tooltip doesn't show on top of this one.\n•  With reduced motion, the tooltip appears without a transition."
+    }
+  }
+}

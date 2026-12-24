@@ -1,0 +1,61 @@
+// Written by kit/tokens.mjs from packages/ui. Change the code, then run kit/build.sh.
+export space = tokens {
+  px: 1,
+  s0-5: 2,
+  s1: 4,
+  s1-5: 6,
+  s2: 8,
+  s2-5: 10,
+  s3: 12,
+  s4: 16,
+  s5: 20,
+  s6: 24,
+  s8: 32
+}
+
+export radius = tokens {
+  indicator: 4,
+  control: 8,
+  card: 12,
+  surface: 16,
+  pill: 9999
+}
+
+export size = tokens {
+  control-height-2xs: 16,
+  control-height-xs: 20,
+  control-height-sm: 24,
+  control-height-md: 28,
+  control-height-lg: 32,
+  control-height-xl: 36,
+  glyph-2xs: 10,
+  glyph-xs: 12,
+  glyph-sm: 14,
+  glyph-md: 16,
+  glyph-lg: 20,
+  avatar-xs: 20,
+  avatar-sm: 24,
+  avatar-md: 28,
+  avatar-lg: 36,
+  row-height-md: 28,
+  row-height-lg: 32,
+  row-padding-inline-md: 4,
+  row-padding-inline-lg: 6,
+  row-gap: 6,
+  row-radius: 8,
+  menu-meta-min-width: 32,
+  menu-padding: 6,
+  menu-radius: 14,
+  menu-item-radius: 8,
+  menu-item-gap: 6,
+  menu-item-padding-inline: 4,
+  menu-item-padding-block: 5,
+  menu-width: 200,
+  model-menu-width: 230,
+  parameter-menu-width: 220,
+  menu-max-height: 320,
+  command-bar-height: 48,
+  command-row-height: 36,
+  target-min: 24,
+  target-gap: 2
+}

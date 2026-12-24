@@ -1,0 +1,1269 @@
+import "components/board.elyx" as sheet
+import "tokens/color.elyx" as color
+
+// Written by kit/foundations.mjs from packages/ui/src/styles/roles.stylex.ts. Change that, then run kit/build.sh.
+export colorBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/styles/roles.stylex.ts"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(contentRoles, after = header),
+    insert(strokeRoles, after = contentRoles),
+    insert(fillRoles, after = strokeRoles),
+    insert(surfaceRoles, after = fillRoles),
+    insert(actionRoles, after = surfaceRoles),
+    insert(controlRoles, after = actionRoles),
+    insert(materialRoles, after = controlRoles),
+    insert(otherRoles, after = materialRoles),
+    insert(primaryIntent, after = otherRoles),
+    insert(successIntent, after = primaryIntent),
+    insert(warningIntent, after = successIntent),
+    insert(dangerIntent, after = warningIntent)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Color roles"
+    }
+
+    summary {
+      contents: "Read colour from a role, never a literal. Values are light, then dark."
+    }
+  }
+
+  contentRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Content"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(contentPrimarySwatch, after = .nil),
+        insert(contentSecondarySwatch, after = contentPrimarySwatch),
+        insert(contentTertiarySwatch, after = contentSecondarySwatch),
+        insert(contentQuaternarySwatch, after = contentTertiarySwatch),
+        insert(contentDisabledSwatch, after = contentQuaternarySwatch),
+        insert(contentAccentSwatch, after = contentDisabledSwatch),
+        insert(contentOnInteractiveStrongSwatch, after = contentAccentSwatch),
+        insert(contentOnControlSwatch, after = contentOnInteractiveStrongSwatch)
+      ],
+
+      contentPrimarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-primary
+        }
+
+        label {
+          name {
+            contents: "content-primary"
+          }
+
+          value {
+            contents: "Body text and primary values"
+          }
+        }
+      }
+
+      contentSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-secondary
+        }
+
+        label {
+          name {
+            contents: "content-secondary"
+          }
+
+          value {
+            contents: "Labels, navigation items, tool rows"
+          }
+        }
+      }
+
+      contentTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-tertiary
+        }
+
+        label {
+          name {
+            contents: "content-tertiary"
+          }
+
+          value {
+            contents: "Secondary metadata, hints, placeholders, chevrons"
+          }
+        }
+      }
+
+      contentQuaternarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-quaternary
+        }
+
+        label {
+          name {
+            contents: "content-quaternary"
+          }
+
+          value {
+            contents: "Separators and idle icons (never text)"
+          }
+        }
+      }
+
+      contentDisabledSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-disabled
+        }
+
+        label {
+          name {
+            contents: "content-disabled"
+          }
+
+          value {
+            contents: "Disabled controls only"
+          }
+        }
+      }
+
+      contentAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-accent
+        }
+
+        label {
+          name {
+            contents: "content-accent"
+          }
+
+          value {
+            contents: "#5f5e59 · #adaaa5"
+          }
+        }
+      }
+
+      contentOnInteractiveStrongSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-on-interactive-strong
+        }
+
+        label {
+          name {
+            contents: "content-on-interactive-strong"
+          }
+
+          value {
+            contents: "#ffffff · #ffffff"
+          }
+        }
+      }
+
+      contentOnControlSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.content-on-control
+        }
+
+        label {
+          name {
+            contents: "content-on-control"
+          }
+
+          value {
+            contents: "#ffffff · #ffffff"
+          }
+        }
+      }
+    }
+  }
+
+  strokeRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Stroke"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(strokePrimarySwatch, after = .nil),
+        insert(strokeSecondarySwatch, after = strokePrimarySwatch),
+        insert(strokeTertiarySwatch, after = strokeSecondarySwatch),
+        insert(strokeQuaternarySwatch, after = strokeTertiarySwatch),
+        insert(strokeAccentSwatch, after = strokeQuaternarySwatch)
+      ],
+
+      strokePrimarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.stroke-primary
+        }
+
+        label {
+          name {
+            contents: "stroke-primary"
+          }
+
+          value {
+            contents: "#5f5e59 · #8e8b86"
+          }
+        }
+      }
+
+      strokeSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.stroke-secondary
+        }
+
+        label {
+          name {
+            contents: "stroke-secondary"
+          }
+
+          value {
+            contents: "#1b150030 · #fffaf135"
+          }
+        }
+      }
+
+      strokeTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.stroke-tertiary
+        }
+
+        label {
+          name {
+            contents: "stroke-tertiary"
+          }
+
+          value {
+            contents: "#1b12001c · #fffff022"
+          }
+        }
+      }
+
+      strokeQuaternarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.stroke-quaternary
+        }
+
+        label {
+          name {
+            contents: "stroke-quaternary"
+          }
+
+          value {
+            contents: "#2a1c0012 · #fffff315"
+          }
+        }
+      }
+
+      strokeAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.stroke-accent
+        }
+
+        label {
+          name {
+            contents: "stroke-accent"
+          }
+
+          value {
+            contents: "#8e8b86 · #8e8b86"
+          }
+        }
+      }
+    }
+  }
+
+  fillRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Fill"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(fillPrimarySwatch, after = .nil),
+        insert(fillSecondarySwatch, after = fillPrimarySwatch),
+        insert(fillTertiarySwatch, after = fillSecondarySwatch)
+      ],
+
+      fillPrimarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.fill-primary
+        }
+
+        label {
+          name {
+            contents: "fill-primary"
+          }
+
+          value {
+            contents: "#1b150030 · #fffff022"
+          }
+        }
+      }
+
+      fillSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.fill-secondary
+        }
+
+        label {
+          name {
+            contents: "fill-secondary"
+          }
+
+          value {
+            contents: "#2a1c0012 · #fffff315"
+          }
+        }
+      }
+
+      fillTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.fill-tertiary
+        }
+
+        label {
+          name {
+            contents: "fill-tertiary"
+          }
+
+          value {
+            contents: "#3b14000d · #ffffff0f"
+          }
+        }
+      }
+    }
+  }
+
+  surfaceRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Surface"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(bgBaseSwatch, after = .nil),
+        insert(bgMutedSwatch, after = bgBaseSwatch),
+        insert(bgElevatedSwatch, after = bgMutedSwatch),
+        insert(bgChromeSwatch, after = bgElevatedSwatch),
+        insert(bgMutedTranslucentSwatch, after = bgChromeSwatch),
+        insert(bgScrimTranslucentSwatch, after = bgMutedTranslucentSwatch),
+        insert(bgScrimSwatch, after = bgScrimTranslucentSwatch)
+      ],
+
+      bgBaseSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-base
+        }
+
+        label {
+          name {
+            contents: "bg-base"
+          }
+
+          value {
+            contents: "#ffffff · #1b1b1b"
+          }
+        }
+      }
+
+      bgMutedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-muted
+        }
+
+        label {
+          name {
+            contents: "bg-muted"
+          }
+
+          value {
+            contents: "#f9f8f7 · #202020"
+          }
+        }
+      }
+
+      bgElevatedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-elevated
+        }
+
+        label {
+          name {
+            contents: "bg-elevated"
+          }
+
+          value {
+            contents: "#ffffff · #202020"
+          }
+        }
+      }
+
+      bgChromeSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-chrome
+        }
+
+        label {
+          name {
+            contents: "bg-chrome"
+          }
+
+          value {
+            contents: "#f0efed · #151515"
+          }
+        }
+      }
+
+      bgMutedTranslucentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-muted-translucent
+        }
+
+        label {
+          name {
+            contents: "bg-muted-translucent"
+          }
+
+          value {
+            contents: "#40200008 · #ffffff08"
+          }
+        }
+      }
+
+      bgScrimTranslucentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-scrim-translucent
+        }
+
+        label {
+          name {
+            contents: "bg-scrim-translucent"
+          }
+
+          value {
+            contents: "#1b150030 · #fffceb4e"
+          }
+        }
+      }
+
+      bgScrimSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-scrim
+        }
+
+        label {
+          name {
+            contents: "bg-scrim"
+          }
+
+          value {
+            contents: "#00000066 · #00000099"
+          }
+        }
+      }
+    }
+  }
+
+  actionRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Action"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(bgInteractiveStrongSwatch, after = .nil),
+        insert(buttonFillSwatch, after = bgInteractiveStrongSwatch),
+        insert(buttonFillHoverSwatch, after = buttonFillSwatch),
+        insert(buttonFillPressedSwatch, after = buttonFillHoverSwatch)
+      ],
+
+      bgInteractiveStrongSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-interactive-strong
+        }
+
+        label {
+          name {
+            contents: "bg-interactive-strong"
+          }
+
+          value {
+            contents: "#2c2c2b · #5f5e59"
+          }
+        }
+      }
+
+      buttonFillSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.button-fill
+        }
+
+        label {
+          name {
+            contents: "button-fill"
+          }
+
+          value {
+            contents: "#6b6864 · #6b6864"
+          }
+        }
+      }
+
+      buttonFillHoverSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.button-fill-hover
+        }
+
+        label {
+          name {
+            contents: "button-fill-hover"
+          }
+
+          value {
+            contents: "#64615c · #64615c"
+          }
+        }
+      }
+
+      buttonFillPressedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.button-fill-pressed
+        }
+
+        label {
+          name {
+            contents: "button-fill-pressed"
+          }
+
+          value {
+            contents: "#5a5752 · #5a5752"
+          }
+        }
+      }
+    }
+  }
+
+  controlRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Control"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(bgControlSelectedSwatch, after = .nil),
+        insert(bgControlSelectedHoverSwatch, after = bgControlSelectedSwatch),
+        insert(
+          bgControlSelectedPressedSwatch,
+          after = bgControlSelectedHoverSwatch
+        ),
+        insert(bgControlSwatch, after = bgControlSelectedPressedSwatch),
+        insert(bgControlHoverSwatch, after = bgControlSwatch),
+        insert(bgControlPressedSwatch, after = bgControlHoverSwatch)
+      ],
+
+      bgControlSelectedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control-selected
+        }
+
+        label {
+          name {
+            contents: "bg-control-selected"
+          }
+
+          value {
+            contents: "#2c2c2b · #5f5e59"
+          }
+        }
+      }
+
+      bgControlSelectedHoverSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control-selected-hover
+        }
+
+        label {
+          name {
+            contents: "bg-control-selected-hover"
+          }
+
+          value {
+            contents: "#282827 · #666560"
+          }
+        }
+      }
+
+      bgControlSelectedPressedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control-selected-pressed
+        }
+
+        label {
+          name {
+            contents: "bg-control-selected-pressed"
+          }
+
+          value {
+            contents: "#232322 · #6f6e69"
+          }
+        }
+      }
+
+      bgControlSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control
+        }
+
+        label {
+          name {
+            contents: "bg-control"
+          }
+
+          value {
+            contents: "#8e8b86 · #5f5e59"
+          }
+        }
+      }
+
+      bgControlHoverSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control-hover
+        }
+
+        label {
+          name {
+            contents: "bg-control-hover"
+          }
+
+          value {
+            contents: "#84817d · #666560"
+          }
+        }
+      }
+
+      bgControlPressedSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.bg-control-pressed
+        }
+
+        label {
+          name {
+            contents: "bg-control-pressed"
+          }
+
+          value {
+            contents: "#777470 · #6f6e69"
+          }
+        }
+      }
+    }
+  }
+
+  materialRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Material"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(windowWashSwatch, after = .nil),
+        insert(sidebarMaterialSwatch, after = windowWashSwatch),
+        insert(surfaceMaterialSwatch, after = sidebarMaterialSwatch),
+        insert(surfaceRecessedMaterialSwatch, after = surfaceMaterialSwatch),
+        insert(popupMaterialSwatch, after = surfaceRecessedMaterialSwatch)
+      ],
+
+      windowWashSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.window-wash
+        }
+
+        label {
+          name {
+            contents: "window-wash"
+          }
+
+          value {
+            contents: "#f0efed · #151515"
+          }
+        }
+      }
+
+      sidebarMaterialSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.sidebar-material
+        }
+
+        label {
+          name {
+            contents: "sidebar-material"
+          }
+
+          value {
+            contents: "#f0efed · #151515"
+          }
+        }
+      }
+
+      surfaceMaterialSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.surface-material
+        }
+
+        label {
+          name {
+            contents: "surface-material"
+          }
+
+          value {
+            contents: "#ffffff · #1b1b1b"
+          }
+        }
+      }
+
+      surfaceRecessedMaterialSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.surface-recessed-material
+        }
+
+        label {
+          name {
+            contents: "surface-recessed-material"
+          }
+
+          value {
+            contents: "#f9f8f7 · #181818"
+          }
+        }
+      }
+
+      popupMaterialSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.popup-material
+        }
+
+        label {
+          name {
+            contents: "popup-material"
+          }
+
+          value {
+            contents: "#ffffff · #202020"
+          }
+        }
+      }
+    }
+  }
+
+  otherRoles = frame : sheet.boardSection {
+    heading {
+      contents: "Other"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(scrollbarThumbSwatch, after = .nil),
+        insert(chartSeriesSwatch, after = scrollbarThumbSwatch),
+        insert(conversationUserShellBgSwatch, after = chartSeriesSwatch),
+        insert(focusColorSwatch, after = conversationUserShellBgSwatch)
+      ],
+
+      scrollbarThumbSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.scrollbar-thumb
+        }
+
+        label {
+          name {
+            contents: "scrollbar-thumb"
+          }
+
+          value {
+            contents: "#a19d9980 · #7e7a7680"
+          }
+        }
+      }
+
+      chartSeriesSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.chart-series
+        }
+
+        label {
+          name {
+            contents: "chart-series"
+          }
+
+          value {
+            contents: "#7d7a75 · #7d7a75"
+          }
+        }
+      }
+
+      conversationUserShellBgSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.conversation-user-shell-bg
+        }
+
+        label {
+          name {
+            contents: "conversation-user-shell-bg"
+          }
+
+          value {
+            contents: "#fcfcfa99 · #19191999"
+          }
+        }
+      }
+
+      focusColorSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.role.focus-color
+        }
+
+        label {
+          name {
+            contents: "focus-color"
+          }
+
+          value {
+            contents: "#2783de · #2783de"
+          }
+        }
+      }
+    }
+  }
+
+  primaryIntent = frame : sheet.boardSection {
+    heading {
+      contents: "intent.primary"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(contentSecondarySwatch, after = .nil),
+        insert(contentAccentSwatch, after = contentSecondarySwatch),
+        insert(fillTertiarySwatch, after = contentAccentSwatch),
+        insert(strokeTertiarySwatch, after = fillTertiarySwatch),
+        insert(buttonFillSwatch, after = strokeTertiarySwatch)
+      ],
+
+      contentSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-primary.content-secondary
+        }
+
+        label {
+          name {
+            contents: "content-secondary"
+          }
+
+          value {
+            contents: "#2b4a6d · #a0c0e4"
+          }
+        }
+      }
+
+      contentAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-primary.content-accent
+        }
+
+        label {
+          name {
+            contents: "content-accent"
+          }
+
+          value {
+            contents: "#3c5f85 · #63afff"
+          }
+        }
+      }
+
+      fillTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-primary.fill-tertiary
+        }
+
+        label {
+          name {
+            contents: "fill-tertiary"
+          }
+
+          value {
+            contents: "#1b79d713 · #4c99ee1e"
+          }
+        }
+      }
+
+      strokeTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-primary.stroke-tertiary
+        }
+
+        label {
+          name {
+            contents: "stroke-tertiary"
+          }
+
+          value {
+            contents: "#0a72c631 · #4b9ff23d"
+          }
+        }
+      }
+
+      buttonFillSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-primary.button-fill
+        }
+
+        label {
+          name {
+            contents: "button-fill"
+          }
+
+          value {
+            contents: "#3884d2 · #3884d2"
+          }
+        }
+      }
+    }
+  }
+
+  successIntent = frame : sheet.boardSection {
+    heading {
+      contents: "intent.success"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(contentSecondarySwatch, after = .nil),
+        insert(contentAccentSwatch, after = contentSecondarySwatch),
+        insert(fillTertiarySwatch, after = contentAccentSwatch),
+        insert(strokeTertiarySwatch, after = fillTertiarySwatch),
+        insert(buttonFillSwatch, after = strokeTertiarySwatch)
+      ],
+
+      contentSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-success.content-secondary
+        }
+
+        label {
+          name {
+            contents: "content-secondary"
+          }
+
+          value {
+            contents: "#065830 · #9acca9"
+          }
+        }
+      }
+
+      contentAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-success.content-accent
+        }
+
+        label {
+          name {
+            contents: "content-accent"
+          }
+
+          value {
+            contents: "#116d3e · #0acb74"
+          }
+        }
+      }
+
+      fillTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-success.fill-tertiary
+        }
+
+        label {
+          name {
+            contents: "fill-tertiary"
+          }
+
+          value {
+            contents: "#00700010 · #00ff8014"
+          }
+        }
+      }
+
+      strokeTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-success.stroke-tertiary
+        }
+
+        label {
+          name {
+            contents: "stroke-tertiary"
+          }
+
+          value {
+            contents: "#00660d28 · #00ff8628"
+          }
+        }
+      }
+
+      buttonFillSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-success.button-fill
+        }
+
+        label {
+          name {
+            contents: "button-fill"
+          }
+
+          value {
+            contents: "#008532 · #008532"
+          }
+        }
+      }
+    }
+  }
+
+  warningIntent = frame : sheet.boardSection {
+    heading {
+      contents: "intent.warning"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(contentSecondarySwatch, after = .nil),
+        insert(contentAccentSwatch, after = contentSecondarySwatch),
+        insert(fillTertiarySwatch, after = contentAccentSwatch),
+        insert(strokeTertiarySwatch, after = fillTertiarySwatch),
+        insert(buttonFillSwatch, after = strokeTertiarySwatch)
+      ],
+
+      contentSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-warning.content-secondary
+        }
+
+        label {
+          name {
+            contents: "content-secondary"
+          }
+
+          value {
+            contents: "#714410 · #ffb95d"
+          }
+        }
+      }
+
+      contentAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-warning.content-accent
+        }
+
+        label {
+          name {
+            contents: "content-accent"
+          }
+
+          value {
+            contents: "#955a14 · #f79000"
+          }
+        }
+      }
+
+      fillTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-warning.fill-tertiary
+        }
+
+        label {
+          name {
+            contents: "fill-tertiary"
+          }
+
+          value {
+            contents: "#ff8f0019 · #ffc54616"
+          }
+        }
+      }
+
+      strokeTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-warning.stroke-tertiary
+        }
+
+        label {
+          name {
+            contents: "stroke-tertiary"
+          }
+
+          value {
+            contents: "#ffa51b55 · #ffb4213d"
+          }
+        }
+      }
+
+      buttonFillSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-warning.button-fill
+        }
+
+        label {
+          name {
+            contents: "button-fill"
+          }
+
+          value {
+            contents: "#aa4900 · #aa4900"
+          }
+        }
+      }
+    }
+  }
+
+  dangerIntent = frame : sheet.boardSection {
+    heading {
+      contents: "intent.danger"
+    }
+
+    stage {
+      overrides: [insert(row, after = .nil)]
+    }
+
+    row = frame : sheet.samples {
+      overrides: [
+        insert(contentSecondarySwatch, after = .nil),
+        insert(contentAccentSwatch, after = contentSecondarySwatch),
+        insert(fillTertiarySwatch, after = contentAccentSwatch),
+        insert(strokeTertiarySwatch, after = fillTertiarySwatch),
+        insert(buttonFillSwatch, after = strokeTertiarySwatch)
+      ],
+
+      contentSecondarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-danger.content-secondary
+        }
+
+        label {
+          name {
+            contents: "content-secondary"
+          }
+
+          value {
+            contents: "#a63536 · #ff535a"
+          }
+        }
+      }
+
+      contentAccentSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-danger.content-accent
+        }
+
+        label {
+          name {
+            contents: "content-accent"
+          }
+
+          value {
+            contents: "#a63536 · #ff535a"
+          }
+        }
+      }
+
+      fillTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-danger.fill-tertiary
+        }
+
+        label {
+          name {
+            contents: "fill-tertiary"
+          }
+
+          value {
+            contents: "#ff000010 · #ff1a3e1d"
+          }
+        }
+      }
+
+      strokeTertiarySwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-danger.stroke-tertiary
+        }
+
+        label {
+          name {
+            contents: "stroke-tertiary"
+          }
+
+          value {
+            contents: "#f300002a · #ff193f3d"
+          }
+        }
+      }
+
+      buttonFillSwatch = frame : sheet.swatch {
+        chip {
+          fill[0].color: color.intent-danger.button-fill
+        }
+
+        label {
+          name {
+            contents: "button-fill"
+          }
+
+          value {
+            contents: "#d10010 · #d10010"
+          }
+        }
+      }
+    }
+  }
+}

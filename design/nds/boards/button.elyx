@@ -1,0 +1,170 @@
+import "components/board.elyx" as sheet
+import "examples/button.tsx" as buttonCode
+
+// Written by kit/boards.mjs. Change packages/ui/src/button.doc.ts or the docs example, then run kit/build.sh.
+export buttonBoard = frame : sheet.boardPage {
+  meta: {code: "packages/ui/src/button.tsx"},
+  overrides: [
+    insert(header, after = .nil),
+    insert(buttonVariantsSection, after = header),
+    insert(buttonSizesSection, after = buttonVariantsSection),
+    insert(buttonWithIconSection, after = buttonSizesSection),
+    insert(buttonIconOnlySection, after = buttonWithIconSection),
+    insert(buttonShapesSection, after = buttonIconOnlySection),
+    insert(buttonStatesSection, after = buttonShapesSection),
+    insert(buttonJoinedActionsSection, after = buttonStatesSection),
+    insert(buttonPickerTriggerSection, after = buttonJoinedActionsSection),
+    insert(buttonLinkSection, after = buttonPickerTriggerSection),
+    insert(dos, after = buttonLinkSection),
+    insert(donts, after = dos),
+    insert(access, after = donts)
+  ],
+
+  header = frame : sheet.boardHeader {
+    title {
+      contents: "Button"
+    }
+
+    summary {
+      contents: "Starts an action when pressed. Use it for anything that changes state, opens something or submits a form. To go to another page, use a link."
+    }
+  }
+
+  buttonVariantsSection = frame : sheet.boardSection {
+    heading {
+      contents: "Variants"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonVariants {}
+  }
+
+  buttonSizesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Sizes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonSizes {}
+  }
+
+  buttonWithIconSection = frame : sheet.boardSection {
+    heading {
+      contents: "With icon"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonWithIcon {}
+  }
+
+  buttonIconOnlySection = frame : sheet.boardSection {
+    heading {
+      contents: "Icon only"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonIconOnly {}
+  }
+
+  buttonShapesSection = frame : sheet.boardSection {
+    heading {
+      contents: "Shapes"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonShapes {}
+  }
+
+  buttonStatesSection = frame : sheet.boardSection {
+    heading {
+      contents: "States"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonStates {}
+  }
+
+  buttonJoinedActionsSection = frame : sheet.boardSection {
+    heading {
+      contents: "Joined actions"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonJoinedActions {}
+  }
+
+  buttonPickerTriggerSection = frame : sheet.boardSection {
+    heading {
+      contents: "Picker trigger"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonPickerTrigger {}
+  }
+
+  buttonLinkSection = frame : sheet.boardSection {
+    heading {
+      contents: "Links"
+    }
+
+    stage {
+      overrides: [insert(example, after = .nil)]
+    }
+
+    example = frame : buttonCode.ButtonLink {}
+  }
+
+  dos = frame : sheet.boardRules {
+    heading {
+      contents: "Do"
+    }
+
+    lines {
+      contents: "•  Give each view at most one solid button, for the action people came to take.\n•  Write labels as verbs that name the result, such as \"Save changes\" or \"Delete chat\".\n•  Set loading while the action runs, so the button can't be pressed twice.\n•  Explain a disabled button with disabledReason, which shows on hover.\n•  Match the size of the controls in the same row."
+    }
+  }
+
+  donts = frame : sheet.boardRules {
+    heading {
+      contents: "Don't"
+    }
+
+    lines {
+      contents: "•  Don't use a button to navigate. Use ButtonLink, which renders a real link.\n•  Don't use tone=\"danger\" for an action that can be undone. Save red for loss.\n•  Don't put more than one solid button side by side. Make the others outline or ghost.\n•  Don't build a toggle from a button. Use Toggle, which reports its pressed state."
+    }
+  }
+
+  access = frame : sheet.boardRules {
+    heading {
+      contents: "Accessibility"
+    }
+
+    lines {
+      contents: "•  Renders a native button, so Enter and Space press it and it joins the tab order.\n•  An icon-only button needs aria-label. The type requires it, and the label also shows as a tooltip.\n•  A loading button sets aria-busy and stays focusable, so focus isn't lost while the action runs.\n•  A button with disabledReason stays focusable, so keyboard and screen reader users can reach the reason.\n•  Every size keeps a hit area of at least 24px with a mouse and 44px on touch screens, even when the button looks smaller."
+    }
+  }
+}
