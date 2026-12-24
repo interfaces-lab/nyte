@@ -157,7 +157,8 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
     ?.groups?.["text"];
 
   expect(section).toMatch(/^`nyte code` in your shell asks language servers:\n/u);
-  expect(section).toContain(`Reference: ${SKILL}`);
+  expect(section).toMatch(/ Reference, also for `fix`, [^\n]+: (?<path>\S+)$/u);
+  expect(section?.endsWith(`: ${SKILL}`)).toBe(true);
   expect(taught.own).toContain(`\nIn ${join(scratch, "skills")}: nyte-code*\n</0090-skills>`);
   expect(taught.claude).toEqual({ type: "preset", preset: "claude_code", append: section });
   expect(taught.codex["developerInstructions"]).toBe(section);
@@ -193,6 +194,17 @@ test("the skill has a line for every command, and the prompt is enough to run th
     "signature",
     "actions",
   ];
+  const inSkillAlone = [
+    "fix",
+    "implement",
+    "generate",
+    "format",
+    "imports",
+    "deps",
+    "upgrade",
+    "tidy",
+    "status",
+  ];
   let taught: Extension | undefined;
   const dir = join(scratch, "lines");
 
@@ -215,12 +227,17 @@ test("the skill has a line for every command, and the prompt is enough to run th
       (match) => match.groups?.["command"],
     ),
   ).toEqual([
-    ...inPrompt.map((command) => `code ${command}`),
+    ...inPrompt.slice(0, -1).map((command) => `code ${command}`),
+    ...inSkillAlone.slice(0, 3).map((command) => `code ${command}`),
+    "code actions",
     "code act",
-    "code status",
+    ...inSkillAlone.slice(3).map((command) => `code ${command}`),
     "profile test",
     "profile top|peek|lines",
   ]);
+  expect(section).toContain(
+    ` Reference, also for ${inSkillAlone.map((command) => `\`${command}\``).join(", ")}: `,
+  );
   expect(skill).toContain("\n- `nyte test [<PATH>...]`: ");
   expect(section).toContain("`server/cli/cli.go:env.report`");
   expect(section).toContain(
@@ -231,10 +248,10 @@ test("the skill has a line for every command, and the prompt is enough to run th
     "Refactor with `rename` to `signature`, not the edit tool; `--plan` only prints the diff. Run `check` and `nyte test` on what you changed before you say done.",
   );
   expect(section).not.toMatch(/\bread\b/iu);
-  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1600);
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1700);
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );
   expect(`${section}${skill}`).not.toMatch(/\u2014|!/u);
-  expect(Buffer.byteLength(skill)).toBeLessThan(8500);
+  expect(Buffer.byteLength(skill)).toBeLessThan(12_000);
 });
