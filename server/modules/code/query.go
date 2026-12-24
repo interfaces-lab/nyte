@@ -210,7 +210,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 	// for it where that is not used.
 	if unserved, ok := errors.AsType[*language.UnservedError](err); ok {
 		if unserved.State == language.StateFailed {
-			if err := q.undeclared(unserved.Server); err != nil {
+			if err := q.noteDeclarationUnused(unserved.Server); err != nil {
 				return nil, err
 			}
 		}
@@ -220,7 +220,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 		return nil, err
 	}
 	q.servers = append(q.servers, server)
-	return server, q.undeclared(server.Name())
+	return server, q.noteDeclarationUnused(server.Name())
 }
 
 // unavailable ends a result with nothing checked, for the reason given.

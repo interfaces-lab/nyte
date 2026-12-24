@@ -20,6 +20,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/text"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
@@ -201,9 +202,7 @@ func globs(patterns []string) (func(rel string) bool, error) {
 	}, nil
 }
 
-// undeclared notes that a provider was started without what the folder
-// declares for it, where that is so.
-func (q *query) undeclared(provider string) error {
+func (q *query) noteDeclarationUnused(provider string) error {
 	declared, err := q.code.declares(q.ctx, q.folder)
 	switch {
 	case err != nil:
@@ -219,14 +218,19 @@ func (q *query) undeclared(provider string) error {
 			starts = strings.Join(q.without[:last], ", ") + " and " + q.without[last] + " start"
 		}
 		q.unused = fmt.Sprintf("%s declares how %s, not used: %s", declaredIn, starts, declared.Unused)
-	case len(declared.Providers) == 0 && len(declared.Checkers) == 0:
-		// A file that can't be read declares nothing that is known.
-		q.unused = declaredIn + " not used: " + declared.Unused
+	default:
+		q.noteUnreadableDeclared(declared)
 	}
 	return nil
 }
 
-// checking is one check's use of the checkers the folder declares.
+func (q *query) noteUnreadableDeclared(declared Declared) {
+	if declared.Unused != "" && len(declared.Providers) == 0 && len(declared.Checkers) == 0 {
+		// A file that can't be read declares nothing that is known.
+		q.unused = declaredIn + " not used: " + declared.Unused
+	}
+}
+
 type checking struct {
 	q        *query
 	declared Declared
@@ -237,15 +241,12 @@ type checking struct {
 func (q *query) checking(declared Declared) *checking {
 	k := &checking{q: q, declared: declared}
 	for i := range declared.Checkers {
-		// A row that is declared is valid, so its globs are.
 		match, _ := globs(declared.Checkers[i].Files)
 		k.rows, k.matches = append(k.rows, &declared.Checkers[i]), append(k.matches, match)
 	}
 	return k
 }
 
-// covers says whether a checker the folder declares is eligible for a file,
-// by its absolute path. No checker is outside a check.
 func (k *checking) covers(file string) bool {
 	if k == nil {
 		return false
@@ -258,9 +259,6 @@ func (k *checking) covers(file string) bool {
 	return false
 }
 
-// where is the folder a checker's command runs in for a file: the folder,
-// or the nearest one at or above the file that holds the row's marker. It is
-// empty for a file the checker does not cover.
 func (k *checking) where(i int, file string) string {
 	q, row := k.q, k.rows[i]
 	if !k.matches[i](q.rel(file)) {
@@ -277,58 +275,141 @@ func (k *checking) where(i int, file string) string {
 	return q.folder
 }
 
-// part is one run of a checker: a command in a folder, or a server, with
-// the files asked about that it covers there.
+func (k *checking) covering(files []string) []Declares {
+	rows := []Declares{}
+	for i, row := range k.rows {
+		covers := 0
+		for _, file := range files {
+			if k.where(i, file) != "" {
+				covers++
+			}
+		}
+		if covers > 0 {
+			rows = append(rows, Declares{Name: row.Name, Files: covers, NotRun: k.declared.Unused})
+		}
+	}
+	slices.SortFunc(rows, func(a, b Declares) int { return cmp.Compare(a.Name, b.Name) })
+	return rows
+}
+
 type part struct {
 	row   *CheckerRow
 	dir   string
 	files []string
-	// What it ended with: its findings, or why it did not check. counts
-	// is what the column of each finding counts where that is not UTF-16
-	// units: points, for code points, or bytes.
+}
+
+type partResult struct {
 	found   []finding
 	counts  []string
 	failure string
+	server  *language.Server
 }
 
-// run asks each checker the folder declares that covers a file among files,
-// which are in path order, and answers with what they found. asked is the
-// paths the call named. A checker that did not run to its end is a gap that
-// names it, and one that did is counted in checked, with its files in
-// covered.
-func (k *checking) run(files, asked []string, checked map[string]int, covered map[string]bool) ([]finding, error) {
+type checkersRan struct {
+	findings []finding
+	checked  map[string]int
+	covered  map[string]bool
+	servers  []*language.Server
+}
+
+func (k *checking) run(files, asked []string) (checkersRan, error) {
 	q := k.q
+	ran := checkersRan{checked: map[string]int{}, covered: map[string]bool{}}
 	if k.declared.Unused != "" {
-		if len(k.rows) == 0 && len(k.declared.Providers) == 0 {
-			// A file that can't be read declares nothing that is known, and
-			// is said once.
-			q.gap(declaredIn, "not used: "+k.declared.Unused)
-			q.unused = ""
-			return nil, nil
-		}
-		var names, left []string
-		for i, row := range k.rows {
-			hit := false
-			for _, file := range files {
-				if k.where(i, file) != "" {
-					left, hit = append(left, file), true
-				}
-			}
-			if hit && !slices.Contains(names, row.Name) {
-				names = append(names, row.Name)
-			}
-		}
-		if len(names) > 0 {
-			slices.Sort(names)
-			q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused), left...)
-		}
-		return nil, nil
+		k.recordUnused(files)
+		return ran, nil
 	}
-	unsaved := q.code.files.Unsaved()
-	var parts []*part
-	// stale is the commands that cover files an editor holds unsaved text
-	// of, by those files.
-	stale := map[string][]string{}
+	parts, stale := k.parts(files)
+	for held, names := range stale {
+		reads := "reads"
+		if len(names) > 1 {
+			reads = "read"
+		}
+		q.skipFiles("", strings.Split(held, "\x00"), fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
+	}
+
+	paths := q.resolveAskedPaths(asked)
+	results := make([]partResult, len(parts))
+	errs := make([]error, len(parts))
+	slots := make(chan struct{}, commandsAtOnce)
+	var wg sync.WaitGroup
+	for i, p := range parts {
+		wg.Go(func() {
+			if p.row.Server != nil {
+				results[i], errs[i] = k.serve(p)
+				return
+			}
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i], errs[i] = k.command(p, p.pathsArg(paths))
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return checkersRan{}, cmp.Or(q.ctx.Err(), err)
+	}
+
+	for i, p := range parts {
+		res := results[i]
+		if res.server != nil {
+			ran.servers = append(ran.servers, res.server)
+		}
+		what := p.row.Name
+		if p.row.Marker != "" {
+			what += " in " + q.rel(p.dir)
+		}
+		if res.failure != "" {
+			q.gap(what, res.failure, p.files...)
+			continue
+		}
+		ran.checked[p.row.Name] += len(p.files)
+		for _, file := range p.files {
+			ran.covered[file] = true
+		}
+		for j, counts := range res.counts {
+			f := &res.found[j]
+			if counts == "" || counts == "utf16" || f.at.Line < 0 {
+				continue
+			}
+			lines := q.disk(f.file)
+			if f.at.Line < len(lines) {
+				f.at.Character = utf16Column(lines[f.at.Line], f.at.Character, counts)
+			}
+		}
+		ran.findings = append(ran.findings, res.found...)
+	}
+	return ran, nil
+}
+
+func (k *checking) recordUnused(files []string) {
+	q := k.q
+	if len(k.rows) == 0 && len(k.declared.Providers) == 0 {
+		// A file that can't be read declares nothing that is known, and is said once.
+		q.gap(declaredIn, "not used: "+k.declared.Unused)
+		q.unused = ""
+		return
+	}
+	var names, left []string
+	for i, row := range k.rows {
+		hit := false
+		for _, file := range files {
+			if k.where(i, file) != "" {
+				left, hit = append(left, file), true
+			}
+		}
+		if hit && !slices.Contains(names, row.Name) {
+			names = append(names, row.Name)
+		}
+	}
+	if len(names) > 0 {
+		slices.Sort(names)
+		q.gap(strings.Join(names, ", "), fmt.Sprintf("declared in %s, not run: %s", declaredIn, k.declared.Unused), left...)
+	}
+}
+
+func (k *checking) parts(files []string) (parts []*part, stale map[string][]string) {
+	unsaved := k.q.code.files.Unsaved()
+	stale = map[string][]string{}
 	for i, row := range k.rows {
 		within := map[string]*part{}
 		var unread []string
@@ -352,164 +433,108 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 			stale[held] = append(stale[held], row.Name)
 		}
 	}
+	return parts, stale
+}
 
-	for held, names := range stale {
-		reads := "reads"
-		if len(names) > 1 {
-			reads = "read"
-		}
-		q.skipFiles("", strings.Split(held, "\x00"), fmt.Sprintf("an editor holds unsaved text, and %s %s the disk", strings.Join(names, ", "), reads))
-	}
+type askedPath struct {
+	at   string
+	file bool
+}
 
-	// The paths asked, as each command is told them.
-	type named struct {
-		at   string
-		file bool
-	}
+func (q *query) resolveAskedPaths(asked []string) []askedPath {
 	if len(asked) == 0 {
 		asked = []string{"."}
 	}
-	paths := make([]named, len(asked))
+	paths := make([]askedPath, len(asked))
 	for i, given := range asked {
 		at := filepath.Join(q.folder, filepath.Clean(given))
 		info, err := os.Stat(at)
-		paths[i] = named{at: at, file: err != nil || !info.IsDir()}
+		paths[i] = askedPath{at: at, file: err != nil || !info.IsDir()}
 	}
-	words := func(p *part) string {
-		var (
-			written []string
-			slash   = string(filepath.Separator)
-		)
-		for _, asked := range paths {
-			rel, err := filepath.Rel(p.dir, asked.at)
-			form := p.row.Folder
-			switch {
-			case strings.HasPrefix(p.dir+slash, asked.at+slash):
-				return p.row.All
-			case err != nil || !filepath.IsLocal(rel):
-				continue
-			case asked.file && !slices.Contains(p.files, asked.at):
-				continue
-			case asked.file:
-				form = p.row.File
-			case !slices.ContainsFunc(p.files, func(file string) bool { return strings.HasPrefix(file, asked.at+slash) }):
-				continue
-			}
-			if form == "" {
-				return p.row.All
-			}
-			rel = filepath.ToSlash(rel)
-			if word := quote(strings.NewReplacer("{path}", rel, "{dir}", path.Dir(rel)).Replace(form)); !slices.Contains(written, word) {
-				written = append(written, word)
-			}
-		}
-		return strings.Join(written, " ")
-	}
-
-	var (
-		wg      sync.WaitGroup
-		holding sync.Mutex
-		errs    = make([]error, len(parts))
-		slots   = make(chan struct{}, commandsAtOnce)
-	)
-	for i, p := range parts {
-		wg.Go(func() {
-			if p.row.Server != nil {
-				errs[i] = k.serve(p, &holding)
-				return
-			}
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			errs[i] = k.command(p, words(p))
-		})
-	}
-	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return nil, cmp.Or(q.ctx.Err(), err)
-	}
-
-	var all []finding
-	for _, p := range parts {
-		what := p.row.Name
-		if p.row.Marker != "" {
-			what += " in " + q.rel(p.dir)
-		}
-		if p.failure != "" {
-			q.gap(what, p.failure, p.files...)
-			continue
-		}
-		checked[p.row.Name] += len(p.files)
-		for _, file := range p.files {
-			covered[file] = true
-		}
-		// A row's columns are counted in UTF-16 units, as LSP counts them,
-		// so what a command counts otherwise is counted again in the line.
-		for i, counts := range p.counts {
-			f := &p.found[i]
-			if counts == "" || counts == "utf16" || f.at.Line < 0 {
-				continue
-			}
-			lines := q.disk(f.file)
-			if f.at.Line >= len(lines) {
-				continue
-			}
-			switch line := lines[f.at.Line]; counts {
-			case "points":
-				before := []rune(line)
-				f.at.Character = len(utf16.Encode(before[:min(f.at.Character, len(before))]))
-			case "bytes":
-				f.at.Character = len(utf16.Encode([]rune(line[:min(f.at.Character, len(line))])))
-			}
-		}
-		all = append(all, p.found...)
-	}
-	return all, nil
+	return paths
 }
 
-// command runs a checker's command for one folder and reads its findings.
-func (k *checking) command(p *part, paths string) error {
-	q, row := k.q, p.row
-	env := q.code.env.Vars(nil)
-	programs := os.Getenv("PATH")
-	for _, v := range env {
-		if inherited, ok := strings.CutPrefix(v, "PATH="); ok {
-			programs = inherited
+func (p *part) pathsArg(paths []askedPath) string {
+	var (
+		written []string
+		slash   = string(filepath.Separator)
+	)
+	for _, asked := range paths {
+		rel, err := filepath.Rel(p.dir, asked.at)
+		form := p.row.Folder
+		switch {
+		case strings.HasPrefix(p.dir+slash, asked.at+slash):
+			return p.row.All
+		case err != nil || !filepath.IsLocal(rel):
+			continue
+		case asked.file && !slices.Contains(p.files, asked.at):
+			continue
+		case asked.file:
+			form = p.row.File
+		case !slices.ContainsFunc(p.files, func(file string) bool { return strings.HasPrefix(file, asked.at+slash) }):
+			continue
+		}
+		if form == "" {
+			return p.row.All
+		}
+		rel = filepath.ToSlash(rel)
+		if word := text.ShellQuote(strings.NewReplacer("{path}", rel, "{dir}", path.Dir(rel)).Replace(form)); !slices.Contains(written, word) {
+			written = append(written, word)
 		}
 	}
-	// The row's programs come first, those of where the command runs before
-	// those of the folders above it.
+	return strings.Join(written, " ")
+}
+
+func utf16Column(line string, column int, counts string) int {
+	switch counts {
+	case "points":
+		before := []rune(line)
+		return len(utf16.Encode(before[:min(column, len(before))]))
+	case "bytes":
+		return len(utf16.Encode([]rune(line[:min(column, len(line))])))
+	}
+	return column
+}
+
+func commandPATH(base string, row *CheckerRow, dir, folder string) string {
+	// The row's programs come first, from the command directory upward.
 	var own []string
-	for dir := p.dir; row.Bin != ""; dir = filepath.Dir(dir) {
-		own = append(own, filepath.Join(dir, row.Bin))
-		if dir == q.folder || dir == filepath.Dir(dir) {
+	for at := dir; row.Bin != ""; at = filepath.Dir(at) {
+		own = append(own, filepath.Join(at, row.Bin))
+		if at == folder || at == filepath.Dir(at) {
 			break
 		}
 	}
-	programs = strings.Join(append(own, programs), string(os.PathListSeparator))
+	return strings.Join(append(own, base), string(os.PathListSeparator))
+}
+
+func (k *checking) command(p *part, paths string) (partResult, error) {
+	q, row := k.q, p.row
+	env := q.code.env.Vars(nil)
+	programs := commandPATH(q.code.env.Path(), row, p.dir, q.folder)
 	if row.Needs != "" && !slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
 		info, err := os.Stat(filepath.Join(dir, row.Needs))
 		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 	}) {
-		p.failure = row.Needs + " is not installed: it is not on the PATH of the Nyte server"
-		return nil
+		return partResult{failure: row.Needs + " is not installed: it is not on the PATH of the Nyte server"}, nil
 	}
 
 	tmp, err := os.MkdirTemp("", "nyte-check-")
 	if err != nil {
-		return err
+		return partResult{}, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
 	// What the command prints is kept in a file, apart from what it prints
 	// to stderr unless both are read as lines.
 	printed := filepath.Join(tmp, "printed")
-	keep := "exec >" + quote(printed)
+	keep := "exec >" + text.ShellQuote(printed)
 	if row.Reader == "" || row.Reader == "lines" {
 		keep += " 2>&1"
 	}
 	var command []string
 	for word := range strings.SplitSeq(row.Command, " ") {
-		if word = strings.NewReplacer("{paths}", paths, "{tmp}", quote(tmp)).Replace(word); word != "" {
+		if word = strings.NewReplacer("{paths}", paths, "{tmp}", text.ShellQuote(tmp)).Replace(word); word != "" {
 			command = append(command, word)
 		}
 	}
@@ -532,21 +557,19 @@ func (k *checking) command(p *part, paths string) error {
 	})
 	switch {
 	case err != nil:
-		return err
+		return partResult{}, err
 	case exit.Killed && errors.Is(context.Cause(ctx), errCheckerTimedOut):
-		p.failure = fmt.Sprintf("timed out after %d s", int(within.Seconds()))
-		return nil
+		return partResult{failure: fmt.Sprintf("timed out after %d s", int(within.Seconds()))}, nil
 	case exit.Killed:
-		return q.ctx.Err()
+		return partResult{}, q.ctx.Err()
 	}
 
 	exits := Exits{Clean: []int{0}, Findings: []int{1}}
 	if row.Exit != nil {
 		exits = *row.Exit
 	}
-	// ending is the end of what it printed, for why it failed.
 	ending := func() string {
-		text := strings.TrimSpace(exit.Output)
+		output := strings.TrimSpace(exit.Output)
 		if row.Reader == "" || row.Reader == "lines" {
 			f, err := os.Open(printed) //nolint:gosec // G304: the file the command's output was kept in.
 			if err == nil {
@@ -556,20 +579,20 @@ func (k *checking) command(p *part, paths string) error {
 					_, _ = f.Seek(info.Size()-tailLimit, io.SeekStart)
 				}
 				all, _ := io.ReadAll(io.LimitReader(f, tailLimit))
-				text = strings.TrimSpace(string(all))
+				output = strings.TrimSpace(string(all))
 			} else {
-				text = ""
+				output = ""
 			}
 		}
-		lines := strings.Split(strings.ReplaceAll(text, tmp, "{tmp}"), "\n")
+		lines := strings.Split(strings.ReplaceAll(output, tmp, "{tmp}"), "\n")
 		return lines[len(lines)-1]
 	}
 	if !slices.Contains(exits.Clean, exit.Code) && !slices.Contains(exits.Findings, exit.Code) {
-		p.failure = fmt.Sprintf("exited %d", exit.Code)
+		failure := fmt.Sprintf("exited %d", exit.Code)
 		if last := ending(); last != "" {
-			p.failure += ": " + firstLine(last)
+			failure += ": " + firstLine(last)
 		}
-		return nil
+		return partResult{failure: failure}, nil
 	}
 
 	fallback := max(slices.Index(severities, row.Severity), 0)
@@ -577,9 +600,9 @@ func (k *checking) command(p *part, paths string) error {
 		// What the command printed is not in the finding: it is the tool's
 		// to word, and may differ from one run to the next.
 		if slices.Contains(exits.Findings, exit.Code) {
-			p.found = []finding{{file: p.dir, at: position{Line: -1, Character: -1}, severity: fallback, message: fmt.Sprintf("%s exited %d", row.Name, exit.Code), by: []string{row.Name}}}
+			return partResult{found: []finding{{file: p.dir, at: position{Line: -1, Character: -1}, severity: fallback, message: fmt.Sprintf("%s exited %d", row.Name, exit.Code), by: []string{row.Name}}}}, nil
 		}
-		return nil
+		return partResult{}, nil
 	}
 
 	from := printed
@@ -589,15 +612,17 @@ func (k *checking) command(p *part, paths string) error {
 			from = filepath.Join(p.dir, from)
 		}
 	}
+	return q.readCheckerFindings(row, from, p.dir, p.files, exits, exit.Code, fallback, ending), nil
+}
+
+func (q *query) readCheckerFindings(row *CheckerRow, from, dir string, files []string, exits Exits, exitCode, fallback int, ending func() string) partResult {
 	report, err := os.Open(from) //nolint:gosec // G304: the file the row says the command writes, or the one its output was kept in.
 	if err != nil {
-		p.failure = fmt.Sprintf("wrote no report; it exited %d", exit.Code)
-		return nil
+		return partResult{failure: fmt.Sprintf("wrote no report; it exited %d", exitCode)}
 	}
 	if info, err := report.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > reportLimit {
 		_ = report.Close()
-		p.failure = fmt.Sprintf("its report is over %d MiB", reportLimit>>20)
-		return nil
+		return partResult{failure: fmt.Sprintf("its report is over %d MiB", reportLimit>>20)}
 	}
 	limited := &io.LimitedReader{R: report, N: reportLimit}
 	read, err := reportReaders[row.Reader](limited, row)
@@ -611,30 +636,28 @@ func (k *checking) command(p *part, paths string) error {
 	_ = report.Close()
 	switch {
 	case truncated:
-		p.failure = fmt.Sprintf("its report is over %d MiB", reportLimit>>20)
-		return nil
+		return partResult{failure: fmt.Sprintf("its report is over %d MiB", reportLimit>>20)}
 	case err != nil:
-		p.failure = fmt.Sprintf("its output can't be read as %s: %s; it exited %d", row.Reader, firstLine(strings.TrimPrefix(err.Error(), "jsontext: ")), exit.Code)
+		failure := fmt.Sprintf("its output can't be read as %s: %s; it exited %d", row.Reader, firstLine(strings.TrimPrefix(err.Error(), "jsontext: ")), exitCode)
 		if last := ending(); row.Reader != "lines" && last != "" {
-			p.failure += " and said: " + firstLine(last)
+			failure += " and said: " + firstLine(last)
 		}
-		return nil
-	case read.finished != nil && !*read.finished:
-		p.failure = cmp.Or(firstLine(read.unfinished), "its report says it did not run to its end")
-		return nil
-	case slices.Contains(exits.Findings, exit.Code) && len(read.findings) == 0:
-		p.failure = fmt.Sprintf("exited %d, and its report names no finding", exit.Code)
-		return nil
+		return partResult{failure: failure}
+	case read.unfinished != "":
+		return partResult{failure: firstLine(read.unfinished)}
+	case slices.Contains(exits.Findings, exitCode) && len(read.findings) == 0:
+		return partResult{failure: fmt.Sprintf("exited %d, and its report names no finding", exitCode)}
 	}
+	var res partResult
 	for _, s := range read.findings {
-		f := finding{file: p.dir, at: position{Line: -1, Character: -1}, severity: s.severity, code: s.code, source: s.source, message: cmp.Or(s.message, row.Name+" flags it"), by: []string{row.Name}}
+		f := finding{file: dir, at: position{Line: -1, Character: -1}, severity: s.severity, code: s.code, source: s.source, message: cmp.Or(s.message, row.Name+" flags it"), by: []string{row.Name}}
 		if f.severity < 0 {
 			f.severity = fallback
 		}
 		if s.path != "" {
 			f.file = s.path
 			if !filepath.IsAbs(f.file) {
-				f.file = filepath.Join(p.dir, f.file)
+				f.file = filepath.Join(dir, f.file)
 			}
 			// A checker may name a file by where the folder's links lead.
 			for _, root := range q.roots[1:] {
@@ -642,21 +665,19 @@ func (k *checking) command(p *part, paths string) error {
 					f.file = filepath.Join(q.folder, rel)
 				}
 			}
-			if _, asked := slices.BinarySearch(p.files, f.file); !asked {
+			if _, asked := slices.BinarySearch(files, f.file); !asked {
 				continue
 			}
 			if s.line > 0 {
 				f.at = position{Line: s.line - 1, Character: max(s.column, 1) - 1}
 			}
 		}
-		p.found, p.counts = append(p.found, f), append(p.counts, cmp.Or(row.Columns, s.counts))
+		res.found, res.counts = append(res.found, f), append(res.counts, cmp.Or(row.Columns, s.counts))
 	}
-	return nil
+	return res
 }
 
-// serve asks a language server the folder declares what it finds in each
-// of the part's files.
-func (k *checking) serve(p *part, holding *sync.Mutex) error {
+func (k *checking) serve(p *part) (partResult, error) {
 	q := k.q
 	waiting, stop := context.WithCancel(q.ctx)
 	defer stop()
@@ -669,28 +690,22 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 	}()
 	server, err := q.code.language.Diagnose(waiting, q.folder, p.row.Name, *p.row.Server)
 	if unserved, ok := errors.AsType[*language.UnservedError](err); ok {
-		p.failure = q.unservedAnswer(unserved).Reason
-		return nil
+		return partResult{failure: q.unservedAnswer(unserved).Reason}, nil
 	}
 	if err != nil && q.ctx.Err() == nil && waiting.Err() != nil {
-		p.failure = fmt.Sprintf("nothing from %s in %d s", p.row.Name, int(toldWithin.Seconds()))
-		return nil
+		return partResult{failure: fmt.Sprintf("nothing from %s in %d s", p.row.Name, int(toldWithin.Seconds()))}, nil
 	}
 	if err != nil {
-		return err
+		return partResult{}, err
 	}
-	holding.Lock()
-	q.servers = append(q.servers, server)
-	holding.Unlock()
 	if !server.Pulls(p.files[0]) {
-		p.failure = q.lacks(server, checks).Reason
-		return nil
+		return partResult{server: server, failure: q.lacks(server, checks).Reason}, nil
 	}
-	if over := len(p.files) - checkLimit; over > 0 {
-		p.failure = fmt.Sprintf("%s are over the %d a call checks with it", count(len(p.files), "file"), checkLimit)
-		return nil
+	if len(p.files) > checkLimit {
+		return partResult{server: server, failure: fmt.Sprintf("%s are over the %d a call checks with it", count(len(p.files), "file"), checkLimit)}, nil
 	}
 	found := make([][]finding, len(p.files))
+	by := []string{p.row.Name}
 	err = each(len(p.files), func(i int) error {
 		file := p.files[i]
 		if err := server.Show(file); err != nil {
@@ -701,43 +716,23 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 			return fmt.Errorf("%s: %w", q.rel(file), err)
 		}
 		var report struct {
-			Items []struct {
-				Range struct {
-					Start position `json:"start"`
-				} `json:"range"`
-				Severity int            `json:"severity"`
-				Code     jsontext.Value `json:"code"`
-				Source   string         `json:"source"`
-				Message  string         `json:"message"`
-			} `json:"items"`
+			Items []jsontext.Value `json:"items"`
 		}
 		if err := json.Unmarshal(answer, &report); err != nil {
 			return fmt.Errorf("it answered for %s with what isn't a report: %w", q.rel(file), err)
 		}
-		for _, item := range report.Items {
-			code := string(item.Code)
-			if item.Code.Kind() == '"' {
-				_ = json.Unmarshal(item.Code, &code)
-			}
-			found[i] = append(found[i], finding{
-				file: file, at: item.Range.Start, server: server, severity: min(max(item.Severity, 1), len(severities)) - 1,
-				code: code, source: item.Source, message: item.Message, by: []string{p.row.Name},
-			})
-		}
-		return nil
+		found[i], err = q.parseDiagnostics(server, file, report.Items, by)
+		return err
 	})
 	switch {
 	case q.ctx.Err() != nil:
-		return q.ctx.Err()
+		return partResult{server: server}, q.ctx.Err()
 	case err != nil:
-		p.failure = firstLine(err.Error())
-		return nil
+		return partResult{server: server, failure: firstLine(err.Error())}, nil
 	}
-	p.found = slices.Concat(found...)
-	return nil
+	return partResult{server: server, found: slices.Concat(found...)}, nil
 }
 
-// disk is a file's lines as they are on disk, which is what a command read.
 func (q *query) disk(file string) []string {
 	if lines, ok := q.texts[file]; ok {
 		return lines
@@ -750,23 +745,16 @@ func (q *query) disk(file string) []string {
 	return lines
 }
 
-// found is where a finding is, as a row has it. One a command made for no
-// place is at the folder the command ran in, without a line.
-func (q *query) found(f finding) Location {
+func (q *query) findingLocation(f finding) Location {
 	switch {
 	case f.server != nil:
 		return q.location(f.server, f.place)
 	case f.at.Line < 0:
 		return Location{Path: q.rel(f.file)}
 	}
-	q.disk(f.file)
-	return q.location(nil, f.place)
+	return q.locationIn(q.disk(f.file), f.place)
 }
 
-// merged is the findings of every checker as one list: sorted by path,
-// line and column, then by who found them, and each once. Checkers that say
-// the same of the same place, by its code and its message, make one finding
-// that names them all, with the worst of their severities.
 func merged(all []finding) []finding {
 	for i := range all {
 		if all[i].by == nil {
@@ -793,14 +781,4 @@ func merged(all []finding) []finding {
 		return cmp.Or(comparePlaces(a.place, b.place), slices.Compare(a.by, b.by), cmp.Compare(a.severity, b.severity), cmp.Compare(a.code, b.code), cmp.Compare(a.source, b.source), cmp.Compare(a.message, b.message))
 	})
 	return once
-}
-
-var plain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
-
-// quote writes text as one word of shell text.
-func quote(text string) string {
-	if plain.MatchString(text) {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

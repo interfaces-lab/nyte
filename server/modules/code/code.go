@@ -366,28 +366,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		return statusResult{}, err
 	}
 	own := q.checking(declared)
-	if declared.Unused != "" && len(declared.Checkers)+len(declared.Providers) == 0 {
-		// A file that can't be read declares nothing that is known.
-		q.unused = declaredIn + " not used: " + declared.Unused
-	}
-	// declares lists the folder's own checkers that cover a file among
-	// files.
-	declares := func(files []string) []Declares {
-		rows := []Declares{}
-		for i, row := range own.rows {
-			covers := 0
-			for _, file := range files {
-				if own.where(i, file) != "" {
-					covers++
-				}
-			}
-			if covers > 0 {
-				rows = append(rows, Declares{Name: row.Name, Files: covers, NotRun: declared.Unused})
-			}
-		}
-		slices.SortFunc(rows, func(a, b Declares) int { return cmp.Compare(a.Name, b.Name) })
-		return rows
-	}
+	q.noteUnreadableDeclared(declared)
 
 	provider := func(file string) (Provider, error) {
 		server, err := q.serve(file)
@@ -421,7 +400,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 
 	result := statusResult{Providers: []Provider{}}
 	if info, err := os.Stat(asked); p.Path != "" && (err != nil || !info.IsDir()) {
-		result.Checkers = declares([]string{asked})
+		result.Checkers = own.covering([]string{asked})
 		if language.Named(asked) == "" {
 			result.Answer = q.answer("", "")
 			return result, nil
@@ -469,7 +448,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		found.Files = serves[name]
 		result.Providers = append(result.Providers, found)
 	}
-	result.Checkers = declares(all)
+	result.Checkers = own.covering(all)
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}

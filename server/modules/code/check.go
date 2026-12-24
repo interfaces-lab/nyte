@@ -21,15 +21,8 @@ import (
 )
 
 const (
-	// checkLimit is how many files one call checks with a server. A server
-	// that answers for the projects it has loaded loads the project of each
-	// file it is asked about.
-	checkLimit = 1500
-	// toldWithin is how long one call waits for what servers publish about
-	// the files it opened in them.
-	toldWithin = 30 * time.Second
-	// foldersNamed is how many folders an answer names for one reason their
-	// files were not checked. More are named by the folder they are under.
+	checkLimit   = 1500
+	toldWithin   = 30 * time.Second
 	foldersNamed = 3
 )
 
@@ -37,7 +30,6 @@ var checks = operation{"check", "textDocument/diagnostic", "diagnosticProvider"}
 
 type Severity string
 
-// The severities LSP has, from the worst.
 var severities = []Severity{"error", "warning", "information", "hint"}
 
 func (Severity) JSONSchema() *jsonschema.Schema {
@@ -81,22 +73,14 @@ type (
 	}
 )
 
-// finding is one thing a checker says is wrong, whatever kind of checker it
-// is. Findings from every checker are merged into one list of rows.
 type finding struct {
 	place
 	server                *language.Server
 	severity              int
 	code, source, message string
-	// by names the checkers that found it, where no server did or several
-	// checkers did.
-	by []string
+	by                    []string
 }
 
-// scope is the files a call is about: the files given, and under a folder
-// given every file git doesn't ignore and every open document that a language
-// server serves, or all of the folder for no path. given says a file was
-// named itself. A folder with no such file is left in the query's gaps.
 func (q *query) scope(paths []string) (files []string, given map[string]bool, err error) {
 	listed, truncated, err := q.code.files.Listed(q.ctx, q.folder)
 	if err != nil {
@@ -105,8 +89,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}
-	// The listing is the workspace's own, which is not to be sorted again
-	// in place with the documents among it.
+	// Concat copies: the listing belongs to the workspace cache and must not be sorted in place.
 	listed = slices.Concat(listed, q.code.files.Open(q.folder))
 	slices.Sort(listed)
 	given = map[string]bool{}
@@ -143,8 +126,6 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 	return files, given, nil
 }
 
-// pulled asks a server what it finds in a file, and answers with its
-// findings as LSP writes diagnostics, or with what it said when it refused.
 func (q *query) pulled(server *language.Server, file string) (items []jsontext.Value, refusal string, err error) {
 	answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
 	if refused(err) {
@@ -162,6 +143,60 @@ func (q *query) pulled(server *language.Server, file string) (items []jsontext.V
 	return report.Items, "", nil
 }
 
+type rawDiagnostic struct {
+	Range    span           `json:"range"`
+	Severity int            `json:"severity"`
+	Code     jsontext.Value `json:"code"`
+	Source   string         `json:"source"`
+	Message  string         `json:"message"`
+}
+
+func (d rawDiagnostic) codeString() string {
+	code := string(d.Code)
+	if d.Code.Kind() == '"' {
+		_ = json.Unmarshal(d.Code, &code)
+	}
+	return code
+}
+
+func (q *query) parseDiagnostics(server *language.Server, file string, items []jsontext.Value, by []string) ([]finding, error) {
+	out := make([]finding, 0, len(items))
+	for _, raw := range items {
+		var item rawDiagnostic
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return nil, fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
+		}
+		code := item.codeString()
+		if by == nil && code == server.Uncoded() {
+			code = ""
+		}
+		// LSP leaves a missing severity to the client; treat it as error.
+		severity := min(max(item.Severity, 1), len(severities)) - 1
+		out = append(out, finding{
+			file: file, at: item.Range.Start, server: server, severity: severity,
+			code: code, source: item.Source, message: item.Message, by: by,
+		})
+	}
+	return out, nil
+}
+
+type fileCheck struct {
+	file     string
+	server   *language.Server
+	findings []finding
+	refusal  string
+	outside  bool
+	silent   bool
+}
+
+type checkTally struct {
+	findings []finding
+	checked  map[string]int
+	covered  map[string]bool
+	refusals map[string][]string
+	apart    map[string]map[string][]string
+}
+
 func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResult, error) {
 	least := max(slices.Index(severities, p.Severity), 0)
 	q := c.ask(ctx, string(p.Folder))
@@ -177,267 +212,86 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		return checkResult{}, err
 	}
 
-	// Each file goes to the server for it, in path order, and the servers
-	// are then asked together. A repository's own checkers would be asked
-	// beside them here, each for the files it covers, and add their findings
-	// and their gaps to the same lists.
-	type asked struct {
-		file   string
-		server *language.Server
-	}
 	var (
-		readers  = map[language.ProviderKey]*language.Server{}
-		taken    = map[language.ProviderKey]int{}
-		asks     []asked
-		unserved = map[language.ProviderKey]Answer{}
-		unread   = map[string][]string{}
+		toRoute  []string
+		unserved = []string{}
 	)
 	for _, file := range files {
 		if language.Named(file) == "" {
 			if !q.own.covers(file) {
-				unread["no language server serves it"] = append(unread["no language server serves it"], file)
+				unserved = append(unserved, file)
 			}
 			continue
 		}
-		key, err := q.providerKey(file)
-		if err != nil {
-			return checkResult{}, err
-		}
-		if because, ok := unserved[key]; ok {
-			unread[because.Reason] = append(unread[because.Reason], file)
-			continue
-		}
-		server, ok := readers[key]
-		if !ok {
-			server, err = q.serve(file)
-			if because, ok := unavailableAnswer(err); ok {
-				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
-				continue
+		toRoute = append(toRoute, file)
+	}
+	asks, unread, unservedByKey, err := q.route(toRoute, routePolicy{
+		supports: func(server *language.Server) *Answer {
+			if !server.Checks() {
+				return new(q.lacks(server, checks))
 			}
-			if err != nil {
-				return checkResult{}, err
+			return nil
+		},
+		skipFile: func(server *language.Server, file string) (string, bool) {
+			if !server.Pulls(file) && !server.Tells() {
+				// What a server doesn't check is outside every scope except one that names it.
+				if given[file] {
+					return server.Name() + " doesn't check a file of this kind", true
+				}
+				return "", true
 			}
-			readers[key] = server
-		}
-		switch {
-		case !server.Checks():
-			because := q.lacks(server, checks)
-			unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
-		case !server.Pulls(file) && !server.Tells():
-			// What a server doesn't check is outside every scope but one
-			// that names it.
-			if given[file] {
-				why := server.Name() + " doesn't check a file of this kind"
-				unread[why] = append(unread[why], file)
-			}
-		case taken[key] >= checkLimit:
-			why := fmt.Sprintf("over the %d files a call checks with %s", checkLimit, server.Name())
-			unread[why] = append(unread[why], file)
-		default:
-			taken[key]++
-			asks = append(asks, asked{file, server})
-		}
-	}
-
-	// A provider says what it finds in a file in one of two ways: asked, or
-	// by publishing it once the file is opened in it. Either way it is a
-	// list of what LSP calls diagnostics.
-	found, refusals := make([][]finding, len(asks)), make([]string, len(asks))
-	read := func(i int, items []jsontext.Value) error {
-		found[i], refusals[i] = nil, ""
-		for _, raw := range items {
-			var item struct {
-				Range struct {
-					Start position `json:"start"`
-				} `json:"range"`
-				Severity int            `json:"severity"`
-				Code     jsontext.Value `json:"code"`
-				Source   string         `json:"source"`
-				Message  string         `json:"message"`
-			}
-			if err := json.Unmarshal(raw, &item); err != nil {
-				return fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", asks[i].server.Name(), q.rel(asks[i].file), err)
-			}
-			code := string(item.Code)
-			if item.Code.Kind() == '"' {
-				_ = json.Unmarshal(item.Code, &code)
-			}
-			if code == asks[i].server.Uncoded() {
-				code = ""
-			}
-			// A finding without a severity is the client's to rank.
-			severity := min(max(item.Severity, 1), len(severities)) - 1
-			found[i] = append(found[i], finding{file: asks[i].file, at: item.Range.Start, server: asks[i].server, severity: severity, code: code, source: item.Source, message: item.Message})
-		}
-		return nil
-	}
-	pull := func(i int) error {
-		items, refusal, err := q.pulled(asks[i].server, asks[i].file)
-		if err != nil || refusal != "" {
-			refusals[i] = refusal
-			return err
-		}
-		return read(i, items)
-	}
-	over := func(pick func(asked) bool) []int {
-		var picked []int
-		for i, ask := range asks {
-			if pick(ask) {
-				picked = append(picked, i)
-			}
-		}
-		return picked
-	}
-	some := func(picked []int, do func(i int) error) error {
-		return each(len(picked), func(n int) error { return do(picked[n]) })
-	}
-
-	// A provider that loads its root answers about a file it has in none of
-	// the projects it loaded as if the file were all there is, and finds
-	// errors the file doesn't have where it is built. So it is first asked
-	// which files those are, and is not asked what is wrong in them.
-	outside := make([]bool, len(asks))
-	place := func(i int) error {
-		placed, err := asks[i].server.Placed(ctx, asks[i].file)
-		outside[i] = !placed
-		return err
-	}
-	if err := some(over(func(a asked) bool { return a.server.Pulls(a.file) && a.server.Places() != "" }), place); err != nil {
-		return checkResult{}, err
-	}
-	if err := some(slices.DeleteFunc(over(func(a asked) bool { return a.server.Pulls(a.file) }), func(i int) bool { return outside[i] }), pull); err != nil {
-		return checkResult{}, err
-	}
-	// It may load more once it is shown a file: the file, when it refused
-	// it, and a project for a folder, when it had a file of the folder in
-	// none. So each file it refused is shown to it, and the first of each
-	// folder's files it had in no project, and it is asked again. A file it
-	// still has in no project is not checked.
-	var (
-		unplaced = slices.DeleteFunc(over(func(asked) bool { return true }), func(i int) bool { return !outside[i] })
-		again    = slices.DeleteFunc(over(func(asked) bool { return true }), func(i int) bool { return refusals[i] == "" })
-		folders  = map[string]bool{}
-	)
-	for _, i := range unplaced {
-		if folder := asks[i].server.Root() + "\x00" + filepath.Dir(asks[i].file); !folders[folder] {
-			folders[folder] = true
-			again = append(again, i)
-		}
-	}
-	for _, i := range again {
-		if err := asks[i].server.Show(asks[i].file); err != nil {
-			return checkResult{}, err
-		}
-	}
-	if err := some(unplaced, place); err != nil {
-		return checkResult{}, err
-	}
-	again = slices.DeleteFunc(slices.Concat(again, unplaced), func(i int) bool { return outside[i] })
-	slices.Sort(again)
-	if err := some(slices.Compact(again), pull); err != nil {
-		return checkResult{}, err
-	}
-
-	// A provider that publishes what it finds is told to open each file, and
-	// the wait for what it publishes ends with the call or after a while,
-	// whichever is first. A file it published nothing for is not checked.
-	telling := over(func(a asked) bool { return !a.server.Pulls(a.file) })
-	silent := make([]bool, len(asks))
-	if len(telling) > 0 {
-		waiting, stop := context.WithCancel(ctx)
-		late := c.after(toldWithin)
-		go func() {
-			select {
-			case <-late:
-				stop()
-			case <-waiting.Done():
-			}
-		}()
-		err := some(telling, func(i int) error {
-			told, ok, err := asks[i].server.Told(waiting, asks[i].file)
-			if err != nil || !ok {
-				silent[i] = true
-				return err
-			}
-			return read(i, told)
-		})
-		stop()
-		if err := cmp.Or(err, ctx.Err()); err != nil {
-			return checkResult{}, err
-		}
-	}
-
-	var (
-		all     []finding
-		checked = map[string]int{}
-		// covered is the files some checker answered for.
-		covered = map[string]bool{}
-		// apart is the files left unchecked for a reason that holds for a
-		// folder's files together, by the reason and then the folder.
-		apart = map[string]map[string][]string{}
-	)
-	for i, ask := range asks {
-		errors := slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 })
-		why := ""
-		switch {
-		case outside[i]:
-			why = ask.server.Places()
-		case silent[i]:
-			why = fmt.Sprintf("nothing from %s in %d s", ask.server.Name(), int(toldWithin.Seconds()))
-		case refusals[i] != "":
-			unread[refusals[i]] = append(unread[refusals[i]], ask.file)
-			continue
-		case errors:
-			// A provider that builds a file by guess is believed when it
-			// finds nothing wrong, and not when it finds errors.
-			why = ask.server.Guesses(ask.file)
-		}
-		if why != "" {
-			if apart[why] == nil {
-				apart[why] = map[string][]string{}
-			}
-			apart[why][filepath.Dir(ask.file)] = append(apart[why][filepath.Dir(ask.file)], ask.file)
-			continue
-		}
-		checked[ask.server.Name()]++
-		covered[ask.file] = true
-		all = append(all, found[i]...)
-	}
-	// The checkers the folder declares are asked beside the servers, each
-	// for the files it covers.
-	declaredFound, err := q.own.run(files, p.Paths, checked, covered)
+			return "", false
+		},
+		limit:     func(*language.Server) int { return checkLimit },
+		limitVerb: "checks",
+	})
 	if err != nil {
 		return checkResult{}, err
 	}
-	all = merged(append(all, declaredFound...))
-
-	for why, files := range unread {
-		q.skipFiles("", files, why)
-	}
-	for why, folders := range apart {
-		if len(folders) <= foldersNamed {
-			for folder, files := range folders {
-				q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.rel(folder)), why, files...)
-			}
-			continue
-		}
-		// Many folders are named by the one they are all under.
-		var (
-			under string
-			all   []string
-			slash = string(filepath.Separator)
-		)
-		for folder, files := range folders {
-			all = append(all, files...)
-			for under = cmp.Or(under, folder); !strings.HasPrefix(folder+slash, strings.TrimSuffix(under, slash)+slash); {
-				under = filepath.Dir(under)
-			}
-		}
-		q.gap(fmt.Sprintf("%s under %s", count(len(all), "file"), q.rel(under)), why, all...)
+	if len(unserved) > 0 {
+		unread["no language server serves it"] = unserved
 	}
 
-	result := checkResult{Diagnostics: []Diagnostic{}, Checkers: []Checker{}}
-	for _, f := range all {
+	var pulling, publishing []routed
+	for _, ask := range asks {
+		if ask.server.Pulls(ask.file) {
+			pulling = append(pulling, ask)
+		} else {
+			publishing = append(publishing, ask)
+		}
+	}
+	pulled, err := q.pullDiagnostics(pulling)
+	if err != nil {
+		return checkResult{}, err
+	}
+	published, err := q.waitPublished(ctx, publishing)
+	if err != nil {
+		return checkResult{}, err
+	}
+	tally := tallyChecks(slices.Concat(pulled, published))
+	for why, refusedFiles := range tally.refusals {
+		unread[why] = append(unread[why], refusedFiles...)
+	}
+
+	// Declared checkers run beside the language servers for the files they cover.
+	ran, err := q.own.run(files, p.Paths)
+	if err != nil {
+		return checkResult{}, err
+	}
+	q.servers = append(q.servers, ran.servers...)
+	for name, n := range ran.checked {
+		tally.checked[name] += n
+	}
+	maps.Copy(tally.covered, ran.covered)
+	allFindings := merged(append(tally.findings, ran.findings...))
+
+	for why, skippedFiles := range unread {
+		q.skipFiles("", skippedFiles, why)
+	}
+	q.skipByFolder(tally.apart)
+
+	var result checkResult
+	for _, f := range allFindings {
 		switch f.severity {
 		case 0:
 			result.Counts.Errors++
@@ -449,16 +303,14 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			result.Counts.Hints++
 		}
 		if f.severity <= least {
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Location: q.found(f), Severity: severities[f.severity], Code: f.code, Source: f.source, Message: f.message, Checkers: f.by})
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Location: q.findingLocation(f), Severity: severities[f.severity], Code: f.code, Source: f.source, Message: f.message, Checkers: f.by})
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(checked)) {
-		result.Checkers = append(result.Checkers, Checker{Name: name, Files: checked[name]})
+	for _, name := range slices.Sorted(maps.Keys(tally.checked)) {
+		result.Checkers = append(result.Checkers, Checker{Name: name, Files: tally.checked[name]})
 	}
-	// With nothing checked for one reason a provider gave, the provider is
-	// what the answer is about.
 	if len(asks) == 0 && len(q.gaps) == 1 && len(result.Checkers) == 0 {
-		if because, ok := singleUnserved(unserved); ok {
+		if because, ok := singleUnserved(unservedByKey); ok {
 			result.Answer = q.unavailable(because.Provider, because.Reason)
 			return result, nil
 		}
@@ -467,6 +319,173 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	if len(result.Checkers) == 1 {
 		provider = result.Checkers[0].Name
 	}
-	result.Answer = q.answer(provider, count(len(covered), "file"))
+	result.Answer = q.answer(provider, count(len(tally.covered), "file"))
 	return result, nil
+}
+
+func (q *query) pullFile(c *fileCheck) error {
+	items, refusal, err := q.pulled(c.server, c.file)
+	if err != nil || refusal != "" {
+		c.findings, c.refusal = nil, refusal
+		return err
+	}
+	c.findings, c.refusal = nil, ""
+	c.findings, err = q.parseDiagnostics(c.server, c.file, items, nil)
+	return err
+}
+
+func (q *query) pullDiagnostics(asks []routed) ([]fileCheck, error) {
+	checks := make([]fileCheck, len(asks))
+	for i, ask := range asks {
+		checks[i] = fileCheck{file: ask.file, server: ask.server}
+	}
+	if err := each(len(checks), func(i int) error {
+		if checks[i].server.Places() == "" {
+			return nil
+		}
+		placed, err := checks[i].server.Placed(q.ctx, checks[i].file)
+		checks[i].outside = !placed
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if err := each(len(checks), func(i int) error {
+		if checks[i].outside {
+			return nil
+		}
+		return q.pullFile(&checks[i])
+	}); err != nil {
+		return nil, err
+	}
+
+	// Showing a refused file or the first unplaced file of a folder can load its project.
+	// Refused files are shown before unplaced folders, keeping the original order.
+	var unplaced, again []int
+	for i, c := range checks {
+		switch {
+		case c.outside:
+			unplaced = append(unplaced, i)
+		case c.refusal != "":
+			again = append(again, i)
+		}
+	}
+	folders := map[string]bool{}
+	for _, i := range unplaced {
+		if folder := checks[i].server.Root() + "\x00" + filepath.Dir(checks[i].file); !folders[folder] {
+			folders[folder] = true
+			again = append(again, i)
+		}
+	}
+	for _, i := range again {
+		if err := checks[i].server.Show(checks[i].file); err != nil {
+			return nil, err
+		}
+	}
+	if err := each(len(unplaced), func(n int) error {
+		i := unplaced[n]
+		placed, err := checks[i].server.Placed(q.ctx, checks[i].file)
+		checks[i].outside = !placed
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	again = slices.DeleteFunc(slices.Concat(again, unplaced), func(i int) bool { return checks[i].outside })
+	slices.Sort(again)
+	again = slices.Compact(again)
+	if err := each(len(again), func(n int) error { return q.pullFile(&checks[again[n]]) }); err != nil {
+		return nil, err
+	}
+	return checks, nil
+}
+
+func (q *query) waitPublished(ctx context.Context, asks []routed) ([]fileCheck, error) {
+	checks := make([]fileCheck, len(asks))
+	for i, ask := range asks {
+		checks[i] = fileCheck{file: ask.file, server: ask.server}
+	}
+	if len(checks) == 0 {
+		return checks, nil
+	}
+	waiting, stop := context.WithCancel(ctx)
+	late := q.code.after(toldWithin)
+	go func() {
+		select {
+		case <-late:
+			stop()
+		case <-waiting.Done():
+		}
+	}()
+	err := each(len(checks), func(i int) error {
+		told, ok, err := checks[i].server.Told(waiting, checks[i].file)
+		if err != nil || !ok {
+			checks[i].silent = true
+			return err
+		}
+		checks[i].findings, err = q.parseDiagnostics(checks[i].server, checks[i].file, told, nil)
+		return err
+	})
+	stop()
+	if err := cmp.Or(err, ctx.Err()); err != nil {
+		return nil, err
+	}
+	return checks, nil
+}
+
+func tallyChecks(checks []fileCheck) checkTally {
+	t := checkTally{
+		checked:  map[string]int{},
+		covered:  map[string]bool{},
+		refusals: map[string][]string{},
+		apart:    map[string]map[string][]string{},
+	}
+	for _, c := range checks {
+		hasError := slices.ContainsFunc(c.findings, func(f finding) bool { return f.severity == 0 })
+		why := ""
+		switch {
+		case c.outside:
+			why = c.server.Places()
+		case c.silent:
+			why = fmt.Sprintf("nothing from %s in %d s", c.server.Name(), int(toldWithin.Seconds()))
+		case c.refusal != "":
+			t.refusals[c.refusal] = append(t.refusals[c.refusal], c.file)
+			continue
+		case hasError:
+			// Guessed builds are trusted only when they report no errors.
+			why = c.server.Guesses(c.file)
+		}
+		if why != "" {
+			if t.apart[why] == nil {
+				t.apart[why] = map[string][]string{}
+			}
+			t.apart[why][filepath.Dir(c.file)] = append(t.apart[why][filepath.Dir(c.file)], c.file)
+			continue
+		}
+		t.checked[c.server.Name()]++
+		t.covered[c.file] = true
+		t.findings = append(t.findings, c.findings...)
+	}
+	return t
+}
+
+func (q *query) skipByFolder(apart map[string]map[string][]string) {
+	slash := string(filepath.Separator)
+	for why, folders := range apart {
+		if len(folders) <= foldersNamed {
+			for folder, files := range folders {
+				q.gap(fmt.Sprintf("%s in %s", count(len(files), "file"), q.rel(folder)), why, files...)
+			}
+			continue
+		}
+		var (
+			under string
+			files []string
+		)
+		for folder, inFolder := range folders {
+			files = append(files, inFolder...)
+			for under = cmp.Or(under, folder); !strings.HasPrefix(folder+slash, strings.TrimSuffix(under, slash)+slash); {
+				under = filepath.Dir(under)
+			}
+		}
+		q.gap(fmt.Sprintf("%s under %s", count(len(files), "file"), q.rel(under)), why, files...)
+	}
 }
