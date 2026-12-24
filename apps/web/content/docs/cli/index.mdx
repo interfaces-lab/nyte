@@ -1,9 +1,9 @@
 ---
 title: Terminal client
-description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, and port forwarding via the nyte CLI.
+description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, test runs, and port forwarding via the nyte CLI.
 ---
 
-Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, and forward ports.
+Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, run tests, and forward ports.
 
 | Command                        | Behavior                                              |
 | ------------------------------ | ----------------------------------------------------- |
@@ -12,6 +12,7 @@ Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and 
 | `nyte server <command>`        | Run, start, stop, and inspect the local server        |
 | `nyte api <command>`           | Call the running server API directly                  |
 | `nyte code <command>`          | Ask language servers where code is defined and used   |
+| `nyte test [<PATH>...]`        | Run tests and print the ones that failed              |
 | `nyte forward [<HOST>:]<PORT>` | Forward a local port to a TCP port on the server host |
 | `nyte version`                 | Print the CLI version                                 |
 
@@ -210,6 +211,67 @@ complete: 3 edits in 2 files made
 `--plan` changes nothing and prints the edit as a diff. Its last line names the plan, and `--expect <ID>` makes the edit only if it is still that one. The diff's paths are relative to the folder, and `git apply` passes over the last line, so `nyte code rename ... --plan | git apply` works at the top of a repository. Below it, `git apply` skips the files outside the working directory without saying so; the last line there names `git -C <DIR> apply`, which applies all of it.
 
 A rename that is interrupted, or whose answer is lost, may still have been made: the command says so and points at `git diff`.
+
+## Run tests [#test]
+
+`nyte test` has the Nyte server run each package's own test runner and read its results. A folder runs every package at or under it, among the files git doesn't ignore, and the package it is in for that folder alone. A file runs its tests, or its package's where the runner runs no less, which the last line says. With no path, the working directory runs. It needs a running server and never starts one. The folder and the paths are those of `nyte code`: `--folder <DIR>`, else the nearest folder that holds `.git`, and paths relative to the working directory, also in what the last line says was not checked.
+
+A runner is a row of data: the file that marks a package, the command, how a path is written for it, and the format its results are read in.
+
+| Runner   | Serves                                                        | Runs                                  | Reads      |
+| -------- | ------------------------------------------------------------- | ------------------------------------- | ---------- |
+| `go`     | A folder with `go.mod`                                        | `go test -json`                       | Its events |
+| `vitest` | A `package.json` whose test script is `vitest --run`          | The script with `--reporter=junit`    | JUnit XML  |
+| `bun`    | A `package.json` whose test script is `bun test` and paths    | The script with `--reporter=junit`    | JUnit XML  |
+| `node`   | A `package.json` whose test script is `node --test` and files | The script with `--test-reporter=tap` | TAP        |
+| `script` | A `package.json` with any other test script                   | The script as it is written           | Nothing    |
+
+Commands run one after another in their package's folder, with the environment a chat's shell command gets, so a runner that needs more than that, as this repository's Go tests need `sh scripts/vt.sh`, fails as it would from a chat's shell, and its build errors are the rows.
+
+```sh
+$ nyte test
+a.go:5 TestPanics: panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]
+  a.go:5 example.com/fail.Deref
+  a_test.go:28 example.com/fail.TestPanics
+  … 15 more lines with --full
+a_test.go:7 TestAdd: Add(1, 2) = -1, want 3
+  a_test.go:9: a line logged after
+a_test.go:21 TestTable/two: Add(1, 1) = 0
+      want 2
+complete: 3 failed, 3 passed; go ./... in .
+$ nyte test sub
+complete: 1 passed; go ./sub/... in . (from its cache)
+```
+
+A row is a test that failed: its place, its name, and what the runner wrote about it, cut at 12 lines unless `--full` is passed. The place is where the failure was reported, else where the test is, else its file. Of a Go panic the row keeps the panic and the calls in the folder. A package that did not compile has a row for each error, `<PATH>:<LINE>:<COLUMN> build: <MESSAGE>`, and a suite that failed outside its tests, as a file that did not load does, has a row that says `suite failed`. The last line counts the tests that failed, passed, and were skipped, and names each runner with what it ran. A run where nothing failed prints that line alone. No duration is printed, so the same tests print the same bytes; `(from its cache)` is added when `go test` answered from its cache.
+
+| Option                 | Behavior                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--run <PATTERN>`      | Run the tests whose name matches, as the runner takes it: `go test -run`, `-t`, or `--test-name-pattern`  |
+| `--cover`              | Measure coverage: statements for Go, lines for bun and node, printed for each folder and in the last line |
+| `--uncovered <FILE>`   | Print the line ranges of `<FILE>` no test ran; with no path, the tests of its folder run                  |
+| `--fresh`              | Take no result from a runner's cache (`go test -count=1`)                                                 |
+| `--full`               | Print all a runner wrote about each failure                                                               |
+| `--list <WHAT>`        | Also print `passed` or `skipped` tests, `suites` with their counts, or `files` with their coverage        |
+| `--timeout <DURATION>` | End the tests after this long (default `10m`) and answer partial with what finished                       |
+| `--all`, `--json`      | Print every row past the first 100; print the server's result as it is, with paths relative to the folder |
+
+```sh
+$ nyte test --uncovered price.go
+price.go:12
+price.go:17
+complete: 1 passed; go ./... in .; 71.4% of the 7 statements of price.go ran
+```
+
+The exit code is `3` when a test failed or did not build, however much ran. Otherwise it follows the last line:
+
+| Last line          | Exit code | Meaning                                                                                    |
+| ------------------ | --------- | ------------------------------------------------------------------------------------------ |
+| `complete: ...`    | `0`       | Every package ran and its results were read; nothing failed                                |
+| `partial: ...`     | `4`       | The line names what did not run or was not read: a script with no reader, a timeout        |
+| `unavailable: ...` | `5`       | Nothing ran: no runner serves the path, the runner is not installed, or it has no coverage |
+
+A test script no row recognizes answers partial, with its exit code and the last 20 lines it printed. `--cover` on a vitest package answers unavailable unless `@vitest/coverage-v8` or `@vitest/coverage-istanbul` is installed. A timeout or `Ctrl+C` ends everything the tests started.
 
 ## Forward a port [#forward]
 
