@@ -368,7 +368,10 @@ test("each harness lists how full its plan's windows are", () => {
   });
   expect(codexListed.limits).toMatchObject({
     plan: "pro",
-    windows: [{ id: "seven_day", label: "Weekly", used_percent: 7, resets_at: 1_798_410_052_000 }],
+    windows: [
+      { id: "seven_day", label: "Weekly", used_percent: 7, resets_at: 1_798_410_052_000 },
+      { id: "five_hour", label: "5-hour", used_percent: 3 },
+    ],
   });
 });
 

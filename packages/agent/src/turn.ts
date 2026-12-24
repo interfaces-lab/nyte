@@ -445,8 +445,19 @@ export function openTurn(
   };
 }
 
+/** Where in the history the run's own messages start: its input is only the last of those that landed together. */
+export function inputStart(turn: Pick<Turn, "history" | "input">): number {
+  const { history } = turn;
+  let start = history.findLastIndex((entry) => entry.id === turn.input);
+  const run = history[start]?.run;
+
+  while (history[start - 1]?.run === run && history[start - 1]?.message.role === "user") start -= 1;
+
+  return start;
+}
+
 export function userEntriesForTurn(turn: Turn): ChatsEntry[] {
-  const start = turn.history.findLastIndex((entry) => entry.id === turn.input);
+  const start = inputStart(turn);
 
   if (start < 0) return [];
 

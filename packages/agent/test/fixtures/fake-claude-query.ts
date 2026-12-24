@@ -118,6 +118,7 @@ export function fakeClaude(): FakeClaude {
     };
     const out = channel<unknown>();
     const incoming = channel<SDKUserMessage>();
+    const queued = new Set<string | undefined>();
     let interrupted = Promise.withResolvers<void>();
     let messages = 0;
     let costSoFar = 0;
@@ -556,6 +557,7 @@ export function fakeClaude(): FakeClaude {
         session.prompts.push(readText(message));
         for (const taker of takers) if (session.prompts.length >= taker.count) taker.resolve();
         takers = takers.filter((waiting) => session.prompts.length < waiting.count);
+        queued.add(message.uuid);
         incoming.push(message);
       }
       incoming.end();
@@ -563,7 +565,9 @@ export function fakeClaude(): FakeClaude {
 
     void (async () => {
       push({ type: "system", subtype: "init" });
-      for await (const message of incoming.values) await answer(message);
+      for await (const message of incoming.values) {
+        if (queued.delete(message.uuid)) await answer(message);
+      }
       out.end();
     })();
 
@@ -571,10 +575,11 @@ export function fakeClaude(): FakeClaude {
       [Symbol.asyncIterator]: () => out.values[Symbol.asyncIterator](),
       async interrupt() {
         session.interrupts += 1;
-        interrupted.resolve();
+        setImmediate(interrupted.resolve);
 
-        return { still_queued: [] };
+        return { still_queued: [...queued].flatMap((uuid) => uuid ?? []) };
       },
+      cancelAsyncMessage: async (uuid) => queued.delete(uuid),
       async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET() {
         return {
           subscription_type: "max",

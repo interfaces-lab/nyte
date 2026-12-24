@@ -8,12 +8,12 @@ import type { BackgroundReport, SessionEvents, SubagentChat } from "./harness.ts
 
 interface Subagent {
   readonly id: string;
-  readonly call: string | undefined;
+  call: string | undefined;
+  run: string;
   readonly parent: string | undefined;
   readonly title: string;
   readonly chat: SubagentChat | undefined;
   readonly transcript: (() => Json[]) | undefined;
-  edits: ChatsWrite[];
   background: boolean;
   live: boolean;
   said: string | undefined;
@@ -33,22 +33,25 @@ interface Finished {
   readonly title: string;
   readonly text: string;
   readonly outcome: ChatsOutcome;
-  readonly edits: ChatsWrite[];
   readonly child: Promise<IdChat | undefined> | undefined;
+  readonly at: number;
 }
 
 export interface ClaudeBackground {
-  /** Whether anything works on after the call that started it was answered. */
+  /** Whether anything works on after the call that started it was answered, or has ended and Claude is about to answer it. */
   readonly working: boolean;
   system(sent: Json): void;
   message(sent: Json): void;
   toolUsed(hook: Json): void;
   subagentStopped(hook: Json): void;
-  /** What the result of a call of Claude's own says of the subagent or workflow it started. */
-  answered(call: string, output: Json | undefined): Pick<Finished, "edits" | "child"> | undefined;
+  /** Hears the result of a call, and gives the chat of the subagent it started. */
+  answered(call: string, output: Json | undefined): Finished["child"];
   takeFinished(): Finished[];
   endAll(error: string): void;
 }
+
+// WARNING: Claude never speaks of a report that a stopped turn had already taken in, so the wait for its answer has to end.
+const ANSWER_WAIT_MS = 5 * 60_000;
 
 const OUTCOMES = new Map<unknown, ChatsOutcome>([
   ["completed", "ok"],
@@ -67,7 +70,7 @@ export function trackBackground(options: {
   const tasks = new Map<string, Task>();
   const transcripts = new Map<string, string>();
   const editsByCall = new Map<string, ChatsWrite[]>();
-  let listed: ReadonlySet<string> = new Set();
+  let listed: ReadonlyMap<string, string> = new Map();
   let finished: Finished[] = [];
 
   const takeCallEdits = (call: string): ChatsWrite[] => {
@@ -90,7 +93,7 @@ export function trackBackground(options: {
 
   const start = (
     id: string,
-    from: Pick<Subagent, "call" | "parent" | "title" | "background" | "transcript"> & {
+    from: Pick<Subagent, "call" | "run" | "parent" | "title" | "background" | "transcript"> & {
       readonly task: string;
     },
   ): void => {
@@ -100,7 +103,6 @@ export function trackBackground(options: {
       ...started,
       id,
       chat: events?.subagent(id, { ...started, task }),
-      edits: [],
       live: true,
       said: undefined,
     });
@@ -113,9 +115,6 @@ export function trackBackground(options: {
     const failed = outcome === "ok" ? undefined : (error ?? "It ended before it finished.");
 
     subagent.chat?.end({ error: failed, told: true });
-    const parent = subagent.parent === undefined ? undefined : subagents.get(subagent.parent);
-
-    if (parent?.live === true) parent.edits.push(...subagent.edits.splice(0));
   };
 
   const followWorkflow = (id: string, task: Task, sent: Json): void => {
@@ -130,6 +129,7 @@ export function trackBackground(options: {
       if (!subagents.has(agentId) && agent["startedAt"] !== undefined) {
         start(agentId, {
           call: undefined,
+          run: "",
           parent: undefined,
           title: phase === undefined ? label : `${phase}: ${label}`,
           task: nonEmpty(agent["promptPreview"]) ?? label,
@@ -190,17 +190,18 @@ export function trackBackground(options: {
       title: task.title,
       text: answers.length === 0 ? (summary ?? "") : answers.join("\n\n"),
       outcome,
-      edits: [...task.agents.keys()].flatMap(
-        (agent) => subagents.get(agent)?.edits.splice(0) ?? [],
-      ),
       child: undefined,
+      at: Date.now(),
     });
   };
 
   const list = (sent: Json): void => {
     const now = records(sent["tasks"]).filter((task) => task["ambient"] !== true);
+    const before = listed;
 
-    listed = new Set(now.flatMap((task) => nonEmpty(task["task_id"]) ?? []));
+    listed = new Map(
+      now.map((task) => [nonEmpty(task["task_id"]) ?? "", nonEmpty(task["run_id"]) ?? ""]),
+    );
     for (const task of now) {
       const id = nonEmpty(task["task_id"]);
 
@@ -220,12 +221,20 @@ export function trackBackground(options: {
     for (const [id, task] of tasks) {
       if (!listed.has(id)) endTask(id, task, "stopped");
     }
+    for (const [id, run] of before) {
+      const subagent = subagents.get(id);
+
+      if (subagent !== undefined && !listed.has(id) && run >= subagent.run) {
+        endSubagent(subagent, "stopped");
+      }
+    }
   };
 
   return {
     get working() {
       return (
         listed.size > 0 ||
+        finished.some(({ at }) => Date.now() - at < ANSWER_WAIT_MS) ||
         subagents.values().some((subagent) => subagent.live && subagent.background)
       );
     },
@@ -245,8 +254,16 @@ export function trackBackground(options: {
       switch (sent["subtype"]) {
         case "task_started":
           if (sent["task_type"] !== "local_agent" || sent["ambient"] === true) return;
+          if (subagent?.live === true) {
+            subagent.call = nonEmpty(sent["tool_use_id"]);
+            subagent.run = nonEmpty(sent["run_id"]) ?? "";
+            subagent.background = sent["is_backgrounded"] === true;
+
+            return;
+          }
           start(id, {
             call: nonEmpty(sent["tool_use_id"]),
+            run: nonEmpty(sent["run_id"]) ?? "",
             parent: nonEmpty(sent["parent_task_id"]),
             title: nonEmpty(sent["description"]) ?? "Subagent",
             task: nonEmpty(sent["prompt"]) ?? nonEmpty(sent["description"]) ?? "Subagent",
@@ -276,6 +293,8 @@ export function trackBackground(options: {
             endTask(id, task, outcome, summary);
           }
           if (subagent?.live !== true) return;
+          // WARNING: the end of an earlier run can come after the agent gave the subagent more to do.
+          if ((nonEmpty(sent["run_id"]) ?? subagent.run) < subagent.run) return;
           const { background, parent } = subagent;
 
           endSubagent(subagent, outcome, summary);
@@ -285,8 +304,8 @@ export function trackBackground(options: {
             title: subagent.title,
             text: summary ?? subagent.said ?? "",
             outcome,
-            edits: subagent.edits.splice(0),
             child: subagent.chat?.opened,
+            at: Date.now(),
           });
           break;
         }
@@ -300,16 +319,14 @@ export function trackBackground(options: {
     },
 
     toolUsed(hook) {
-      const subagent = subagents.get(nonEmpty(hook["agent_id"]) ?? "");
       const call = nonEmpty(hook["tool_use_id"]);
       const output = record(hook["tool_response"]);
 
-      if (subagent === undefined || call === undefined || output === undefined) return;
+      if (!subagents.has(nonEmpty(hook["agent_id"]) ?? "")) return;
+      if (call === undefined || output === undefined) return;
       const made = readToolEdits(output, cwd);
 
-      if (made.length === 0) return;
-      editsByCall.set(call, made);
-      subagent.edits.push(...made);
+      if (made.length > 0) editsByCall.set(call, made);
     },
 
     subagentStopped(hook) {
@@ -338,10 +355,7 @@ export function trackBackground(options: {
       if (output?.["isAsync"] === true) subagent.background = true;
       if (!subagent.background) endSubagent(subagent, "ok");
 
-      return {
-        edits: subagent.live ? [] : subagent.edits.splice(0),
-        child: subagent.chat?.opened,
-      };
+      return subagent.chat?.opened;
     },
 
     takeFinished() {

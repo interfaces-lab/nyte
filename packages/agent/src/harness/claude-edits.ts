@@ -10,6 +10,19 @@ export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
   const commandDiff = record(output["bashEditDiff"]);
 
   if (commandDiff !== undefined) return readCommandEdits(commandDiff, cwd);
+  const notebook = nonEmpty(output["notebook_path"]);
+
+  if (notebook !== undefined) {
+    if (nonEmpty(output["error"]) !== undefined) return [];
+
+    return [
+      {
+        path: path.resolve(cwd, notebook),
+        old_text: str(output["original_file"]),
+        new_text: str(output["updated_file"]),
+      },
+    ];
+  }
   const file = nonEmpty(output["filePath"]);
   const before = str(output["originalFile"]);
   const content = str(output["content"]);

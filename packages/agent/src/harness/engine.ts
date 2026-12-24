@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { ServerError } from "@nyte-ai/sdk/server";
-import type { IdChat, IdEntry, IdRun, ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
+import type {
+  ChatsEntry,
+  IdChat,
+  IdEntry,
+  IdRun,
+  ModelsModel,
+  ModelsProblem,
+} from "@nyte-ai/sdk/server";
 import { agentEnv } from "../agents/find.ts";
 import { buildAgentPrompt } from "../agents/prompt.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
@@ -12,7 +17,6 @@ import { serveTools } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
-import { holdRun } from "../manager.ts";
 import type { Link } from "../link.ts";
 import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
 import { summaryInstructions } from "../history.ts";
@@ -34,6 +38,7 @@ import type {
 } from "./harness.ts";
 import {
   awaitPromptOrStop,
+  continueRun,
   createWarmPool,
   readCheckpoint,
   runTurnWithSteering,
@@ -41,7 +46,7 @@ import {
   underHold,
   writeCheckpoint,
 } from "./session.ts";
-import type { TurnOutcome, WarmEntry } from "./session.ts";
+import type { TurnOutcome } from "./session.ts";
 import { backgroundRecords } from "./background-records.ts";
 import { subagentChats } from "./subagent-chats.ts";
 
@@ -58,9 +63,6 @@ export interface HarnessEngineOptions {
 const IDLE_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 5000;
 const SUMMARIZED_BYTES = 400_000;
-const CONTINUE_TRIES = 10;
-const CONTINUE_FIRST_WAIT_MS = 50;
-const CONTINUE_MAX_WAIT_MS = 5000;
 
 interface ChosenModel {
   readonly offered: ModelsModel;
@@ -74,15 +76,12 @@ interface Opened {
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
   readonly handoffFolder: string;
-  readonly stopped?: boolean;
-  readonly run?: IdRun;
+  readonly ownRuns: readonly IdRun[];
   readonly model: ChosenModel;
   readonly hasExited: () => boolean;
   readonly isBusy: () => boolean;
   readonly close: () => Promise<void>;
 }
-
-type Warm = Opened & WarmEntry;
 
 export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngine {
   const kind = options.kind ?? "harness";
@@ -90,81 +89,60 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const log = options.log ?? ((line: string) => console.error(line));
   const harnesses = options.harnesses ?? [claudeCode(), codex()];
   const home = env["HOME"] ?? os.homedir();
-  const warmPool = createWarmPool<Warm>(options.idleMs ?? IDLE_MS);
+  const warmPool = createWarmPool<Opened>(options.idleMs ?? IDLE_MS);
   const { link } = options;
   const shutdown = new AbortController();
   const continuing = new Set<string>();
 
   const followAwake = async (harness: Harness, chat: IdChat): Promise<void> => {
     const key = `${harness.id}/${chat}`;
-    const awake = (): Warm | undefined => {
+    let followed: Opened | undefined;
+    const awake = (): Opened | undefined => {
       const parked = warmPool.peek(key);
 
-      return parked?.session.awake === true ? parked : undefined;
+      return parked?.session.awake === true && parked !== followed ? parked : undefined;
     };
 
     if (link === undefined || continuing.has(key)) return;
     continuing.add(key);
 
     try {
-      // WARNING: the chat refuses while the run that parked the session is still ending, so a conflict is tried again.
-      for (let tries = 0; tries < CONTINUE_TRIES; tries++) {
-        const parked = awake();
+      for (let parked = awake(); parked !== undefined; parked = awake()) {
+        await continueRun(
+          { link, signal: shutdown.signal, log },
+          { chat, model: { provider: harness.id, id: parked.model.offered.id } },
+          {
+            name: harness.id,
+            answers: () => true,
+            async run(turn, signal) {
+              const parked = warmPool.peek(key);
 
-        if (parked === undefined) return;
-        const server = await link.server(shutdown.signal);
+              if (parked === undefined) return;
+              const { model, cwd } = parked;
 
-        try {
-          await holdRun(
-            { server, signal: shutdown.signal, log },
-            server.watch(
-              "runs.continue",
-              { chat, after: parked.stopped ? undefined : parked.lastEntry },
-              { signal: shutdown.signal },
-            ),
-            {
-              name: harness.id,
-              answers: () => true,
-              async run(turn, signal) {
-                const following = warmPool.take(key);
-
-                if (following === undefined) return;
-                // WARNING: entries of a later run are news to the agent, and following here would mark them as seen.
-                if (movedPast(turn, following)) {
-                  warmPool.park(key, following);
-
-                  return;
-                }
-                await runConversationTurn(
-                  turn,
-                  harness,
-                  following.model,
-                  following.cwd,
-                  signal,
-                  following,
-                );
-              },
+              try {
+                await runConversationTurn(turn, harness, model, cwd, signal, true);
+              } finally {
+                // WARNING: a Stop can end this run before it takes the session, whose turn then still needs one.
+                if (!signal.aborted) followed = parked;
+              }
             },
-          );
-          tries = awake()?.lastEntry === parked.lastEntry ? CONTINUE_TRIES : -1;
-        } catch (error) {
-          const refusal = error instanceof Error ? error.cause : undefined;
-
-          if (!(refusal instanceof ServerError && refusal.code === "conflict")) throw error;
-          await sleep(
-            Math.min(CONTINUE_FIRST_WAIT_MS * 2 ** tries, CONTINUE_MAX_WAIT_MS),
-            undefined,
-            { signal: shutdown.signal },
-          );
-        }
+          },
+          () => awake() !== undefined,
+        );
       }
     } catch (error) {
-      if (!shutdown.signal.aborted) {
-        log(`${harness.name} went on by itself, but its chat couldn't: ${errorMessage(error)}`);
-      }
+      if (shutdown.signal.aborted) return;
+      log(`${harness.name} went on by itself, but its chat couldn't: ${errorMessage(error)}`);
+      await warmPool.evict(key);
     } finally {
       continuing.delete(key);
     }
+  };
+
+  const park = (harness: Harness, chat: IdChat, opened: Opened): void => {
+    warmPool.park(`${harness.id}/${chat}`, opened);
+    void followAwake(harness, chat);
   };
 
   const probeCache = createProbeCache({
@@ -320,6 +298,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         cwd,
         lastEntry: resumeId === undefined ? undefined : checkpoint?.lastEntry,
         handoffFolder,
+        ownRuns: [],
         model,
         hasExited: () => session.hasExited,
         isBusy: () => session.busy === true,
@@ -359,7 +338,6 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     } catch (error) {
       await tools?.close().catch(() => undefined);
       if (!signal.aborted) throw error;
-      await writeCheckpoint(turn, harness.id, undefined);
 
       return undefined;
     }
@@ -371,17 +349,36 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     model: ChosenModel,
     cwd: string,
     signal: AbortSignal,
-    following?: Warm,
+    following = false,
   ): Promise<void> => {
     const key = `${harness.id}/${turn.chat.id}`;
-    const warm = following ?? (await warmPool.takeIfValid(key, turn, cwd));
-    const tree = warm?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
+    const tree = warmPool.peek(key)?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
     const ran = await underHold(turn, tree, async () => {
-      const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
+      const warm = following ? warmPool.take(key) : await warmPool.takeIfValid(key, turn, cwd);
+      const opened =
+        warm ??
+        (following ? undefined : await openSession(turn, harness, model, cwd, tree, signal));
 
       if (opened === undefined) return undefined;
       const { session, tools } = opened;
-      const writer = agentWriter(turn, { tools });
+      // WARNING: what the chat gained since the agent last looked is news to it until its next prompt. A turn it began by itself mustn't mark that as seen, nor take up messages the owner sends meanwhile.
+      const behind = following && turn.history.at(-1)?.id !== opened.lastEntry;
+      let written = turn.history.findLast((entry) => entry.message.role !== "user")?.id;
+      let steered = false;
+      const wrote = (entry: ChatsEntry): ChatsEntry => {
+        if (!steered) written = entry.id;
+
+        return entry;
+      };
+      const writer = agentWriter(
+        {
+          ...turn,
+          append: async (...said) => wrote(await turn.append(...said)),
+          result: async (result) => wrote(await turn.result(result)),
+          compact: async (summary) => wrote(await turn.compact(summary)),
+        },
+        { tools },
+      );
       const sink: TurnSink = {
         writer,
         ask: (text, actions) => turn.ask(text, actions),
@@ -392,7 +389,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const images = model.offered.images === true;
       let prompted = false;
       const work = async (): Promise<TurnOutcome> => {
-        if (warm !== undefined && following === undefined) {
+        if (warm !== undefined && !following) {
           await session.configure(sessionModel(turn, model), signal);
         }
         const start = async (): Promise<AgentPrompt> => ({
@@ -403,23 +400,26 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         });
 
         return runTurnWithSteering({
-          turn,
+          turn: behind ? { ...turn, take: async () => [] } : turn,
           stopSignal: signal,
           graceMs: STOP_GRACE_MS,
           supportsImages: images,
-          start:
-            following === undefined
-              ? await start()
-              : async () => {
-                  prompted = true;
-                  await session.follow?.(sink);
-                },
+          start: following
+            ? async () => {
+                prompted = true;
+                await session.follow?.(sink);
+              }
+            : await start(),
           session: {
             prompt: (input) => {
               prompted = true;
               return session.prompt(input, sink);
             },
-            steer: (input) => session.steer(input),
+            steer: (input) => {
+              steered = true;
+
+              return session.steer(input);
+            },
             interrupt: () => session.interrupt(),
             close: () => session.close(),
           },
@@ -440,49 +440,36 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         await writer.finish();
       } catch (error) {
         if (!signal.aborted) {
-          return {
-            opened,
-            failure: failure ?? toError(error),
-            taken,
-            kept: false,
-            stopped: false,
-          };
+          return { opened, failure: failure ?? toError(error), taken, kept: false };
         }
       }
 
       const stopped = outcome === "stopped" || signal.aborted;
-      const kept =
-        taken &&
-        (stopped
+      const kept = taken
+        ? stopped
           ? session.busy === true && !session.hasExited
-          : failure === undefined || !session.hasExited);
+          : failure === undefined || !session.hasExited
+        : warm !== undefined && !prompted;
 
       if (stopped && kept) await turn.keepProcesses().catch(() => undefined);
+      if (!taken) return { opened, failure, taken, kept };
+      const seen = behind
+        ? { ownRuns: [...opened.ownRuns, turn.run] }
+        : {
+            // WARNING: a stopped agent may not have seen the owner's latest messages, and the server may take them back.
+            lastEntry: stopped ? written : turn.lastEntry(),
+            ownRuns: [turn.run],
+          };
 
-      return { opened, failure, taken, kept, stopped };
-    }).catch(async (error: unknown) => {
-      await warm?.close();
-      throw error;
+      return { opened: { ...opened, model, ...seen }, failure, taken, kept };
     });
 
     if (ran === undefined) return;
-    const { opened, failure, taken, kept, stopped } = ran;
-    const { session } = opened;
-    const lastEntry = turn.lastEntry();
+    const { opened, failure, taken, kept } = ran;
 
-    if (kept && !session.hasExited) {
-      warmPool.park(key, { ...opened, model, lastEntry, stopped, run: turn.run });
-      if (session.awake === true) void followAwake(harness, turn.chat.id);
-    } else {
-      await opened.close();
-    }
-    if (taken) {
-      await writeCheckpoint(
-        turn,
-        harness.id,
-        kept && session.id !== undefined ? { session: session.id, cwd, lastEntry } : undefined,
-      );
-    }
+    if (kept && !opened.session.hasExited) park(harness, turn.chat.id, opened);
+    else await opened.close();
+    if (taken) await saveCheckpoint(turn, harness, kept ? opened : undefined);
     if (failure !== undefined) throw failure;
   };
 
@@ -494,15 +481,16 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     signal: AbortSignal,
   ): Promise<boolean> => {
     const key = `${harness.id}/${turn.chat.id}`;
-    const warm = warmPool.take(key);
+    const parked = warmPool.peek(key);
 
-    if (warm === undefined && (await readCheckpoint(turn, harness.id, signal)) === undefined) {
+    if (parked === undefined && (await readCheckpoint(turn, harness.id, signal)) === undefined) {
       return false;
     }
-    const tree = warm?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
+    const tree = parked?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
 
     return underHold(turn, tree, async () => {
-      const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
+      const opened =
+        warmPool.take(key) ?? (await openSession(turn, harness, model, cwd, tree, signal));
 
       if (opened === undefined) return true;
       const { session } = opened;
@@ -513,36 +501,45 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         opened.cwd !== cwd ||
         movedPast(turn, opened)
       ) {
-        await opened.close();
+        if (opened.isBusy()) park(harness, turn.chat.id, opened);
+        else await opened.close();
 
         return false;
       }
       const focus = turn.compaction?.instructions?.trim() ?? "";
       const sink = summarySink(turn);
+      let compacted = opened;
       let summary = "";
 
       try {
-        const outcome = await awaitPromptOrStop({
-          promptPromise: session.compact(focus, summaryInstructions(turn), sink).then((text) => {
-            summary = text;
-          }),
-          stopSignal: signal,
-          graceMs: STOP_GRACE_MS,
-          interrupt: () => session.interrupt(),
-          close: () => session.close(),
-        });
+        await session.configure(sessionModel(turn, model), signal);
+        compacted = { ...opened, model };
+        const outcome = signal.aborted
+          ? "stopped"
+          : await awaitPromptOrStop({
+              promptPromise: session
+                .compact(focus, summaryInstructions(turn), sink)
+                .then((text) => {
+                  summary = text;
+                }),
+              stopSignal: signal,
+              graceMs: STOP_GRACE_MS,
+              interrupt: () => session.interrupt(),
+              close: () => session.close(),
+            });
 
-        if (outcome === "stopped") await turn.keepProcesses();
-        else await turn.compact(summary);
+        if (outcome !== "stopped") {
+          await turn.compact(summary);
+          compacted = { ...compacted, lastEntry: turn.lastEntry(), ownRuns: [turn.run] };
+        }
       } finally {
-        warmPool.park(key, { ...opened, model, lastEntry: turn.lastEntry(), run: turn.run });
-      }
-      if (session.id !== undefined) {
-        await writeCheckpoint(turn, harness.id, {
-          session: session.id,
-          cwd,
-          lastEntry: turn.lastEntry(),
-        });
+        if (session.hasExited) {
+          await opened.close();
+        } else {
+          if (signal.aborted) await turn.keepProcesses().catch(() => undefined);
+          park(harness, turn.chat.id, compacted);
+        }
+        await saveCheckpoint(turn, harness, compacted);
       }
 
       return true;
@@ -613,7 +610,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       );
     }
     await turn.compact(summary);
-    await warmPool.evict(`${harness.id}/${turn.chat.id}`);
+    const key = `${harness.id}/${turn.chat.id}`;
+
+    if (warmPool.peek(key)?.isBusy() !== true) await warmPool.evict(key);
     await writeCheckpoint(turn, harness.id, undefined);
   };
 
@@ -713,10 +712,27 @@ function sessionModel(turn: Turn, { offered, modes }: ChosenModel): SessionModel
   return { id: offered.id, thinking: pickThinking(turn.thinking, offered.thinking), modes };
 }
 
-function movedPast(turn: Turn, warm: Pick<Opened, "lastEntry" | "run">): boolean {
+function saveCheckpoint(turn: Turn, harness: Harness, opened: Opened | undefined): Promise<void> {
+  const session = opened?.session.id;
+
+  return writeCheckpoint(
+    turn,
+    harness.id,
+    opened === undefined || session === undefined
+      ? undefined
+      : { session, cwd: opened.cwd, lastEntry: opened.lastEntry },
+  );
+}
+
+function movedPast(turn: Turn, warm: Opened): boolean {
   const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
 
-  return at < 0 || turn.history.slice(at + 1).some((entry) => entry.run !== warm.run);
+  return (
+    at < 0 ||
+    turn.history
+      .slice(at + 1)
+      .some((entry) => entry.message.role === "user" || !warm.ownRuns.includes(entry.run))
+  );
 }
 
 function toError(error: unknown): Error {

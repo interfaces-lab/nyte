@@ -31,7 +31,7 @@ export function undoHunks(after: string, hunks: readonly Json[]): string | undef
     const added = num(hunk["newLines"]) ?? 0;
     const start = (num(hunk["newStart"]) ?? 1) - (added === 0 ? 0 : 1);
 
-    if (start > at) before.push(...lines.slice(at, start));
+    for (const line of lines.slice(at, start)) before.push(line);
     at = Math.max(at, added === 0 && lines.length === 0 ? 0 : start);
     const changes = strings(hunk["lines"]);
 

@@ -1,9 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUIDv7 } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { ActivityRecord, IdChat, ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
+import type {
+  ActivityRecord,
+  IdChat,
+  ModelsProvider,
+  ReviewFile,
+  StoreThinking,
+} from "@nyte-ai/sdk/server";
 import { harnessEngine } from "../../src/harness/engine.ts";
 import { toolResults } from "../agents.ts";
 import { sendTo, settle, transcript } from "../chats.ts";
@@ -89,12 +95,13 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
     await rig?.stop();
   });
 
-  const chatWith = async (cheap: Cheap) => {
+  const tempFolder = () => realpathSync(mkdtempSync("/tmp/nyte-live-"));
+
+  const chatWith = async (cheap: Cheap, folder = tempFolder()) => {
     const provider = providers.find((listed) => listed.id === cheap.provider);
     const model = provider === undefined ? undefined : cheap.pick(provider);
 
     expect(model, `${cheap.provider} lists a cheap model`).toBeDefined();
-    const folder = realpathSync(mkdtempSync("/tmp/nyte-live-"));
     const { chat, events } = await rig.newChat({
       model: { provider: cheap.provider, id: model ?? "" },
       thinking: cheap.thinking,
@@ -240,7 +247,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       expect(child?.lines.at(-1)).toContain("SUBAGENT_DONE");
       expect(reported.landed.at(-1)).toContain("REPORTED");
       expect(edits).toContainEqual(["shell", ["/notes.txt +1 -1"]]);
-      expect(edits).toContainEqual(["await", ["/notes.txt +1 -1"]]);
+      expect(edits).toContainEqual(["await", undefined]);
     },
     TURN_MS,
   );
@@ -325,6 +332,69 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
   );
 
   test(
+    "a file Codex makes and one it writes over are told apart, from a folder inside the repo",
+    async () => {
+      const folder = tempFolder();
+      const cwd = join(folder, "app");
+
+      execFileSync("git", ["init", "-q", folder]);
+      mkdirSync(cwd);
+      writeFileSync(join(cwd, "taken.txt"), "mine\n");
+      const { chat, events } = await chatWith(CODEX, cwd);
+      const { landed, run } = await rig.ask(
+        chat,
+        events,
+        'Make ONE apply_patch call with two "*** Add File" sections: new.txt containing "new" and taken.txt containing "after". Overwrite taken.txt that way without reading or deleting it first. Then reply DONE.',
+      );
+      const signal = AbortSignal.any([rig.signal, AbortSignal.timeout(10_000)]);
+      console.log(landed.join("\n"));
+      let files: ReviewFile[] = [];
+
+      for await (const view of rig.server.watch("review.watch", { folder: cwd }, { signal })) {
+        files = view.files;
+        break;
+      }
+
+      expect(run.status, run.error).toBe("completed");
+      expect(readFileSync(join(cwd, "taken.txt"), "utf8")).toBe("after\n");
+      expect(files.map(({ path, base, created }) => [path, base, created])).toEqual([
+        ["new.txt", undefined, true],
+        ["taken.txt", "mine\n", false],
+      ]);
+    },
+    TURN_MS,
+  );
+
+  test(
+    "Claude Code doesn't answer a message steered in just before a Stop, and hears of it with the next prompt",
+    async () => {
+      const { chat, events } = await inRepo();
+
+      await sendTo(
+        rig.server,
+        chat,
+        'First start ONE general-purpose subagent in the background with the Agent tool. Its job: run "sleep 25" with Bash, then answer SUBAGENT_DONE. Then run `sleep 60` yourself with Bash in the foreground.',
+      );
+      await untilLive(chat, "sleep 60");
+      await sendTo(
+        rig.server,
+        chat,
+        "The code word is PELICAN. Reply with it in capitals at once.",
+      );
+      const { runs } = await rig.server.call("chats.read", { chat });
+
+      await rig.server.call("runs.stop", { chat, run: runs[0]?.id ?? "run_" });
+      const { landed } = await rig.ask(chat, events, "What was the code word? One word only.");
+
+      expect(
+        (await transcript(rig.server, chat)).filter((line) => /^assistant:.*PELICAN/u.test(line)),
+      ).toHaveLength(1);
+      expect(landed.at(-1)).toContain("PELICAN");
+    },
+    TURN_MS,
+  );
+
+  test(
     "a command Codex leaves running shows, outlives the idle limit and starts a run when it ends",
     async () => {
       const { chat, events } = await inRepo(CODEX);
@@ -350,7 +420,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       await sendTo(
         rig.server,
         chat,
-        "Spawn one subagent whose task is: run `sleep 14` in the shell, then answer SUBAGENT_DONE. Then WAIT for it with your wait tool and reply with its answer.",
+        "This tests your subagents, so never run the command yourself. Use your tool to spawn one subagent whose task is: run `sleep 14` in the shell, then answer SUBAGENT_DONE. Then WAIT for it with your wait tool and reply with its answer.",
       );
       await expect
         .poll(async () => (await readChildren(chat)).map((row) => row.status), { timeout: 60_000 })

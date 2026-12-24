@@ -1,5 +1,5 @@
 import type { ModelsLimits, ModelsWindow } from "@nyte-ai/sdk/server";
-import { list, num, record, str } from "./read.ts";
+import { num, record, records, str } from "./read.ts";
 import type { Json } from "./read.ts";
 
 const FIVE_HOURS_MINUTES = 5 * 60;
@@ -39,19 +39,32 @@ export function readClaudeLimits(usage: Json): ModelsLimits | undefined {
       });
     }
   }
-  for (const entry of list(usage["limits"])) {
-    const window = record(entry);
-    const name = str(record(record(window?.["scope"])?.["model"])?.["display_name"])?.trim();
-    const used = num(window?.["percent"]);
-    if (window?.["kind"] === "weekly_scoped" && name && used !== undefined) {
-      windows.push({
-        id: `seven_day_${name}`,
-        label: `${name} weekly`,
-        used_percent: used,
-        resets_at: parseResetTimestamp(window["resets_at"]),
-        window_minutes: WEEK_MINUTES,
-      });
-    }
+  const perModel = [
+    ...records(usage["limits"])
+      .filter((entry) => entry["kind"] === "weekly_scoped")
+      .map((entry) => ({
+        name: record(record(entry["scope"])?.["model"])?.["display_name"],
+        used: entry["percent"],
+        resets: entry["resets_at"],
+      })),
+    ...records(usage["model_scoped"]).map((entry) => ({
+      name: entry["display_name"],
+      used: entry["utilization"],
+      resets: entry["resets_at"],
+    })),
+  ];
+  for (const entry of perModel) {
+    const name = str(entry.name)?.trim();
+    const used = num(entry.used);
+    const label = `${name} weekly`;
+    if (!name || used === undefined || windows.some((window) => window.label === label)) continue;
+    windows.push({
+      id: `seven_day_${name}`,
+      label,
+      used_percent: used,
+      resets_at: parseResetTimestamp(entry.resets),
+      window_minutes: WEEK_MINUTES,
+    });
   }
   return windows.length === 0 ? undefined : { windows, observed_at: Date.now() };
 }

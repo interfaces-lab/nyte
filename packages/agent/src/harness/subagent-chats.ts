@@ -1,4 +1,4 @@
-import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { agentWriter } from "../agents/writer.ts";
 import type { AgentWriterTurn } from "../agents/writer.ts";
 import type { Link } from "../link.ts";
@@ -7,11 +7,11 @@ import type { Engine } from "../manager.ts";
 import { errorMessage } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import type { SubagentChat, SubagentEnd, SubagentStart } from "./harness.ts";
+import { continueRun } from "./session.ts";
 
 interface Shown {
   readonly opened: Promise<IdChat | undefined>;
   readonly held: Promise<void>;
-  lastEntry: IdEntry | undefined;
 }
 
 /** Gives each subagent an agent runs inside itself a chat below the agent's own, with a run that is held while it works. */
@@ -51,34 +51,28 @@ export function subagentChats(options: {
 
         told = end.told;
         await writer.finish();
-        subagent.lastEntry = opened.lastEntry();
         if (end.error !== undefined) throw new Error(end.error);
       },
     };
 
     const held = (async () => {
       await before?.held;
-      const server = await link.server(closing);
-      const manager = { server, signal: closing, log };
       const resumed = await before?.opened;
 
       if (resumed !== undefined) {
-        await holdRun(
-          manager,
-          server.watch(
-            "runs.continue",
-            { chat: resumed, after: before?.lastEntry, background: start.background },
-            { signal: closing },
-          ),
+        await continueRun(
+          { link, signal: closing, log },
+          { chat: resumed, background: start.background },
           engine,
         );
 
         return;
       }
+      const server = await link.server(closing);
       const parent = start.parent === undefined ? undefined : shown.get(start.parent);
 
       await holdRun(
-        manager,
+        { server, signal: closing, log },
         server.watch(
           "runs.delegate",
           {
@@ -100,12 +94,19 @@ export function subagentChats(options: {
       }
     });
     const subagent: Shown = {
-      opened: turn.promise.then(
-        (opened) => opened.chat.id,
-        () => undefined,
-      ),
+      // WARNING: a chat that is known is told at once, as its next run waits for one the owner has going there.
+      opened: (async () => {
+        const known = await before?.opened;
+
+        return (
+          known ??
+          turn.promise.then(
+            (opened) => opened.chat.id,
+            () => undefined,
+          )
+        );
+      })(),
       held,
-      lastEntry: before?.lastEntry,
     };
 
     shown.set(id, subagent);

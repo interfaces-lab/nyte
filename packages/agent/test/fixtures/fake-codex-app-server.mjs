@@ -55,7 +55,7 @@ const MODELS = [
 const RATE_LIMITS = {
   planType: "pro",
   primary: { usedPercent: 7, windowDurationMins: 10_080, resetsAt: 1_798_410_052 },
-  secondary: null,
+  secondary: { usedPercent: 3, windowDurationMins: 300, resetsAt: 1_798_410_052 },
 };
 
 const item = (threadId, kind, value) => notify(`item/${kind}`, { threadId, item: value });
@@ -64,6 +64,9 @@ const say = (threadId, id, text) => {
   notify("item/agentMessage/delta", { threadId, itemId: id, delta: text });
   item(threadId, "completed", { type: "agentMessage", id, text });
 };
+const formatDiff = (from, to, body) => `diff --git a/${from} b/${to}\n${body}`;
+const created = (file, text) =>
+  formatDiff(file, file, `new file mode 100644\n@@ -0,0 +1 @@\n+${text}`);
 const command = (threadId, id, line, extra = {}) => {
   const value = {
     type: "commandExecution",
@@ -110,6 +113,14 @@ async function runTurn(threadId, turnId, text) {
   if (text.includes("asked the summary to")) {
     say(threadId, `msg-${n}-summary`, `What Codex kept: ${text}`);
     complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text === "summarize slowly") {
+    say(threadId, `msg-${n}-partial`, "So far");
+    await new Promise((resolve) => (interrupted = resolve));
+    complete(threadId, turnId, "interrupted");
 
     return;
   }
@@ -229,6 +240,14 @@ async function runTurn(threadId, turnId, text) {
     rmSync(join(cwd, "old-name.txt"));
     writeFileSync(join(cwd, "new-name.txt"), "moved\n");
     item(threadId, "completed", { ...value, status: "completed" });
+    notify("turn/diff/updated", {
+      threadId,
+      turnId,
+      diff: [
+        created("added.txt", "fresh\n"),
+        formatDiff("old-name.txt", "new-name.txt", "@@ -1 +1 @@\n-was here\n+moved\n"),
+      ].join(""),
+    });
     say(threadId, `msg-${n}-patched`, "Patched.");
     complete(threadId, turnId, "completed");
 
@@ -256,6 +275,11 @@ async function runTurn(threadId, turnId, text) {
       item(child, "started", patch);
       writeFileSync(join(cwd, "parser.txt"), "fixed\n");
       item(child, "completed", { ...patch, status: "completed" });
+      notify("turn/diff/updated", {
+        threadId: child,
+        turnId: childTurn,
+        diff: created("parser.txt", "fixed\n"),
+      });
       say(child, `child-msg-${n}`, answer);
       usage(child);
       activity(`done-${n}`, "completed");
@@ -305,7 +329,10 @@ async function runTurn(threadId, turnId, text) {
     terminated = () => done("", "failed", -1);
     if (text.includes("leave")) return;
     setTimeout(() => report("The parser is fixed."), 200);
-    setTimeout(() => done("listening\n", "completed", 0), 1000);
+    setTimeout(() => {
+      terminated = undefined;
+      done("listening\n", "completed", 0);
+    }, 1000);
 
     return;
   }
@@ -450,9 +477,19 @@ function handle({ id, method, params }) {
     case "thread/compact/start":
       setImmediate(() => {
         notify("turn/started", { threadId: params.threadId, turn: { id: "compact" } });
-        notify("account/rateLimits/updated", {
-          rateLimits: { ...RATE_LIMITS, primary: { ...RATE_LIMITS.primary, usedPercent: 9 } },
-        });
+        for (const [limitId, usedPercent] of [
+          ["codex", 9],
+          ["codex_other", 99],
+        ]) {
+          notify("account/rateLimits/updated", {
+            rateLimits: {
+              limitId,
+              planType: null,
+              primary: { ...RATE_LIMITS.primary, usedPercent },
+              secondary: null,
+            },
+          });
+        }
         complete(params.threadId, "compact", "completed");
       });
 

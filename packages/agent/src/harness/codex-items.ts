@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { ChatsWrite } from "@nyte-ai/sdk/server";
 import type { AgentToolResult } from "../agents/writer.ts";
@@ -80,39 +81,73 @@ export function extractToolCall(
   }
 }
 
-export function readFileChangeEdits(item: Json, cwd: string): ChatsWrite[] {
-  return records(item["changes"]).flatMap((change) => {
+/** The files a patch changed. `turnDiff` is the turn's diff after it, which alone tells a file it made from one it wrote over, and `written` what the turn's earlier patches left in each file. */
+export function readFileChangeEdits(
+  item: Json,
+  cwd: string,
+  roots: readonly string[],
+  turnDiff: string,
+  written: ReadonlyMap<string, string>,
+): ChatsWrite[] {
+  const sections = turnDiff.split(/^(?=diff --git )/mu);
+  const show = (file: string): string => {
+    const inside = roots.find((folder) => file.startsWith(`${folder}/`));
+
+    return inside === undefined ? file : file.slice(inside.length + 1);
+  };
+
+  const readWritten = (from: string, to: string, after = readFileText(to)): ChatsWrite[] => {
+    const find = (left: string): string | undefined =>
+      sections.find((section) => section.startsWith(`diff --git a/${show(left)} b/${show(to)}\n`));
+    const own = find(to);
+
+    if (after === undefined) return [];
+    // WARNING: the diff is against the turn's start, and the owner may have accepted what an earlier patch left.
+    let before = written.get(to);
+
+    if (before === undefined) {
+      if (own === undefined ? find(from) !== undefined : own.includes("\nnew file mode ")) {
+        return [{ path: to, new_text: after }];
+      }
+      before = own && undoHunks(after, readHunks(own));
+    }
+
+    return before === undefined ? [] : [{ path: to, old_text: before, new_text: after }];
+  };
+
+  return records(item["changes"]).flatMap((change): ChatsWrite[] => {
     const kind = record(change["kind"]);
     const file = path.resolve(cwd, str(change["path"]) ?? "");
     const moved = nonEmpty(kind?.["move_path"]);
     const to = moved === undefined ? file : path.resolve(cwd, moved);
-    const edits: ChatsWrite[] =
-      to === file
-        ? [
-            {
-              path: file,
-              old_text: readBefore(change, file),
-              new_text: kind?.["type"] === "delete" ? undefined : readFileText(file),
-            },
-          ]
-        : [
-            { path: file, old_text: readBefore(change, to) },
-            { path: to, new_text: readFileText(to) },
-          ];
+    const diff = str(change["diff"]) ?? "";
 
-    return edits.filter((edit) => edit.old_text !== undefined || edit.new_text !== undefined);
+    if (kind?.["type"] === "add") return readWritten(file, file, diff);
+    if (kind?.["type"] === "delete") return [{ path: file, old_text: diff }];
+    const after = readFileText(to);
+    const before = after === undefined ? undefined : undoHunks(after, readHunks(diff));
+
+    if (before === undefined) return [];
+
+    return to === file
+      ? [{ path: file, old_text: before, new_text: after }]
+      : [{ path: file, old_text: before }, ...readWritten(file, to)];
   });
 }
 
-function readBefore(change: Json, now: string): string | undefined {
-  const diff = str(change["diff"]) ?? "";
-  const kind = record(change["kind"])?.["type"];
+/** The folder a turn's diff names files from, as given and without links. Codex settles on it when the turn starts. */
+export function findDiffRoots(cwd: string): readonly string[] {
+  let root = cwd;
 
-  if (kind === "add") return undefined;
-  if (kind === "delete") return diff;
-  const after = readFileText(now);
+  while (!existsSync(path.join(root, ".git"))) {
+    if (root === path.dirname(root)) {
+      root = cwd;
+      break;
+    }
+    root = path.dirname(root);
+  }
 
-  return after === undefined ? undefined : undoHunks(after, readHunks(diff));
+  return existsSync(root) ? [root, realpathSync(root)] : [root];
 }
 
 export function buildToolResult(item: Json): AgentToolResult {

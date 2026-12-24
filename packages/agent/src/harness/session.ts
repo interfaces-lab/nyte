@@ -1,6 +1,11 @@
-import type { ChatsEntry, IdEntry } from "@nyte-ai/sdk/server";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { ChatsEntry, IdEntry, Params } from "@nyte-ai/sdk/server";
 import { buildAgentPrompt } from "../agents/prompt.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
+import type { Link } from "../link.ts";
+import { holdRun } from "../manager.ts";
+import type { Engine } from "../manager.ts";
 import { nonEmpty, parseJson, str } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import { missedEntries } from "./handoff.ts";
@@ -13,6 +18,8 @@ export interface Checkpoint {
 
 const CHECKPOINT_WRITE_TIMEOUT_MS = 5000;
 const STOPPED_STEER_SETTLE_MS = 250;
+const CONTINUE_FIRST_WAIT_MS = 50;
+const CONTINUE_MAX_WAIT_MS = 5000;
 
 const checkpointBlobName = (provider: string, chatId: string): string =>
   `sessions/${provider}/${chatId}`;
@@ -68,6 +75,43 @@ export async function underHold<Result>(
   }
 }
 
+/** Does an engine's work in a run that goes on from wherever its chat is, once no other run is live there. */
+export async function continueRun(
+  manager: {
+    readonly link: Link;
+    readonly signal: AbortSignal;
+    readonly log: (line: string) => void;
+  },
+  params: Params<"runs.continue">,
+  engine: Engine,
+  wanted: () => boolean = () => true,
+): Promise<void> {
+  const { link, signal, log } = manager;
+
+  for (
+    let wait = CONTINUE_FIRST_WAIT_MS;
+    wanted();
+    wait = Math.min(wait * 2, CONTINUE_MAX_WAIT_MS)
+  ) {
+    const server = await link.server(signal);
+
+    try {
+      await holdRun(
+        { server, signal, log },
+        server.watch("runs.continue", params, { signal }),
+        engine,
+      );
+
+      return;
+    } catch (error) {
+      const refusal = error instanceof Error ? error.cause : undefined;
+
+      if (!(refusal instanceof ServerError && refusal.code === "conflict")) throw error;
+    }
+    await sleep(wait, undefined, { signal });
+  }
+}
+
 export function treeTag(session: string, env: NodeJS.ProcessEnv): string {
   const parent = env["NYTE_TREE"]?.trim();
 
@@ -85,7 +129,7 @@ export interface SteeringSession {
 
 export interface WarmEntry {
   readonly cwd: string;
-  readonly lastEntry: IdEntry;
+  readonly lastEntry: IdEntry | undefined;
   readonly close: () => Promise<void>;
   readonly hasExited: () => boolean;
   readonly isBusy: () => boolean;
@@ -150,7 +194,8 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
       if (
         entry.hasExited() ||
         entry.cwd !== cwd ||
-        missedEntries(turn, entry.lastEntry) === undefined
+        (missedEntries(turn, entry.lastEntry) === undefined &&
+          !(entry.isBusy() && turn.history.some(({ message }) => message.role === "compaction")))
       ) {
         await entry.close().catch(() => undefined);
 
@@ -204,10 +249,6 @@ export async function awaitPromptOrStop(options: {
   readonly close: () => Promise<void>;
 }): Promise<TurnOutcome> {
   const { promptPromise, stopSignal, graceMs, interrupt, close } = options;
-  const promptSettled = promptPromise.then(
-    () => undefined,
-    () => undefined,
-  );
   let stopped = false;
   let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -227,10 +268,6 @@ export async function awaitPromptOrStop(options: {
     return stopped ? "stopped" : "completed";
   } catch (error) {
     if (!stopped) throw error;
-    await Promise.race([
-      promptSettled,
-      new Promise<void>((resolve) => setTimeout(resolve, graceMs)),
-    ]);
 
     return "stopped";
   } finally {
@@ -252,6 +289,8 @@ export async function runTurnWithSteering(options: {
   let next: AgentPrompt | (() => Promise<void>) | undefined = options.start;
 
   while (next !== undefined) {
+    // WARNING: an interrupt can overtake a prompt sent along with it, which the agent would then answer.
+    if (stopSignal.aborted && typeof next !== "function") return "stopped";
     const steeringAbort = new AbortController();
     const unsteeredEntriesPromise = forwardSteeredMessages(
       turn,

@@ -203,7 +203,9 @@ test("Claude's own subagents work on in their chats after the reply, and their r
     "tool ok: The parser is faster.",
     "assistant: The parser is done.",
   ]);
-  expect((await toolResults(rig, chat)).at(-1)).toMatchObject({ child: parser.id, edits: edited });
+  const report = (await toolResults(rig, chat)).at(-1);
+
+  expect([report?.child, report?.edits]).toEqual([parser.id, undefined]);
   await expect.poll(() => readStatus(chat, "Parser")).toBe("completed");
   expect((await toolResults(rig, parser.id)).map((message) => message.edits)).toEqual([edited]);
   expect((await transcript(rig.server, parser.id)).at(-1)).toBe("assistant: The parser is faster.");

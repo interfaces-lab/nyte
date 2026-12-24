@@ -52,7 +52,9 @@ import type { TellsUsage } from "./claude-usage.ts";
 type ClaudeSettings = Parameters<Query["applyFlagSettings"]>[0];
 
 export interface ClaudeRun extends AsyncIterable<unknown>, TellsUsage {
-  interrupt(): Promise<unknown>;
+  interrupt(): Promise<{ readonly still_queued: readonly string[] } | undefined>;
+  // WARNING: optional because the SDK's types leave it out, though its Query has it. It answers false for a message a turn has already taken.
+  cancelAsyncMessage?(uuid: string): Promise<boolean>;
   setModel(model?: string): Promise<void>;
   applyFlagSettings(settings: ClaudeSettings): Promise<void>;
   initializationResult(): Promise<{ readonly models: readonly ModelInfo[] }>;
@@ -329,7 +331,9 @@ interface ActiveTurn {
   readonly pendingMessageUuids: Set<string>;
   readonly streamedBlocks: Set<string>;
   readonly completion: PromiseWithResolvers<void>;
+  readonly compacting: boolean;
   currentMessageId: string | undefined;
+  replying: boolean;
   interrupted: boolean;
   compacted: boolean;
   summary: string;
@@ -356,7 +360,6 @@ async function startSession(
   let streamError: unknown;
   let activeTurn: ActiveTurn | undefined;
   let unfollowed: Json[] = [];
-  let awake = false;
   let model = session.model;
   let cumulativeCostUsd = 0;
   let limitsToldAt = 0;
@@ -366,7 +369,7 @@ async function startSession(
     events: session.events,
     write: (chat, sent, takeEdits) =>
       writeSubagentMessage(chat.writer, sent, (call) => ({
-        ...background.answered(call, undefined),
+        child: background.answered(call, undefined),
         edits: takeEdits(call),
       })),
   });
@@ -459,18 +462,24 @@ async function startSession(
     }
     if (sent["type"] === "system") background.system(sent);
     if (sent["type"] === "rate_limit_event") tellLimits();
-    if (activeTurn !== undefined) {
+    const lastResult = unfollowed.findLastIndex((before) => before["type"] === "result");
+    const going = unfollowed.slice(lastResult + 1).some(startsTurn);
+
+    // WARNING: a compaction streams nothing, so a stream during one is a turn Claude began by itself, up to its result.
+    if (
+      activeTurn !== undefined &&
+      !(activeTurn.compacting && (going || sent["type"] === "stream_event"))
+    ) {
       handleRootMessage(activeTurn, sent);
 
       return;
     }
     unfollowed.push(sent);
-    if (awake || !startsTurn(sent)) return;
-    awake = true;
-    session.events?.woke();
+    if (!going && startsTurn(sent)) session.events?.woke();
   };
 
   const handleRootMessage = (turn: ActiveTurn, sent: Json): void => {
+    if (startsTurn(sent)) turn.replying = true;
     switch (sent["type"]) {
       case "stream_event":
         handleStreamEvent(turn, record(sent["event"]));
@@ -502,12 +511,13 @@ async function startSession(
   };
 
   const writeReply = (turn: ActiveTurn, result: Json): void => {
+    turn.replying = false;
     turn.sink.writer.usage(readUsage(result, cumulativeCostUsd));
     cumulativeCostUsd = num(result["total_cost_usd"]) ?? cumulativeCostUsd;
     turn.sink.writer.flush();
   };
 
-  const openTurn = (sink: TurnSink): ActiveTurn => {
+  const openTurn = (sink: TurnSink, compacting = false): ActiveTurn => {
     if (activeTurn !== undefined) {
       throw new Error("Claude Code already has a prompt in progress.");
     }
@@ -521,7 +531,9 @@ async function startSession(
       pendingMessageUuids: new Set(),
       streamedBlocks: new Set(),
       completion: Promise.withResolvers<void>(),
+      compacting,
       currentMessageId: undefined,
+      replying: false,
       interrupted: false,
       compacted: false,
       summary: "",
@@ -530,8 +542,6 @@ async function startSession(
 
     void turn.completion.promise.catch(() => undefined);
     activeTurn = turn;
-    awake = false;
-    writeFinished(turn);
 
     return turn;
   };
@@ -615,10 +625,10 @@ async function startSession(
     },
 
     get busy() {
-      return !hasExited && (awake || background.working);
+      return !hasExited && (unfollowed.some(startsTurn) || background.working);
     },
     get awake() {
-      return awake;
+      return unfollowed.some(startsTurn);
     },
 
     async prompt(prompt, sink) {
@@ -642,7 +652,7 @@ async function startSession(
     },
 
     async compact(focus, _instructions, sink) {
-      const turn = openTurn(sink);
+      const turn = openTurn(sink, true);
 
       enqueuePrompt({ text: `/compact ${focus}`.trim(), images: [] }, turn);
       await turn.completion.promise;
@@ -656,7 +666,6 @@ async function startSession(
       const end = waiting.findIndex((sent) => sent["type"] === "result");
 
       unfollowed = end < 0 ? [] : waiting.slice(end + 1);
-      awake = unfollowed.some(startsTurn);
       for (const sent of end < 0 ? waiting : waiting.slice(0, end + 1)) {
         handleRootMessage(turn, sent);
       }
@@ -678,9 +687,45 @@ async function startSession(
     },
 
     async interrupt() {
-      if (activeTurn === undefined) return;
-      activeTurn.interrupted = true;
-      await run.interrupt();
+      const turn = activeTurn;
+
+      if (turn === undefined) return;
+      const { pendingMessageUuids: pending } = turn;
+      let answers: (boolean | undefined)[];
+
+      turn.interrupted = true;
+      if (turn.compacting) {
+        // WARNING: a compaction can wait behind a turn Claude began by itself, which an interrupt would cut off.
+        const [waiting] = pending;
+        const cancelled = waiting !== undefined && (await run.cancelAsyncMessage?.(waiting));
+
+        if (activeTurn !== turn) return;
+        if (cancelled === true) {
+          pending.clear();
+          activeTurn = undefined;
+          turn.completion.resolve();
+
+          return;
+        }
+      }
+      do {
+        const receipt = await run.interrupt();
+        const queued = receipt?.still_queued.filter((uuid) => pending.has(uuid)) ?? [];
+
+        answers = await Promise.all(
+          queued.map(async (uuid) => {
+            const cancelled = await run.cancelAsyncMessage?.(uuid);
+
+            if (cancelled === true) pending.delete(uuid);
+
+            return cancelled;
+          }),
+        );
+        // WARNING: a message it couldn't cancel is about to run or runs already, so its turn is interrupted too.
+      } while (answers.includes(false) && activeTurn === turn);
+      if (activeTurn !== turn || pending.size > 0 || turn.replying) return;
+      activeTurn = undefined;
+      turn.completion.resolve();
     },
 
     close,
@@ -692,7 +737,7 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
   const { writer } = turn.sink;
 
   if (event["type"] === "message_start") {
-    writeFinished(turn);
+    if (!turn.interrupted) writeFinished(turn);
     turn.openInputs.clear();
     turn.currentMessageId = nonEmpty(record(event["message"])?.["id"]);
   } else if (event["type"] === "message_stop") {
@@ -849,16 +894,12 @@ function handleToolResults(turn: ActiveTurn, sent: Json): void {
     const failed = block["is_error"] === true;
     const launched =
       output?.["isAsync"] === true || nonEmpty(output?.["transcriptDir"]) !== undefined;
-    const started = turn.background.answered(id, output);
 
     turn.sink.writer.toolResult(id, {
       text: launched ? "Working in the background." : extractContentText(block["content"]),
       outcome: failed ? "error" : "ok",
-      child: started?.child,
-      edits: [
-        ...(started?.edits ?? []),
-        ...(output === undefined ? [] : readToolEdits(output, turn.cwd)),
-      ],
+      child: turn.background.answered(id, output),
+      edits: output && readToolEdits(output, turn.cwd),
     });
   }
 }
@@ -886,9 +927,9 @@ function settleTurn(turn: ActiveTurn, result: Json): boolean {
   const failure = failed ? buildResultError(turn, result) : undefined;
 
   turn.lastErrorCode = undefined;
-  if (turn.interrupted) turn.completion.resolve();
-  else if (failure !== undefined && !(unprompted && waiting)) turn.completion.reject(failure);
-  else if (!waiting) turn.completion.resolve();
+  if (failure !== undefined && !turn.interrupted && !(unprompted && waiting)) {
+    turn.completion.reject(failure);
+  } else if (!waiting) turn.completion.resolve();
   else return false;
 
   return true;

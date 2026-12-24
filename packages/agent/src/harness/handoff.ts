@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ChatsEntry, ChatsMessage, ChatsPart, IdEntry } from "@nyte-ai/sdk/server";
 import { WAITING_TOOLS } from "../agents/tools.ts";
-import { joinText } from "../turn.ts";
+import { inputStart, joinText } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 
 const HANDOFF_BYTES = 200_000;
@@ -23,9 +23,7 @@ export const GO_ON =
 type Told = Pick<Turn, "history" | "input" | "cutOff">;
 
 function historyEnd(turn: Told): number {
-  return turn.cutOff === true
-    ? turn.history.length
-    : turn.history.findLastIndex((entry) => entry.id === turn.input);
+  return turn.cutOff === true ? turn.history.length : inputStart(turn);
 }
 
 export function missedEntries(

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { connect } from "@nyte-ai/sdk/server";
 import type { ChatsEntry, Events, Server, StoreModel } from "@nyte-ai/sdk/server";
-import { openTurn } from "../src/turn.ts";
+import { openTurn, userEntriesForTurn } from "../src/turn.ts";
 
 const input: ChatsEntry = {
   id: "entry_1",
@@ -135,4 +135,19 @@ test("take reads from the latest entry the turn has seen", async () => {
     { run: "run_1" },
     { after: "entry_3" },
   ]);
+});
+
+test("messages that landed together are all the run's own, and what came before isn't", () => {
+  const entry = (number: number, run: ChatsEntry["run"]): ChatsEntry => ({
+    ...input,
+    id: `entry_${number}`,
+    number,
+    run,
+  });
+  const history = [entry(1, "run_1"), entry(2, "run_2"), entry(3, "run_2")];
+  const run = { ...claimed.run, id: "run_2", input: "entry_3" } as const;
+  const { signal } = new AbortController();
+  const { turn } = openTurn(recorded().server, { ...claimed, run, history }, signal);
+
+  expect(userEntriesForTurn(turn)).toEqual(history.slice(1));
 });

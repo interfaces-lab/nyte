@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ChatsWrite } from "@nyte-ai/sdk/server";
 import type { AgentWriter } from "../agents/writer.ts";
 import { nonEmpty, num, record, str, strings } from "../read.ts";
 import type { Json } from "../read.ts";
@@ -6,6 +7,7 @@ import {
   buildToolResult,
   extractToolCall,
   OUTCOME_BY_ENDED_AGENT_STATUS,
+  findDiffRoots,
   readFileChangeEdits,
 } from "./codex-items.ts";
 import type { SessionEvents, SubagentChat } from "./harness.ts";
@@ -14,11 +16,23 @@ import type { SessionEvents, SubagentChat } from "./harness.ts";
 export interface ThreadView {
   readonly writer: AgentWriter;
   readonly streamedItemIds: Set<string>;
+  /** Whether a report can land in it. One can't in a summary, nor in a turn that was stopped. */
+  takesReports: boolean;
+  readonly diffRoots: readonly string[];
+  /** The last patch, while the turn's diff after it hasn't come. */
+  patch: Json | undefined;
+  readonly written: Map<string, string>;
+  turnDiff: string;
 }
 
-export const threadView = (writer: AgentWriter): ThreadView => ({
+export const threadView = (writer: AgentWriter, cwd: string, takesReports = true): ThreadView => ({
   writer,
   streamedItemIds: new Set(),
+  takesReports,
+  diffRoots: findDiffRoots(cwd),
+  patch: undefined,
+  written: new Map(),
+  turnDiff: "",
 });
 
 interface Subagent {
@@ -27,10 +41,11 @@ interface Subagent {
   readonly title: string;
   chat: SubagentChat | undefined;
   view: ThreadView | undefined;
-  turn: string | undefined;
   live: boolean;
   said: string;
   error: string | undefined;
+  stepOver: boolean;
+  waited: boolean;
 }
 
 interface Command {
@@ -39,21 +54,27 @@ interface Command {
   readonly line: string;
   output: string;
   awaited: boolean;
+  outlived: boolean;
   left: boolean;
 }
 
-interface Ended {
-  readonly subagent: Subagent;
-  readonly error: string | undefined;
-  stepOver: boolean;
-}
+const idleSubagent = (from: Pick<Subagent, "thread" | "parent" | "title">): Subagent => ({
+  ...from,
+  chat: undefined,
+  view: undefined,
+  live: false,
+  said: "",
+  error: undefined,
+  stepOver: false,
+  waited: false,
+});
 
 export interface CodexThreads {
   readonly working: boolean;
   /** Takes what Codex says of any thread. `view` is where the main thread's own turn shows, when one is going. */
   hear(method: string, sent: Json, view: ThreadView | undefined): void;
-  /** Ends the commands an interrupted turn of the main thread was still waiting on. */
-  endAwaitedCommands(): Promise<void>;
+  /** Ends the commands an interrupted turn of the thread was still waiting on. */
+  endAwaitedCommands(thread: string | undefined): Promise<void>;
   stop(id: string): Promise<void>;
   endAll(error: string): void;
 }
@@ -74,7 +95,9 @@ export function trackThreads(options: {
   const { cwd, main, events, request } = options;
   const subagents = new Map<string, Subagent>();
   const commands = new Map<string, Command>();
-  let unheard: Ended[] = [];
+  let unheard: Subagent[] = [];
+  const commandReports: (() => Promise<void>)[] = [];
+  const early = new Map<string, (readonly [method: string, sent: Json])[]>();
 
   const startSubagent = (
     from: Pick<Subagent, "thread" | "parent" | "title">,
@@ -88,13 +111,10 @@ export function trackThreads(options: {
       background: true,
     });
     const subagent: Subagent = {
-      ...from,
+      ...idleSubagent({ thread, parent, title }),
       chat,
-      view: chat && threadView(chat.writer),
-      turn: undefined,
+      view: chat && threadView(chat.writer, cwd),
       live: true,
-      said: "",
-      error: undefined,
     };
 
     subagents.set(thread, subagent);
@@ -102,17 +122,16 @@ export function trackThreads(options: {
     return subagent;
   };
 
-  const end = (ended: Ended, told: boolean): void =>
-    ended.subagent.chat?.end({ error: ended.error, told });
+  const end = ({ chat, error }: Subagent, told: boolean): void => chat?.end({ error, told });
 
-  const writeReport = (view: ThreadView, { subagent, error }: Ended): void => {
+  const writeReport = (view: ThreadView, { title, chat, said, error }: Subagent): void => {
     const id = `await_${randomUUID()}`;
 
-    view.writer.tool({ id, name: "await", input: { title: subagent.title } });
+    view.writer.tool({ id, name: "await", input: { title } });
     view.writer.toolResult(id, {
-      text: error ?? subagent.said,
+      text: error ?? said,
       outcome: error === undefined ? "ok" : "error",
-      child: subagent.chat?.opened,
+      child: chat?.opened,
     });
   };
 
@@ -123,11 +142,11 @@ export function trackThreads(options: {
   ): void => {
     if (!subagent.live) return;
     subagent.live = false;
-    const ended = { subagent, error, stepOver: false };
+    subagent.error = error;
 
-    if (subagent.parent !== main()) end(ended, true);
-    else if (view === undefined) end(ended, false);
-    else unheard.push(ended);
+    if (subagent.parent !== main()) end(subagent, true);
+    else if (view === undefined) end(subagent, false);
+    else unheard.push(subagent);
   };
 
   const hearActivity = (thread: string, item: Json, view: ThreadView | undefined): void => {
@@ -139,6 +158,11 @@ export function trackThreads(options: {
 
     if (name === undefined || text === undefined) return;
     const title = readTitle(nonEmpty(item["agentPath"]));
+
+    // WARNING: a resumed thread knows subagents this session never started, and only their next turn says they work.
+    if (item["kind"] === "interacted" && !subagents.has(child)) {
+      subagents.set(child, idleSubagent({ thread: child, parent: thread, title }));
+    }
     const subagent =
       item["kind"] === "started"
         ? startSubagent(
@@ -165,11 +189,11 @@ export function trackThreads(options: {
     view?.writer.toolResult(id, { text: "Working in the background.", child: chats[0]?.opened });
   };
 
-  const hearWaited = (item: Json, view: ThreadView | undefined): void => {
+  const hearWaited = (thread: string, item: Json, view: ThreadView | undefined): void => {
     const id = nonEmpty(item["id"]);
 
-    for (const [thread, state] of Object.entries(record(item["agentsStates"]) ?? {})) {
-      const subagent = subagents.get(thread);
+    for (const [child, state] of Object.entries(record(item["agentsStates"]) ?? {})) {
+      const subagent = subagents.get(child);
       const status = record(state);
       const outcome = OUTCOME_BY_ENDED_AGENT_STATUS.get(str(status?.["status"]) ?? "");
 
@@ -187,19 +211,26 @@ export function trackThreads(options: {
       );
     }
     if (id === undefined || view === undefined) return;
-    const reported = unheard;
+    const reported =
+      thread === main()
+        ? unheard.splice(0)
+        : [...subagents.values()].filter(
+            ({ parent, live, waited }) => parent === thread && !live && !waited,
+          );
 
-    unheard = [];
-    for (const ended of reported) end(ended, true);
-    const title = reported.map(({ subagent }) => subagent.title).join(", ");
+    for (const subagent of reported) {
+      subagent.waited = true;
+      end(subagent, true);
+    }
+    const title = reported.map((subagent) => subagent.title).join(", ");
 
     view.writer.tool({ id, name: "await", input: title === "" ? {} : { title } });
     view.writer.toolResult(id, {
       text:
         reported.length === 0
           ? "No subagent has finished yet."
-          : reported.map(({ subagent, error }) => error ?? subagent.said).join("\n\n"),
-      child: reported[0]?.subagent.chat?.opened,
+          : reported.map(({ error, said }) => error ?? said).join("\n\n"),
+      child: reported[0]?.chat?.opened,
     });
   };
 
@@ -224,7 +255,7 @@ export function trackThreads(options: {
           return true;
         }
         if (item["tool"] === "wait" && completed) {
-          hearWaited(item, view);
+          hearWaited(thread, item, view?.takesReports === false ? undefined : view);
 
           return true;
         }
@@ -239,6 +270,7 @@ export function trackThreads(options: {
             line: str(item["command"]) ?? "",
             output: "",
             awaited: true,
+            outlived: false,
             left: false,
           });
 
@@ -247,10 +279,10 @@ export function trackThreads(options: {
         const command = commands.get(id);
 
         commands.delete(id);
-        if (command?.left !== true) return false;
+        if (command === undefined) return false;
         endCommand(id, command, item, view);
 
-        return true;
+        return command.left;
       }
       default:
         return false;
@@ -267,25 +299,42 @@ export function trackThreads(options: {
     const stopped = num(item["exitCode"]) === -1;
     const title = shortLine(command.line);
 
-    events?.background(
-      id,
-      stopped ? undefined : { kind: "command", state: outcome === "ok" ? "done" : "error", title },
-    );
-    if (stopped || command.thread !== main()) return;
-    if (command.awaited && view !== undefined) {
+    if (command.left) {
+      events?.background(
+        id,
+        stopped
+          ? undefined
+          : { kind: "command", state: outcome === "ok" ? "done" : "error", title },
+      );
+    }
+    if (stopped || command.process === undefined || command.thread !== main()) return;
+    if (command.left && command.awaited && view !== undefined) {
       const line = `job_${randomUUID()}`;
 
       view.writer.tool({ id: line, name: "job", input: { id: title } });
       view.writer.toolResult(line, { text, outcome });
-    } else {
-      events?.commandEnded(title, text, outcome);
     }
+    const report = async (): Promise<void> => {
+      // WARNING: Codex keeps an ended command until a poll collects it, so one it can't find is one the agent has heard of.
+      const collected =
+        commands.values().some(({ process }) => process === command.process) ||
+        (await terminate(command).then(
+          (answer) => record(answer)?.["terminated"] === false,
+          () => false,
+        ));
+
+      if (!collected) events?.commandEnded(title, text, outcome);
+    };
+
+    if (view === undefined) void report();
+    else commandReports.push(report);
   };
 
   const leaveCommands = (thread: string, view: ThreadView | undefined): void => {
     for (const [id, command] of commands) {
       if (command.thread !== thread || command.left) continue;
       command.left = true;
+      command.outlived = true;
       command.awaited = false;
       view?.writer.toolResult(id, { text: `Running in the background.\n${command.output}` });
       events?.background(id, {
@@ -296,6 +345,105 @@ export function trackThreads(options: {
     }
   };
 
+  const hear = (method: string, sent: Json, shown: ThreadView | undefined): void => {
+    const thread = str(sent["threadId"]);
+    const subagent = subagents.get(thread ?? "");
+
+    if (thread === undefined) return;
+    // WARNING: Codex can tell of a subagent's own turn before it tells who started it.
+    if (thread !== main() && subagent === undefined) {
+      if (!/delta$/iu.test(method)) {
+        early.set(thread, [...(early.get(thread) ?? []), [method, sent]]);
+      }
+
+      return;
+    }
+    const mainView = shown?.takesReports === false ? undefined : shown;
+    if (method === "turn/started" && subagent?.live === false) {
+      startSubagent(subagent, { call: "", task: subagent.title });
+    }
+    const view = subagent === undefined ? shown : subagents.get(thread)?.view;
+    const command = commands.get(str(sent["itemId"]) ?? "");
+    const item = record(sent["item"]);
+
+    if (method === "item/commandExecution/outputDelta" && command !== undefined) {
+      command.output += str(sent["delta"]) ?? "";
+    } else if (method === "item/commandExecution/terminalInteraction" && command !== undefined) {
+      command.awaited = true;
+    } else if (method === "thread/tokenUsage/updated") {
+      for (const running of commands.values()) {
+        if (running.thread === thread) running.outlived = true;
+      }
+      if (subagent === undefined) for (const ended of unheard) ended.stepOver = true;
+    } else if (method === "item/started" && subagent === undefined && mainView !== undefined) {
+      const heard = unheard.filter((ended) => ended.stepOver);
+
+      unheard = unheard.filter((ended) => !ended.stepOver);
+      for (const ended of heard) {
+        writeReport(mainView, ended);
+        end(ended, true);
+      }
+    }
+
+    if (view !== undefined && method === "turn/diff/updated") {
+      view.turnDiff = str(sent["diff"]) ?? "";
+      showPatch(view, cwd);
+    } else if (view !== undefined && method === "turn/completed") {
+      showPatch(view, cwd);
+    }
+    if (method === "item/started" && item !== undefined && extractToolCall(item) !== undefined) {
+      for (const running of commands.values()) {
+        if (running.thread === thread && running.outlived) running.awaited = false;
+      }
+    }
+
+    if (method === "item/started" && item?.["phase"] === "final_answer") {
+      leaveCommands(thread, view);
+    }
+
+    const taken =
+      (method === "item/started" || method === "item/completed") &&
+      item !== undefined &&
+      hearItem(method, thread, item, view);
+
+    for (const [child, missed] of early) {
+      if (!subagents.has(child)) continue;
+      early.delete(child);
+      for (const [before, told] of missed) hear(before, told, shown);
+    }
+
+    if (!taken && view !== undefined) showThread(view, method, sent, cwd);
+    if (
+      subagent !== undefined &&
+      method === "item/completed" &&
+      item?.["type"] === "agentMessage"
+    ) {
+      subagent.said = str(item["text"]) ?? subagent.said;
+    }
+    if (method === "error" && subagent !== undefined && sent["willRetry"] !== true) {
+      subagent.error = nonEmpty(record(sent["error"])?.["message"]);
+    }
+    if (method !== "turn/completed") return;
+    leaveCommands(thread, view);
+    if (subagent === undefined) {
+      for (const ended of unheard.splice(0)) end(ended, false);
+      for (const report of commandReports.splice(0)) void report();
+
+      return;
+    }
+    const turn = record(sent["turn"]);
+
+    endSubagent(
+      subagents.get(thread) ?? subagent,
+      turn?.["status"] === "completed"
+        ? undefined
+        : (nonEmpty(record(turn?.["error"])?.["message"]) ??
+            subagent.error ??
+            "It was interrupted."),
+      mainView,
+    );
+  };
+
   return {
     get working() {
       return (
@@ -304,99 +452,18 @@ export function trackThreads(options: {
       );
     },
 
-    hear(method, sent, mainView) {
-      const thread = str(sent["threadId"]);
-      const subagent = subagents.get(thread ?? "");
-
-      if (thread === undefined || (thread !== main() && subagent === undefined)) return;
-      if (method === "turn/started" && subagent !== undefined) {
-        const going = subagent.live
-          ? subagent
-          : startSubagent(subagent, { call: "", task: subagent.title });
-
-        going.turn = nonEmpty(record(sent["turn"])?.["id"]);
-      }
-      const view = subagent === undefined ? mainView : subagents.get(thread)?.view;
-      const command = commands.get(str(sent["itemId"]) ?? "");
-      const item = record(sent["item"]);
-
-      if (method === "item/commandExecution/outputDelta" && command !== undefined) {
-        command.output += str(sent["delta"]) ?? "";
-      } else if (method === "item/commandExecution/terminalInteraction" && command !== undefined) {
-        command.awaited = true;
-      } else if (method === "thread/tokenUsage/updated") {
-        for (const running of commands.values()) {
-          if (running.thread === thread) running.awaited = false;
-        }
-        if (subagent === undefined) for (const ended of unheard) ended.stepOver = true;
-      } else if (method === "item/started" && subagent === undefined && mainView !== undefined) {
-        const heard = unheard.filter((ended) => ended.stepOver);
-
-        unheard = unheard.filter((ended) => !ended.stepOver);
-        for (const ended of heard) {
-          writeReport(mainView, ended);
-          end(ended, true);
-        }
-      }
-
-      if (method === "item/started" && item?.["phase"] === "final_answer") {
-        leaveCommands(thread, view);
-      }
-
-      const taken =
-        (method === "item/started" || method === "item/completed") &&
-        item !== undefined &&
-        hearItem(method, thread, item, view);
-
-      if (!taken && view !== undefined) showThread(view, method, sent, cwd);
-      if (
-        subagent !== undefined &&
-        method === "item/completed" &&
-        item?.["type"] === "agentMessage"
-      ) {
-        subagent.said = str(item["text"]) ?? subagent.said;
-      }
-      if (method === "error" && subagent !== undefined && sent["willRetry"] !== true) {
-        subagent.error = nonEmpty(record(sent["error"])?.["message"]);
-      }
-      if (method !== "turn/completed") return;
-      leaveCommands(thread, view);
-      if (subagent === undefined) {
-        const reports = unheard;
-
-        unheard = [];
-        for (const ended of reports) end(ended, false);
-
-        return;
-      }
-      const turn = record(sent["turn"]);
-
-      endSubagent(
-        subagents.get(thread) ?? subagent,
-        turn?.["status"] === "completed"
-          ? undefined
-          : (nonEmpty(record(turn?.["error"])?.["message"]) ??
-              subagent.error ??
-              "It was interrupted."),
-        mainView,
-      );
-    },
-
-    async endAwaitedCommands() {
-      const awaited = [...commands.values()].filter(
-        (command) => command.thread === main() && command.awaited,
-      );
-
-      await Promise.allSettled(awaited.map((command) => terminate(command)));
-    },
+    hear,
+    endAwaitedCommands,
 
     async stop(id) {
       const subagent = subagents.get(id);
       const command = commands.get(id);
 
       if (command !== undefined) await terminate(command);
-      if (subagent?.live === true && subagent.turn !== undefined) {
-        await request("turn/interrupt", { threadId: id, turnId: subagent.turn });
+      // WARNING: without an ID Codex interrupts whatever turn is going, even one it hasn't told of yet.
+      if (subagent?.live === true) {
+        await endAwaitedCommands(id);
+        await request("turn/interrupt", { threadId: id, turnId: "" });
       }
     },
 
@@ -411,9 +478,18 @@ export function trackThreads(options: {
     },
   };
 
-  async function terminate(command: Command): Promise<void> {
-    if (command.process === undefined) return;
-    await request("thread/backgroundTerminals/terminate", {
+  async function endAwaitedCommands(thread: string | undefined): Promise<void> {
+    const awaited = [...commands.values()].filter(
+      (command) => command.thread === thread && command.awaited && !command.left,
+    );
+
+    await Promise.allSettled(awaited.map((command) => terminate(command)));
+  }
+
+  async function terminate(command: Command): Promise<unknown> {
+    if (command.process === undefined) return undefined;
+
+    return request("thread/backgroundTerminals/terminate", {
       threadId: command.thread,
       processId: command.process,
     });
@@ -508,14 +584,33 @@ function showCompleted(view: ThreadView, item: Json | undefined, cwd: string): v
     if (!view.streamedItemIds.has(id)) writer.text(str(item["text"]) ?? "");
   } else if (item["type"] === "reasoning") {
     if (!view.streamedItemIds.has(id)) writer.thinking(strings(item["summary"]).join("\n\n"));
+  } else if (item["type"] === "fileChange" && item["status"] === "completed") {
+    showPatch(view, cwd);
+    view.patch = item;
   } else {
-    const tool = extractToolCall(item);
-
-    if (tool === undefined) return;
-    writer.tool({ id, ...tool });
-    writer.toolResult(id, {
-      ...buildToolResult(item),
-      edits: item["status"] === "completed" ? readFileChangeEdits(item, cwd) : [],
-    });
+    showResult(view, item, []);
   }
+}
+
+function showPatch(view: ThreadView, cwd: string): void {
+  const { patch, diffRoots, turnDiff, written } = view;
+
+  if (patch === undefined) return;
+  view.patch = undefined;
+  const edits = readFileChangeEdits(patch, cwd, diffRoots, turnDiff, written);
+
+  for (const { path, new_text } of edits) {
+    if (new_text === undefined) written.delete(path);
+    else written.set(path, new_text);
+  }
+  showResult(view, patch, edits);
+}
+
+function showResult({ writer }: ThreadView, item: Json, edits: ChatsWrite[]): void {
+  const id = nonEmpty(item["id"]);
+  const tool = extractToolCall(item);
+
+  if (id === undefined || tool === undefined) return;
+  writer.tool({ id, ...tool });
+  writer.toolResult(id, { ...buildToolResult(item), edits });
 }
