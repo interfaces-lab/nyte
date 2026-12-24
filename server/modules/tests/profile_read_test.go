@@ -135,7 +135,11 @@ func TestACPUProfileOfV8sFormatIsReadAsATreeOfCallsWithItsTimeOnTheLinesItTicked
 
 func TestWhatIsNotAProfileIsRefusedByItsReader(t *testing.T) {
 	t.Parallel()
-	for reader, text := range map[string]string{"pprof": "not a profile at all", "cpuprofile": `{"nodes": [], "samples": [1]}`} {
+	for text, reader := range map[string]string{
+		"not a profile at all":          "pprof",
+		`{"nodes": [], "samples": [1]}`: "cpuprofile",
+		`{"nodes": [{"id": 1, "children": [1]}], "samples": [1], "timeDeltas": [1]}`: "cpuprofile",
+	} {
 		if _, err := profilers[reader](strings.NewReader(text)); err == nil {
 			t.Errorf("the %s reader read %q as a profile", reader, text)
 		}
@@ -220,6 +224,7 @@ func TestSavedProfilesAreEvictedOldestFirstPastTheCountTheBytesAndTheAgeAServerK
 		t.Errorf("the folder of profiles holds %v, want the new one alone", left)
 	}
 }
+
 func TestASavedProfileWhoseFileIsGoneIsNotFound(t *testing.T) {
 	t.Parallel()
 	saves := &Tests{profiles: t.TempDir(), kept: kept{count: 3, bytes: 1 << 30, age: time.Hour}}
