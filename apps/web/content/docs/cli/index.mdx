@@ -159,7 +159,7 @@ nyte api call chats.send - < params.json
 | `nyte code tidy [<PATH>]`                       | Make the manifest say what the code needs                        |
 | `nyte code status [<PATH>]`                     | List the language servers for a file or a folder                 |
 
-`<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place.
+`<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place. What the folder does not declare is named as it is written or declared, such as `fmt.Errorf` or `testing.B.Loop`, and a member a type has from another by either type: `testing.T.Fatalf` is the method `T` has from the type it embeds.
 
 `<RANGE>` is `<PATH>:<LINE>-<LINE>`, those lines whole, or `<PATH>:<LINE>:<COLUMN>-<LINE>:<COLUMN>`, from a place to the place just after the last character, or `<PATH>:<LINE>:<COLUMN>`, a place alone. Columns count UTF-16 units, so a tab is one column.
 

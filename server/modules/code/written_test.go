@@ -1,6 +1,7 @@
 package code_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -278,6 +279,57 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 	}
 }
 
+func TestAMemberATypeHasFromAnotherIsFoundWhereItIsWrittenOnAValueOfTheType(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	var many strings.Builder
+	many.WriteString("package goods\n\n")
+	for i := range 9 {
+		fmt.Fprintf(&many, "func shut%d(a%d gate) { a%d.Shut() }\n", i, i, i)
+	}
+	dir := repository(t, map[string]string{
+		"go.mod":       "module example.com/goods\n\ngo 1.24\n",
+		"door.go":      "package goods\n\ntype leaf struct{}\n\nfunc (leaf) Shut() {}\n\ntype Door struct{ leaf }\n",
+		"gate.go":      "package goods\n\ntype gate struct{}\n\nfunc (gate) Shut() {}\n\nfunc (gate) Fatalf(string) {}\n",
+		"many.go":      many.String(),
+		"room.go":      "package goods\n\nfunc leave(g gate, front *Door) {\n\tg.Shut()\n\tfront.Shut()\n}\n",
+		"room_test.go": "package goods\n\nimport \"testing\"\n\nfunc TestLeave(t *testing.T) {\n\tgate{}.Fatalf(\"\")\n\tg := gate{}\n\tg.Fatalf(\"no\")\n\tt.Fatalf(\"yes\")\n}\n",
+	})
+	owner := nytetest.New(t).Owner()
+	call := func(symbol string) *nytetest.Result {
+		t.Helper()
+		return owner.Call("code.references", params{"folder": dir, "symbol": symbol})
+	}
+
+	// testing.T has Fatalf from a type it embeds, which nothing here writes.
+	// The method of another type with the name is not taken for it.
+	first := call("testing.T.Fatalf")
+	got := first.Decode[referenced]("")
+	own := slices.DeleteFunc(rows(got.References), filepath.IsAbs)
+	if !slices.Equal(own, []string{"room_test.go:9:4 t.Fatalf(\"yes\")"}) || got.Answer.State != code.Complete || !slices.ContainsFunc(got.References, func(r code.Reference) bool {
+		return r.Declaration && strings.HasSuffix(r.Path, filepath.Join("testing", "testing.go"))
+	}) {
+		t.Errorf("the references to testing.T.Fatalf are %q, %+v, want its declaration in the standard library and the one use here, complete", rows(got.References), got.Answer)
+	}
+	if again := call("testing.T.Fatalf"); string(first.JSON().Raw("")) != string(again.JSON().Raw("")) {
+		t.Errorf("the same call answered\n%s\nand then\n%s", first.JSON().Raw(""), again.JSON().Raw(""))
+	}
+	// A type of the folder's own is no different.
+	if shut := call("Door.Shut").Decode[referenced](""); !slices.Equal(rows(shut.References), []string{"door.go:5:13 func (leaf) Shut() {} (declaration)", "room.go:5:8 front.Shut()"}) {
+		t.Errorf("the references to Door.Shut are %q, want the method it has from leaf and its one use", rows(shut.References))
+	}
+
+	// What no type has is not found, and what was not looked at is said.
+	for symbol, want := range map[string]string{
+		"testing.T.Nothing": "no symbol is named testing.T.Nothing in the 0 files that mention it",
+		"leave.Shut":        ", and not every place .Shut is written was asked about: address it by the path, line and column of one",
+	} {
+		if refused := call(symbol).AssertCode(api.CodeNotFound).Err(); refused == nil || !strings.Contains(refused.Message, want) {
+			t.Errorf("%s is refused with %+v, want in it %q", symbol, refused, want)
+		}
+	}
+}
+
 // TestTypeScriptReadsANameWhereItIsWritten runs the TypeScript server this
 // repository installs, when it is installed.
 func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
@@ -296,6 +348,7 @@ func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 		"package.json":                  "{\"private\": true, \"type\": \"module\"}\n",
 		"tsconfig.json":                 `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "noEmit": true}, "include": ["src/**/*.ts"]}` + "\n",
 		"src/main.ts":                   "import * as dep from \"dep\";\n\nexport const made = dep.glue(\"a\", \"b\");\n",
+		"src/kinds.ts":                  "class Base {\n  open() {}\n}\nclass Box extends Base {}\nclass Other {\n  open() {}\n}\nnew Other().open();\nconst other = new Other();\nother.open();\nconst box = new Box();\nbox.open();\n",
 		"src/more.ts":                   "import * as dep from \"dep\";\n\nexport const more = dep.glue(\"c\", \"d\");\n",
 		"node_modules/dep/package.json": "{\"name\": \"dep\", \"version\": \"1.0.0\", \"types\": \"index.d.ts\"}\n",
 		"node_modules/dep/index.d.ts":   "export declare function glue(a: string, b: string): string;\n",
@@ -309,6 +362,9 @@ func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
 	}
 
+	if open := owner.Call("code.definition", params{"folder": dir, "symbol": "Box.open"}).Decode[defined](""); len(open.Definitions) != 1 || open.Definitions[0].Path != "src/kinds.ts" || open.Definitions[0].Line != 2 {
+		t.Errorf("Box.open is defined at %+v, want the method Box has from Base", open.Definitions)
+	}
 	defined := owner.Call("code.definition", params{"folder": dir, "symbol": "dep.glue"}).Decode[defined]("")
 	if len(defined.Definitions) != 1 || defined.Definitions[0].Path != "node_modules/dep/index.d.ts" || defined.Definitions[0].Line != 1 {
 		t.Errorf("dep.glue is defined at %+v, want it in node_modules/dep/index.d.ts", defined.Definitions)
