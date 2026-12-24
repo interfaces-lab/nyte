@@ -43,6 +43,8 @@ var metrics = []metric{
 	{"search", func(r record) float64 { return float64(r.Searches) }, plain},
 	{"read", func(r record) float64 { return float64(r.Reads) }, plain},
 	{"engine", func(r record) float64 { return float64(r.engineCalls()) }, plain},
+	// direct is the language servers reached without nyte code, in either arm.
+	{"direct", func(r record) float64 { return float64(r.Direct) }, plain},
 	{"secs", func(r record) float64 { return r.Seconds }, func(v float64) string { return fmt.Sprintf("%.0f", v) }},
 }
 
@@ -265,8 +267,8 @@ func line(r record) string {
 	if r.Kind == question {
 		judged = fmt.Sprintf("found %d of %d, %d extra", r.Found, r.Want, r.Said-r.Found)
 	}
-	return fmt.Sprintf("%-7s %-11s rep %d  %s (%s; %s)  in %s cached %s out %s $%.2f  steps %d search %d read %d edit %d  nyte code: %s  %.0fs  code.skill=%t listed=%t read=%t skill=%.12s",
+	return fmt.Sprintf("%-7s %-11s rep %d  %s (%s; %s)  in %s cached %s out %s $%.2f  steps %d search %d read %d edit %d direct %d  nyte code: %s  %.0fs  code.skill=%t listed=%t read=%t skill=%.12s",
 		r.Arm, r.Task, r.Rep, passed, r.Ended, judged,
 		tokens(float64(r.Tokens.Input+r.Tokens.CacheWrite)), tokens(float64(r.Tokens.CacheRead)), tokens(float64(r.Tokens.Output)), r.Tokens.Cost,
-		r.Steps, r.Searches, r.Reads, r.Edits, exitsOf(r), r.Seconds, r.Setting, r.Listed, r.SkillRead, r.Skill)
+		r.Steps, r.Searches, r.Reads, r.Edits, r.Direct, exitsOf(r), r.Seconds, r.Setting, r.Listed, r.SkillRead, r.Skill)
 }

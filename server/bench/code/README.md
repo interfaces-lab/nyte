@@ -36,7 +36,7 @@ A question passes only on the same set of `path:line`; precision and recall are 
 
 ## Measures
 
-One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits`; `skill_read`, whether a call read the skill's `SKILL.md`; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
+One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits` (the agent's edit tool only, so a change made with sed or a script counts as none); `direct`, the language servers the agent reached without `nyte code` (gopls or `tsc --lsp` in a command, and Claude Code's own LSP tool), which either arm can; `skill_read`, whether a call read the skill's `SKILL.md`; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
 
 `nyte code` commands are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each `nyte code` command with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
 
@@ -54,9 +54,9 @@ A trial never writes to the repository or to `~/.nyte`. It gets:
 
 - a copy at `<scratch>/copy`: `git clone --shared --no-checkout`, a sparse checkout of the task's folders at the pin, and the setup patch committed. It borrows the repository's objects, so it costs its working files: 5.4 MB for a Go task and 8.0 MB for a TypeScript task, made in 0.1 to 0.2 s.
 - `node_modules` folders made of links, at the root and in each package the copy has: a dependency links to its real folder in the repository's pnpm store, and a workspace package links to the copy's own, so `tsc` and a language server read the copy's sources and never reach the repository's. The server finds the TypeScript language server in the copy's `node_modules/.bin`. Nothing is installed. The server runs with `pnpm_config_verify_deps_before_run=false`, because pnpm 12 otherwise installs the workspace before any script an agent runs.
-- its own server on a new home at `<scratch>/home`, started and stopped by the bench: SIGTERM to the PID it started, then a wait.
+- its own server on a new home at `<scratch>/home`, started and stopped by the bench: SIGTERM to the PID it started, then a wait. Its `TMPDIR` is `<scratch>/tmp`, so a folder an agent makes with `mktemp` goes with the trial. A file an agent writes to `/tmp` by name stays.
 
-When a trial ends, the bench removes the copy, the home, the server's log, the shim's log and the folder Claude Code keeps for the copy's path under `~/.claude/projects`, and the scratch folder itself if nothing else is in it. It does the same before a trial, on a failure and on SIGINT, SIGTERM or SIGHUP; a server left by a killed bench is first asked to stop over its socket. The copy is always at the same path so that Go's build cache serves every trial, and the arm that goes first alternates by repetition. What persists: the `-out` file, Go's build cache, and whatever the agent's own CLI and the language servers cache for themselves (gopls under `~/Library/Caches/gopls`).
+When a trial ends, the bench removes the copy, the home, the temporary folder, the server's log, the shim's log and the folder Claude Code keeps for the copy's path under `~/.claude/projects`, and the scratch folder itself if nothing else is in it. It does the same before a trial, on a failure and on SIGINT, SIGTERM or SIGHUP; a server left by a killed bench is first asked to stop over its socket. The copy is always at the same path so that Go's build cache serves every trial, and the arm that goes first alternates by repetition. What persists: the `-out` file, Go's build cache, and whatever the agent's own CLI and the language servers cache for themselves (gopls under `~/Library/Caches/gopls`).
 
 ## Sign-in
 
@@ -90,7 +90,7 @@ A process an agent starts from a tool call dies when the call returns, so an age
 
 ```sh
 cd ~/nyte-scratch/codebench
-launchctl submit -l ai.nyte.codebench -o $PWD/run.log -e $PWD/run.log -- /usr/bin/env PATH="$PATH" /bin/sh -c "$PWD/bin/codebench -nyte $PWD/bin/nyte -repo $HOME/Developer/nyte -reps 3 -variant base -out $HOME/nyte-scratch/codebench.jsonl & pid=\$!; trap \"kill -TERM \$pid\" TERM; wait \$pid; wait \$pid; launchctl remove ai.nyte.codebench"
+launchctl submit -l ai.nyte.codebench -o $PWD/run.log -e $PWD/run.log -- /usr/bin/env PATH="$PATH" /bin/sh -c "$PWD/bin/codebench -nyte $PWD/bin/nyte -repo $HOME/Developer/nyte -reps 3 -variant base -out $HOME/nyte-scratch/codebench.jsonl & pid=\$!; trap \"kill -TERM \$pid\" TERM; wait \$pid; wait \$pid 2>/dev/null; trap - TERM; launchctl remove ai.nyte.codebench"
 tail -f run.log
 ```
 

@@ -44,6 +44,10 @@ type measures struct {
 	Unavailable int `json:"unavailable,omitzero"`
 	Misused     int `json:"misused,omitzero"`
 	Failed      int `json:"failed,omitzero"`
+	// Direct is the language servers the agent reached without nyte code:
+	// gopls, tsc --lsp, tsgo --lsp or typescript-language-server at the head
+	// of a pipeline, and Claude Code's own LSP tool. Either arm can.
+	Direct int `json:"direct,omitzero"`
 	// SkillRead says a call read the skill's SKILL.md.
 	SkillRead bool `json:"skill_read,omitzero"`
 	// Searches is grep, rg, ag, ack, find, fd and git grep at the head of a
@@ -225,6 +229,8 @@ func measure(calls []call, seen []ran) measures {
 				continue
 			}
 			switch name := filepath.Base(words[0]); {
+			case name == "gopls", name == "typescript-language-server", (name == "tsc" || name == "tsgo") && slices.Contains(words, "--lsp"):
+				m.Direct++
 			case slices.Contains(searchers, name), name == "git" && slices.Contains(words[1:min(len(words), 5)], "grep"):
 				m.Searches++
 			case slices.Contains(readers, name) && reads(words[1:]), name == "sed" && slices.Contains(words, "-n"):
@@ -235,6 +241,8 @@ func measure(calls []call, seen []ran) measures {
 			continue
 		}
 		switch strings.ToLower(c.Name) {
+		case "lsp":
+			m.Direct++
 		case "search", "find_files", "grep", "glob":
 			m.Searches++
 		case "read":
