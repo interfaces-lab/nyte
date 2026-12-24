@@ -237,6 +237,18 @@ func TestJUnitIsReadAsEachRunnerNestsIt(t *testing.T) {
 	}
 }
 
+func TestAJUnitFailureWithoutTextHasItsMessageAndAnotherDocumentIsNoReport(t *testing.T) {
+	t.Parallel()
+	r, err := readJUnit(strings.NewReader(`<testsuite><testcase name="adds"><failure message="want 2"/></testcase></testsuite>`), in("/scratch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	differ(t, "the failures", r.rows(), []string{"test :0:0 [] adds | want 2 | +0"})
+	if _, err := readJUnit(strings.NewReader("<html/>"), in("/scratch")); err == nil {
+		t.Error("a page of HTML was read as a report without a test")
+	}
+}
+
 func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 	t.Parallel()
 	src := in("/scratch/nod", "scripts/calc.test.mjs=", "scripts/ok.test.mjs=", "scripts/broken.test.mjs=")
