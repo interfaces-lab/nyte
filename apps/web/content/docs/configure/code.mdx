@@ -45,6 +45,17 @@ partial: 1 error; typescript checked 1 file; not checked: oxlint (declared in .n
 
 Trust is of the folder, not of one version of the file. Trusting a folder lets it run commands as you, as a `Makefile` or a `package.json` script you run does.
 
+## Checks after a run [#after-a-run]
+
+When a run that changed files ends, the server checks what it changed and keeps the result with the run, for you. The agent is told nothing: the result is in no message, no tool result, and no prompt. When errors are new, the turn shows a row such as `2 new errors in server/modules/code`. It opens to each finding and to what was not checked, and **Send to Agent** sends the findings to the chat as your message.
+
+- **What changed.** In a repository, the files that differ between the snapshots taken as the run started and as it ended, whoever wrote them: the agent's edit tool, a command, another chat, or your editor. Elsewhere, the files and folders written since the run started.
+- **What is checked.** For each changed file a language server serves, the package it is in: the nearest folder with one of that server's markers, such as `go.mod` or `tsconfig.json`, so a caller in the same package is checked too. A package with more than 600 such files is checked by the changed file's own folder. One check covers at most 8 of these, lists errors only, and is ended after 1 minute.
+- **What is new.** An error the last check of the same folder did not have. The first check of a folder has nothing to compare with, so the row says its errors are present after the run, not new.
+- **Declared checkers.** They run only in a trusted folder, and only for a chat that may run commands. Otherwise the row names them as not run.
+
+Runs of a subagent the agent waits on are covered by the run that started them. Turn the checks off with **Check code after runs** in Settings, under Server.
+
 ## Checkers [#checkers]
 
 `nyte code check` asks each checker that covers a path asked, beside the language servers, and its last line names every one that ran. Findings from all of them are one list, sorted by path, line, and column, then by checker. Two checkers that say the same of the same place make one row that names both.
