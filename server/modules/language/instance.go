@@ -153,6 +153,7 @@ type instance struct {
 	next         int64
 	waiting      map[int64]chan message
 	pushed       map[string]*pushed
+	telling      map[string]chan struct{}
 	broke        error
 	holds        map[string]int
 	idle         *time.Timer
@@ -234,6 +235,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		state:     StateStarting,
 		waiting:   map[int64]chan message{},
 		pushed:    map[string]*pushed{},
+		telling:   map[string]chan struct{}{},
 		holds:     map[string]int{},
 		refreshed: make(chan struct{}),
 		watchers:  map[string][]watcher{},

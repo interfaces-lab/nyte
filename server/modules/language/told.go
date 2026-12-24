@@ -51,6 +51,31 @@ func (s *Server) Told(ctx context.Context, file string) (told []jsontext.Value, 
 	in := s.in
 	rel, _ := in.within(file)
 	uri := fileURI(file)
+	in.mu.Lock()
+	for wait := in.telling[rel]; wait != nil; wait = in.telling[rel] {
+		in.mu.Unlock()
+		select {
+		case <-wait:
+		case <-in.done:
+			_, message := in.status()
+			return nil, false, fmt.Errorf("%s failed: %s", in.server.name, message)
+		case <-ctx.Done():
+			return nil, false, nil
+		}
+		in.mu.Lock()
+	}
+	if in.telling == nil {
+		in.telling = map[string]chan struct{}{}
+	}
+	done := make(chan struct{})
+	in.telling[rel] = done
+	in.mu.Unlock()
+	defer func() {
+		in.mu.Lock()
+		delete(in.telling, rel)
+		close(done)
+		in.mu.Unlock()
+	}()
 	release := s.l.keep(in.key, in, rel)
 	defer func() {
 		release()
