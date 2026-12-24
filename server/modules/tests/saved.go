@@ -184,6 +184,9 @@ func (t *Tests) load(id string) (Capture, sampled, error) {
 	}
 	var s sampled
 	files, where := t.held(id)
+	if len(files) == 0 {
+		return Capture{}, sampled{}, missing
+	}
 	c.File = where
 	for _, file := range files {
 		from, err := os.Open(file) //nolint:gosec // G304: a file of the profile's own folder.

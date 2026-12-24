@@ -220,3 +220,17 @@ func TestSavedProfilesAreEvictedOldestFirstPastTheCountTheBytesAndTheAgeAServerK
 		t.Errorf("the folder of profiles holds %v, want the new one alone", left)
 	}
 }
+func TestASavedProfileWhoseFileIsGoneIsNotFound(t *testing.T) {
+	t.Parallel()
+	saves := &Tests{profiles: t.TempDir(), kept: kept{count: 3, bytes: 1 << 30, age: time.Hour}}
+	c := Capture{Kind: "cpu", Reader: "pprof", At: time.Now()}
+	if _, err := saves.save(&c, []string{"testdata/go-cpu.pprof"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(c.File); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := saves.load(c.ID); err == nil {
+		t.Error("a profile without its file was read as one that measured nothing")
+	}
+}
