@@ -144,16 +144,13 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 				continue
 			}
 			*read.finished = false
-			reason := strings.TrimSpace(invocation.ExitCodeDescription)
+			read.unfinished = invocation.ExitCodeDescription
 			for _, notification := range invocation.ToolExecutionNotifications {
-				if notification.Level == "error" {
-					if text := strings.TrimSpace(notification.Message.Text); text != "" {
-						reason = text
-						break
-					}
+				if notification.Level == "error" && strings.TrimSpace(notification.Message.Text) != "" {
+					read.unfinished = notification.Message.Text
+					break
 				}
 			}
-			read.unfinished = cmp.Or(reason, "its report says it did not run to its end")
 		}
 		for _, result := range run.Results {
 			if result.Kind == "pass" || result.Kind == "notApplicable" {
@@ -239,12 +236,8 @@ func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 	}
 	finished := *report.OK
 	read := reported{finished: &finished}
-	if !finished {
-		var reason string
-		if report.Error != nil {
-			reason = strings.TrimSpace(report.Error.Message)
-		}
-		read.unfinished = cmp.Or(reason, "react-doctor failed")
+	if !finished && report.Error != nil {
+		read.unfinished = report.Error.Message
 	}
 	if skipped := len(report.SkippedProjects); skipped > 0 && finished {
 		finished, read.unfinished = false, "react-doctor skipped "+count(skipped, "project")
