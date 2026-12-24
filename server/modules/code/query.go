@@ -46,7 +46,7 @@ var (
 	outlines   = operation{"symbols", "textDocument/documentSymbol", "documentSymbolProvider"}
 	defines    = operation{"definition", "textDocument/definition", "definitionProvider"}
 	refers     = operation{"references", "textDocument/references", "referencesProvider"}
-	operations = []operation{defines, refers, outlines}
+	operations = []operation{defines, refers, outlines, checks, renames}
 )
 
 // query is one call's work: the servers it holds, the text it read, and what
@@ -171,12 +171,12 @@ func each(n int, do func(i int) error) error {
 	return nil
 }
 
-// asked runs a request about a file. A server that loads its root is asked
-// without being shown the file. When it refuses, the file is one it didn't
-// load: it is shown the file and asked again.
+// asked runs a request about a file that the server may not have been
+// shown. When it refuses, it is shown the file and asked again: a server that
+// loads its root refuses a file it didn't load.
 func (q *query) asked(server *language.Server, file string, ask func() error) error {
 	err := ask()
-	if !refused(err) || !server.LoadsRoot() {
+	if !refused(err) {
 		return err
 	}
 	if err := server.Show(file); err != nil {
