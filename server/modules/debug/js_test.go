@@ -1,7 +1,9 @@
 package debug_test
 
 import (
+	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,7 +213,7 @@ func TestAJSDebugSessionIsSteppedSetPausedAndItsBreakpointsChanged(t *testing.T)
 	until(printed, func(s debug.Session) bool { return s.Printed.Text == "up\n" })
 	bound := call("debug.breakpoint", params{"session": id, "path": "loop.mjs", "line": 3})
 	differ(t, "a breakpoint set while it runs", bound.Session.Breakpoints, []debug.Breakpoint{{Path: "loop.mjs", Line: 3, Bound: true}})
-	differ(t, "the stop there", place(call("debug.continue", params{"session": id}).Session.Stop), "loop.mjs:3 in <anonymous> on breakpoint")
+	differ(t, "the stop there", place(stops(owner, id)), "loop.mjs:3 in <anonymous> on breakpoint")
 	call("debug.breakpoint", params{"session": id, "path": "loop.mjs", "line": 3, "remove": true})
 	after := owner.Watch("debug.watch", params{"session": id})
 	until(after, func(s debug.Session) bool { return s.Status == debug.Stopped })
@@ -221,6 +223,20 @@ func TestAJSDebugSessionIsSteppedSetPausedAndItsBreakpointsChanged(t *testing.T)
 	paused := call("debug.pause", params{"session": id, "evaluate": []string{"process.pid", "process.ppid"}})
 	if stop := paused.Session.Stop; stop == nil || stop.Reason != "pause" {
 		t.Fatalf("the pause answered %+v with %+v", paused.Answer, paused.Session)
+	}
+	// The port node listens on for its debugger does not say how to connect.
+	url := value(t, call("debug.evaluate", params{"session": id, "expressions": []string{"process.getBuiltinModule('inspector').url()"}}).Values, "process.getBuiltinModule('inspector').url()")
+	port, _, _ := strings.Cut(strings.TrimPrefix(url, "'ws://"), "/")
+	asked, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+port+"/json/list", nil)
+	if err != nil {
+		t.Fatalf("node's inspector is at %s: %v", url, err)
+	}
+	if answer, err := http.DefaultClient.Do(asked); err == nil {
+		said, _ := io.ReadAll(answer.Body)
+		_ = answer.Body.Close()
+		if strings.Contains(string(said), "ws://") {
+			t.Errorf("anything can connect to the program: its port answers %s", said)
+		}
 	}
 	call("debug.stop", params{"session": id})
 	gone(t, value(t, paused.Values, "process.pid"), value(t, paused.Values, "process.ppid"))
@@ -297,9 +313,15 @@ func TestJSDebugRunsTheTestsOfNodeByNameAndVitestsFromTheirSource(t *testing.T) 
 	if _, err := os.Stat(filepath.Join(repo, "packages", "sdk", "node_modules", ".bin", "vitest")); err != nil {
 		t.Skip("packages/sdk has no vitest installed")
 	}
-	at := launch(repo, params{"path": "packages/sdk/test/server-frames.test.ts", "run": "a call answers", "breakpoints": []params{{"path": "packages/sdk/src/server/frames.ts", "line": 11}}, "evaluate": []string{"typeof id", "process.pid", "process.ppid"}})
+	at := launch(repo, params{"path": "packages/sdk/test/server-frames.test.ts", "run": "a call answers", "keep": true, "breakpoints": []params{{"path": "packages/sdk/src/server/frames.ts", "line": 11}}, "evaluate": []string{"typeof id", "process.pid", "process.ppid"}})
 	differ(t, "the stop in what a vitest test calls", place(at.Session.Stop), "packages/sdk/src/server/frames.ts:11 in readFrame on breakpoint")
 	differ(t, "its text", at.Session.Stop.Text, `if (typeof id !== "string") return undefined;`)
 	differ(t, "what was evaluated", value(t, at.Values, "typeof id"), "'string'")
+	// What vitest says of the worker the end kills is not the tests' output.
+	stopped := owner.Call("debug.stop", params{"session": at.Session.ID}).Decode[outcome]("").Session
+	differ(t, "the output after it was stopped", stopped.Output, at.Session.Output)
+	if !strings.HasPrefix(strings.TrimSpace(stopped.Output), "RUN ") {
+		t.Errorf("the output is %q, want vitest's own from its first line", stopped.Output)
+	}
 	gone(t, value(t, at.Values, "process.pid"), value(t, at.Values, "process.ppid"))
 }

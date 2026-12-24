@@ -839,6 +839,11 @@ func (s *session) wrote(category, text, file string, line int) {
 	if category != "stdout" && category != "stderr" {
 		return
 	}
+	// What is printed once the session is being ended is of that, such as a
+	// test runner's words about a worker that was killed.
+	if s.ended != nil && s.ended.Why != Exited {
+		return
+	}
 	defer s.wake()
 	if s.chatter != nil {
 		text = s.chatter.ReplaceAllString(text, "")
