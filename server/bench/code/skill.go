@@ -32,6 +32,9 @@ const (
 
 // taught is what a trial confirmed about the skill before its chat was made.
 type taught struct {
+	// Trusted says catalog.watch gave the copy as a folder the owner trusts,
+	// in every arm, so the server reads the copy's .nyte/code.json.
+	Trusted bool `json:"trusted"`
 	// Setting is the value of code.skill as settings.watch gave it.
 	Setting bool `json:"code_skill"`
 	// Listed says catalog.watch listed the skill nyte-code for the copy.
@@ -52,13 +55,23 @@ var errSeen = errors.New("seen")
 // without it and lists it once it is told its setting, so a catalog read
 // before that lacks the skill in either arm, and a none arm that took that
 // for its answer could start its chat just before the skill appeared.
+//
+// Before that, and the same in both arms, the copy is made a folder the owner
+// trusts, as the desktop's Trust Folder dialog does. A trusted folder's
+// context files are preloaded, and its .nyte/code.json is read: the none arm
+// has both, and its declaration does nothing unless the agent runs nyte code
+// unasked, which the summary flags.
 func teach(ctx context.Context, owner *client.Client, arm, home, dir string) (taught, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	if err := owner.Call(ctx, "workspace.trust", map[string]any{"folder": dir, "trusted": true}, nil); err != nil {
+		return taught{}, err
+	}
 	listed := func(want bool) error {
 		err := owner.Stream(ctx, "catalog.watch", map[string]any{"folder": dir}, func(event jsontext.Value) error {
 			var catalog struct {
-				Skills []struct {
+				Trusted bool `json:"trusted"`
+				Skills  []struct {
 					Name string `json:"name"`
 				} `json:"skills"`
 			}
@@ -69,7 +82,7 @@ func teach(ctx context.Context, owner *client.Client, arm, home, dir string) (ta
 			for _, skill := range catalog.Skills {
 				has = has || skill.Name == skillName
 			}
-			if has == want {
+			if catalog.Trusted && has == want {
 				return errSeen
 			}
 			return nil
@@ -77,7 +90,7 @@ func teach(ctx context.Context, owner *client.Client, arm, home, dir string) (ta
 		if errors.Is(err, errSeen) {
 			return nil
 		}
-		return fmt.Errorf("the catalog never said the skill %s is listed=%t: %w", skillName, want, err)
+		return fmt.Errorf("the catalog never said the copy is trusted and the skill %s is listed=%t: %w", skillName, want, err)
 	}
 
 	on := arm == armEngine
@@ -102,7 +115,7 @@ func teach(ctx context.Context, owner *client.Client, arm, home, dir string) (ta
 	if err := owner.First(ctx, "settings.watch", map[string]any{}, &declared); err != nil {
 		return taught{}, err
 	}
-	confirmed := taught{Listed: on}
+	confirmed := taught{Trusted: true, Listed: on}
 	for _, setting := range declared.Settings {
 		if setting.ID == skillSetting {
 			confirmed.Setting = string(setting.Value) == "true"

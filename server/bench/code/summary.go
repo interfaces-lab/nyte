@@ -406,8 +406,8 @@ func line(r record) string {
 	if r.Kind == question {
 		judged = fmt.Sprintf("found %d of %d, %d extra", r.Found, r.Want, r.Said-r.Found)
 	}
-	return fmt.Sprintf("%-18s %-7s %-17s rep %d  %s (%s; %s)  in %s cached %s out %s $%.2f  steps %d search %d read %d edit %d direct %d  engine: %s  %.0fs  code.skill=%t listed=%t read=%t skill=%.12s",
+	return fmt.Sprintf("%-18s %-7s %-17s rep %d  %s (%s; %s)  in %s cached %s out %s $%.2f  steps %d search %d read %d edit %d direct %d  engine: %s  %.0fs  trusted=%t code.skill=%t listed=%t read=%t skill=%.12s",
 		r.Agent, r.Arm, r.Task, r.Rep, passed, r.Ended, judged,
 		tokens(float64(r.Tokens.Input+r.Tokens.CacheWrite)), tokens(float64(r.Tokens.CacheRead)), tokens(float64(r.Tokens.Output)), r.Tokens.Cost,
-		r.Steps, r.Searches, r.Reads, r.Edits, r.Direct, exitsOf(r), r.Seconds, r.Setting, r.Listed, r.SkillRead, r.Skill)
+		r.Steps, r.Searches, r.Reads, r.Edits, r.Direct, exitsOf(r), r.Seconds, r.Trusted, r.Setting, r.Listed, r.SkillRead, r.Skill)
 }

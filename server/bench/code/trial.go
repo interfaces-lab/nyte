@@ -38,6 +38,11 @@ type record struct {
 	Expect string `json:"expect,omitzero"`
 	Rep    int    `json:"rep"`
 	Pin    string `json:"pin"`
+	// Build is the start of the SHA-256 of the nyte binary and the agent
+	// beside it, and Declared the blob of the .nyte/code.json in the copy. A
+	// variant holds one of each.
+	Build    string `json:"build,omitzero"`
+	Declared string `json:"declared,omitzero"`
 	// taught is what the trial confirmed about the skill before its chat was made.
 	taught
 	// Error says the trial itself failed, as when the server didn't start or
@@ -136,12 +141,20 @@ type bench struct {
 	scratch string
 	variant string
 	limit   time.Duration
+	// build and declared go on every record: the build of nyte the trials
+	// run, and the blob of the .nyte/code.json their copies get.
+	build, declared string
 }
 
 func (b bench) copyDir() string { return filepath.Join(b.scratch, "copy") }
 func (b bench) homeDir() string { return filepath.Join(b.scratch, "home") }
 func (b bench) ranLog() string  { return filepath.Join(b.scratch, "ran.jsonl") }
 func (b bench) tmpDir() string  { return filepath.Join(b.scratch, "tmp") }
+
+// cacheDir holds Go's build cache, gopls's and golangci-lint's for everything
+// the bench and its trials run, so none of them grows the owner's. It outlasts
+// a trial and is removed when the bench is done.
+func (b bench) cacheDir() string { return filepath.Join(b.scratch, "cache") }
 
 var unsafeInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
 
@@ -239,7 +252,7 @@ func (b bench) logTail() string {
 // trial runs one task once in one arm with one model, and leaves nothing
 // behind.
 func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) record {
-	r := record{Variant: b.variant, Arm: arm, Agent: agent, Task: t.name, Lang: t.lang, Kind: t.kind, Tier: t.tier, Expect: t.expect, Rep: rep, Pin: t.pin, Calls: []call{}}
+	r := record{Variant: b.variant, Arm: arm, Agent: agent, Task: t.name, Lang: t.lang, Kind: t.kind, Tier: t.tier, Expect: t.expect, Rep: rep, Pin: t.pin, Build: b.build, Declared: b.declared, Calls: []call{}}
 	failed := func(err error) record {
 		r.Error = err.Error()
 		return r
@@ -253,7 +266,7 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 		}
 	}()
 
-	if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
+	if err := makeCopy(ctx, b.repo, t, b.declared, b.copyDir()); err != nil {
 		return failed(err)
 	}
 	there := map[string]bool{}
@@ -348,9 +361,6 @@ func live(status string) bool {
 // finish, and reads what it did into r.
 func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *record) error {
 	dir := b.copyDir()
-	if err := owner.Call(ctx, "workspace.trust", map[string]any{"folder": dir, "trusted": true}, nil); err != nil {
-		return err
-	}
 	agent, thinking, _ := strings.Cut(r.Agent, "@")
 	provider, model, _ := strings.Cut(agent, "/")
 	chat, sent := "chat_"+uuid.NewV7().String(), "entry_"+uuid.NewV7().String()

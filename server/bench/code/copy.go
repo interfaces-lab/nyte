@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -24,7 +26,16 @@ func benchGit(ctx context.Context, dir string, args ...string) (string, error) {
 // The copy holds the files at the repository's root and the task's folders,
 // less this benchmark's own: its source says what the arms are, and its
 // tasks hold answers.
-func makeCopy(ctx context.Context, repo string, t task, dir string) error {
+//
+// declared names the blob of a .nyte/code.json, which the copy gets at its
+// root in every arm. The pins are older than the file, which says how this
+// repository's language servers start and what checks and tests it has. What
+// it refers to is in the copy already, the same at the pins as where the file
+// was written: server/scripts/vt.sh, ghostty-vt.json, and oxlint among the
+// root's node_modules. The file is out of git's sight, so it is in no commit
+// an agent reads and in no trial's patch. The server reads it only for a
+// folder the owner trusts, which trust in skill.go sees to.
+func makeCopy(ctx context.Context, repo string, t task, declared, dir string) error {
 	if _, err := output(ctx, repo, "git", "clone", "--quiet", "--shared", "--no-checkout", repo, dir); err != nil {
 		return err
 	}
@@ -47,6 +58,11 @@ func makeCopy(ctx context.Context, repo string, t task, dir string) error {
 			return err
 		}
 	}
+	if declared != "" {
+		if err := declare(ctx, repo, declared, dir); err != nil {
+			return err
+		}
+	}
 	// A Go task's copy gets its links too: the repository's root has a
 	// node_modules, and a language server for the scripts beside the Go code
 	// is found there.
@@ -62,6 +78,34 @@ func makeCopy(ctx context.Context, repo string, t task, dir string) error {
 		}
 	}
 	return nil
+}
+
+// declarationPath is where a folder declares what it needs of the code engine.
+const declarationPath = ".nyte/code.json"
+
+// declare writes the blob as the copy's .nyte/code.json and keeps it out of
+// git's sight.
+func declare(ctx context.Context, repo, blob, dir string) error {
+	show := exec.CommandContext(ctx, "git", "cat-file", "blob", blob) //nolint:gosec // The bench resolved the blob's name with git.
+	show.Dir = repo
+	text, err := show.Output()
+	if err != nil {
+		return fmt.Errorf("git cat-file blob %s: %w", blob, err)
+	}
+	file := filepath.Join(dir, declarationPath)
+	if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+		return err
+	}
+	if err := os.WriteFile(file, text, 0o600); err != nil {
+		return err
+	}
+	exclude, err := os.OpenFile(filepath.Join(dir, ".git", "info", "exclude"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // The path is inside the bench's copy.
+	if err != nil {
+		return err
+	}
+	defer exclude.Close()
+	_, err = exclude.WriteString("/" + declarationPath + "\n")
+	return err
 }
 
 func applyPatch(ctx context.Context, dir string, patch []byte) error {
