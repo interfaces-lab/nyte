@@ -43,8 +43,11 @@ var (
 
 func main() {
 	// The script installShim writes runs this program in place of nyte.
-	if len(os.Args) > 4 && os.Args[1] == "-shim" {
+	if len(os.Args) > 4 && os.Args[1] == shimWhole {
 		os.Exit(shim(os.Args[2], os.Args[3], os.Args[5:]))
+	}
+	if len(os.Args) > 4 && os.Args[1] == shimWithout {
+		os.Exit(without(os.Args[2], os.Args[3], os.Args[5:]))
 	}
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -57,6 +60,9 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	if *suite == suitePromax {
+		return promaxRun(ctx)
+	}
 	var picked []task
 	for _, t := range tasks {
 		if (*only == "" || slices.Contains(strings.Split(*only, ","), t.name)) && (*tier == "" || *tier == t.tier) {
@@ -193,23 +199,43 @@ func run(ctx context.Context) error {
 				return err
 			}
 		}
-		for _, s := range todo {
-			r := b.trial(ctx, picked[slices.IndexFunc(picked, func(t task) bool { return t.name == s.task })], s.agent, s.arm, s.rep)
-			if ctx.Err() != nil {
-				summarize(os.Stdout, records)
-				return ctx.Err()
-			}
-			if err := done(r); err != nil {
-				return err
-			}
-			if *halt && r.Error != "" {
-				summarize(os.Stdout, records)
-				return errors.New("stopped at the first trial that failed as a trial")
-			}
+		if err := b.each(ctx, todo, func(s slot) record {
+			return b.trial(ctx, picked[slices.IndexFunc(picked, func(t task) bool { return t.name == s.task })], s.agent, s.arm, s.rep)
+		}, done); err != nil {
+			summarize(os.Stdout, records)
+			return err
 		}
 		cut = false
 	}
 	summarize(os.Stdout, records)
+	return nil
+}
+
+// ends are the failures that end a run and not only a trial: a limit of the
+// provider's or a sign-in that is gone, which the next trial would meet too,
+// and an answer by another model than the one asked for.
+var ends = []string{"quota", "rate_limit", "auth", otherModel}
+
+// each runs the slots in order and hands each record to done. It stops at an
+// interrupt, whose trial is not recorded, at a failure that ends a run, and
+// with -halt at any trial that failed as a trial. The same command takes the
+// run up again.
+func (b bench) each(ctx context.Context, todo []slot, trial func(slot) record, done func(record) error) error {
+	for _, s := range todo {
+		r := trial(s)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := done(r); err != nil {
+			return err
+		}
+		if slices.Contains(ends, r.Failure) {
+			return fmt.Errorf("stopped: %s. Start the same command again to go on from here", r.Failure)
+		}
+		if *halt && r.Error != "" {
+			return errors.New("stopped at the first trial that failed as a trial")
+		}
+	}
 	return nil
 }
 

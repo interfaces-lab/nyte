@@ -13,6 +13,10 @@ import (
 // A call is one tool call of a trial, kept on its record so the trial's
 // measures can be counted again from it.
 type call struct {
+	// ID is the provider's for the call, and At when the model made it, in
+	// seconds from the prompt, where the suite reads that.
+	ID string  `json:"id,omitzero"`
+	At float64 `json:"at,omitzero"`
 	// Name is the tool as the server names it: shell, read, edit, search and
 	// find_files for Claude Code's Bash, Read, Edit, Grep and Glob.
 	Name string `json:"name"`
@@ -85,6 +89,109 @@ type measures struct {
 	// nl and sed -n at the head of a pipeline with a file to read.
 	Reads int `json:"reads,omitzero"`
 	Edits int `json:"edits,omitzero"`
+	// ShellEdits is the shell calls that change files: sed -i, perl -i, git mv,
+	// git rm, git apply, mv, rm, cp, tee, patch, gofmt -w, goimports -w, a
+	// redirection to a file outside /tmp, and a script given to python, perl
+	// or node that writes. EngineEdits is the engine's commands that made one.
+	ShellEdits  int `json:"shell_edits,omitzero"`
+	EngineEdits int `json:"engine_edits,omitzero"`
+	// FirstEdit is when the first of any of these was, in seconds from the
+	// prompt, where the calls have times, and 0 when there was none.
+	FirstEdit float64 `json:"first_edit,omitzero"`
+	// Rereads is the reads of a file read before, and MostRead how often the
+	// file read most was read, when one was read again.
+	Rereads  int `json:"rereads,omitzero"`
+	MostRead int `json:"most_read,omitzero"`
+	// Refused is the engine's commands a nyte without the engine was asked for.
+	Refused int `json:"engine_refused,omitzero"`
+}
+
+// changers are the commands of nyte code that edit files.
+var changers = []string{"rename", "extract", "inline", "move", "signature", "act", "fix", "implement", "generate", "format", "imports", "upgrade", "tidy"}
+
+var (
+	writesTo  = regexp.MustCompile(`(?:^|[^0-9&<>=-])>{1,2}\s*([^\s&>|;()]+)`)
+	writeCall = regexp.MustCompile(`\bwrite(?:_text|File|FileSync|lines)?\(|\bprint\s+\{?\$?\w*OUT`)
+	quoted    = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+)
+
+// shellEdits says whether a shell command changes files of the copy, as far as
+// its text shows. A script file it runs is not looked into.
+func shellEdits(command string) bool {
+	for _, words := range heads(command) {
+		if words = bare(words); len(words) == 0 {
+			continue
+		}
+		name, args := filepath.Base(words[0]), words[1:]
+		has := func(want func(arg string) bool) bool { return slices.ContainsFunc(args, want) }
+		inTmp := has(func(arg string) bool { return strings.Contains(arg, "/tmp/") || strings.Contains(arg, "$TMPDIR") })
+		switch {
+		case (name == "sed" || name == "perl" || name == "gsed") && has(func(arg string) bool {
+			return strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "i") || strings.HasPrefix(arg, "--in-place")
+		}):
+			return true
+		case name == "git" && len(args) > 0 && slices.Contains([]string{"mv", "rm", "apply", "checkout", "restore", "revert", "reset", "stash"}, args[0]):
+			return true
+		case slices.Contains([]string{"mv", "rm", "cp", "tee", "patch"}, name) && !inTmp:
+			return true
+		case (name == "gofmt" || name == "goimports" || name == "gofumpt") && slices.Contains(args, "-w"), name == "go" && len(args) > 0 && args[0] == "fmt":
+			return true
+		case (strings.HasPrefix(name, "python") || name == "perl" || name == "node") && writeCall.MatchString(command):
+			return true
+		}
+	}
+	// A redirection is read from the first line of a here-document's command
+	// and not from its text.
+	first, _, isDoc := strings.Cut(command, "<<")
+	if isDoc {
+		line, _, _ := strings.Cut(command[len(first):], "\n")
+		first += " " + line
+	}
+	for _, to := range writesTo.FindAllStringSubmatch(quoted.ReplaceAllString(first, "x"), -1) {
+		if to[1] != "/dev/null" && !strings.Contains(to[1], "tmp/") && !strings.Contains(to[1], "$TMPDIR") {
+			return true
+		}
+	}
+	return false
+}
+
+// readFiles are the files a call reads, as it names them.
+func readFiles(c call) []string {
+	if c.Command == "" {
+		if strings.EqualFold(c.Name, "read") && c.Path != "" {
+			return []string{c.Path}
+		}
+		return nil
+	}
+	var files []string
+	at := ""
+	for _, words := range heads(c.Command) {
+		if words = bare(words); len(words) == 0 {
+			continue
+		}
+		name, args := filepath.Base(words[0]), words[1:]
+		if name == "cd" && len(args) > 0 {
+			at = args[0]
+			continue
+		}
+		if !slices.Contains(readers, name) && (name != "sed" || !slices.Contains(args, "-n")) {
+			continue
+		}
+		for i := 0; i < len(args); i++ {
+			arg := args[i]
+			switch {
+			case strings.ContainsAny(arg, "<>"):
+				i += len(args)
+			case strings.HasPrefix(arg, "-") || !strings.ContainsAny(arg, "./"):
+			case name == "sed" && !strings.ContainsAny(arg, "/."):
+			case filepath.IsAbs(arg):
+				files = append(files, filepath.Clean(arg))
+			default:
+				files = append(files, filepath.Join(at, arg))
+			}
+		}
+	}
+	return files
 }
 
 func (m measures) engineCalls() int {
@@ -315,7 +422,43 @@ func uses(calls []call, seen []ran) []use {
 // measure counts a trial's measures from its tool calls, and the engine's
 // commands from what the shim saw of them.
 func measure(calls []call, seen []ran) measures {
-	m := measures{Steps: len(calls), Uses: uses(calls, seen)}
+	refused := 0
+	seen = slices.DeleteFunc(slices.Clone(seen), func(r ran) bool {
+		if r.Refused {
+			refused++
+		}
+		return r.Refused
+	})
+	m := measures{Steps: len(calls), Uses: uses(calls, seen), Refused: refused}
+	edited := func(at float64) {
+		if at > 0 && (m.FirstEdit == 0 || at < m.FirstEdit) {
+			m.FirstEdit = at
+		}
+	}
+	for i, u := range m.Uses {
+		if u.Exit == 0 && slices.Contains(changers, u.Command) && !slices.Contains(seen[i].Args, "--plan") {
+			m.EngineEdits++
+			if u.Step > 0 {
+				edited(calls[u.Step-1].At)
+			}
+		}
+	}
+	read := map[string]int{}
+	for _, c := range calls {
+		for _, file := range readFiles(c) {
+			if read[file]++; read[file] > 1 {
+				m.Rereads++
+				m.MostRead = max(m.MostRead, read[file])
+			}
+		}
+		if shellEdits(c.Command) {
+			m.ShellEdits++
+			edited(c.At)
+		}
+		if c.Command == "" && strings.EqualFold(c.Name, "edit") {
+			edited(c.At)
+		}
+	}
 	for _, u := range m.Uses {
 		if m.Engine == nil {
 			m.Engine, m.Exits = map[string]int{}, map[string]int{}

@@ -102,7 +102,7 @@ func TestMeasuresAreCountedFromTheToolCalls(t *testing.T) {
 			{Name: "shell", Command: `find . -name '*.go' | xargs grep -l Ledger`},
 			{Name: "shell", Command: `sed -n '20,60p' internal/tree/ledger.go`},
 			{Name: "shell", Command: `sed -i '' 's/a/b/' x.go && sh scripts/vt.sh go build ./... 2>&1 | tail -5`},
-		}, measures{Steps: 4, Searches: 2, Reads: 1}},
+		}, measures{Steps: 4, Searches: 2, Reads: 1, ShellEdits: 1}},
 		{
 			"a file written from a here-document is not read, and its lines are not commands",
 			[]call{{Name: "shell", Command: "cat > /tmp/x.py <<'EOF'\nimport os\ngrep = 1; cat = 2\nEOF\npython3 /tmp/x.py && head -n 5 out.txt"}},
@@ -402,7 +402,7 @@ func TestACopyHasTheDeclarationOutOfGitsSightAndWithoutThisBenchmark(t *testing.
 	if seen, err := benchGit(t.Context(), b.copyDir(), "status", "--porcelain"); err != nil || seen != "" {
 		t.Errorf("git sees %q in a new copy (%v), want nothing", seen, err)
 	}
-	if patch, err := patchOf(t.Context(), b.copyDir()); err != nil || patch != "" {
+	if patch, err := patchOf(t.Context(), b.copyDir(), "HEAD"); err != nil || patch != "" {
 		t.Errorf("an untouched copy's patch is %q (%v), want none", patch, err)
 	}
 	if subject, err := benchGit(t.Context(), b.copyDir(), "log", "-1", "--format=%s"); err != nil || strings.TrimSpace(subject) != named(t, "go-tagged").message {
