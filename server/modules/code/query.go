@@ -26,7 +26,7 @@ const (
 	// as an editor opening it and may load a project for it. askLimit is how
 	// many it asks a server that loads its root about without showing them,
 	// which costs that server one check of a package each.
-	showLimit = 200
+	showLimit = 400
 	askLimit  = 1000
 	// asking is how many requests one call has with a server at a time.
 	asking = 16
