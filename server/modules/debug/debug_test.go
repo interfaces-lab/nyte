@@ -589,6 +589,25 @@ func TestASessionThatIsStoppedWhileItStartsLeavesNothingRunning(t *testing.T) {
 	}
 }
 
+func TestAnAdapterThatReadsNothingMoreIsEndedByAStop(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.marks": "hold setBreakpoints never\nprint held\nwait\n"})
+	owner := nytetest.New(t).Owner()
+	zero := 0
+
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.marks", "wait": zero}).Decode[outcome]("").Session.ID
+	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "held\n" })
+	owner.Watch("debug.breakpoint", params{"session": id, "path": "cart.marks", "line": 2})
+	awaits(filepath.Join(dir, "never.asked"))
+	// More than the socket holds, so that the engine is still writing it.
+	owner.Watch("debug.exceptions", params{"session": id, "stops": slices.Repeat([]string{"all"}, 2_500)})
+	for set := false; !set; {
+		set = slices.ContainsFunc(owner.Call("debug.exceptions", params{"session": id}).Decode[[]debug.Exceptions]("exceptions"), func(e debug.Exceptions) bool { return e.Filter == "all" && e.Stops })
+	}
+
+	owner.Call("debug.stop", params{"session": id}).AssertOK()
+}
+
 func TestAnAdapterThatExitsEndsItsSessionAndWhatItLeftRunning(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"crash.fake": "fork\nset a 1\ncrash\n"})
