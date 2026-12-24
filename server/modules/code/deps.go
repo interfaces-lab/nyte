@@ -136,6 +136,11 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 		if err := json.Unmarshal(result, &answer); err != nil {
 			return nil, err
 		}
+		const (
+			reachRequired = iota
+			reachImported
+			reachCalled
+		)
 		reach := []string{"required", "imported", "called"}
 		var found []Vulnerability
 		for _, finding := range answer.Result.Findings {
@@ -145,19 +150,20 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 			weak, entry := finding.Trace[0], answer.Result.Entries[finding.OSV]
 			at := slices.IndexFunc(found, func(v Vulnerability) bool { return v.ID == finding.OSV && v.Module == weak.Module })
 			if at < 0 {
-				at, found = len(found), append(found, Vulnerability{ID: finding.OSV, Aliases: entry.Aliases, Summary: entry.Summary, Module: weak.Module, Version: weak.Version, Fixed: finding.Fixed, Reach: reach[0]})
+				at, found = len(found), append(found, Vulnerability{ID: finding.OSV, Aliases: entry.Aliases, Summary: entry.Summary, Module: weak.Module, Version: weak.Version, Fixed: finding.Fixed, Reach: reach[reachRequired]})
 			}
-			level := 0
+			level := reachRequired
 			switch {
 			case weak.Function != "":
-				level = 2
+				level = reachCalled
 			case weak.Package != "":
-				level = 1
+				level = reachImported
 			}
 			if level <= slices.Index(reach, found[at].Reach) {
 				continue
 			}
-			if found[at].Reach = reach[level]; level < 2 {
+			found[at].Reach = reach[level]
+			if level < reachCalled {
 				continue
 			}
 			found[at].Calls = weak.Package + "." + strings.TrimPrefix(weak.Receiver+"."+weak.Function, ".")
@@ -280,7 +286,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 	what = unique
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	result := depsResult{Upgrades: []Upgrade{}, Vulnerabilities: []Vulnerability{}}
+	var result depsResult
 	manifest, server, err := q.manifest(p.Path, "deps")
 	if because, ok := unavailableAnswer(err); ok {
 		result.Answer = because
@@ -301,94 +307,116 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 			q.gap(each, server.Name()+" has no command known to list them")
 			continue
 		}
-		arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
-		if err != nil {
-			return depsResult{}, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
-		}
-		// An edit the command sends is collected and dropped: a list
-		// changes nothing.
-		answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
-		switch {
-		case err != nil:
-			return depsResult{}, err
-		case because != "":
-			q.gap(each, because)
-			continue
-		}
 		if each == "vulnerabilities" {
-			found, err := vulnerabilityReaders[row.Reads](answer)
-			if err != nil {
-				return depsResult{}, fmt.Errorf("%s answered %s with what isn't a %s result: %w", server.Name(), row.Command, row.Reads, err)
-			}
-			for i := range found {
-				if found[i].At != nil {
-					found[i].At = &Site{q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})}
-				}
-			}
-			result.Vulnerabilities = found
-			if checked = append(checked, fmt.Sprintf("%d vulnerabilities", len(found))); len(found) == 1 {
-				checked[len(checked)-1] = "1 vulnerability"
-			}
-			continue
-		}
-		// The provider says what it found as findings on the manifest,
-		// which it publishes in its own time. It has published them once
-		// it has worked out what it finds in a file of the project it
-		// checks, which its row says how to have it do.
-		files, _, err := q.scope([]string{q.rel(filepath.Dir(manifest))})
-		if err != nil {
-			return depsResult{}, err
-		}
-		at := slices.IndexFunc(files, func(file string) bool { return server.Pulls(file) && server.Within(file) })
-		if at < 0 || server.Operation("settle").Command == "" {
-			q.gap(each, server.Name()+" publishes them when it likes, and nothing says when it has")
-			continue
-		}
-		if err := q.settled(server, files[at:at+1]); refused(err) {
-			q.gap(each, refusalText(err))
-			continue
-		} else if err != nil {
-			return depsResult{}, err
-		}
-		lines, err := q.lines(server, manifest)
-		if err != nil {
-			return depsResult{}, err
-		}
-		for _, raw := range server.Published(manifest) {
-			var finding struct {
-				Range  span   `json:"range"`
-				Source string `json:"source"`
-			}
-			if err := json.Unmarshal(raw, &finding); err != nil || finding.Source != row.Source || finding.Range.Start.Line >= len(lines) {
-				continue
-			}
-			fixes, err := q.offered(server, manifest, finding.Range, server.Operation("fix").Kinds, []jsontext.Value{raw})
+			found, why, err := q.vulnerabilities(server, row, manifest)
 			if err != nil {
 				return depsResult{}, err
 			}
-			// What the finding marks is read from its line, where LSP
-			// counts in UTF-16 units.
-			line := lines[finding.Range.Start.Line]
-			from := byteOffset(line, finding.Range.Start.Character)
-			to := len(line)
-			if finding.Range.End.Line == finding.Range.Start.Line {
-				to = max(from, byteOffset(line, finding.Range.End.Character))
+			if why != "" {
+				q.gap(each, why)
+				continue
 			}
-			found := upgradeReaders[row.Reads](line[from:to], fixes)
-			found.Location = q.location(server, place{file: manifest, at: finding.Range.Start})
-			result.Upgrades = append(result.Upgrades, found)
-		}
-		slices.SortFunc(result.Upgrades, func(a, b Upgrade) int { return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column)) })
-		// No row is not none to be had, where the provider says nothing
-		// when it could not find out.
-		if len(result.Upgrades) == 0 && row.Silent != "" {
-			q.gap(each, row.Silent)
+			result.Vulnerabilities = found
+			if len(found) == 1 {
+				checked = append(checked, "1 vulnerability")
+			} else {
+				checked = append(checked, fmt.Sprintf("%d vulnerabilities", len(found)))
+			}
 			continue
 		}
-		checked = append(checked, count(len(result.Upgrades), "upgrade"))
+		found, why, err := q.upgrades(server, row, manifest)
+		if err != nil {
+			return depsResult{}, err
+		}
+		if why != "" {
+			q.gap(each, why)
+			continue
+		}
+		result.Upgrades = found
+		checked = append(checked, count(len(found), "upgrade"))
 	}
 	result.Answer = q.answer(server.Name(), strings.Join(checked, ", "))
 	return result, nil
+}
+
+func (q *query) vulnerabilities(server *language.Server, row language.Operation, manifest string) ([]Vulnerability, string, error) {
+	arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
+	if err != nil {
+		return nil, "", fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+	}
+	// Drop any edit the command sends: listing changes nothing.
+	answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
+	if err != nil || because != "" {
+		return nil, because, err
+	}
+	found, err := vulnerabilityReaders[row.Reads](answer)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s answered %s with what isn't a %s result: %w", server.Name(), row.Command, row.Reads, err)
+	}
+	for i := range found {
+		if found[i].At != nil {
+			found[i].At = &Site{q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})}
+		}
+	}
+	return found, "", nil
+}
+
+func (q *query) upgrades(server *language.Server, row language.Operation, manifest string) ([]Upgrade, string, error) {
+	arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
+	if err != nil {
+		return nil, "", fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+	}
+	// Drop any edit the command sends: listing changes nothing.
+	if _, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments}); err != nil || because != "" {
+		return nil, because, err
+	}
+	// Upgrades are published asynchronously on the manifest once a project file is settled.
+	files, _, err := q.scope([]string{q.rel(filepath.Dir(manifest))})
+	if err != nil {
+		return nil, "", err
+	}
+	at := slices.IndexFunc(files, func(file string) bool { return server.Pulls(file) && server.Within(file) })
+	if at < 0 || server.Operation("settle").Command == "" {
+		return nil, server.Name() + " publishes them when it likes, and nothing says when it has", nil
+	}
+	if err := q.settled(server, files[at:at+1]); refused(err) {
+		return nil, refusalText(err), nil
+	} else if err != nil {
+		return nil, "", err
+	}
+	lines, err := q.lines(server, manifest)
+	if err != nil {
+		return nil, "", err
+	}
+	var found []Upgrade
+	for _, raw := range server.Published(manifest) {
+		var finding struct {
+			Range  span   `json:"range"`
+			Source string `json:"source"`
+		}
+		if err := json.Unmarshal(raw, &finding); err != nil || finding.Source != row.Source || finding.Range.Start.Line >= len(lines) {
+			continue
+		}
+		fixes, err := q.offered(server, manifest, finding.Range, server.Operation("fix").Kinds, []jsontext.Value{raw})
+		if err != nil {
+			return nil, "", err
+		}
+		line := lines[finding.Range.Start.Line]
+		from := byteOffset(line, finding.Range.Start.Character)
+		to := len(line)
+		if finding.Range.End.Line == finding.Range.Start.Line {
+			to = max(from, byteOffset(line, finding.Range.End.Character))
+		}
+		upgrade := upgradeReaders[row.Reads](line[from:to], fixes)
+		upgrade.Location = q.location(server, place{file: manifest, at: finding.Range.Start})
+		found = append(found, upgrade)
+	}
+	slices.SortFunc(found, func(a, b Upgrade) int { return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column)) })
+	// An empty result can also mean the proxy was unreachable.
+	if len(found) == 0 && row.Silent != "" {
+		return nil, row.Silent, nil
+	}
+	return found, "", nil
 }
 
 func (c *Code) upgrade(ctx context.Context, _ api.Owner, p upgradeParams) (changed, error) {
@@ -402,19 +430,18 @@ func (c *Code) tidy(ctx context.Context, _ api.Owner, p tidyParams) (changed, er
 	return c.depend(ctx, p.manifestParams, p.planParams, "tidy", map[string]any{})
 }
 
-// depend has a provider change a manifest by a command of its row.
 func (c *Code) depend(ctx context.Context, p manifestParams, wanted planParams, name string, values map[string]any) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
 	manifest, server, err := q.manifest(p.Path, name)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	switch {
 	case err != nil:
 		return changed{}, err
 	case server.Operation(name).Command == "":
-		return changed{Changes: []Change{}, Answer: q.unoffered(server, name)}, nil
+		return changed{Answer: q.unoffered(server, name)}, nil
 	}
 	values["manifest"] = language.URI(manifest)
 	return q.perform(doing{server: server, file: manifest, row: server.Operation(name), values: values}, wanted)

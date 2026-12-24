@@ -19,8 +19,8 @@ import (
 // what an item leads to.
 var (
 	implements = operation{"implementations", "textDocument/implementation", "implementationProvider"}
-	calledBy   = operation{"callers", "textDocument/prepareCallHierarchy", "callHierarchyProvider"}
-	calls      = operation{"callees", "textDocument/prepareCallHierarchy", "callHierarchyProvider"}
+	opCallers  = operation{"callers", "textDocument/prepareCallHierarchy", "callHierarchyProvider"}
+	opCallees  = operation{"callees", "textDocument/prepareCallHierarchy", "callHierarchyProvider"}
 	above      = operation{"supertypes", "textDocument/prepareTypeHierarchy", "typeHierarchyProvider"}
 	below      = operation{"subtypes", "textDocument/prepareTypeHierarchy", "typeHierarchyProvider"}
 )
@@ -105,63 +105,66 @@ type item struct {
 	sites []position
 }
 
-// items asks a server a request of a hierarchy. It answers with items, or
-// with calls that each hold an item under from or to beside the places of
-// the calls.
 func (q *query) items(server *language.Server, method string, params any) ([]item, error) {
 	answer, err := server.Request(q.ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
+	var rows []jsontext.Value
+	if answer.Kind() == '[' {
+		if err := json.Unmarshal(answer, &rows); err != nil {
+			return nil, fmt.Errorf("%s answered %s with what isn't a list of items: %w", server.Name(), method, err)
+		}
+	}
+	var found []item
+	for _, raw := range rows {
+		each, ok, err := q.parseHierarchyItem(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s answered %s with what isn't a list of items: %w", server.Name(), method, err)
+		}
+		if ok {
+			found = append(found, each)
+		}
+	}
+	return found, nil
+}
+
+func (q *query) parseHierarchyItem(raw jsontext.Value) (item, bool, error) {
 	type span struct {
 		Start position `json:"start"`
 	}
-	var (
-		rows  []jsontext.Value
-		found []item
-	)
-	if answer.Kind() == '[' {
-		err = json.Unmarshal(answer, &rows)
+	var call struct {
+		From       jsontext.Value `json:"from"`
+		To         jsontext.Value `json:"to"`
+		FromRanges []span         `json:"fromRanges"`
 	}
-	for _, raw := range rows {
-		var (
-			call struct {
-				From       jsontext.Value `json:"from"`
-				To         jsontext.Value `json:"to"`
-				FromRanges []span         `json:"fromRanges"`
-			}
-			named struct {
-				Name           string `json:"name"`
-				Kind           int    `json:"kind"`
-				URI            string `json:"uri"`
-				SelectionRange *span  `json:"selectionRange"`
-			}
-		)
-		if err == nil {
-			err = json.Unmarshal(raw, &call)
-		}
-		for _, held := range []jsontext.Value{call.From, call.To} {
-			if len(held) > 0 {
-				raw = held
-			}
-		}
-		if err == nil {
-			err = json.Unmarshal(raw, &named)
-		}
-		file, ok := q.file(named.URI)
-		if err != nil || !ok || named.SelectionRange == nil {
-			continue
-		}
-		each := item{file: file, at: named.SelectionRange.Start, name: named.Name, kind: named.Kind, raw: raw}
-		for _, site := range call.FromRanges {
-			each.sites = append(each.sites, site.Start)
-		}
-		found = append(found, each)
+	if err := json.Unmarshal(raw, &call); err != nil {
+		return item{}, false, err
 	}
-	if err != nil {
-		return nil, fmt.Errorf("%s answered %s with what isn't a list of items: %w", server.Name(), method, err)
+	node := raw
+	for _, held := range []jsontext.Value{call.From, call.To} {
+		if len(held) > 0 {
+			node = held
+		}
 	}
-	return found, nil
+	var named struct {
+		Name           string `json:"name"`
+		Kind           int    `json:"kind"`
+		URI            string `json:"uri"`
+		SelectionRange *span  `json:"selectionRange"`
+	}
+	if err := json.Unmarshal(node, &named); err != nil {
+		return item{}, false, err
+	}
+	file, ok := q.file(named.URI)
+	if !ok || named.SelectionRange == nil {
+		return item{}, false, nil
+	}
+	each := item{file: file, at: named.SelectionRange.Start, name: named.Name, kind: named.Kind, raw: node}
+	for _, site := range call.FromRanges {
+		each.sites = append(each.sites, site.Start)
+	}
+	return each, true, nil
 }
 
 // prepared asks a server for the items of a hierarchy that the symbol at a
@@ -188,11 +191,7 @@ func (q *query) byPath(a, b place) int {
 	return cmp.Or(cmp.Compare(q.rel(a.file), q.rel(b.file)), comparePlaces(place{at: a.at}, place{at: b.at}))
 }
 
-// folded puts what a hierarchy found in the order an answer lists it in, each
-// place once: what is in the folder's own files, by path, line and column,
-// and then the rest, in that order too. It answers with how many are of the
-// rest.
-func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
+func ownFirst[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 	slices.SortStableFunc(found, func(a, b T) int { return q.byPath(at(a), at(b)) })
 	found = slices.CompactFunc(found, func(a, b T) bool { return at(a) == at(b) })
 	var files []string
@@ -201,8 +200,6 @@ func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 			files = append(files, file)
 		}
 	}
-	// A file the workspace lists under the folder is one git does not
-	// ignore. Git is asked about the others the folder has, one at a time.
 	listed, _, err := q.code.files.Listed(q.ctx, q.folder)
 	if err != nil {
 		return nil, 0, err
@@ -214,6 +211,9 @@ func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 		}
 		return err
 	})
+	if err != nil {
+		return nil, 0, err
+	}
 	var ours, rest []T
 	for i := range found {
 		if own[slices.Index(files, at(found[i]).file)] {
@@ -222,7 +222,7 @@ func folded[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 			rest = append(rest, found[i])
 		}
 	}
-	return append(ours, rest...), len(rest), err
+	return append(ours, rest...), len(rest), nil
 }
 
 // holds says a symbol's text, its body included, has a position in it.
@@ -247,17 +247,10 @@ func (q *query) outlined(server *language.Server, files []string) (map[string][]
 	}
 	read := make([][]symbol, len(files))
 	err := each(len(files), func(i int) error {
-		ask := func() (err error) {
+		err := q.askShowingOnRefusal(server, files[i], func() (err error) {
 			read[i], err = q.outline(server, files[i])
 			return err
-		}
-		// A file outside the root can't be shown when the server refuses.
-		var err error
-		if server.Within(files[i]) {
-			err = q.askShowingOnRefusal(server, files[i], ask)
-		} else {
-			err = ask()
-		}
+		})
 		if refused(err) {
 			return nil
 		}
@@ -270,43 +263,38 @@ func (q *query) outlined(server *language.Server, files []string) (map[string][]
 	return found, err
 }
 
-// titled is the row for what a provider lists at a place: the symbol whose
-// name its file's outline has there. Where the outline has none, as at an
-// object written where a type is expected, or at the start of a file that
-// calls from outside any function, the row keeps what the provider called
-// it, inside the innermost symbol that holds the place.
-func (q *query) titled(server *language.Server, outlines map[string][]symbol, at item) Symbol {
+func innermost(outline []symbol, at position) *symbol {
 	var inside *symbol
-	for i, s := range outlines[at.file] {
+	for i, s := range outline {
+		if s.holds(at) && (inside == nil || comparePlaces(place{at: inside.start}, place{at: s.start}) <= 0) {
+			inside = &outline[i]
+		}
+	}
+	return inside
+}
+
+func (q *query) titled(server *language.Server, outlines map[string][]symbol, at item) Symbol {
+	for _, s := range outlines[at.file] {
 		if s.place == at.place {
 			return q.symbolRow(server, s)
 		}
-		if s.holds(at.at) && (inside == nil || comparePlaces(place{at: inside.start}, place{at: s.start}) <= 0) {
-			inside = &outlines[at.file][i]
-		}
 	}
 	row := Symbol{Location: q.location(server, at.place), Name: at.name, Kind: kindName(at.kind)}
-	if inside != nil {
+	if inside := innermost(outlines[at.file], at.at); inside != nil {
 		row.Container = strings.Join(inside.path, ".")
 	}
 	return row
 }
 
-// reach brings a symbol's server to load the code that can hold an answer
-// about what the symbol's type is to other types, and answers with the
-// places to ask from and a count of what was loaded.
-//
-// A server that answers for the projects of the files it is shown is shown
-// the files that have the symbol's name, as for its uses: it finds what
-// implements a type where the type is named. It is asked from the symbol,
-// and from the first use in each file it knows from another view of the code.
-//
-// A server that loads its root answers from all it has loaded, which is more
-// after it was asked about a file it had left out and could load. So it is
-// asked about every file in the symbol's language under its root first:
-// what it has loaded is then the same whatever it was asked before. The
-// files it refuses are ones it has not loaded, and are left in the gaps.
-func (q *query) reach(t *target) ([]place, string, error) {
+type loadStatus uint8
+
+const (
+	loadOK loadStatus = iota
+	loadRefused
+	loadShown
+)
+
+func (q *query) loadForHierarchy(t *target) ([]place, string, error) {
 	server := t.server
 	if !server.LoadsRoot() {
 		found, err := q.uses(t)
@@ -351,21 +339,20 @@ func (q *query) reach(t *target) ([]place, string, error) {
 		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability), files...)
 		return []place{t.place}, count(len(files), "file"), nil
 	}
-	// A file it is shown, by an editor, is one it may have loaded another
-	// way: its answer about the file doesn't say the code it loaded at the
-	// start has it.
-	refuses, shown := make([]bool, len(files)), make([]bool, len(files))
+	// A file shown by an editor may load under another build view, so its answer does not prove the startup load has it.
+	status := make([]loadStatus, len(files))
 	err = each(len(files), func(i int) error {
 		if server.Loaded(files[i]) {
 			return nil
 		}
-		if shown[i] = server.Shows(files[i]); shown[i] {
+		if server.Shows(files[i]) {
+			status[i] = loadShown
 			return nil
 		}
 		_, err := q.places(server, defines.method, place{file: files[i]}, nil)
 		switch {
 		case refused(err):
-			refuses[i] = true
+			status[i] = loadRefused
 			return nil
 		case err == nil:
 			server.Answered(files[i])
@@ -374,10 +361,10 @@ func (q *query) reach(t *target) ([]place, string, error) {
 	})
 	var unloaded, unsure []string
 	for i, file := range files {
-		switch {
-		case refuses[i]:
+		switch status[i] {
+		case loadRefused:
 			unloaded = append(unloaded, file)
-		case shown[i]:
+		case loadShown:
 			unsure = append(unsure, file)
 		}
 	}
@@ -406,7 +393,7 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 		return implementationsResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	from, checked, err := q.reach(t)
+	from, checked, err := q.loadForHierarchy(t)
 	if err != nil {
 		return implementationsResult{}, err
 	}
@@ -432,19 +419,15 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 	if left := server.Misses(implements.method); left != "" {
 		q.gap(left, server.Name()+" does not list it")
 	}
-	rows, outside, err := q.symbols(server, found, p)
+	rows, outside, err := q.itemRows(server, found, p)
 	if err != nil {
 		return implementationsResult{}, err
 	}
 	return implementationsResult{Implementations: rows, Outside: outside, Answer: q.answer(server.Name(), checked)}, nil
 }
 
-// symbols is the rows for the items a hierarchy listed, in the order folded
-// puts them in, each named as its file's outline names it, with how many are
-// outside the folder's own files. Those are among the rows when the call
-// asks for them, and are not read otherwise.
-func (q *query) symbols(server *language.Server, found []item, p restingParams) ([]Symbol, int, error) {
-	found, outside, err := folded(q, found, func(i item) place { return i.place })
+func (q *query) itemRows(server *language.Server, found []item, p restingParams) ([]Symbol, int, error) {
+	found, outside, err := ownFirst(q, found, func(i item) place { return i.place })
 	if err != nil {
 		return nil, 0, err
 	}
@@ -500,7 +483,7 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 		return nil, 0, q.lacks(t.server, refers), nil
 	}
 	server := t.server
-	from, checked, err := q.reach(t)
+	from, checked, err := q.loadForHierarchy(t)
 	if err != nil {
 		return nil, 0, Answer{}, err
 	}
@@ -523,8 +506,13 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 			found = append(found, related...)
 		}
 	}
-	rows, outside, err := q.symbols(server, found, p)
+	rows, outside, err := q.itemRows(server, found, p)
 	return rows, outside, q.answer(server.Name(), checked), err
+}
+
+type callSite struct {
+	place
+	by item
 }
 
 func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (callersResult, error) {
@@ -537,28 +525,20 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 	switch {
 	case err != nil:
 		return callersResult{}, err
-	case !t.server.Offers(calledBy.method, calledBy.capability):
-		return callersResult{Answer: q.lacks(t.server, calledBy)}, nil
+	case !t.server.Offers(opCallers.method, opCallers.capability):
+		return callersResult{Answer: q.lacks(t.server, opCallers)}, nil
 	case !t.server.Offers(refers.method, refers.capability):
 		return callersResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	// A call names the symbol, so the provider is brought to load every file
-	// that could call it, as for its uses.
 	found, err := q.uses(t)
 	if err != nil {
 		return callersResult{}, err
 	}
-	type call struct {
-		place
-		by item
-	}
-	var made []call
-	// A twin is the same function declared for another build of the code:
-	// what calls it there calls the one API, so its callers are asked for
-	// too, from the twin, where the provider answers for its build.
+	var made []callSite
+	// Twins are the same function in another build; query their callers too.
 	for _, from := range append([]place{t.place}, found.twins...) {
-		functions, because, err := q.prepared(server, calledBy, from)
+		functions, because, err := q.prepared(server, opCallers, from)
 		switch {
 		case err != nil:
 			return callersResult{}, err
@@ -574,79 +554,29 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 			}
 			for _, by := range callers {
 				for _, at := range by.sites {
-					made = append(made, call{place{file: by.file, at: at}, by})
+					made = append(made, callSite{file: by.file, at: at, by: by})
 				}
 			}
 		}
 	}
 
-	// A use the provider knows from another view of the code is not among
-	// the calls it lists for the symbol, since it lists them from the view of
-	// the symbol's file. Asked what the function around such a use calls, it
-	// answers from the view of that file: the use is a call when the symbol,
-	// or its twin, is among them, called there.
-	apart := slices.DeleteFunc(slices.Clone(found.apart), func(use place) bool {
-		return slices.ContainsFunc(made, func(c call) bool { return c.place == use })
-	})
-	files := make([]string, len(apart))
-	for i, use := range apart {
-		files[i] = use.file
-	}
-	around, err := q.outlined(server, files)
+	added, unknown, err := q.callsFromOtherViews(server, found, made)
 	if err != nil {
 		return callersResult{}, err
 	}
-	var (
-		called  = map[place][]item{}
-		unknown []string
-	)
-	for _, use := range apart {
-		var by *symbol
-		for i, s := range around[use.file] {
-			if s.holds(use.at) && (by == nil || comparePlaces(place{at: by.start}, place{at: s.start}) <= 0) {
-				by = &around[use.file][i]
-			}
-		}
-		if by == nil {
-			unknown = append(unknown, use.file)
-			continue
-		}
-		if _, asked := called[by.place]; !asked {
-			functions, because, err := q.prepared(server, calls, by.place)
-			if err != nil {
-				return callersResult{}, err
-			}
-			if because != nil {
-				unknown = append(unknown, use.file)
-				continue
-			}
-			called[by.place] = []item{}
-			for _, function := range functions {
-				callees, err := q.items(server, outgoing, map[string]any{"item": function.raw})
-				if err != nil {
-					return callersResult{}, err
-				}
-				called[by.place] = append(called[by.place], callees...)
-			}
-		}
-		if slices.ContainsFunc(called[by.place], func(callee item) bool {
-			return (slices.Contains(found.declared, callee.place) || slices.Contains(found.twins, callee.place)) && slices.Contains(callee.sites, use.at)
-		}) {
-			made = append(made, call{use, item{place: by.place, kind: by.kind}})
-		}
-	}
+	made = append(made, added...)
 	if len(unknown) > 0 {
 		q.skipFiles("uses in ", slices.Compact(unknown), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
 	}
 
-	made, outside, err := folded(q, made, func(c call) place { return c.place })
+	made, outside, err := ownFirst(q, made, func(c callSite) place { return c.place })
 	if err != nil {
 		return callersResult{}, err
 	}
 	if !p.Outside {
 		made = made[:len(made)-outside]
 	}
-	files = make([]string, len(made))
+	files := make([]string, len(made))
 	for i, each := range made {
 		files[i] = each.by.file
 	}
@@ -663,6 +593,54 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 	return result, nil
 }
 
+// callsFromOtherViews checks uses from build views other than the symbol's
+// by asking what the enclosing function calls.
+func (q *query) callsFromOtherViews(server *language.Server, found used, known []callSite) (added []callSite, unknown []string, err error) {
+	apart := slices.DeleteFunc(slices.Clone(found.apart), func(use place) bool {
+		return slices.ContainsFunc(known, func(c callSite) bool { return c.place == use })
+	})
+	files := make([]string, len(apart))
+	for i, use := range apart {
+		files[i] = use.file
+	}
+	around, err := q.outlined(server, files)
+	if err != nil {
+		return nil, nil, err
+	}
+	called := map[place][]item{}
+	for _, use := range apart {
+		by := innermost(around[use.file], use.at)
+		if by == nil {
+			unknown = append(unknown, use.file)
+			continue
+		}
+		if _, asked := called[by.place]; !asked {
+			functions, because, err := q.prepared(server, opCallees, by.place)
+			if err != nil {
+				return nil, nil, err
+			}
+			if because != nil {
+				unknown = append(unknown, use.file)
+				continue
+			}
+			called[by.place] = []item{}
+			for _, function := range functions {
+				callees, err := q.items(server, outgoing, map[string]any{"item": function.raw})
+				if err != nil {
+					return nil, nil, err
+				}
+				called[by.place] = append(called[by.place], callees...)
+			}
+		}
+		if slices.ContainsFunc(called[by.place], func(callee item) bool {
+			return (slices.Contains(found.declared, callee.place) || slices.Contains(found.twins, callee.place)) && slices.Contains(callee.sites, use.at)
+		}) {
+			added = append(added, callSite{place: use, by: item{place: by.place, kind: by.kind}})
+		}
+	}
+	return added, unknown, nil
+}
+
 func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (calleesResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
@@ -673,11 +651,11 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 	switch {
 	case err != nil:
 		return calleesResult{}, err
-	case !t.server.Offers(calls.method, calls.capability):
-		return calleesResult{Answer: q.lacks(t.server, calls)}, nil
+	case !t.server.Offers(opCallees.method, opCallees.capability):
+		return calleesResult{Answer: q.lacks(t.server, opCallees)}, nil
 	}
 	server := t.server
-	functions, because, err := q.prepared(server, calls, t.place)
+	functions, because, err := q.prepared(server, opCallees, t.place)
 	switch {
 	case err != nil:
 		return calleesResult{}, err
@@ -702,20 +680,12 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 	}
 	checked := fmt.Sprintf("%s in %s that %s names a function for", count(made, "call"), t.name, server.Name())
 
-	// A provider names a function only for a call to one that is declared,
-	// and none for a call through a value. That it lists no call is not that
-	// none is written. So it is then asked what call is being written after
-	// each character it says begins one, through the function's text as its
-	// file's outline bounds it, until it says one is.
+	// Providers omit calls through values, so probe an empty result with signatureHelp.
 	if len(found) == 0 {
 		var triggers []string
 		_ = json.Unmarshal(server.Capability("signatureHelpProvider.triggerCharacters"), &triggers)
 		file := functions[0].file
 		bodies, err := q.outlined(server, []string{file})
-		if err != nil {
-			return calleesResult{}, err
-		}
-		lines, err := q.lines(server, file)
 		if err != nil {
 			return calleesResult{}, err
 		}
@@ -727,38 +697,8 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 		case at < 0:
 			unread, why = "calls through a value in "+t.name, server.Name()+" lists no call, and its outline does not say where "+t.name+" ends"
 		default:
-			body, asked := bodies[file][at], 0
-		reading:
-			for n := body.start.Line; n <= body.end.Line && n < len(lines); n++ {
-				for i := range lines[n] {
-					begins := slices.IndexFunc(triggers, func(trigger string) bool { return trigger != "" && strings.HasPrefix(lines[n][i:], trigger) })
-					if begins < 0 {
-						continue
-					}
-					after := position{Line: n, Character: units(lines[n][:i+len(triggers[begins])])}
-					if !body.holds(after) {
-						continue
-					}
-					where := fmt.Sprintf("%s:%d:%d", q.rel(file), n+1, units(lines[n][:i])+1)
-					if asked++; asked > askLimit {
-						unread, why = "calls from "+where, fmt.Sprintf("over the %d places a call asks %s about", askLimit, server.Name())
-						break reading
-					}
-					answer, err := server.Request(q.ctx, signed, map[string]any{
-						"textDocument": map[string]string{"uri": language.URI(file)}, "position": after,
-						"context": map[string]any{"triggerKind": 2, "triggerCharacter": triggers[begins], "isRetrigger": false},
-					})
-					if err != nil && !refused(err) {
-						return calleesResult{}, err
-					}
-					var help struct {
-						Signatures []jsontext.Value `json:"signatures"`
-					}
-					if err == nil && answer.Kind() == '{' && json.Unmarshal(answer, &help) == nil && len(help.Signatures) > 0 {
-						unread, why = "a call at "+where, server.Name()+" names no function for it"
-						break reading
-					}
-				}
+			if unread, why, err = q.unnamedCall(server, file, bodies[file][at], triggers); err != nil {
+				return calleesResult{}, err
 			}
 		}
 		if unread == "" {
@@ -768,9 +708,44 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 		}
 	}
 
-	rows, outside, err := q.symbols(server, found, everywhere(p))
+	rows, outside, err := q.itemRows(server, found, everywhere(p))
 	if err != nil {
 		return calleesResult{}, err
 	}
 	return calleesResult{Callees: rows, Outside: outside, Answer: q.answer(server.Name(), checked)}, nil
+}
+
+func (q *query) unnamedCall(server *language.Server, file string, body symbol, triggers []string) (what, why string, err error) {
+	lines, err := q.lines(server, file)
+	if err != nil {
+		return "", "", err
+	}
+	asked := 0
+	for n := body.start.Line; n <= body.end.Line && n < len(lines); n++ {
+		for i := range lines[n] {
+			begins := slices.IndexFunc(triggers, func(trigger string) bool { return trigger != "" && strings.HasPrefix(lines[n][i:], trigger) })
+			if begins < 0 {
+				continue
+			}
+			after := position{Line: n, Character: units(lines[n][:i+len(triggers[begins])])}
+			if !body.holds(after) {
+				continue
+			}
+			where := fmt.Sprintf("%s:%d:%d", q.rel(file), n+1, units(lines[n][:i])+1)
+			if asked++; asked > askLimit {
+				return "calls from " + where, fmt.Sprintf("over the %d places a call asks %s about", askLimit, server.Name()), nil
+			}
+			answer, err := server.Request(q.ctx, signed, signatureHelpParams(file, after, triggers[begins]))
+			if err != nil && !refused(err) {
+				return "", "", err
+			}
+			var help struct {
+				Signatures []jsontext.Value `json:"signatures"`
+			}
+			if err == nil && answer.Kind() == '{' && json.Unmarshal(answer, &help) == nil && len(help.Signatures) > 0 {
+				return "a call at " + where, server.Name() + " names no function for it", nil
+			}
+		}
+	}
+	return "", "", nil
 }

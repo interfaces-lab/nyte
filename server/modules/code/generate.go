@@ -30,13 +30,13 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 	defer q.done()
 	t, err := q.target(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	switch {
 	case err != nil:
 		return changed{}, err
 	case len(t.server.Operations("implement")) == 0:
-		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "implement")}, nil
+		return changed{Answer: q.unoffered(t.server, "implement")}, nil
 	}
 	server, row := t.server, t.server.Operation("implement")
 	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, chosen: p.chosen, inputs: map[string]string{}, lists: map[string][]string{}}
@@ -49,16 +49,16 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 	// A provider may offer it as the fix for what it finds at a type that
 	// says it implements an interface and does not.
 	if row.Finding != "" {
-		findings, where, about, none, err := q.finds(server, t.file, t.at, row.Finding)
+		found, none, err := q.findingsAt(server, t.file, t.at, row.Finding)
 		switch {
 		case err != nil:
 			return changed{}, err
 		case none != "":
 			return q.none(server, none), nil
-		case findings == nil:
+		case found.raw == nil:
 			return q.none(server, fmt.Sprintf("%s finds nothing with the code %s at %s, and implements an interface only as the fix for that; code.check lists what it finds", server.Name(), row.Finding, q.where(t.file, span{t.at, t.at}))), nil
 		}
-		d.findings, d.at, d.about = findings, where, about
+		d.findings, d.at, d.about = found.raw, found.where, found.about
 	}
 	return q.perform(d, p.planParams)
 }
@@ -71,7 +71,7 @@ func (c *Code) generate(ctx context.Context, _ api.Owner, p generateParams) (cha
 	defer q.done()
 	t, err := q.target(p.symbolParams)
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
@@ -80,7 +80,7 @@ func (c *Code) generate(ctx context.Context, _ api.Owner, p generateParams) (cha
 	row := t.server.Operation("generate." + p.What)
 	switch {
 	case len(names) == 0:
-		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "generate")}, nil
+		return changed{Answer: q.unoffered(t.server, "generate")}, nil
 	case row.Kinds == nil && row.Command == "":
 		for i, name := range names {
 			names[i] = strings.TrimPrefix(name, "generate.")
