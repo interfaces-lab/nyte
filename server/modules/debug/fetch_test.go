@@ -195,6 +195,20 @@ func TestTwoFetchesAtOnceDownloadOnceAndOneOnThePATHIsUsedAsItIs(t *testing.T) {
 	}
 }
 
+func TestAFetchedAdapterIsStartedAsAFolderDeclaresIt(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.good": cart, ".nyte/code.json": `{"version": 1, "adapters": {"good": {"env": {"DECLARED": "yes"}}}}`})
+	owner := nytetest.New(t).Owner()
+	owner.Call("debug.install", params{"adapter": "good"}).AssertOK()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+
+	got := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.good", "breakpoints": []params{{"path": "cart.good", "line": 6}}, "evaluate": []string{"$DECLARED"}}).Decode[outcome]("")
+	if got.Answer.State != code.Complete {
+		t.Fatalf("the answer is %+v, want complete", got.Answer)
+	}
+	differ(t, "the variable the folder declares", got.Values[0].Value, "yes")
+}
+
 func TestAFetchedAdapterIsRemovedUnlessASessionRunsUnderIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"cart.removed": cart})
