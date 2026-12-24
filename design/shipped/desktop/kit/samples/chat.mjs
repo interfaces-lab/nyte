@@ -312,9 +312,6 @@ export const messages = (page) => page.getByRole("region", { name: "Messages" })
 export const composer = (page) => page.getByRole("form", { name: "Message" }).last();
 export const field = (page) => page.locator('[contenteditable][aria-label="Message"]').last();
 export const button = (name, exact = true) => (page) => page.getByRole("button", { name, exact });
-/** Opens a group of steps by its headline. */
-export const unfold = (name) => (page) => messages(page).getByRole("button", { name }).first().click();
-
 /** A window on a new chat in the nyte folder. */
 export const fresh = ({ watch = {}, call: calls = {}, state, folder = NYTE, storage = {}, ...scene } = {}) => ({
   ...base,

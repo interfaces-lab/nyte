@@ -88,8 +88,6 @@ export const RETRY = transcript(CHATS[1], [
 
 const pane = (id, content) => ({ kind: "pane", id, content });
 export const chatPane = (id) => ({ kind: "chat", chat: id });
-export const draftPane = { kind: "draft", draft: "draft_1" };
-
 /** The window's desk with these panes side by side. A click that would change it is not answered, so say here what is open. */
 export const desk = (...contents) => ({
   desks: [

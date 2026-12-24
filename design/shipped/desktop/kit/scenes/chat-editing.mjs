@@ -1,4 +1,4 @@
-import { bench, button, composer, field, messages, NYTE, openBench, RETRY_ROW, STEPS, thread, WINDOW_PNG } from "../samples/chat.mjs";
+import { bench, composer, NYTE, openBench, RETRY_ROW, STEPS, thread, WINDOW_PNG } from "../samples/chat.mjs";
 
 const settle = (page, ms = 700) => page.waitForTimeout(ms);
 const GUIDE = "docs/reconnect.md";
@@ -64,16 +64,42 @@ export function createBackoff(jitter = randomJitter) {
 `;
 const opened = (path, text) => ({ when: { path }, value: { version: 1, text, disk: "v1" } });
 const file = (path) => ({ id: `file_${path}`, kind: "file", slot: "editor", state: { path: `${NYTE}/${path}` } });
-const PATHS = ["AGENTS.md", "README.md", "docs/", "docs/pairing.md", "docs/reconnect.md", "docs/images/", "docs/images/sidebar-right.png", "packages/", "packages/sdk/", "packages/sdk/src/", "packages/sdk/src/connect/", "packages/sdk/src/connect/backoff.ts", "packages/sdk/src/connect/socket.ts", "server/", "server/main.go"];
+const PATHS = [
+  "AGENTS.md",
+  "README.md",
+  "docs/",
+  "docs/pairing.md",
+  "docs/reconnect.md",
+  "docs/images/",
+  "docs/images/sidebar-right.png",
+  "packages/",
+  "packages/sdk/",
+  "packages/sdk/src/",
+  "packages/sdk/src/connect/",
+  "packages/sdk/src/connect/backoff.ts",
+  "packages/sdk/src/connect/socket.ts",
+  "server/",
+  "server/main.go",
+];
 /** The chat with these tabs open in its workbench. */
 const editing = (tab, { call = {}, watch = {}, steps, ...rest } = {}) => ({
   ...thread({
     steps: STEPS,
-    watch: { "desks.watch": bench(RETRY_ROW, tab), "documents.open": [opened(GUIDE, GUIDE_TEXT), opened("docs/sidebar.md", PICTURE_TEXT), opened(CODE, CODE_TEXT)], "files.watch": { cursor: "1", root: NYTE, files: PATHS }, "language.diagnostics": { diagnostics: [] }, ...watch },
+    watch: {
+      "desks.watch": bench(RETRY_ROW, tab),
+      "documents.open": [opened(GUIDE, GUIDE_TEXT), opened("docs/sidebar.md", PICTURE_TEXT), opened(CODE, CODE_TEXT)],
+      "files.watch": { cursor: "1", root: NYTE, files: PATHS },
+      "language.diagnostics": { diagnostics: [] },
+      ...watch,
+    },
     call: { "language.status": { servers: [{ name: "typescript-language-server", root: NYTE, state: "ready" }] }, "files.list": { files: PATHS }, ...call },
   }),
   ...rest,
-  steps: async (page) => { await openBench(page); await settle(page); await steps?.(page); },
+  steps: async (page) => {
+    await openBench(page);
+    await settle(page);
+    await steps?.(page);
+  },
 });
 const panel = (page) => page.locator("[data-editor-panel]");
 const inPanel = (name) => (page) => panel(page).getByRole("button", { name, exact: true });
@@ -84,7 +110,16 @@ const code = (scene) => ({ surface: "desktop-chat/Code editor commands", ...scen
 const wide = (page) => page.getByRole("button", { name: "Maximize workbench" }).click();
 
 const drop = (scene) => ({ surface: "desktop-chat/File tree drop", ...scene });
-const tree = (tab, steps, rest) => editing(tab, { ...rest, steps: async (page) => { await wide(page); await inPanel("Editor Sidebar")(page).click(); await settle(page); await steps?.(page); } });
+const tree = (tab, steps, rest) =>
+  editing(tab, {
+    ...rest,
+    steps: async (page) => {
+      await wide(page);
+      await inPanel("Editor Sidebar")(page).click();
+      await settle(page);
+      await steps?.(page);
+    },
+  });
 const row = (name) => (page) => panel(page).getByRole("treeitem", { name }).first();
 /** Picks a row up and carries it over a place without letting go. */
 const carry = async (page, from, to) => {
@@ -109,34 +144,105 @@ export default [
         "markdown.task": (page) => document(page).getByRole("checkbox").last(),
         "markdown.edit-diagram": inPanel("Edit Diagram"),
         "markdown.diagram-source": inPanel("Show Source"),
-        ...Object.fromEntries(["bold", "italic", "strike", "code", "undo", "redo", "line-break", "split-item", "indent", "next-cell", "typed-block", "typed-mark"].map((name) => [`markdown.${name}`, null])),
+        ...Object.fromEntries(
+          ["bold", "italic", "strike", "code", "undo", "redo", "line-break", "split-item", "indent", "next-cell", "typed-block", "typed-mark"].map((name) => [
+            `markdown.${name}`,
+            null,
+          ]),
+        ),
       },
     }),
   },
-  { ...editing(file(GUIDE), { height: 1180, steps: async (page) => { await inPanel("Edit Diagram")(page).click(); await settle(page); } }), ...markdown({ name: "markdown-document-edit-diagram", doc: "The source under the diagram can be edited." }) },
-  { ...editing(file(GUIDE), { height: 1180, steps: async (page) => { await inPanel("Show Source")(page).click(); await settle(page); } }), ...markdown({ name: "markdown-document-diagram-source", doc: "This source is read only." }) },
+  {
+    ...editing(file(GUIDE), {
+      height: 1180,
+      steps: async (page) => {
+        await inPanel("Edit Diagram")(page).click();
+        await settle(page);
+      },
+    }),
+    ...markdown({ name: "markdown-document-edit-diagram", doc: "The source under the diagram can be edited." }),
+  },
+  {
+    ...editing(file(GUIDE), {
+      height: 1180,
+      steps: async (page) => {
+        await inPanel("Show Source")(page).click();
+        await settle(page);
+      },
+    }),
+    ...markdown({ name: "markdown-document-diagram-source", doc: "This source is read only." }),
+  },
   {
     ...editing(file("docs/sidebar.md"), {}),
-    ...markdown({ name: "markdown-document-images", serve: (request) => (/\/api\/files\?.*sidebar-right/u.test(request.url()) ? { contentType: "image/png", body: WINDOW_PNG } : undefined) }),
+    ...markdown({
+      name: "markdown-document-images",
+      serve: (request) => (/\/api\/files\?.*sidebar-right/u.test(request.url()) ? { contentType: "image/png", body: WINDOW_PNG } : undefined),
+    }),
   },
 
   // Code editor commands
   {
     ...editing(file(CODE), {
-      steps: async (page) => { await wide(page); await settle(page); await panel(page).getByText("failures", { exact: true }).first().dblclick(); for (let more = 0; more < 2; more += 1) await page.keyboard.press("Meta+d"); await settle(page); },
+      steps: async (page) => {
+        await wide(page);
+        await settle(page);
+        await panel(page).getByText("failures", { exact: true }).first().dblclick();
+        for (let more = 0; more < 2; more += 1) await page.keyboard.press("Meta+d");
+        await settle(page);
+      },
     }),
     ...code({
       name: "code-editor-commands",
       doc: "Three occurrences selected at once, each with its own caret. These commands have no menu.",
-      actions: Object.fromEntries(["next-occurrence", "all-occurrences", "delete-line", "toggle-case", "line-above", "join-lines", "caret-per-line", "clone-caret", "clone-caret-tap", "add-caret"].map((name) => [`code-editor.${name}`, null])),
+      actions: Object.fromEntries(
+        [
+          "next-occurrence",
+          "all-occurrences",
+          "delete-line",
+          "toggle-case",
+          "line-above",
+          "join-lines",
+          "caret-per-line",
+          "clone-caret",
+          "clone-caret-tap",
+          "add-caret",
+        ].map((name) => [`code-editor.${name}`, null]),
+      ),
     }),
   },
 
   // File tree drop
-  { ...tree(file(CODE), async (page) => { await carry(page, row(/^README\.md/)(page), row(/^server/)(page)); }), ...drop({ name: "tree-drop", doc: "Let go over a folder to move the file there. Open tabs follow it.", actions: { "tree-drop.move": row(/^README\.md/) } }) },
-  { ...tree(file(CODE), async (page) => { await carry(page, row(/^README\.md/)(page), row(/^server/)(page)); await page.mouse.up(); await settle(page); }, { call: { "files.move": { error: "A file with that name is already there." } } }), ...drop({ name: "tree-drop-failed", doc: "The row goes back to where it was." }) },
   {
-    ...tree(file(CODE), async (page) => { await page.getByRole("button", { name: /^Restore/ }).click(); await settle(page); if (!(await row(/^README\.md/)(page).isVisible())) await inPanel("Editor Sidebar")(page).click(); await settle(page); await carry(page, row(/^README\.md/)(page), composer(page)); }, { width: 1680 }),
+    ...tree(file(CODE), async (page) => {
+      await carry(page, row(/^README\.md/)(page), row(/^server/)(page));
+    }),
+    ...drop({ name: "tree-drop", doc: "Let go over a folder to move the file there. Open tabs follow it.", actions: { "tree-drop.move": row(/^README\.md/) } }),
+  },
+  {
+    ...tree(
+      file(CODE),
+      async (page) => {
+        await carry(page, row(/^README\.md/)(page), row(/^server/)(page));
+        await page.mouse.up();
+        await settle(page);
+      },
+      { call: { "files.move": { error: "A file with that name is already there." } } },
+    ),
+    ...drop({ name: "tree-drop-failed", doc: "The row goes back to where it was." }),
+  },
+  {
+    ...tree(
+      file(CODE),
+      async (page) => {
+        await page.getByRole("button", { name: /^Restore/ }).click();
+        await settle(page);
+        if (!(await row(/^README\.md/)(page).isVisible())) await inPanel("Editor Sidebar")(page).click();
+        await settle(page);
+        await carry(page, row(/^README\.md/)(page), composer(page));
+      },
+      { width: 1680 },
+    ),
     surface: "desktop-chat/Composer",
     name: "composer-dragging-mention",
     doc: "Rows from the explorer light the frame and leave the placeholder as it was.",

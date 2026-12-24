@@ -1,6 +1,4 @@
-import {
-  ago, at, attachments, BACKOFF, button, call, child, composer, field, image, messages, MODELS, NYTE, open, PROMPT, refuse, REPLY, RETRY_ROW, RUNNING, said, shell, STEPS, thought, thread, turn, unfold,
-} from "../samples/chat.mjs";
+import { at, button, messages, open, PROMPT, refuse, REPLY, RUNNING, STEPS, thread, turn } from "../samples/chat.mjs";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
 const transcript = (scene) => ({ surface: "desktop-chat/Chat transcript", ...scene });

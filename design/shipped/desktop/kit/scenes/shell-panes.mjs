@@ -41,13 +41,22 @@ const write = async (page, text) => {
 };
 const send = (page) => page.keyboard.press("Enter");
 const start = (rest = {}) => shellWith({ ...rest, watch: { "desks.watch": grid([[newChat()]]), "models.watch": AGENTS, ...rest.watch } });
-const PICTURE = { name: "pane-layout.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64") };
+const PICTURE = {
+  name: "pane-layout.png",
+  mimeType: "image/png",
+  buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"),
+};
 const attach = (page) => page.locator('main input[type="file"]').first().setInputFiles(PICTURE);
 
 const talk = (value, rest = {}) => shellWith({ ...rest, watch: { "turns.watch": value, ...rest.watch } });
 const LONG = transcript(
   CHATS[1],
-  ["Reconnects hammer the server after sleep. Add backoff.", "Does it reset when the Mac wakes?", "What happens with no network at all?", "Log each wait so I can see it."].map((text, index) =>
+  [
+    "Reconnects hammer the server after sleep. Add backoff.",
+    "Does it reset when the Mac wakes?",
+    "What happens with no network at all?",
+    "Log each wait so I can see it.",
+  ].map((text, index) =>
     turn(
       `long_${String(index)}`,
       60 - index * 12,
@@ -57,11 +66,41 @@ const LONG = transcript(
   ),
 );
 const queued = (id, text, delivery = "queue") => ({ id: `entry_${id}`, delivery, text });
-const RUNNING = { ...LAYOUT, live: { run: "run_layout", items: [{ id: "live_1", kind: "text", text: "Both edges now share one resize handle. Next is the drag preview" }] } };
+const RUNNING = {
+  ...LAYOUT,
+  live: { run: "run_layout", items: [{ id: "live_1", kind: "text", text: "Both edges now share one resize handle. Next is the drag preview" }] },
+};
 const asking = (record) => talk(TALKS, { watch: { "desks.watch": showing("chat_release"), "activity.watch": { records: [{ ...ASK, ...record }] } } });
-const APPROVAL = { kind: "permission", title: "Run this command?", msg: "gh release create v0.4.4 --notes-file CHANGELOG.md", actions: [{ id: "allow", label: "Allow Once" }, { id: "deny", label: "Deny" }] };
-const QUESTION = { kind: "question", title: "Channel", questions: [{ header: "Channel", question: "Which channel should 0.4.4 go to?", options: [{ label: "Stable", description: "Everyone gets it today." }, { label: "Canary", description: "Only canary builds get it." }] }] };
-const SECRET = { kind: "secret", title: "GitHub token", msg: "Used to upload the release files.", url: "https://github.com/settings/tokens", actions: [{ id: "decline", label: "Decline" }] };
+const APPROVAL = {
+  kind: "permission",
+  title: "Run this command?",
+  msg: "gh release create v0.4.4 --notes-file CHANGELOG.md",
+  actions: [
+    { id: "allow", label: "Allow Once" },
+    { id: "deny", label: "Deny" },
+  ],
+};
+const QUESTION = {
+  kind: "question",
+  title: "Channel",
+  questions: [
+    {
+      header: "Channel",
+      question: "Which channel should 0.4.4 go to?",
+      options: [
+        { label: "Stable", description: "Everyone gets it today." },
+        { label: "Canary", description: "Only canary builds get it." },
+      ],
+    },
+  ],
+};
+const SECRET = {
+  kind: "secret",
+  title: "GitHub token",
+  msg: "Used to upload the release files.",
+  url: "https://github.com/settings/tokens",
+  actions: [{ id: "decline", label: "Decline" }],
+};
 const TRAY = [queued("q1", "Then run the layout tests."), queued("q2", "Update the board in design/ too.")];
 
 const aside = (id, text, rest = {}) => chat(id, text, 6, { parent: "chat_retry", side: true, ...rest });
@@ -69,8 +108,24 @@ const ASIDES = [aside("side_1", "What is jitter for?"), aside("side_2", "Does iO
 const asides = (list, talks = [], rest = {}) =>
   shellWith({
     ...rest,
-    watch: { "turns.watch": [...talks, ...list.map((one) => ({ when: { chat: one.id }, value: transcript(one, [turn(one.id, 7, one.title, "Yes. The iOS bridge imports `backoff.ts`, so a change there reaches the phone too.")]) })), ...TALKS], ...rest.watch },
-    call: { "chats.list": [{ when: { side: true }, value: { chats: list } }, { when: {}, value: { chats: [] } }], ...rest.call },
+    watch: {
+      "turns.watch": [
+        ...talks,
+        ...list.map((one) => ({
+          when: { chat: one.id },
+          value: transcript(one, [turn(one.id, 7, one.title, "Yes. The iOS bridge imports `backoff.ts`, so a change there reaches the phone too.")]),
+        })),
+        ...TALKS,
+      ],
+      ...rest.watch,
+    },
+    call: {
+      "chats.list": [
+        { when: { side: true }, value: { chats: list } },
+        { when: {}, value: { chats: [] } },
+      ],
+      ...rest.call,
+    },
   });
 const aloud = async (page) => {
   await page.keyboard.press("Meta+j");
@@ -101,16 +156,29 @@ export default [
   header("pane-header-several", {
     doc: "The pane without focus is dimmed.",
     server: TWO,
-    actions: { "pane-header.zoom": inPane(0, "Maximize Pane"), "pane-header.close": inPane(0, "Close Pane"), "pane-header.workbench": inPane(0, "Open workbench panel") },
+    actions: {
+      "pane-header.zoom": inPane(0, "Maximize Pane"),
+      "pane-header.close": inPane(0, "Close Pane"),
+      "pane-header.workbench": inPane(0, "Open workbench panel"),
+    },
   }),
   header("pane-header-zoomed", {
     server: shellWith({ watch: { "desks.watch": grid([[chatPane("chat_retry")], [chatPane("chat_cold")]], "pane_1") } }),
     actions: { "pane-header.zoom": button("Restore Pane") },
   }),
   header("pane-header-draft", { storage: HERE, server: start(), actions: { "pane-header.split-right": button("Split Right") } }),
-  header("pane-header-unknown", { doc: "The window has no row for this chat, so its title has no menu.", server: shellWith({ watch: { "desks.watch": showing("chat_gone") } }), actions: {} }),
+  header("pane-header-unknown", {
+    doc: "The window has no row for this chat, so its title has no menu.",
+    server: shellWith({ watch: { "desks.watch": showing("chat_gone") } }),
+    actions: {},
+  }),
   header("pane-header-child", {
-    server: talk(transcript(CHILD, [turn("paths", 13, "Read every place that dials the server.", "Three places dial it: `open.ts`, `relay.ts` and the iOS bridge. Only `open.ts` retries.")]), { watch: { ...chats([...CHATS, CHILD]), "desks.watch": showing("chat_paths") } }),
+    server: talk(
+      transcript(CHILD, [
+        turn("paths", 13, "Read every place that dials the server.", "Three places dial it: `open.ts`, `relay.ts` and the iOS bridge. Only `open.ts` retries."),
+      ]),
+      { watch: { ...chats([...CHATS, CHILD]), "desks.watch": showing("chat_paths") } },
+    ),
     actions: { "pane-header.back": button("Back to parent chat") },
   }),
   header("pane-header-renaming", {
@@ -125,18 +193,36 @@ export default [
     width: 1440,
     height: 900,
     storage: HERE,
-    server: start({ watch: { "desks.watch": grid([[chatPane("chat_retry"), chatPane("chat_cold")], [chatPane("chat_layout"), chatPane("chat_order")], [chatPane("chat_release"), newChat()]]) } }),
+    server: start({
+      watch: {
+        "desks.watch": grid([
+          [chatPane("chat_retry"), chatPane("chat_cold")],
+          [chatPane("chat_layout"), chatPane("chat_order")],
+          [chatPane("chat_release"), newChat()],
+        ]),
+      },
+    }),
     actions: { "pane-header.split-right": inPane(0, "Split Right"), "pane-header.split-down": inPane(0, "Split Down") },
   }),
   header("pane-header-no-folder", {
     doc: "A chat outside every folder has no workbench.",
-    server: talk(transcript(homeChat("trip", "Plan the Lisbon trip", 90), [turn("trip", 92, "Three days in Lisbon in May. What should I book first?", "Book the train to Sintra and the Gulbenkian. Both sell out in May.")]), { watch: { ...chats([...CHATS, homeChat("trip", "Plan the Lisbon trip", 90)]), "desks.watch": showing("chat_trip") } }),
+    server: talk(
+      transcript(homeChat("trip", "Plan the Lisbon trip", 90), [
+        turn("trip", 92, "Three days in Lisbon in May. What should I book first?", "Book the train to Sintra and the Gulbenkian. Both sell out in May."),
+      ]),
+      { watch: { ...chats([...CHATS, homeChat("trip", "Plan the Lisbon trip", 90)]), "desks.watch": showing("chat_trip") } },
+    ),
     actions: { "pane-header.menu": title("Plan the Lisbon trip") },
   }),
 
   menu("pane-menu", {
     steps: menuOf("Fix reconnect backoff"),
-    actions: { "pane-menu.pin": item("Pin Chat"), "pane-menu.rename": item("Rename Chat…"), "pane-menu.fork": item("Fork Chat"), "pane-menu.copy": item("Copy") },
+    actions: {
+      "pane-menu.pin": item("Pin Chat"),
+      "pane-menu.rename": item("Rename Chat…"),
+      "pane-menu.fork": item("Fork Chat"),
+      "pane-menu.copy": item("Copy"),
+    },
   }),
   menu("pane-menu-copy", {
     steps: async (page) => {
@@ -147,19 +233,36 @@ export default [
     actions: { "pane-menu.copy-title": item("Title"), "pane-menu.copy-folder": item("Folder Path"), "pane-menu.copy-id": item("Chat ID") },
   }),
   menu("pane-menu-pinned", {
-    server: shellWith({ watch: chats(CHATS.filter(({ id }) => id !== "chat_retry"), { pinned: [{ ...CHATS[1], pinned: true }] }) }),
+    server: shellWith({
+      watch: chats(
+        CHATS.filter(({ id }) => id !== "chat_retry"),
+        { pinned: [{ ...CHATS[1], pinned: true }] },
+      ),
+    }),
     steps: menuOf("Fix reconnect backoff"),
     actions: { "pane-menu.pin": item("Unpin Chat") },
   }),
   menu("pane-menu-subagent", {
     doc: "Subagent chats can't be pinned.",
-    server: talk(transcript(CHILD, [turn("paths", 13, "Read every place that dials the server.", "Three places dial it. Only `open.ts` retries.")]), { watch: { ...chats([...CHATS, CHILD]), "desks.watch": showing("chat_paths") } }),
+    server: talk(transcript(CHILD, [turn("paths", 13, "Read every place that dials the server.", "Three places dial it. Only `open.ts` retries.")]), {
+      watch: { ...chats([...CHATS, CHILD]), "desks.watch": showing("chat_paths") },
+    }),
     steps: menuOf("Read the retry paths"),
     actions: { "pane-menu.pin": item("Pin Chat") },
   }),
-  menu("pane-menu-running", { doc: "A working chat can't be forked here.", server: shellWith({ watch: { "desks.watch": showing("chat_layout") } }), steps: menuOf("Move the sidebar to any edge"), actions: { "pane-menu.rename": item("Rename Chat…") } }),
+  menu("pane-menu-running", {
+    doc: "A working chat can't be forked here.",
+    server: shellWith({ watch: { "desks.watch": showing("chat_layout") } }),
+    steps: menuOf("Move the sidebar to any edge"),
+    actions: { "pane-menu.rename": item("Rename Chat…") },
+  }),
   menu("pane-menu-no-folder", {
-    server: talk(transcript(homeChat("trip", "Plan the Lisbon trip", 90), [turn("trip", 92, "Three days in Lisbon in May. What should I book first?", "Book the train to Sintra and the Gulbenkian. Both sell out in May.")]), { watch: { ...chats([...CHATS, homeChat("trip", "Plan the Lisbon trip", 90)]), "desks.watch": showing("chat_trip") } }),
+    server: talk(
+      transcript(homeChat("trip", "Plan the Lisbon trip", 90), [
+        turn("trip", 92, "Three days in Lisbon in May. What should I book first?", "Book the train to Sintra and the Gulbenkian. Both sell out in May."),
+      ]),
+      { watch: { ...chats([...CHATS, homeChat("trip", "Plan the Lisbon trip", 90)]), "desks.watch": showing("chat_trip") } },
+    ),
     steps: async (page) => {
       await menuOf("Plan the Lisbon trip")(page);
       await item("Copy")(page).click();
@@ -179,7 +282,11 @@ export default [
       "pane-layout.previous": null,
     },
   }),
-  layout("pane-layout-loading", { doc: "The saved layout hasn't arrived. The launch splash covers this for up to 3 s.", server: { ...shellWith({}), watch: { ...shellWith({}).watch, "desks.watch": undefined } }, actions: {} }),
+  layout("pane-layout-loading", {
+    doc: "The saved layout hasn't arrived. The launch splash covers this for up to 3 s.",
+    server: { ...shellWith({}), watch: { ...shellWith({}).watch, "desks.watch": undefined } },
+    actions: {},
+  }),
   layout("pane-layout-resizing", {
     server: TWO,
     steps: async (page) => {
@@ -195,9 +302,18 @@ export default [
     server: shellWith({ watch: { "desks.watch": grid([[chatPane("chat_retry")], [chatPane("chat_cold")]], "pane_1") } }),
     actions: { "pane-layout.restore": null },
   }),
-  layout("pane-layout-drop-edge", { server: TWO, steps: dragOver("Order form validation", 1, 0.5, 0.9), actions: { "pane-layout.drop-edge": preview, "pane-layout.drop-cancel": null } }),
+  layout("pane-layout-drop-edge", {
+    server: TWO,
+    steps: dragOver("Order form validation", 1, 0.5, 0.9),
+    actions: { "pane-layout.drop-edge": preview, "pane-layout.drop-cancel": null },
+  }),
   layout("pane-layout-drop-center", { server: TWO, steps: dragOver("Order form validation", 1, 0.5, 0.5), actions: { "pane-layout.drop-center": preview } }),
-  layout("pane-layout-drop-refused", { doc: "Nothing shows over the pane that already has the chat.", server: TWO, steps: dragOver("Benchmark cold start", 1, 0.5, 0.5), actions: {} }),
+  layout("pane-layout-drop-refused", {
+    doc: "Nothing shows over the pane that already has the chat.",
+    server: TWO,
+    steps: dragOver("Benchmark cold start", 1, 0.5, 0.5),
+    actions: {},
+  }),
   layout("pane-layout-refused", {
     server: shellWith({ call: { "desks.change": { error: "conflict" } } }),
     steps: async (page) => {
@@ -207,7 +323,10 @@ export default [
     actions: {},
   }),
 
-  ghost("drag-ghost", { steps: dragOver("Order form validation", 0, 0.8, 0.5), actions: { "drag-ghost.follow": (page) => page.locator('div[aria-hidden="true"]', { hasText: /^Order form validation$/u }).last() } }),
+  ghost("drag-ghost", {
+    steps: dragOver("Order form validation", 0, 0.8, 0.5),
+    actions: { "drag-ghost.follow": (page) => page.locator('div[aria-hidden="true"]', { hasText: /^Order form validation$/u }).last() },
+  }),
 
   fresh("new-chat-screen", {
     storage: HERE,
@@ -232,7 +351,21 @@ export default [
     doc: "The strip of agents scrolls sideways, with faded edges.",
     width: 900,
     storage: HERE,
-    server: start({ watch: { "models.watch": { ...AGENTS, providers: [...AGENTS.providers, ...["Amp", "Devin", "Droid", "Grok", "Mistral Vibe"].map((name) => ({ ...AGENTS.providers.at(-1), id: name.toLowerCase().replaceAll(" ", "-"), name }))] } } }),
+    server: start({
+      watch: {
+        "models.watch": {
+          ...AGENTS,
+          providers: [
+            ...AGENTS.providers,
+            ...["Amp", "Devin", "Droid", "Grok", "Mistral Vibe"].map((name) => ({
+              ...AGENTS.providers.at(-1),
+              id: name.toLowerCase().replaceAll(" ", "-"),
+              name,
+            })),
+          ],
+        },
+      },
+    }),
     actions: { "new-chat.agent-strip": (page) => page.getByRole("group", { name: "Agents", exact: true }).locator("..") },
   }),
   fresh("new-chat-screen-no-provider", {
@@ -243,8 +376,20 @@ export default [
     actions: { "new-chat.answer-chat": (page) => page.getByRole("group", { name: "Answered By" }).getByRole("button", { name: "Chat", exact: true }) },
   }),
   fresh("new-chat-screen-offline", { storage: HERE, server: start({ state: hosted() }), steps: goAway, actions: {} }),
-  fresh("new-chat-screen-attaching", { storage: HERE, server: start(), serve: (request) => (request.method() === "POST" || request.method() === "PUT" ? null : undefined), steps: attach, actions: {} }),
-  fresh("new-chat-screen-attachment-error", { storage: HERE, server: start(), serve: (request) => (request.method() === "POST" || request.method() === "PUT" ? { status: 500, body: "The disk is full." } : undefined), steps: attach, actions: {} }),
+  fresh("new-chat-screen-attaching", {
+    storage: HERE,
+    server: start(),
+    serve: (request) => (request.method() === "POST" || request.method() === "PUT" ? null : undefined),
+    steps: attach,
+    actions: {},
+  }),
+  fresh("new-chat-screen-attachment-error", {
+    storage: HERE,
+    server: start(),
+    serve: (request) => (request.method() === "POST" || request.method() === "PUT" ? { status: 500, body: "The disk is full." } : undefined),
+    steps: attach,
+    actions: {},
+  }),
   fresh("new-chat-screen-sending", {
     storage: HERE,
     server: start(),
@@ -277,10 +422,23 @@ export default [
     },
     actions: {},
   }),
-  fresh("new-chat-screen-home", { doc: "No folder is chosen, so there is no branch.", server: start(), actions: { "new-chat.workspace": button("Workspace: Home") } }),
+  fresh("new-chat-screen-home", {
+    doc: "No folder is chosen, so there is no branch.",
+    server: start(),
+    actions: { "new-chat.workspace": button("Workspace: Home") },
+  }),
   fresh("new-chat-screen-worktree", {
     storage: HERE,
-    server: start({ call: { "git.refs": { branches: [{ name: "main", commit: "28a7e503" }, { name: "sidebar-edges", commit: "20fd7a77" }] } } }),
+    server: start({
+      call: {
+        "git.refs": {
+          branches: [
+            { name: "main", commit: "28a7e503" },
+            { name: "sidebar-edges", commit: "20fd7a77" },
+          ],
+        },
+      },
+    }),
     steps: async (page) => {
       await button("Branch: main")(page).click();
       await page.getByText("New Worktree").click();
@@ -290,7 +448,37 @@ export default [
   }),
 
   screen("chat-screen", {
-    server: talk(transcript(CHATS[1], [turn("cited", 16, "Reconnects hammer the server after sleep. Add backoff.", "The socket now waits 250 ms, then doubles up to 30 s, with jitter. The numbers follow [the AWS note on jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/).\n\n- `packages/sdk/src/connect/backoff.ts` holds the timing.\n- Two tests cover the reset.")], { runs: [{ id: "run_cited", status: "completed", created_at: ago(16), ended_at: ago(14), changes: { files: [{ path: "packages/sdk/src/connect/backoff.ts", status: "added", added: 48, removed: 0 }, { path: "packages/sdk/src/connect/open.ts", status: "modified", added: 12, removed: 31 }], added: 60, removed: 31 } }] })),
+    server: talk(
+      transcript(
+        CHATS[1],
+        [
+          turn(
+            "cited",
+            16,
+            "Reconnects hammer the server after sleep. Add backoff.",
+            "The socket now waits 250 ms, then doubles up to 30 s, with jitter. The numbers follow [the AWS note on jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/).\n\n- `packages/sdk/src/connect/backoff.ts` holds the timing.\n- Two tests cover the reset.",
+          ),
+        ],
+        {
+          runs: [
+            {
+              id: "run_cited",
+              status: "completed",
+              created_at: ago(16),
+              ended_at: ago(14),
+              changes: {
+                files: [
+                  { path: "packages/sdk/src/connect/backoff.ts", status: "added", added: 48, removed: 0 },
+                  { path: "packages/sdk/src/connect/open.ts", status: "modified", added: 12, removed: 31 },
+                ],
+                added: 60,
+                removed: 31,
+              },
+            },
+          ],
+        },
+      ),
+    ),
     actions: {
       "chat-screen.fork-entry": (page) => page.locator("main").getByRole("button", { name: /fork/iu }),
       "chat-screen.open-link": (page) => page.locator("main").getByRole("link", { name: "the AWS note on jitter" }),
@@ -309,20 +497,42 @@ export default [
     actions: { "chat-screen.sidechat-command": (page) => page.getByRole("option", { name: /sidechat/u }) },
   }),
   screen("chat-screen-host-menu", { steps: (page) => host(page).click(), actions: { "chat-screen.host": host } }),
-  screen("chat-screen-loading", { server: { ...shellWith({}), watch: { ...shellWith({}).watch, "turns.watch": undefined } }, steps: (page) => page.waitForTimeout(600), actions: {} }),
+  screen("chat-screen-loading", {
+    server: { ...shellWith({}), watch: { ...shellWith({}).watch, "turns.watch": undefined } },
+    steps: (page) => page.waitForTimeout(600),
+    actions: {},
+  }),
   screen("chat-screen-empty", { server: talk(transcript(CHATS[1], [])), actions: {} }),
-  screen("chat-screen-load-error", { server: talk({ $fails: "The chat's history can't be read." }, { call: { "chats.read": { error: "The chat's history can't be read." } } }), actions: { "chat-screen.retry": button("Try Again") } }),
+  screen("chat-screen-load-error", {
+    server: talk({ $fails: "The chat's history can't be read." }, { call: { "chats.read": { error: "The chat's history can't be read." } } }),
+    actions: { "chat-screen.retry": button("Try Again") },
+  }),
   screen("chat-screen-running", { server: talk(RUNNING, { watch: { "desks.watch": showing("chat_layout") } }), actions: {} }),
-  screen("chat-screen-stopping", { server: talk({ ...RUNNING, runs: [{ ...RUNNING.runs[0], status: "stopping" }] }, { watch: { ...chats([{ ...CHATS[0], status: "stopping" }, ...CHATS.slice(1)]), "desks.watch": showing("chat_layout") } }), actions: {} }),
+  screen("chat-screen-stopping", {
+    server: talk(
+      { ...RUNNING, runs: [{ ...RUNNING.runs[0], status: "stopping" }] },
+      { watch: { ...chats([{ ...CHATS[0], status: "stopping" }, ...CHATS.slice(1)]), "desks.watch": showing("chat_layout") } },
+    ),
+    actions: {},
+  }),
   screen("chat-screen-offline", { server: shellWith({ state: hosted() }), steps: goAway, actions: {} }),
   screen("chat-screen-approval", { server: asking(APPROVAL), actions: {} }),
   screen("chat-screen-secret", { server: asking(SECRET), actions: {} }),
   screen("chat-screen-question", { server: asking(QUESTION), actions: {} }),
-  screen("chat-screen-own-words", { doc: "The composer answers the question.", server: asking(QUESTION), steps: (page) => write(page, "Canary first, then stable on Monday"), actions: {} }),
+  screen("chat-screen-own-words", {
+    doc: "The composer answers the question.",
+    server: asking(QUESTION),
+    steps: (page) => write(page, "Canary first, then stable on Monday"),
+    actions: {},
+  }),
   screen("chat-screen-queued", { server: talk({ ...RUNNING, inbox: TRAY }, { watch: { "desks.watch": showing("chat_layout") } }), actions: {} }),
   screen("chat-screen-held", {
     doc: "The chat stopped with messages waiting. They stay here until you send them.",
-    server: talk({ ...transcript(CHATS[1], RETRY.turns, { inbox: [queued("s1", "Skip the jitter on the first try.", "steer"), ...TRAY] }), chat: { ...RETRY.chat, held: true }, runs: [{ ...RETRY.runs[0], status: "stopped" }] }),
+    server: talk({
+      ...transcript(CHATS[1], RETRY.turns, { inbox: [queued("s1", "Skip the jitter on the first try.", "steer"), ...TRAY] }),
+      chat: { ...RETRY.chat, held: true },
+      runs: [{ ...RETRY.runs[0], status: "stopped" }],
+    }),
     actions: {},
   }),
   screen("chat-screen-editing-queued", {
@@ -338,9 +548,26 @@ export default [
     server: shellWith({
       watch: {
         ...chats([...CHATS, { ...CHILD, status: "running", started_at: ago(3) }]),
-        "activity.watch": { records: [{ id: "job_canary", app: "job", state: "working", title: "pnpm canary --watch", chat: "chat_retry", run: "run_retry", actions: [{ id: "stop", label: "Stop" }] }] },
+        "activity.watch": {
+          records: [
+            {
+              id: "job_canary",
+              app: "job",
+              state: "working",
+              title: "pnpm canary --watch",
+              chat: "chat_retry",
+              run: "run_retry",
+              actions: [{ id: "stop", label: "Stop" }],
+            },
+          ],
+        },
       },
-      call: { "chats.list": [{ when: { side: true }, value: { chats: [] } }, { when: {}, value: { chats: [{ ...CHILD, status: "running", started_at: ago(3) }] } }] },
+      call: {
+        "chats.list": [
+          { when: { side: true }, value: { chats: [] } },
+          { when: {}, value: { chats: [{ ...CHILD, status: "running", started_at: ago(3) }] } },
+        ],
+      },
     }),
     actions: {},
   }),
@@ -358,16 +585,38 @@ export default [
     doc: "Only \u2318J and /sidechat open it.",
     server: asides(ASIDES),
     steps: aloud,
-    actions: { "side-chat.switch": inSide("Side Chats"), "side-chat.add-to-chat": inSide("Add to Chat"), "side-chat.archive": inSide("Archive Side Chat"), "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]') },
+    actions: {
+      "side-chat.switch": inSide("Side Chats"),
+      "side-chat.add-to-chat": inSide("Add to Chat"),
+      "side-chat.archive": inSide("Archive Side Chat"),
+      "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]'),
+    },
   }),
-  side("side-chat-new", { server: asides([]), steps: aloud, actions: { "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]'), "side-chat.switch": inSide("Side Chats") } }),
+  side("side-chat-new", {
+    server: asides([]),
+    steps: aloud,
+    actions: { "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]'), "side-chat.switch": inSide("Side Chats") },
+  }),
   side("side-chat-starting", { server: asides([]), steps: askAside, actions: {} }),
-  side("side-chat-failed", { doc: "The question is kept.", server: asides([], [], { call: { "chats.create": { error: "The host is out of disk space." } } }), steps: askAside, actions: { "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]') } }),
+  side("side-chat-failed", {
+    doc: "The question is kept.",
+    server: asides([], [], { call: { "chats.create": { error: "The host is out of disk space." } } }),
+    steps: askAside,
+    actions: { "side-chat.ask": (page) => panel(page).locator('[contenteditable="true"]') },
+  }),
   side("side-chat-no-reply", {
     doc: "Add to Chat waits: Available after a reply.",
-    server: asides([{ ...ASIDES[1], status: "running", started_at: ago(1) }], [
-      { when: { chat: "chat_side_2" }, value: transcript(ASIDES[1], [turn("side_2", 1, "Does iOS use the same timing?", "", { answer: undefined, work: {} })], { runs: [{ id: "run_side_2", status: "running", created_at: ago(1) }] }) },
-    ]),
+    server: asides(
+      [{ ...ASIDES[1], status: "running", started_at: ago(1) }],
+      [
+        {
+          when: { chat: "chat_side_2" },
+          value: transcript(ASIDES[1], [turn("side_2", 1, "Does iOS use the same timing?", "", { answer: undefined, work: {} })], {
+            runs: [{ id: "run_side_2", status: "running", created_at: ago(1) }],
+          }),
+        },
+      ],
+    ),
     steps: aloud,
     actions: { "side-chat.add-to-chat": inSide("Add to Chat") },
   }),
@@ -382,8 +631,21 @@ export default [
               benches: [
                 {
                   folder: NYTE,
-                  tabs: [{ id: "bench_side", kind: "side" }, { id: "bench_changes", kind: "changes", state: { scope: { kind: "uncommitted" } } }],
-                  layout: { root: { kind: "stack", id: "bench_stack", active: "bench_2", panes: [{ kind: "pane", id: "bench_1", content: "bench_side" }, { kind: "pane", id: "bench_2", content: "bench_changes" }] } },
+                  tabs: [
+                    { id: "bench_side", kind: "side" },
+                    { id: "bench_changes", kind: "changes", state: { scope: { kind: "uncommitted" } } },
+                  ],
+                  layout: {
+                    root: {
+                      kind: "stack",
+                      id: "bench_stack",
+                      active: "bench_2",
+                      panes: [
+                        { kind: "pane", id: "bench_1", content: "bench_side" },
+                        { kind: "pane", id: "bench_2", content: "bench_changes" },
+                      ],
+                    },
+                  },
                 },
               ],
             },
@@ -400,7 +662,20 @@ export default [
   }),
   side("side-chat-no-chat", {
     storage: HERE,
-    server: shellWith({ watch: { "desks.watch": { desks: [{ ...grid([[newChat()]]).desks[0], benches: [{ folder: NYTE, tabs: [{ id: "bench_side", kind: "side" }], layout: { root: { kind: "pane", id: "bench_pane", content: "bench_side" } } }] }] } } }),
+    server: shellWith({
+      watch: {
+        "desks.watch": {
+          desks: [
+            {
+              ...grid([[newChat()]]).desks[0],
+              benches: [
+                { folder: NYTE, tabs: [{ id: "bench_side", kind: "side" }], layout: { root: { kind: "pane", id: "bench_pane", content: "bench_side" } } },
+              ],
+            },
+          ],
+        },
+      },
+    }),
     steps: async (page) => {
       await button("Open workbench panel")(page).click();
       await page.waitForTimeout(400);

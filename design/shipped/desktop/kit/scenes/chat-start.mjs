@@ -1,6 +1,4 @@
-import {
-  ago, attachments, AWAY, bench, button, CHATS, child, composer, field, fresh, MANY_MODELS, messages, MODELS, NYTE, open, openBench, PROMPT, RETRY_ROW, RUNNING, SITE, STEPS, thread, turn, WITH_AGENTS, WORKSPACES,
-} from "../samples/chat.mjs";
+import { ago, AWAY, bench, button, child, composer, field, fresh, MANY_MODELS, MODELS, NYTE, open, openBench, RETRY_ROW, STEPS, thread, turn, WORKSPACES } from "../samples/chat.mjs";
 
 const settle = (page, ms = 400) => page.waitForTimeout(ms);
 const inComposer = (name) => (page) => composer(page).getByRole("button", { name, exact: typeof name === "string" });

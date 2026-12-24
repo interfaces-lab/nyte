@@ -1,4 +1,4 @@
-import { ago, chat, CHATS } from "../sample.mjs";
+import { chat, CHATS } from "../sample.mjs";
 import { BY_STATUS, MARKED, MARKED_RECORDS, OLDER, shellWith, sidebarView, siteChat, win } from "../samples/shell.mjs";
 
 const row = (page, title) => page.locator("nav").getByText(title, { exact: true });

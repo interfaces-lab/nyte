@@ -1,5 +1,5 @@
 // The middle of the Nyte Code window: panes and tabs, a file, its breadcrumbs, reviewing edits, diffs, find, problems.
-import { BACKOFF, BEFORE, button, caret, codeWindow, FILES, language, PATCH, refuse, SOCKET, TEXT } from "../samples/code.mjs";
+import { BACKOFF, BEFORE, button, caret, codeWindow, FILES, PATCH, refuse, SOCKET, TEXT } from "../samples/code.mjs";
 
 const DOC = "docs/reconnect.md";
 const entry = (page, path) => page.getByRole("treeitem").and(page.locator(`[data-item-path="${path}"]`));

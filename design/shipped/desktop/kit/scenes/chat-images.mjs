@@ -1,16 +1,27 @@
-import { attachments, button, CHART_PNG, field, image, messages, PROMPT, REPLY, STEPS, thread, turn } from "../samples/chat.mjs";
+import { attachments, button, CHART_PNG, image, messages, PROMPT, REPLY, STEPS, thread, turn } from "../samples/chat.mjs";
 
 const settle = (page, ms = 500) => page.waitForTimeout(ms);
 const sent = (rest) => thread({ turns: [turn("retry", 16, PROMPT, REPLY, { files: [image("reconnects.png")] })], steps: STEPS, serve: attachments, ...rest });
-const openViewer = async (page) => { await messages(page).getByRole("button", { name: "Preview reconnects.png" }).click(); await settle(page, 900); };
+const openViewer = async (page) => {
+  await messages(page).getByRole("button", { name: "Preview reconnects.png" }).click();
+  await settle(page, 900);
+};
 const viewer = (page) => page.getByRole("dialog");
 const inViewer = (name) => (page) => viewer(page).getByRole("button", { name, exact: typeof name === "string" });
 const chunk = (answer) => (request) => (/image-viewer\.deferred/u.test(request.url()) ? answer : attachments(request));
 
 const view = (scene) => ({ surface: "desktop-chat/Image viewer", ...scene });
 const mark = (scene) => ({ surface: "desktop-chat/Image markup", pictures: ["[data-image-markup]", '[aria-label="Drag Marked Image"] svg'], ...scene });
-const palette = (scene) => ({ surface: "desktop-chat/Ink and Size popover", pictures: ["[data-image-markup]", '[aria-label="Drag Marked Image"] svg'], ...scene });
-const openMarkup = async (page) => { await openViewer(page); await inViewer("Markup")(page).click(); await settle(page); };
+const palette = (scene) => ({
+  surface: "desktop-chat/Ink and Size popover",
+  pictures: ["[data-image-markup]", '[aria-label="Drag Marked Image"] svg'],
+  ...scene,
+});
+const openMarkup = async (page) => {
+  await openViewer(page);
+  await inViewer("Markup")(page).click();
+  await settle(page);
+};
 const stage = (page) => page.locator("[data-image-markup]");
 
 /** Drags through points given as shares of the drawing area. `hold` leaves the button down. */
@@ -28,9 +39,15 @@ const drawAll = async (page) => {
   await inViewer("Circle")(page).click();
   await drag(page, LOOP);
   await inViewer("Arrow")(page).click();
-  await drag(page, [[0.7, 0.25], [0.6, 0.42]]);
+  await drag(page, [
+    [0.7, 0.25],
+    [0.6, 0.42],
+  ]);
 };
-const openInk = async (page) => { await inViewer(/^Ink and Size/)(page).click(); await settle(page); };
+const openInk = async (page) => {
+  await inViewer(/^Ink and Size/)(page).click();
+  await settle(page);
+};
 const swatch = (name) => (page) => page.getByRole("group", { name: "Ink", exact: true }).getByRole("button", { name });
 
 export default [
@@ -41,7 +58,12 @@ export default [
       name: "image-viewer",
       doc: "Escape or a click outside closes it. Marks are lost without a question.",
       steps: openViewer,
-      actions: { "image-viewer.markup": inViewer("Markup"), "image-viewer.close": inViewer("Close Image Preview"), "image-viewer.close-key": null, "image-viewer.click-away": null },
+      actions: {
+        "image-viewer.markup": inViewer("Markup"),
+        "image-viewer.close": inViewer("Close Image Preview"),
+        "image-viewer.close-key": null,
+        "image-viewer.click-away": null,
+      },
     }),
   },
   { ...sent(), ...view({ name: "image-viewer-loading", serve: chunk(null), steps: openViewer }) },
@@ -84,7 +106,18 @@ export default [
       },
     }),
   },
-  { ...sent(), ...mark({ name: "image-markup-changed", steps: async (page) => { await openMarkup(page); await drawAll(page); await page.mouse.move(640, 20); await settle(page); } }) },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-changed",
+      steps: async (page) => {
+        await openMarkup(page);
+        await drawAll(page);
+        await page.mouse.move(640, 20);
+        await settle(page);
+      },
+    }),
+  },
   {
     ...thread({ steps: STEPS }),
     ...mark({
@@ -92,7 +125,10 @@ export default [
       serve: attachments,
       doc: "Opened from an attachment that is not sent yet.",
       steps: async (page) => {
-        await page.locator('input[type="file"]').last().setInputFiles([{ name: "reconnects.png", mimeType: "image/png", buffer: CHART_PNG }]);
+        await page
+          .locator('input[type="file"]')
+          .last()
+          .setInputFiles([{ name: "reconnects.png", mimeType: "image/png", buffer: CHART_PNG }]);
         await settle(page, 700);
         await button("Preview reconnects.png")(page).click();
         await settle(page, 900);
@@ -103,7 +139,25 @@ export default [
       actions: { "markup.replace-attachment": inViewer("Replace Attachment") },
     }),
   },
-  { ...sent(), ...mark({ name: "image-markup-drawing", doc: "The button is off until the mark is finished.", steps: async (page) => { await openMarkup(page); await inViewer("Highlighter")(page).click(); await drag(page, [[0.3, 0.5], [0.62, 0.48]], { hold: true }); } }) },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-drawing",
+      doc: "The button is off until the mark is finished.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await inViewer("Highlighter")(page).click();
+        await drag(
+          page,
+          [
+            [0.3, 0.5],
+            [0.62, 0.48],
+          ],
+          { hold: true },
+        );
+      },
+    }),
+  },
   {
     ...sent(),
     ...mark({
@@ -132,15 +186,123 @@ export default [
       },
     }),
   },
-  { ...sent(), ...mark({ name: "image-markup-erasing", doc: "Marks the eraser has touched fade, and go when it is lifted.", steps: async (page) => { await openMarkup(page); await drawAll(page); await inViewer("Eraser")(page).click(); await drag(page, [[0.72, 0.36], [0.6, 0.32]], { hold: true }); } }) },
-  { ...sent(), ...mark({ name: "image-markup-moving", doc: "Dragging pans the photo in its crop. So does holding Space.", steps: async (page) => { await openMarkup(page); await inViewer("Move")(page).click(); await page.mouse.move(640, 20); await settle(page); } }) },
-  { ...sent(), ...mark({ name: "image-markup-saving", serve: (request) => (request.method() === "PUT" ? null : attachments(request)), steps: async (page) => { await openMarkup(page); await drawAll(page); await inViewer("Add to Chat")(page).click(); await settle(page); } }) },
-  { ...sent(), ...mark({ name: "image-markup-error", serve: (request) => (request.method() === "PUT" ? { status: 507, contentType: "application/json", body: JSON.stringify({ message: "The disk is full." }) } : attachments(request)), steps: async (page) => { await openMarkup(page); await drawAll(page); await inViewer("Add to Chat")(page).click(); await settle(page, 900); } }) },
-  { ...sent(), ...mark({ name: "image-markup-keyboard", doc: "The ring is where Enter starts a mark.", steps: async (page) => { await openMarkup(page); await stage(page).focus(); await page.keyboard.press("Shift+ArrowLeft"); await page.keyboard.press("Shift+ArrowUp"); await page.keyboard.press("Enter"); for (let step = 0; step < 6; step += 1) await page.keyboard.press("Shift+ArrowRight"); await settle(page); } }) },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-erasing",
+      doc: "Marks the eraser has touched fade, and go when it is lifted.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await drawAll(page);
+        await inViewer("Eraser")(page).click();
+        await drag(
+          page,
+          [
+            [0.72, 0.36],
+            [0.6, 0.32],
+          ],
+          { hold: true },
+        );
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-moving",
+      doc: "Dragging pans the photo in its crop. So does holding Space.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await inViewer("Move")(page).click();
+        await page.mouse.move(640, 20);
+        await settle(page);
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-saving",
+      serve: (request) => (request.method() === "PUT" ? null : attachments(request)),
+      steps: async (page) => {
+        await openMarkup(page);
+        await drawAll(page);
+        await inViewer("Add to Chat")(page).click();
+        await settle(page);
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-error",
+      serve: (request) =>
+        request.method() === "PUT"
+          ? { status: 507, contentType: "application/json", body: JSON.stringify({ message: "The disk is full." }) }
+          : attachments(request),
+      steps: async (page) => {
+        await openMarkup(page);
+        await drawAll(page);
+        await inViewer("Add to Chat")(page).click();
+        await settle(page, 900);
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...mark({
+      name: "image-markup-keyboard",
+      doc: "The ring is where Enter starts a mark.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await stage(page).focus();
+        await page.keyboard.press("Shift+ArrowLeft");
+        await page.keyboard.press("Shift+ArrowUp");
+        await page.keyboard.press("Enter");
+        for (let step = 0; step < 6; step += 1) await page.keyboard.press("Shift+ArrowRight");
+        await settle(page);
+      },
+    }),
+  },
   { ...sent(), ...mark({ name: "image-markup-narrow", width: 640, doc: "At 640 px the tools wrap to two rows.", steps: openMarkup }) },
 
   // Ink and Size popover
-  { ...sent(), ...palette({ name: "ink-popover", steps: async (page) => { await openMarkup(page); await openInk(page); }, actions: { "ink-popover.ink": swatch("Green"), "ink-popover.size": (page) => page.getByRole("group", { name: "Size", exact: true }).getByRole("button", { name: "Bold" }) } }) },
-  { ...sent(), ...palette({ name: "ink-popover-eraser", doc: "The eraser has a size and no ink, so none is checked. Picking one goes back to the pen.", steps: async (page) => { await openMarkup(page); await inViewer("Eraser")(page).click(); await openInk(page); } }) },
-  { ...sent(), ...palette({ name: "ink-popover-move", doc: "Move has neither.", steps: async (page) => { await openMarkup(page); await inViewer("Move")(page).click(); await openInk(page); } }) },
+  {
+    ...sent(),
+    ...palette({
+      name: "ink-popover",
+      steps: async (page) => {
+        await openMarkup(page);
+        await openInk(page);
+      },
+      actions: {
+        "ink-popover.ink": swatch("Green"),
+        "ink-popover.size": (page) => page.getByRole("group", { name: "Size", exact: true }).getByRole("button", { name: "Bold" }),
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...palette({
+      name: "ink-popover-eraser",
+      doc: "The eraser has a size and no ink, so none is checked. Picking one goes back to the pen.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await inViewer("Eraser")(page).click();
+        await openInk(page);
+      },
+    }),
+  },
+  {
+    ...sent(),
+    ...palette({
+      name: "ink-popover-move",
+      doc: "Move has neither.",
+      steps: async (page) => {
+        await openMarkup(page);
+        await inViewer("Move")(page).click();
+        await openInk(page);
+      },
+    }),
+  },
 ];
