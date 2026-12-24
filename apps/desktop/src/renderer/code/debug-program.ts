@@ -200,6 +200,7 @@ export class DebugProgram {
   leave(): void {
     this.following.abort();
     clearTimeout(this.holding);
+    this.listeners.notify();
   }
 
   async end(): Promise<void> {
@@ -237,7 +238,11 @@ export class DebugProgram {
 
   /** Settles once the variables of the chosen frame are there, or can't be. */
   async listed(): Promise<void> {
-    while (this.state.variables.kind === "loading" && underDebugger(this.state)) {
+    while (
+      this.state.variables.kind === "loading" &&
+      underDebugger(this.state) &&
+      !this.following.signal.aborted
+    ) {
       await new Promise<void>((resolve) => {
         const stop = this.subscribe(() => {
           stop();
