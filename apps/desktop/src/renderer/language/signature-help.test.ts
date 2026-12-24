@@ -114,3 +114,13 @@ test("a late answer is dropped once the hints close, and nothing opens without a
   expect(view.requests).toHaveLength(1);
   expect(view.shown).toEqual([]);
 });
+
+test("a call that is closed before its hints come opens none", async () => {
+  const view = setup((position) => (position.character === 5 ? overloads : undefined));
+
+  view.help.typed("(");
+  view.moveTo({ line: 0, character: 6 });
+  view.help.typed(")");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(view.shown.filter((state) => state !== undefined)).toEqual([]);
+});
