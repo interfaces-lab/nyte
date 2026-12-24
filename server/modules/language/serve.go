@@ -275,6 +275,41 @@ func (s *Server) Show(files ...string) error {
 	return nil
 }
 
+// WithShown shows files for the duration of do and then closes any of them
+// that nothing else holds and no editor has open. Files kept by Show stay open.
+func (s *Server) WithShown(files []string, do func() error) error {
+	if len(files) == 0 {
+		return do()
+	}
+	var held []func()
+	release := func() {
+		for _, r := range held {
+			r()
+		}
+		s.in.syncing.Lock()
+		_ = s.in.tidy()
+		s.in.syncing.Unlock()
+	}
+	s.in.syncing.Lock()
+	for _, file := range files {
+		rel, ok := s.in.within(file)
+		if !ok {
+			s.in.syncing.Unlock()
+			release()
+			return fmt.Errorf("%s is outside %s, the root %s runs for", file, s.in.root, s.in.server.name)
+		}
+		held = append(held, s.l.keep(s.in.key, s.in, rel))
+		if _, err := s.in.show(rel); err != nil {
+			s.in.syncing.Unlock()
+			release()
+			return err
+		}
+	}
+	s.in.syncing.Unlock()
+	defer release()
+	return do()
+}
+
 // Text is a file's text as the server is shown it: as its editors share it
 // when it is under the server's root, and as it is on disk when it isn't.
 func (s *Server) Text(file string) (string, error) {
