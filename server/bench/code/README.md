@@ -4,12 +4,14 @@ Compares a coding agent that has Nyte's code engine (`nyte code ...` and the ski
 
 ## Arms
 
-- `none`: the agent as it is, with no engine skill.
-- `engine`: the same agent, model, prompt, server and `PATH`, with the engine's skill listed.
+- `none`: the agent with the setting `code.skill` off, so nothing tells it of the engine.
+- `engine`: the same agent, model, prompt, server and `PATH`, with `code.skill` as a new home has it, on.
 
-The arms differ in one thing, the skill, and `listSkill` in `skill.go` is the only code that makes them differ. `nyte code` is on the `PATH` in both arms, because every server puts its own `nyte` there (`server/internal/agentenv`); the `none` arm is never told. A `none` trial that calls it anyway shows in its `engine` count.
+The arms differ in that one setting, and `teach` in `skill.go` is the only code that makes them differ. On, the `code` extension (`packages/agent/src/extensions/code.ts`) lists the skill `nyte-code` and adds one prompt section that points at its `SKILL.md`, to Nyte's own loop, to Claude Code and to Codex. Off, it adds neither. `nyte code` is on the `PATH` in both arms, because every server puts its own `nyte` there (`server/internal/agentenv`); the `none` arm is never told.
 
-Today `listSkill` copies the folder given with `-skill` into the trial's copy, at `.claude/skills/<name>` for Claude Code and `.agents/skills/<name>` for Codex and Nyte's own agents. It needs nothing from the server, and holds only while the server lists the skill to no agent on its own. See the TODO there for what changes once the skill ships with the server.
+Before a trial's chat is made, both arms wait for `catalog.watch` to list the skill, the `none` arm then sets `code.skill` to false and waits for the catalog to drop it, and `settings.watch` must give the value the arm wants. A Claude Code or Codex chat keeps the prompt it started with, so the order matters. Each record holds what was confirmed: `code_skill`, `skill_listed`, and `skill`, the SHA-256 of the `SKILL.md` the server wrote in its home.
+
+The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code`.
 
 ## Tasks
 
@@ -34,19 +36,27 @@ A question passes only on the same set of `path:line`; precision and recall are 
 
 ## Measures
 
-One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `engine`, the `nyte code` calls by subcommand, with how many answered `unavailable` or `partial`; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits`; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
+One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits`; `skill_read`, whether a call read the skill's `SKILL.md`; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
 
-The summary gives each arm's means by task, by language and overall, then engine minus none, paired by task and repetition: the mean over tasks within a repetition, then the mean and standard deviation over the repetitions. In the tables `in` is `input` plus `cache_write` and `cached` is `cache_read`. Trials that failed as trials (the server didn't start, the provider refused the run) are counted and left out.
+`nyte code` commands are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each `nyte code` command with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
+
+- `engine`: the commands by the word after `nyte code`, whatever it is, so a new command needs no change here.
+- `exits`: the same by that word and exit code, as `refs 0`.
+- `complete`, `partial`, `unavailable`: the answers, exit 0, 4 and 5.
+- `misused`: exit 2, a command that couldn't run as given, as with a mistyped address or a name several symbols share.
+- `failed`: exit 1, as with a name no symbol has.
+
+The summary gives each arm's means by task, by language and overall, then engine minus none, paired by task and repetition: the mean over tasks within a repetition, then the mean and standard deviation over the repetitions. In the tables `in` is `input` plus `cache_write`, `cached` is `cache_read`, `0/4/5/2/1` counts the `nyte code` commands by exit code, and `skill` the trials that read the skill. Trials that failed as trials (the server didn't start, the provider refused the run) are counted and left out.
 
 ## Isolation and storage
 
 A trial never writes to the repository or to `~/.nyte`. It gets:
 
 - a copy at `<scratch>/copy`: `git clone --shared --no-checkout`, a sparse checkout of the task's folders at the pin, and the setup patch committed. It borrows the repository's objects, so it costs its working files: 5.4 MB for a Go task and 8.0 MB for a TypeScript task, made in 0.1 to 0.2 s.
-- for TypeScript, `node_modules` folders made of links: a dependency links to its real folder in the repository's pnpm store, and a workspace package links to the copy's own, so `tsc` and a language server read the copy's sources and never reach the repository's. Nothing is installed. The server runs with `pnpm_config_verify_deps_before_run=false`, because pnpm 12 otherwise installs the workspace before any script an agent runs.
+- `node_modules` folders made of links, at the root and in each package the copy has: a dependency links to its real folder in the repository's pnpm store, and a workspace package links to the copy's own, so `tsc` and a language server read the copy's sources and never reach the repository's. The server finds the TypeScript language server in the copy's `node_modules/.bin`. Nothing is installed. The server runs with `pnpm_config_verify_deps_before_run=false`, because pnpm 12 otherwise installs the workspace before any script an agent runs.
 - its own server on a new home at `<scratch>/home`, started and stopped by the bench: SIGTERM to the PID it started, then a wait.
 
-When a trial ends, the bench removes the copy, the home, the server's log and the folder Claude Code keeps for the copy's path under `~/.claude/projects`, and the scratch folder itself if nothing else is in it. It does the same before a trial, on a failure and on SIGINT, SIGTERM or SIGHUP; a server left by a killed bench is first asked to stop over its socket. The copy is always at the same path so that Go's build cache serves every trial, and the arm that goes first alternates by repetition. What persists: the `-out` file, Go's build cache, and whatever the agent's own CLI and the language servers cache for themselves.
+When a trial ends, the bench removes the copy, the home, the server's log, the shim's log and the folder Claude Code keeps for the copy's path under `~/.claude/projects`, and the scratch folder itself if nothing else is in it. It does the same before a trial, on a failure and on SIGINT, SIGTERM or SIGHUP; a server left by a killed bench is first asked to stop over its socket. The copy is always at the same path so that Go's build cache serves every trial, and the arm that goes first alternates by repetition. What persists: the `-out` file, Go's build cache, and whatever the agent's own CLI and the language servers cache for themselves (gopls under `~/Library/Caches/gopls`).
 
 ## Sign-in
 
@@ -58,28 +68,29 @@ Build into the scratch folder, never `/tmp`, and prove the checks:
 
 ```sh
 cd server
-sh scripts/build.sh -o ~/nyte-scratch/codebench/bin/nyte
-pnpm --dir ../packages/agent build && cp ../packages/agent/dist/* ~/nyte-scratch/codebench/bin/
-sh scripts/vt.sh go build -tags codebench -o ~/nyte-scratch/codebench/bin/codebench ./bench/code
+B=~/nyte-scratch/codebench/bin
+sh scripts/build.sh -o $B/nyte
+(cd ../packages/agent && sed "s#\"dist/#\"$B/#g" scripts/build.ts | node --input-type=module -)
+sh scripts/vt.sh go build -tags codebench -o $B/codebench ./bench/code
 cd ~/nyte-scratch/codebench
 bin/codebench -selfcheck -repo ~/Developer/nyte
 ```
 
-From a terminal, run both arms and read the comparison. One variant label pairs the arms:
+The agent's build goes beside `nyte`, where the server looks for it, and nothing is written into the checkout. From a terminal, run both arms and read the comparison. One variant label pairs the arms:
 
 ```sh
-bin/codebench -nyte bin/nyte -repo ~/Developer/nyte -arms none,engine -skill <the skill's folder> -reps 3 -variant <label> -out ~/nyte-scratch/codebench.jsonl
+bin/codebench -nyte bin/nyte -repo ~/Developer/nyte -reps 3 -variant <label> -out ~/nyte-scratch/codebench.jsonl
 bin/codebench -summary ~/nyte-scratch/codebench.jsonl
 rm -rf ~/nyte-scratch/codebench
 ```
 
-The baseline alone is `-arms none`, which needs no `-skill`. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,engine.jsonl`. `-tasks go-refs,ts-key` picks tasks, `-agent` the model, `-timeout` the agent's time for one trial (20 minutes). After a change to a check or to the counting, `-rescore old.jsonl -out new.jsonl -repo ~/Developer/nyte` judges the recorded trials again.
+One arm alone is `-arms none` or `-arms engine`. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,engine.jsonl`. `-tasks go-refs,ts-key` picks tasks, `-agent` the model, `-timeout` the agent's time for one trial (20 minutes). After a change to a check or to the counting, `-rescore old.jsonl -out new.jsonl -repo ~/Developer/nyte` judges the recorded trials again.
 
 A process an agent starts from a tool call dies when the call returns, so an agent starts the bench through `launchctl`. `launchctl submit` starts a job again every time it exits, which would run the benchmark again and spend the quota again, so the job removes itself when the bench ends, and hands the bench the SIGTERM that removing it early sends:
 
 ```sh
 cd ~/nyte-scratch/codebench
-launchctl submit -l ai.nyte.codebench -o $PWD/run.log -e $PWD/run.log -- /usr/bin/env PATH="$PATH" /bin/sh -c "$PWD/bin/codebench -nyte $PWD/bin/nyte -repo $HOME/Developer/nyte -arms none -reps 3 -variant base -out $HOME/nyte-scratch/codebench.jsonl & pid=\$!; trap \"kill -TERM \$pid\" TERM; wait \$pid; wait \$pid; launchctl remove ai.nyte.codebench"
+launchctl submit -l ai.nyte.codebench -o $PWD/run.log -e $PWD/run.log -- /usr/bin/env PATH="$PATH" /bin/sh -c "$PWD/bin/codebench -nyte $PWD/bin/nyte -repo $HOME/Developer/nyte -reps 3 -variant base -out $HOME/nyte-scratch/codebench.jsonl & pid=\$!; trap \"kill -TERM \$pid\" TERM; wait \$pid; wait \$pid; launchctl remove ai.nyte.codebench"
 tail -f run.log
 ```
 
@@ -93,4 +104,4 @@ sh scripts/vt.sh go test -race -tags codebench,ts_omit_peerapiserver ./bench/cod
 sh scripts/vt.sh golangci-lint run --build-tags codebench ./bench/code/
 ```
 
-The tests need no model. They cover the scoring, the counting, the paired difference, the engine arm's skill, cleanup after a server that never starts, and rescoring, which makes real copies of this repository.
+The tests need no model. They cover the scoring, the counting, the shim, the paired difference, the contamination flag, cleanup after a server that never starts, and rescoring, which makes real copies of this repository. The switch between the arms needs a real server and is proven by a run: a trial whose setting or catalog is not what its arm wants ends as an error.
