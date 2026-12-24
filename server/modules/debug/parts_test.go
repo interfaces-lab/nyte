@@ -170,6 +170,14 @@ func TestAPartThatBreaksOffIsNamedAndTheRestOfTheProgramIsStillDebugged(t *testi
 	differ(t, "the sessions left", sessions(t, owner, nil), []string{})
 }
 
+func TestAChoiceOfExceptionsTheAdapterWasGoneForIsNotAnsweredAsMade(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.fake": "drop setExceptionBreakpoints\nset a 1\n"})
+	owner := nytetest.New(t).Owner()
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("").Session.ID
+	owner.Call("debug.exceptions", params{"session": id, "stops": []string{"all"}}).AssertCode(api.CodeEnded)
+}
+
 func TestTheFirstPartToStopAnswersAPauseAndTheOthersAreLetGoOn(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
