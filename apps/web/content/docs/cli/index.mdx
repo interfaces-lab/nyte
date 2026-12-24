@@ -1,9 +1,9 @@
 ---
 title: Terminal client
-description: Interactive TUI chat, scripted print mode, server management, API calls, and port forwarding via the nyte CLI.
+description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, and port forwarding via the nyte CLI.
 ---
 
-Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, and forward ports.
+Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, and forward ports.
 
 | Command                        | Behavior                                              |
 | ------------------------------ | ----------------------------------------------------- |
@@ -11,6 +11,7 @@ Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and 
 | `nyte -p [options] <PROMPT>`   | Send one prompt, print the response, and exit         |
 | `nyte server <command>`        | Run, start, stop, and inspect the local server        |
 | `nyte api <command>`           | Call the running server API directly                  |
+| `nyte code <command>`          | Ask language servers where code is defined and used   |
 | `nyte forward [<HOST>:]<PORT>` | Forward a local port to a TCP port on the server host |
 | `nyte version`                 | Print the CLI version                                 |
 
@@ -123,6 +124,43 @@ nyte api call chats.send - < params.json
 ```
 
 `call` defaults to `{}` when params are omitted and reads JSON from stdin when passed `-`. Streaming methods such as `turns.watch` emit one JSON object per event until `Ctrl+C`; pass `--first` to print only the first event and exit (for example, `nyte api call terminals.watch --first`). Malformed requests exit with code `2`; all other failures exit with code `1`.
+
+## Code questions [#code]
+
+`nyte code` asks the language servers the Nyte server runs: gopls, a TypeScript server, rust-analyzer, clangd, sourcekit-lsp, or pyright, whichever serves the file. It needs a running server and never starts one.
+
+| Command                     | Behavior                                               |
+| --------------------------- | ------------------------------------------------------ |
+| `nyte code refs <SYMBOL>`   | List every place a symbol is used, and its declaration |
+| `nyte code def <SYMBOL>`    | Print where a symbol is defined                        |
+| `nyte code outline <FILE>`  | List the symbols a file declares                       |
+| `nyte code symbols <QUERY>` | Find symbols by part of their name path                |
+| `nyte code status [<PATH>]` | List the language servers for a file or a folder       |
+
+`<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place.
+
+Answers cover one folder: `--folder <DIR>`, else the nearest folder at or above the working directory that holds `.git`, else the working directory. Paths you give and paths printed are relative to the working directory.
+
+```sh
+$ nyte code refs codeCommand
+server/cli/cli.go:172:3 codeCommand(e),
+server/cli/code.go:113:6 declaration: func codeCommand(e *env) *cobra.Command {
+complete: 2 references in 2 files under .
+```
+
+`def` and `refs` print `<PATH>:<LINE>:<COLUMN>` and that line's text. `symbols` prints the place, the symbol's kind, and its name path. `outline` prints `<LINE>:<COLUMN>`, the kind, and the name path. Every answer ends with one line that says how much of the question was checked, and the exit code says the same:
+
+| Last line          | Exit code | Meaning                                                    |
+| ------------------ | --------- | ---------------------------------------------------------- |
+| `complete: ...`    | `0`       | Everything was checked; no rows means there are none       |
+| `partial: ...`     | `4`       | The rows stand, and the line names what was not checked    |
+| `unavailable: ...` | `5`       | Nothing was checked; the line says why, or what to install |
+
+Other failures exit with code `1`, such as a name no symbol has, and commands that can't run as given exit with code `2`.
+
+At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder. A command waits up to five minutes for a language server that starts cold.
+
+Agents learn the command from a skill, `nyte-code`, and from one line of their prompt that says when to read it. Nyte's own agent, Claude Code, and Codex are each given that line. The Code skill setting (`code.skill`) takes both away.
 
 ## Forward a port [#forward]
 
