@@ -250,6 +250,9 @@ func (q *query) spot(p placeParams) (string, *language.Server, span, *Answer, er
 	if err != nil {
 		return "", nil, span{}, nil, err
 	}
+	if err := q.present(file); err != nil {
+		return "", nil, span{}, nil, err
+	}
 	lines, err := q.lines(server, file)
 	if err != nil {
 		return "", nil, span{}, nil, err

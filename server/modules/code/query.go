@@ -265,6 +265,16 @@ func (q *query) gap(what, why string) {
 	q.gaps = append(q.gaps, Unchecked{What: what, Why: q.local(why)})
 }
 
+// present refuses a file that is not there: one neither on disk nor among
+// the documents an editor has open. A server asked about such a file answers
+// as if it were empty, which is not an answer about a file.
+func (q *query) present(file string) error {
+	if _, err := os.Stat(file); err == nil || slices.Contains(q.code.files.Open(q.folder), filepath.FromSlash(q.shown(file))) {
+		return nil
+	}
+	return &api.Error{Code: api.CodeNotFound, Message: q.shown(file) + " is not there"}
+}
+
 // shown is a file's path as an answer gives it: relative to the folder, with
 // slashes, or absolute when it is outside.
 func (q *query) shown(file string) string {
@@ -624,6 +634,9 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			return nil, &because, nil
 		}
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := q.present(file); err != nil {
 			return nil, nil, err
 		}
 		lines, err := q.lines(server, file)

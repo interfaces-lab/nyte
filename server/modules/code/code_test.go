@@ -563,3 +563,34 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Errorf("with a use in unsaved text, the references are\n%s\n%+v\nwant, complete,\n%s", strings.Join(rows(edited.References), "\n"), edited.Answer, strings.Join(want, "\n"))
 	}
 }
+
+func TestAFileThatIsNotThereIsNotFoundWhereverAPathIsAsked(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, packages)
+	lsptest.Install(t, dir, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+
+	// A server asked about a file that is not there answers as it does for an
+	// empty one, which would read as a complete answer with no rows.
+	for method, asked := range map[string]params{
+		"code.symbols":    {"folder": dir, "path": "lib/gone.ts"},
+		"code.definition": {"folder": dir, "path": "lib/gone.ts", "line": 1, "column": 1},
+		"code.references": {"folder": dir, "path": "lib/gone.ts", "line": 1, "column": 1},
+		"code.actions":    {"folder": dir, "path": "lib/gone.ts", "line": 1, "column": 1},
+	} {
+		if refused := owner.Call(method, asked).AssertCode(api.CodeNotFound).Err(); refused == nil || refused.Message != "lib/gone.ts is not there" {
+			t.Errorf("%s about a file that is not there was refused with %+v, want that lib/gone.ts is not there", method, refused)
+		}
+	}
+
+	// A file an editor still has open is there, though it is gone from disk.
+	opened := owner.Watch("documents.open", params{"folder": dir, "path": "app/other.ts"})
+	opened.Next()
+	if err := os.Remove(filepath.Join(dir, "app", "other.ts")); err != nil {
+		t.Fatal(err)
+	}
+	outline := owner.Call("code.symbols", params{"folder": dir, "path": "app/other.ts"}).Decode[listed]("")
+	if outline.Answer.State != code.Complete || len(outline.Symbols) != 1 || outline.Symbols[0].Name != "host" {
+		t.Errorf("the outline of a file that is open and gone from disk is %+v, %+v, want host, complete", outline.Symbols, outline.Answer)
+	}
+}

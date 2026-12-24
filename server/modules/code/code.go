@@ -285,6 +285,9 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 		if !server.Offers(outlines.method, outlines.capability) {
 			return symbolsResult{Answer: q.lacks(server, outlines)}, nil
 		}
+		if err := q.present(file); err != nil {
+			return symbolsResult{}, err
+		}
 		var found []symbol
 		err = q.asked(server, file, func() (err error) {
 			found, err = q.outline(server, file)
