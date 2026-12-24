@@ -450,6 +450,23 @@ func TestARunIsWholeRepetitionsWithTheFirstArmTurningAndTakesUpWhereItStopped(t 
 	}
 }
 
+func TestARecordIsWrittenWhenTheCutGoesThroughACharacter(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "records.jsonl")
+	// The last 2000 bytes start at the second byte of a three-byte character.
+	kept := strings.Repeat("a", 1998)
+	if err := appendRecord(path, record{Calls: []call{{Output: ending("before …" + kept)}}}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := readRecords(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := records[0].Calls[0].Output; got != kept {
+		t.Errorf("the record holds %d bytes that start %q, want the %d after the cut character", len(got), got[:min(8, len(got))], len(kept))
+	}
+}
+
 func TestANoneTrialThatRanNyteCodeIsFlagged(t *testing.T) {
 	t.Parallel()
 
