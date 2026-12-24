@@ -490,6 +490,9 @@ func readCPUProfile(in io.Reader) (sampled, error) {
 			if above, called = parent[id]; !called {
 				break
 			}
+			if len(calls) == len(profile.Nodes) {
+				return sampled{}, errors.New("it is not a .cpuprofile: a function in its tree of calls is under itself")
+			}
 			frame := profile.Nodes[at[id]].CallFrame
 			calls = append(calls, call{
 				function: cmp.Or(frame.FunctionName, "(anonymous)"),
