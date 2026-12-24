@@ -282,14 +282,23 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 			q.gap(each, server.Name()+" has no command known to list them")
 			continue
 		}
+		arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
+		if err != nil {
+			return depsResult{}, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
+		}
+		// Drop any edit the command sends: listing changes nothing.
+		answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
+		if err != nil {
+			return depsResult{}, err
+		}
+		if because != "" {
+			q.gap(each, because)
+			continue
+		}
 		if each == "vulnerabilities" {
-			found, why, err := q.vulnerabilities(server, row, manifest)
+			found, err := q.readVulnerabilities(server, row, manifest, answer)
 			if err != nil {
 				return depsResult{}, err
-			}
-			if why != "" {
-				q.gap(each, why)
-				continue
 			}
 			result.Vulnerabilities = found
 			if len(found) == 1 {
@@ -314,37 +323,20 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 	return result, nil
 }
 
-func (q *query) vulnerabilities(server *language.Server, row language.Operation, manifest string) ([]Vulnerability, string, error) {
-	arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
-	if err != nil {
-		return nil, "", fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
-	}
-	// Drop any edit the command sends: listing changes nothing.
-	answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
-	if err != nil || because != "" {
-		return nil, because, err
-	}
+func (q *query) readVulnerabilities(server *language.Server, row language.Operation, manifest string, answer jsontext.Value) ([]Vulnerability, error) {
 	found, err := vulnerabilityReaders[row.Reads](answer)
 	if err != nil {
-		return nil, "", fmt.Errorf("%s answered %s with what isn't a %s result: %w", server.Name(), row.Command, row.Reads, err)
+		return nil, fmt.Errorf("%s answered %s with what isn't a %s result: %w", server.Name(), row.Command, row.Reads, err)
 	}
 	for i := range found {
 		if found[i].At != nil {
 			found[i].At = &Site{q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})}
 		}
 	}
-	return found, "", nil
+	return found, nil
 }
 
 func (q *query) upgrades(server *language.Server, row language.Operation, manifest string) ([]Upgrade, string, error) {
-	arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
-	if err != nil {
-		return nil, "", fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
-	}
-	// Drop any edit the command sends: listing changes nothing.
-	if _, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments}); err != nil || because != "" {
-		return nil, because, err
-	}
 	// Upgrades are published asynchronously on the manifest once a project file is settled.
 	files, _, err := q.scope([]string{q.rel(filepath.Dir(manifest))})
 	if err != nil {

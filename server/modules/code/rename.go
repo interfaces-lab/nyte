@@ -124,28 +124,32 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	return result, err
 }
 
+func requestRename(ctx context.Context, server *language.Server, at place, newName, nothingMsg string) (*language.Edit, error) {
+	if string(server.Capability("renameProvider.prepareProvider")) == "true" {
+		able, err := server.Request(ctx, "textDocument/prepareRename", textDocPos(at))
+		if err != nil {
+			return nil, err
+		}
+		if able.Kind() == 'n' {
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: nothingMsg}
+		}
+	}
+	params := textDocPos(at)
+	params["newName"] = newName
+	answer, err := server.Request(ctx, renames.method, params)
+	if err != nil {
+		return nil, err
+	}
+	if answer.Kind() == 'n' {
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: nothingMsg}
+	}
+	return language.ReadEdit(answer)
+}
+
 func (q *query) renameAt(server *language.Server, at place, newName string) (*language.Edit, *Answer, error) {
 	var edit *language.Edit
-	err := q.askShowingOnRefusal(server, at.file, func() error {
-		if string(server.Capability("renameProvider.prepareProvider")) == "true" {
-			able, err := server.Request(q.ctx, "textDocument/prepareRename", textDocPos(at))
-			if err != nil {
-				return err
-			}
-			if able.Kind() == 'n' {
-				return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
-			}
-		}
-		params := textDocPos(at)
-		params["newName"] = newName
-		answer, err := server.Request(q.ctx, renames.method, params)
-		if err != nil {
-			return err
-		}
-		if answer.Kind() == 'n' {
-			return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
-		}
-		edit, err = language.ReadEdit(answer)
+	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
+		edit, err = requestRename(q.ctx, server, at, newName, server.Name()+" renames nothing at this place")
 		return err
 	})
 	if refused(err) {
