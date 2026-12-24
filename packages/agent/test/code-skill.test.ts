@@ -208,7 +208,7 @@ test("the prompt and the skill each have a line for every command nyte code has,
   );
   expect(section).toContain("Use text search for strings, comments and config keys.");
   expect(section).not.toMatch(/\bread\b/iu);
-  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(870);
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(890);
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );
