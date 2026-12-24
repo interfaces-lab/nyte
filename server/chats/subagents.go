@@ -2,10 +2,12 @@ package chats
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -100,9 +102,7 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 			return err
 		}
 		if run.Status.Live() {
-			p := *chat.Parent
-			p.Background, p.Reported = false, false
-			return store.SetParent(settle, tx, child, p)
+			return store.SetParent(settle, tx, child, store.Parent{Chat: chat.Parent.Chat, Run: call.work.run, Call: call.ID})
 		}
 		ended = true
 		awaited.Report, awaited.Outcome, err = report(settle, tx, run)
@@ -155,6 +155,18 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 				continue
 			case <-expired:
 			case <-ctx.Done():
+				// A Stop of the run marks the subagent stopping before it cancels
+				// the call, and the call then answers with how the subagent ended.
+				run, _, err := store.LatestRun(settle, c.store, child)
+				if err != nil {
+					return Awaited{}, err
+				}
+				if run.Status != store.RunQueued && run.Status != store.RunRunning && !errors.Is(context.Cause(ctx), api.ErrStopping) {
+					if _, err := c.stop(settle, run, stopOnTheWay); err != nil {
+						return Awaited{}, err
+					}
+					continue
+				}
 			}
 		}
 		return Awaited{Working: true}, c.background(settle, call, child)

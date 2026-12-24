@@ -1,7 +1,11 @@
 package chats_test
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"uuid"
 
@@ -96,7 +100,8 @@ func TestAStoppedAgentKeepsTheProcessesItLeftWorking(t *testing.T) {
 		t.Fatalf("stopping the run ended process %d, which its agent said goes on", process.Process.Pid)
 	default:
 	}
-	s.engine.Watch("runs.continue", params{"chat": s.chat}).Next().Equals("run.status", "running")
+	went := s.engine.Watch("runs.continue", params{"chat": s.chat, "model": params{"provider": "agent", "id": "before"}}).Next()
+	went.Equals("run.status", "running").Equals("model.id", "before")
 }
 
 func TestASubagentGivenMoreToDoReportsAgain(t *testing.T) {
@@ -154,5 +159,151 @@ func TestASubagentCutOffWithItsAgentFailsAndItsParentIsTold(t *testing.T) {
 	}
 	if len(history) != 3 {
 		t.Errorf("the parent's history has %d entries, want one report for the one subagent it was to hear from", len(history))
+	}
+}
+
+func TestAnAgentWaitingOnASubagentIsToldOnceThatARestartCutItOff(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	child := s.engine.Delegate(params{"chat": s.chat, "call": "c1", "task": "look"})
+	child.Reply("halfway")
+	s.engine.Delegate(params{"chat": s.chat, "task": "one of a workflow"})
+	s.engine.Delegate(params{"chat": child.Chat, "call": "n1", "task": "deeper"})
+
+	s.Restart()
+
+	told := enginetest.New(s.App).Claim()
+	told.Equals("chat.id", s.chat).Equals("run.id", s.held.ID)
+	if got := history(told); len(got) != 2 || !strings.Contains(got[1], "halfway") || !strings.Contains(got[1], "interrupted") {
+		t.Errorf("after the restart the agent's history is %q, want one report, that the subagent it waited on was interrupted", got)
+	}
+	if seen := s.read(child.Chat); len(seen.Runs) != 1 || len(seen.Inbox) != 0 {
+		t.Errorf("the subagent has runs %+v and inbox %+v, want nothing from the one inside it", seen.Runs, seen.Inbox)
+	}
+}
+
+func TestASubagentHearsFromTheBackgroundSubagentsOfItsAgent(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	child := s.delegating()
+	s.claims()
+	inner := s.engine.Delegate(params{"chat": child, "task": "look deeper", "background": true})
+	s.held.Reply("looked")
+	s.held.Finish()
+	s.engine.Claim().Equals("chat.id", s.chat)
+
+	inner.Reply("found it deeper")
+	inner.Finish()
+
+	told := s.engine.Claim()
+	told.Equals("chat.id", child)
+	if got := history(told); got[len(got)-1] != "user: found it deeper" {
+		t.Errorf("the subagent's history is %q, want it to end with the report", got)
+	}
+}
+
+func TestACommandAnAgentLeftRunningStartsARunAfterAStop(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	s.held.Reply("it is building")
+	s.stop()
+
+	printed := "compiling\n" + strings.Repeat("a line of output\n", 60_000) + "built"
+	s.engine.Call("runs.report", params{"chat": s.chat, "command": "make", "text": printed}).AssertOK()
+
+	if s.read(s.chat).Chat.Held {
+		t.Error("the command's report holds the chat")
+	}
+	told := history(s.engine.Claim())
+	last := told[len(told)-1]
+	if !strings.Contains(last, "$ make\ncompiling\n") || !strings.HasSuffix(last, "\nbuilt") || len(last) > 5<<10 {
+		t.Errorf("the run starts from %d bytes, %.60q to %q, want the first and last of what the command printed", len(last), last, last[max(0, len(last)-20):])
+	}
+}
+
+func TestAReportHeldByAStopGoesWithTheNextOne(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "")
+	s.claims()
+	first := s.engine.Delegate(params{"chat": s.chat, "task": "one", "background": true})
+	second := s.engine.Delegate(params{"chat": s.chat, "task": "two", "background": true})
+	first.Reply("one is done")
+	first.Finish()
+	s.stop()
+	if seen := s.read(s.chat); !seen.Chat.Held || len(seen.Inbox) != 1 {
+		t.Fatalf("after the stop the chat is held %t with inbox %+v, want the first report held", seen.Chat.Held, seen.Inbox)
+	}
+	second.Reply("two is done")
+	second.Finish()
+	if seen := s.read(s.chat); seen.Chat.Held || len(seen.Inbox) != 0 || len(seen.Runs) != 2 {
+		t.Errorf("the chat is held %t with inbox %+v and runs %+v, want a run with both reports", seen.Chat.Held, seen.Inbox, seen.Runs)
+	}
+}
+
+func TestAJobThatEndsAfterAStopBlocksNoOtherWork(t *testing.T) {
+	t.Parallel()
+
+	reported := func(s *scene, inner *enginetest.Run) {
+		inner.Reply("found it")
+		inner.Finish()
+	}
+	cases := []struct {
+		name    string
+		queued  bool
+		goesOn  func(s *scene, inner *enginetest.Run)
+		started bool
+	}{
+		{name: "a subagent's report starts a run", goesOn: reported, started: true},
+		{name: "its agent goes on by itself", goesOn: func(s *scene, _ *enginetest.Run) {
+			s.engine.Watch("runs.continue", params{"chat": s.chat}).Next()
+		}, started: true},
+		{name: "a message the owner's Stop held keeps a report waiting", queued: true, goesOn: reported},
+		{name: "a message the owner's Stop held keeps its agent from going on", queued: true, goesOn: func(s *scene, _ *enginetest.Run) {
+			s.engine.Call("runs.continue", params{"chat": s.chat}).AssertCode("conflict")
+		}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("go", "")
+			s.claims()
+			hold := filepath.Join(t.TempDir(), "hold")
+			if err := syscall.Mkfifo(hold, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s.held.Append(enginetest.ToolCall("c1", "shell", params{"command": "read go < '" + hold + "'", "background": true})).AssertOK()
+			s.held.Call("tools.call", params{"call": "c1"}).AssertOK()
+			inner := s.engine.Delegate(params{"chat": s.chat, "task": "look", "background": true})
+			if c.queued {
+				s.say("later", "queue")
+			}
+			s.stop()
+
+			watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+			if err := os.WriteFile(hold, []byte("go\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			watching.Until(func(j *nytetest.JSON) bool {
+				return slices.ContainsFunc(j.Decode[[]item]("inbox"), func(i item) bool { return strings.HasPrefix(i.Text, "[job ") })
+			}).Equals("chat.held", true).Count("runs", 1)
+
+			c.goesOn(s, inner)
+
+			if seen := s.read(s.chat); (len(seen.Runs) == 2) != c.started || seen.Chat.Held == c.started {
+				t.Errorf("the chat has runs %+v, held %t, want another run %t", seen.Runs, seen.Chat.Held, c.started)
+			}
+		})
 	}
 }

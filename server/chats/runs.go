@@ -16,7 +16,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-const holdReapGrace = time.Second
+const (
+	holdReapGrace = time.Second
+
+	reportHead = 1 << 10
+	reportTail = 3 << 10
+)
 
 type (
 	appendParams struct {
@@ -76,9 +81,10 @@ type (
 	}
 	continueParams struct {
 		api.Object
-		Chat       id.Chat   `json:"chat"`
-		After      *id.Entry `json:"after,omitzero" jsonschema:"where the chat must still stand; without it the run goes on from wherever the chat is"`
-		Background bool      `json:"background,omitzero" jsonschema:"the chat is a subagent's from runs.delegate, whose agent gave it more to do; its next report goes to the parent chat too"`
+		Chat       id.Chat      `json:"chat"`
+		Model      *store.Model `json:"model,omitzero" jsonschema:"what the work runs on; the chat's own unless given, which the owner may have changed since it began"`
+		After      *id.Entry    `json:"after,omitzero" jsonschema:"where the chat must still stand; without it the run goes on from wherever the chat is"`
+		Background bool         `json:"background,omitzero" jsonschema:"the chat is a subagent's from runs.delegate, whose agent gave it more to do; its next report goes to the parent chat too"`
 	}
 	reportParams struct {
 		api.Object
@@ -190,6 +196,9 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 		if chat.Head == nil || p.After != nil && *chat.Head != *p.After {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s isn't at the entry to continue from", p.Chat)
 		}
+		if chat.Held, err = stillHeld(ctx, tx, chat); err != nil {
+			return store.Run{}, store.Chat{}, err
+		}
 		if chat.Held {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s is held; can't continue while its inbox is held", p.Chat)
 		}
@@ -215,6 +224,7 @@ func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continuePa
 			}
 		}
 		run, startErr := start(ctx, tx, id.NewRun(), p.Chat, *chat.Head)
+		run.Model = p.Model
 		return run, chat, startErr
 	})
 	if err != nil {
@@ -499,14 +509,25 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 }
 
 // reportCommand tells a chat that a command its external agent left running has
-// ended, as ReportJob does for the server's own.
+// ended, as a background subagent's report does.
 func (c *Chats) reportCommand(ctx context.Context, _ api.Engine, p reportParams) (api.None, error) {
-	code, note := 0, "ended"
+	end, note := store.EndCompleted, "ended"
 	if p.Outcome == OutcomeError {
-		code, note = 1, "failed"
+		end, note = store.EndFailed, "failed"
 	}
-	job := Job{ID: id.NewTerminal(), Command: p.Command}
-	return api.None{}, c.ReportJob(ctx, p.Chat, job, code, fmt.Sprintf("[background command %s]\n$ %s\n%s", note, p.Command, p.Text))
+	printed := p.Text
+	if len(printed) > reportHead+reportTail {
+		head, _ := clip(printed, reportHead)
+		from, _ := tail(printed, reportTail)
+		printed = fmt.Sprintf("%s\n[… %d bytes cut …]\n%s", head, from-len(head), printed[from:])
+	}
+	return c.write(ctx, func(tx *store.Tx) error {
+		return tell(ctx, tx, p.Chat, store.Item{
+			ID: id.NewEntry(), Delivery: store.DeliverySteer, End: end,
+			Text: fmt.Sprintf("[background command %s]\n$ %s\n%s", note, p.Command, printed),
+			Job:  &Job{ID: id.NewTerminal(), Command: p.Command},
+		})
+	})
 }
 
 // keepRun leaves the processes a stopping run's hold names alone: the agent's

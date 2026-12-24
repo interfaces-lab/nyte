@@ -2446,6 +2446,10 @@
           "type": "object",
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
+            "model": {
+              "$ref": "#/$defs/store.Model",
+              "description": "what the work runs on; the chat's own unless given, which the owner may have changed since it began"
+            },
             "after": {
               "$ref": "#/$defs/id.Entry",
               "description": "where the chat must still stand; without it the run goes on from wherever the chat is"
@@ -2757,7 +2761,7 @@
           }
         }
       },
-      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.",
+      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs of the subagents it waits on, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and those subagents' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Subagents in the background go on, and each reports to the chat when it ends. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. A run that answered nothing, having saved nothing past the owner's messages and shown no text, is taken back: the run and those messages leave the chat, its path ends where it did before them, and the call answers with them in withdrawn, followed by the steers the owner sent to join the run, for the client to put back in its composer. A resend of their IDs changes nothing. When the run did answer, the steers the owner sent start the next run at once. Whatever else waits is then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run. A subagent's run is never taken back, and a Stop that answered conflict takes nothing back and holds every waiting message.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7086,7 +7090,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "456698dc655f",
+  "hash": "1804901aaa1e",
   "services": {
     "type": "object",
     "properties": {

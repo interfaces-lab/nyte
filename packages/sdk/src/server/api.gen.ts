@@ -2287,6 +2287,7 @@ export interface Methods {
   "runs.continue": {
     params: {
       chat: IdChat;
+      model?: StoreModel;
       after?: IdEntry;
       background?: boolean;
     };

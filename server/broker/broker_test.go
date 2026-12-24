@@ -456,7 +456,7 @@ func TestAForegroundDelegateAnswersWithTheChildsReport(t *testing.T) {
 	}
 }
 
-func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
+func TestStoppingAParentStopsFirstWhatItWaitsOn(t *testing.T) {
 	t.Parallel()
 
 	parent := connect(t).start("go", nil)
@@ -480,19 +480,20 @@ func TestStoppingAParentStopsWhatItDelegatedFirst(t *testing.T) {
 		}
 	}
 
-	for _, child := range []*turn{front, behind} {
-		if status := child.read().Runs[0].Status; status != "stopped" {
-			t.Errorf("when the parent read stopped, the delegated chat %s was %s", child.Chat, status)
-		}
+	if status := front.read().Runs[0].Status; status != "stopped" {
+		t.Errorf("when the parent read stopped, the subagent it waited on was %s", status)
 	}
 	stopped.End().AssertOK()
 
 	if got := waited.End().Decode[message]("entry.message"); got.Outcome != "stopped" || got.text() != "partial in front\n"+stoppedNote {
 		t.Errorf("the foreground delegate answered %s %q, want the stopped report", got.Outcome, got.text())
 	}
-	seen := parent.read()
-	if len(seen.Runs) != 1 || !seen.Chat.Held || len(seen.Inbox) != 1 || seen.Inbox[0].From != behind.Chat || seen.Inbox[0].Text != "partial behind\n"+stoppedNote {
-		t.Errorf("after the stop the parent has runs %+v, held %t and inbox %+v; want the one stopped run, and the background report held", seen.Runs, seen.Chat.Held, seen.Inbox)
+	if status := behind.read().Runs[0].Status; status != "running" {
+		t.Errorf("the background subagent is %s after the stop, want running", status)
+	}
+	behind.Finish()
+	if told := parent.next(); told.Chat != parent.Chat {
+		t.Errorf("the background report started a run in %s, want the parent %s", told.Chat, parent.Chat)
 	}
 }
 
@@ -641,15 +642,6 @@ func TestAReportSaysHowTheRunThatWroteItEnded(t *testing.T) {
 			ends: func(_, child *turn) { child.Reply("half done"); child.Fail("the model gave up") },
 			land: take,
 			want: []string{"failed"},
-		},
-		{
-			name: "a child stopped because its parent was",
-			ends: func(parent, child *turn) {
-				child.Reply("partial")
-				parent.owner.Call("runs.stop", params{"chat": parent.Chat, "run": parent.ID}).AssertOK()
-			},
-			land: func(parent *turn) { parent.owner.Call("inbox.deliver", params{"chat": parent.Chat}).AssertOK() },
-			want: []string{"stopped"},
 		},
 		{
 			name: "a child that reported, was sent more work and failed at it",

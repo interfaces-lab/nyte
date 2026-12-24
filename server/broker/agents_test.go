@@ -152,7 +152,7 @@ func TestAChatReachesOnlyTheSubagentsItStarted(t *testing.T) {
 	}
 }
 
-func TestStoppingTheRunThatSentWorkStopsTheSubagent(t *testing.T) {
+func TestStoppingTheRunThatSentWorkLeavesTheSubagentWorking(t *testing.T) {
 	t.Parallel()
 
 	r := connect(t)
@@ -168,8 +168,8 @@ func TestStoppingTheRunThatSentWorkStopsTheSubagent(t *testing.T) {
 	r.owner.Call("runs.stop", params{"chat": later.Chat, "run": later.ID}).AssertOK()
 
 	read := r.owner.Call("chats.read", params{"chat": child}).Decode[chatRead]("")
-	if last := read.Runs[len(read.Runs)-1]; last.Status != "stopped" {
-		t.Errorf("the subagent's run is %s once the run that sent it work stopped, want stopped", last.Status)
+	if last := read.Runs[len(read.Runs)-1]; last.Status != "running" {
+		t.Errorf("the subagent's run is %s once the run that sent it work stopped, want running", last.Status)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +70,65 @@ func TestAStoppingRunStartsNoAgentsTheStopMisses(t *testing.T) {
 		if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeEnded {
 			t.Errorf("%s while the run was stopping answered %v, want it refused as ended", tool, err)
 		}
+	}
+}
+
+func TestStoppingAReplyEndsOnlyTheSubagentsItWaitsOn(t *testing.T) {
+	t.Parallel()
+
+	for name, force := range map[string]bool{"stop": false, "force stop": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			awaited := s.delegating()
+			s.claims()
+			s.say("again", "")
+			s.claims()
+			parent := s.held
+
+			parent.Append(
+				enginetest.ToolCall("c1", "await", params{"chat": awaited}),
+				enginetest.ToolCall("c2", "delegate", params{"task": "in front"}),
+				enginetest.ToolCall("c3", "delegate", params{"task": "behind", "background": true}),
+			).AssertOK()
+			waits := parent.Watch("tools.call", params{"call": "c1"})
+			fronts := parent.Watch("tools.call", params{"call": "c2"})
+			front := s.engine.Claim()
+			parent.Call("tools.call", params{"call": "c3"}).AssertOK()
+			behind := s.engine.Claim()
+			inside := s.engine.Delegate(params{"chat": behind.Chat, "task": "deeper", "background": true})
+			s.Owner().Watch("turns.watch", params{"chat": awaited}).Until(func(j *nytetest.JSON) bool {
+				return !strings.Contains(string(j.Raw("chat.parent")), "background")
+			})
+
+			s.Owner().Call("runs.stop", params{"chat": s.chat, "run": parent.ID, "force": force}).AssertOK()
+
+			for call, answer := range map[string]*nytetest.Stream{awaited: waits, front.Chat: fronts} {
+				answer.End().JSON().Equals("entry.message.outcome", "stopped")
+				if got := s.read(call).Runs[0].Status; got != "stopped" {
+					t.Errorf("a subagent the reply waited on is %s, want it stopped", got)
+				}
+			}
+			behind.Reply("going on")
+
+			s.Owner().Call("runs.stop", params{"chat": behind.Chat, "run": behind.ID, "force": force}).AssertOK()
+			inside.Reply("found it")
+			inside.Finish()
+			woken := s.engine.Claim()
+			woken.Equals("chat.id", behind.Chat)
+			woken.Reply("all done")
+			woken.Finish()
+
+			told := s.engine.Claim()
+			told.Equals("chat.id", s.chat)
+			if got := history(told); got[len(got)-1] != "user: all done" {
+				t.Errorf("the parent's history is %q, want it to end with the report", got)
+			}
+			told.Finish()
+			if seen := s.read(s.chat); len(seen.Runs) != 3 || len(seen.Inbox) != 0 || seen.Chat.Held {
+				t.Errorf("the parent has runs %+v, held %t and inbox %+v, want the one report and its run", seen.Runs, seen.Chat.Held, seen.Inbox)
+			}
+		})
 	}
 }

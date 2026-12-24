@@ -3,6 +3,7 @@ package chats
 import (
 	"cmp"
 	"context"
+	"slices"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
@@ -73,6 +74,36 @@ func (c *Chats) ReportJob(ctx context.Context, chat id.Chat, job Job, code int, 
 		return dispatch(ctx, tx, chat)
 	})
 	return err
+}
+
+// tell gives a chat the report of what its agent left working, which starts a
+// run when none is going, unless the owner's Stop holds the chat.
+func tell(ctx context.Context, tx *store.Tx, chat id.Chat, report store.Item) error {
+	saved, err := requireChat(ctx, tx, chat)
+	if err != nil {
+		return err
+	}
+	if saved.Held, err = stillHeld(ctx, tx, saved); err != nil {
+		return err
+	}
+	if err := store.Enqueue(ctx, tx, chat, report); err != nil {
+		return err
+	}
+	return dispatchChat(ctx, tx, saved)
+}
+
+// stillHeld lifts a hold that only the reports of subagents and jobs wait
+// behind: they go with whatever the chat does next, and keep nothing else
+// waiting.
+func stillHeld(ctx context.Context, tx *store.Tx, chat store.Chat) (bool, error) {
+	if !chat.Held {
+		return false, nil
+	}
+	waiting, err := store.Inbox(ctx, tx, chat.ID)
+	if err != nil || slices.ContainsFunc(waiting, func(item store.Item) bool { return item.Job == nil && item.From == nil }) {
+		return true, err
+	}
+	return false, store.SetHeld(ctx, tx, chat.ID, false)
 }
 
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {

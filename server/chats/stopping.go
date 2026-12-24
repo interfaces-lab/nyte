@@ -125,6 +125,17 @@ func (c *Chats) Recover(ctx context.Context) error {
 			}
 		}
 		for i, run := range failed {
+			if run.Inner {
+				chat, err := requireChat(ctx, tx, run.Chat)
+				if err != nil {
+					return err
+				}
+				if !chat.Parent.Background && chat.Parent.Call != "" {
+					if err := reportLater(ctx, tx, chat); err != nil {
+						return err
+					}
+				}
+			}
 			if _, err := c.conclude(ctx, tx, run, conclusion{
 				outcome: store.RunFailed,
 				reason:  "interrupted: the server stopped while the run was running",
@@ -234,22 +245,28 @@ func (c *Chats) force(ctx context.Context, run id.Run) error {
 	}
 	c.mu.Unlock()
 
+	awaited, err := c.waitedOn(ctx, run)
+	for _, child := range awaited {
+		err = errors.Join(err, c.force(ctx, child.ID))
+	}
+	return err
+}
+
+// waitedOn lists the live runs of the subagents a run waits on, which end with
+// it. A background one goes on, as do the agents of a workflow, which no call
+// waits on. Each has a Stop of its own.
+func (c *Chats) waitedOn(ctx context.Context, run id.Run) ([]store.Run, error) {
 	delegated, err := store.ChildrenOfRun(ctx, c.store, run)
-	if err != nil {
-		return err
-	}
+	errs := []error{err}
+	var awaited []store.Run
 	for _, child := range delegated {
-		going, found, err := store.LiveRun(ctx, c.store, child.ID)
-		if err != nil {
-			return err
-		}
-		if found {
-			if err := c.force(ctx, going.ID); err != nil {
-				return err
-			}
+		live, found, err := store.LiveRun(ctx, c.store, child.ID)
+		errs = append(errs, err)
+		if found && !child.Parent.Background && (!live.Inner || child.Parent.Call != "") {
+			awaited = append(awaited, live)
 		}
 	}
-	return nil
+	return awaited, errors.Join(errs...)
 }
 
 var halting = func(*Chats, id.Run) {}
@@ -305,21 +322,11 @@ func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling,
 		return s, nil
 	}
 
-	delegated, err := store.ChildrenOfRun(ctx, c.store, run.ID)
+	awaited, err := c.waitedOn(ctx, run.ID)
 	errs := []error{err}
 	var first []*settling
-	for _, child := range delegated {
-		live, found, err := store.LiveRun(ctx, c.store, child.ID)
-		if err != nil || !found {
-			errs = append(errs, err)
-			continue
-		}
-		// An external agent goes on with the subagents no call waits on once its
-		// own turn is interrupted. Each has a Stop of its own.
-		if live.Inner && (child.Parent.Background || child.Parent.Call == "") {
-			continue
-		}
-		halted, err := c.halt(ctx, live, stopOnTheWay)
+	for _, child := range awaited {
+		halted, err := c.halt(ctx, child, stopOnTheWay)
 		if err != nil {
 			errs = append(errs, err)
 			continue

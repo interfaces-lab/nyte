@@ -2007,17 +2007,17 @@ func TestAStopEndsTheRunWhenItsCallerHangsUpWhileItsChildrenStop(t *testing.T) {
 
 	var children []string
 
+	parent.Append(enginetest.ToolCall("c1", "delegate", params{"task": "one"}), enginetest.ToolCall("c2", "delegate", params{"task": "two"})).AssertOK()
 	for _, call := range []string{"c1", "c2"} {
-		parent.Append(enginetest.ToolCall(call, "delegate", params{"task": "task " + call, "background": true})).AssertOK()
-		children = append(children, delegated(t, parent.Call("tools.call", params{"call": call})))
+		parent.Watch("tools.call", params{"call": call})
+		s.claims()
+		children = append(children, s.held.Chat)
 	}
 
-	s.claims()
-	s.held.Equals("chat.id", children[0])
 	s.held.Append(called("x", "wait")).AssertOK()
 
 	tool, _ := s.runs("x")
-	watching := s.Owner().Watch("turns.watch", params{"chat": children[0]})
+	watching := s.Owner().Watch("turns.watch", params{"chat": children[1]})
 	following := s.Owner().Watch("turns.watch", params{"chat": s.chat})
 	hangingUp := s.Owner().Dial()
 	hangingUp.Watch("runs.stop", params{"chat": s.chat, "run": parent.ID})
@@ -2028,7 +2028,7 @@ func TestAStopEndsTheRunWhenItsCallerHangsUpWhileItsChildrenStop(t *testing.T) {
 	tool.Answer(params{"output": "partial", "outcome": "stopped"})
 
 	following.Until(func(j *nytetest.JSON) bool { return j.Decode[[]run]("runs")[0].EndedAt != "" }).Equals("runs.0.status", "stopped")
-	s.Owner().Call("chats.read", params{"chat": children[1]}).JSON().Equals("runs.0.status", "stopped")
+	s.Owner().Call("chats.read", params{"chat": children[0]}).JSON().Equals("runs.0.status", "stopped")
 }
 
 func TestACompactionIsAnEntryTheNextRunIsHandedInOrder(t *testing.T) {

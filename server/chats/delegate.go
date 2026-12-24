@@ -178,21 +178,13 @@ func report(ctx context.Context, from store.Reader, run store.Run) (string, Outc
 }
 
 func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run store.Run) error {
-	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported {
+	if chat.Parent == nil || !chat.Parent.Background || chat.Parent.Reported || run.Status == store.RunStopped {
 		return nil
 	}
-	if run.Inner {
-		// A subagent of a subagent reports inside their agent, and no run of the
-		// parent's own could take the report up.
-		if parent, err := requireChat(ctx, tx, chat.Parent.Chat); err != nil || parent.Parent != nil {
-			return err
-		}
-	}
-	if run.Status == store.RunStopped {
-		parent, err := requireRun(ctx, tx, chat.Parent.Run)
-		if err != nil || !parent.Status.Stopping() {
-			return err
-		}
+	// A subagent of a subagent reports inside their agent, and no run of the
+	// parent's own could take the report up.
+	if parent, _, err := store.LatestRun(ctx, tx, chat.Parent.Chat); err != nil || parent.Inner {
+		return err
 	}
 	text, _, err := report(ctx, tx, run)
 	if err != nil {
@@ -202,14 +194,8 @@ func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run stor
 		return err
 	}
 	ended := store.EndFailed
-	switch run.Status {
-	case store.RunCompleted:
+	if run.Status == store.RunCompleted {
 		ended = store.EndCompleted
-	case store.RunStopped:
-		ended = store.EndStopped
 	}
-	if err := store.Enqueue(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID, End: ended}); err != nil || run.Status == store.RunStopped {
-		return err
-	}
-	return dispatch(ctx, tx, chat.Parent.Chat)
+	return tell(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID, End: ended})
 }

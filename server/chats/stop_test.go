@@ -130,11 +130,17 @@ func TestStoppingAParentStopsItsChildrenAtOnce(t *testing.T) {
 	events := make(chan string, 4*children)
 
 	var groups []int
+	var calls []params
 
 	for i := range children {
 		call := fmt.Sprintf("c%d", i)
-		parent.Append(enginetest.ToolCall(call, "delegate", params{"task": "task " + call, "background": true})).AssertOK()
-		delegated(t, parent.Call("tools.call", params{"call": call}))
+		calls = append(calls, enginetest.ToolCall(call, "delegate", params{"task": "task " + call}))
+	}
+	parent.Append(calls...).AssertOK()
+
+	for i := range children {
+		call := fmt.Sprintf("c%d", i)
+		parent.Watch("tools.call", params{"call": call})
 
 		fifo, follow := interrupted(t, call, events)
 		child := s.engine.Claim()
