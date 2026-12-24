@@ -295,14 +295,12 @@ type partResult struct {
 	found   []finding
 	counts  []string
 	failure string
-	server  *language.Server
 }
 
 type checkersRan struct {
 	findings []finding
 	checked  map[string]int
 	covered  map[string]bool
-	servers  []*language.Server
 }
 
 func (k *checking) run(files, asked []string) (checkersRan, error) {
@@ -344,9 +342,6 @@ func (k *checking) run(files, asked []string) (checkersRan, error) {
 
 	for i, p := range parts {
 		res := results[i]
-		if res.server != nil {
-			ran.servers = append(ran.servers, res.server)
-		}
 		what := p.row.Name
 		if p.row.Marker != "" {
 			what += " in " + q.rel(p.dir)
@@ -691,11 +686,12 @@ func (k *checking) serve(p *part) (partResult, error) {
 	if err != nil {
 		return partResult{}, err
 	}
+	q.hold(server)
 	if !server.Pulls(p.files[0]) {
-		return partResult{server: server, failure: q.lacks(server, checks).Reason}, nil
+		return partResult{failure: q.lacks(server, checks).Reason}, nil
 	}
 	if len(p.files) > checkLimit {
-		return partResult{server: server, failure: fmt.Sprintf("%s are over the %d a call checks with it", count(len(p.files), "file"), checkLimit)}, nil
+		return partResult{failure: fmt.Sprintf("%s are over the %d a call checks with it", count(len(p.files), "file"), checkLimit)}, nil
 	}
 	found := make([][]finding, len(p.files))
 	by := []string{p.row.Name}
@@ -719,11 +715,11 @@ func (k *checking) serve(p *part) (partResult, error) {
 	})
 	switch {
 	case q.ctx.Err() != nil:
-		return partResult{server: server}, q.ctx.Err()
+		return partResult{}, q.ctx.Err()
 	case err != nil:
-		return partResult{server: server, failure: firstLine(err.Error())}, nil
+		return partResult{failure: firstLine(err.Error())}, nil
 	}
-	return partResult{server: server, found: slices.Concat(found...)}, nil
+	return partResult{found: slices.Concat(found...)}, nil
 }
 
 func (q *query) disk(file string) []string {

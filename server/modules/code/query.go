@@ -77,6 +77,7 @@ type query struct {
 }
 
 type queryResources struct {
+	serversMu  sync.Mutex
 	servers    []*language.Server
 	dirKeys    map[dirRow]language.ProviderKey
 	texts      map[string][]string
@@ -131,8 +132,18 @@ func (q *query) fork() *query {
 	return &query{ctx: q.ctx, code: q.code, folder: q.folder, roots: q.roots, queryResources: q.queryResources}
 }
 
+func (q *query) hold(server *language.Server) {
+	q.serversMu.Lock()
+	q.servers = append(q.servers, server)
+	q.serversMu.Unlock()
+}
+
 func (q *query) done() {
-	for _, server := range q.servers {
+	q.serversMu.Lock()
+	servers := slices.Clone(q.servers)
+	q.servers = nil
+	q.serversMu.Unlock()
+	for _, server := range servers {
 		server.Release()
 	}
 }
@@ -210,7 +221,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	q.servers = append(q.servers, server)
+	q.hold(server)
 	return server, q.noteDeclarationUnused(server.Name())
 }
 

@@ -281,7 +281,6 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	if err != nil {
 		return checkResult{}, err
 	}
-	q.servers = append(q.servers, ran.servers...)
 	for name, n := range ran.checked {
 		tally.checked[name] += n
 	}
