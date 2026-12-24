@@ -238,21 +238,6 @@ func (s *Server) Request(ctx context.Context, method string, params any) (jsonte
 	return s.in.call(ctx, method, params)
 }
 
-// Checks says whether the server answers textDocument/diagnostic for any
-// file: it named a diagnosticProvider or registered the request, or its row
-// names languages it answers for without saying so.
-func (s *Server) Checks() bool {
-	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || len(s.in.server.diagnoses) > 0
-}
-
-// Diagnoses says whether the server answers textDocument/diagnostic for a
-// file with all it has to say about it: it named a diagnosticProvider or
-// registered the request, or its row says it answers for the file's language
-// without saying so.
-func (s *Server) Diagnoses(file string) bool {
-	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || slices.Contains(s.in.server.diagnoses, s.in.server.language(file))
-}
-
 // Release lets go of the server and closes, in it, the files it was shown
 // that nothing else holds and no editor has open.
 func (s *Server) Release() {

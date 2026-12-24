@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
@@ -143,10 +144,9 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.Equal(folder.Answer.Unchecked, want) {
 		t.Errorf("a check of the folder ends %+v, want it partial, without %+v and no word of go.mod", folder.Answer, want)
 	}
-	// A server that loads its root is shown a file it finds errors in before
-	// they are believed, and no other.
-	if shown, err := os.ReadFile(log); err != nil || string(shown) != filepath.Join(dir, "app", "main.go")+"\n" {
-		t.Errorf("gopls was shown %q (%v), want only the file it found an error in", shown, err)
+	// A file gopls has in a package it loaded is asked about as it is.
+	if shown, err := os.ReadFile(log); !os.IsNotExist(err) {
+		t.Errorf("gopls was shown %q (%v), want it shown nothing", shown, err)
 	}
 
 	manifest := check("go.mod")
@@ -182,6 +182,10 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 		"go/shape/shape.go": "package shape\n\ntype Size struct{ W, H int }\n\nfunc Area(size Size) int { return size.W * size.H }\n",
 		"go/cmd/main.go":    "package main\n\nimport \"example.com/shapes/shape\"\n\nfunc main() { println(shape.Area(2, 3)) }\n",
 		"go/cmd/other.go":   "package main\n\nvar unrelated = 1\n",
+		// Nothing gopls builds here has these: alone, one has errors it
+		// doesn't have beside the other, and one has none.
+		"go/tagged/main.go": "//go:build special\n\npackage main\n\nfunc main() { helper() }\n",
+		"go/tagged/help.go": "//go:build special\n\npackage main\n\nfunc helper() {}\n",
 	})
 	fakeServer(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
@@ -210,8 +214,12 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 	if !slices.Equal(folder.found(), want) || folder.Counts.Errors != 2 {
 		t.Errorf("a check of the folder finds\n%s\nwant\n%s", strings.Join(folder.found(), "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(folder.Checkers, []code.Checker{{Name: "gopls", Files: 3}, {Name: "typescript", Files: 2}}) || !same(folder.Answer, code.Answer{State: code.Complete, Checked: "5 files"}) {
-		t.Errorf("a check of the folder ran %+v and ends %+v, want gopls for 3 files and typescript for 2, complete", folder.Checkers, folder.Answer)
+	answer := code.Answer{State: code.Partial, Checked: "5 files", Unchecked: []code.Unchecked{{What: "2 files in go/tagged", Why: "in no package gopls builds here"}}}
+	if !slices.Equal(folder.Checkers, []code.Checker{{Name: "gopls", Files: 3}, {Name: "typescript", Files: 2}}) || !same(folder.Answer, answer) {
+		t.Errorf("a check of the folder ran %+v and ends %+v, want gopls for 3 files and typescript for 2, and %+v", folder.Checkers, folder.Answer, answer)
+	}
+	if built := check(params{"paths": []string{"go/cmd", "go/shape", "web"}}); !same(built.Answer, code.Answer{State: code.Complete, Checked: "5 files"}) {
+		t.Errorf("a check of what is built here ends %+v, want it complete", built.Answer)
 	}
 
 	// An error in text an editor has not saved is found, and one in a file
@@ -232,5 +240,175 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 	}
 	if !slices.Equal(later.found(), want) || later.Answer.State != code.Complete {
 		t.Errorf("after an unsaved edit and a write, the check finds\n%s\n%+v\nwant, complete,\n%s", strings.Join(later.found(), "\n"), later.Answer, strings.Join(want, "\n"))
+	}
+}
+
+func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":                "module example.com/fake\n",
+		"lib/host.go":           "def host\n",
+		"app/main.go":           "import ../lib/host.go\nuse host\nuse gone\n",
+		"other/one_module.go":   "def one\n",
+		"other/two_module.go":   "import one_module.go\nuse one\nuse lost\n",
+		"sys/port_foreign.go":   "use missing\n",
+		"tools/clean_tagged.go": "def tool\n",
+		"tools/gen_tagged.go":   "use nothing\n",
+	})
+	log := filepath.Join(t.TempDir(), "opened")
+	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
+	owner := nytetest.New(t).Owner()
+
+	first := owner.Call("code.check", params{"folder": dir})
+	got := first.Decode[checked]("")
+	want := []string{
+		"app/main.go:3:5 error fake undefined: undefined: gone | use gone",
+		"other/two_module.go:3:5 error fake undefined: undefined: lost | use lost",
+		"sys/port_foreign.go:1:5 error fake undefined: undefined: missing | use missing",
+	}
+	if !slices.Equal(got.found(), want) || got.Counts != (code.Counts{Errors: 3}) {
+		t.Errorf("the check finds\n%s\n%+v\nwant, and no more counted,\n%s", strings.Join(got.found(), "\n"), got.Counts, strings.Join(want, "\n"))
+	}
+	// This server answers for go.mod too, as one that names a
+	// diagnosticProvider does for every file it serves.
+	answer := code.Answer{State: code.Partial, Provider: "gopls", Checked: "6 files", Unchecked: []code.Unchecked{{What: "2 files in tools", Why: "in no package gopls builds here"}}}
+	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "gopls", Files: 6}}) {
+		t.Errorf("the check ends %+v with %+v, want %+v for 6 files", got.Answer, got.Checkers, answer)
+	}
+	// It is shown the file it refuses, and the first file of each folder it
+	// has files of in no package, which is when it loads a package for the
+	// folder if it can.
+	shown, err := os.ReadFile(log)
+	opened := strings.Join([]string{"sys/port_foreign.go", "other/one_module.go", "tools/clean_tagged.go", ""}, "\n")
+	if err != nil || strings.ReplaceAll(string(shown), dir+"/", "") != opened {
+		t.Errorf("gopls was shown\n%s(%v)\nwant\n%s", shown, err, opened)
+	}
+	again := owner.Call("code.check", params{"folder": dir})
+	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
+		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
+	}
+
+	alone := owner.Call("code.check", params{"folder": dir, "paths": []string{"tools/gen_tagged.go"}}).Decode[checked]("")
+	if want := (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in tools", Why: "in no package gopls builds here"}}}); !same(alone.Answer, want) || len(alone.Diagnostics) != 0 || alone.Counts != (code.Counts{}) {
+		t.Errorf("a check of the one file ends %+v with %+v, want %+v and nothing found", alone.Answer, alone.Counts, want)
+	}
+}
+
+func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"built/compile_flags.txt": "",
+		"built/bad.c":             "use gone\nwarn slow\n",
+		"built/good.c":            "def fine\n",
+		"built/quiet_silent.c":    "def unheard\n",
+		"loose/broken.h":          "use nothing\n",
+		"loose/whole.h":           "def whole\n",
+		"vendor/a/one.h":          "use nothing\n",
+		"vendor/b/two.h":          "use nothing\n",
+		"vendor/c/three.h":        "use nothing\n",
+		"vendor/c/d/four.h":       "use nothing\n",
+	})
+	fakeServer(t, dir, "clangd", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_PUBLISHES=1")
+	app := nytetest.New(t)
+	owner := app.Owner()
+
+	first := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/bad.c", "built/good.c", "loose"}})
+	got := first.Decode[checked]("")
+	if want := []string{"built/bad.c:1:5 error fake undefined: undefined: gone | use gone"}; !slices.Equal(got.found(), want) || got.Counts != (code.Counts{Errors: 1, Warnings: 1}) {
+		t.Errorf("the check finds %q and counts %+v, want %q, and a warning", got.found(), got.Counts, want)
+	}
+	// With no compile_flags.txt above it, clangd builds a file by guess: it
+	// is believed when it finds nothing wrong, and not when it finds errors.
+	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "3 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}}
+	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "clangd", Files: 3}}) {
+		t.Errorf("the check ends %+v with %+v, want %+v for 3 files", got.Answer, got.Checkers, answer)
+	}
+	again := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/bad.c", "built/good.c", "loose"}})
+	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
+		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
+	}
+	if clean := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/good.c", "loose/whole.h"}}).Decode[checked](""); !same(clean.Answer, code.Answer{State: code.Complete, Provider: "clangd", Checked: "2 files"}) {
+		t.Errorf("a check of what is clean ends %+v, want it complete for 2 files", clean.Answer)
+	}
+	// More than three folders left out for one reason are named by the one
+	// they are under.
+	vendored := owner.Call("code.check", params{"folder": dir, "paths": []string{"vendor"}}).Decode[checked]("")
+	if want := []code.Unchecked{{What: "4 files under vendor", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}; !slices.Equal(vendored.Answer.Unchecked, want) || len(vendored.Diagnostics) != 0 || vendored.Counts != (code.Counts{}) {
+		t.Errorf("a check of files in four folders that clangd builds by guess ends %+v with %+v, want %+v and nothing found", vendored.Answer, vendored.Counts, want)
+	}
+	if status := owner.Call("code.status", params{"folder": dir, "path": "built/good.c"}).Decode[served](""); len(status.Providers) != 1 || !offers(status.Providers[0], "check") {
+		t.Errorf("the provider of built/good.c is %+v, want clangd offering check", status.Providers)
+	}
+
+	// Text an editor has not saved is what the file is opened with, and the
+	// document stays as it is.
+	document := owner.Watch("documents.open", params{"folder": dir, "path": "built/good.c"})
+	owner.Call("documents.change", params{
+		"folder": dir, "path": "built/good.c", "version": document.Next().Decode[int]("version"),
+		"changes": []params{{"text": "use unsaved\n"}},
+	}).AssertOK()
+	for range 2 {
+		if unsaved := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/good.c"}}).Decode[checked](""); !slices.Equal(unsaved.found(), []string{"built/good.c:1:5 error fake undefined: undefined: unsaved | use unsaved"}) {
+			t.Errorf("a check of unsaved text finds %q, want the use of what nothing declares", unsaved.found())
+		}
+	}
+
+	// A file the provider publishes nothing for is not checked, once the
+	// wait for it is over. The waits of the calls before are over first.
+	app.Clock().Pass(time.Minute)
+	silent := make(chan checked)
+	go func() {
+		silent <- owner.Dial().Call("code.check", params{"folder": dir, "paths": []string{"built/quiet_silent.c"}}).Decode[checked]("")
+	}()
+	app.Clock().Pass(time.Minute)
+	if got, want := <-silent, (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in built", Why: "nothing from clangd in 30s"}}}); !same(got.Answer, want) || len(got.Checkers) != 0 {
+		t.Errorf("a check of a file clangd publishes nothing for ends %+v with %+v, want %+v", got.Answer, got.Checkers, want)
+	}
+}
+
+func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("clangd"); err != nil {
+		t.Skip("this machine has no clangd")
+	}
+	dir := tree(t, map[string]string{
+		"built/compile_flags.txt": "",
+		"built/sum.h":             "int sum(int a, int b);\n",
+		"built/sum.c":             "#include \"sum.h\"\n\nint sum(int a, int b) { return a + b; }\n",
+		"built/use.c":             "#include \"sum.h\"\n\nint twice(int a) { return sum(a, a, a); }\n",
+		// With no compile_flags.txt above them, these are built by guess.
+		"loose/part.h":  "counted total(counted a);\n",
+		"loose/whole.c": "int whole(void) { return 1; }\n",
+	})
+	owner := nytetest.New(t).Owner()
+	if status := owner.Call("code.status", params{"folder": dir, "path": "built/sum.c"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" || !offers(status.Providers[0], "check") {
+		t.Skipf("the clangd here doesn't start, or isn't one that checks: %+v", status.Providers)
+	}
+
+	first := owner.Call("code.check", params{"folder": dir})
+	got := first.Decode[checked]("")
+	// What clangd calls a finding is its own to word.
+	if want := "built/use.c:3:37 error clang typecheck_call_too_many_args: "; len(got.Diagnostics) != 1 || !strings.HasPrefix(got.found()[0], want) {
+		t.Errorf("the check finds\n%s\nwant one finding,\n%s", strings.Join(got.found(), "\n"), want)
+	}
+	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "4 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}}
+	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "clangd", Files: 4}}) {
+		t.Errorf("the check ends %+v with %+v, want %+v", got.Answer, got.Checkers, answer)
+	}
+	again := owner.Call("code.check", params{"folder": dir})
+	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
+		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
+	}
+
+	// A change to a header on disk is in the next check of what includes it,
+	// whether or not an editor has that open.
+	document := owner.Watch("documents.open", params{"folder": dir, "path": "built/sum.c"})
+	document.Next()
+	if err := os.WriteFile(filepath.Join(dir, "built", "sum.h"), []byte("int sum(int a, int b, int c);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := owner.Call("code.check", params{"folder": dir, "paths": []string{"built"}}).Decode[checked]("")
+	if want := "built/sum.c:3:5 error clang conflicting_types: "; len(later.Diagnostics) != 1 || !strings.HasPrefix(later.found()[0], want) || later.Answer.State != code.Complete {
+		t.Errorf("after the header changed, the check finds\n%s\n%+v\nwant one finding, complete,\n%s", strings.Join(later.found(), "\n"), later.Answer, want)
 	}
 }
