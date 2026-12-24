@@ -176,6 +176,7 @@ func newRoot(e *env) *cobra.Command {
 		codeCommand(e),
 		testCommand(e),
 		profileCommand(e),
+		debugCommand(e),
 		forwardCommand(e),
 		&cobra.Command{
 			Use:   "version",
