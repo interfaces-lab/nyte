@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { app, BrowserWindow } from "electron";
 
 // WARNING: without this, a hidden window's page runs at background priority and stalls on a busy machine.
@@ -17,9 +19,18 @@ async function press(webContents, { key, code, keyCode, text, modifiers }) {
   await webContents.executeJavaScript('document.dispatchEvent(new Event("renderer-key-pressed"))');
 }
 
+async function shoot(webContents, name) {
+  const { data } = await webContents.debugger.sendCommand("Page.captureScreenshot");
+
+  await writeFile(join(process.env.NYTE_SHOTS, `${name}.png`), data, "base64");
+  await webContents.executeJavaScript('document.dispatchEvent(new Event("renderer-shot-taken"))');
+}
+
 async function run({ path, motion }) {
+  const shots = process.env.NYTE_SHOTS !== undefined;
   const window = new BrowserWindow({
     show: false,
+    ...(shots ? { width: 1160, height: 760 } : {}),
     webPreferences: { backgroundThrottling: false, partition: crypto.randomUUID() },
   });
   const { webContents } = window;
@@ -38,8 +49,11 @@ async function run({ path, motion }) {
       ],
     });
     await devtools.sendCommand("Runtime.addBinding", { name: "rendererKey" });
+    if (shots) await devtools.sendCommand("Runtime.addBinding", { name: "rendererShot" });
     devtools.on("message", (_event, method, params) => {
-      if (method === "Runtime.bindingCalled") void press(webContents, JSON.parse(params.payload));
+      if (method !== "Runtime.bindingCalled") return;
+      if (params.name === "rendererShot") void shoot(webContents, params.payload);
+      else void press(webContents, JSON.parse(params.payload));
     });
 
     return { output: await webContents.executeJavaScript(`runFixture(${JSON.stringify(path)})`) };
