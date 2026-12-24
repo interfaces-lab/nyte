@@ -50,6 +50,8 @@ how many more --full prints. Then one last line says how it went:
   unavailable: ...  nothing ran, with why
 It counts the tests that failed, passed and were skipped, and names each
 runner with what it ran. A run where nothing failed prints that line alone.
+With --cover it is partial when tests that ended early, as at a panic, left
+their package unmeasured.
 No duration is printed, so the same tests print the same bytes.
 
 At most 100 rows are printed. The last line says when rows were left out, and

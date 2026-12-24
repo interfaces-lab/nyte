@@ -44,6 +44,9 @@ type report struct {
 	failures []failure
 	// cached names the suites whose results the runner took from its cache.
 	cached []string
+	// unmeasured names the suites that failed and wrote nothing of their
+	// coverage, which a run that measures it has from every other.
+	unmeasured []string
 	// running names the tests that began and had not ended where the results
 	// stop.
 	running []string

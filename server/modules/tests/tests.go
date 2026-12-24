@@ -723,6 +723,9 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	}
 
 	if a.p.Cover && !run.Stopped {
+		for _, suite := range got.unmeasured {
+			a.gap(cmp.Or(inFolder(suite), run.Folder), run.Runner+" wrote no coverage of its tests, which did not run to their end")
+		}
 		profile, err := os.Open(strings.ReplaceAll(u.row.Cover.Profile, "{tmp}", tmp))
 		if err != nil {
 			a.gap(run.Folder, run.Runner+" wrote no coverage profile")
