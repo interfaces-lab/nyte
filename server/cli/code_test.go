@@ -60,6 +60,7 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
+	writeTree(t, repo, map[string]string{"notes.txt": "words\n"})
 	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
