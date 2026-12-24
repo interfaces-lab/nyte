@@ -249,6 +249,9 @@ func debugCommand(e *env) *cobra.Command {
 			if moveWait < time.Second {
 				return debugAsked{}, usageFor(cmd, "--timeout is "+moveWait.String()+"; give at least 1s")
 			}
+			if count < 1 {
+				return debugAsked{}, usageFor(cmd, "--count is "+strconv.Itoa(count)+"; give a number from 1")
+			}
 			params := of(cmd, map[string]any{"session": args[0], "wait": int(math.Ceil(moveWait.Seconds()))})
 			if len(evals) > 0 {
 				params["evaluate"] = evals
@@ -308,6 +311,9 @@ func debugCommand(e *env) *cobra.Command {
 					return nil
 				},
 				func(cmd *cobra.Command, args []string) (debugAsked, error) {
+					if length < 0 {
+						return debugAsked{}, usageFor(cmd, "--bytes is "+strconv.Itoa(length)+"; give a number from 1")
+					}
 					params := of(cmd, map[string]any{"session": args[0], "expressions": args[1:]})
 					if cmd.Flags().Changed("frame") {
 						params["frame"] = frame
@@ -344,6 +350,9 @@ func debugCommand(e *env) *cobra.Command {
 					return nil
 				},
 				func(cmd *cobra.Command, args []string) (debugAsked, error) {
+					if length < 0 {
+						return debugAsked{}, usageFor(cmd, "--bytes is "+strconv.Itoa(length)+"; give a number from 1")
+					}
 					q := debugAsked{method: "debug.variables", params: of(cmd, map[string]any{"session": args[0]}), within: answerWithin, prints: "variables", id: args[0], frame: -1}
 					if len(args) == 2 {
 						index, err := strconv.Atoi(args[1])
@@ -379,6 +388,9 @@ func debugCommand(e *env) *cobra.Command {
 				"Sets a breakpoint at the line, in place of one already there, and prints\nevery breakpoint the program has: bound, moved to the line the adapter\nput it on, or not bound with why. --log makes it a logpoint, which prints\na hit each time the line runs and does not stop the program.",
 				"  Stop at a line only when a condition holds:\n    nyte debug break k3f9x2 price.go:23 --when 'i == 2'\n\n  Remove it:\n    nyte debug break k3f9x2 price.go:23 --remove",
 				id("a place"), func(cmd *cobra.Command, args []string) (debugAsked, error) {
+					if hits < 0 {
+						return debugAsked{}, usageFor(cmd, "--hits is "+strconv.Itoa(hits)+"; give a number from 1")
+					}
 					at, err := debugBreak(cmd, args[1])
 					if err != nil {
 						return debugAsked{}, err
