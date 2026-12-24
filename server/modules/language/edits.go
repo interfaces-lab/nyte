@@ -19,7 +19,7 @@ import (
 )
 
 type (
-	textEdit struct {
+	TextEdit struct {
 		Range   workspace.Span `json:"range"`
 		NewText string         `json:"newText"`
 	}
@@ -27,7 +27,7 @@ type (
 		kind     string
 		path, to string
 		version  *int
-		edits    []textEdit
+		edits    []TextEdit
 		options  changeOptions
 	}
 	changeOptions struct {
@@ -100,7 +100,7 @@ func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applie
 
 func changes(raw jsontext.Value) ([]change, error) {
 	var edit struct {
-		Changes         map[string][]textEdit `json:"changes"`
+		Changes         map[string][]TextEdit `json:"changes"`
 		DocumentChanges []struct {
 			Kind         string        `json:"kind"`
 			URI          string        `json:"uri"`
@@ -111,7 +111,7 @@ func changes(raw jsontext.Value) ([]change, error) {
 				URI     string `json:"uri"`
 				Version *int   `json:"version"`
 			} `json:"textDocument"`
-			Edits []textEdit `json:"edits"`
+			Edits []TextEdit `json:"edits"`
 		} `json:"documentChanges"`
 	}
 	if err := json.Unmarshal(raw, &edit); err != nil {
@@ -243,7 +243,7 @@ func (in *instance) step(ctx context.Context, c change, version string) error {
 // does: the last in the text first, and of those that start at the same
 // place, the one that ends last first, then the later in the list first, so
 // that inserts at one place keep their order.
-func ordered(edits []textEdit) []workspace.Edit {
+func ordered(edits []TextEdit) []workspace.Edit {
 	sequence := make([]workspace.Edit, len(edits))
 	for i, edit := range edits {
 		sequence[len(edits)-1-i] = workspace.Edit{Range: &edit.Range, Text: edit.NewText}

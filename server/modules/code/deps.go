@@ -345,7 +345,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 			continue
 		}
 		if err := q.settled(server, files[at:at+1]); refused(err) {
-			q.gap(each, said(err))
+			q.gap(each, refusalText(err))
 			continue
 		} else if err != nil {
 			return depsResult{}, err
@@ -395,7 +395,7 @@ func (c *Code) upgrade(ctx context.Context, _ api.Owner, p upgradeParams) (chang
 	if p.Module == "" || p.Version == "" {
 		return changed{}, &api.Error{Code: api.CodeBadRequest, Message: "give the module and the version to ask for; code.deps lists the newest of each"}
 	}
-	return c.depend(ctx, p.manifestParams, p.planParams, "upgrade", map[string]any{"module": p.Module, "version": p.Version})
+	return c.depend(ctx, p.manifestParams, p.planParams, "upgrade", map[string]any{"spec": p.Module + "@" + p.Version})
 }
 
 func (c *Code) tidy(ctx context.Context, _ api.Owner, p tidyParams) (changed, error) {

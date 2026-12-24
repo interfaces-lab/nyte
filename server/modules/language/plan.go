@@ -34,6 +34,32 @@ func ReadEdit(raw jsontext.Value) (*Edit, error) {
 	return &Edit{steps: steps}, err
 }
 
+// EditFromPlanned builds an Edit for the planned changes without a JSON
+// round-trip, leaving the version nil and computing each file's final spans
+// from diff.
+func EditFromPlanned(planned []Planned, diff func(before, after string) []TextEdit) (*Edit, []Planned) {
+	out := slices.Clone(planned)
+	steps := make([]change, 0, len(out))
+	for i, file := range out {
+		if file.Gone {
+			out[i].Spans = nil
+			steps = append(steps, change{kind: deleteFile, path: file.File})
+			continue
+		}
+		if file.Made {
+			steps = append(steps, change{kind: createFile, path: file.File})
+		}
+		edits := diff(file.Before, file.After)
+		spans := make([]workspace.Span, len(edits))
+		for j, e := range edits {
+			spans[j] = e.Range
+		}
+		out[i].Spans = spans
+		steps = append(steps, change{kind: editText, path: file.File, edits: edits})
+	}
+	return &Edit{steps: steps}, out
+}
+
 // Empty says the edit changes nothing: it has no change in it.
 func (e *Edit) Empty() bool { return len(e.steps) == 0 }
 

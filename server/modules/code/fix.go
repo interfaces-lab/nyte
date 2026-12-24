@@ -70,7 +70,7 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 		items, because, err = q.pulled(server, file)
 	}
 	if refused(err) {
-		because, err = said(err), nil
+		because, err = refusalText(err), nil
 	}
 	if err != nil || because != "" {
 		return nil, span{}, "", because, err
@@ -238,16 +238,13 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 			continue
 		}
 		if err := s.ready(server, by[server]); refused(err) {
-			q.skipFiles("", by[server], said(err))
+			q.skipFiles("", by[server], refusalText(err))
 			asks = slices.DeleteFunc(asks, func(ask asked) bool { return ask.server == server })
 		} else if err != nil {
 			return changed{}, err
 		}
 	}
-	joined, err := language.ReadEdit(jsontext.Value(`{"changes": {}}`))
-	if err != nil {
-		return changed{}, err
-	}
+	joined := &language.Edit{}
 	done, refusals := 0, map[string][]string{}
 	for _, ask := range asks {
 		edit, why, err := s.each(ask.server, ask.file)
@@ -383,10 +380,10 @@ func (q *query) unparsed(server *language.Server, file string, items []jsontext.
 // offers no action there and the file is as it should be, and otherwise the
 // edit or why there is none.
 func (q *query) one(d doing) (*language.Edit, string, error) {
-	edit, stopped, err := q.made(&d)
+	m, stopped, err := q.made(d)
 	switch {
 	case err != nil || stopped == nil:
-		return edit, "", err
+		return m.edit, "", err
 	case stopped.nothing:
 		why, err := q.unparsed(d.server, d.file, d.findings)
 		return nil, why, err
@@ -407,9 +404,9 @@ func (c *Code) format(ctx context.Context, _ api.Owner, p filesParams) (changed,
 			if err != nil {
 				return nil, "", err
 			}
-			answer, err := server.Request(q.ctx, formats, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "options": indented(text, server.Formatting())})
+			answer, err := server.Request(q.ctx, formats, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "options": formattingOptions(text, server.Formatting())})
 			if refused(err) {
-				return nil, said(err), nil
+				return nil, refusalText(err), nil
 			}
 			if err != nil || answer.Kind() != '[' {
 				return nil, "", err
