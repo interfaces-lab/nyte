@@ -133,10 +133,11 @@ func (s *Server) Places() string {
 	return s.in.server.places.outside
 }
 
-// Placed says whether a file is in a project the server has loaded. A
-// server that loads its root has a file in none when nothing it builds
-// there includes the file, and may load a project for a file only once it
-// is shown the file.
+// Placed says whether a file is in a project the server has loaded. A server
+// may resolve placement by folder rather than per-file build conditions, so a
+// file excluded from the build can still count as placed when a sibling in its
+// folder is built; callers must not take Placed as proof the file itself was
+// built. A server may load a project only after being shown the file.
 func (s *Server) Placed(ctx context.Context, file string) (bool, error) {
 	places := s.in.server.places
 	answer, err := s.in.call(ctx, "workspace/executeCommand", map[string]any{
