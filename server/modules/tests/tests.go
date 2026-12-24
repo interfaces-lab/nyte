@@ -219,6 +219,8 @@ type asking struct {
 	result runResult
 	// measured says the file whose missed lines were asked for was measured.
 	measured bool
+	// selected says a test that has a name to select it by ran.
+	selected bool
 	// rows are the rows tried, those the folder declares first, and
 	// untested the packages it says have no tests.
 	rows     []Runner
@@ -321,6 +323,13 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 	}
 
 	r := &a.result
+	// A name no test has is most often one mistyped, and no test of it
+	// passed. Some runners say so, and others skip every test or run none.
+	if p.Run != "" && len(r.Runs) > 0 && len(r.Failures) == 0 && !a.selected {
+		for _, asked := range a.p.Paths {
+			a.gap(path.Clean(filepath.ToSlash(asked)), "no test that "+p.Run+" matches ran")
+		}
+	}
 	slices.SortFunc(r.Failures, func(x, y Failure) int {
 		return cmp.Or(cmp.Compare(x.Path, y.Path), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Column, y.Column), cmp.Compare(x.Suite, y.Suite), cmp.Compare(x.Name, y.Name), cmp.Compare(x.Message, y.Message))
 	})
@@ -691,6 +700,7 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	}
 	suites := map[string]*Suite{}
 	for _, t := range got.tests {
+		a.selected = a.selected || t.outcome != Skipped && !t.file
 		name := inFolder(t.suite)
 		if suites[name] == nil {
 			suites[name] = &Suite{Name: name, Cached: slices.Contains(got.cached, t.suite)}

@@ -43,6 +43,7 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		// Nothing failed: one line, and the exit code says so.
 		{filepath.Join(module, "sub"), []string{"test", "--fresh"}, "complete: 1 passed; go ./sub/... in ..\n", 0},
 		{module, []string{"test", "--fresh", "--run", "TestFree"}, "complete: 1 passed; go ./... in .\n", 0},
+		{module, []string{"test", "--fresh", "--run", "TestFre$"}, "partial: no tests ran; go ./... in .; not checked: . (no test that TestFre$ matches ran)\n", 4},
 		{module, []string{"test", "--fresh", "sub/s_test.go"}, "complete: 1 passed; go ./sub in . (the package in its folder for sub/s_test.go)\n", 0},
 		{module, []string{"test", "--fresh", "--list", "passed,suites", "sub"}, "passed sub TestOne\nsub 1 passed\ncomplete: 1 passed; go ./sub/... in .\n", 0},
 		{module, []string{"test", "--fresh", "--cover", "sub"}, "complete: 1 passed; go ./sub/... in .; 100.0% of 1 statements ran\n", 0},

@@ -437,11 +437,11 @@ complete: 1 passed; go ./... in .; 71.4% of the 7 statements of price.go ran
 
 The exit code is `3` when a test failed or did not build, however much ran. Otherwise it follows the last line:
 
-| Last line          | Exit code | Meaning                                                                                    |
-| ------------------ | --------- | ------------------------------------------------------------------------------------------ |
-| `complete: ...`    | `0`       | Every package ran and its results were read; nothing failed                                |
-| `partial: ...`     | `4`       | The line names what did not run or was not read: a script with no reader, a timeout        |
-| `unavailable: ...` | `5`       | Nothing ran: no runner serves the path, the runner is not installed, or it has no coverage |
+| Last line          | Exit code | Meaning                                                                                                                     |
+| ------------------ | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `complete: ...`    | `0`       | Every package ran and its results were read; nothing failed                                                                 |
+| `partial: ...`     | `4`       | The line names what did not run or was not read: a script with no reader, a timeout, a `--run` pattern that no test matched |
+| `unavailable: ...` | `5`       | Nothing ran: no runner serves the path, the runner is not installed, or it has no coverage                                  |
 
 A package that the folder's `.nyte/code.json` lists under `untested` is not run, and the last line names it as `no tests in <PATH>`. A test script no row recognizes answers partial, with its exit code and the last 20 lines it printed. `--cover` on a vitest package answers unavailable unless `@vitest/coverage-v8` or `@vitest/coverage-istanbul` is installed. Go tests that a panic or a timeout ends write no coverage, and the last line names their package as not checked. A timeout or `Ctrl+C` ends everything the tests started.
 

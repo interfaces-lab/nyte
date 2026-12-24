@@ -67,6 +67,9 @@ type tested struct {
 	// a Go package's folder, a test file.
 	suite, name string
 	outcome     Outcome
+	// file says the test is a file of the folder that ran to its end, which
+	// a runner reports as a test when none in the file ran.
+	file bool
 }
 
 type failure struct {
