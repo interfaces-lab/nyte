@@ -216,7 +216,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		ToolInput: a.canvas.ToolInput,
 		ReplyText: a.canvas.ReplyText,
 		Present:   func(tool string) (chats.ToolView, bool) { return a.broker.Present(tool) },
-		Optional:  chats.Optional{After: opts.After},
+		Optional: chats.Optional{
+			After:   opts.After,
+			StopJob: func(ctx context.Context, job id.Terminal) error { return a.terminals.Stop(ctx, job) },
+		},
 	}); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}

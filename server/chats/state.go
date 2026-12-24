@@ -2,9 +2,12 @@ package chats
 
 import (
 	"context"
+	"slices"
+	"sync"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/id"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -18,6 +21,12 @@ type markReadParams struct {
 	api.Object
 	Chat     id.Chat         `json:"chat"`
 	Sequence *store.Sequence `json:"sequence,omitzero" jsonschema:"a row's sequence from chats.list or chats.watch: what the chat did after it stays unread"`
+}
+
+type deleteParams struct {
+	api.Object
+	Chat id.Chat `json:"chat"`
+	Stop bool    `json:"stop,omitzero" jsonschema:"stop everything going in the chat and the chats below it first"`
 }
 
 func (c *Chats) settleChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
@@ -66,9 +75,13 @@ func (c *Chats) archive(ctx context.Context, _ api.Owner, p archiveParams) (api.
 	})
 }
 
-func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.None, error) {
+func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p deleteParams) (api.None, error) {
+	var live []store.Run
+	var jobs []id.Terminal
+	var stopped []id.Chat
 	done := false
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
+	remove := func(tx *store.Tx) error {
+		live = nil
 		if _, found, err := store.GetChat(ctx, tx, p.Chat); err != nil {
 			return err
 		} else if !found {
@@ -82,13 +95,26 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 		if err != nil {
 			return err
 		}
-		if run, live, err := store.LiveRunIn(ctx, tx, chats); err != nil {
-			return err
-		} else if live {
-			if run.Chat == p.Chat {
-				return apiErrf(api.CodeConflict, "chat %s has run %s going; stop it with runs.stop before deleting the chat", p.Chat, run.ID)
+		if p.Stop {
+			runs, err := store.LiveRuns(ctx, tx)
+			if err != nil {
+				return err
 			}
-			return apiErrf(api.CodeConflict, "chat %s has a subagent, chat %s, with run %s going; stop it with runs.stop before deleting the chat", p.Chat, run.Chat, run.ID)
+			live = slices.DeleteFunc(runs, func(run store.Run) bool { return !slices.Contains(chats, run.Chat) })
+			if len(live) > 0 {
+				return nil
+			}
+			if jobs, err = store.Jobs(ctx, tx, chats); err != nil {
+				return err
+			}
+			stopped = chats
+		} else if run, going, err := store.LiveRunIn(ctx, tx, chats); err != nil {
+			return err
+		} else if going {
+			if run.Chat == p.Chat {
+				return apiErrf(api.CodeConflict, "chat %s has run %s going; stop it with runs.stop before deleting the chat, or delete it with stop", p.Chat, run.ID)
+			}
+			return apiErrf(api.CodeConflict, "chat %s has a subagent, chat %s, with run %s going; stop it with runs.stop before deleting the chat, or delete it with stop", p.Chat, run.Chat, run.ID)
 		}
 		if _, all, err := store.NextToDelete(ctx, tx, p.Chat); err != nil || all {
 			done = all
@@ -98,11 +124,62 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 			return store.DeleteChats(ctx, tx, chats)
 		}
 		return store.MarkDeleted(ctx, tx, chats)
-	})
-	if err != nil || done {
+	}
+
+	if p.Stop {
+		// An owner who goes away mustn't leave the chat stopped and not deleted.
+		ctx = context.WithoutCancel(ctx)
+	}
+	err := c.store.Write(ctx, remove)
+	// A run that ends can start another, as the report of a subagent does.
+	for err == nil && len(live) > 0 {
+		if err = c.stopAll(ctx, live); err == nil {
+			err = c.store.Write(ctx, remove)
+		}
+	}
+	if err != nil {
 		return api.None{}, err
 	}
+	c.endJobs(ctx, jobs)
+	c.endHarnesses(stopped)
+	if done {
+		return api.None{}, nil
+	}
 	return api.None{}, c.removeDeleted(ctx, p.Chat)
+}
+
+func (c *Chats) endJobs(ctx context.Context, jobs []id.Terminal) {
+	if c.stopJob == nil {
+		return
+	}
+	var ending sync.WaitGroup
+	for _, job := range jobs {
+		// One that has ended since needs nothing more.
+		ending.Go(func() { _ = c.stopJob(ctx, job) })
+	}
+	ending.Wait()
+}
+
+// endHarnesses ends the harnesses engines keep for the chats with no run, and
+// the commands and workflows those run themselves.
+func (c *Chats) endHarnesses(chats []id.Chat) {
+	var tags []string
+	c.mu.Lock()
+	for tag, chat := range c.harnesses {
+		if slices.Contains(chats, chat) {
+			tags = append(tags, tag)
+		}
+	}
+	c.mu.Unlock()
+	var ending sync.WaitGroup
+	for _, tag := range tags {
+		ending.Go(func() {
+			if (tree.Tree{Tag: tag}).End(reapGrace) == nil {
+				c.forgetTree(tag)
+			}
+		})
+	}
+	ending.Wait()
 }
 
 func (c *Chats) removeDeleted(ctx context.Context, chat id.Chat) error {

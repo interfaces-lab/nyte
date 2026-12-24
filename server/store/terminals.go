@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"slices"
 
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
@@ -74,6 +75,21 @@ func RemoveTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 		return err
 	}
 	return tx.forget(ctx, Gone{Terminals: []id.Terminal{term}})
+}
+
+// Jobs lists the commands that agents of the chats have running in terminals.
+func Jobs(ctx context.Context, from Reader, chats []id.Chat) ([]id.Terminal, error) {
+	rows, err := from.queries().Terminals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []id.Terminal
+	for _, row := range rows {
+		if row.Command != "" && row.Status == "running" && row.Chat != nil && slices.Contains(chats, *row.Chat) {
+			jobs = append(jobs, row.ID)
+		}
+	}
+	return jobs, nil
 }
 
 func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {

@@ -1,5 +1,5 @@
 {
-  "revision": 9,
+  "revision": 10,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -14,6 +14,7 @@
     "chats.Row.settled": 1,
     "chats.Turn.job": 9,
     "chats.UsageChat.project": 1,
+    "chats.delete.params.stop": 10,
     "chats.settle": 1,
     "desks.BenchTab.refs": 3,
     "desks.BenchTab.slot": 3,

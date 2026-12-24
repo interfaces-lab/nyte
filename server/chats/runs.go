@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	holdReapGrace = time.Second
+	reapGrace = time.Second
 
 	reportHead = 1 << 10
 	reportTail = 3 << 10
@@ -464,12 +464,15 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 			work.tools.Done()
 			return api.None{}, err
 		}
+		c.mu.Lock()
+		c.harnesses[p.Tree] = work.chat
+		c.mu.Unlock()
 	}
 	held := tree.Tree{Tag: p.Tree}
 	var reap func(time.Duration) error
 	defer func() {
-		if reap != nil && reap(holdReapGrace) == nil {
-			c.trees.Remove(p.Tree)
+		if reap != nil && reap(reapGrace) == nil {
+			c.forgetTree(p.Tree)
 		}
 		work.tools.Done()
 	}()
@@ -506,6 +509,13 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 		}
 		return api.None{}, ctx.Err()
 	}
+}
+
+func (c *Chats) forgetTree(tag string) {
+	c.trees.Remove(tag)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.harnesses, tag)
 }
 
 // reportCommand tells a chat that a command its external agent left running has

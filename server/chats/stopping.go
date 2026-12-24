@@ -238,6 +238,40 @@ func (c *Chats) stop(ctx context.Context, run store.Run, by stopper) ([]Withdraw
 	return s.taken, s.err
 }
 
+func isNotFound(err error) bool {
+	refused, ok := errors.AsType[*api.Error](err)
+	return ok && refused.Code == api.CodeNotFound
+}
+
+// stopAll stops runs at once, by force where the engine doesn't confirm.
+func (c *Chats) stopAll(ctx context.Context, runs []store.Run) error {
+	halted := make([]*settling, len(runs))
+	for i, run := range runs {
+		var err error
+		// Another delete can take the chat of one of them away meanwhile.
+		if halted[i], err = c.halt(ctx, run, stopOnTheWay); err != nil && !isNotFound(err) {
+			return err
+		}
+	}
+	for i, s := range halted {
+		if s == nil {
+			continue
+		}
+		select {
+		case <-s.done:
+		case <-s.late:
+			if err := c.force(ctx, runs[i].ID); err != nil {
+				return err
+			}
+			<-s.done
+		}
+		if s.err != nil {
+			return s.err
+		}
+	}
+	return nil
+}
+
 func (c *Chats) force(ctx context.Context, run id.Run) error {
 	c.mu.Lock()
 	if work := c.working[run]; work != nil && work.settling != nil {

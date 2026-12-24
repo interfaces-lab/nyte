@@ -1499,6 +1499,7 @@ export interface Methods {
   "chats.delete": {
     params: {
       chat: IdChat;
+      stop?: boolean;
     };
     result: {};
   };
@@ -3029,6 +3030,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "ordered": true
   },
   "chats.delete": {
+    "params": {
+      "stop": 10
+    },
     "repeatable": true,
     "ordered": true
   },
@@ -3392,4 +3396,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":9,"oldestServer":0} as const;
+export const api = {"revision":10,"oldestServer":0} as const;

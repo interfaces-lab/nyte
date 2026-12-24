@@ -456,13 +456,19 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "stop": {
+              "type": "boolean",
+              "description": "stop everything going in the chat and the chats below it first"
+            }
+          },
           "required": ["chat"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.",
+      "description": "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat, and so do the commands its agents left running. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first, or pass stop. With stop, everything working in the chat and in the chats below it is stopped at once, and then they are deleted: their runs, as runs.stop would but with no message taken back, those that start meanwhile, and the commands, workflows and jobs their agents left running. A run whose engine doesn't confirm the stop within 10 seconds is stopped by force, as runs.stop with force does. Terminals the owner opened keep running. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7090,7 +7096,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "1804901aaa1e",
+  "hash": "4c0ad8958edd",
   "services": {
     "type": "object",
     "properties": {
