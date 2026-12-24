@@ -306,3 +306,91 @@ func TestSupposeDrainsInFlightAndBlocksUnrelatedRequests(t *testing.T) {
 		t.Fatalf("Whole failed: %v", err)
 	}
 }
+
+func TestConcurrentToldCallsOnSameFileBothSucceed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.c")
+	if err := os.WriteFile(file, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := workspace.New(dir, nil)
+	defer func() { _ = files.Close() }()
+	var (
+		mu          sync.Mutex
+		openCount   int
+		latestVer   int
+		open1Seen   = make(chan struct{})
+		publishGate = make(chan struct{})
+	)
+	s, stop := pipeServer(&servers[3], dir, func(m message, send func(outMessage)) {
+		if m.Method != "textDocument/didOpen" {
+			return
+		}
+		var p struct {
+			Doc struct {
+				URI     string `json:"uri"`
+				Version int    `json:"version"`
+			} `json:"textDocument"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		mu.Lock()
+		openCount++
+		n := openCount
+		latestVer = p.Doc.Version
+		mu.Unlock()
+		publish := func(ver int) {
+			send(outMessage{Method: "textDocument/publishDiagnostics", Params: map[string]any{
+				"uri": p.Doc.URI, "version": ver, "diagnostics": []any{},
+			}})
+		}
+		if n == 1 {
+			close(open1Seen)
+			go func() {
+				<-publishGate
+				mu.Lock()
+				still := latestVer == p.Doc.Version
+				mu.Unlock()
+				if still {
+					publish(p.Doc.Version)
+				}
+			}()
+			return
+		}
+		publish(p.Doc.Version)
+	})
+	defer stop()
+	s.in.files = files
+
+	type result struct {
+		ok  bool
+		err error
+	}
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	defer cancel1()
+	done1, done2 := make(chan result, 1), make(chan result, 1)
+	go func() {
+		_, ok, err := s.Told(ctx1, file)
+		done1 <- result{ok, err}
+	}()
+	<-open1Seen
+	go func() {
+		_, ok, err := s.Told(t.Context(), file)
+		done2 <- result{ok, err}
+	}()
+	for range 10 {
+		runtime.Gosched()
+	}
+	close(publishGate)
+	select {
+	case r1 := <-done1:
+		r2 := <-done2
+		if !r1.ok || r1.err != nil || !r2.ok || r2.err != nil {
+			t.Fatalf("concurrent Told calls got r1=%+v r2=%+v, want both ok", r1, r2)
+		}
+	case <-done2:
+		cancel1()
+		<-done1
+		t.Fatal("second Told superseded the first publish before it arrived")
+	}
+}
