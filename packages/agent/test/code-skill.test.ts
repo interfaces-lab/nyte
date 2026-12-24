@@ -109,7 +109,7 @@ beforeAll(async () => {
 afterAll(async () => {
   stopping.abort();
   await hosted;
-  await rig.stop();
+  await rig?.stop();
   await acme.close();
   catalogServer.closeAllConnections();
   catalogServer.close();
