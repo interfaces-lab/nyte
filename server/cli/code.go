@@ -43,13 +43,20 @@ was not checked by paths relative to the folder.
 
 <SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
 or server/cli/cli.go:env.report, or a place the name is written,
-<PATH>:<LINE>:<COLUMN>, as rows print one.
+<PATH>:<LINE>:<COLUMN>, as rows print one. <RANGE> is <PATH>:<LINE>-<LINE>,
+those whole lines, or <PATH>:<LINE>:<COLUMN>-<LINE>:<COLUMN>.
 
 Every answer is one row to a line, then one last line that says how much of
 the question was checked:
   complete: ...     all of it, so no rows means there are none
   partial: ...      all but what the line names, with why
   unavailable: ...  none of it, with why, such as what to install
+
+rename, extract, inline, move, signature and act change code: they make the
+edit and print <PATH>: <N> edits for each file, and with --plan print it as a
+diff and change nothing. Where the language server lacks the operation, as
+the TypeScript ones lack all but rename, the answer is unavailable and
+nothing changes: the edit is then made by hand.
 
 At most 100 rows are printed. The last line says when rows were left out, and
 --all prints every row. --json prints the server's result as it is, with
@@ -78,6 +85,7 @@ type codeScope struct{ folder, cwd string }
 // codeAnswer ends every result of the engine.
 type codeAnswer struct {
 	State     string          `json:"state"`
+	Provider  string          `json:"provider"`
 	Unchecked []codeUnchecked `json:"unchecked"`
 	Reason    string          `json:"reason"`
 }
@@ -88,27 +96,30 @@ type codeUnchecked struct {
 }
 
 // codeRow is a row of any result: a place, a symbol, a call, a provider, a
-// finding or a file an edit changes.
+// finding, a file an edit changes or an action a provider offers.
 type codeRow struct {
-	Path        string   `json:"path"`
-	Line        int      `json:"line"`
-	Column      int      `json:"column"`
-	Text        string   `json:"text"`
-	Declaration bool     `json:"declaration"`
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Container   string   `json:"container"`
-	State       string   `json:"state"`
-	Root        string   `json:"root"`
-	Message     string   `json:"message"`
-	Files       int      `json:"files"`
-	Lacks       []string `json:"lacks"`
-	Severity    string   `json:"severity"`
-	Code        string   `json:"code"`
-	Source      string   `json:"source"`
-	Edits       int      `json:"edits"`
-	Operation   string   `json:"operation"`
-	Diff        string   `json:"diff"`
+	Path        string      `json:"path"`
+	Line        int         `json:"line"`
+	Column      int         `json:"column"`
+	Text        string      `json:"text"`
+	Declaration bool        `json:"declaration"`
+	Name        string      `json:"name"`
+	Kind        string      `json:"kind"`
+	Container   string      `json:"container"`
+	State       string      `json:"state"`
+	Root        string      `json:"root"`
+	Message     string      `json:"message"`
+	Files       int         `json:"files"`
+	Lacks       []string    `json:"lacks"`
+	Severity    string      `json:"severity"`
+	Code        string      `json:"code"`
+	Source      string      `json:"source"`
+	Edits       int         `json:"edits"`
+	Operation   string      `json:"operation"`
+	Diff        string      `json:"diff"`
+	Title       string      `json:"title"`
+	Disabled    string      `json:"disabled"`
+	Inputs      []codeInput `json:"inputs"`
 	// label says which question a row answers, where a command asks several.
 	label string
 }
@@ -131,6 +142,12 @@ type codeResult struct {
 	} `json:"checkers"`
 	Applied bool   `json:"applied"`
 	ID      string `json:"id"`
+	// Actions and Inputs say why an edit is unavailable: the actions there
+	// were to take when it was not one, and what the provider asked for.
+	Actions []codeRow      `json:"actions"`
+	Inputs  []codeInput    `json:"inputs"`
+	Leaves  string         `json:"leaves"`
+	Result  jsontext.Value `json:"result"`
 }
 
 // codeQuestion is one call of the engine and how its answer reads.
@@ -152,10 +169,6 @@ type codeQuestion struct {
 	edit *codeEdit
 }
 
-// codeEdit is what a command that edits was told: to plan the edit and
-// change nothing, or to make it.
-type codeEdit struct{ plan bool }
-
 var (
 	placeArgument = regexp.MustCompile(`^(.+):(\d+):(\d+)$`)
 	listedPlace   = regexp.MustCompile(`^(.+)(:\d+:\d+ .+)$`)
@@ -163,7 +176,7 @@ var (
 )
 
 func codeCommand(e *env) *cobra.Command {
-	code := group("code", "Ask language servers about code, check it and rename in it",
+	code := group("code", "Ask language servers about code, check it and refactor it",
 		e.codeAction("status [<PATH>]", "List the language servers for a file or a folder",
 			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it lacks. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them.",
 			"  See what serves this folder:\n    nyte code status\n\n  See what serves one file:\n    nyte code status server/cli/cli.go",
@@ -225,6 +238,12 @@ func codeCommand(e *env) *cobra.Command {
 				params["new_name"] = args[1]
 				return codeQuestion{method: "code.rename", params: params, rows: "changes", asked: args[0]}, nil
 			}),
+		e.extractCommand(),
+		e.inlineCommand(),
+		e.moveCommand(),
+		e.signatureCommand(),
+		e.actionsCommand(),
+		e.actCommand(),
 		e.codeAction("outline <FILE>", "List the symbols a file declares",
 			"Each row is <LINE>:<COLUMN>, the symbol's kind and its name path. Of more than\n100 symbols, the outer levels that fit are printed.\n\n"+answerHelp,
 			"  See what a file declares:\n    nyte code outline server/cli/cli.go",
@@ -365,56 +384,6 @@ func (e *env) checkCommand() *cobra.Command {
 			}, nil
 		})
 	cmd.Flags().StringVar(&severity, "severity", "error", "the least severe `<LEVEL>` to list: error, warning, information or hint")
-	return cmd
-}
-
-// editAction is a command that asks for an edit and makes it, or with --plan
-// prints it and changes nothing.
-func (e *env) editAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(codeScope, []string) (codeQuestion, error)) *cobra.Command {
-	var (
-		edit    codeEdit
-		expect  string
-		partial bool
-	)
-	cmd := e.codeAction(use, short, long, example, takes, func(s codeScope, args []string) (codeQuestion, error) {
-		q, err := ask(s, args)
-		if err != nil {
-			return q, err
-		}
-		q.edit = &edit
-		maps.Copy(q.params, map[string]any{"plan": edit.plan, "expect": expect, "partial": partial})
-		q.line = func(r codeRow) string {
-			switch {
-			case edit.plan:
-				return strings.TrimSuffix(r.Diff, "\n")
-			case r.Operation != "":
-				return s.shown(r.Path) + ": " + r.Operation + "d"
-			}
-			return s.shown(r.Path) + ": " + counted(r.Edits, "edit")
-		}
-		q.found = func(r codeResult) string {
-			edits := 0
-			for _, row := range r.rows {
-				edits += row.Edits
-			}
-			what := counted(edits, "edit") + " in " + counted(len(r.rows), "file")
-			switch {
-			case len(r.rows) == 0:
-				return "nothing to change"
-			case r.Applied:
-				return what + " made"
-			case !edit.plan:
-				return "nothing changed; --partial makes the " + what
-			case s.cwd != s.folder:
-				return what + " planned as " + r.ID + "; nothing changed; git -C " + s.shown("") + " apply takes the diff"
-			}
-			return what + " planned as " + r.ID + "; nothing changed"
-		}
-		return q, nil
-	})
-	cmd.Flags().BoolVar(&edit.plan, "plan", false, "change nothing, and print the edit as a diff")
-	cmd.Flags().StringVar(&expect, "expect", "", "make the edit only if it is still the one --plan named `<ID>`")
-	cmd.Flags().BoolVar(&partial, "partial", false, "make the edit even when the answer is partial")
 	return cmd
 }
 
@@ -736,10 +705,11 @@ func (e *env) show(q codeQuestion, r codeResult, limit int) (err error) {
 // text is an answer as a command prints it: its rows, up to the limit, then
 // the one line that says how much was checked.
 func (q codeQuestion) text(r codeResult, limit int) string {
-	if r.Answer.State == "unavailable" {
-		if q.edit != nil {
-			return "unavailable: " + printable(r.Answer.Reason) + "; nothing changed\n"
-		}
+	switch {
+	case r.Answer.State != "unavailable":
+	case q.edit != nil:
+		return q.edit.declined(r)
+	default:
 		return "unavailable: " + printable(r.Answer.Reason) + "\n"
 	}
 
@@ -781,6 +751,9 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 	var out strings.Builder
 	for _, row := range printed {
 		out.WriteString(q.line(row) + "\n")
+	}
+	if q.edit != nil && len(r.Result) > 0 {
+		out.WriteString(answered(r.Result) + "\n")
 	}
 	out.WriteString(r.Answer.State + ": " + q.found(r))
 	if left != "" {

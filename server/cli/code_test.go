@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -74,13 +75,23 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 		{app, []string{"code", "outline", "../lib/host.ts"}, "1:5 function host\n2:7 class Box\n3:7 method Box.open\ncomplete: 3 symbols in ../lib/host.ts\n"},
 		{app, []string{"code", "symbols", "box.O"}, "../lib/host.ts:3:7 method Box.open\ncomplete: 1 symbol under ..\n"},
 		{app, []string{"code", "symbols", "nothingHasThis"}, "complete: no symbols under ..\n"},
-		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers every operation\ncomplete: 1 language server under ..\n"},
-		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers every operation\ncomplete: 1 language server for main.ts\n"},
 		{app, []string{"code", "status", "../notes.txt"}, "complete: no language servers for ../notes.txt\n"},
 	} {
 		stdout, stderr, code := runIn(t, tc.dir, home, tc.args...)
 		if stdout != tc.want || stderr != "" || code != 0 {
 			t.Errorf("nyte %v in %s = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", tc.args, tc.dir, code, stderr, stdout, tc.want)
+		}
+	}
+
+	// A server's row ends in the operations it lacks, whichever the engine
+	// has by now, or says it offers them all.
+	for args, want := range map[string]string{
+		"":        `^typescript: ready for 3 files, root \.\.(, lacks [a-z]+( [a-z]+)*|, offers every operation)\ncomplete: 1 language server under \.\.\n$`,
+		"main.ts": `^typescript: ready, root \.\.(, lacks [a-z]+( [a-z]+)*|, offers every operation)\ncomplete: 1 language server for main\.ts\n$`,
+	} {
+		stdout, stderr, code := runIn(t, app, home, append([]string{"code", "status"}, strings.Fields(args)...)...)
+		if !regexp.MustCompile(want).MatchString(stdout) || stderr != "" || code != 0 {
+			t.Errorf("nyte code status %s = exit %d, stderr %q, stdout\n%s\nwant exit 0 and a match of\n%s", args, code, stderr, stdout, want)
 		}
 	}
 
@@ -169,7 +180,7 @@ func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 	if stdout, stderr, code = runIn(t, lacking, home, "code", "refs", "Box.open"); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: typescript ") || !strings.Contains(stdout, "referencesProvider") || strings.Count(stdout, "\n") != 1 {
 		t.Errorf("nyte code refs from a server without references = exit %d, stderr %q, stdout %q; want exit 5 and one line that says typescript has no referencesProvider", code, stderr, stdout)
 	}
-	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., lacks references") || strings.Contains(stdout, "offers") {
+	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !regexp.MustCompile(`^typescript: ready, root \., lacks ([a-z]+ )*references( [a-z]+)*\n`).MatchString(stdout) {
 		t.Errorf("nyte code status = exit %d, stdout %q; want the server with what it lacks", code, stdout)
 	}
 }
