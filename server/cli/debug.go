@@ -634,8 +634,13 @@ func (e *env) debugAsk(q debugAsked) error {
 	if err != nil {
 		return err
 	}
-	if chat := os.Getenv(agentenv.Chat); chat != "" {
-		q.params["chat"] = chat
+	switch q.method {
+	case "debug.adapters", "debug.install", "debug.uninstall":
+		// The adapters are the machine's, whoever asks.
+	default:
+		if chat := os.Getenv(agentenv.Chat); chat != "" {
+			q.params["chat"] = chat
+		}
 	}
 	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer release()

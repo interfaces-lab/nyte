@@ -196,6 +196,22 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 	}
 	mine, other := "chat_0198c7a1-2f3e-7000-8000-000000000001", "chat_0198c7a1-2f3e-7000-8000-000000000002"
 
+	// The adapters are the machine's, and no chat's.
+	for _, tc := range []struct {
+		args   []string
+		stdout string
+		stderr string
+		code   int
+	}{
+		{[]string{"debug", "adapters", "price.go"}, "dlv: ready, ", "", 0},
+		{[]string{"debug", "adapters", "--install", "dlv"}, "complete: fetched nothing, since dlv is there: /", "", 0},
+		{[]string{"debug", "adapters", "--remove", "js-debug"}, "", "Nyte has fetched no build of js-debug", 1},
+	} {
+		if stdout, stderr, code := as(mine, tc.args...); code != tc.code || !strings.HasPrefix(stdout, tc.stdout) || !strings.Contains(stderr, tc.stderr) {
+			t.Errorf("nyte %v in a chat's shell = exit %d, stdout %q, stderr %q; want exit %d, %q and %q", tc.args, code, stdout, stderr, tc.code, tc.stdout, tc.stderr)
+		}
+	}
+
 	stdout, stderr, code := as(mine, "debug", "test", "--run", "^TestTotal$", "--break", "price_test.go:6", "--keep")
 	kept := regexp.MustCompile(`(?m)^complete: stopped at go/price_test\.go:6 on breakpoint; kept as ([a-z0-9]{6})$`).FindStringSubmatch(stdout)
 	if code != 0 || stderr != "" || kept == nil {
