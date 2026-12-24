@@ -138,3 +138,27 @@ test("going back to this window's program lets go of the chat's that was open", 
   close();
 });
 
+test("a window that closes while a program is launched ends it once it is there, and launches none after", async () => {
+  const late = opened();
+  const launch = late.debug.launch(TARGET);
+  const answer = await late.launching(0);
+
+  late.close();
+  answer.resolve(session("late"));
+  await launch;
+  expect([late.asked("debug.stop"), [...late.watching.keys()]]).toEqual([
+    [{ session: "late" }],
+    [],
+  ]);
+
+  const saving = Promise.withResolvers<void>();
+  const early = opened(() => saving.promise);
+  const never = early.debug.launch(TARGET);
+
+  await early.listed;
+  early.close();
+  saving.resolve();
+  await never;
+  expect(early.asked("debug.launch")).toEqual([]);
+});
+

@@ -187,6 +187,7 @@ export class Debugger {
 
     return () => {
       window.removeEventListener("beforeunload", leave);
+      this.launches += 1;
       leave();
       for (const stop of stops) stop();
       this.stopWatching?.abort();
@@ -273,14 +274,13 @@ export class Debugger {
 
         return;
       }
-      const program = this.follow(session, texts);
-
       if (!current()) {
-        await program.end();
-        this.leave(program);
+        await this.connection.call("debug.stop", { session: session.id });
 
         return;
       }
+      const program = this.follow(session, texts);
+
       this.programSent.clear();
       for (const held of breakpoints) {
         this.programSent.set(held.id, { path: held.path, line: held.line });
