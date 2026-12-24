@@ -123,6 +123,18 @@ Commands see the disk. When an editor holds unsaved text of a file, the answer n
 }
 ```
 
+A row says in `finds` how the tests of a file are found in its text, for the run controls in Nyte Code. A row with the name of a built-in one finds them as that one does. One with another name and no `finds` has no controls:
+
+| Field     | Meaning                                                                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`   | The names of the files that hold tests, as globs                                                                                                        |
+| `spans`   | How comments and strings are written, so that neither is read as code                                                                                   |
+| `test`    | A regular expression for where a test is declared: its group `name` is the name, or it ends at the bracket of a call whose first argument, a string, is |
+| `group`   | The same for what tests are grouped in, such as `describe`                                                                                              |
+| `one`     | What `{pattern}` is to run one test and no other, with `{name}`                                                                                         |
+| `between` | What the runner has between the names of the groups and the test, as a regular expression. A space when absent                                          |
+| `own`     | The runner matches a pattern with a test's own name too, without its groups                                                                             |
+
 `untested` lists the folders of packages that have no tests, such as a workspace root whose `test` script only prints how to run a package. Nothing runs there, the answer is not partial for it, and `--json` lists it under `untested`.
 
 ## Language servers [#providers]

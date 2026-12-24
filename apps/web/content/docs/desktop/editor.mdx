@@ -58,6 +58,21 @@ Split layout resets on app restart, reopening files in a single group.
 
 Lines differing from `HEAD` are marked in the gutter: green for added, blue for modified, red for deleted. Click a gutter mark to inspect the previous version and optionally **Revert**. Step between hunks with `⌥F3` and `⇧⌥F3`.
 
+## Tests [#tests]
+
+In Nyte Code, a test file of Go, vitest, bun, or `node --test` has a run control in the gutter at each test, and **Run Tests** and **Run with Coverage** above the text. Nothing runs until one is pressed. A run saves the file first. Right-click a control for **Run Test with Coverage**.
+
+| Shortcut | Action                     |
+| -------- | -------------------------- |
+| `⌥⌘T`    | Run the test at the cursor |
+| `⇧⌥⌘T`   | Run the tests in the file  |
+| `⌥⌘R`    | Run the last tests again   |
+| `⌥⌘.`    | Stop the run               |
+
+The gutter shows how each test went, and a failure's message is under the line it happened on. Results are marked **Out of date** once the file's text is not the one that ran. **Tests** in the status bar opens a panel with the failures of the last run, its coverage, and what was not run and why. **Send to Agent** on a failure sends it to the docked chat as your message.
+
+A test whose name is computed or comes from a table, as with `test.each`, has no control. It runs with the file. Lines that no test ran are marked in the files a run with coverage measured, until **Clear Coverage**. vitest measures coverage only with `@vitest/coverage-v8` or `@vitest/coverage-istanbul` installed.
+
 ## Sending code to chat [#add-to-chat]
 
 Select lines and click **Add to Chat** in the selection popover (or press `⇧⌘L`) to insert a line-range reference (such as `date.ts:12-18`) into the composer. Right-click the editor or a tab for **Add File to Chat**.
