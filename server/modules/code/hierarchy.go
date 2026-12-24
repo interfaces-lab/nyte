@@ -393,12 +393,13 @@ func (q *query) reach(t *target) ([]place, string, error) {
 func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams) (implementationsResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return implementationsResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return implementationsResult{}, err
-	case because != nil:
-		return implementationsResult{Answer: *because}, nil
 	case !t.server.Offers(implements.method, implements.capability):
 		return implementationsResult{Answer: q.lacks(t.server, implements)}, nil
 	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
@@ -486,12 +487,13 @@ func (c *Code) subtypes(ctx context.Context, _ api.Owner, p restingParams) (subt
 func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Symbol, int, Answer, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return nil, 0, because, nil
+	}
 	switch {
 	case err != nil:
 		return nil, 0, Answer{}, err
-	case because != nil:
-		return nil, 0, *because, nil
 	case !t.server.Offers(op.method, op.capability):
 		return nil, 0, q.lacks(t.server, op), nil
 	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
@@ -528,12 +530,13 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (callersResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return callersResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return callersResult{}, err
-	case because != nil:
-		return callersResult{Answer: *because}, nil
 	case !t.server.Offers(calledBy.method, calledBy.capability):
 		return callersResult{Answer: q.lacks(t.server, calledBy)}, nil
 	case !t.server.Offers(refers.method, refers.capability):
@@ -663,12 +666,13 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (calleesResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, err := q.target(p)
+	if because, ok := unavailableAnswer(err); ok {
+		return calleesResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return calleesResult{}, err
-	case because != nil:
-		return calleesResult{Answer: *because}, nil
 	case !t.server.Offers(calls.method, calls.capability):
 		return calleesResult{Answer: q.lacks(t.server, calls)}, nil
 	}

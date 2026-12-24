@@ -205,7 +205,7 @@ func (q *query) reader() func(file string) (*language.Server, error) {
 			return server, nil
 		}
 		server, err := q.serve(file)
-		if _, ok := q.unserved(err); ok {
+		if _, ok := unavailableAnswer(err); ok {
 			return nil, nil
 		}
 		if err == nil {
@@ -283,11 +283,14 @@ func (q *query) meant(name string, asked []use) (found *target, several []string
 // before the dot. passed says some places were not asked about.
 func (q *query) member(want []string) (found *target, several []string, passed bool, err error) {
 	last, gaps := want[len(want)-1], q.gaps
-	of, because, err := q.target(symbolParams{Symbol: strings.Join(want[:len(want)-1], ".")})
+	of, err := q.target(symbolParams{Symbol: strings.Join(want[:len(want)-1], ".")})
 	// What could not be read to find the type is no gap in the answer about
 	// the member, and a type that is not found has none.
 	q.gaps = gaps
-	if said, ok := errors.AsType[*api.Error](err); ok && (said.Code == api.CodeNotFound || said.Code == api.CodeBadRequest) || err == nil && because != nil {
+	if _, ok := unavailableAnswer(err); ok {
+		return nil, nil, false, nil
+	}
+	if said, ok := errors.AsType[*api.Error](err); ok && (said.Code == api.CodeNotFound || said.Code == api.CodeBadRequest) {
 		return nil, nil, false, nil
 	}
 	if err != nil || !of.server.Offers(defines.method, defines.capability) {

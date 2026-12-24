@@ -668,15 +668,15 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 		}
 	}()
 	server, err := q.code.language.Diagnose(waiting, q.folder, p.row.Name, *p.row.Server)
-	because, unserved := q.unserved(err)
-	switch {
-	case unserved:
-		p.failure = because.Reason
+	if unserved, ok := errors.AsType[*language.UnservedError](err); ok {
+		p.failure = q.unservedAnswer(unserved).Reason
 		return nil
-	case err != nil && q.ctx.Err() == nil && waiting.Err() != nil:
+	}
+	if err != nil && q.ctx.Err() == nil && waiting.Err() != nil {
 		p.failure = fmt.Sprintf("nothing from %s in %d s", p.row.Name, int(toldWithin.Seconds()))
 		return nil
-	case err != nil:
+	}
+	if err != nil {
 		return err
 	}
 	holding.Lock()

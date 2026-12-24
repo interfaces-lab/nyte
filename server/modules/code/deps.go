@@ -173,35 +173,38 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 // manifest finds the manifest a call is about and its provider: the file at
 // the path when it is one, and else the nearest one above the path, up to
 // the folder, that has the name the provider of a file there gives its
-// manifest. It answers with an Answer when no provider reads one there. The
-// answer for a folder with manifests under it names them, and none is taken.
-func (q *query) manifest(path, operation string) (string, *language.Server, *Answer, error) {
+// manifest. When no provider reads one there, it returns an *unavailableError.
+// The error for a folder with manifests under it names them, and none is taken.
+func (q *query) manifest(path, operation string) (string, *language.Server, error) {
 	if path = cmp.Or(path, "."); !filepath.IsLocal(path) {
-		return "", nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", path)}
+		return "", nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", path)}
 	}
 	from := filepath.Join(q.folder, path)
 	info, err := os.Stat(from)
 	if err != nil {
-		return "", nil, nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(path) + " is not there"}
+		return "", nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(path) + " is not there"}
 	}
-	// none is the answer where no manifest is found from the path: for a
+	// none is the error where no manifest is found from the path: for a
 	// folder, the manifests under it are what the caller can choose from.
-	none := func(because Answer) (string, *language.Server, *Answer, error) {
+	none := func(because Answer) (string, *language.Server, error) {
 		if !info.IsDir() {
-			return "", nil, &because, nil
+			return "", nil, &unavailableError{answer: because}
 		}
 		under, err := q.manifests(filepath.Join(q.folder, path))
-		if err != nil || under == "" {
-			return "", nil, &because, err
+		if err != nil {
+			return "", nil, err
 		}
-		return "", nil, new(q.unavailable("", fmt.Sprintf("no manifest is in %s or above it, and under it are %s: give the path of one", filepath.ToSlash(filepath.Clean(path)), under))), nil
+		if under == "" {
+			return "", nil, &unavailableError{answer: because}
+		}
+		return "", nil, &unavailableError{answer: q.unavailable("", fmt.Sprintf("no manifest is in %s or above it, and under it are %s: give the path of one", filepath.ToSlash(filepath.Clean(path)), under))}
 	}
 	// A folder is asked about by a file in it that a provider serves, and
 	// first by one whose provider reads a manifest.
 	if info.IsDir() {
 		entries, err := os.ReadDir(from)
 		if err != nil {
-			return "", nil, nil, err
+			return "", nil, err
 		}
 		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.ManifestOf(entry.Name()) != "" })
 		if at < 0 {
@@ -213,11 +216,11 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 		from = filepath.Join(from, entries[at].Name())
 	}
 	server, err := q.serve(from)
-	if because, ok := q.unserved(err); ok {
+	if because, ok := unavailableAnswer(err); ok {
 		return none(because)
 	}
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, err
 	}
 	name := server.Manifest()
 	if name == "" {
@@ -227,10 +230,10 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			file := filepath.Join(dir, name)
 			if server, err = q.serve(file); err != nil {
-				return "", nil, nil, err
+				return "", nil, err
 			}
 			err = server.Show(file)
-			return file, server, nil, err
+			return file, server, err
 		}
 		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
 			return none(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from))))
@@ -278,13 +281,14 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
 	result := depsResult{Upgrades: []Upgrade{}, Vulnerabilities: []Vulnerability{}}
-	manifest, server, because, err := q.manifest(p.Path, "deps")
+	manifest, server, err := q.manifest(p.Path, "deps")
+	if because, ok := unavailableAnswer(err); ok {
+		result.Answer = because
+		return result, nil
+	}
 	switch {
 	case err != nil:
 		return depsResult{}, err
-	case because != nil:
-		result.Answer = *because
-		return result, nil
 	case len(server.Operations("deps")) == 0:
 		result.Answer = q.unoffered(server, "deps")
 		return result, nil
@@ -402,12 +406,13 @@ func (c *Code) tidy(ctx context.Context, _ api.Owner, p tidyParams) (changed, er
 func (c *Code) depend(ctx context.Context, p manifestParams, wanted planParams, name string, values map[string]any) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	manifest, server, because, err := q.manifest(p.Path, name)
+	manifest, server, err := q.manifest(p.Path, name)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
 	case server.Operation(name).Command == "":
 		return changed{Changes: []Change{}, Answer: q.unoffered(server, name)}, nil
 	}

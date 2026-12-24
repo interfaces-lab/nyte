@@ -186,7 +186,7 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		server, ok := readers[key]
 		if !ok {
 			server, err = q.serve(file)
-			because, missing := q.unserved(err)
+			because, missing := unavailableAnswer(err)
 			if err != nil && !missing {
 				return changed{}, err
 			}
@@ -321,13 +321,15 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 			},
 		})
 	}
-	file, server, at, because, err := q.spot(placeParams{Folder: p.Folder, Path: p.Path, Line: p.Line, Column: p.Column})
-	switch {
-	case err != nil:
+	s, err := q.spot(placeParams{Folder: p.Folder, Path: p.Path, Line: p.Line, Column: p.Column})
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
+	if err != nil {
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
-	case server.Operation("fix").Kinds == nil:
+	}
+	file, server, at := s.file, s.server, s.at
+	if server.Operation("fix").Kinds == nil {
 		return changed{Changes: []Change{}, Answer: q.unoffered(server, "fix")}, nil
 	}
 	findings, where, about, none, err := q.finds(server, file, at.Start, p.Code)
