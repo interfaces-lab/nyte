@@ -175,9 +175,9 @@ func (q *query) prepared(server *language.Server, op operation, at place) ([]ite
 	})
 	switch {
 	case refused(err):
-		return nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: brief(err.Error())}, nil
+		return nil, new(q.unavailable(server.Name(), brief(err.Error()))), nil
 	case err == nil && len(found) == 0:
-		return nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("%s answers %s with nothing at %s:%d:%d", server.Name(), op.method, q.shown(at.file), at.at.Line+1, at.at.Character+1)}, nil
+		return nil, new(q.unavailable(server.Name(), fmt.Sprintf("%s answers %s with nothing at %s:%d:%d", server.Name(), op.method, q.shown(at.file), at.at.Line+1, at.at.Character+1))), nil
 	}
 	return found, nil, err
 }
@@ -400,9 +400,9 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 	case because != nil:
 		return implementationsResult{Answer: *because}, nil
 	case !t.server.Offers(implements.method, implements.capability):
-		return implementationsResult{Answer: lacks(t.server, implements)}, nil
+		return implementationsResult{Answer: q.lacks(t.server, implements)}, nil
 	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
-		return implementationsResult{Answer: lacks(t.server, refers)}, nil
+		return implementationsResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
 	from, checked, err := q.reach(t)
@@ -418,7 +418,7 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 		})
 		switch {
 		case refused(err) && i == 0:
-			return implementationsResult{Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: brief(err.Error())}}, nil
+			return implementationsResult{Answer: q.unavailable(server.Name(), brief(err.Error()))}, nil
 		case refused(err):
 			q.gap("what "+q.shown(at.file)+" is loaded with", brief(err.Error()))
 		case err != nil:
@@ -493,9 +493,9 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 	case because != nil:
 		return nil, 0, *because, nil
 	case !t.server.Offers(op.method, op.capability):
-		return nil, 0, lacks(t.server, op), nil
+		return nil, 0, q.lacks(t.server, op), nil
 	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
-		return nil, 0, lacks(t.server, refers), nil
+		return nil, 0, q.lacks(t.server, refers), nil
 	}
 	server := t.server
 	from, checked, err := q.reach(t)
@@ -535,9 +535,9 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 	case because != nil:
 		return callersResult{Answer: *because}, nil
 	case !t.server.Offers(calledBy.method, calledBy.capability):
-		return callersResult{Answer: lacks(t.server, calledBy)}, nil
+		return callersResult{Answer: q.lacks(t.server, calledBy)}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return callersResult{Answer: lacks(t.server, refers)}, nil
+		return callersResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
 	// A call names the symbol, so the provider is brought to load every file
@@ -670,7 +670,7 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 	case because != nil:
 		return calleesResult{Answer: *because}, nil
 	case !t.server.Offers(calls.method, calls.capability):
-		return calleesResult{Answer: lacks(t.server, calls)}, nil
+		return calleesResult{Answer: q.lacks(t.server, calls)}, nil
 	}
 	server := t.server
 	functions, because, err := q.prepared(server, calls, t.place)

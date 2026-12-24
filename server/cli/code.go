@@ -145,9 +145,12 @@ type codeResult struct {
 		Information int `json:"information"`
 		Hints       int `json:"hints"`
 	} `json:"counts"`
+	// Checkers are the checkers that ran, for a check, and the ones the
+	// folder declares, for a status, with why they would not run.
 	Checkers []struct {
-		Name  string `json:"name"`
-		Files int    `json:"files"`
+		Name   string `json:"name"`
+		Files  int    `json:"files"`
+		NotRun string `json:"not_run"`
 	} `json:"checkers"`
 	Applied bool   `json:"applied"`
 	ID      string `json:"id"`
@@ -195,7 +198,7 @@ var (
 func codeCommand(e *env) *cobra.Command {
 	code := group("code", "Ask language servers about code, check it and change it",
 		e.codeAction("status [<PATH>]", "List the language servers for a file or a folder",
-			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it lacks. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them.",
+			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it lacks. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them. The\nlast line names the checkers the folder's .nyte/code.json declares for the\nfiles, each with how many it covers.",
 			"  See what serves this folder:\n    nyte code status\n\n  See what serves one file:\n    nyte code status server/cli/cli.go",
 			func(cmd *cobra.Command, args []string) error {
 				if len(args) > 1 {
@@ -204,16 +207,31 @@ func codeCommand(e *env) *cobra.Command {
 				return nil
 			},
 			func(s codeScope, args []string) (codeQuestion, error) {
-				q := codeQuestion{method: "code.status", params: map[string]any{}, rows: "providers", line: s.provider, found: s.found("language server", "under "+s.shown(""))}
-				if len(args) == 0 {
-					return q, nil
+				q := codeQuestion{method: "code.status", params: map[string]any{}, rows: "providers", line: s.provider}
+				path := "."
+				if len(args) > 0 {
+					var err error
+					if path, err = s.inside(args[0]); err != nil {
+						return q, err
+					}
 				}
-				path, err := s.inside(args[0])
-				if err != nil {
-					return q, err
-				}
+				serves := s.found("language server", "under "+s.shown(""))
 				if path != "." {
-					q.params["path"], q.found = path, s.found("language server", "for "+s.shown(path))
+					q.params["path"], serves = path, s.found("language server", "for "+s.shown(path))
+				}
+				q.found = func(r codeResult) string {
+					if len(r.Checkers) == 0 {
+						return serves(r)
+					}
+					declared := make([]string, len(r.Checkers))
+					for i, checker := range r.Checkers {
+						declared[i] = printable(checker.Name) + " for " + counted(checker.Files, "file")
+					}
+					said := serves(r) + "; declared checkers: " + strings.Join(declared, ", ")
+					if why := r.Checkers[0].NotRun; why != "" {
+						said += ", not run: " + printable(why)
+					}
+					return said
 				}
 				return q, nil
 			}),

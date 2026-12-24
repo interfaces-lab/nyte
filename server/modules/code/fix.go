@@ -181,12 +181,12 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		at := slices.IndexFunc(readers, func(server *language.Server) bool { return server.Language(file) != "" && server.Within(file) })
 		if at < 0 {
 			server, err := q.serve(file)
-			because, missing := unavailable(err)
+			because, missing := q.unserved(err)
 			if err != nil && !missing {
 				return changed{}, err
 			}
 			if !missing && !s.able(server) {
-				because, missing = unoffered(server, s.name), true
+				because, missing = q.unoffered(server, s.name), true
 			}
 			if missing {
 				if unserved[row] = because; given[file] {
@@ -217,10 +217,10 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 	}
 	result := changed{Changes: []Change{}}
 	if len(asks) == 0 {
-		result.Answer = Answer{State: Unavailable, Reason: fmt.Sprintf("no file in the paths is one a language server has %s for", s.name)}
+		result.Answer = q.unavailable("", fmt.Sprintf("no file in the paths is one a language server has %s for", s.name))
 		if len(unserved) == 1 {
 			for _, because := range unserved {
-				result.Answer = because
+				result.Answer = q.unavailable(because.Provider, because.Reason)
 			}
 		} else if len(q.gaps) > 0 {
 			result.Answer = q.answer("", "no file")
@@ -323,14 +323,14 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case server.Operation("fix").Kinds == nil:
-		return changed{Changes: []Change{}, Answer: unoffered(server, "fix")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(server, "fix")}, nil
 	}
 	findings, where, about, none, err := q.finds(server, file, at.Start, p.Code)
 	switch {
 	case err != nil:
 		return changed{}, err
 	case none != "":
-		return changed{Changes: []Change{}, Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: none}}, nil
+		return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), none)}, nil
 	}
 	return q.perform(doing{server: server, file: file, at: where, row: server.Operation("fix"), chosen: p.chosen, findings: findings, about: about}, p.planParams)
 }

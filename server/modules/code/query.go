@@ -73,9 +73,10 @@ type query struct {
 	servers []*language.Server
 	texts   map[string][]string
 	gaps    []Unchecked
-	// unused is what the folder declares for a provider asked that the
-	// provider was started without, and why.
-	unused string
+	// unused is what the folder declares for the providers asked that they
+	// were started without, and why. without is those providers.
+	unused  string
+	without []string
 	// own is the checkers the folder declares, for a check.
 	own *checking
 }
@@ -126,6 +127,11 @@ func (q *query) serve(file string) (*language.Server, error) {
 		return nil, err
 	}
 	server, err := q.code.language.Serve(q.ctx, q.folder, rel)
+	// A provider that failed was started, without what the folder declares
+	// for it where that is not used.
+	if failed, ok := errors.AsType[*language.UnservedError](err); ok && failed.State == language.StateFailed {
+		return nil, cmp.Or(q.undeclared(failed.Server), err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -133,23 +139,28 @@ func (q *query) serve(file string) (*language.Server, error) {
 	return server, q.undeclared(server.Name())
 }
 
-// unavailable is the answer for a file no server answers for.
-func unavailable(err error) (Answer, bool) {
+// unavailable ends a result with nothing checked, for the reason given.
+func (q *query) unavailable(provider, reason string) Answer {
+	return Answer{State: Unavailable, Provider: provider, Reason: reason, Declared: q.unused}
+}
+
+// unserved is the answer for a file no server answers for.
+func (q *query) unserved(err error) (Answer, bool) {
 	unserved, ok := errors.AsType[*language.UnservedError](err)
 	switch {
 	case !ok:
 		return Answer{}, false
 	case unserved.Server == "":
-		return Answer{State: Unavailable, Reason: unserved.Error()}, true
+		return q.unavailable("", unserved.Error()), true
 	case unserved.State == language.StateMissing:
-		return Answer{State: Unavailable, Provider: unserved.Server, Reason: fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why)}, true
+		return q.unavailable(unserved.Server, fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why)), true
 	}
-	return Answer{State: Unavailable, Provider: unserved.Server, Reason: brief(unserved.Why)}, true
+	return q.unavailable(unserved.Server, brief(unserved.Why)), true
 }
 
 // lacks is the answer for an operation a file's server doesn't offer.
-func lacks(server *language.Server, op operation) Answer {
-	return Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("%s has no %s", server.Name(), op.capability)}
+func (q *query) lacks(server *language.Server, op operation) Answer {
+	return q.unavailable(server.Name(), fmt.Sprintf("%s has no %s", server.Name(), op.capability))
 }
 
 // refused says a server answered a request with an error of its own.
@@ -479,7 +490,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
 		if at < 0 {
 			server, err := q.serve(file)
-			if because, ok := unavailable(err); ok {
+			if because, ok := q.unserved(err); ok {
 				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
@@ -487,7 +498,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 				return scanned{}, err
 			}
 			if !server.Offers(outlines.method, outlines.capability) {
-				because := lacks(server, outlines)
+				because := q.lacks(server, outlines)
 				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
@@ -540,7 +551,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 	}
 	if result.files == 0 && len(unserved) == 1 && len(unread) == 1 {
 		for _, because := range unserved {
-			result.none = &because
+			result.none = new(q.unavailable(because.Provider, because.Reason))
 		}
 	}
 	return result, nil
@@ -583,7 +594,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	case cursor:
 		file, at := filepath.Join(q.folder, p.Path), position{Line: p.Line - 1, Character: p.Column - 1}
 		server, err := q.serve(file)
-		if because, ok := unavailable(err); ok {
+		if because, ok := q.unserved(err); ok {
 			return nil, &because, nil
 		}
 		if err != nil {
@@ -624,14 +635,14 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	if path != "" {
 		file := filepath.Join(q.folder, path)
 		server, err := q.serve(file)
-		if because, ok := unavailable(err); ok {
+		if because, ok := q.unserved(err); ok {
 			return nil, &because, nil
 		}
 		if err != nil {
 			return nil, nil, err
 		}
 		if !server.Offers(outlines.method, outlines.capability) {
-			because := lacks(server, outlines)
+			because := q.lacks(server, outlines)
 			because.Reason += "; address the symbol by path, line and column"
 			return nil, &because, nil
 		}

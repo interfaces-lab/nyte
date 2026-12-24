@@ -40,16 +40,16 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	case because != nil:
 		return renameResult{Answer: *because}, nil
 	case !t.server.Offers(renames.method, renames.capability):
-		return renameResult{Answer: lacks(t.server, renames)}, nil
+		return renameResult{Answer: q.lacks(t.server, renames)}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return renameResult{Answer: lacks(t.server, refers)}, nil
+		return renameResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
 	// The provider renames in the code it has loaded, so it is brought to
 	// load every file that could use the symbol, as for its references.
 	found, err := q.uses(t)
 	if refused(err) {
-		return renameResult{Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: brief(err.Error())}}, nil
+		return renameResult{Answer: q.unavailable(server.Name(), brief(err.Error()))}, nil
 	}
 	if err != nil {
 		return renameResult{}, err
@@ -57,7 +57,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	// What is declared in a file that isn't the folder's own is not the
 	// caller's to rename.
 	if found.outside != "" {
-		return renameResult{Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: cmp.Or(p.Symbol, t.name) + " is declared outside the folder's own files, in " + q.shown(found.outside)}}, nil
+		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.shown(found.outside))}, nil
 	}
 	// A twin is declared for another build and renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
@@ -87,7 +87,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 			return err
 		})
 		if refused(err) {
-			return nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: brief(err.Error())}, nil
+			return nil, new(q.unavailable(server.Name(), brief(err.Error()))), nil
 		}
 		return edit, nil, err
 	}

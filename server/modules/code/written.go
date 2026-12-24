@@ -72,7 +72,7 @@ func (q *query) written(name string, want []string) (found *target, several []st
 			return readers[at], nil
 		}
 		server, err := q.serve(file)
-		if _, ok := unavailable(err); ok {
+		if _, ok := q.unserved(err); ok {
 			return nil, nil
 		}
 		if err == nil {
