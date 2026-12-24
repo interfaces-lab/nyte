@@ -184,7 +184,7 @@ async function debugTestAt(
   } else await debug.launch({ kind: "test", path, test: { name: test.name, run: test.run } });
 }
 
-async function sendStop(
+export async function sendStop(
   {
     connection,
     debug,
@@ -201,8 +201,20 @@ async function sendStop(
   if (!open) chat.show();
   if (shows.kind !== "chat") throw new Error(NO_CHAT);
   if (shown === undefined) return;
+  const { chosen } = shown.program.get();
+
   await shown.program.listed();
   const state = shown.program.get();
+
+  if (
+    debug.get().shown?.program !== shown.program ||
+    state.stop?.number !== stop.number ||
+    state.chosen !== chosen
+  ) {
+    throw new Error(
+      "The program or its frame changed before the variables were there. Nothing was sent.",
+    );
+  }
 
   await connection.call("chats.send", {
     chat: shows.chat,

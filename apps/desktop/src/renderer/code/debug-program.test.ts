@@ -26,7 +26,10 @@ const STOP: DebugStop = {
   locals: [],
 };
 
-function followed(watches: readonly string[] = []) {
+function followed(
+  watches: readonly string[] = [],
+  answers: Readonly<Record<string, () => unknown>> = {},
+) {
   const listeners = listenerSet();
   const calls: { readonly method: string; readonly params: unknown }[] = [];
   const events: DebugSession[] = [];
@@ -36,6 +39,9 @@ function followed(watches: readonly string[] = []) {
     state: { get: () => ({ kind }), subscribe: listeners.subscribe },
     call: (method: string, params: { readonly expressions?: readonly string[] }) => {
       calls.push({ method, params });
+      const answer = answers[method];
+
+      if (answer !== undefined) return Promise.resolve(answer());
 
       return Promise.resolve({
         values: (params.expressions ?? []).map((expression) => ({ expression, value: "1" })),
@@ -148,6 +154,17 @@ test("a move names the stop it is about, and watch expressions are asked for as 
   });
   expect(programLabelNow({ ...program.get(), stop: undefined }, false)).toBe("Running to a.go:9");
   program.leave();
+});
+
+test("a wait for the variables ends when the program is left", async () => {
+  const { program, send } = followed([], { "debug.variables": () => new Promise(() => {}) });
+
+  await send({ status: "stopped", stop: STOP });
+  void program.choose({ thread: 1, frame: 0 });
+  const wait = program.listed();
+
+  program.leave();
+  await expect(wait).resolves.toBeUndefined();
 });
 
 test("every end says how it came, and none that did not stop reads as a success", async () => {
