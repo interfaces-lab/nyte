@@ -7,7 +7,8 @@ import { projectName } from "../composer/projects.ts";
 import { toast } from "../ui/toast.tsx";
 import { typedFolder } from "./folder-path.ts";
 
-const BUSY = "A chat in this folder is still working. Stop it, then try again.";
+const BUSY =
+  "A chat in this folder, or a subagent it started, is still working. Stop each one in its chat, then try again.";
 
 export function promptAddFolder({
   connection,

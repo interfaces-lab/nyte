@@ -69,7 +69,7 @@ export function usageReport(
     .filter((chat) => chats.has(chat.id))
     .map((chat) => {
       const value = chats.get(chat.id) ?? 0;
-      const workspace = findWorkspace(chat.folder, workspaces)?.id ?? "";
+      const workspace = findWorkspace(chat.project ?? chat.folder, workspaces)?.id ?? "";
       folders.set(workspace, (folders.get(workspace) ?? 0) + value);
       return { ...chat, value };
     })

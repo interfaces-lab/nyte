@@ -20,20 +20,23 @@ export function useMergeAction({
   connection,
   chat,
   runs,
+  working,
   host,
 }: {
   connection: Connection;
   chat: IdChat;
-  runs: readonly ChatsRunView[] | undefined;
+  runs: readonly ChatsRunView[];
+  working: boolean;
   host: string;
 }): MergeAction {
   const unsent = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
-  const active = runs?.find((run) => runIsActive(run));
-  const changed = runs?.some((run) => (run.changes?.files.length ?? 0) > 0) === true;
+  const active = runs.find((run) => runIsActive(run));
+  const changed = runs.some((run) => (run.changes?.files.length ?? 0) > 0);
 
   if (!changed || active?.waiting !== undefined) return { kind: "hidden" };
 
   if (
+    working ||
     active !== undefined ||
     unsent.some((message) => message.chat === chat && message.state === "sending")
   ) {

@@ -20,24 +20,24 @@ const lists = keptGroup<WatchedChats>({
   maxBytes: KEPT_CHATS_BYTES,
 });
 
-export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats | undefined {
-  const kept = lists.read(storage, LIST);
-
-  if (kept === undefined) return undefined;
+function firstChats(list: WatchedChats, limit: number): WatchedChats {
+  const roots = list.chats.filter((row) => row.parent === undefined);
+  const below = list.chats.filter((row) => row.parent !== undefined);
 
   return {
-    ...kept,
-    chats: kept.chats.slice(0, limit),
-    more: kept.more === true || kept.chats.length > limit,
-    limit: Math.min(kept.limit, limit),
+    ...list,
+    chats: [...roots.slice(0, limit), ...below],
+    more: list.more === true || roots.length > limit,
+    limit: Math.min(list.limit, limit),
   };
 }
 
-export function writeKeptChats(storage: KeptStorage, list: WatchedChats): boolean {
-  const kept: WatchedChats =
-    list.chats.length > KEPT_ROWS
-      ? { ...list, chats: list.chats.slice(0, KEPT_ROWS), more: true, limit: KEPT_ROWS }
-      : list;
+export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats | undefined {
+  const kept = lists.read(storage, LIST);
 
-  return lists.write(storage, LIST, kept);
+  return kept === undefined ? undefined : firstChats(kept, limit);
+}
+
+export function writeKeptChats(storage: KeptStorage, list: WatchedChats): boolean {
+  return lists.write(storage, LIST, firstChats(list, KEPT_ROWS));
 }

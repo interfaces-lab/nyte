@@ -321,7 +321,7 @@ export function useAttachments({
 
     const file = files.find((candidate) => candidate.id === id);
 
-    if (file !== undefined) discardAttachment(file.uri);
+    if (file !== undefined && "uri" in file) discardAttachment(file.uri);
     updateFiles((current) => current.filter((candidate) => candidate.id !== id));
   };
 

@@ -1,10 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Keyboard, Pressable } from "react-native";
 import { router } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { IdChat } from "@nyte-ai/sdk/server";
+import type { ChatsEditView, IdChat } from "@nyte-ai/sdk/server";
 import {
   formatWholeDuration,
   toolLineText,
@@ -18,12 +17,12 @@ import type {
   GitComparison,
   ToolLineWords,
   ToolPart,
+  ToolStatus,
   ToolTone,
   TurnPart,
 } from "@nyte-ai/sdk/view";
 import { changesHref } from "../changes/changes-scope.ts";
 import { DiffStat } from "../changes/diff-stat.tsx";
-import { useConnection, useHost } from "../computers/host-context.tsx";
 import { ActivityIcon } from "../ui/activity-icon.tsx";
 import { Disclosure } from "../ui/row.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
@@ -33,6 +32,7 @@ import { AgentRow } from "./agent-group.tsx";
 import { callAgent, SUBAGENT_TITLE } from "./agent-status.ts";
 import { Markdown } from "./markdown.tsx";
 import { ToolOutput } from "./tool-output.tsx";
+import { useWholeEntry } from "./use-whole-entry.ts";
 
 const LINE = 36;
 
@@ -99,13 +99,7 @@ function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
     toolClass.kind === "custom" ||
     status.tone === "failure";
   const tool = useWholeResult(scope.chat, call, showsOutput);
-  const glyph = toneGlyph(status.tone, scope.frozen);
-  const icon =
-    glyph === undefined ? (
-      <ActivityIcon kind="tool" />
-    ) : (
-      <StatusGlyph status={glyph} size="status" />
-    );
+  const icon = <ToneIcon tone={status.tone} frozen={scope.frozen} />;
 
   if (toolClass.kind === "delegate" && toolClass.child !== null) {
     const agent = callAgent(call, scope.agents, scope.frozen);
@@ -127,36 +121,22 @@ function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
 
   const words = toolLineWords(toolClass, status.tense, scope.folder);
   const detail = status.word ?? (toolClass.kind === "shell" ? toolClass.description : undefined);
-  const line = <ToolWords words={words} detail={detail} />;
+  const edits = tool.edits.map((edit, index) => (
+    <EditLine
+      key={`${edit.path}:${String(index)}`}
+      edit={edit}
+      status={toolClass.kind === "edit" ? status : toolStatus({ phase: "ok" })}
+      scope={scope}
+    />
+  ));
 
-  if (tool.edits.length > 0 && toolClass.kind === "edit") {
-    const [edit] = tool.edits;
-
-    return (
-      <OpeningLine
-        href={changesHref({
-          chat: scope.chat,
-          path: edit?.path ?? toolClass.path,
-          comparison: scope.comparison,
-          edit,
-        })}
-        label={`${toolLineText(words)}. View changes`}
-      >
-        {icon}
-        {line}
-        <DiffStat
-          added={tool.edits.reduce((sum, change) => sum + change.added, 0)}
-          removed={tool.edits.reduce((sum, change) => sum + change.removed, 0)}
-        />
-      </OpeningLine>
-    );
-  }
+  if (toolClass.kind === "edit" && edits.length > 0) return edits;
 
   return (
     <html.div style={styles.tool}>
       <html.div style={styles.line}>
         {icon}
-        {line}
+        <ToolWords words={words} detail={detail} />
       </html.div>
       {showsOutput && tool.output !== "" ? (
         <ToolOutput
@@ -165,7 +145,46 @@ function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
           tail={tool.phase === "running"}
         />
       ) : null}
+      {edits}
     </html.div>
+  );
+}
+
+function EditLine({
+  edit,
+  status,
+  scope,
+}: {
+  edit: ChatsEditView;
+  status: ToolStatus;
+  scope: RunSheetScope;
+}) {
+  const words = toolLineWords({ kind: "edit", path: edit.path }, status.tense, scope.folder);
+
+  return (
+    <OpeningLine
+      href={changesHref({
+        chat: scope.chat,
+        path: edit.path,
+        comparison: scope.comparison,
+        edit,
+      })}
+      label={`${toolLineText(words)}. View changes`}
+    >
+      <ToneIcon tone={status.tone} frozen={scope.frozen} />
+      <ToolWords words={words} detail={status.word} />
+      <DiffStat added={edit.added} removed={edit.removed} />
+    </OpeningLine>
+  );
+}
+
+function ToneIcon({ tone, frozen }: { tone: ToolTone; frozen: boolean }) {
+  const glyph = toneGlyph(tone, frozen);
+
+  return glyph === undefined ? (
+    <ActivityIcon kind="tool" />
+  ) : (
+    <StatusGlyph status={glyph} size="status" />
   );
 }
 
@@ -188,19 +207,12 @@ function ToolWords({ words, detail }: { words: ToolLineWords; detail: string | u
 }
 
 function useWholeResult(chat: IdChat, call: ToolPart, shown: boolean): ToolPart {
-  const connection = useConnection();
-  const host = useHost().host.id;
-  const result = call.step?.result;
-  const reads = shown && (call.step?.clipped ?? 0) > 0 && result !== undefined;
-  const query = useQuery({
-    queryKey: ["entries.read", host, chat, result],
-    queryFn: async () =>
-      (await connection.call("entries.read", { chat, entry: result ?? "" })).entry,
-    enabled: reads,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  const whole = useWholeEntry(
+    chat,
+    shown && call.step?.clipped !== undefined ? call.step.result : undefined,
+  );
 
-  return reads && query.data !== undefined ? withWholeResult(call, query.data) : call;
+  return whole === undefined ? call : withWholeResult(call, whole);
 }
 
 function OpeningLine({

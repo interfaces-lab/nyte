@@ -16,7 +16,9 @@ export function transcriptMark(row: ChatsRow): string {
 }
 
 export function warmableChats(rows: readonly ChatsRow[]): readonly ChatsRow[] {
-  return rows.filter((row) => row.archived !== true && row.side !== true).slice(0, WARM_CHATS);
+  return rows
+    .filter((row) => row.parent === undefined && row.archived !== true)
+    .slice(0, WARM_CHATS);
 }
 
 export function createTranscriptWarmer({

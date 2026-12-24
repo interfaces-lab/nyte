@@ -1,4 +1,10 @@
-import { formatWholeDuration, runTaskState, toolStatus, toolTaskState } from "@nyte-ai/sdk/view";
+import {
+  callWorkflow,
+  formatWholeDuration,
+  runTaskState,
+  toolStatus,
+  toolTaskState,
+} from "@nyte-ai/sdk/view";
 import type { ChildTask, SubagentTask, TaskCounts, TaskState, ToolPart } from "@nyte-ai/sdk/view";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runState } from "../ui/run-state.ts";
@@ -54,7 +60,11 @@ export function taskAgent(task: AgentTask, frozen: boolean): Agent {
 export function callAgent(call: ToolPart, tasks: readonly AgentTask[], frozen: boolean): Agent {
   const toolClass = call.class;
   const child = toolClass.kind === "delegate" ? (toolClass.child ?? undefined) : undefined;
-  const task = tasks.find((candidate) => candidate.id === child);
+  const workflow = callWorkflow(call, tasks);
+  const task =
+    workflow === undefined || workflow === "ended"
+      ? tasks.find((candidate) => candidate.id === child)
+      : workflow;
 
   if (task !== undefined) return { ...taskAgent(task, frozen), id: call.id };
   const status = toolStatus(call);
@@ -63,9 +73,12 @@ export function callAgent(call: ToolPart, tasks: readonly AgentTask[], frozen: b
     id: call.id,
     child,
     title: (toolClass.kind === "delegate" ? toolClass.title : null) ?? SUBAGENT_TITLE,
-    state: shownState({ state: toolTaskState(status), stopped: status.tone === "stopped" }, frozen),
+    state:
+      workflow === "ended"
+        ? "neutral"
+        : shownState({ state: toolTaskState(status), stopped: status.tone === "stopped" }, frozen),
     startedAt: undefined,
-    endedAt: undefined,
+    endedAt: workflow === "ended" ? undefined : call.endedAt,
   };
 }
 
@@ -99,7 +112,7 @@ export function agentStatus({
   now: number;
   minutes?: boolean;
 }): AgentStatus {
-  const word = AGENT_WORDS[state];
+  const word = state === "neutral" && endedAt === undefined ? "Ended" : AGENT_WORDS[state];
 
   if (
     startedAt !== undefined &&
@@ -125,11 +138,13 @@ function form(count: number): "one" | "other" {
 
 const NEEDS_YOU = { one: "needs you", other: "need you" } as const;
 
-export function countWords(counts: TaskCounts): string[] {
+export function countWords(counts: TaskCounts, frozen: boolean): string[] {
+  const working = frozen ? counts.working + counts.retrying : counts.working;
+
   return [
     counts.waiting > 0 ? `${String(counts.waiting)} ${NEEDS_YOU[form(counts.waiting)]}` : undefined,
-    counts.working > 0 ? `${String(counts.working)} working` : undefined,
-    counts.retrying > 0 ? `${String(counts.retrying)} retrying` : undefined,
+    working > 0 ? `${String(working)} ${frozen ? "last seen working" : "working"}` : undefined,
+    !frozen && counts.retrying > 0 ? `${String(counts.retrying)} retrying` : undefined,
   ].filter((part) => part !== undefined);
 }
 

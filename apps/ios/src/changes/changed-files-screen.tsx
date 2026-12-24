@@ -46,7 +46,7 @@ const SOURCES: readonly {
 ];
 
 const AGENT_CAPTIONS: Record<ChangesScope["kind"], string> = {
-  chat: "Files each agent run changed, by edit tools and commands alike.",
+  chat: "Files the agent and its subagents changed, by edit tools and commands alike.",
   turn: "Files this turn changed, by edit tools and commands alike.",
   edit: "What this edit changed in the file.",
 };

@@ -17,6 +17,7 @@ import type { TurnSteps } from "@nyte-ai/sdk/view";
 import { sameChatStructure } from "../src/chat/chat-structure.ts";
 import type { ChatStructure } from "../src/chat/chat-structure.ts";
 import { createTranscriptItems } from "../src/chat/transcript-items.ts";
+import type { TranscriptSource } from "../src/chat/transcript-items.ts";
 import { statusCopy } from "../src/computers/host-status.ts";
 
 const BASE_MS = Date.parse("2026-03-01T10:00:00.000Z");
@@ -108,12 +109,14 @@ describe("createTranscriptItems incremental derivation", () => {
     const views1 = transcriptTurns({ turns, runs, work, live: live1 });
     const items1 = select({
       turns: views1,
+      runs,
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh: true,
     });
 
@@ -124,12 +127,14 @@ describe("createTranscriptItems incremental derivation", () => {
     const views2 = transcriptTurns({ turns, runs, work, live: live2 });
     const items2 = select({
       turns: views2,
+      runs,
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh: true,
     });
 
@@ -153,6 +158,7 @@ describe("createTranscriptItems incremental derivation", () => {
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
     };
     const first = makeTurn(0, { answer: undefined });
     const running = makeStep("call_1", 2, { ended_at: undefined, outcome: undefined });
@@ -171,6 +177,7 @@ describe("createTranscriptItems incremental derivation", () => {
         work: buildWork([first], new Map([[first.id, [running]]])),
         live: { run: run.id, items: [] },
       }),
+      runs: [run],
       inbox: [steer],
       fresh: true,
     });
@@ -191,6 +198,7 @@ describe("createTranscriptItems incremental derivation", () => {
         work: buildWork([first, second], new Map([[first.id, [makeStep("call_1", 2)]]])),
         live: { run: run.id, items: [] },
       }),
+      runs: [run],
       inbox: [],
       fresh: true,
     });
@@ -249,22 +257,26 @@ describe("createTranscriptItems incremental derivation", () => {
 
     const itemsA = select({
       turns: viewsA,
+      runs: [r0],
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh: true,
     });
     const itemsB = select({
       turns: viewsB,
+      runs: [r0],
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh: true,
     });
 
@@ -288,12 +300,14 @@ describe("createTranscriptItems incremental derivation", () => {
 
     const withUnread1 = select({
       turns: views,
+      runs,
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: true,
       unread: "answer:entry_answer_1",
+      compacting: false,
       fresh: true,
     });
     expect(withUnread1.map((item) => item.messageId)).toContain("unread");
@@ -301,12 +315,14 @@ describe("createTranscriptItems incremental derivation", () => {
 
     const withUnread2 = select({
       turns: views,
+      runs,
       inbox: [{ id: "entry_inbox_1", delivery: "queue", text: "queued msg" }],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: "answer:entry_answer_2",
+      compacting: false,
       fresh: true,
     });
     expect(withUnread2.map((item) => item.messageId)).not.toContain("earlier");
@@ -317,16 +333,153 @@ describe("createTranscriptItems incremental derivation", () => {
 
     const cleared = select({
       turns: views,
+      runs,
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh: true,
     });
     expect(cleared.map((item) => item.messageId)).not.toContain("unread");
     expect(cleared.map((item) => item.messageId)).not.toContain("inbox:entry_inbox_1");
+  });
+});
+
+describe("what waits, and what an agent says by itself", () => {
+  const turn = makeTurn(0);
+
+  function rows({
+    turns = [turn],
+    runs = [makeRun(0)],
+    steps = [],
+    ...source
+  }: Partial<Omit<TranscriptSource, "turns">> & {
+    turns?: readonly ChatsTurn[];
+    steps?: readonly ChatsStep[];
+  }) {
+    const work = buildWork(turns, new Map([[turn.id, steps]]));
+
+    return createTranscriptItems()({
+      turns: transcriptTurns({ turns, runs, work, live: undefined }),
+      runs,
+      inbox: [],
+      held: false,
+      unsent: [],
+      parent: undefined,
+      earlier: false,
+      unread: undefined,
+      compacting: false,
+      fresh: true,
+      ...source,
+    }).map((item) => item.row);
+  }
+
+  const said = (id: string, seconds: number, extra: Partial<ChatsStep> = {}) =>
+    makeStep(`entry_${id}:0`, seconds, {
+      entry: `entry_${id}`,
+      kind: "text",
+      text: id,
+      started_at: at(seconds - 1),
+      ...extra,
+    });
+  const answers = (shown: ReturnType<typeof rows>) =>
+    shown.flatMap((row) => (row.kind === "answer" ? [row] : []));
+
+  it("keeps the last reply of each run that joined the turn, and hides what each said on the way", () => {
+    const goesOn = {
+      ...turn,
+      run: "run_2",
+      answer: { id: "entry_done", text: "done", created_at: at(50), sequence: "50" },
+    };
+    const shown = rows({
+      turns: [goesOn],
+      runs: [
+        makeRun(0),
+        { ...makeRun(1), created_at: at(20) },
+        { ...makeRun(2), created_at: at(40) },
+        { ...makeRun(3), created_at: at(90) },
+      ],
+      steps: [
+        said("looking", 2),
+        makeStep("read", 3),
+        said("report", 10, { clipped: 9000 }),
+        said("second", 25),
+        said("wait", 42),
+        makeStep("again", 45),
+        said("done", 50),
+      ],
+    });
+
+    expect(answers(shown)).toMatchObject([
+      { text: "report", cut: { entry: "entry_report", part: 0 } },
+      { text: "second", cut: undefined },
+      { text: "done" },
+    ]);
+  });
+
+  it("shows a waiting report as one, not as the owner's message, and says when it lands", () => {
+    const inbox: StoreItem[] = [
+      { id: "entry_r", delivery: "steer", text: "Found it", from: "chat_child", end: "failed" },
+      {
+        id: "entry_j",
+        delivery: "steer",
+        text: "",
+        job: { id: "term_1", command: "make" },
+        end: "completed",
+      },
+    ];
+
+    expect(rows({ inbox }).slice(-2)).toMatchObject([
+      { kind: "relayed", from: "chat_child", end: "failed", note: "Lands at the next response" },
+      { kind: "marker", text: "Job finished: make · Lands at the next response" },
+    ]);
+    expect(rows({ inbox, held: true }).slice(-2)).toMatchObject([
+      { kind: "relayed", note: "Held until your next message" },
+      { kind: "marker", text: "Job finished: make · Held until your next message" },
+    ]);
+  });
+
+  it("shows what a parent sent its subagent as the parent's while it waits", () => {
+    const inbox: StoreItem[] = [{ id: "entry_p", delivery: "steer", text: "Also the tests" }];
+
+    expect(rows({ inbox, parent: "chat_parent" }).at(-1)).toMatchObject({
+      kind: "parent",
+      parent: "chat_parent",
+      note: "Lands at the next response",
+    });
+  });
+
+  it("gives a report that landed without text its row", () => {
+    const landed = makeTurn(1, { text: undefined, from: "chat_child", end: "completed" });
+
+    expect(rows({ turns: [turn, landed], runs: [makeRun(0), makeRun(1)] })).toContainEqual(
+      expect.objectContaining({ kind: "relayed", from: "chat_child", end: "completed" }),
+    );
+  });
+
+  it("holds a queued message in a held chat", () => {
+    const inbox: StoreItem[] = [{ id: "entry_q", delivery: "queue", text: "Then", clipped: 9000 }];
+
+    expect(rows({ inbox, held: true }).at(-1)).toMatchObject({
+      delivery: { kind: "held" },
+      clipped: 9000,
+    });
+  });
+
+  it("says the chat is being summarized, and that a message sent meanwhile joins", () => {
+    const shown = rows({
+      runs: [makeRun(0), makeRun(1, "running")],
+      compacting: true,
+      inbox: [{ id: "entry_s", delivery: "steer", text: "And this" }],
+    });
+
+    expect(shown.slice(-2)).toMatchObject([
+      { kind: "marker", text: "Summarizing chat context…" },
+      { kind: "user", delivery: { kind: "joining" } },
+    ]);
   });
 });
 

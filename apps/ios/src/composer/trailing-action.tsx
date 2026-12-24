@@ -11,16 +11,52 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
+import type { StopControl } from "@nyte-ai/sdk/view";
 import { GlassDisc } from "../ui/glass.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useTheme, sizes, iconSizes, opacities } from "../ui/theme.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { FIELD } from "./composer-geometry.ts";
 
-export function TrailingAction() {
+export function TrailingActions() {
+  const { stop } = useComposerContext().trailing;
+
+  return (
+    <>
+      {stop === undefined ? null : <StopAction control={stop} />}
+      <MainAction />
+    </>
+  );
+}
+
+function StopAction({ control }: { control: StopControl }) {
   const theme = useTheme();
   const composer = useComposerContext();
-  const trailing = composer.trailing;
+  const stopping = control === "stopping";
+
+  return (
+    <html.button
+      aria-label={control === "force" ? "Force stop" : "Stop response"}
+      aria-busy={stopping}
+      disabled={stopping}
+      onClick={composer.stop}
+      style={styles.slot}
+    >
+      <GlassDisc diameter={FIELD.trailingDisc}>
+        {stopping ? (
+          <Loader size={iconSizes.activity} color={theme.label} />
+        ) : (
+          <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.label} />
+        )}
+      </GlassDisc>
+    </html.button>
+  );
+}
+
+function MainAction() {
+  const theme = useTheme();
+  const composer = useComposerContext();
+  const trailing = composer.trailing.main;
 
   switch (trailing.kind) {
     case "stop-dictation":
@@ -104,28 +140,6 @@ export function TrailingAction() {
             </Menu>
           </Host>
         </html.div>
-      );
-    }
-    case "stop": {
-      const stopping = trailing.control === "stopping";
-      const force = trailing.control === "force";
-
-      return (
-        <html.button
-          aria-label={force ? "Force stop" : "Stop response"}
-          aria-busy={stopping}
-          disabled={stopping}
-          onClick={composer.stop}
-          style={styles.slot}
-        >
-          <GlassDisc diameter={FIELD.trailingDisc}>
-            {stopping ? (
-              <Loader size={iconSizes.activity} color={theme.label} />
-            ) : (
-              <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.label} />
-            )}
-          </GlassDisc>
-        </html.button>
       );
     }
     case "dictate":

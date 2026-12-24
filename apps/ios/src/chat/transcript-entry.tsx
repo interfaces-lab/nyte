@@ -32,13 +32,14 @@ function EntryContent({ row }: { row: TranscriptRow }) {
     case "user":
       return <UserMessage row={row} />;
     case "parent":
-      return <ParentMessage text={row.text} parent={row.parent} />;
+      return <ParentMessage row={row} />;
     case "relayed":
-      return <RelayedMessage from={row.from} text={row.text} />;
+      return <RelayedMessage row={row} />;
     case "answer":
       return (
         <AnswerText
           text={row.text}
+          cut={row.cut}
           segments={row.segments}
           streaming={row.streaming}
           activity={row.activity}

@@ -13,7 +13,8 @@ import { INITIAL_DOCK_HEIGHT } from "./composer-geometry.ts";
 import { Composer } from "./composer.tsx";
 import { useProjects } from "../inbox/server-feeds.tsx";
 import type { Projects } from "./projects.ts";
-import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
+import { useModels } from "./remote-models.ts";
+import { NewAgentOptions } from "./start-options.tsx";
 import { Text } from "@nyte-ai/ui/text";
 
 export function NewAgentScreen() {
@@ -64,18 +65,14 @@ function NewAgentComposer({
   projects: Projects;
   shortcutsEnabled?: boolean;
 }) {
-  const start = useStartOptions();
+  const models = useModels();
+  const defaults = models.kind === "ready" ? models.defaults : undefined;
 
   return (
     <Composer
-      target={{
-        kind: "new",
-        projects,
-        model: start.model,
-        thinking: start.thinking,
-      }}
+      target={{ kind: "new", projects, defaults }}
       placeholder="Ask an agent…"
-      options={<NewAgentOptions projects={projects} start={start} />}
+      options={<NewAgentOptions projects={projects} />}
       shortcutsEnabled={shortcutsEnabled}
     />
   );

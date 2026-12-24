@@ -1,12 +1,11 @@
-import type { IdChat, StoreItem, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import type { IdChat, StoreDefault, StoreItem } from "@nyte-ai/sdk/server";
 import type { StopControl } from "@nyte-ai/sdk/view";
 import type { Projects } from "./projects.ts";
 
 export interface NewTarget {
   readonly kind: "new";
   readonly projects: Projects;
-  readonly model: StoreModel | undefined;
-  readonly thinking: StoreThinking | undefined;
+  readonly defaults: StoreDefault | undefined;
 }
 
 export interface ChatTarget {

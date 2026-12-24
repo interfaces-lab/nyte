@@ -32,7 +32,14 @@ export function stagedMessage({
         name,
         uri: sentImage(photo).uri,
       })),
-      ...files.map((file) => ({ kind: "local" as const, name: file.name, uri: file.uri })),
+      ...files.map((file) =>
+        "uri" in file
+          ? { kind: "local" as const, name: file.name, uri: file.uri }
+          : {
+              kind: "uploaded" as const,
+              file: { path: file.path, name: file.name, mime: file.mime, size: file.size },
+            },
+      ),
     ],
     unsent: photos.flatMap((photo) => (photo.markup === undefined ? [] : [photo.original.uri])),
   };

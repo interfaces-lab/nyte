@@ -231,12 +231,14 @@ function drawn(
   });
   const items = createTranscriptItems()({
     turns: views,
+    runs,
     inbox: [],
     held: false,
     unsent: [],
     parent: undefined,
     earlier: false,
     unread: undefined,
+    compacting: false,
     fresh: true,
   });
 

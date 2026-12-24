@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import { KeyboardController } from "react-native-keyboard-controller";
-import { randomUUID } from "expo-crypto";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { ExtensionsListed, IdChat, StoreDelivery } from "@nyte-ai/sdk/server";
 import { editEndedNotice, editSave, parseSlashCommand, sendDelivery } from "@nyte-ai/sdk/view";
@@ -13,9 +12,11 @@ import { stagedMessage } from "../media/staged-message.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { openInInbox } from "../inbox/inbox-tab-navigation.ts";
 import { haptic } from "../ui/haptics.ts";
+import { toast } from "../ui/toast.tsx";
+import { sendCommand, sendNewChat } from "./composer-send.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import type { ChatTarget, ComposerTarget, NewTarget } from "./composer-target.ts";
-import { clearStartChoice, closeTextEdit } from "./drafts.ts";
+import { closeTextEdit } from "./drafts.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
 
 interface Submitted {
@@ -63,15 +64,17 @@ export function useSubmit({
     updateFiles((current) => current.filter((file) => !fileIds.has(file.id)));
   };
 
-  const queue = (
+  const queue = <Sent>(
     submitted: Submitted,
     text: string,
-    send: (message: ReturnType<typeof stagedMessage>) => void,
-  ) => {
+    send: (message: ReturnType<typeof stagedMessage>) => Sent,
+  ): Sent => {
     const message = stagedMessage({ text, photos: submitted.photos, files: submitted.files });
-    send(message);
+    const sent = send(message);
     for (const uri of message.unsent) discardAttachment(uri);
     clearStaged(submitted);
+
+    return sent;
   };
 
   const sendInChat = (chat: ChatTarget, submitted: Submitted, how: StoreDelivery | undefined) => {
@@ -96,51 +99,30 @@ export function useSubmit({
       return;
     }
 
-    const chat: IdChat = `chat_${randomUUID()}`;
-    queue(submitted, submitted.draft.trim(), (message) =>
-      connection.outbox.send({
-        chat,
-        text: message.text,
-        ...(message.files.length === 0 ? {} : { files: message.files }),
-        create: {
-          folder: project.path,
-          ...(start.model === undefined ? {} : { model: start.model }),
-          ...(start.thinking === undefined ? {} : { thinking: start.thinking }),
-        },
-      }),
+    const chat = queue(submitted, submitted.draft.trim(), (message) =>
+      sendNewChat(connection, store.records, project.path, start.defaults, message),
     );
-    if (start.model !== undefined) {
-      void connection
-        .call("models.set_default", {
-          model: start.model,
-          ...(start.thinking === undefined ? {} : { thinking: start.thinking }),
-        })
-        .catch(() => undefined);
-    }
-    setDraft("");
-    clearStartChoice(store.records);
     void openStartedChat(chat);
   };
 
-  const runCommand = async (
+  const runCommand = (
     chat: ChatTarget,
+    typed: string,
     command: { readonly name: string; readonly argument: string },
   ) => {
-    const ran = await connection.call("commands.run", {
-      chat: chat.chat,
-      id: `entry_${randomUUID()}`,
-      name: command.name,
-      ...(command.argument === "" ? {} : { text: command.argument }),
-    });
+    sendCommand(connection, store.records, chat.chat, typed, command).then(
+      (ran) => {
+        if (ran.notice !== undefined && ran.notice !== "") {
+          dispatch({ kind: "notice", text: ran.notice });
+        }
 
-    setDraft("");
-    dispatch({ kind: "settle" });
-
-    if (ran.notice !== undefined && ran.notice !== "") {
-      dispatch({ kind: "notice", text: ran.notice });
-    }
-
-    if (ran.sent === true) chat.onSent();
+        if (ran.sent === true) chat.onSent();
+      },
+      (cause: unknown) => {
+        haptic("error");
+        toast.error(`Couldn't run /${command.name}`, describeError(cause));
+      },
+    );
   };
 
   const saveEdit = async (chat: ChatTarget, open: TextEdit, submitted: Submitted) => {
@@ -241,7 +223,8 @@ export function useSubmit({
       return;
     }
 
-    await runCommand(chat, command);
+    dispatch({ kind: "settle" });
+    runCommand(chat, submitted.draft, command);
   };
 
   return (how) => {

@@ -182,7 +182,9 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
   useKeyCommand(
     "send",
-    screenFocused && trailing.kind === "send" && !trailing.blocked ? () => submit() : undefined,
+    screenFocused && trailing.main.kind === "send" && !trailing.main.blocked
+      ? () => submit()
+      : undefined,
   );
   useKeyCommand("stop", screenFocused && running && !stopping ? stop : undefined);
 

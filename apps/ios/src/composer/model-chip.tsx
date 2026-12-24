@@ -61,7 +61,7 @@ const styles = css.create({
     minHeight: sizes.target,
   },
   name: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
-  level: { flexShrink: 0, lineClamp: 1, fontWeight: 400 },
+  level: { flexShrink: 4, minWidth: 0, lineClamp: 1, fontWeight: 400 },
   rule: {
     width: RULE.width,
     height: RULE.height,

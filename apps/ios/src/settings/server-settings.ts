@@ -1,5 +1,5 @@
 import type { SettingsSetting } from "@nyte-ai/sdk/server";
-import { settingValue } from "@nyte-ai/sdk/view";
+import { readAlertSettings, settingValue } from "@nyte-ai/sdk/view";
 
 interface SettingsGroup {
   readonly title: string | undefined;
@@ -15,17 +15,15 @@ const UNSECTIONED_PAGE = "General";
 
 export const NOTIFICATIONS_PAGE = "Notifications";
 
-const NOTIFICATIONS_SWITCH = "notifications.enabled";
+const NOTIFY_WHEN = "notifications.when";
 
 export function pageSummary(page: SettingsPage): string {
   if (page.title !== NOTIFICATIONS_PAGE) return "";
-  const enabled = page.groups
-    .flatMap((group) => group.settings)
-    .find((setting) => setting.id === NOTIFICATIONS_SWITCH);
+  const settings = page.groups.flatMap((group) => group.settings);
 
-  if (enabled === undefined) return "";
+  if (!settings.some((setting) => setting.id === NOTIFY_WHEN)) return "";
 
-  return switchValue(enabled) ? "On" : "Off";
+  return readAlertSettings(settings).notifications ? "On" : "Off";
 }
 
 const SERVER_SOURCE = "server";
@@ -36,6 +34,7 @@ const FIELD_TYPES: ReadonlySet<SettingsSetting["type"]> = new Set([
   "number",
   "integer",
   "choice",
+  "multiple",
   "secret",
 ]);
 

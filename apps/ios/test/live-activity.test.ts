@@ -79,6 +79,25 @@ describe("glanceWork", () => {
     });
   });
 
+  it("counts a chat as working while anything below it does, and not once it asks", () => {
+    const below = { status: "running", parent: "a" } as const;
+    const glance = (rows: readonly ChatsRow[], records: readonly ActivityRecord[] = []) => {
+      const { workingCount, waitingCount } = glanceWork({ server: SERVER, rows, records });
+
+      return [workingCount, waitingCount];
+    };
+
+    expect(glance([row("a"), row("b", below)])).toEqual([1, 0]);
+    expect(glance([row("a"), row("b", { ...below, retrying: true })])).toEqual([1, 0]);
+    expect(
+      glance([row("a")], [{ id: "a/task_1", app: "subagent", state: "working", chat: "a" }]),
+    ).toEqual([1, 0]);
+    expect(glance([row("a"), row("b", below)], [blocked("r1", "b")])).toEqual([0, 1]);
+    expect(glance([row("a", { status: "running" })], [blocked("r1", "a", { late: true })])).toEqual(
+      [1, 0],
+    );
+  });
+
   it("keeps three of each and counts them all", () => {
     const rows = ["1", "2", "3", "4", "5"].map((id) => row(id, { status: "running" }));
     const work = glanceWork({ server: SERVER, rows, records: [] });

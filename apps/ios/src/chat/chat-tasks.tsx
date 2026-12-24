@@ -5,23 +5,19 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, ChatsRunView, IdChat, IdRun } from "@nyte-ai/sdk/server";
 import {
   chatAsks,
+  chatsWithJobs,
   describeChildren,
   describeJobs,
   describeSubagents,
   stopControl,
   stopParams,
-  takenBack,
+  stopTask,
   taskEnded,
 } from "@nyte-ai/sdk/view";
-import type { ChildTask, JobTask, StopAsked, StopControl } from "@nyte-ai/sdk/view";
+import type { ChildTask, JobTask, StopAsked, StopControl, Task } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
-import {
-  useConnection,
-  useHost,
-  useHostLive,
-  useHostUnavailable,
-} from "../computers/host-context.tsx";
-import { returnToDraft } from "../composer/drafts.ts";
+import { useConnection, useHost, useHostLive } from "../computers/host-context.tsx";
+import { takeBack } from "../composer/draft-records.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
@@ -47,11 +43,11 @@ export function useChildTasks(chat: IdChat): {
       async (parent: IdChat): Promise<readonly ChatsRow[]> =>
         (await connection.call("chats.list", { parent })).chats,
   );
-  const live = feeds.listed;
-  const blocked = new Set(chatAsks(useRecords()).keys());
+  const records = useRecords();
+  const rows = useChildRows(feeds.listed, chat, list);
 
   return {
-    agents: describeChildren(useChildRows(live, chat, list), blocked),
+    agents: describeChildren(rows, new Set(chatAsks(records).keys()), chatsWithJobs(records)),
     frozen: !useHostLive(),
   };
 }
@@ -94,13 +90,30 @@ export function tasksGoing(tasks: ChatTasks): boolean {
   );
 }
 
-export function useStopTask(): (task: string) => void {
-  const connection = useConnection();
+export interface TaskStop {
+  readonly stopping: ReadonlySet<string>;
+  readonly stop: (tasks: readonly Task[]) => void;
+}
 
-  return (task) => {
-    connection
-      .call("activity.act", { id: task, action: "stop" })
-      .catch((cause: unknown) => toast.error("Couldn't stop", describeError(cause)));
+export function useStopTasks(): TaskStop {
+  const connection = useConnection();
+  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+
+  return {
+    stopping,
+    stop: (tasks) => {
+      haptic("medium");
+      setStopping((current) => new Set([...current, ...tasks.map((task) => task.id)]));
+      for (const task of tasks) {
+        stopTask(connection, task)
+          .catch((cause: unknown) =>
+            toast.error(`Couldn't stop ${task.title}`, describeError(cause)),
+          )
+          .finally(() =>
+            setStopping((current) => new Set([...current].filter((id) => id !== task.id))),
+          );
+      }
+    },
   };
 }
 
@@ -112,7 +125,6 @@ export interface RunStop {
 export function useStopRun(): RunStop {
   const connection = useConnection();
   const records = useHost().store.data;
-  const away = useHostUnavailable();
   const [asked, setAsked] = useState<{ readonly run: IdRun; readonly kind: StopAsked }>();
   const control = (run: Pick<ChatsRunView, "id" | "status">) =>
     stopControl(run, asked?.run === run.id ? asked.kind : undefined);
@@ -124,21 +136,10 @@ export function useStopRun(): RunStop {
 
       if (kind === "stopping") return;
 
-      if (away !== undefined) {
-        haptic("error");
-        toast.error("Couldn't stop", away);
-
-        return;
-      }
-
       haptic(kind === "force" ? "rigid" : "medium");
       setAsked({ run: run.id, kind });
       connection.call("runs.stop", stopParams(chat, run)).then(
-        (stopped) => {
-          const back = takenBack(stopped);
-
-          if (back !== undefined) returnToDraft(records, chat, back.text);
-        },
+        (stopped) => takeBack(connection, records, chat, stopped),
         (cause: unknown) => {
           setAsked(undefined);
 

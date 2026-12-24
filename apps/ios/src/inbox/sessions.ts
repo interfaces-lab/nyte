@@ -1,14 +1,10 @@
 import type { ActivityRecord, ChatsRow, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import {
-  backgroundByParent,
-  chatAsks,
   chatDisplayTitle,
-  chatsWithJobs,
   findWorkspace,
   formatTimeAgo,
   parseTimestampMs,
-  rowMark,
-  taskStateForChat,
+  runIsActive,
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
 import { runState, STATE_PRIORITY } from "../ui/run-state.ts";
@@ -22,17 +18,6 @@ const statusLabels: Record<TaskState, string> = {
   failed: "Failed",
   done: "Ready",
 };
-
-export function chatMarks(
-  rows: readonly ChatsRow[],
-  records: readonly ActivityRecord[],
-): ChatMarks {
-  const blocked = new Set(chatAsks(records).keys());
-  const jobs = chatsWithJobs(records);
-  const background = backgroundByParent(rows, blocked);
-
-  return (row) => rowMark(taskStateForChat(row, blocked, jobs), background.get(row.id));
-}
 
 export function activityAt(row: ChatsRow): number {
   return parseTimestampMs(row.updated_at);
@@ -50,29 +35,43 @@ export function sessionSummary(row: ChatsRow, mark: TaskState, stale: boolean) {
   return { title, state, label };
 }
 
+export function workInside(
+  chat: ChatsRow,
+  rows: readonly ChatsRow[],
+  records: readonly ActivityRecord[],
+): string {
+  const family = new Set([chat.id]);
+
+  for (const id of family) {
+    for (const row of rows) if (row.parent === id) family.add(row.id);
+  }
+
+  const below = rows.filter((row) => row.id !== chat.id && family.has(row.id) && runIsActive(row));
+  const tasks = records.filter(
+    ({ state, chat: owner }) => state === "working" && owner !== undefined && family.has(owner),
+  );
+  const counts = [
+    ["subagent", below.filter((row) => row.side !== true).length],
+    ["side chat", below.filter((row) => row.side === true).length],
+    ["workflow", tasks.filter(({ app }) => app === "subagent").length],
+    ["command", tasks.filter(({ app }) => app === "job").length],
+  ] as const;
+  const parts = [
+    ...(runIsActive(chat) ? ["its reply"] : []),
+    ...counts.flatMap(([noun, count]) =>
+      count === 0 ? [] : [`${String(count)} ${noun}${count === 1 ? "" : "s"}`],
+    ),
+  ];
+
+  return parts.length < 2 ? parts.join() : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
 export function updatedLabel(at: number, now: number, label = "Updated"): string {
   const ago = formatTimeAgo(at, now);
 
   if (ago === "now") return `${label} just now`;
 
   return /^\d/u.test(ago) ? `${label} ${ago} ago` : `${label} ${ago}`;
-}
-
-export function trayActivity(rows: readonly ChatsRow[], marks: ChatMarks) {
-  let status: RunState | undefined;
-  let waiting = 0;
-
-  for (const row of rows) {
-    if (row.archived === true || row.parent !== undefined) continue;
-    const state = runState(marks(row));
-
-    if (state === "needsYou") waiting++;
-    else if (state === "failed" || (state === "working" && status === undefined)) status = state;
-  }
-
-  if (waiting > 0) return { status: "needsYou" as const, waiting };
-
-  return status === undefined ? undefined : { status, waiting };
 }
 
 export interface FolderRow {

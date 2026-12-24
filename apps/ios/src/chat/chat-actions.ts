@@ -2,9 +2,16 @@ import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { setStringAsync } from "expo-clipboard";
 import type { SFSymbol } from "expo-symbols";
-import type { Connection } from "@nyte-ai/sdk/connect";
+import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
-import { stopParams, takenBack } from "@nyte-ai/sdk/view";
+import {
+  EDIT_ENDED_NOTICES,
+  steerQueued,
+  stopParams,
+  wholeQueued,
+  wholeSent,
+} from "@nyte-ai/sdk/view";
+import { takeBack } from "../composer/draft-records.ts";
 import { openTextEdit, returnToDraft } from "../composer/drafts.ts";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
@@ -35,19 +42,32 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const { activeRun } = useChatStructure();
 
   const refusal = chat.away ?? (chat.fresh ? undefined : STALE_INBOX);
-  const whenCurrent = (failure: string, run: () => void) => () => {
-    if (refusal !== undefined) {
-      haptic("error");
-      toast.error(failure, refusal);
-
-      return;
-    }
-    run();
+  const attempt = (failure: string, call: () => Promise<unknown>) => () => {
+    call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
   };
   const onServer = (failure: string, call: () => Promise<unknown>) =>
-    whenCurrent(failure, () => {
-      call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
-    });
+    refusal === undefined
+      ? attempt(failure, call)
+      : () => {
+          haptic("error");
+          toast.error(failure, refusal);
+        };
+  const item: StoreItem = {
+    id: row.entry,
+    delivery: "queue",
+    text: row.text,
+    clipped: row.clipped,
+    files: [...row.files],
+  };
+  const readWhole = async (): Promise<StoreItem> => {
+    if (row.waiting !== "inbox") {
+      return { ...item, text: await wholeSent(connection, chat.chat, item) };
+    }
+    const whole = await wholeQueued(connection, chat.chat, item);
+    if (whole === undefined) throw new Error(EDIT_ENDED_NOTICES.missing);
+
+    return whole;
+  };
 
   const copy: readonly MessageChoice[] =
     row.text === ""
@@ -57,7 +77,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
             name: "copy",
             label: "Copy Message",
             systemImage: "doc.on.doc",
-            run: () => void setStringAsync(row.text),
+            run: attempt("Couldn't copy", async () => setStringAsync((await readWhole()).text)),
           },
         ];
 
@@ -71,13 +91,15 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
                 name: "edit",
                 label: "Edit Message",
                 systemImage: "pencil" as const,
-                run: () =>
+                run: attempt("Couldn't edit", async () => {
+                  const { text } = await readWhole();
                   openTextEdit(store.records, chat.chat, {
                     kind: "sent",
                     entry: row.entry,
-                    text: row.text,
+                    text,
                     files: row.files,
-                  }),
+                  });
+                }),
               },
             ]
           : []),
@@ -85,12 +107,13 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
     case "inbox":
       return inboxChoices(
         row,
+        item,
+        readWhole,
         chat.chat,
         activeRun,
         connection,
         store.records,
         onServer,
-        whenCurrent,
         copy,
       );
     case "outbox":
@@ -105,35 +128,31 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
 
 function inboxChoices(
   row: UserRow,
+  item: StoreItem,
+  readWhole: () => Promise<StoreItem>,
   chat: IdChat,
   run: ChatsRunView | undefined,
   connection: Connection,
   records: KeyValue,
   onServer: (failure: string, call: () => Promise<unknown>) => () => void,
-  whenCurrent: (failure: string, run: () => void) => () => void,
   copy: readonly MessageChoice[],
 ): readonly MessageChoice[] {
   const waits = row.delivery.kind === "queued" || row.delivery.kind === "held";
-  const item: StoreItem = {
-    id: row.entry,
-    delivery: "queue",
-    text: row.text,
-    files: [...row.files],
-  };
   const sendNow =
-    row.delivery.kind === "held"
-      ? onServer("Couldn't send", () => connection.call("inbox.deliver", { chat }))
-      : row.delivery.kind === "queued"
-        ? onServer("Couldn't send", () =>
-            connection.call("inbox.edit", { chat, item: row.entry, delivery: "steer" }),
+    row.delivery.kind === "held" || row.delivery.kind === "queued"
+      ? onServer("Couldn't send", () =>
+          steerQueued(connection, chat, item, row.delivery.kind === "held"),
+        )
+      : row.delivery.kind === "joining" && run !== undefined
+        ? onServer("Couldn't send", async () =>
+            takeBack(
+              connection,
+              records,
+              chat,
+              await connection.call("runs.stop", stopParams(chat, run)),
+            ),
           )
-        : row.delivery.kind === "joining" && run !== undefined
-          ? onServer("Couldn't send", async () => {
-              const back = takenBack(await connection.call("runs.stop", stopParams(chat, run)));
-
-              if (back !== undefined) returnToDraft(records, chat, back.text);
-            })
-          : undefined;
+        : undefined;
   const before = row.queuedBefore;
 
   return [
@@ -148,8 +167,8 @@ function inboxChoices(
             name: "edit",
             label: "Edit Message",
             systemImage: "pencil" as const,
-            run: whenCurrent("Couldn't edit", () =>
-              openTextEdit(records, chat, { kind: "queued", item }),
+            run: onServer("Couldn't edit", async () =>
+              openTextEdit(records, chat, { kind: "queued", item: await readWhole() }),
             ),
           },
         ]
@@ -186,15 +205,14 @@ function outboxChoices(
   records: KeyValue,
   copy: readonly MessageChoice[],
 ): readonly MessageChoice[] {
-  const discard = (): boolean => {
+  const discard = (): Unsent | undefined => {
     const unsent = connection.outbox.get().find((message) => message.id === row.entry);
 
     connection.outbox.discard(row.entry);
     for (const uri of localCopies(unsent?.files)) discardAttachment(uri);
-    if (unsent?.create === undefined) return false;
-    router.back();
+    if (unsent?.create !== undefined) router.back();
 
-    return true;
+    return unsent;
   };
 
   return [
@@ -205,8 +223,13 @@ function outboxChoices(
             label: "Edit Message",
             systemImage: "pencil" as const,
             run: () => {
-              const started = discard();
-              returnToDraft(records, started ? undefined : chat, row.text);
+              const unsent = discard();
+              returnToDraft(records, unsent?.create === undefined ? chat : undefined, {
+                text: row.text,
+                files: (unsent?.files ?? []).flatMap((file) =>
+                  file.kind === "uploaded" ? [file.file] : [],
+                ),
+              });
             },
           },
         ]

@@ -47,14 +47,18 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
   }
 }
 
-export type Trailing =
+type MainAction =
   | { readonly kind: "stop-dictation" }
   | { readonly kind: "busy"; readonly label: string }
   | { readonly kind: "send"; readonly label: string; readonly blocked: boolean }
-  | { readonly kind: "stop"; readonly control: StopControl }
   | { readonly kind: "dictate"; readonly disabled: boolean };
 
-export function trailingAction(input: {
+export interface Trailing {
+  readonly stop?: StopControl;
+  readonly main: MainAction;
+}
+
+interface TrailingInput {
   phase: ComposerPhase;
   hasContent: boolean;
   preparing: boolean;
@@ -64,7 +68,15 @@ export function trailingAction(input: {
   delivery: Delivery;
   editing: boolean;
   answer?: { readonly last: boolean };
-}): Trailing {
+}
+
+export function trailingAction(input: TrailingInput): Trailing {
+  const main = mainAction(input);
+
+  return input.running && main.kind !== "stop-dictation" ? { stop: input.stop, main } : { main };
+}
+
+function mainAction(input: TrailingInput): MainAction {
   const label = input.editing
     ? "Save message"
     : input.answer !== undefined
@@ -88,8 +100,6 @@ export function trailingAction(input: {
   if (input.hasContent) {
     return { kind: "send", label, blocked: input.blocked || input.preparing };
   }
-
-  if (input.running) return { kind: "stop", control: input.stop };
 
   return { kind: "dictate", disabled: input.preparing };
 }

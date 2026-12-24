@@ -1,15 +1,9 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useMMKVString } from "react-native-mmkv";
 import { Type } from "typebox";
-import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import {
-  beginTextEdit,
-  draftAfterEdit,
-  draftWithReturned,
-  MODEL_THINKING_LEVELS,
-} from "@nyte-ai/sdk/view";
+import { beginTextEdit, draftAfterEdit } from "@nyte-ai/sdk/view";
 import type { EditedMessage, TextEdit } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { parseStagedFiles } from "../media/staged-files.ts";
@@ -17,10 +11,10 @@ import type { StagedFile } from "../media/staged-files.ts";
 import { parseStagedPhotos } from "../media/staged-photos.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import type { KeyValue } from "../store/saved.ts";
+import { draftKey, parseStartChoice, stagedKey, START_KEY } from "./draft-records.ts";
+import type { StartChoice } from "./draft-records.ts";
 
-function draftKey(chat: IdChat | undefined): string {
-  return JSON.stringify(["draft", chat ?? "new"]);
-}
+export { returnToDraft } from "./draft-records.ts";
 
 function editKey(chat: IdChat): string {
   return JSON.stringify(["edit", chat]);
@@ -68,13 +62,6 @@ export function closeTextEdit(records: KeyValue, chat: IdChat): void {
   records.remove(editKey(chat));
 }
 
-export function returnToDraft(records: KeyValue, chat: IdChat | undefined, text: string): void {
-  const key = draftKey(chat);
-  const draft = draftWithReturned(records.getString(key) ?? "", text);
-
-  if (draft !== "") records.set(key, draft);
-}
-
 const FileSchema = Type.Object({
   path: Type.String(),
   name: Type.String(),
@@ -117,28 +104,11 @@ function parseTextEdit(text: string | undefined): TextEdit | undefined {
   return Value.Check(TextEditSchema, value) ? value : undefined;
 }
 
-const START_KEY = JSON.stringify(["start", "new"]);
-
-const StartChoiceSchema = Type.Object({
-  model: Type.Object({ provider: Type.String(), id: Type.String() }),
-  thinking: Type.Enum([...MODEL_THINKING_LEVELS]),
-});
-
-type StartChoice = Static<typeof StartChoiceSchema>;
-
 export function useStartChoice(): [StartChoice | undefined, (next: StartChoice) => void] {
   const store = useHost().store;
   const [text, save] = useMMKVString(START_KEY, store.data);
-  const value: unknown = text === undefined ? undefined : JSON.parse(text);
 
-  return [
-    Value.Check(StartChoiceSchema, value) ? value : undefined,
-    (next) => save(JSON.stringify(next)),
-  ];
-}
-
-export function clearStartChoice(records: KeyValue): void {
-  records.remove(START_KEY);
+  return [parseStartChoice(text), (next) => save(JSON.stringify(next))];
 }
 
 export type PhotosUpdate = (current: readonly StagedPhoto[]) => readonly StagedPhoto[];
@@ -163,7 +133,7 @@ function useStagedList<T>(
   parse: (text: string | undefined) => readonly T[],
 ) {
   const store = useHost().store;
-  const [text, save] = useMMKVString(JSON.stringify([kind, chat ?? "new"]), store.data);
+  const [text, save] = useMMKVString(stagedKey(kind, chat), store.data);
 
   const update = (next: (current: readonly T[]) => readonly T[]) => {
     save((previous) => {

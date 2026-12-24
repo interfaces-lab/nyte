@@ -301,12 +301,14 @@ describe("a kept working turn", () => {
     });
     const items = createTranscriptItems()({
       turns: views,
+      runs: snapshot.runs,
       inbox: [],
       held: false,
       unsent: [],
       parent: undefined,
       earlier: false,
       unread: undefined,
+      compacting: false,
       fresh,
     });
 
@@ -343,6 +345,24 @@ describe("the kept chats list", () => {
     expect(readKeptChats(store, 200)).toMatchObject({ more: true, limit: 100 });
   });
 
+  it("keeps the subagents at work with their chats, and doesn't count them as more chats", () => {
+    const store = storage();
+    const working = row("chat_child", AT, { parent: "chat_0", status: "running" });
+
+    writeKeptChats(store, { chats: [...rows.slice(0, 50), working], limit: 50 });
+    const full = readKeptChats(store, 50);
+
+    expect(full?.chats.at(-1)?.id).toBe("chat_child");
+    expect(full?.more).toBeFalsy();
+
+    writeKeptChats(store, { chats: [...rows, working], limit: 150 });
+    const cut = readKeptChats(store, 50);
+
+    expect(cut?.chats).toHaveLength(51);
+    expect(cut?.chats.at(-1)?.id).toBe("chat_child");
+    expect(cut?.more).toBe(true);
+  });
+
   it("has nothing to show before the server ever sent a list", () => {
     expect(readKeptChats(storage(), 50)).toBeUndefined();
   });
@@ -362,11 +382,12 @@ describe("warming the newest chats' transcripts", () => {
     return { asked, read };
   }
 
-  it("keeps the newest root chats, one at a time, and skips archived and side chats", async () => {
+  it("keeps the newest root chats, one at a time, and skips archived chats, side chats and subagents", async () => {
     const store = storage();
     const { asked, read } = reader();
     const rows = [
-      row("chat_side", AT, { side: true }),
+      row("chat_side", AT, { side: true, parent: "chat_0" }),
+      row("chat_child", AT, { parent: "chat_0", status: "running" }),
       row("chat_old", AT, { archived: true }),
       ...Array.from({ length: WARM_CHATS + 2 }, (_, index) => row(`chat_${String(index)}`)),
     ];

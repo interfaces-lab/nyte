@@ -1,4 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
+import { describeError } from "../computers/connection.ts";
+import { toast } from "../ui/toast.tsx";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -175,7 +177,7 @@ function TerminalHeader({
           id: `entry_${crypto.randomUUID()}`,
           text: `\`\`\`\n${output}\n\`\`\``,
         })
-        .catch(() => undefined);
+        .catch((cause: unknown) => toast.error("Couldn't send", describeError(cause)));
       setSending(false);
     };
 
@@ -190,7 +192,11 @@ function TerminalHeader({
               variant="solid"
               icon="arrow.clockwise"
               size="lg"
-              onClick={() => void terminal.rerun().catch(() => undefined)}
+              onClick={() => {
+                terminal
+                  .rerun()
+                  .catch((cause: unknown) => toast.error("Couldn't rerun", describeError(cause)));
+              }}
             >
               Rerun
             </Button>

@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
@@ -14,6 +14,8 @@ import { space, textStyles, textTones } from "../ui/theme.ts";
 import { agentStatus, runAgentState, running, spokenStatus } from "./agent-status.ts";
 import { useStopRun } from "./chat-tasks.tsx";
 
+const STATUS_WIDTH = 88;
+
 export function SubagentBar({
   chat,
   parent,
@@ -25,6 +27,8 @@ export function SubagentBar({
 }) {
   const focused = useIsFocused();
   const frozen = !useHostLive();
+  const { fontScale } = useWindowDimensions();
+  const minWidth = STATUS_WIDTH * fontScale;
   const state = runAgentState(run, frozen);
   const now = useSecondClock(focused && running(state));
   const status = agentStatus({
@@ -38,7 +42,7 @@ export function SubagentBar({
 
   return (
     <Bar>
-      <View accessible accessibilityLabel={spokenStatus(status)} style={{ flex: 1, minWidth: 0 }}>
+      <View accessible accessibilityLabel={spokenStatus(status)} style={{ flex: 1, minWidth }}>
         <html.div style={styles.status}>
           <StatusGlyph status={state} size="status" />
           <html.span style={[textStyles.content, textTones.secondaryLabel, styles.words]}>
@@ -56,7 +60,7 @@ export function SubagentBar({
         />
       ) : null}
       <GlassButton
-        label="Open Parent"
+        label={fontScale > 2 ? "Parent" : "Open Parent"}
         systemImage="arrow.up.backward"
         onPress={() => router.dismissTo(`/chat/${parent}`)}
       />

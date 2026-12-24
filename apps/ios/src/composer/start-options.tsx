@@ -11,40 +11,25 @@ import {
   lineLimit,
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
-import { chatModelChoice, supportedThinkingLevel } from "@nyte-ai/sdk/view";
+import { chatModelChoice } from "@nyte-ai/sdk/view";
 import { useTheme, space, sizes, iconSizes } from "../ui/theme.ts";
 import { useStartChoice } from "./drafts.ts";
 import { ChipRule, ModelChip } from "./model-chip.tsx";
 import { projectName } from "./projects.ts";
 import type { Projects } from "./projects.ts";
-import { chosenModel, modelChipLabel, useModels } from "./remote-models.ts";
+import { modelChipLabel, useModels } from "./remote-models.ts";
 
-export function useStartOptions() {
+export function NewAgentOptions({ projects }: { projects: Projects }) {
   const models = useModels();
   const [picked] = useStartChoice();
-  const choice = chatModelChoice(
-    models.kind === "ready" ? models.defaults : undefined,
-    picked ?? {},
-  );
-  const option = chosenModel(models, choice).option;
+  const defaults = models.kind === "ready" ? models.defaults : undefined;
 
-  return {
-    model: choice.model,
-    thinking:
-      option === undefined ? choice.thinking : supportedThinkingLevel(option, choice.thinking),
-    label: modelChipLabel(models, choice),
-  };
-}
-
-export type StartOptions = ReturnType<typeof useStartOptions>;
-
-export function NewAgentOptions({ projects, start }: { projects: Projects; start: StartOptions }) {
   return (
     <>
       <ProjectChip projects={projects} />
       <ChipRule />
       <ModelChip
-        label={start.label}
+        label={modelChipLabel(models, chatModelChoice(defaults, picked ?? {}))}
         onPress={() => {
           Keyboard.dismiss();
           router.push("/model");

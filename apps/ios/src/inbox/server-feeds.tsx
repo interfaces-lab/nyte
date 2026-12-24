@@ -16,6 +16,7 @@ import type {
   ModelsView,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
+import { chatMarks } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useWarmTranscripts } from "../chat/transcript-keeper.ts";
 import { useChosenProject } from "../composer/projects.ts";
@@ -26,7 +27,7 @@ import { saveWhenBackgrounded } from "../store/quiet.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { readKeptChats, writeKeptChats } from "./kept-chats.ts";
 import type { WatchedChats } from "./kept-chats.ts";
-import { activityAt, chatMarks } from "./sessions.ts";
+import { activityAt } from "./sessions.ts";
 
 export interface ServerFeeds {
   readonly connection: Connection;

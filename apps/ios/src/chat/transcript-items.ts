@@ -3,15 +3,17 @@ import type {
   CanvasDraftView,
   CanvasView,
   ChatsRetry,
+  ChatsRunView,
+  ChatsTurn,
   IdChat,
   IdEntry,
   IdRun,
   StoreEnd,
   StoreFile,
-  StoreJob,
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import {
+  clippedStep,
   earlierQueued,
   failureNotice,
   jobLine,
@@ -20,11 +22,13 @@ import {
   PLANNING_LABEL,
   replySegments,
   runFailure,
+  runIsActive,
   stepGroupLine,
   toolStatus,
   turnGroupKey,
 } from "@nyte-ai/sdk/view";
 import type {
+  ClippedText,
   Recovery,
   ReplySegment,
   StepPart,
@@ -66,6 +70,7 @@ export type TranscriptRow =
       readonly id: string;
       readonly entry: IdEntry;
       readonly text: string;
+      readonly clipped: number | undefined;
       readonly files: readonly StoreFile[];
       readonly delivery: UserDelivery;
       readonly waiting?: Waiting;
@@ -75,15 +80,25 @@ export type TranscriptRow =
       readonly kind: "parent";
       readonly id: string;
       readonly text: string;
-      readonly parent: IdChat | undefined;
+      readonly parent: IdChat;
+      readonly note: string | undefined;
     }
-  | { readonly kind: "relayed"; readonly id: string; readonly from: IdChat; readonly text: string }
+  | {
+      readonly kind: "relayed";
+      readonly id: string;
+      readonly from: IdChat;
+      readonly text: string;
+      readonly end: StoreEnd | undefined;
+      readonly note: string | undefined;
+    }
   | {
       readonly kind: "answer";
       readonly id: string;
       readonly text: string;
       readonly streaming: boolean;
       readonly segments?: readonly ReplySegment[];
+      readonly entry: IdEntry | undefined;
+      readonly cut: ClippedText | undefined;
       readonly activity?: IdEntry;
       readonly fork?: IdEntry;
     }
@@ -115,12 +130,14 @@ export interface TranscriptItem {
 
 export interface TranscriptSource {
   readonly turns: readonly TurnView[];
+  readonly runs: readonly ChatsRunView[];
   readonly inbox: readonly StoreItem[];
   readonly held: boolean;
   readonly unsent: readonly Unsent[];
   readonly parent: IdChat | undefined;
   readonly earlier: boolean;
   readonly unread: string | undefined;
+  readonly compacting: boolean;
   readonly fresh: boolean;
   readonly reports?: ReadonlySet<IdRun>;
 }
@@ -249,6 +266,11 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
 
 const EARLIER_ROW: TranscriptRow = { kind: "earlier", id: "earlier" };
 const UNREAD_ROW: TranscriptRow = { kind: "unread", id: "unread" };
+const COMPACTING_ROW: TranscriptRow = {
+  kind: "marker",
+  id: "compacting",
+  text: "Summarizing chat context…",
+};
 const SENT_DELIVERY: UserDelivery = { kind: "sent" };
 const SENDING_DELIVERY: UserDelivery = { kind: "sending" };
 const QUEUED_DELIVERY: UserDelivery = { kind: "queued" };
@@ -256,62 +278,84 @@ const HELD_DELIVERY: UserDelivery = { kind: "held" };
 const JOINING_DELIVERY: UserDelivery = { kind: "joining" };
 const EMPTY_FILES: readonly StoreFile[] = [];
 
-function jobRow(id: string, job: StoreJob, end: StoreEnd | undefined): TranscriptRow {
-  return { kind: "marker", id, text: jobLine(job, end) };
+function agentRow(
+  id: string,
+  { job, from, end, text = "" }: Pick<ChatsTurn, "job" | "from" | "end" | "text">,
+  parent: IdChat | undefined,
+  note?: string,
+): TranscriptRow | undefined {
+  if (job !== undefined) {
+    const line = jobLine(job, end);
+    return { kind: "marker", id, text: note === undefined ? line : `${line} · ${note}` };
+  }
+  if (from !== undefined) return { kind: "relayed", id, from, text, end, note };
+  if (parent !== undefined && text !== "") return { kind: "parent", id, text, parent, note };
+  return undefined;
 }
 
-function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {
-  const { turn } = view;
-  const text = turn.text ?? "";
-  const files = turn.files ?? EMPTY_FILES;
-  if (text === "" && files.length === 0) return undefined;
+function promptRow({ turn }: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {
   const id = `prompt:${turn.id}`;
-  if (turn.job !== undefined) return jobRow(id, turn.job, turn.end);
-  if (turn.from !== undefined) return { kind: "relayed", id, from: turn.from, text };
-  if (parent !== undefined) return { kind: "parent", id, text, parent };
-  return { kind: "user", id, entry: turn.id, text, files, delivery: SENT_DELIVERY };
+  const agent = agentRow(id, turn, parent);
+  if (agent !== undefined) return agent;
+  const { text = "", clipped, files = EMPTY_FILES } = turn;
+  if (text === "" && files.length === 0) return undefined;
+  return { kind: "user", id, entry: turn.id, text, clipped, files, delivery: SENT_DELIVERY };
 }
 
-const groupRowCache = new WeakMap<TurnGroup, TranscriptRow | null>();
+const NO_ROWS: readonly TranscriptRow[] = [];
+const groupRowsCache = new WeakMap<TurnGroup, readonly TranscriptRow[]>();
 
-function groupRow(group: TurnGroup): TranscriptRow | null {
-  if (group.kind === "step") return null;
-  const cached = groupRowCache.get(group);
+function groupRows(group: TurnGroup): readonly TranscriptRow[] {
+  if (group.kind === "step") return NO_ROWS;
+  const cached = groupRowsCache.get(group);
   if (cached !== undefined) return cached;
   const id = turnGroupKey(group);
-  let row: TranscriptRow | null = null;
+  let rows = NO_ROWS;
   switch (group.kind) {
     case "agents":
-      row = { kind: "agents", id, calls: group.parts };
+      rows = [{ kind: "agents", id, calls: group.parts }];
       break;
-    case "response": {
-      const texts = group.parts;
-      const only = texts.length === 1 ? texts[0] : undefined;
-      const text =
-        only !== undefined ? only.markdown : texts.map((part) => part.markdown).join("\n\n");
-      row = {
-        kind: "answer",
-        id,
-        text,
-        streaming: only !== undefined ? only.live : texts.some((part) => part.live),
-        ...islandSegments(text, texts),
-      };
+    case "response":
+      rows = answerRows(group.parts);
       break;
-    }
     case "part": {
       const { part } = group;
       if (part.kind === "canvas") {
-        row = { kind: "canvas", id, view: part.canvas, draft: part.draft };
+        rows = [{ kind: "canvas", id, view: part.canvas, draft: part.draft }];
       } else if (part.kind === "compaction") {
-        row = /\S/u.test(part.markdown)
-          ? { kind: "summary", id, text: part.markdown }
-          : { kind: "marker", id, text: "Earlier context summarized" };
+        rows = [
+          /\S/u.test(part.markdown)
+            ? { kind: "summary", id, text: part.markdown }
+            : { kind: "marker", id, text: "Earlier context summarized" },
+        ];
       }
       break;
     }
   }
-  groupRowCache.set(group, row);
-  return row;
+  groupRowsCache.set(group, rows);
+  return rows;
+}
+
+function answerRows(texts: readonly TextPart[]): readonly TranscriptRow[] {
+  const replies: TextPart[][] = [];
+  for (const part of texts) {
+    const last = replies.at(-1);
+    if (last !== undefined && last[0]?.step?.entry === part.step?.entry) last.push(part);
+    else replies.push([part]);
+  }
+  return replies.map((parts) => {
+    const text = parts.map((part) => part.markdown).join("\n\n");
+    const [cut] = parts.flatMap(({ step }) => (step && clippedStep(step)) ?? []);
+    return {
+      kind: "answer",
+      id: turnGroupKey({ kind: "response", parts }),
+      text,
+      streaming: parts.some((part) => part.live),
+      entry: parts[0]?.step?.entry,
+      cut: cut && parts.length > 1 ? { ...cut, part: undefined } : cut,
+      ...islandSegments(text, parts),
+    };
+  });
 }
 
 function islandSegments(
@@ -327,8 +371,23 @@ function replyGroup(view: TurnView): TurnGroup | undefined {
   return last?.kind === "response" ? last : undefined;
 }
 
+function runReplies(
+  view: TurnView,
+  runs: readonly ChatsRunView[],
+): ReadonlySet<IdEntry | undefined> {
+  const texts = view.parts.filter((part) => part.kind === "text");
+  const latest = parseTimestampMs(view.run?.created_at);
+  return new Set(
+    runs
+      .map((run) => parseTimestampMs(run.created_at))
+      .filter((started) => started <= latest)
+      .map((started) => texts.findLast((text) => text.at < started)?.step?.entry),
+  );
+}
+
 function turnRows(
   view: TurnView,
+  runs: readonly ChatsRunView[],
   fresh: boolean,
   prevStepGroup: CachedStepGroupWords | undefined,
 ): {
@@ -338,13 +397,20 @@ function turnRows(
 } {
   const rows: TranscriptRow[] = [];
   const shown = replyGroup(view);
-  const settled = view.state === "completed";
+  const replies = view.state === "completed" ? runReplies(view, runs) : undefined;
   for (let i = 0; i < view.groups.length; i += 1) {
     const group = view.groups[i];
-    if (group === undefined || group.kind === "step") continue;
-    if (settled && group.kind === "response" && group !== shown) continue;
-    const row = groupRow(group);
-    if (row !== null) rows.push(row);
+    if (group === undefined) continue;
+    for (const row of groupRows(group)) {
+      if (
+        replies === undefined ||
+        group === shown ||
+        row.kind !== "answer" ||
+        replies.has(row.entry)
+      ) {
+        rows.push(row);
+      }
+    }
   }
 
   const answer = view.turn.answer;
@@ -354,6 +420,11 @@ function turnRows(
       id: view.reply === undefined ? `answer:${answer.id}` : turnGroupKey(view.reply),
       text: answer.text,
       streaming: false,
+      entry: answer.id,
+      cut:
+        answer.clipped === undefined
+          ? undefined
+          : { key: answer.id, entry: answer.id, part: undefined },
       fork: answer.id,
       ...islandSegments(answer.text, view.reply?.parts),
     });
@@ -393,29 +464,31 @@ function turnRows(
 function waitingRows(source: TranscriptSource): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   const { inbox, unsent } = source;
-  const working = source.turns.at(-1)?.working === true;
+  const working = source.runs.some(runIsActive);
+  const note = source.held ? "Held until your next message" : "Lands at the next response";
 
   for (let i = 0; i < inbox.length; i += 1) {
     const item = inbox[i];
     if (item === undefined) continue;
-    if (item.job !== undefined) {
-      rows.push(jobRow(`inbox:${item.id}`, item.job, item.end));
+    const agent = agentRow(`inbox:${item.id}`, item, source.parent, note);
+    if (agent !== undefined) {
+      rows.push(agent);
       continue;
     }
     const before = earlierQueued(inbox, item.id);
-    const delivery: UserDelivery =
-      item.delivery === "queue"
+    const delivery: UserDelivery = source.held
+      ? HELD_DELIVERY
+      : item.delivery === "queue"
         ? QUEUED_DELIVERY
-        : source.held
-          ? HELD_DELIVERY
-          : working
-            ? JOINING_DELIVERY
-            : SENDING_DELIVERY;
+        : working
+          ? JOINING_DELIVERY
+          : SENDING_DELIVERY;
     rows.push({
       kind: "user",
       id: `inbox:${item.id}`,
       entry: item.id,
       text: item.text,
+      clipped: item.clipped,
       files: item.files ?? EMPTY_FILES,
       delivery,
       waiting: "inbox",
@@ -441,6 +514,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
         id: `outbox:${message.id}`,
         entry: message.id,
         text: message.text,
+        clipped: undefined,
         files: EMPTY_FILES,
         delivery:
           message.state === "refused"
@@ -558,20 +632,28 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
         b.kind === "user" &&
         a.entry === b.entry &&
         a.text === b.text &&
+        a.clipped === b.clipped &&
         a.waiting === b.waiting &&
         a.queuedBefore === b.queuedBefore &&
         sameDelivery(a.delivery, b.delivery) &&
         sameFiles(a.files, b.files)
       );
     case "parent":
-      return b.kind === "parent" && a.text === b.text && a.parent === b.parent;
+      return b.kind === "parent" && a.text === b.text && a.parent === b.parent && a.note === b.note;
     case "relayed":
-      return b.kind === "relayed" && a.from === b.from && a.text === b.text;
+      return (
+        b.kind === "relayed" &&
+        a.from === b.from &&
+        a.text === b.text &&
+        a.end === b.end &&
+        a.note === b.note
+      );
     case "answer":
       return (
         b.kind === "answer" &&
         a.text === b.text &&
         a.streaming === b.streaming &&
+        (a.cut === undefined) === (b.cut === undefined) &&
         (a.segments === undefined) === (b.segments === undefined) &&
         a.activity === b.activity &&
         a.fork === b.fork
@@ -631,7 +713,7 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
   let prevSlices: CachedTurnSlice[] = [];
   let prevEarlier: TranscriptItem | undefined;
   let prevWaiting: TranscriptItem[] = [];
-  let prevLive: TranscriptItem | undefined;
+  let prevTail: TranscriptItem | undefined;
   let generation = 0;
 
   return (source) => {
@@ -745,7 +827,7 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
         pushRow(prompt);
       }
 
-      const turn = turnRows(view, fresh, cached?.stepGroup);
+      const turn = turnRows(view, source.runs, fresh, cached?.stepGroup);
       let containsUnread = false;
       for (let j = 0; j < turn.rows.length; j += 1) {
         const row = turn.rows[j];
@@ -820,17 +902,15 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     }
     prevSlices = nextSlices;
 
-    if (live !== undefined) {
-      const liveItem = resolveItem(live, prevWasWork);
-      items.push(liveItem);
-      if (prevLive !== undefined && prevLive.messageId !== liveItem.messageId) {
-        stale.push(prevLive);
-      }
-      prevLive = liveItem;
-      prevWasWork = true;
-    } else if (prevLive !== undefined) {
-      stale.push(prevLive);
-      prevLive = undefined;
+    const plain =
+      live?.kind !== "work" || (live.words.tone === "working" && live.words.lead !== "Stopping…");
+    const tail = source.compacting && plain ? COMPACTING_ROW : live;
+    const tailItem = tail === undefined ? undefined : resolveItem(tail, prevWasWork);
+    if (prevTail !== undefined && prevTail.messageId !== tailItem?.messageId) stale.push(prevTail);
+    prevTail = tailItem;
+    if (tailItem !== undefined) {
+      items.push(tailItem);
+      prevWasWork = tailItem.row.kind === "work";
     }
 
     const nextWaiting: TranscriptItem[] = [];

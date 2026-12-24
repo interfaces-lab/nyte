@@ -46,7 +46,7 @@ import { WAVEFORM_LEVELS, formatElapsed, waveHeight } from "./dictation.ts";
 import { HoldTray } from "./hold-tray.tsx";
 import { StagedFileChip } from "./staged-file.tsx";
 import { StagedThumb } from "./staged-thumb.tsx";
-import { TrailingAction } from "./trailing-action.tsx";
+import { TrailingActions } from "./trailing-action.tsx";
 
 const WAVE = { bar: 2, gap: 2 } as const;
 
@@ -254,7 +254,7 @@ export function ComposerCapsule({
                 >
                   {options}
                 </Animated.View>
-                <TrailingAction />
+                <TrailingActions />
               </View>
             </Animated.View>
           </Animated.View>
@@ -449,7 +449,11 @@ function Field({
   return (
     <Pressable
       accessible={false}
-      style={[frame.field, !composer.expanded && frame.fieldResting]}
+      style={[
+        frame.field,
+        !composer.expanded && frame.fieldResting,
+        !composer.expanded && composer.trailing.stop !== undefined && frame.fieldBesideStop,
+      ]}
       onPress={focusField}
     >
       <TextInput
@@ -557,6 +561,7 @@ const frame = StyleSheet.create({
     paddingHorizontal: FIELD_INSET,
   },
   fieldResting: { paddingEnd: SLIDE + sizes.target },
+  fieldBesideStop: { paddingEnd: SLIDE + sizes.target * 2 + space.tight },
   input: {
     minWidth: 0,
     fontSize: typeScale.body.fontSize,

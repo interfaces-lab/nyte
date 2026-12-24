@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { useGitFeed, useTurnsFeed } from "@nyte-ai/sdk/react";
+import { useFamilyRows, useGitFeed, useTurnsFeed } from "@nyte-ai/sdk/react";
 import type { ChatsRunView, IdChat, WorkspaceChange } from "@nyte-ai/sdk/server";
-import { runComparison, tidyPath } from "@nyte-ai/sdk/view";
+import {
+  chatsWithJobs,
+  runComparison,
+  runIsActive,
+  tidyPath,
+  withoutCommands,
+} from "@nyte-ai/sdk/view";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
@@ -54,9 +60,17 @@ export function useChangedFiles(
   const folder = snapshot?.chat.folder ?? listedFolder(feeds, chat);
   const git = useLastGit(connection, folder);
   const repository = git?.repository;
-  const runs = snapshot?.runs;
-  const comparisons = agentComparisons(scope, runs ?? []);
-  const merge = useMergeAction({ connection, chat, runs, host: host.name });
+  const below = useSubagentRuns(connection, chat, scope);
+  const runs = [...(snapshot?.runs ?? []), ...below.runs];
+  const comparisons = agentComparisons(scope, runs);
+  const records = feeds.activity.status === "ready" ? feeds.activity.data.records : [];
+  const merge = useMergeAction({
+    connection,
+    chat,
+    runs,
+    working: below.working || chatsWithJobs(withoutCommands(records)).has(chat),
+    host: host.name,
+  });
 
   const agent = useQuery({
     queryKey: ["agent-changes", folder, scope, comparisons],
@@ -65,6 +79,7 @@ export function useChangedFiles(
       folder !== undefined &&
       (scope.kind === "edit" ? git !== undefined : comparisons.length > 0),
     networkMode: "always",
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<FileGroup[]> => {
       const place = folder ?? missingFolder();
 
@@ -153,13 +168,7 @@ export function useChangedFiles(
 
     if (away !== undefined) return { kind: "failed", message: away };
 
-    if (query.status === "error") {
-      return {
-        kind: "failed",
-        message: describeError(query.error),
-        retry: () => void query.refetch(),
-      };
-    }
+    if (query.status === "error") return queryFailed(query);
 
     return LOADING;
   };
@@ -171,7 +180,11 @@ export function useChangedFiles(
 
     if (scope.kind === "edit" && notRepository) return NOT_REPOSITORY;
 
-    if (scope.kind !== "edit" && comparisons.length === 0) return AGENT_EMPTY;
+    if (scope.kind !== "edit" && comparisons.length === 0) {
+      if (below.failed !== undefined) return queryFailed(below.failed);
+
+      return below.reading ? (unreachable() ?? LOADING) : AGENT_EMPTY;
+    }
 
     return fromQuery(agent, AGENT_EMPTY, false);
   };
@@ -200,6 +213,30 @@ export function useChangedFiles(
   })();
 
   return { view, host: host.name, connection, folder, git, away, merge };
+}
+
+function useSubagentRuns(connection: Connection, chat: IdChat, scope: ChangesScope) {
+  const [list] = useState(
+    () => async (parent: IdChat) => (await connection.call("chats.list", { parent })).chats,
+  );
+  const family = useFamilyRows(useServerFeeds().listed, chat, list);
+  const subagents = family.rows.filter((row) => row.side !== true);
+  const reads = useQueries({
+    queries: (scope.kind === "chat" ? subagents : []).map(
+      ({ id, status, started_at, updated_at }) => ({
+        queryKey: ["subagent-runs", id, status, started_at ?? updated_at],
+        queryFn: () => connection.call("chats.read", { chat: id, brief: true }),
+        staleTime: Infinity,
+      }),
+    ),
+  });
+
+  return {
+    runs: reads.flatMap((read) => read.data?.runs ?? []),
+    reading: !family.listed || reads.some((read) => read.isPending),
+    failed: reads.find((read) => read.isError),
+    working: subagents.some((row) => runIsActive(row)),
+  };
 }
 
 function useLastGit(
@@ -250,11 +287,15 @@ function listedFolder(feeds: ReturnType<typeof useServerFeeds>, chat: IdChat): s
   return [...pinned, ...chats].find((row) => row.id === chat)?.folder;
 }
 
+function queryFailed({ error, refetch }: Pick<UseQueryResult, "error" | "refetch">): ChangesView {
+  return { kind: "failed", message: describeError(error), retry: () => void refetch() };
+}
+
 const LOADING: ChangesView = { kind: "loading" };
 
 const AGENT_EMPTY: ChangesView = {
   kind: "empty",
-  description: "The agent hasn\u2019t changed any files in this chat.",
+  description: "The agent and its subagents haven\u2019t changed any files in this chat.",
 };
 
 const NOT_REPOSITORY: ChangesView = {

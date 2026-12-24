@@ -24,6 +24,7 @@ export function ChatHeader() {
   const actions = useSessionActions(active.host.status);
   const row = chatRowOrHeader(active);
   const pinned = row.pinned === true;
+  const startedByAgent = (active.header?.parent ?? row.parent) !== undefined;
   const fork = useFork();
   const models = useModelsFeed(active.connection);
   const context = chatContext(
@@ -68,32 +69,42 @@ export function ChatHeader() {
               icon: "apple.terminal",
               children: "Terminals",
             })}
-            <Stack.Toolbar.MenuAction
-              icon="cpu"
-              onPress={() => router.push({ pathname: "/model", params: { chat: active.id } })}
-            >
-              Model…
-            </Stack.Toolbar.MenuAction>
+            {active.parent === undefined ? (
+              <Stack.Toolbar.MenuAction
+                icon="cpu"
+                onPress={() => router.push({ pathname: "/model", params: { chat: active.id } })}
+              >
+                Model…
+              </Stack.Toolbar.MenuAction>
+            ) : null}
             <Stack.Toolbar.MenuAction icon="pencil" onPress={() => actions.rename(row)}>
               Rename Chat…
             </Stack.Toolbar.MenuAction>
+            {startedByAgent ? null : (
+              <Stack.Toolbar.MenuAction
+                icon={pinned ? "pin.slash" : "pin"}
+                onPress={() => actions.togglePin(row)}
+              >
+                {pinned ? "Unpin Chat" : "Pin Chat"}
+              </Stack.Toolbar.MenuAction>
+            )}
             <Stack.Toolbar.MenuAction
-              icon={pinned ? "pin.slash" : "pin"}
-              onPress={() => actions.togglePin(row)}
+              icon="arrow.branch"
+              disabled={active.activeRun !== undefined}
+              onPress={() => fork()}
             >
-              {pinned ? "Unpin Chat" : "Pin Chat"}
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction icon="arrow.branch" onPress={() => fork()}>
               Fork Chat
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
-          <Stack.Toolbar.MenuAction
-            icon="trash"
-            destructive
-            onPress={() => actions.remove(row, leave)}
-          >
-            Delete Chat
-          </Stack.Toolbar.MenuAction>
+          {startedByAgent ? null : (
+            <Stack.Toolbar.MenuAction
+              icon="trash"
+              destructive
+              onPress={() => actions.remove(row, leave)}
+            >
+              Delete Chat
+            </Stack.Toolbar.MenuAction>
+          )}
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
     </>
@@ -115,6 +126,7 @@ function chatRowOrHeader(active: ChatStructure): ChatsRow {
     created_at: at,
     updated_at: at,
     sequence: active.readThrough ?? "0",
+    status: active.activeRun?.status,
     archived: active.header?.archived,
   };
 }

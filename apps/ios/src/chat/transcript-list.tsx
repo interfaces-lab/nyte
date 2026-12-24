@@ -30,12 +30,16 @@ export function Transcript() {
   const reports = endedJobRuns(useChatTasks().jobs);
   const items = select({
     turns: active.turns,
+    runs: active.runs,
     inbox: active.snapshot?.inbox ?? [],
     held: active.snapshot?.chat.held === true,
     unsent: active.unsent,
     parent: active.parent?.id,
     earlier: active.loadEarlier !== undefined,
     unread,
+    compacting:
+      active.fresh &&
+      active.snapshot?.live?.items.some((item) => item.kind === "compaction") === true,
     fresh: active.fresh,
     reports,
   });

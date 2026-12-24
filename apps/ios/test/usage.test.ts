@@ -53,6 +53,13 @@ it("keeps the full chart and model colors when a day narrows the totals, chats a
   );
 });
 
+it("counts a linked checkout's work under its project", () => {
+  const linked = { id: "chat_b", title: "Build", folder: "/worktrees/b", project: "/repo" };
+  const report = usageReport({ ...usage, chats: [linked] }, days, [workspace], "cost", undefined);
+
+  expect([...report.folders]).toEqual([["ws", 4]]);
+});
+
 it("counts cached tokens and includes the final partial week in the 90-day range", () => {
   const period = usageDays(new Date(2026, 0, 3).getTime(), 90);
   const report = usageReport(usage, period, [workspace], "tokens", undefined);

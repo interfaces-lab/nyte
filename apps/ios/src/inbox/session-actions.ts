@@ -8,6 +8,8 @@ import { useConnection, useHost } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus } from "../computers/host-status.ts";
 import { toast } from "../ui/toast.tsx";
+import { useServerFeeds } from "./server-feeds.tsx";
+import { workInside } from "./sessions.ts";
 
 export interface SessionActions {
   readonly warm: (row: ChatsRow) => void;
@@ -21,6 +23,7 @@ export interface SessionActions {
 export function useSessionActions(status: HostStatus): SessionActions {
   const connection = useConnection();
   const queries = useQueryClient();
+  const { listed, activity } = useServerFeeds();
   const refusal = hostUnavailableReason(status, useHost().host.name);
 
   const refused = (failure: string) => {
@@ -73,20 +76,32 @@ export function useSessionActions(status: HostStatus): SessionActions {
       ),
     remove: (row, onRemoved) => {
       if (refused("Couldn't delete")) return;
+      const stop = connection.supports("chats.delete", "stop") ? { stop: true } : {};
+      const work = workInside(
+        listed.find((live) => live.id === row.id) ?? row,
+        listed,
+        activity.status === "ready" ? activity.data.records : [],
+      );
 
-      Alert.alert(`Delete “${chatDisplayTitle(row)}”?`, "This chat and its history are deleted.", [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () =>
-            run(
-              "Couldn't delete",
-              () => connection.call("chats.delete", { chat: row.id }),
-              onRemoved,
-            ),
-        },
-      ]);
+      Alert.alert(
+        `Delete “${chatDisplayTitle(row)}”?`,
+        stop.stop === undefined
+          ? "This chat and its history are deleted."
+          : `This stops ${work === "" ? "anything still working in it" : work}, then deletes the chat and its history.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () =>
+              run(
+                "Couldn't delete",
+                () => connection.call("chats.delete", { chat: row.id, ...stop }),
+                onRemoved,
+              ),
+          },
+        ],
+      );
     },
   };
 }

@@ -6,43 +6,46 @@ import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { cards, opacities, radii, space, tokens } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
+import type { TranscriptRow } from "./transcript-items.ts";
 import { transcript } from "./transcript-sizes.ts";
 import { Text } from "@nyte-ai/ui/text";
 
 const PARENT_TITLE = "Parent agent";
 
-export function ParentMessage({ text, parent }: { text: string; parent: IdChat | undefined }) {
+export function ParentMessage({ row }: { row: Extract<TranscriptRow, { kind: "parent" }> }) {
+  const { text, parent, note } = row;
   const name = useChatTitle(parent) ?? PARENT_TITLE;
 
   return (
     <Inset start="composer" end="text">
       <html.div style={styles.block}>
-        {parent === undefined ? (
-          <Text size="base" tone="secondary" tabular>{`${name} asks`}</Text>
-        ) : (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`${name} asks`}
-            accessibilityHint="Opens its chat"
-            onPress={() => {
-              Keyboard.dismiss();
-              router.dismissTo(`/chat/${parent}`);
-            }}
-          >
-            {({ pressed }) => (
-              <Text size="base" tone="secondary" tabular style={pressed && styles.pressed}>
-                {`${name} asks`}
-              </Text>
-            )}
-          </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`${name} asks`}
+          accessibilityHint="Opens its chat"
+          onPress={() => {
+            Keyboard.dismiss();
+            router.dismissTo(`/chat/${parent}`);
+          }}
+        >
+          {({ pressed }) => (
+            <Text size="base" tone="secondary" tabular style={pressed && styles.pressed}>
+              {`${name} asks`}
+            </Text>
+          )}
+        </Pressable>
+        <Markdown text={text} copyMessage />
+        {note === undefined ? null : (
+          <Text size="base" tone="secondary" tabular>
+            {note}
+          </Text>
         )}
-        {/\S/u.test(text) ? <Markdown text={text} copyMessage /> : null}
       </html.div>
     </Inset>
   );
 }
 
-function useChatTitle(chat: IdChat | undefined): string | undefined {
+function useChatTitle(chat: IdChat): string | undefined {
   const row = useServerFeeds().listed.find((entry) => entry.id === chat);
   const title = row?.title.trim();
 

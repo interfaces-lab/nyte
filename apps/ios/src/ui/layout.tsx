@@ -369,6 +369,7 @@ const screenFrame = StyleSheet.create({
 const barFrame = StyleSheet.create({
   base: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignSelf: "stretch",
     gap: space.control,
     paddingVertical: space.control,

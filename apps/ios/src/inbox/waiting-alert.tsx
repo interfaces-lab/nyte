@@ -3,7 +3,7 @@ import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
-import { chatAlert, chatAsks, chatDisplayTitle } from "@nyte-ai/sdk/view";
+import { chatAsks, chatDisplayTitle } from "@nyte-ai/sdk/view";
 import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
@@ -14,8 +14,9 @@ import { useServerFeeds } from "./server-feeds.tsx";
 const SHOWN_MS = 5000;
 
 export function WaitingAlert() {
-  const { roots, marks, chats } = useServerFeeds();
-  const asked = useAskKeys();
+  const { roots, marks, chats, activity } = useServerFeeds();
+  const asks = chatAsks(activity.status === "ready" ? activity.data.records : []);
+  const asked = (row: ChatsRow) => `${row.id}:${asks.get(row.id) ?? "below"}`;
   const path = usePathname();
   const open = /^\/chat\/([^/]+)/u.exec(path)?.[1];
   const onList = path === "/" || path === "/settings" || path.startsWith("/project/");
@@ -55,16 +56,6 @@ export function WaitingAlert() {
   return (
     <WaitingBanner key={alert.serial} session={alert.session} onDone={() => setAlert(undefined)} />
   );
-}
-
-function useAskKeys(): (row: ChatsRow) => string {
-  const { listed: rows, activity } = useServerFeeds();
-  const asks = chatAsks(activity.status === "ready" ? activity.data.records : []);
-  const asksBelow = new Set(
-    rows.flatMap((row) => (row.parent !== undefined && asks.has(row.id) ? [row.parent] : [])),
-  );
-
-  return (row) => `${row.id}:${chatAlert(row, asks, asksBelow).key}`;
 }
 
 function requestTitle(session: ChatsRow) {
