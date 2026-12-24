@@ -11,6 +11,7 @@ import { servedLanguage } from "../language/languages.ts";
 import type { DocumentHandle } from "./document-handle.ts";
 import { codeHighlighterOptions, editorHighlighterOptions } from "../editing/syntax-themes.ts";
 import { baseName } from "./format.ts";
+import type { TestCommands } from "./test-runs.ts";
 import { MAX_PANES, closeTab, listPanes, tabKey } from "./split-layout.ts";
 import type { SplitLayout, Tab } from "./split-layout.ts";
 
@@ -138,6 +139,8 @@ interface CommandSpecsInput {
   readonly sidebarOpen: boolean;
   readonly chatOpen: boolean;
   readonly reviewing?: number;
+  /** Undefined against a server that has no `tests.list`. */
+  readonly tests?: TestCommands | undefined;
 }
 
 export function shortcutCommand(
@@ -184,6 +187,9 @@ export function shortcutCommand(
   }
 
   if (event.code === "KeyB" && event.altKey && !event.shiftKey) return "toggle-chat";
+  if (event.code === "KeyT" && event.altKey) return event.shiftKey ? "run-file-tests" : "run-test";
+  if (event.code === "KeyR" && event.altKey && !event.shiftKey) return "run-last-tests";
+  if (event.code === "Period" && event.altKey && !event.shiftKey) return "stop-tests";
   if (event.code === "KeyY" && !event.altKey && !event.shiftKey) return "review-keep";
   if (event.code === "KeyN" && event.altKey && !event.shiftKey) return "review-undo";
   if (event.code === "KeyL" && event.shiftKey && !event.altKey) return "review-comment";
@@ -286,6 +292,26 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["review-previous", "Previous Edit to Review", "Review", "arrow-up", ["⇧", "F7"]],
       ["review-keep-all", "Keep All Edits", "Review", "checkmark"],
     );
+  }
+
+  if (input.tests !== undefined) {
+    if (currentTab?.kind === "file") {
+      push(
+        ["run-test", "Run Test at Cursor", "Tests", "play", ["⌥", "⌘", "T"]],
+        ["run-file-tests", "Run Tests in File", "Tests", "test-tube", ["⇧", "⌥", "⌘", "T"]],
+        ["cover-file-tests", "Run Tests in File with Coverage", "Tests", "test-tube"],
+      );
+    }
+    if (input.tests.ran) {
+      push(["run-last-tests", "Run Last Tests Again", "Tests", "refresh", ["⌥", "⌘", "R"]]);
+    }
+    if (input.tests.running) {
+      push(["stop-tests", "Stop Tests", "Tests", "square", ["⌥", "⌘", "."]]);
+    }
+    if (input.tests.covered) {
+      push(["clear-coverage", "Clear Coverage", "Tests", "eraser"]);
+    }
+    push(["toggle-tests", "Toggle Tests", "Layout", "test-tube"]);
   }
 
   if (input.paneCount < MAX_PANES) {

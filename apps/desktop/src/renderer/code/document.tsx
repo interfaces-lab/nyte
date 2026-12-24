@@ -47,6 +47,9 @@ import {
   reviewPointerHandlers,
   useReviewSession,
 } from "./review-view.tsx";
+import { TestRunsContext } from "./test-runs.ts";
+import type { DocumentTests } from "./test-session.ts";
+import { FailureNotes, GutterTests, useDocumentTests } from "./test-view.tsx";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { CursorLocation } from "./status-bar.tsx";
@@ -131,13 +134,16 @@ function DocumentSession(
   const getEditor = (): Editor<"file"> | undefined => fileEditor(viewer.current, path);
 
   const [latestCallbacks] = useState(() => latestValue(input));
+  const runs = use(TestRunsContext);
+  const { annotations, tests } = useDocumentTests(path, () => viewer.current);
+  const unsaved = useRef(false);
   const review = useReviewSession({
     connection,
     folder,
     path,
     feed: use(ReviewFeedContext),
     editor: getEditor,
-    viewer: () => viewer.current,
+    annotations,
     onCount: (count) => latestCallbacks.get().onReview?.(count),
     onRemoved: () => latestCallbacks.get().onRemoved?.(),
   });
@@ -171,6 +177,7 @@ function DocumentSession(
     clearTimeout(symbolTimer.current);
     symbolTimer.current = undefined;
     void latestIntellisense.get().actions.loadSymbols();
+    runs?.relist(path);
   };
 
   const scheduleSymbolsReload = (): void => {
@@ -178,6 +185,7 @@ function DocumentSession(
     symbolTimer.current = setTimeout(() => {
       symbolTimer.current = undefined;
       void latestIntellisense.get().actions.loadSymbols();
+      runs?.relist(path);
     }, SYMBOL_RELOAD_DEBOUNCE_MS);
   };
 
@@ -195,9 +203,16 @@ function DocumentSession(
       announced.current();
     },
     onError: (cause) => setLoad({ kind: "error", message: errorMessage(cause) }),
-    onState: (state) => latestCallbacks.get().onState(state),
+    onState: (state) => {
+      unsaved.current = state.dirty;
+      runs?.text(path, state);
+      latestCallbacks.get().onState(state);
+    },
     onReplaced: loadSymbolsNow,
-    onClean: (text) => review.clean(text),
+    onClean: (text) => {
+      unsaved.current = false;
+      review.clean(text);
+    },
   });
 
   const opened = useDocumentHandle({
@@ -248,6 +263,10 @@ function DocumentSession(
     announced.current = announce;
     if (seed !== undefined) announce();
     const stopReview = review.start();
+    const stopTests = tests?.start();
+    const closeTests = runs?.opened(path, {
+      save: () => (unsaved.current ? opened.save(false) : Promise.resolve()),
+    });
     const stopDiagnostics = new AbortController();
 
     followDiagnostics(connection, { folder, path }, stopDiagnostics.signal, (found, markers) => {
@@ -260,6 +279,8 @@ function DocumentSession(
     return () => {
       clearTimeout(symbolTimer.current);
       stopReview();
+      stopTests?.();
+      closeTests?.();
       stopDiagnostics.abort();
     };
   });
@@ -318,8 +339,12 @@ function DocumentSession(
       wordWrap={wordWrap}
       semanticTokens={(signal) => connection.call("language.tokens", { folder, path }, { signal })}
       review={review}
+      tests={tests}
       onCursor={input.onCursor}
-      onEdited={scheduleSymbolsReload}
+      onEdited={() => {
+        unsaved.current = true;
+        scheduleSymbolsReload();
+      }}
       onUnmount={session.keep}
     />
   );
@@ -342,6 +367,7 @@ function DocumentCodeView({
   wordWrap,
   semanticTokens,
   review,
+  tests,
   onCursor,
   onEdited,
   onUnmount,
@@ -362,6 +388,7 @@ function DocumentCodeView({
   readonly wordWrap: boolean;
   readonly semanticTokens: SemanticSource["fetch"];
   readonly review: ReviewSession;
+  readonly tests: DocumentTests | null;
   readonly onCursor: ((cursor: CursorLocation | null) => void) | undefined;
   readonly onEdited: () => void;
   readonly onUnmount: () => void;
@@ -447,6 +474,7 @@ function DocumentCodeView({
       if (markersRef.current.length > 0) editor.setMarkers(markersRef.current);
       if (editor.type === "file") {
         review.attached();
+        tests?.attached();
         if (pendingFocusRef.current) {
           pendingFocusRef.current = false;
           focusEditorWithoutScroll(editor, viewer.current, latestView.get().line);
@@ -469,6 +497,7 @@ function DocumentCodeView({
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
       review.attach(node);
+      tests?.attach(node);
       const targetLine = pendingLine.current;
 
       if (targetLine !== undefined && viewer.current !== null) {
@@ -492,7 +521,10 @@ function DocumentCodeView({
   const [renderAnnotation] = useState(
     () =>
       (...[annotation]: CodeViewAnnotationArgs<undefined>): ReactElement => (
-        <ReviewAnnotation session={review} line={annotation.lineNumber} />
+        <>
+          {tests !== null && <FailureNotes session={tests} line={annotation.lineNumber} />}
+          <ReviewAnnotation session={review} line={annotation.lineNumber} />
+        </>
       ),
   );
 
@@ -536,6 +568,7 @@ function DocumentCodeView({
         onItemEditChange={(event) => {
           opened.edited(event.changes);
           review.edited();
+          tests?.edited(event.changes);
           semantic.edited(event.changes);
           intellisense.onEditChange(event.changes);
           const editor = opened.editor();
@@ -552,6 +585,7 @@ function DocumentCodeView({
         }}
       />
       <IntellisensePopups {...intellisense.popupProps} />
+      {tests !== null && <GutterTests path={path} session={tests} />}
       <FileReviewBar session={review} path={path} />
     </div>
   );

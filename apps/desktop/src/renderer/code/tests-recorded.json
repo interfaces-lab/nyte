@@ -1,0 +1,620 @@
+{
+  "list": {
+    "runner": "go",
+    "folder": "shop",
+    "tests": [
+      {
+        "name": "TestTotal",
+        "line": 8,
+        "end": 12,
+        "run": "^TestTotal$"
+      },
+      {
+        "name": "TestTotalIsNeverNegative",
+        "line": 14,
+        "end": 22,
+        "run": "^TestTotalIsNeverNegative$"
+      },
+      {
+        "name": "TestLater",
+        "line": 24,
+        "end": 24,
+        "run": "^TestLater$"
+      }
+    ],
+    "run": "^(?:TestTotal|TestTotalIsNeverNegative|TestLater)$",
+    "inside": "/",
+    "answer": {
+      "state": "complete",
+      "provider": "go",
+      "checked": "3 tests"
+    }
+  },
+  "listWeb": {
+    "runner": "vitest",
+    "folder": "web",
+    "tests": [
+      {
+        "name": "adds",
+        "line": 3,
+        "end": 3,
+        "run": "^adds$"
+      }
+    ],
+    "inside": " > ",
+    "answer": {
+      "state": "complete",
+      "provider": "vitest",
+      "checked": "1 test"
+    }
+  },
+  "file": [
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotal"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200"
+        }
+      ],
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300"
+        },
+        {
+          "suite": "shop",
+          "name": "TestLater"
+        }
+      ],
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestLater",
+          "outcome": "skipped"
+        }
+      ]
+    },
+    {
+      "failures": [
+        {
+          "path": "shop/price_test.go",
+          "line": 10,
+          "kind": "test",
+          "name": "TestTotal",
+          "suite": "shop",
+          "message": "Total(100, 10) = 110\n    want 90"
+        }
+      ],
+      "tests": [
+        {
+          "suite": "shop",
+          "name": "TestLater",
+          "outcome": "skipped"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300",
+          "outcome": "passed"
+        }
+      ],
+      "counts": {
+        "passed": 2,
+        "failed": 1,
+        "skipped": 1
+      },
+      "runs": [
+        {
+          "runner": "go",
+          "folder": "shop",
+          "command": "go test -json -run '^(?:TestTotal|TestTotalIsNeverNegative|TestLater)$' ./.",
+          "paths": "./.",
+          "wider": [
+            {
+              "path": "shop/price_test.go",
+              "ran": "the package in its folder"
+            }
+          ],
+          "reader": "go-test-json",
+          "exit": 1,
+          "counts": {
+            "passed": 2,
+            "failed": 1,
+            "skipped": 1
+          },
+          "suites": [
+            {
+              "name": "shop",
+              "counts": {
+                "passed": 2,
+                "failed": 1,
+                "skipped": 1
+              }
+            }
+          ],
+          "elapsed_ms": 298
+        }
+      ],
+      "versions": {
+        "shop/price_test.go": "fb377995e6cb708b327472cd9eac6484"
+      },
+      "answer": {
+        "state": "complete",
+        "provider": "go",
+        "checked": "4 tests"
+      }
+    }
+  ],
+  "one": [
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotal"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        }
+      ]
+    },
+    {
+      "failures": [
+        {
+          "path": "shop/price_test.go",
+          "line": 10,
+          "kind": "test",
+          "name": "TestTotal",
+          "suite": "shop",
+          "message": "Total(100, 10) = 110\n    want 90"
+        }
+      ],
+      "tests": [
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        }
+      ],
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0
+      },
+      "runs": [
+        {
+          "runner": "go",
+          "folder": "shop",
+          "command": "go test -json -run '^TestTotal$' ./.",
+          "paths": "./.",
+          "wider": [
+            {
+              "path": "shop/price_test.go",
+              "ran": "the package in its folder"
+            }
+          ],
+          "reader": "go-test-json",
+          "exit": 1,
+          "counts": {
+            "passed": 0,
+            "failed": 1,
+            "skipped": 0
+          },
+          "suites": [
+            {
+              "name": "shop",
+              "counts": {
+                "passed": 0,
+                "failed": 1,
+                "skipped": 0
+              }
+            }
+          ],
+          "elapsed_ms": 213
+        }
+      ],
+      "versions": {
+        "shop/price_test.go": "fb377995e6cb708b327472cd9eac6484"
+      },
+      "answer": {
+        "state": "complete",
+        "provider": "go",
+        "checked": "1 test"
+      }
+    }
+  ],
+  "cover": [
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotal"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300"
+        }
+      ],
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative",
+          "outcome": "passed"
+        }
+      ]
+    },
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true,
+      "began": [
+        {
+          "suite": "shop",
+          "name": "TestLater"
+        }
+      ],
+      "ended": [
+        {
+          "suite": "shop",
+          "name": "TestLater",
+          "outcome": "skipped"
+        }
+      ]
+    },
+    {
+      "failures": [
+        {
+          "path": "shop/price_test.go",
+          "line": 10,
+          "kind": "test",
+          "name": "TestTotal",
+          "suite": "shop",
+          "message": "Total(100, 10) = 110\n    want 90"
+        }
+      ],
+      "tests": [
+        {
+          "suite": "shop",
+          "name": "TestLater",
+          "outcome": "skipped"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotal",
+          "outcome": "failed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/200",
+          "outcome": "passed"
+        },
+        {
+          "suite": "shop",
+          "name": "TestTotalIsNeverNegative/300",
+          "outcome": "passed"
+        }
+      ],
+      "counts": {
+        "passed": 2,
+        "failed": 1,
+        "skipped": 1
+      },
+      "runs": [
+        {
+          "runner": "go",
+          "folder": "shop",
+          "command": "go test -json -coverprofile={tmp}/cover.out -run '^(?:TestTotal|TestTotalIsNeverNegative|TestLater)$' ./.",
+          "paths": "./.",
+          "wider": [
+            {
+              "path": "shop/price_test.go",
+              "ran": "the package in its folder"
+            }
+          ],
+          "reader": "go-test-json",
+          "exit": 1,
+          "counts": {
+            "passed": 2,
+            "failed": 1,
+            "skipped": 1
+          },
+          "suites": [
+            {
+              "name": "shop",
+              "counts": {
+                "passed": 2,
+                "failed": 1,
+                "skipped": 1
+              }
+            }
+          ],
+          "elapsed_ms": 316
+        }
+      ],
+      "coverage": [
+        {
+          "path": "shop/price.go",
+          "covered": 4,
+          "total": 5,
+          "unit": "statements",
+          "missed": [
+            {
+              "line": 9,
+              "end": 9
+            }
+          ]
+        }
+      ],
+      "versions": {
+        "shop/price_test.go": "fb377995e6cb708b327472cd9eac6484",
+        "shop/price.go": "9f6293b04d6fc148cce168f2e9bc61a4"
+      },
+      "answer": {
+        "state": "complete",
+        "provider": "go",
+        "checked": "4 tests"
+      }
+    }
+  ],
+  "partial": [
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true
+    },
+    {
+      "failures": [],
+      "counts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "runs": [
+        {
+          "runner": "go",
+          "folder": "shop",
+          "command": "go test -json -run '^TestGone$' ./.",
+          "paths": "./.",
+          "wider": [
+            {
+              "path": "shop/price_test.go",
+              "ran": "the package in its folder"
+            }
+          ],
+          "reader": "go-test-json",
+          "exit": 0,
+          "counts": {
+            "passed": 0,
+            "failed": 0,
+            "skipped": 0
+          },
+          "elapsed_ms": 205
+        }
+      ],
+      "versions": {
+        "shop/price_test.go": "fb377995e6cb708b327472cd9eac6484"
+      },
+      "answer": {
+        "state": "partial",
+        "provider": "go",
+        "checked": "0 tests",
+        "unchecked": [
+          {
+            "what": "shop/price_test.go",
+            "why": "no test that ^TestGone$ matches ran"
+          }
+        ]
+      }
+    }
+  ],
+  "unavailable": [
+    {
+      "failures": [],
+      "counts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "runs": [],
+      "versions": {
+        "web/add.test.ts": "7da63f2ab4da5bedf49dc046f00ef6f3"
+      },
+      "answer": {
+        "state": "unavailable",
+        "unchecked": [
+          {
+            "what": "web",
+            "why": "vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run"
+          }
+        ],
+        "reason": "web: vitest measures coverage with node_modules/@vitest/coverage-v8 or node_modules/@vitest/coverage-istanbul, which is not there; without cover its tests run"
+      }
+    }
+  ],
+  "build": [
+    {
+      "runner": "go",
+      "folder": "shop",
+      "each": true
+    },
+    {
+      "failures": [
+        {
+          "path": "shop/price_test.go",
+          "line": 10,
+          "column": 44,
+          "kind": "build",
+          "suite": "shop",
+          "message": "undefined: gone"
+        }
+      ],
+      "counts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "runs": [
+        {
+          "runner": "go",
+          "folder": "shop",
+          "command": "go test -json -run '^(?:TestTotal|TestTotalIsNeverNegative|TestLater)$' ./.",
+          "paths": "./.",
+          "wider": [
+            {
+              "path": "shop/price_test.go",
+              "ran": "the package in its folder"
+            }
+          ],
+          "reader": "go-test-json",
+          "exit": 1,
+          "counts": {
+            "passed": 0,
+            "failed": 0,
+            "skipped": 0
+          },
+          "elapsed_ms": 87
+        }
+      ],
+      "versions": {
+        "shop/price_test.go": "fb377995e6cb708b327472cd9eac6484"
+      },
+      "answer": {
+        "state": "complete",
+        "provider": "go",
+        "checked": "0 tests"
+      }
+    }
+  ],
+  "texts": {
+    "shop/price_test.go": "package shop\n\nimport (\n\t\"strconv\"\n\t\"testing\"\n)\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total(100, 10); got != 90 {\n\t\tt.Errorf(\"Total(100, 10) = %d\\nwant 90\", got)\n\t}\n}\n\nfunc TestTotalIsNeverNegative(t *testing.T) {\n\tfor _, discount := range []int{200, 300} {\n\t\tt.Run(strconv.Itoa(discount), func(t *testing.T) {\n\t\t\tif got := Total(100, discount); got < 0 {\n\t\t\t\tt.Errorf(\"Total(100, %d) = %d\", discount, got)\n\t\t\t}\n\t\t})\n\t}\n}\n\nfunc TestLater(t *testing.T) { t.Skip(\"not yet\") }\n",
+    "shop/price.go": "package shop\n\n// Total is what is left to pay.\nfunc Total(price, discount int) int {\n\tif discount > price {\n\t\treturn 0\n\t}\n\tif price < 0 {\n\t\treturn -1\n\t}\n\treturn price + discount\n}\n",
+    "web/add.test.ts": "import { test } from \"vitest\";\n\ntest(\"adds\", () => {});\n"
+  }
+}
