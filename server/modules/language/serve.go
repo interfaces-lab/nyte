@@ -248,6 +248,24 @@ func URI(file string) string { return fileURI(file) }
 // Path is the absolute path a file:// URI names.
 func Path(uri string) (string, bool) { return uriPath(uri) }
 
+// Marked is the folder of the package a file is in, for the first server in
+// the table that serves it, found as Package finds it for a server that runs:
+// the nearest folder holding one of that server's marker files, from the
+// file's up to folder, or folder when none does. It is empty when no server
+// serves the file. The file need not be there.
+func Marked(folder, file string) string {
+	at := slices.IndexFunc(servers, func(s server) bool { return s.language(file) != "" })
+	if at < 0 {
+		return ""
+	}
+	for dir := filepath.Dir(file); dir != folder && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if servers[at].marks(dir) {
+			return dir
+		}
+	}
+	return folder
+}
+
 // Named is the name of the first server in the table that serves a file, by
 // its name. It is empty when none does.
 func Named(file string) string {
