@@ -62,13 +62,18 @@ func (w *Workspace) list(ctx context.Context, _ api.Owner, p listParams) (Entrie
 	return Entries{Files: found.files, Ignored: found.ignored}, nil
 }
 
+// ignoredAmong asks git which of the names under root it ignores. Each is
+// written with ./ before it, so that git reads one that begins with a colon
+// as a path and not as pathspec magic: git check-ignore takes no
+// GIT_LITERAL_PATHSPECS, which would say so of them all, and fails with it.
 func ignoredAmong(ctx context.Context, root string, names []string) (map[string]bool, error) {
-	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, []byte(strings.Join(names, "\x00")), "check-ignore", "-z", "--stdin")
+	out, err := ask(ctx, root, nil, []byte("./"+strings.Join(names, "\x00./")), "check-ignore", "-z", "--stdin")
 	if _, ok := errors.AsType[*gitError](err); err != nil && !ok {
 		return nil, err
 	}
 	ignored := map[string]bool{}
 	for name := range strings.SplitSeq(string(out), "\x00") {
+		name = strings.TrimPrefix(name, "./")
 		ignored[name], ignored[name+"/"] = true, true
 	}
 	delete(ignored, "")
