@@ -120,6 +120,8 @@ type instance struct {
 
 	syncing sync.Mutex
 	shown   map[string]shown
+	// opened counts the files shown since the server started.
+	opened uint64
 
 	said tail
 
@@ -137,7 +139,7 @@ type instance struct {
 	worked    *Progress
 	watchers  map[string][]watcher
 	dynamic   map[string]string
-	unwatch   func()
+	watch     *workspace.DiskWatch
 	unwatched bool
 }
 
@@ -385,10 +387,10 @@ func (in *instance) wait() {
 	in.fail(reason)
 	in.mu.Lock()
 	in.unwatched = true
-	unwatch := in.unwatch
+	watch := in.watch
 	in.mu.Unlock()
-	if unwatch != nil {
-		unwatch()
+	if watch != nil {
+		watch.Close()
 	}
 	if in.tree.End(stopWithin) == nil {
 		in.trees.Remove(in.tree.Tag)
@@ -556,18 +558,21 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	return changed, in.follow()
+}
 
-	open := in.files.Open(in.root)
-	for _, path := range open {
-		if path == rel || in.server.language(path) == "" {
+// follow shows the server the files editors have open under its root, as
+// they share them, and closes the rest as tidy does.
+func (in *instance) follow() error {
+	for _, path := range in.files.Open(in.root) {
+		if in.server.language(path) == "" {
 			continue
 		}
 		if _, err := in.show(path); err != nil {
-			return nil, err
+			return err
 		}
 	}
-
-	return changed, in.tidy()
+	return in.tidy()
 }
 
 // tidy closes, in the server, the files it was shown that nothing holds any
@@ -621,6 +626,7 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 			Version    int    `json:"version"`
 			Text       string `json:"text"`
 		}
+		in.opened++
 		err = in.notify("textDocument/didOpen", struct {
 			TextDocument doc `json:"textDocument"`
 		}{TextDocument: doc{URI: uri, LanguageID: in.server.language(path), Version: now.number, Text: shared.Text}})

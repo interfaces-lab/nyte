@@ -81,10 +81,10 @@ func (w *Workspace) Remove(ctx context.Context, folder, path string) error {
 
 type DiskEvent = fsevents.Event
 
-func WatchDisk(folder string, changed func([]DiskEvent)) (stop func(), err error) {
-	stream, err := fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git")}}, changed)
-	if err != nil {
-		return nil, err
-	}
-	return stream.Close, nil
+// DiskWatch tells of changes to a folder's files until it is closed. Flush
+// returns once it has told of every change made before the call.
+type DiskWatch = fsevents.Stream
+
+func WatchDisk(folder string, changed func([]DiskEvent)) (*DiskWatch, error) {
+	return fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git")}}, changed)
 }

@@ -37,6 +37,7 @@ type server struct {
 	languages         map[string]string
 	markers           []string
 	scope             scope
+	loads             loads
 	options, settings jsontext.Value
 	announce          bool
 }
@@ -51,6 +52,20 @@ const (
 	perWorkspace
 )
 
+// loads says what a server answers from. One that loads what it is shown
+// answers for the projects of the files it has open, and reads a file's text
+// from the client. One that loads its root loads every project under it when
+// it starts, reads the files it isn't shown from the disk, and keeps up with
+// them through the changes it asks the client to watch for. It answers about
+// a file without being shown it, loading the file then if it had not and can,
+// and refuses one it can't load that way.
+type loads uint8
+
+const (
+	loadsShown loads = iota
+	loadsRoot
+)
+
 var servers = []server{
 	{
 		name:      "gopls",
@@ -58,6 +73,7 @@ var servers = []server{
 		languages: map[string]string{".go": "go", "go.mod": "go.mod", "go.work": "go.work"},
 		markers:   []string{"go.work", "go.mod"},
 		scope:     perWorkspace,
+		loads:     loadsRoot,
 		options:   jsontext.Value(goplsSettings),
 		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 	},
@@ -464,7 +480,7 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	case s == nil && wanted == nil:
 		return nil, nil, &UnservedError{State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}}
 	case s == nil:
-		return nil, nil, &UnservedError{Server: first, State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}}
+		return nil, nil, &UnservedError{Server: first, State: StateMissing, Why: strings.Join(wanted, ", or "), err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}}
 	}
 	if in, release, err = l.hold(s, argv, root, t, restartFailed); err != nil {
 		return nil, nil, err
@@ -477,7 +493,7 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	}
 	if state, message := in.status(); state == StateFailed {
 		release()
-		return nil, nil, &UnservedError{Server: s.name, State: StateFailed, err: fmt.Errorf("%s failed: %s", s.name, message)}
+		return nil, nil, &UnservedError{Server: s.name, State: StateFailed, Why: message, err: fmt.Errorf("%s failed: %s", s.name, message)}
 	}
 	return in, release, nil
 }
