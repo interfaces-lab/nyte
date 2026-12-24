@@ -408,7 +408,7 @@ func (d *Debug) Methods() []api.Method {
 	const (
 		answered = " answer ends the result and says how the call ended. Its state is complete when all that was asked for is in the result; partial when unchecked lists what is not, each with why: a breakpoint the adapter did not bind, with its words, an expression it did not evaluate, or the program, still running when the wait was over; and unavailable, with reason, when nothing was debugged: no row debugs the target, the row's adapter is not installed, with what to install, the adapter lacks what was asked of it, as one without logpoints does, it refused to launch the program, in its words, as when the program does not build, or no breakpoint that was asked for bound, in which case the program was not run. provider is the adapter's row. declared says what the folder's .nyte/code.json declares for the adapter that was not used, and why. Partial and unavailable are results, not errors."
 		session  = " session is an ID debug.launch or debug.list answered. One that is not there is not_found, and one that has ended is ended, with why it ended. With chat, only that chat's sessions are reached."
-		moved    = " The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted."
+		moved    = " The call waits for the program to stop or to end, up to wait seconds, and answers with the session as it is then. At a stop, session.stop says why it stopped, where, the frames from there outward, and the arguments and local variables of that frame, and values has each expression of evaluate with its value, evaluated in that frame. When the program ended instead, session.status is ended and session.end has exited and the program's exit code: that is an answer too, and it means nothing stopped it. When the wait is over first, the answer is partial and the program runs on; debug.pause stops it where it is, and debug.continue waits for it again. When the session is ended meanwhile, as by its chat's run ending, the answer is partial and says why. session.output is what the program printed since it last stopped and session.logged the logpoint hits since then, both bounded, with what was cut counted."
 	)
 	return []api.Method{
 		api.Define("debug.adapters", "List the debug adapters. Each is a row of data: its name, the files it debugs, the kinds of target it launches, and whether it can be used here: ready, missing when its program is not on the PATH the Nyte server gives what it starts, with what to install, or unsupported when it depends on something the engine does not do, with what. With path, a file or a folder relative to folder, adapters has the one row that debugs it, the first whose files match the file's name or the name of a file in the folder, and none when no row does. dlv debugs Go. js-debug, the DAP server of vscode-js-debug, debugs TypeScript and JavaScript, and is unsupported: it starts the program in a second session it asks its client to open."+answered, d.adapters, api.Repeatable),
@@ -491,8 +491,8 @@ func (d *Debug) adapters(_ context.Context, _ api.Owner, p adaptersParams) (adap
 
 func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcome, error) {
 	folder := string(p.Folder)
-	if !filepath.IsLocal(p.Path) {
-		return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", p.Path)}
+	if !filepath.IsLocal(p.Path) || p.Kind == "" {
+		return outcome{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q and kind %q; give a path inside the folder, and test, program or binary", p.Path, p.Kind)}
 	}
 	wait, err := waits(p.Wait, launchWithin)
 	if err != nil {
@@ -802,7 +802,21 @@ func (d *Debug) stop(_ context.Context, _ api.Owner, p sessionParams) (outcome, 
 		return outcome{}, err
 	}
 	s.end(End{Why: StoppedByOwner})
-	return s.outcome(nil, ""), nil
+	result := s.outcome(nil, "")
+	result.Answer = code.Answer{State: code.Complete, Provider: s.row.Name}
+	return result, nil
+}
+
+// why says why a session that has ended did.
+func (d *Debug) why(name string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, was := range d.gone {
+		if was.id == name {
+			return was.why
+		}
+	}
+	return "it is gone"
 }
 
 func (d *Debug) list(_ context.Context, _ api.Owner, p listParams) (listResult, error) {

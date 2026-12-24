@@ -36,6 +36,7 @@ const fakeVar = "NYTE_TEST_DEBUG_ADAPTER"
 //	fork             start a child that sleeps, in a session of its own, and set child to its PID
 //	pids             print the adapter's PID and the child's
 //	wait             run until paused
+//	crash            the adapter exits at once, with no word to its client
 //	exit CODE        end; a program that runs off its end exits 0
 //	# TEXT           a line with no code; so is an empty one
 func fakeRows(self string) []debug.Adapter {
@@ -46,7 +47,7 @@ func fakeRows(self string) []debug.Adapter {
 	row := func(name string, reach debug.Reach, words ...string) debug.Adapter {
 		return debug.Adapter{
 			Name: name, Files: []string{"*." + name}, Command: append([]string{self}, words...), Reach: reach,
-			Env: map[string]string{fakeVar: name}, Launch: launch, Logged: `^LOG: `, Unnamed: `^~`,
+			Env: map[string]string{fakeVar: name}, Launch: launch, Places: true, Logged: `^LOG: `, Unnamed: `^~`,
 		}
 	}
 	return []debug.Adapter{
@@ -107,7 +108,7 @@ type fakeRequest struct {
 }
 
 var (
-	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|exit)\b`)
+	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|crash|exit)\b`)
 	fakeNamed = regexp.MustCompile(`\{(\w+)\}`)
 )
 
@@ -430,6 +431,9 @@ func (f *fake) run(step string) {
 			f.mu.Unlock()
 			f.event("output", map[string]any{"category": "stdout", "output": said})
 			f.mu.Lock()
+		case "crash":
+			_, _ = os.Stderr.WriteString("the fake fell over\n")
+			os.Exit(7)
 		case "wait":
 			for !f.pausing {
 				f.mu.Unlock()

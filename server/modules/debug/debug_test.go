@@ -517,9 +517,26 @@ func TestCancelingTheCallAndStoppingTheServerEndEverythingASessionStarted(t *tes
 	gone(t, local(t, kept.Session.Stop, "adapter"), local(t, kept.Session.Stop, "child"))
 }
 
+func TestAnAdapterThatExitsEndsItsSessionAndWhatItLeftRunning(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"crash.fake": "fork\nset a 1\ncrash\n"})
+	owner := nytetest.New(t).Owner()
+
+	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "crash.fake", "keep": true, "breakpoints": []params{{"path": "crash.fake", "line": 2}}}).Decode[outcome]("")
+	adapter, child := local(t, kept.Session.Stop, "adapter"), local(t, kept.Session.Stop, "child")
+
+	got := owner.Call("debug.continue", params{"session": kept.Session.ID}).Decode[outcome]("")
+	if s := got.Session; got.Answer.State != code.Unavailable || s.Status != debug.Ended || s.End.Why != debug.Failed {
+		t.Errorf("the answer is %+v and the session %+v, ended %+v; want unavailable, the session ended as failed", got.Answer, s, s.End)
+	}
+	differ(t, "why", got.Answer.Reason, "fake exited; it said: the fake fell over")
+	gone(t, adapter, child)
+	differ(t, "the sessions left", sessions(t, owner, nil), []string{})
+}
+
 func TestAChatHasItsOwnSessionsUpToFourAndTheyEndWhenItsRunDoes(t *testing.T) {
 	t.Parallel()
-	dir := tree(t, map[string]string{"cart.fake": cart})
+	dir := tree(t, map[string]string{"cart.fake": cart, "waits.fake": "set a 1\nwait\n"})
 	app := nytetest.New(t)
 	owner := app.Owner()
 	chat, other := nytetest.NewID("chat"), nytetest.NewID("chat")
@@ -541,7 +558,12 @@ func TestAChatHasItsOwnSessionsUpToFourAndTheyEndWhenItsRunDoes(t *testing.T) {
 	owner.Call("debug.next", params{"session": theirs, "chat": chat}).AssertCode(api.CodeNotFound)
 	owner.Call("debug.next", params{"session": theirs, "chat": other}).AssertOK()
 
-	following := owner.Watch("debug.watch", params{"session": own[0]})
+	// A call waits on one of them for a stop that does not come.
+	owner.Call("debug.stop", params{"session": own[1]}).AssertOK()
+	waits := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "waits.fake", "keep": true, "chat": chat, "breakpoints": []params{{"path": "waits.fake", "line": 1}}}).Decode[outcome]("").Session.ID
+	following := owner.Watch("debug.watch", params{"session": waits})
+	waiting := owner.Watch("debug.continue", params{"session": waits, "chat": chat})
+	until(following, func(s debug.Session) bool { return s.Status == debug.Running })
 	owner.Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "go"}).AssertOK()
 	run := enginetest.New(app).Claim()
 	run.Reply("done")
@@ -550,6 +572,7 @@ func TestAChatHasItsOwnSessionsUpToFourAndTheyEndWhenItsRunDoes(t *testing.T) {
 	if ended.End.Why != debug.RunEnded {
 		t.Errorf("the session ended %+v, want it ended with its chat's run", ended.End)
 	}
+	differ(t, "what a call that waited on it is told", unchecked(waiting.End().Decode[outcome]("").Answer), []string{"the program (ended: its chat's run ended)"})
 	for deadline := time.Now().Add(nytetest.Patience); len(sessions(t, owner, params{"chat": chat})) > 0; runtime.Gosched() {
 		if time.Now().After(deadline) {
 			t.Fatal("the chat still has sessions after its run ended")

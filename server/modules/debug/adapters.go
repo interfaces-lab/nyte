@@ -44,7 +44,13 @@ type Adapter struct {
 	// so a row that asks one is unavailable, and says so.
 	Asks []string `json:"asks,omitzero" jsonschema:"the requests it sends the client and depends on"`
 
+	// Places says the output event the adapter sends for a logpoint's
+	// message has the logpoint's file and line, which is how a hit is told
+	// from what the program printed. A row without it has no logpoints: a
+	// hit that can't be told apart would be left out and nothing would say.
+	Places  bool   `json:"places,omitzero" jsonschema:"its output event for a logpoint's message carries the logpoint's file and line; logpoints are unavailable without it"`
 	Logged  string `json:"logged,omitzero" jsonschema:"a regular expression for what the adapter writes before a logpoint's message; it is cut from each hit"`
+	Context string `json:"context,omitzero" jsonschema:"the context expressions are evaluated in, as the protocol names them: repl when absent, or watch for an adapter whose repl takes commands"`
 	Unnamed string `json:"unnamed,omitzero" jsonschema:"a regular expression for the names of variables that are not the program's own, such as a result with no name; they are left out of a stop"`
 	// Lazy says the adapter binds a breakpoint when the file it is in loads,
 	// so one not bound when it is set may bind later. Without it a breakpoint
@@ -116,6 +122,7 @@ var Adapters = []Adapter{
 				Arguments: api.JSONObject(`{"mode": "exec", "program": "{target}", "args": ["{args}"], "outputMode": "remote"}`),
 			},
 		},
+		Places:  true,
 		Logged:  `^> \[Go \d+\]: `,
 		Unnamed: `^~r\d+$`,
 	},
@@ -130,8 +137,9 @@ var Adapters = []Adapter{
 				Arguments: api.JSONObject(`{"type": "pwa-node", "program": "{target}", "args": ["{args}"], "cwd": "{dir}", "console": "internalConsole"}`),
 			},
 		},
-		Asks: []string{"startDebugging"},
-		Lazy: true,
+		Asks:   []string{"startDebugging"},
+		Places: true,
+		Lazy:   true,
 	},
 }
 

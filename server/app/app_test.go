@@ -148,7 +148,7 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"accounts.login", "activity.watch", "canvas.watch", "catalog.watch", "chats.watch", "desks.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.login", "mcp.watch", "models.watch", "ports.watch", "review.watch", "server.pairing.watch", "server.tailscale.watch", "server.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
+	want := []string{"accounts.login", "activity.watch", "canvas.watch", "catalog.watch", "chats.watch", "debug.watch", "desks.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.login", "mcp.watch", "models.watch", "ports.watch", "review.watch", "server.pairing.watch", "server.tailscale.watch", "server.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
