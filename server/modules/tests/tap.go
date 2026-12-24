@@ -76,7 +76,7 @@ func readTAP(in io.Reader, src source) (report, error) {
 		case under != nil && (!t.failed || under.failed):
 			return
 		case !t.failed:
-			r.tests = append(r.tests, tested{suite: at, name: name, outcome: Passed})
+			r.tests = append(r.tests, tested{suite: at, name: name, outcome: Passed, file: t.depth == 0 && src.has(src.local(t.name))})
 			return
 		}
 

@@ -363,6 +363,39 @@ func TestASuiteThatPanicsWritesNoCoverageAndTheAnswerSaysSo(t *testing.T) {
 	}
 }
 
+func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{}
+	for name, text := range module {
+		files[name] = strings.Replace(text, "import \"testing\"\n\nfunc TestTotal", "import (\n\t\"strconv\"\n\t\"testing\"\n)\n\nfunc TestTotal", 1)
+	}
+	dir := tree(t, files)
+	owner := nytetest.New(t).Owner()
+	run := func(name string, paths ...string) ran {
+		t.Helper()
+		return owner.Call("tests.run", params{"folder": dir, "run": name, "paths": paths}).Decode[ran]("")
+	}
+
+	if got := run("TestTotla"); got.Answer.State != code.Partial || got.Counts != (tests.Counts{}) {
+		t.Errorf("a name no test has answers %+v, want partial", got)
+	} else {
+		differ(t, "what was not checked for a name no test has", unchecked(got.Answer), []string{". (no test that TestTotla matches ran)"})
+	}
+	// A test that has the name and was skipped did not run either.
+	differ(t, "what was not checked for a test that is skipped", unchecked(run("TestLater").Answer), []string{". (no test that TestLater matches ran)"})
+	differ(t, "what was not checked in two paths", unchecked(run("TestFree", "sub", "sub/s_test.go").Answer), []string{"sub (no test that TestFree matches ran)", "sub/s_test.go (no test that TestFree matches ran)"})
+	// One that ran is enough, wherever it is, and a failure is a test that ran.
+	for _, name := range []string{"TestOne", "TestTotal"} {
+		if got := run(name); got.Answer.State != code.Complete {
+			t.Errorf("--run %s answers %+v, want it complete", name, got.Answer)
+		}
+	}
+	// With no name asked for, a package with no tests has run all it has.
+	if got := owner.Call("tests.run", params{"folder": tree(t, map[string]string{"go.mod": module["go.mod"], "price.go": module["price.go"]})}).Decode[ran](""); got.Answer.State != code.Complete {
+		t.Errorf("a package with no tests answers %+v, want it complete", got.Answer)
+	}
+}
+
 // waiting is a test script that starts a process, writes that process's ID
 // and the script's to a FIFO, and waits.
 func waiting(t *testing.T) (dir, fifo string) {

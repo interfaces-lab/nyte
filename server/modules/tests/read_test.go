@@ -260,6 +260,18 @@ func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 	differ(t, "the tests skipped", r.ended(Skipped), []string{" calc > is skipped"})
 }
 
+func TestTAPOfAFileWithNoTestThatRanIsReadAsTheFile(t *testing.T) {
+	t.Parallel()
+	// What node --test writes for a name one of two files has a test of.
+	r, err := readTAP(strings.NewReader("TAP version 13\n# Subtest: adds\nok 1 - adds\n  ---\n  type: 'test'\n  ...\n# Subtest: scripts/none.test.mjs\nok 2 - scripts/none.test.mjs\n  ---\n  type: 'test'\n  ...\n1..2\n"), in("/scratch/nod", "scripts/none.test.mjs="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []tested{{name: "adds", outcome: Passed}, {name: "scripts/none.test.mjs", outcome: Passed, file: true}}; !slices.Equal(r.tests, want) {
+		t.Errorf("the tests are %+v, want %+v", r.tests, want)
+	}
+}
+
 func TestAGoCoverProfileIsReadAsStatementsAndTheLinesNoTestRan(t *testing.T) {
 	t.Parallel()
 	price := "package goref\n\nimport \"fmt\"\n\n// Total returns the price in cents after a discount.\nfunc Total(price, discount int, label string) string {\n\ttotal := price\n\tif discount > 0 {\n\t\ttotal = total - discount\n\t}\n\tif total < 0 {\n\t\ttotal = 0\n\t}\n\treturn fmt.Sprintf(\"%d\", total)\n}\n\nfunc Use() string { return Total(10000, 1000, \"unused\") }\n"
