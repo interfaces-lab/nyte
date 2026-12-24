@@ -246,6 +246,7 @@ test("the skill has a line for every command, and the prompt is enough to run th
     ` Reference, also for ${inSkillAlone.map((command) => `\`${command}\``).join(", ")}: `,
   );
   expect(skill).toContain("\n- `nyte test [<PATH>...]`: ");
+  expect(skill).toContain("`nyte debug adapters --install js-debug` fetches it, once.");
   expect(section).toContain("`server/cli/cli.go:env.report`");
   expect(section).toContain(
     "`complete` needs no confirming search, `partial` names what to search yourself, `unavailable` means the language server can't, as TypeScript's can't refactor beyond `rename`: search text or edit by hand, and don't retry.",

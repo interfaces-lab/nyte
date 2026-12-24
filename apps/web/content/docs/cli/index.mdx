@@ -513,18 +513,27 @@ The server keeps 20 profiles, 64 MiB of them, for 7 days. A capture past a bound
 | Command                                       | Behavior                                                                      |
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | `nyte debug test [<PATH>]`                    | Run a package's tests to a breakpoint and print the stop                      |
-| `nyte debug run <PROGRAM> [-- <ARGUMENT>...]` | Run a main package, or with `--exec` a built file, to a stop                  |
+| `nyte debug run <PROGRAM> [-- <ARGUMENT>...]` | Run a main package, a script, or with `--exec` a built file, to a stop        |
 | `nyte debug continue <ID>`                    | Run a kept program to its next stop, or `--to <PATH>:<LINE>`                  |
 | `nyte debug next\|step\|out <ID>`             | Run to the next line, into a call, or back to the caller, `--count <N>` times |
 | `nyte debug pause <ID>`                       | Stop a kept program that is running, where it is                              |
 | `nyte debug eval <ID> <EXPRESSION>...`        | Evaluate expressions where it is stopped, or in `--frame`                     |
 | `nyte debug stack <ID>`                       | List its frames, each with the index `--frame` takes                          |
 | `nyte debug vars <ID> [<FRAME>]`              | List the variables of a frame                                                 |
+| `nyte debug threads <ID>`                     | List its threads, each with the ID `--thread` takes and where it is           |
+| `nyte debug set <ID> <NAME> <VALUE>`          | Give a variable another value                                                 |
 | `nyte debug break <ID> <PATH>:<LINE>`         | Set a breakpoint, or `--remove` it                                            |
 | `nyte debug stop <ID>`, `nyte debug list`     | End a kept program; list the ones there are                                   |
 | `nyte debug adapters [<PATH>]`                | List the debug adapters, or the one for a file                                |
+| `nyte debug adapters --install <ADAPTER>`     | Fetch the build of an adapter, such as `js-debug`; `--remove` deletes it      |
 
-An adapter is a row of data: its command, how the Debug Adapter Protocol reaches it, the files it debugs, and the launch request it takes for each kind of target. `dlv` debugs Go: a test (`dlv`'s `test` mode, with `-test.run` for `--run`), a main package (`debug`), and a built binary (`exec`, with `--exec dlv`). It is started so that it dials a socket only the server can reach, and it builds the program without optimizations into a folder that is removed with the program. A TypeScript or JavaScript file answers unavailable: `js-debug`, the DAP server of vscode-js-debug, starts the program in a second session, which the server does not open yet. The adapter runs in the target's folder with the environment a chat's shell command gets, and with what the folder's [`.nyte/code.json`](/docs/configure/code#providers) declares under `adapters` once the folder is trusted: words before its command, variables, and launch arguments such as `buildFlags`.
+An adapter is a row of data: its command, how the Debug Adapter Protocol reaches it, the files it debugs, and the launch request it takes for each kind of target. `dlv` debugs Go: a test (`dlv`'s `test` mode, with `-test.run` for `--run`), a main package (`debug`), and a built binary (`exec`, with `--exec dlv`). It is started so that it dials a socket only the server can reach, and it builds the program without optimizations into a folder that is removed with the program. `js-debug`, the DAP server of vscode-js-debug, debugs the JavaScript and TypeScript that `node` runs. The adapter runs in the target's folder with the environment a chat's shell command gets, and with what the folder's [`.nyte/code.json`](/docs/configure/code#providers) declares under `adapters` once the folder is trusted: words before its command, variables, and launch arguments such as `buildFlags`.
+
+`js-debug` runs under `node`. The server uses a `js-debug-adapter` on its `PATH`, and otherwise the one build whose address and SHA-256 it has: `nyte debug adapters --install js-debug` downloads it (1.3 MB) from the vscode-js-debug release on GitHub, checks it, and unpacks it into the Nyte home. No other command downloads anything. Without the adapter a launch answers unavailable and names that command, and so does an install that can't finish, with why: the machine is offline, the download is not the expected build, or the disk is full. Nothing is left behind then.
+
+For JavaScript and TypeScript, `run` takes a file and `node` runs it, with Node's own type stripping for a `.ts` file. `test` takes a file or a package's folder and runs it with the package's own runner, read from its `test` script as [`nyte test`](#test) does: `vitest`, with its test and hook timeouts off and its files one at a time, or `node --test`, in one process. `--run` is `vitest -t` or `--test-name-pattern`. A breakpoint is given by the line of the source and binds through source maps, so it works in what vitest transforms and in a compiled script whose maps are beside it. It binds once its file loads: one that has not is named in the last line, and the program runs all the same. A test script of any other runner answers unavailable. So does `bun test`: bun runs JavaScriptCore, whose debugging protocol `js-debug` does not speak.
+
+A program that starts worker threads or Node processes, as vitest does, is one program. A breakpoint is set in each of them. The stop is the first thread's to stop. The threads that stop after it wait where they are, the last line counts them, and `continue` goes on to the next. `threads` lists every one, and `--thread <ID>` has `stack`, `vars`, `eval`, `set`, and the commands that move the program use another. A step waits for its own thread. `pause` stops the first thread that can. When the program's first process exits, everything it started is ended.
 
 ```sh
 $ nyte debug test --run '^TestTotal$' --break price.go:24 --eval item.Name --eval 'len(items) * 2'
@@ -556,7 +565,7 @@ out --- FAIL: TestMust (0.00s)
 complete: stopped at price.go:32 on exception, panic: "negative total -5"; the program was ended
 ```
 
-Each row begins with what it is. `at` is where the program stopped, with that line's text; for a panic and for `pause` it is the first frame in the folder, since the frames above it are the runtime's. `from` is a frame that called it, and frames outside the folder are counted. `local` is an argument or a local variable of that frame, `eval` an expression of `--eval`, `log` a hit of a `--log`, and `out` a line the program printed since it last stopped. Paths in rows are relative to the working directory, and the last line names places relative to the folder, as `nyte code` does. With no `--break` the program stops only where the adapter stops it by itself, as `dlv` does at a panic nothing recovers, and otherwise runs to its end.
+Each row begins with what it is. `at` is where the program stopped, with that line's text; for a panic and for `pause` it is the first frame in the folder, since the frames above it are the runtime's. `from` is a frame that called it, and frames outside the folder or in `node_modules` are counted. `local` is an argument or a local variable of that frame, `eval` an expression of `--eval`, `log` a hit of a `--log`, and `out` a line the program printed since it last stopped. Paths in rows are relative to the working directory, and the last line names places relative to the folder, as `nyte code` does. With no `--break` the program stops only where the adapter stops it by itself, as `dlv` does at a panic nothing recovers and `js-debug` at an error nothing catches, and otherwise runs to its end. An error that a test runner catches is caught. One that ends an ES module stops the program after the module's frames are gone: the place is then the one the error names, with no locals.
 
 | Option                          | Behavior                                                                                                  |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -565,9 +574,10 @@ Each row begins with what it is. `at` is where the program stopped, with that li
 | `--hits <N>`                    | Stop at a `--break` the `<N>`th time it is reached                                                        |
 | `--log <PATH>:<LINE>=<MESSAGE>` | Print the message each time the line runs, with each `{expression}` evaluated, and run on                 |
 | `--eval <EXPRESSION>`           | Evaluate at the stop, in the frame it stopped in; may be given again                                      |
-| `--run <PATTERN>`               | `test`: run the tests whose name matches, as `go test -run` takes it                                      |
+| `--run <PATTERN>`               | `test`: run the tests whose name matches, as its runner takes it                                          |
 | `--exec <ADAPTER>`              | `run`: `<PROGRAM>` is a file already built, run under that adapter                                        |
 | `--keep`                        | Leave the program as it is, and print its ID for the other commands                                       |
+| `--thread <ID>`                 | For a command that takes an `<ID>`: use this thread of the program, not the one at the stop               |
 | `--timeout <DURATION>`          | Wait this long for the stop (default `2m`, building included; `30s` for the commands that take an `<ID>`) |
 | `--all`, `--json`               | Print every row past the first 100; print the server's result as it is, with paths relative to the folder |
 
@@ -585,7 +595,7 @@ An `--eval`, a `--when`, and the expressions of a `--log` run code in the progra
 | `partial: ...`                          | `4`       | The line names what is missing: a breakpoint that did not bind, an expression not evaluated, a program still running    |
 | `unavailable: ...`                      | `5`       | Nothing was debugged: no adapter for the file, what to install, a program that does not build, no breakpoint that bound |
 
-A breakpoint on a line with no code does not bind, and the last line says so in the adapter's words. When none of the `--break` and `--log` places bind, the program is not run. When the wait is over with the program still running, the program is ended, or with `--keep` runs on: `nyte debug pause <ID>` stops it where it is. A program that does not build answers unavailable, with the compiler's errors as `out` rows. `Ctrl+C` ends a program `test` or `run` started. Exit code `2` is a command that can't run as given, such as no server running, and `1` any other failure, such as an `<ID>` no kept program has.
+In Go a breakpoint on a line with no code does not bind, and the last line says so in the adapter's words. When none of the `--break` and `--log` places bind, the program is not run. In JavaScript it moves to the next line with code, which a `break` row names. When the wait is over with the program still running, the program is ended, or with `--keep` runs on: `nyte debug pause <ID>` stops it where it is. A program that does not build answers unavailable, with the compiler's errors as `out` rows. `Ctrl+C` ends a program `test` or `run` started. Exit code `2` is a command that can't run as given, such as no server running, and `1` any other failure, such as an `<ID>` no kept program has.
 
 ## Forward a port [#forward]
 
