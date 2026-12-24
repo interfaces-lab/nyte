@@ -1,6 +1,7 @@
 package code_test
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,6 +97,8 @@ func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.
 		"two/deep/go.mod":   "module example.com/two\n",
 		"web/main.ts":       "def main\n",
 		"index.ts":          "def index\n",
+		"both/go.work":      "use one\n",
+		"both/one/go.mod":   "module example.com/both\n",
 	})
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
@@ -109,9 +112,11 @@ func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.
 	if got := list("one"); got.Manifest != "one/go.mod" || len(got.Upgrades) != 1 || got.Answer.State != code.Complete {
 		t.Errorf("the dependencies of a folder with a manifest and a TypeScript file are %+v, want the manifest's one upgrade", got)
 	}
-	want := code.Answer{State: code.Unavailable, Reason: "no file in . is of a project with a manifest a language server reads; under it are one/go.mod, two/deep/go.mod: give the path of one"}
-	if got := list(""); !same(got.Answer, want) || got.Manifest != "" {
-		t.Errorf("the dependencies of a folder with two manifests under it are %+v, want both named and neither taken", got)
+	for path, under := range map[string]string{"": "both/one/go.mod, one/go.mod, two/deep/go.mod", "both": "both/one/go.mod", "two": "two/deep/go.mod"} {
+		want := code.Answer{State: code.Unavailable, Reason: "no manifest is in " + cmp.Or(path, ".") + " or above it, and under it are " + under + ": give the path of one"}
+		if got := list(path); !same(got.Answer, want) || got.Manifest != "" {
+			t.Errorf("the dependencies of %q, a folder with manifests under it, are %+v, want them named and none taken", path, got)
+		}
 	}
 	if got := list("web"); got.Answer.State != code.Unavailable || got.Answer.Provider != "typescript" {
 		t.Errorf("the dependencies of a folder of a language with no manifest are %+v, want it said of its provider", got)

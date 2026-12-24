@@ -184,7 +184,20 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 	if err != nil {
 		return "", nil, nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(path) + " is not there"}
 	}
-	// A folder is asked about by a file in it that a provider serves.
+	// none is the answer where no manifest is found from the path: for a
+	// folder, the manifests under it are what the caller can choose from.
+	none := func(because Answer) (string, *language.Server, *Answer, error) {
+		if !info.IsDir() {
+			return "", nil, &because, nil
+		}
+		under, err := q.manifests(filepath.Join(q.folder, path))
+		if err != nil || under == "" {
+			return "", nil, &because, err
+		}
+		return "", nil, new(q.unavailable("", fmt.Sprintf("no manifest is in %s or above it, and under it are %s: give the path of one", filepath.ToSlash(filepath.Clean(path)), under))), nil
+	}
+	// A folder is asked about by a file in it that a provider serves, and
+	// first by one whose provider reads a manifest.
 	if info.IsDir() {
 		entries, err := os.ReadDir(from)
 		if err != nil {
@@ -192,31 +205,23 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 		}
 		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.ManifestOf(entry.Name()) != "" })
 		if at < 0 {
-			under, err := q.manifests(from)
-			if err != nil {
-				return "", nil, nil, err
-			}
-			if under != "" {
-				return "", nil, new(q.unavailable("", fmt.Sprintf("no file in %s is of a project with a manifest a language server reads; under it are %s: give the path of one", q.shown(from), under))), nil
-			}
 			at = slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
 		}
 		if at < 0 {
-			return "", nil, new(q.unavailable("", "no language server serves a file in "+q.shown(from))), nil
+			return none(q.unavailable("", "no language server serves a file in "+q.shown(from)))
 		}
 		from = filepath.Join(from, entries[at].Name())
 	}
 	server, err := q.serve(from)
 	if because, ok := q.unserved(err); ok {
-		return "", nil, &because, nil
+		return none(because)
 	}
 	if err != nil {
 		return "", nil, nil, err
 	}
 	name := server.Manifest()
 	if name == "" {
-		because := q.unoffered(server, operation)
-		return "", nil, &because, nil
+		return none(q.unoffered(server, operation))
 	}
 	for dir := filepath.Dir(from); ; dir = filepath.Dir(dir) {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
@@ -228,7 +233,7 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 			return file, server, nil, err
 		}
 		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
-			return "", nil, new(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from)))), nil
+			return none(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from))))
 		}
 	}
 }

@@ -373,7 +373,7 @@ main.go:11:46 vulnerability GO-2022-1059 golang.org/x/text v0.3.0, fixed in v0.3
 complete: 2 upgrades, 2 vulnerabilities in go.mod
 ```
 
-`nyte code upgrade <MODULE> <VERSION>` edits the manifest, and what goes with it, to ask for that version, and `nyte code tidy` edits them to what the code needs. Both take `--plan`, `--expect <ID>`, and `--partial`. A path before the module names the project where a folder has several.
+`nyte code upgrade <MODULE> <VERSION>` edits the manifest, and what goes with it, to ask for that version, and `nyte code tidy` edits them to what the code needs. Both take `--plan`, `--expect <ID>`, and `--partial`. A path before the module names the project where a folder has several. With none, a folder that has no manifest in it or above it answers `unavailable` and lists the ones under it.
 
 ```sh
 $ nyte code upgrade golang.org/x/text v0.3.8
