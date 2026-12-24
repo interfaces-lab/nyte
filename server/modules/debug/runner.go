@@ -1,11 +1,9 @@
 package debug
 
 import (
-	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -45,8 +43,11 @@ func (a *Adapter) runner(folder, at, pattern string) (r ran, why string) {
 			if _, err := os.Lstat(filepath.Join(r.dir, row.Marker)); err != nil {
 				continue
 			}
-			if read, ok := serves(row, r.dir); ok {
-				own, r.files = row, strings.NewReplacer(read...).Replace(row.All)
+			if read, ok := row.Serves(r.dir); ok {
+				own, r.files = row, row.All
+				for name, text := range read {
+					r.files = strings.ReplaceAll(r.files, name, text)
+				}
 				break
 			}
 			why = fmt.Sprintf("the %s of its package has no tests at %s", row.Marker, row.Field)
@@ -100,32 +101,4 @@ func (a *Adapter) runner(folder, at, pattern string) (r ran, why string) {
 		}
 	}
 	return r, ""
-}
-
-// serves says whether a runner's row serves the package in dir, and what the
-// groups of its Matches read, as a replacer takes them. It is what
-// modules/tests does with its own rows, and goes there once that is
-// exported.
-func serves(row *tests.Runner, dir string) (read []string, ok bool) {
-	text, err := os.ReadFile(filepath.Join(dir, row.Marker)) //nolint:gosec // G304: the marker is a file of a folder the caller asked about.
-	if err != nil {
-		return nil, false
-	}
-	var at any
-	if json.Unmarshal(text, &at) != nil {
-		return nil, false
-	}
-	for name := range strings.SplitSeq(strings.TrimPrefix(row.Field, "/"), "/") {
-		inside, _ := at.(map[string]any)
-		at = inside[name]
-	}
-	script, _ := at.(string)
-	matches := regexp.MustCompile(`^(?:` + row.Matches + `)$`)
-	found := matches.FindStringSubmatch(script)
-	for i, name := range matches.SubexpNames() {
-		if found != nil && name != "" {
-			read = append(read, "{"+name+"}", strings.TrimSpace(found[i]))
-		}
-	}
-	return read, found != nil
 }

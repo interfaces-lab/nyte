@@ -177,9 +177,9 @@ var Runners = []Runner{
 	},
 }
 
-// serves says whether the row serves the package in dir, and what the groups
-// of Matches read from its marker.
-func (r *Runner) serves(dir string) (read map[string]string, ok bool) {
+// Serves says whether the row serves the package in dir, and what the groups
+// of Matches read from its marker, each by its placeholder.
+func (r *Runner) Serves(dir string) (read map[string]string, ok bool) {
 	texts, unread := r.says(dir)
 	if unread != "" || r.Field != "" && texts == nil {
 		return nil, false

@@ -453,7 +453,7 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 			if row.Marker != marker || what != nil && what.file && !row.takes(what.path) {
 				continue
 			}
-			if read, ok := row.serves(dir); ok {
+			if read, ok := row.Serves(dir); ok {
 				return row, read
 			}
 		}
