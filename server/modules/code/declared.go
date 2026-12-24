@@ -581,7 +581,7 @@ func (k *checking) command(p *part, paths string) error {
 		}
 		return nil
 	case read.finished != nil && !*read.finished:
-		p.failure = brief(read.unfinished)
+		p.failure = cmp.Or(brief(read.unfinished), "its report says it did not run to its end")
 		return nil
 	case slices.Contains(exits.Findings, exit.Code) && len(read.findings) == 0:
 		p.failure = fmt.Sprintf("exited %d, and its report names no finding", exit.Code)
