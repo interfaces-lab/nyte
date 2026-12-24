@@ -68,6 +68,11 @@ stack, threads, vars, set and break take that ID. A kept program ends with
 nyte debug stop, when its chat's run ends, or after 10 minutes with no
 command for it. A chat may keep 4.
 
+The owner can open a chat's kept program in Nyte Code, look, step and end
+it. When the owner moved it, the chat's next command for it does nothing and
+says where it is; the one after goes on from there. One the owner has open
+when the chat's run ends is the owner's from then on.
+
 A program with worker threads or child processes, as tests under vitest have,
 is one program: a --break is set in each. The stop is of the first thread to
 stop, and the last line counts those that stopped after it, which wait:

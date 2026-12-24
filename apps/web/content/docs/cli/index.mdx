@@ -583,6 +583,8 @@ Each row begins with what it is. `at` is where the program stopped, with that li
 
 Without `--keep` the program is ended before the command prints, with its adapter and everything it started. With `--keep` the last line ends with `kept as <ID>`, and the commands that take an `<ID>` move the program and print the next stop in the same form. A kept program belongs to the chat whose shell started it, or to the owner, and is listed and reached only there. It ends with `nyte debug stop`, when its chat's run ends, when the server stops, or after 10 minutes with no command for it. A chat may keep 4.
 
+The owner can open a chat's kept program in [Nyte Code](/docs/desktop/editor#debug), step it, and end it. After the owner has moved or paused it, or set a variable in it, the chat's next command for it does nothing, says what the owner did and where the program is, and exits with `1`. The command after that goes on from there. A program the owner has open when the chat's run ends is not ended: it becomes the owner's.
+
 Everything is bounded, and says what it cut: 8 frames from the stop outward (`stack` lists 50), 20 variables (`vars` lists 100), a value at 120 bytes, or 400 for `--eval`, `eval`, and `vars` (`--bytes` raises it to 16384), a source line at 200 bytes, the output since the last stop at its first 512 bytes and its last 1536, and 200 hits of 200 bytes each.
 
 An `--eval`, a `--when`, and the expressions of a `--log` run code in the program. One that assigns or calls a function can change what the program does next.
