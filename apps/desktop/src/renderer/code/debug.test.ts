@@ -235,8 +235,21 @@ test("breakpoints are set in the gutter beside the tests, a test is debugged fro
         },
       ],
     },
+    chosen: {
+      labels: ["Unrecovered Panics", "Fatal Throws"],
+      exceptions: [{ session: "9csxda" }, { session: "9csxda", stops: ["unrecovered-panic"] }],
+      run: ["Set BreakpointF9", "Set Conditional Breakpoint…⇧F9", "Run to Line 29"],
+      to: {
+        session: "9csxda",
+        wait: 0,
+        stop: 1,
+        to: { path: "shop/price.go", line: 29 },
+      },
+      summary: "TestTotalStopped at price.go:26 in shop.Must, exception",
+    },
     stoppedByOwner: "TestTotalEnded by you",
     together: {
+      stops: ["unrecovered-panic"],
       summary: "TestTotalStopped at price.go:12 in shop.Total, breakpoint",
       notes: [],
       output: "Nothing printed yet.",

@@ -271,6 +271,10 @@ export async function codeSession(
       "the run of the file",
     );
     note("Run Tests", await panel("Tests"));
+    await until(
+      `codeBench.all("[slot^='annotation'] [data-review-ui] [role=group]").length === 1`,
+      "the failure at its line",
+    );
     note(
       "the failure at its line",
       (
