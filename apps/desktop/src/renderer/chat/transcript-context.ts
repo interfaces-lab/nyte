@@ -1,4 +1,4 @@
-import type { ChatsEntry, IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import type { ChatsEntry, IdChat, IdEntry, IdRun } from "@nyte-ai/sdk/server";
 import { createContext, createElement, useContext } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { ChatCanvasesContext } from "../canvas/canvas-context.ts";
@@ -19,6 +19,7 @@ export interface TranscriptScope {
   readonly openUrl?: (url: string) => void;
   readonly canvases?: ChatCanvases;
   readonly recovery?: TranscriptRecovery;
+  readonly sendObservation?: (run: IdRun) => Promise<void>;
 }
 
 const TranscriptScopeContext = createContext<TranscriptScope | undefined>(undefined);
