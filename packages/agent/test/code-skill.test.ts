@@ -133,6 +133,7 @@ const chats = new Map<string, OpenChat>();
 async function told(): Promise<{
   readonly own: string;
   readonly claude: unknown;
+  readonly subagent: (type: string) => Promise<unknown>;
   readonly codex: Record<string, unknown>;
 }> {
   const said = async (model: StoreModel): Promise<void> => {
@@ -153,6 +154,22 @@ async function told(): Promise<{
   return {
     own: acme.asked.at(-1)?.system ?? "",
     claude: fake.sessions.at(-1)?.options.systemPrompt,
+    subagent: async (type) => {
+      const hook = fake.sessions.at(-1)?.options.hooks?.SubagentStart?.[0]?.hooks[0];
+
+      return hook?.(
+        {
+          hook_event_name: "SubagentStart",
+          agent_id: "a1",
+          agent_type: type,
+          session_id: "s1",
+          transcript_path: "",
+          cwd: scratch,
+        },
+        undefined,
+        { signal: stopping.signal },
+      );
+    },
     codex:
       readLog(CODEX_LOG).findLast(
         ({ method }) => method === "thread/start" || method === "thread/resume",
@@ -160,17 +177,20 @@ async function told(): Promise<{
   };
 }
 
-test("Nyte's own loop, Claude Code and Codex are each taught the command, and the switch takes it from all three", async () => {
+test("Nyte's own loop, Claude Code with its subagents, and Codex are each taught the command, and the switch takes it from all", async () => {
   await listed(true);
   const taught = await told();
   const section = /<0085-code\/skill>\n(?<text>[^]*)\n<\/0085-code\/skill>/u.exec(taught.own)
     ?.groups?.["text"];
 
-  expect(section).toMatch(/^`nyte code` in your shell asks language servers:\n/u);
-  expect(section).toMatch(/ Reference, also for `fix`, [^\n]+: (?<path>\S+)$/u);
+  expect(section).toMatch(/^# Code by name: `nyte code`\n/u);
   expect(section?.endsWith(`: ${SKILL}`)).toBe(true);
   expect(taught.own).toContain(`\nIn ${join(scratch, "skills")}: nyte-code*\n</0090-skills>`);
   expect(taught.claude).toEqual({ type: "preset", preset: "claude_code", append: section });
+  expect(await taught.subagent("general-purpose")).toEqual({
+    hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: section },
+  });
+  expect(await taught.subagent("fork")).toEqual({});
   expect(taught.codex["developerInstructions"]).toBe(section);
 
   await rig.server.call("settings.set", { id: CODE_SKILL_SETTING, value: false });
@@ -180,6 +200,7 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
   expect(untaught.own).not.toContain("nyte code");
   expect(untaught.own).not.toContain("nyte-code");
   expect(untaught.claude).toEqual({ type: "preset", preset: "claude_code" });
+  expect(await untaught.subagent("general-purpose")).toEqual({});
   expect(untaught.codex).not.toHaveProperty("developerInstructions");
   expect(untaught.codex).toHaveProperty("threadId");
 
@@ -188,34 +209,7 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
   expect((await told()).claude).toEqual({ type: "preset", preset: "claude_code", append: section });
 });
 
-test("the skill has a line for every command, and the prompt is enough to run the ones it names", () => {
-  const inPrompt = [
-    "refs",
-    "calls",
-    "impls",
-    "types",
-    "def",
-    "outline",
-    "symbols",
-    "check",
-    "rename",
-    "extract",
-    "inline",
-    "move",
-    "signature",
-    "actions",
-  ];
-  const inSkillAlone = [
-    "fix",
-    "implement",
-    "generate",
-    "format",
-    "imports",
-    "deps",
-    "upgrade",
-    "tidy",
-    "status",
-  ];
+test("the prompt says when to use the command and what it answers, and the skill has a line for every command", () => {
   let taught: Extension | undefined;
   const dir = join(scratch, "lines");
 
@@ -224,28 +218,54 @@ test("the skill has a line for every command, and the prompt is enough to run th
   }).settings?.({ [CODE_SKILL_SETTING]: true });
   const section = taught?.manifest.prompts?.[0]?.text ?? "";
   const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
-  const list = section.split("\n").filter((line) => line.startsWith("- "));
-  const named = [...list.join("\n").matchAll(/^- `(?<command>[a-z]+)[ `]/gmu)].map(
-    (match) => match.groups?.["command"],
-  );
 
-  expect(named).toEqual(inPrompt);
-  expect(section).toContain("`act` does one");
-  expect(section).toContain("\n`nyte test [<PATH>...]`: ");
-  expect(section).toContain("\n`nyte profile test <PATH> --bench <PATTERN>`: ");
+  expect(
+    [...section.matchAll(/`(?<command>[a-z]+) [<[][^`]*`: /gu)].map(
+      (match) => match.groups?.["command"],
+    ),
+  ).toEqual(["show", "show", "move", "impls", "check"]);
+  expect(section).toContain("in place of finding its line and reading around it");
+  expect(section).toContain("Use it before you change or remove something");
+  expect(section).toContain("\n    $ nyte code show Cache.Evict --refs\n");
   expect(section).toContain(
-    "\n`nyte debug test [<PATH>] --run <PATTERN> --break <FILE>:<L> --eval <EXPR>`: what a test holds at a line, with its callers and locals, in place of adding prints and running it again; `--log '<FILE>:<L>=x is {x}'` prints at every run of the line.\n",
+    "`complete` needs no confirming search; `partial` names what to search yourself. Use text search for strings, comments and config keys, and read a file whole when it is small or yours to rewrite.",
   );
+  expect(section).toContain("\n`nyte test [<PATH>...]` prints only failed tests");
+  expect(section).toContain("`nyte debug test --run <PATTERN> --break <FILE>:<L> --eval <EXPR>`");
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1750);
+
   expect(
     [...skill.matchAll(/^- `nyte (?<command>[a-z]+ [a-z|]+)[ `]/gmu)].map(
       (match) => match.groups?.["command"],
     ),
   ).toEqual([
-    ...inPrompt.slice(0, -1).map((command) => `code ${command}`),
-    ...inSkillAlone.slice(0, 3).map((command) => `code ${command}`),
-    "code actions",
-    "code act",
-    ...inSkillAlone.slice(3).map((command) => `code ${command}`),
+    ...[
+      "show",
+      "refs",
+      "calls",
+      "impls",
+      "types",
+      "def",
+      "outline",
+      "symbols",
+      "check",
+      "rename",
+      "extract",
+      "inline",
+      "move",
+      "signature",
+      "fix",
+      "implement",
+      "generate",
+      "actions",
+      "act",
+      "format",
+      "imports",
+      "deps",
+      "upgrade",
+      "tidy",
+      "status",
+    ].map((command) => `code ${command}`),
     "profile test",
     "profile top|peek|lines",
     "debug test",
@@ -253,21 +273,8 @@ test("the skill has a line for every command, and the prompt is enough to run th
     "debug run",
     "debug test|run",
   ]);
-  expect(section).toContain(
-    ` Reference, also for ${inSkillAlone.map((command) => `\`${command}\``).join(", ")}: `,
-  );
   expect(skill).toContain("\n- `nyte test [<PATH>...]`: ");
   expect(skill).toContain("`nyte debug adapters --install js-debug` fetches it, once.");
-  expect(section).toContain("`server/cli/cli.go:env.report`");
-  expect(section).toContain(
-    "`complete` needs no confirming search, `partial` names what to search yourself, `unavailable` means the language server can't, as TypeScript's can't refactor beyond `rename`: search text or edit by hand, and don't retry.",
-  );
-  expect(section).toContain("Use text search for strings, comments and config keys.");
-  expect(section).toContain(
-    "Refactor with `rename` to `signature`, not the edit tool; `--plan` only prints the diff. Run `check` and `nyte test` on what you changed before you say done.",
-  );
-  expect(section).not.toMatch(/\bread\b/iu);
-  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(1950);
   expect(skill).toMatch(
     /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
   );

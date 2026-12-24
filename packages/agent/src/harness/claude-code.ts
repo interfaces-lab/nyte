@@ -412,6 +412,7 @@ async function startSession(
         PostToolUse: [
           { matcher: EDITING_TOOLS, hooks: [heard((hook) => background.toolUsed(hook))] },
         ],
+        SubagentStart: [{ hooks: [instructed(session.instructions)] }],
         SubagentStop: [{ hooks: [heard((hook) => background.subagentStopped(hook))] }],
       },
       settings: { bashEditDiffEnabled: true, ...modeSettings(model) },
@@ -801,6 +802,18 @@ function heard(listen: (hook: Json) => void): HookCallback {
 
     return {};
   };
+}
+
+// WARNING: Claude Code gives a subagent a prompt of its own, without what is appended to the chat's; only a fork goes on with the chat's.
+function instructed(instructions: string | undefined): HookCallback {
+  return async (input) =>
+    instructions === undefined ||
+    input.hook_event_name !== "SubagentStart" ||
+    input.agent_type === "fork"
+      ? {}
+      : {
+          hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext: instructions },
+        };
 }
 
 function writeFinished(turn: ActiveTurn): void {
