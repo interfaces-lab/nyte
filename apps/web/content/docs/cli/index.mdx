@@ -204,6 +204,8 @@ $ nyte code check provider.ts
 complete: no errors; typescript checked 1 file
 ```
 
+A repository can declare checkers of its own, such as a linter, in [`.nyte/code.json`](/docs/configure/code#checkers). In a trusted directory each one that covers the paths runs beside the language servers, its findings are rows among theirs, and the last line names it. In a directory that is not trusted none is started, and the last line says so.
+
 `check` exits with code `3` when it found errors, however much was checked. Codes `0`, `4`, and `5` then mean no errors were found: in everything, in what could be checked, and in nothing because nothing could be.
 
 ## Rename a symbol [#code-rename]
@@ -287,7 +289,7 @@ A runner is a row of data: the file that marks a package, the command, how a pat
 | `node`   | A `package.json` whose test script is `node --test` and files | The script with `--test-reporter=tap` | TAP        |
 | `script` | A `package.json` with any other test script                   | The script as it is written           | Nothing    |
 
-Commands run one after another in their package's folder, with the environment a chat's shell command gets, so a runner that needs more than that, as this repository's Go tests need `sh scripts/vt.sh`, fails as it would from a chat's shell, and its build errors are the rows.
+Commands run one after another in their package's folder, with the environment a chat's shell command gets, so a runner that needs more than that fails as it would from a chat's shell, and its build errors are the rows. A repository says what its tests need in [`.nyte/code.json`](/docs/configure/code#runners): a row of its own, tried before these for the same marker, as this repository's Go tests run under `sh scripts/vt.sh`, and the packages that have no tests. Both are used only in a trusted directory.
 
 ```sh
 $ nyte test

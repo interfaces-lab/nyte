@@ -1,0 +1,129 @@
+---
+title: Code checks and runners
+description: Declare a repository's checkers, test runners, and language server settings in .nyte/code.json.
+---
+
+`.nyte/code.json` is a file a repository carries that says what `nyte code check`, `nyte test`, and the language servers need there: checkers of its own, rows for its test runners, the packages that have no tests, and how a built-in language server is started. Nyte has no code for any one tool. Each entry is a row of data, the same kind the built-in rows are.
+
+```json title=".nyte/code.json"
+{
+  "$schema": "https://raw.githubusercontent.com/interfaces-lab/nyte/main/server/modules/declared/code.schema.json",
+  "version": 1,
+  "checkers": [
+    {
+      "name": "oxlint",
+      "files": ["*.ts", "*.tsx"],
+      "bin": "node_modules/.bin",
+      "command": "oxlint -f sarif {paths}",
+      "all": ".",
+      "folder": "{path}",
+      "file": "{path}",
+      "reader": "sarif",
+      "columns": "bytes"
+    }
+  ],
+  "untested": ["."],
+  "providers": {
+    "gopls": { "options": { "buildFlags": ["-tags=integration"] } }
+  }
+}
+```
+
+The file is read from the folder a call names: the `--folder` of a command, else the nearest folder that holds `.git`. A file in a folder above it or below it is not read, so one file decides what a folder declares. It is read again by every call, as it is then. A field the schema does not have is an error that names the field, such as `unknown field /checkers/0/comand`, and so is a row that is not valid. A file with an error declares nothing: the built-in rows work as they do without it, and every answer that would have used the file names it with the error.
+
+## Trust [#trust]
+
+Nothing the file declares is started until you [trust the directory](/docs/configure/context-files#trust). The file cannot trust its own folder: there is no field for it, and the decision is kept by the server, not in the repository.
+
+In a folder that is not trusted, built-in rows work as before and each answer says what it left out:
+
+```sh
+$ nyte code check
+src/a.ts:5:37 error ts(2345): Argument of type 'string' is not assignable to parameter of type 'number'.
+partial: 1 error; typescript checked 1 file; not checked: oxlint (declared in .nyte/code.json, not run: the folder is not trusted)
+```
+
+Trust is of the folder, not of one version of the file. Trusting a folder lets it run commands as you, as a `Makefile` or a `package.json` script you run does.
+
+## Checkers [#checkers]
+
+`nyte code check` asks each checker that covers a path asked, beside the language servers, and its last line names every one that ran. Findings from all of them are one list, sorted by path, line, and column, then by checker. Two checkers that say the same of the same place make one row that names both.
+
+| Field                   | Meaning                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                  | How answers name the checker                                                                                                                                                                            |
+| `files`                 | The files it covers, as globs over paths relative to the folder: `*.ts`, `server/**/*.go`. A glob without a slash matches a name anywhere                                                               |
+| `command`               | Shell text, run by `/bin/sh`. `{paths}` is what was asked, and `{tmp}` a folder made for the run                                                                                                        |
+| `all`, `folder`, `file` | What `{paths}` is for everything, for a folder asked (`{path}`), and for a file asked (`{path}`, `{dir}`). Everything runs where one is absent                                                          |
+| `marker`                | A file whose folder the command runs in, such as `go.mod`. Without it the command runs in the folder                                                                                                    |
+| `needs`, `bin`          | The program it starts, and a folder of programs put on its `PATH`, such as `node_modules/.bin`                                                                                                          |
+| `reader`                | `sarif`, `react-doctor`, or `lines`. Without one the exit code is all that is read                                                                                                                      |
+| `report`                | The file the command writes its findings to. Without it they are read from what it prints                                                                                                               |
+| `pattern`               | For `lines`, a regular expression with the named group `path`, and optionally `line`, `column`, `severity`, `code`, and `message`                                                                       |
+| `severity`, `columns`   | The severity of a finding whose report gives none, `error` by default. What its columns count where the report does not say or says it wrong: `utf16`, `points`, or `bytes`, as oxlint's SARIF has them |
+| `exit`                  | The exit codes of a run that found nothing (`clean`, default `0`) and of one that found something (`findings`, default `1`)                                                                             |
+| `timeout`               | Seconds one run may take, `300` by default                                                                                                                                                              |
+| `server`                | A language server asked for its diagnostics, in place of `command`                                                                                                                                      |
+
+A check of two files tells the command those two files, as the row writes them, so it does not lint the repository. A tool that checks no less than a package, as golangci-lint does, is written `"file": "./{dir}"`, and findings in files that were not asked about are left out.
+
+| Reader         | Reads                                                                                                                                     | Whether the run reached its end    |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `sarif`        | SARIF 2.1.0. `level` is the severity, with `note` as information                                                                          | `invocations`, else the exit code  |
+| `react-doctor` | The JSON of `react-doctor --json --no-score`, version 3                                                                                   | `ok` and each project's `complete` |
+| `lines`        | Lines such as `path:line:column: message`, or those `pattern` matches. A line that names only a file is a finding without a line          | The exit code                      |
+| none           | The exit code. A code in `findings` is one finding, `<name> exited <code>`, at the folder the command ran in. What it printed is not read | The exit code                      |
+
+A checker that is not installed, exits with any other code, times out, or prints what its reader cannot read makes the answer partial. The last line names it with the reason, and none of its findings are listed. The same call on the same files prints the same bytes.
+
+Commands see the disk. When an editor holds unsaved text of a file, the answer names that file with the commands that did not check it. A checker with `server` is a language server, so it is shown unsaved text:
+
+```json
+{
+  "name": "oxlint",
+  "files": ["*.ts", "*.tsx"],
+  "server": {
+    "command": ["oxlint", "--lsp"],
+    "languages": { ".ts": "typescript", ".tsx": "typescriptreact" },
+    "ready": "refresh"
+  }
+}
+```
+
+`ready: "refresh"` is for a server that answers with no findings until it has loaded its configuration, and then sends `workspace/diagnostic/refresh`. The server is asked only for diagnostics. The editor's completions, hovers, and renames never reach it.
+
+## Test runners [#runners]
+
+`runners` holds rows of the kind [`nyte test`](/docs/cli#test) has built in. A declared row is tried before the built-in rows for the same `marker`, so a repository whose tests need a wrapper says so once:
+
+```json
+{
+  "name": "go",
+  "marker": "go.mod",
+  "matches": "module example\\.com/app/server",
+  "command": "sh scripts/env.sh go test -json {fresh} {cover} {run} {paths}",
+  "all": "./...",
+  "folder": "./{path}/...",
+  "file": "./{dir}",
+  "run": "-run {pattern}",
+  "fresh": "-count=1",
+  "reader": "go-test-json"
+}
+```
+
+`untested` lists the folders of packages that have no tests, such as a workspace root whose `test` script only prints how to run a package. Nothing runs there, the answer is not partial for it, and `--json` lists it under `untested`.
+
+## Language servers [#providers]
+
+`providers` says how a built-in language server is started in the folder, by its name: `gopls`, `typescript`, `rust-analyzer`, `clangd`, `sourcekit-lsp`, or `pyright`.
+
+| Field      | Meaning                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| `wrap`     | Words put before the server's command, such as `["sh", "{folder}/scripts/env.sh"]`                      |
+| `env`      | Variables added to its environment                                                                      |
+| `options`  | Merged over what the server is initialized with. For gopls these are its settings, such as `buildFlags` |
+| `settings` | Merged over what the server is answered when it asks for its configuration                              |
+
+`{folder}` is the folder that holds the file. A server started this way is a process of its own. A folder without the declaration, or one that is not trusted, gets the server as it starts without it, and an answer from it says so in `declared`.
+
+`adapters` has the same fields for debug adapters, with `launch` in place of `options`.

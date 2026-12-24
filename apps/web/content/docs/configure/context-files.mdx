@@ -46,10 +46,10 @@ Two optional files modify the base system prompt. Nyte checks `~/.nyte` and `<ch
 
 ## Directory trust [#trust]
 
-Workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. Directories are untrusted by default. Trust does not gate context file loading or restrict agent tool execution.
+Workspace skills, `.nyte/SYSTEM.md`, and `.nyte/APPEND_SYSTEM.md` load only in trusted directories. So does what a directory's [`.nyte/code.json`](/docs/configure/code) declares: its checkers, its test runners, and how language servers are started there are used only once the directory is trusted. Directories are untrusted by default. Trust does not gate context file loading or restrict agent tool execution.
 
 ```sh
 nyte api call workspace.trust '{"folder":"/Users/you/code/app","trusted":true}'
 ```
 
-Trust inherits down to subdirectories without an explicit setting of their own. Your home directory cannot be marked trusted directly. Changes apply to subsequent runs.
+Trust inherits down to subdirectories without an explicit setting of their own. Your home directory cannot be marked trusted directly. Changes apply to subsequent runs and to the next `nyte code` or `nyte test` call.

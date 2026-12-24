@@ -10,6 +10,7 @@
     "desktop/themes",
     "---Configure---",
     "configure/context-files",
-    "configure/skills"
+    "configure/skills",
+    "configure/code"
   ]
 }
