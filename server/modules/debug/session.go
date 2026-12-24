@@ -1498,7 +1498,8 @@ func (s *session) stackOf(t thread, levels int) ([]held, int, error) {
 	frames := make([]held, len(answer.Frames))
 	for i, f := range answer.Frames {
 		frames[i] = held{id: f.ID, file: f.Source.Path, async: f.Hint == "label"}
-		frames[i].Index, frames[i].Function, frames[i].Line = i, f.Name, f.Line
+		// The protocol has an adapter send 0 for a frame without a line.
+		frames[i].Index, frames[i].Function, frames[i].Line = i, f.Name, max(f.Line, 0)
 		// A source the adapter alone has the text of is in no file.
 		if f.Source.Ref != 0 && !filepath.IsAbs(f.Source.Path) {
 			frames[i].file, frames[i].Line = "", 0
@@ -1533,14 +1534,15 @@ func (s *session) frames(t thread, limit int) (frames []held, total, place int, 
 	return frames, total, place, nil
 }
 
-// line is a line of a file as it is now, without the space around it.
+// line is a line of a file as it is now, without the space around it, and
+// empty when the file has no line of that number.
 func line(file string, number int) string {
 	text, err := os.ReadFile(file) //nolint:gosec // G304: a source file the adapter named for a frame.
 	if err != nil {
 		return ""
 	}
 	lines := strings.SplitN(string(text), "\n", number+1)
-	if number > len(lines) {
+	if number < 1 || number > len(lines) {
 		return ""
 	}
 	found, _ := clipped(strings.TrimSpace(lines[number-1]), textBytes)
@@ -1582,7 +1584,11 @@ func (s *session) about(stop *int, chat *id.Chat) error {
 	if s.status == Stopped {
 		now = "it is stopped now"
 		if s.stop.Path != "" {
-			now += fmt.Sprintf(" at %s:%d in %s", s.stop.Path, s.stop.Line, s.stop.Function)
+			at := fmt.Sprintf("%s:%d", s.stop.Path, s.stop.Line)
+			if s.stop.Line == 0 {
+				at = s.stop.Path + ", with no line,"
+			}
+			now += fmt.Sprintf(" at %s in %s", at, s.stop.Function)
 		}
 		now += " on " + s.stop.Reason
 	}

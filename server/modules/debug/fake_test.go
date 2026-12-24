@@ -42,6 +42,10 @@ const fakeVar = "NYTE_TEST_DEBUG_ADAPTER"
 //	throw TEXT       stop as an exception that is caught does, where all are asked for
 //	part FILE        ask the client to open a child session that runs FILE, by that name
 //	drop             the connection closes, with no word to the client
+//	drop COMMAND     from here on the client's request COMMAND closes it
+//	refuse COMMAND   from here on COMMAND is refused
+//	answer COMMAND X from here on COMMAND is answered with the JSON X
+//	hold COMMAND F   from here on COMMAND makes the file F.asked, and it and what comes after it are answered once there is a file F
 //	crash            the adapter exits at once, with no word to its client
 //	exit CODE        end; a program that runs off its end exits 0
 //	# slow: FILE     as the first line, the launch is answered once there is such a file
@@ -93,18 +97,20 @@ type fake struct {
 	writing sync.Mutex
 	seq     int
 
-	mu      sync.Mutex
-	file    string
-	tmp     string
-	lines   []string
-	pc      int
-	vars    []string
-	values  map[string]string
-	stack   []string
-	breaks  map[int]*fakeBreak
-	running bool
-	pausing bool
-	woken   chan struct{}
+	mu     sync.Mutex
+	file   string
+	tmp    string
+	lines  []string
+	pc     int
+	vars   []string
+	values map[string]string
+	stack  []string
+	breaks map[int]*fakeBreak
+	// arranged is what the program said is to be done with a request.
+	arranged map[string]string
+	running  bool
+	pausing  bool
+	woken    chan struct{}
 }
 
 type family struct {
@@ -144,7 +150,7 @@ type fakeRequest struct {
 }
 
 var (
-	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|crash|exit|until|throw|part|drop)\b`)
+	fakeCode  = regexp.MustCompile(`^(set|print|enter|leave|panic|fork|pids|wait|crash|exit|until|throw|part|drop|refuse|answer|hold)\b`)
 	fakeNamed = regexp.MustCompile(`\{(\w+)\}`)
 )
 
@@ -190,7 +196,7 @@ func serveFake(kind string, args []string) {
 }
 
 func newFake(kind string, out io.WriteCloser, all *family) *fake {
-	f := &fake{kind: kind, out: out, family: all, values: map[string]string{}, breaks: map[int]*fakeBreak{}, woken: make(chan struct{}, 1)}
+	f := &fake{kind: kind, out: out, family: all, values: map[string]string{}, breaks: map[int]*fakeBreak{}, arranged: map[string]string{}, woken: make(chan struct{}, 1)}
 	all.mu.Lock()
 	defer all.mu.Unlock()
 	if f.child = all.first != nil; !f.child {
@@ -262,6 +268,24 @@ func (f *fake) set(name, value string) {
 // handle answers one request, and says whether to go on.
 func (f *fake) handle(r fakeRequest) bool {
 	a := r.Arguments
+	f.mu.Lock()
+	word, rest, _ := strings.Cut(f.arranged[r.Command], " ")
+	f.mu.Unlock()
+	switch word {
+	case "drop":
+		_ = f.out.Close()
+		return false
+	case "refuse":
+		f.refuse(r, "not now")
+		return true
+	case "answer":
+		f.answer(r, jsontext.Value(rest))
+		return true
+	case "hold":
+		file := filepath.Join(filepath.Dir(f.file), rest)
+		_ = os.WriteFile(file+".asked", nil, 0o600)
+		awaits(file)
+	}
 	switch r.Command {
 	case "initialize":
 		offers := f.kind != "plain"
@@ -494,6 +518,10 @@ func (f *fake) run(step string) {
 			return
 		}
 		word, rest, _ := strings.Cut(line, " ")
+		if command, how, _ := strings.Cut(rest, " "); command != "" && slices.Contains([]string{"drop", "refuse", "answer", "hold"}, word) {
+			f.arranged[command] = word + " " + how
+			continue
+		}
 		switch word {
 		case "set":
 			name, value, _ := strings.Cut(rest, " ")

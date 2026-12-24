@@ -707,6 +707,15 @@ func (v debugVariable) valued() string {
 	return said
 }
 
+// place is where a frame is, whose path is printed as shown. An adapter may
+// have no line for one.
+func (f debugFrame) place(shown string) string {
+	if f.Line == 0 {
+		return shown + " (no line)"
+	}
+	return fmt.Sprintf("%s:%d", shown, f.Line)
+}
+
 // text is an answer as a command prints it: its rows, up to the limit, then
 // the one line that says how the call ended.
 func (r debugResult) text(cwd string, q debugAsked) string {
@@ -724,7 +733,7 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 		if f.Path == "" {
 			return printable(f.Function)
 		}
-		return fmt.Sprintf("%s:%d in %s", s.shown(f.Path), f.Line, printable(f.Function))
+		return f.place(s.shown(f.Path)) + " in " + printable(f.Function)
 	}
 
 	var rows []string
@@ -932,7 +941,7 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 				}
 			}
 		case stop != nil:
-			said = fmt.Sprintf("stopped at %s:%d on %s", printable(stop.Path), stop.Line, printable(stop.Reason))
+			said = "stopped at " + stop.place(printable(stop.Path)) + " on " + printable(stop.Reason)
 			if stop.Path == "" {
 				said = "stopped in " + printable(stop.Function) + " on " + printable(stop.Reason)
 			}
@@ -955,7 +964,7 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 		if q.prints == "ended" {
 			said = "ended " + program.ID
 			if program.Stop != nil {
-				said += fmt.Sprintf(", which was at %s:%d", printable(program.Stop.Path), program.Stop.Line)
+				said += ", which was at " + program.Stop.place(printable(program.Stop.Path))
 			}
 		}
 		if hits := len(program.Logged); hits > 0 || program.LoggedCut > 0 {
