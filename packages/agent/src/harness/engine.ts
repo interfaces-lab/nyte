@@ -259,7 +259,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         link && subagentChats({ link, chat, stop, log, name: harness.name, signal: closing });
       const session = await harness.open({
         cwd,
-        env: agentEnv(env, { NYTE_TREE: tree }),
+        env: agentEnv(env, { NYTE_TREE: tree, NYTE_CHAT: chat }),
         resume: resumeId,
         model: sessionModel(turn, model),
         tools,
@@ -567,7 +567,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       try {
         session = await harness.open({
           cwd,
-          env: agentEnv(env, { NYTE_TREE: tree }),
+          env: agentEnv(env, { NYTE_TREE: tree, NYTE_CHAT: turn.chat.id }),
           ephemeral: true,
           model: { ...sessionModel(turn, model), modes: [] },
           signal,

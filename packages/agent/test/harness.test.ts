@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { ModelsProvider, Params, StoreModel } from "@nyte-ai/sdk/server";
 import { claudeCode, ROOT_REFUSAL } from "../src/harness/claude-code.ts";
@@ -22,6 +22,13 @@ import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
 const CODEX_LOG = join(mkdtempSync(join(tmpdir(), "nyte-fake-codex-")), "codex.jsonl");
+const SERVER_HOME = "/the/servers/home";
+const SERVER_BIN = "/the/servers/home/server/bin";
+const SERVER_ENV = {
+  ...process.env,
+  NYTE_HOME: SERVER_HOME,
+  PATH: [SERVER_BIN, process.env["PATH"]].join(delimiter),
+};
 
 const fake = fakeClaude();
 let uid = 501;
@@ -44,7 +51,7 @@ beforeAll(async () => {
   rig = await startRig((link) => [
     harnessEngine({
       link,
-      env: { ...process.env, FAKE_CODEX_LOG: CODEX_LOG },
+      env: { ...SERVER_ENV, FAKE_CODEX_LOG: CODEX_LOG },
       harnesses: [
         claudeCode({ executable: FAKE_CLAUDE, query: fake.query, uid: () => uid }),
         codex({ executable: FAKE_CODEX }),
@@ -325,6 +332,25 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
   }
 
   expect(blocked.records.slice(beforeBlocked)).toEqual([]);
+});
+
+test("Claude Code and Codex start with the server's home, its nyte first on the PATH, and their chat", async () => {
+  const claude = await openChat(claudeModel("haiku"));
+
+  expect((await rig.ask(claude.chat, claude.events, "hello")).run.status).toBe("completed");
+  const claudeEnv = fake.sessions.at(-1)?.options.env;
+
+  expect(claudeEnv).toMatchObject({ NYTE_HOME: SERVER_HOME, NYTE_CHAT: claude.chat });
+  expect(claudeEnv?.["PATH"]?.split(delimiter)[0]).toBe(SERVER_BIN);
+
+  const codexChat = await openChat(codexModel("fake-mini"));
+
+  writeFileSync(CODEX_LOG, "");
+  expect((await rig.ask(codexChat.chat, codexChat.events, "hello")).run.status).toBe("completed");
+  const codexEnv = codexCalls("started").at(-1)?.params;
+
+  expect(codexEnv).toMatchObject({ NYTE_HOME: SERVER_HOME, NYTE_CHAT: codexChat.chat });
+  expect(String(codexEnv?.["PATH"]).split(delimiter)[0]).toBe(SERVER_BIN);
 });
 
 test("a model's modes and levels reach the harness that offers them, and can be changed mid-chat", async () => {

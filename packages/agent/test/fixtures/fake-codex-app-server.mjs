@@ -6,6 +6,15 @@ import { createInterface } from "node:readline";
 import { callNyteTool } from "./nyte-tool.ts";
 
 const log = process.env.FAKE_CODEX_LOG;
+
+if (log !== undefined) {
+  const { NYTE_HOME, NYTE_CHAT, PATH } = process.env;
+
+  appendFileSync(
+    log,
+    `${JSON.stringify({ method: "started", params: { NYTE_HOME, NYTE_CHAT, PATH } })}\n`,
+  );
+}
 const waiting = new Map();
 const threads = new Map();
 const servers = new Map();
