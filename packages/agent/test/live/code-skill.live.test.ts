@@ -1,10 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { extensionHost } from "@nyte-ai/sdk/server";
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
+import { startServer } from "@nyte-ai/sdk/server/testing";
 import { CODE_SKILL_SECTION, codeExtension } from "../../src/extensions/code.ts";
 import { harnessEngine } from "../../src/harness/engine.ts";
 import { SERVER_START_MS, startRig } from "../rig.ts";
@@ -18,6 +19,14 @@ const CHEAP = [
   { provider: "codex-cli", model: /luna|mini/u },
 ] as const;
 
+const MODULE = {
+  "go.mod": "module example.com/g\n\ngo 1.24\n",
+  "shape.go":
+    "package g\n\ntype Shape interface {\n\tArea() float64\n}\n\nfunc Total(shapes []Shape) float64 {\n\tsum := 0.0\n\tfor _, s := range shapes {\n\t\tsum += s.Area()\n\t}\n\treturn sum\n}\n",
+  "sub/use.go":
+    'package sub\n\nimport "example.com/g"\n\nfunc Both() float64 {\n\treturn g.Total(nil) + g.Total(nil)\n}\n',
+};
+
 describe.runIf(live)("the code skill against the agents installed here", () => {
   const stopping = new AbortController();
   let scratch: string;
@@ -29,9 +38,26 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
   beforeAll(async () => {
     scratch = realpathSync(mkdtempSync(join(tmpdir(), "nyte-code-skill-live-")));
     skill = join(scratch, "skills", "nyte-code", "SKILL.md");
-    rig = await startRig((link) => [
-      harnessEngine({ link, sections: [CODE_SKILL_SECTION], idleMs: 4000 }),
-    ]);
+    const running = await startServer();
+    const home = dirname(dirname(running.engineSocket));
+
+    rig = await startRig(
+      (link) => [
+        harnessEngine({
+          link,
+          sections: [CODE_SKILL_SECTION],
+          idleMs: 4000,
+          env: {
+            ...process.env,
+            NYTE_HOME: home,
+            // WARNING: Codex runs commands in a zsh that reads the user's startup files, and one that puts an installed nyte on the PATH hides the server's own.
+            ZDOTDIR: mkdtempSync(join(scratch, "zsh-")),
+            PATH: `${join(home, "server", "bin")}${delimiter}${process.env["PATH"] ?? ""}`,
+          },
+        }),
+      ],
+      running,
+    );
     const host = extensionHost();
     const worker = dial(rig.test.engineSocket, { extension: host.service });
 
@@ -57,40 +83,51 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
   });
 
   test.each(CHEAP)(
-    "$provider names nyte code refs before a rename, and reads the skill it was pointed at",
+    "$provider runs nyte code calls and rename from its shell, as its prompt gives them",
     async (cheap) => {
       const listed = providers.find((provider) => provider.id === cheap.provider);
       const model = listed?.models.find((offered) => cheap.model.test(offered.id))?.id;
 
       expect(model, `${cheap.provider} lists a cheap model`).toBeDefined();
+      const folder = mkdtempSync(join(scratch, "chat-"));
+
+      for (const [name, text] of Object.entries(MODULE)) {
+        mkdirSync(dirname(join(folder, name)), { recursive: true });
+        writeFileSync(join(folder, name), text);
+      }
       const { chat, events } = await rig.newChat({
         model: { provider: cheap.provider, id: model ?? "" },
         thinking: "low",
-        folder: mkdtempSync(join(scratch, "chat-")),
+        folder,
       });
 
       const first = await rig.ask(
         chat,
         events,
-        "I am about to rename a function named handle that other files call. Change nothing and run nothing. Reply with only the one command you would run first to list what the rename touches.",
+        "Run nyte code calls on Total. Reply with only the names of the functions that call it.",
       );
 
       console.log(
-        `${cheap.provider} (${model ?? ""}), asked what to run first:\n${first.landed.join("\n")}`,
+        `${cheap.provider} (${model ?? ""}), asked who calls:\n${first.landed.join("\n")}`,
       );
       expect(first.run.status, first.run.error).toBe("completed");
-      expect(first.landed.at(-1)).toContain("nyte code refs");
+      expect(
+        first.landed.some(
+          (line) => line.startsWith("tool ok:") && line.includes("sub/use.go:6:11 in Both: "),
+        ),
+      ).toBe(true);
+      expect(first.landed.at(-1)).toContain("Both");
 
-      const second = await rig.ask(
-        chat,
-        events,
-        "Read the skill file for that command now. Reply with only the exit code it gives for a partial answer.",
+      const second = await rig.ask(chat, events, "Rename Total to Added with nyte code rename.");
+      const read = [...first.landed, ...second.landed].some((line) => line.includes(skill));
+
+      console.log(
+        `${cheap.provider}, asked to rename, ${read ? "after reading" : "without reading"} the skill:\n${second.landed.join("\n")}`,
       );
-
-      console.log(`${cheap.provider}, asked to read the skill:\n${second.landed.join("\n")}`);
       expect(second.run.status, second.run.error).toBe("completed");
-      expect(second.landed.some((line) => line.includes(skill))).toBe(true);
-      expect(second.landed.at(-1)).toMatch(/\b4\b/u);
+      expect(second.landed.some((line) => line.includes("3 edits in 2 files made"))).toBe(true);
+      expect(readFileSync(join(folder, "shape.go"), "utf8")).toContain("func Added(");
+      expect(readFileSync(join(folder, "sub", "use.go"), "utf8")).toContain("g.Added(nil)");
     },
     2 * TURN_MS,
   );

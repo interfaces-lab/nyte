@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { extensionHost } from "@nyte-ai/sdk/server";
-import type { StoreModel } from "@nyte-ai/sdk/server";
+import type { Extension, StoreModel } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import { apiEngine } from "../src/api/engine.ts";
 import { CODE_SKILL_SECTION, CODE_SKILL_SETTING, codeExtension } from "../src/extensions/code.ts";
@@ -150,16 +150,17 @@ async function told(): Promise<{
   };
 }
 
-test("Nyte's own loop, Claude Code and Codex are each pointed at the skill, and the switch takes it from all three", async () => {
+test("Nyte's own loop, Claude Code and Codex are each taught the command, and the switch takes it from all three", async () => {
   await listed(true);
-  const pointer = `\`nyte code\` asks language servers about symbols: \`refs\` lists every use of one, \`def\` finds where one is defined, \`outline\` lists what a file declares. Before you rename, delete or change the signature of a symbol, or read a whole file to find a declaration, read ${SKILL}.`;
   const taught = await told();
+  const section = /<0085-code\/skill>\n(?<text>[^]*)\n<\/0085-code\/skill>/u.exec(taught.own)
+    ?.groups?.["text"];
 
-  expect(taught.own).toContain(`<0085-code/skill>\n${pointer}\n</0085-code/skill>`);
-  expect(taught.own).toContain(`\nIn ${join(scratch, "skills")}: nyte-code\n</0090-skills>`);
-  expect(taught.claude).toEqual({ type: "preset", preset: "claude_code", append: pointer });
-  expect(taught.codex["developerInstructions"]).toBe(pointer);
-  expect(readFileSync(SKILL, "utf8")).toMatch(/^---\nname: nyte-code\ndescription: /u);
+  expect(section).toMatch(/^`nyte code` in your shell asks language servers about symbols:\n/u);
+  expect(section).toContain(`More detail, if you need it: ${SKILL}`);
+  expect(taught.own).toContain(`\nIn ${join(scratch, "skills")}: nyte-code*\n</0090-skills>`);
+  expect(taught.claude).toEqual({ type: "preset", preset: "claude_code", append: section });
+  expect(taught.codex["developerInstructions"]).toBe(section);
 
   await rig.server.call("settings.set", { id: CODE_SKILL_SETTING, value: false });
   await listed(false);
@@ -172,16 +173,45 @@ test("Nyte's own loop, Claude Code and Codex are each pointed at the skill, and 
 
   await rig.server.call("settings.set", { id: CODE_SKILL_SETTING, value: true });
   await listed(true);
-  expect((await told()).claude).toEqual({ type: "preset", preset: "claude_code", append: pointer });
+  expect((await told()).claude).toEqual({ type: "preset", preset: "claude_code", append: section });
 });
 
-test("the skill names only commands and options nyte code has", () => {
-  const skill = readFileSync(SKILL, "utf8");
-  const commands = [...skill.matchAll(/`nyte code (?<command>[a-z]+)/gu)].map(
-    (match) => match.groups?.["command"],
-  );
+test("the prompt and the skill each have a line for every command nyte code has, and the prompt is enough to run one", () => {
+  const commands = new Set([
+    "refs",
+    "calls",
+    "impls",
+    "types",
+    "def",
+    "outline",
+    "symbols",
+    "rename",
+    "check",
+    "status",
+  ]);
+  let taught: Extension | undefined;
+  const dir = join(scratch, "lines");
 
-  expect(new Set(commands)).toEqual(new Set(["refs", "def", "outline", "symbols", "status"]));
-  expect(skill).not.toMatch(/\u2014|!/u);
-  expect(Buffer.byteLength(skill)).toBeLessThan(3000);
+  codeExtension(dir, (next) => {
+    taught = next;
+  }).settings?.({ [CODE_SKILL_SETTING]: true });
+  const section = taught?.manifest.prompts?.[0]?.text ?? "";
+  const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
+  const named = (text: string, line: RegExp) =>
+    new Set([...text.matchAll(line)].map((match) => match.groups?.["command"]));
+
+  expect(named(section, /^- `(?<command>[a-z]+)[ `]/gmu)).toEqual(commands);
+  expect(named(skill, /^- `nyte code (?<command>[a-z]+)[ `]/gmu)).toEqual(commands);
+  expect(section).toContain("`server/cli/cli.go:env.report`");
+  expect(section).toContain(
+    "`complete` needs no confirming search, `partial` names what to search yourself, `unavailable` means use text search",
+  );
+  expect(section).toContain("Use text search for strings, comments and config keys.");
+  expect(section).not.toMatch(/\bread\b/iu);
+  expect(Buffer.byteLength(section.replace(join(dir, "SKILL.md"), ""))).toBeLessThanOrEqual(870);
+  expect(skill).toMatch(
+    /^---\nname: nyte-code\ndescription: [^\n]+\ndisable-model-invocation: true\n---\n/u,
+  );
+  expect(`${section}${skill}`).not.toMatch(/\u2014|!/u);
+  expect(Buffer.byteLength(skill)).toBeLessThan(4500);
 });
