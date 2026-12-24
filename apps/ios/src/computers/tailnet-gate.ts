@@ -17,10 +17,9 @@ const SIGN_IN: TailnetGate = { kind: "signIn" };
 
 const APPROVAL: TailnetGate = { kind: "approval" };
 
-export function settledRoute(stored: string | undefined, hasSavedHosts: boolean): TailnetRoute {
-  if (stored === "builtIn" || stored === "app") return stored;
-
-  return hasSavedHosts ? "app" : "builtIn";
+/** The route for an install where nobody has chosen one since Nyte kept choices apart. Before that it took any saved Mac for a sign of the Tailscale app, though a reinstall keeps saved Macs too. */
+export function settledRoute(before: string | undefined, reachedMac: boolean): TailnetRoute {
+  return before !== "builtIn" && reachedMac ? "app" : "builtIn";
 }
 
 export function usesTailnet(route: TailnetRoute, url: string): boolean {

@@ -110,13 +110,13 @@ export function lastSeen(store: HostStore): number | undefined {
 
 function follow(): void {
   if (storeKey === undefined) return;
+  const key = storeKey;
   const hosts = savedHosts.getSnapshot();
   if (hosts.kind === "loading") return;
   if (hosts.kind === "unavailable") return restoreFailed();
 
-  tailnet.settle(hosts.kind === "saved");
-
   if (hosts.kind !== "saved") {
+    tailnet.settle(() => false);
     stopRunning();
     publish({ kind: "pairing", notice: hosts.kind === "none" ? undefined : UNREADABLE_NOTICE });
     return;
@@ -124,7 +124,10 @@ function follow(): void {
 
   let runtime: HostRuntime;
   try {
-    runtime = runtimeFor(hosts.active, storeKey);
+    tailnet.settle(() =>
+      hosts.hosts.some((host) => lastSeen(openHostStore(host.id, key)) !== undefined),
+    );
+    runtime = runtimeFor(hosts.active, key);
   } catch {
     restoreFailed();
     return;

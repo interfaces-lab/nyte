@@ -9,6 +9,7 @@ import {
   NODE_WAKE_BUDGET_MS,
   sameStatus,
   tailnetGate,
+  settledRoute,
 } from "../src/computers/tailnet-gate.ts";
 import type { TailnetGates } from "../src/computers/tailnet-gate.ts";
 import { tailnetSocket } from "../src/computers/tailnet-socket.ts";
@@ -390,5 +391,18 @@ describe("the return to the foreground", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the way to the Mac an earlier version settled on", () => {
+  it("is Nyte's own Tailscale after a reinstall, which keeps the saved Mac and nothing else", () => {
+    expect(settledRoute(undefined, false)).toBe("builtIn");
+    expect(settledRoute("app", false)).toBe("builtIn");
+  });
+
+  it("stays what it was where it has reached the Mac", () => {
+    expect(settledRoute(undefined, true)).toBe("app");
+    expect(settledRoute("app", true)).toBe("app");
+    expect(settledRoute("builtIn", true)).toBe("builtIn");
   });
 });

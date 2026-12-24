@@ -19,7 +19,9 @@ export type SignInResult =
 
 const CONTROL_URL = "";
 
-const ROUTE_KEY = "route";
+const ROUTE_KEY = "chosenRoute";
+
+const ROUTE_BEFORE_KEY = "route";
 
 const store = createMMKV({ id: "nyte.tailscale" });
 
@@ -40,9 +42,9 @@ export const tailnet = {
 
     return () => listeners.delete(listener);
   },
-  settle(hasSavedHosts: boolean): void {
+  settle(reachedMac: () => boolean): void {
     if (state.route !== undefined) return;
-    choose(settledRoute(undefined, hasSavedHosts));
+    choose(settledRoute(store.getString(ROUTE_BEFORE_KEY), reachedMac()));
   },
   choose,
   gate: (url: string): TailnetGate => tailnetGate(state.route ?? "builtIn", state.status, url),
@@ -113,7 +115,7 @@ function apply(): void {
 function storedRoute(): TailnetRoute | undefined {
   const stored = store.getString(ROUTE_KEY);
 
-  return stored === undefined ? undefined : settledRoute(stored, false);
+  return stored === "builtIn" || stored === "app" ? stored : undefined;
 }
 
 function publish(next: TailnetState): void {
