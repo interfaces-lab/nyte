@@ -352,14 +352,14 @@ func TestABreakpointChangedWhileTheProgramIsLaunchedOrRunsIsSetInEveryPart(t *te
 	}
 	owner.Call("debug.breakpoint", params{"session": id, "path": "app.fake", "line": 2, "remove": true}).AssertOK()
 	touch(t, dir, "built")
-	differ(t, "the stop", place(owner.Call("debug.continue", params{"session": id}).Decode[outcome]("").Session.Stop), "app.fake:3 in main on breakpoint")
+	differ(t, "the stop", place(stops(owner, id)), "app.fake:3 in main on breakpoint")
 
 	id = owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.parts", "wait": zero}).Decode[outcome]("").Session.ID
 	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "up\n" })
 	set := owner.Call("debug.breakpoint", params{"session": id, "path": "kid.parts", "line": 4}).Decode[outcome]("")
 	differ(t, "a breakpoint set while the part runs", set.Session.Breakpoints, []debug.Breakpoint{{Path: "kid.parts", Line: 4, Bound: true}})
 	touch(t, dir, "go")
-	differ(t, "the stop in the part", place(owner.Call("debug.continue", params{"session": id}).Decode[outcome]("").Session.Stop), "kid.parts:4 in main on breakpoint")
+	differ(t, "the stop in the part", place(stops(owner, id)), "kid.parts:4 in main on breakpoint")
 	owner.Call("debug.stop", params{"session": id}).AssertOK()
 }
 

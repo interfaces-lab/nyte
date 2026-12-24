@@ -182,8 +182,8 @@ var Adapters = []Adapter{
 		Command: []string{"js-debug-adapter", "{socket}"}, Reach: Serves,
 		Env: map[string]string{"NO_COLOR": "1"},
 		Launch: map[string]Launch{
-			"program": {Takes: File, Arguments: node(`"\"$@\"; echo $? >\"$0\"", "{tmp}/exit", "node", "{target}", "{args}"`)},
-			"test":    {Takes: Tests, Arguments: node(`"{command} \"$@\" {files}; echo $? >\"$0\"", "{tmp}/exit", "{run}", "{args}", "{paths}"`)},
+			"program": {Takes: File, Arguments: node(`\"$@\"`, `"node", "{target}", "{args}"`)},
+			"test":    {Takes: Tests, Arguments: node(`{command} \"$@\" {files}`, `"{run}", "{args}", "{paths}"`)},
 		},
 		Runners: []Runner{
 			{Name: "vitest", Command: "vitest --run --no-file-parallelism --test-timeout=0 --hook-timeout=0"},
@@ -196,7 +196,7 @@ var Adapters = []Adapter{
 		Context: "watch",
 		Own:     `^Local\b`,
 		Trace:   `at (?:(?P<function>[^\n(]+) \()?(?P<path>(?:file://)?/[^\n:]+):(?P<line>\d+):\d+`,
-		Chatter: `(?m)^(?:Debugger attached\.|Waiting for the debugger to disconnect\.\.\.)\n`,
+		Chatter: `(?m)^(?:Debugger (?:listening|ending) on ws://.*|For help, see: https://nodejs\.org/.*|Debugger attached\.|Waiting for the debugger to disconnect\.\.\.)\n`,
 		Exit:    "{tmp}/exit",
 		Leaves:  "node-cdp.{pid}-*",
 		Stops:   []string{"uncaught"},
@@ -204,11 +204,13 @@ var Adapters = []Adapter{
 	},
 }
 
-// node is js-debug's launch request for what a shell runs in {dir}: its text
-// and its words, as they are written in a JSON array.
-func node(words string) api.JSONObject {
+// node is js-debug's launch request for the shell text run, given words, as
+// they are written in a JSON array. node listens for its debugger on a port
+// of this machine, and tells whatever asks there the secret it takes to
+// connect, unless it is told not to.
+func node(run, words string) api.JSONObject {
 	return api.JSONObject(`{"type": "pwa-node", "request": "launch", "name": "nyte", "cwd": "{dir}", "console": "internalConsole", "outputCapture": "std",
-		"runtimeExecutable": "/bin/sh", "runtimeArgs": ["-c", ` + words + `],
+		"runtimeExecutable": "/bin/sh", "runtimeArgs": ["-c", "export NODE_OPTIONS=\"$NODE_OPTIONS --inspect-publish-uid=stderr\"; ` + run + `; echo $? >\"$0\"", "{tmp}/exit", ` + words + `],
 		"skipFiles": ["<node_internals>/**", "**/node_modules/**"],
 		"pauseForSourceMap": true, "outFiles": ["{dir}/**/*.(m|c|)js", "!**/node_modules/**"]}`)
 }

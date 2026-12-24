@@ -3,6 +3,7 @@ package debug_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -100,8 +101,11 @@ func gone(t *testing.T, pids ...string) {
 		if err != nil || pid <= 1 {
 			t.Fatalf("%q is not a PID", text)
 		}
-		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-			t.Errorf("process %d is still there (%v)", pid, err)
+		// One that has ended is there until its parent, or the system in its
+		// place, has asked how.
+		state, _ := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", text).Output()
+		if err := syscall.Kill(pid, 0); err != syscall.ESRCH && !strings.HasPrefix(string(state), "Z") && len(state) > 0 {
+			t.Errorf("process %d is still there (%v, %s)", pid, err, state)
 		}
 	}
 }
@@ -146,6 +150,12 @@ func started(t *testing.T, owner *nytetest.Client) *nytetest.Stream {
 // until waits for an event of a session that passes.
 func until(following *nytetest.Stream, passes func(debug.Session) bool) debug.Session {
 	return following.Until(func(event *nytetest.JSON) bool { return passes(event.Decode[debug.Session]("")) }).Decode[debug.Session]("")
+}
+
+// stops waits for a program that runs to stop by itself. A call that
+// continues it would take it past a stop it is at already.
+func stops(owner *nytetest.Client, id string) *debug.Stop {
+	return until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Status == debug.Stopped }).Stop
 }
 
 func sessions(t *testing.T, owner *nytetest.Client, with params) []string {

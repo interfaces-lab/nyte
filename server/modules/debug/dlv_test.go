@@ -368,6 +368,6 @@ func TestLoops(t *testing.T) {
 	bound := owner.Call("debug.breakpoint", params{"session": id, "path": "price.go", "line": 33}).Decode[outcome]("").Session
 	differ(t, "a breakpoint set while it runs", []any{bound.Status, bound.Breakpoints}, []any{debug.Running, []debug.Breakpoint{{Path: "price.go", Line: 33, Bound: true}}})
 	touch(t, dir, "go")
-	differ(t, "the stop there", place(owner.Call("debug.continue", params{"session": id}).Decode[outcome]("").Session.Stop), "price.go:33 in shop.Must on breakpoint")
+	differ(t, "the stop there", place(stops(owner, id)), "price.go:33 in shop.Must on breakpoint")
 	owner.Call("debug.stop", params{"session": id}).AssertOK()
 }
