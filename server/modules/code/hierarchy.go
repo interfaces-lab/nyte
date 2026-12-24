@@ -330,25 +330,25 @@ func (q *query) reach(t *target) ([]place, string, error) {
 	slices.Sort(listed)
 	var (
 		files   []string
-		outside = map[string]int{}
+		outside = map[string][]string{}
 	)
 	for _, rel := range slices.Compact(listed) {
 		file := filepath.Join(q.folder, rel)
 		switch {
 		case server.Language(file) != server.Language(t.file):
 		case !server.Within(file):
-			outside[server.Package(file)]++
+			outside[server.Package(file)] = append(outside[server.Package(file)], file)
 		default:
 			files = append(files, file)
 		}
 	}
 	q.beyond(server, outside)
 	if len(files) > askLimit {
-		q.gap(q.some(files[askLimit:]), fmt.Sprintf("over the %d files a call takes up with %s", askLimit, server.Name()))
+		q.leave("", files[askLimit:], fmt.Sprintf("over the %d files a call takes up with %s", askLimit, server.Name()))
 		files = files[:askLimit]
 	}
 	if !server.Offers(defines.method, defines.capability) {
-		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability))
+		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability), files...)
 		return []place{t.place}, count(len(files), "file"), nil
 	}
 	// A file it is shown, by an editor, is one it may have loaded another
@@ -382,10 +382,10 @@ func (q *query) reach(t *target) ([]place, string, error) {
 		}
 	}
 	if len(unloaded) > 0 {
-		q.gap(q.some(unloaded), "not loaded by "+server.Name())
+		q.leave("", unloaded, "not loaded by "+server.Name())
 	}
 	if len(unsure) > 0 {
-		q.gap(q.some(unsure), fmt.Sprintf("shown to %s, which may then load code another way", server.Name()))
+		q.leave("", unsure, fmt.Sprintf("shown to %s, which may then load code another way", server.Name()))
 	}
 	return []place{t.place}, fmt.Sprintf("%s has loaded %d of %s", server.Name(), len(files)-len(unloaded)-len(unsure), count(len(files), "file")), err
 }
@@ -633,7 +633,7 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 		}
 	}
 	if len(unknown) > 0 {
-		q.gap("uses in "+q.some(slices.Compact(unknown)), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
+		q.leave("uses in ", slices.Compact(unknown), server.Name()+" answers for them from another view of the code, outside any function it lists calls for")
 	}
 
 	made, outside, err := folded(q, made, func(c call) place { return c.place })

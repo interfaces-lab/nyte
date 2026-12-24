@@ -71,9 +71,18 @@ type Answer struct {
 }
 
 type Unchecked struct {
-	What string `json:"what" jsonschema:"what was not checked: files, by the first in path order and how many more, a package, or what the method's description names, such as a call"`
-	Why  string `json:"why"`
+	What  string   `json:"what" jsonschema:"what was not checked: files, by the first in path order and how many more, a package, or what the method's description names, such as a call"`
+	Why   string   `json:"why"`
+	Files []string `json:"files,omitzero" jsonschema:"every file what stands for, relative to folder, in path order, however many there are; absent when what is the one file, or names no file"`
 }
+
+// Compare orders what answers left unchecked, by what it is and then why.
+func (u Unchecked) Compare(v Unchecked) int {
+	return cmp.Or(cmp.Compare(u.What, v.What), cmp.Compare(u.Why, v.Why), slices.Compare(u.Files, v.Files))
+}
+
+// Same says two answers left the same thing unchecked.
+func (u Unchecked) Same(v Unchecked) bool { return u.Compare(v) == 0 }
 
 type Location struct {
 	Path   string `json:"path" jsonschema:"relative to folder, with slashes; absolute when the file is outside it"`
@@ -254,7 +263,11 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	}
 	listed := found.places
 	if more := len(listed) - referencesLimit; more > 0 {
-		q.gap(fmt.Sprintf("%s after %s:%d", count(more, "use"), q.shown(listed[referencesLimit-1].file), listed[referencesLimit-1].at.Line+1), fmt.Sprintf("over the %d a call lists", referencesLimit))
+		var in []string
+		for _, use := range listed[referencesLimit:] {
+			in = append(in, use.file)
+		}
+		q.gap(fmt.Sprintf("%s after %s:%d", count(more, "use"), q.shown(listed[referencesLimit-1].file), listed[referencesLimit-1].at.Line+1), fmt.Sprintf("over the %d a call lists", referencesLimit), in...)
 		listed = listed[:referencesLimit]
 	}
 	result := referencesResult{References: make([]Reference, len(listed))}

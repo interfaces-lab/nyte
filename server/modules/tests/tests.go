@@ -227,8 +227,10 @@ type asking struct {
 	untested []string
 }
 
-func (a *asking) gap(what, why string) {
-	a.gaps = append(a.gaps, code.Unchecked{What: what, Why: why})
+// gap leaves something unchecked. paths are the ones what stands for, where
+// it does not name each of them.
+func (a *asking) gap(what, why string, paths ...string) {
+	a.gaps = append(a.gaps, code.Unchecked{What: what, Why: why, Files: paths})
 }
 
 // shown is a path as an answer gives it: relative to the folder, with
@@ -315,8 +317,10 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 		why := fmt.Sprintf("timed out after %d s before it ran", int(within.Seconds()))
 		if len(late) > 1 {
 			why += ", and before the " + count(len(late)-1, "package") + " after it"
+			a.gap(late[0], why, late...)
+		} else {
+			a.gap(late[0], why)
 		}
-		a.gap(late[0], why)
 	}
 	if a.p.Uncovered != "" && !a.measured && len(a.result.Runs) > 0 {
 		a.gap(a.p.Uncovered, "no run measured its coverage")
@@ -350,8 +354,8 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 		r.Failures = []Failure{}
 	}
 
-	slices.SortFunc(a.gaps, func(x, y code.Unchecked) int { return cmp.Or(cmp.Compare(x.What, y.What), cmp.Compare(x.Why, y.Why)) })
-	a.gaps = slices.Compact(a.gaps)
+	slices.SortFunc(a.gaps, code.Unchecked.Compare)
+	a.gaps = slices.CompactFunc(a.gaps, code.Unchecked.Same)
 	if len(r.Runs) == 0 {
 		why := make([]string, len(a.gaps))
 		for i, gap := range a.gaps {

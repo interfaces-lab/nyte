@@ -245,7 +245,7 @@ const SKILL = [
   "Rows start with a place, `path:line:column`. The last line says how much was checked:",
   "",
   "- `complete: ...`: all of it, so a confirming search adds nothing. For `refs`, `calls` and `rename` that is every file in the repository with the symbol's name in its text. A use under another name, as after an import that renames it, or one built from a string can still be missing.",
-  "- `partial: ...; not checked: ...`: the rows are right, and there may be more. Search what the line names yourself, by paths from the top of the repository, before you rely on the list.",
+  "- `partial: ...; not checked: ...`: the rows are right, and there may be more. Search what the line names yourself, by paths from the top of the repository, before you rely on the list. Where it says `<file> and 3 more`, `--all` names each on a line of its own, `not checked: <file> (<why>)`.",
   "- `unavailable: ...`: nothing was checked or changed. The language server isn't installed, lacks the operation, or refused in its words. The same command answers the same again: use text search, or make the edit by hand, and say a language server did not check the result.",
   "",
   "At most 100 rows print. The last line says when rows were left out, and `--all` prints every row. `--json` prints the full result.",

@@ -461,7 +461,7 @@ func TestGoplsSaysWhatItCannotReach(t *testing.T) {
 	before := files(t, dir)
 
 	listed := owner.Call("code.deps", params{"folder": dir}).Decode[depended]("")
-	if listed.Answer.State != code.Partial || len(listed.Answer.Unchecked) != 2 || listed.Answer.Unchecked[0] != (code.Unchecked{What: "upgrades", Why: "gopls found none, and finds none and says nothing when it cannot reach the module proxy"}) || listed.Answer.Unchecked[1].What != "vulnerabilities" || !strings.Contains(listed.Answer.Unchecked[1].Why, "/nowhere") {
+	if listed.Answer.State != code.Partial || len(listed.Answer.Unchecked) != 2 || !listed.Answer.Unchecked[0].Same(code.Unchecked{What: "upgrades", Why: "gopls found none, and finds none and says nothing when it cannot reach the module proxy"}) || listed.Answer.Unchecked[1].What != "vulnerabilities" || !strings.Contains(listed.Answer.Unchecked[1].Why, "/nowhere") {
 		t.Errorf("with nothing in reach the dependencies answer %+v, want each named with what gopls said", listed)
 	}
 	if upgrade := owner.Call("code.upgrade", params{"folder": dir, "module": "golang.org/x/text", "version": "v0.3.9"}).Decode[acted](""); upgrade.Applied || upgrade.Answer.State != code.Unavailable || !strings.Contains(upgrade.Answer.Reason, "GOPROXY=off") {

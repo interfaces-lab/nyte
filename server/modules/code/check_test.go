@@ -105,7 +105,8 @@ func TestACheckOfAFolderFindsWhatACheckOfAFileDoesNot(t *testing.T) {
 	// What no checker covers is named when it was asked for.
 	for path, why := range map[string]string{"docs/readme.md": "no language server serves it", "docs": "no language server serves a file in it"} {
 		got := check(params{"paths": []string{path, "lib"}})
-		if got.Answer.State != code.Partial || !slices.Equal(got.Answer.Unchecked, []code.Unchecked{{What: path, Why: why}}) || !slices.Equal(got.Checkers, []code.Checker{{Name: "typescript", Files: 1}}) {
+		// One file is named in what, and so listed nowhere else.
+		if got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, []code.Unchecked{{What: path, Why: why}}, code.Unchecked.Same) || !slices.Equal(got.Checkers, []code.Checker{{Name: "typescript", Files: 1}}) {
 			t.Errorf("a check of lib and %s ends %+v with %+v, want it partial, without %s", path, got.Answer, got.Checkers, path)
 		}
 	}
@@ -142,7 +143,7 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	if want := []string{"app/main.go:3:5 error fake undefined: undefined: gone | use gone"}; !slices.Equal(folder.found(), want) || !slices.Equal(folder.Checkers, []code.Checker{{Name: "gopls", Files: 2}}) {
 		t.Errorf("a check of the folder finds %q with %+v, want %q from gopls for its two Go files", folder.found(), folder.Checkers, want)
 	}
-	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.Equal(folder.Answer.Unchecked, want) {
+	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.EqualFunc(folder.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Errorf("a check of the folder ends %+v, want it partial, without %+v and no word of go.mod", folder.Answer, want)
 	}
 	// A file gopls has in a package it loaded is asked about as it is.
@@ -151,7 +152,7 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	}
 
 	manifest := check("go.mod")
-	if want := []code.Unchecked{{What: "go.mod", Why: "gopls doesn't check a file of this kind"}}; manifest.Answer.State != code.Partial || !slices.Equal(manifest.Answer.Unchecked, want) {
+	if want := []code.Unchecked{{What: "go.mod", Why: "gopls doesn't check a file of this kind"}}; manifest.Answer.State != code.Partial || !slices.EqualFunc(manifest.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Errorf("a check of go.mod ends %+v, want it partial, without %+v", manifest.Answer, want)
 	}
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.go"}).Decode[served]("")
@@ -215,7 +216,7 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 	if !slices.Equal(folder.found(), want) || folder.Counts.Errors != 2 {
 		t.Errorf("a check of the folder finds\n%s\nwant\n%s", strings.Join(folder.found(), "\n"), strings.Join(want, "\n"))
 	}
-	answer := code.Answer{State: code.Partial, Checked: "5 files", Unchecked: []code.Unchecked{{What: "2 files in go/tagged", Why: "in no package gopls builds here"}}}
+	answer := code.Answer{State: code.Partial, Checked: "5 files", Unchecked: []code.Unchecked{{What: "2 files in go/tagged", Why: "in no package gopls builds here", Files: []string{"go/tagged/help.go", "go/tagged/main.go"}}}}
 	if !slices.Equal(folder.Checkers, []code.Checker{{Name: "gopls", Files: 3}, {Name: "typescript", Files: 2}}) || !same(folder.Answer, answer) {
 		t.Errorf("a check of the folder ran %+v and ends %+v, want gopls for 3 files and typescript for 2, and %+v", folder.Checkers, folder.Answer, answer)
 	}
@@ -272,7 +273,7 @@ func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
 	}
 	// This server answers for go.mod too, as one that names a
 	// diagnosticProvider does for every file it serves.
-	answer := code.Answer{State: code.Partial, Provider: "gopls", Checked: "6 files", Unchecked: []code.Unchecked{{What: "2 files in tools", Why: "in no package gopls builds here"}}}
+	answer := code.Answer{State: code.Partial, Provider: "gopls", Checked: "6 files", Unchecked: []code.Unchecked{{What: "2 files in tools", Why: "in no package gopls builds here", Files: []string{"tools/clean_tagged.go", "tools/gen_tagged.go"}}}}
 	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "gopls", Files: 6}}) {
 		t.Errorf("the check ends %+v with %+v, want %+v for 6 files", got.Answer, got.Checkers, answer)
 	}
@@ -290,7 +291,7 @@ func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
 	}
 
 	alone := owner.Call("code.check", params{"folder": dir, "paths": []string{"tools/gen_tagged.go"}}).Decode[checked]("")
-	if want := (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in tools", Why: "in no package gopls builds here"}}}); !same(alone.Answer, want) || len(alone.Diagnostics) != 0 || alone.Counts != (code.Counts{}) {
+	if want := (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in tools", Why: "in no package gopls builds here", Files: []string{"tools/gen_tagged.go"}}}}); !same(alone.Answer, want) || len(alone.Diagnostics) != 0 || alone.Counts != (code.Counts{}) {
 		t.Errorf("a check of the one file ends %+v with %+v, want %+v and nothing found", alone.Answer, alone.Counts, want)
 	}
 }
@@ -320,7 +321,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 	}
 	// With no compile_flags.txt above it, clangd builds a file by guess: it
 	// is believed when it finds nothing wrong, and not when it finds errors.
-	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "3 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}}
+	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "3 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt", Files: []string{"loose/broken.h"}}}}
 	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "clangd", Files: 3}}) {
 		t.Errorf("the check ends %+v with %+v, want %+v for 3 files", got.Answer, got.Checkers, answer)
 	}
@@ -334,7 +335,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 	// More than three folders left out for one reason are named by the one
 	// they are under.
 	vendored := owner.Call("code.check", params{"folder": dir, "paths": []string{"vendor"}}).Decode[checked]("")
-	if want := []code.Unchecked{{What: "4 files under vendor", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}; !slices.Equal(vendored.Answer.Unchecked, want) || len(vendored.Diagnostics) != 0 || vendored.Counts != (code.Counts{}) {
+	if want := []code.Unchecked{{What: "4 files under vendor", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt", Files: []string{"vendor/a/one.h", "vendor/b/two.h", "vendor/c/d/four.h", "vendor/c/three.h"}}}; !slices.EqualFunc(vendored.Answer.Unchecked, want, code.Unchecked.Same) || len(vendored.Diagnostics) != 0 || vendored.Counts != (code.Counts{}) {
 		t.Errorf("a check of files in four folders that clangd builds by guess ends %+v with %+v, want %+v and nothing found", vendored.Answer, vendored.Counts, want)
 	}
 	if status := owner.Call("code.status", params{"folder": dir, "path": "built/good.c"}).Decode[served](""); len(status.Providers) != 1 || !offers(status.Providers[0], "check") {
@@ -362,7 +363,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 		silent <- owner.Dial().Call("code.check", params{"folder": dir, "paths": []string{"built/quiet_silent.c"}}).Decode[checked]("")
 	}()
 	app.Clock().Pass(time.Minute)
-	if got, want := <-silent, (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in built", Why: "nothing from clangd in 30 s"}}}); !same(got.Answer, want) || len(got.Checkers) != 0 {
+	if got, want := <-silent, (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in built", Why: "nothing from clangd in 30 s", Files: []string{"built/quiet_silent.c"}}}}); !same(got.Answer, want) || len(got.Checkers) != 0 {
 		t.Errorf("a check of a file clangd publishes nothing for ends %+v with %+v, want %+v", got.Answer, got.Checkers, want)
 	}
 }
@@ -392,7 +393,7 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 	if want := "built/use.c:3:37 error clang typecheck_call_too_many_args: "; len(got.Diagnostics) != 1 || !strings.HasPrefix(got.found()[0], want) {
 		t.Errorf("the check finds\n%s\nwant one finding,\n%s", strings.Join(got.found(), "\n"), want)
 	}
-	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "4 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt"}}}
+	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "4 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt", Files: []string{"loose/part.h"}}}}
 	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "clangd", Files: 4}}) {
 		t.Errorf("the check ends %+v with %+v, want %+v", got.Answer, got.Checkers, answer)
 	}
@@ -411,5 +412,32 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 	later := owner.Call("code.check", params{"folder": dir, "paths": []string{"built"}}).Decode[checked]("")
 	if want := "built/sum.c:3:5 error clang conflicting_types: "; len(later.Diagnostics) != 1 || !strings.HasPrefix(later.found()[0], want) || later.Answer.State != code.Complete {
 		t.Errorf("after the header changed, the check finds\n%s\n%+v\nwant one finding, complete,\n%s", strings.Join(later.found(), "\n"), later.Answer, want)
+	}
+}
+
+func TestAnAnswerListsEveryFileThatWhatItLeftUncheckedOnlyCounts(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"package.json": "{}\n", "main.ts": "def main\n"}
+	// More files than a call names, in several folders, that no server here
+	// can check.
+	var want []string
+	for i := range 230 {
+		path := fmt.Sprintf("tools/t%d/part%03d.py", i%3, i)
+		files[path] = "def part\n"
+		want = append(want, path)
+	}
+	slices.Sort(want)
+	dir := tree(t, files)
+	lsptest.Install(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "basedpyright-langserver", "NYTE_TEST_LACKS=diagnosticProvider")
+	owner := nytetest.New(t).Owner()
+
+	first := owner.Call("code.check", params{"folder": dir})
+	left := first.Decode[checked]("").Answer.Unchecked
+	if len(left) != 1 || left[0].What != "tools/t0/part000.py and 229 more" || !slices.Equal(left[0].Files, want) {
+		t.Errorf("the check left %d entries, the first %+v; want one that names the first file in what and lists all %d", len(left), left, len(want))
+	}
+	if again := owner.Call("code.check", params{"folder": dir}); string(first.JSON().Raw("")) != string(again.JSON().Raw("")) {
+		t.Error("the same check listed what it left otherwise the second time")
 	}
 }

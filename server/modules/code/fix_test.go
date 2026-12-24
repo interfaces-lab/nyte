@@ -152,7 +152,7 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 	if python := call("code.format", params{"paths": []string{"lib/tool.py"}}); python.Applied || !same(python.Answer, code.Answer{State: code.Unavailable, Provider: "pyright", Reason: lacking}) {
 		t.Errorf("formatting a file whose provider has no formatting answers %+v", python)
 	}
-	if both := call("code.format", params{"paths": []string{"lib/tool.py", "lib/other.go"}}); both.Answer.State != code.Partial || !slices.Equal(both.Answer.Unchecked, []code.Unchecked{{What: "lib/tool.py", Why: lacking}}) {
+	if both := call("code.format", params{"paths": []string{"lib/tool.py", "lib/other.go"}}); both.Answer.State != code.Partial || !slices.EqualFunc(both.Answer.Unchecked, []code.Unchecked{{What: "lib/tool.py", Why: lacking}}, code.Unchecked.Same) {
 		t.Errorf("formatting two files, one whose provider has no formatting, answers %+v", both)
 	}
 	owner.Call("code.format", params{"folder": dir, "paths": []string{"lib/gone.go"}}).AssertCode(api.CodeNotFound)
@@ -173,7 +173,7 @@ func TestAFileItsProviderCantParseIsNotAnsweredAsOneWithNothingToChange(t *testi
 	torn := []code.Unchecked{{What: "lib/torn.go", Why: "gopls: 2:1: expected ')', found '{'"}}
 	for method, asked := range map[string]params{"code.imports": {"paths": []string{"lib"}}, "code.fix": {"path": "lib"}} {
 		asked["folder"] = dir
-		if got := owner.Call(method, asked).Decode[acted](""); got.Applied || got.Answer.State != code.Partial || !slices.Equal(got.Answer.Unchecked, torn) {
+		if got := owner.Call(method, asked).Decode[acted](""); got.Applied || got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, torn, code.Unchecked.Same) {
 			t.Errorf("%s of a folder with a file its provider can't parse answers %+v, want it partial and the file named with why", method, got)
 		}
 	}

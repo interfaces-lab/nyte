@@ -160,7 +160,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		}
 	}
 	if len(kept) > 0 {
-		q.gap("uses in "+q.some(kept), "the edit "+server.Name()+" answers leaves them as they are")
+		q.leave("uses in ", kept, "the edit "+server.Name()+" answers leaves them as they are")
 	}
 	checked := found.checked
 	if len(found.twins) > 0 && !slices.ContainsFunc(found.twins, func(twin place) bool { return slices.Contains(kept, twin.file) }) {

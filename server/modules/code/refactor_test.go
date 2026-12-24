@@ -386,9 +386,9 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 
 	// A call gopls knows only from another view of the code is one its edit
 	// leaves, which is said, and the edit is applied only when asked.
-	left := []code.Unchecked{{What: "uses in price_plan9.go", Why: "the edit gopls answers leaves them as they are"}}
+	left := []code.Unchecked{{What: "uses in price_plan9.go", Why: "the edit gopls answers leaves them as they are", Files: []string{"price_plan9.go"}}}
 	partial := call("code.signature", params{"symbol": "Total", "remove": []string{"label"}})
-	if partial.Applied || partial.Answer.State != code.Partial || !slices.Equal(partial.Answer.Unchecked, left) || len(partial.Changes) != 3 {
+	if partial.Applied || partial.Answer.State != code.Partial || !slices.EqualFunc(partial.Answer.Unchecked, left, code.Unchecked.Same) || len(partial.Changes) != 3 {
 		t.Errorf("removing a parameter of a function called for another system answers %+v, want it partial and not applied", partial)
 	}
 	sameFiles(t, "after all that was refused", files(t, dir), before)

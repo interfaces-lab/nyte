@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -64,7 +65,10 @@ language servers start. It is used once the folder is trusted, and until
 then the last line of an answer says what was left out.
 
 At most 100 rows are printed. The last line says when rows were left out, and
---all prints every row. --json prints the server's result as it is, with
+--all prints every row. A last line that says a file and 3 more were not
+checked names them all with --all, one to a line above it:
+  not checked: <PATH> (<WHY>)
+--json prints the server's result as it is, with
 paths relative to the folder.
 
 Exit codes: 0 complete, 3 check found errors, 4 partial, 5 unavailable, 2 a
@@ -80,7 +84,8 @@ symbols share is refused with the list of them: add the path, or give a place.`
 	answerHelp = `The last line says how much was checked: complete, partial with what was not
 and why, or unavailable with why. Exit codes: 0 complete, 4 partial,
 5 unavailable. At most 100 rows are printed unless --all is given, and the
-last line says when rows were left out.`
+last line says when rows were left out. --all also names every file that was
+not checked, one to a line above the last.`
 )
 
 // codeScope is where a code command looks: the folder its answers cover, and
@@ -97,8 +102,29 @@ type codeAnswer struct {
 }
 
 type codeUnchecked struct {
-	What string `json:"what"`
-	Why  string `json:"why"`
+	What  string   `json:"what"`
+	Why   string   `json:"why"`
+	Files []string `json:"files"`
+}
+
+// left is a line for each thing the answer did not check, every file of it
+// that the last line only counts among them. Only --all asks for them. No
+// row of a result starts as they do.
+func (a codeAnswer) left(limit int, shown func(string) string) string {
+	if limit < math.MaxInt {
+		return ""
+	}
+	var out strings.Builder
+	for _, gap := range a.Unchecked {
+		files := gap.Files
+		if len(files) == 0 {
+			files = []string{gap.What}
+		}
+		for _, file := range files {
+			out.WriteString("not checked: " + shown(printable(file)) + " (" + printable(gap.Why) + ")\n")
+		}
+	}
+	return out.String()
 }
 
 // codeRow is a row of any result: a place, a symbol, a call, a provider, a
@@ -429,7 +455,7 @@ func (e *env) typesCommand() *cobra.Command {
 					r.Answer.Unchecked = []codeUnchecked{{What: q.rows, Why: r.Answer.Reason}}
 				}
 				for _, gap := range r.Answer.Unchecked {
-					if !slices.Contains(both.Answer.Unchecked, gap) {
+					if !slices.ContainsFunc(both.Answer.Unchecked, func(had codeUnchecked) bool { return reflect.DeepEqual(had, gap) }) {
 						both.Answer.Unchecked = append(both.Answer.Unchecked, gap)
 					}
 				}
@@ -537,7 +563,7 @@ func (e *env) codeCommand(use, short, long, example string, takes cobra.Position
 		},
 	}
 	cmd.Flags().StringVar(&folder, "folder", "", "the `<DIR>` answers cover (default the nearest with .git)")
-	cmd.Flags().BoolVar(&all, "all", false, "print every row, however many")
+	cmd.Flags().BoolVar(&all, "all", false, "print every row, and name every file not checked")
 	cmd.Flags().BoolVar(&e.json, "json", false, "print the server's result as JSON")
 	return cmd
 }
@@ -880,6 +906,7 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 	if q.edit != nil && len(r.Result) > 0 {
 		out.WriteString(answered(r.Result) + "\n")
 	}
+	out.WriteString(r.Answer.left(limit, func(path string) string { return path }))
 	out.WriteString(r.Answer.State + ": " + q.found(r))
 	if left != "" {
 		out.WriteString("; " + left + ", --all prints every row")
