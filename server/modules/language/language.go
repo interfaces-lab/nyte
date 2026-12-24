@@ -134,6 +134,10 @@ type Operation struct {
 	// which are its answer, and Reads names how they, or the result of
 	// Command, are read into rows.
 	Source, Reads string
+	// Already says that no edit from Command means the code is already as
+	// it would make it: it refuses in words what it can't do. Without it, no
+	// edit may be a server that passed over what was asked.
+	Already bool
 	// Reaches is what Command reaches over the network.
 	Reaches string
 	// Silent is what an answer with no row may also mean, where the server
@@ -247,11 +251,11 @@ var servers = []server{
 			},
 			"upgrade": {
 				Command: "gopls.upgrade_dependency", Arguments: `[{"URI": "${manifest}", "GoCmdArgs": ["${module}@${version}"], "AddRequire": false}]`,
-				Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
+				Already: true, Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
 			},
 			"tidy": {
 				Command: "gopls.tidy", Arguments: `[{"URIs": ["${manifest}"]}]`,
-				Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
+				Already: true, Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
 			},
 		},
 		manifest: "go.mod",

@@ -84,9 +84,16 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	if after := files(t, dir); !tidy.Applied || len(tidy.Changes) != 2 || strings.Contains(after["go.mod"]+after["go.sum"], "unused") {
 		t.Errorf("tidying answers %+v and leaves %q", tidy, after)
 	}
-	if again := call("code.tidy", params{}); !unavailable(again, "gopls ran gopls.tidy and answered no edit") {
-		t.Errorf("tidying what is tidy answers %+v", again)
+	// Nothing is to change where the manifest is as asked: that is a
+	// complete answer, and still not the edit planned before.
+	for method, with := range map[string]params{"code.tidy": {}, "code.upgrade": {"module": "text", "version": "v2"}} {
+		if again := call(method, with); again.Applied || len(again.Changes) != 0 || !same(again.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "nothing is to change"}) {
+			t.Errorf("%s where nothing is to change answers %+v, want it complete with no change", method, again)
+		}
+		with["expect"] = plan.ID
+		owner.Call(method, with).AssertCode(api.CodeConflict)
 	}
+	sameFiles(t, "after nothing was to change", files(t, dir), map[string]string{".gitignore": before[".gitignore"], "README.md": before["README.md"], "go.mod": "module example.com/fake\nrequire text v2\n", "go.sum": "text v1 h1:fake\ntext v2 h1:fake\n", "lib/list.go": before["lib/list.go"], "lib/other.go": before["lib/other.go"], "lib/clean.go": before["lib/clean.go"], "lib/types.go": before["lib/types.go"]})
 }
 
 func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.T) {
@@ -182,7 +189,7 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	gone.Cancel()
 	gone.End().AssertCode(api.CodeCanceled)
 	// The next command waits for the one before it to have ended.
-	if tidy := owner.Call("code.tidy", params{"folder": dir}).Decode[acted](""); !unavailable(tidy, "gopls ran gopls.tidy and answered no edit") {
+	if tidy := owner.Call("code.tidy", params{"folder": dir}).Decode[acted](""); tidy.Answer.State != code.Complete || len(tidy.Changes) != 0 {
 		t.Errorf("after two commands that were told to stop, tidying answers %+v", tidy)
 	}
 	sameFiles(t, "after commands that were told to stop", files(t, dir), before)

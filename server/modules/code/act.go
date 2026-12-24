@@ -222,6 +222,10 @@ type (
 		// says they change with it.
 		uses   *used
 		spread spread
+		// already says the code is as was asked, so an edit that changes
+		// nothing is what was asked for. Any other says the provider passed
+		// over something.
+		already bool
 	}
 )
 
@@ -658,6 +662,23 @@ func (q *query) none(server *language.Server, reason string) changed {
 	return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), reason)}
 }
 
+// unchanged is the answer for an operation the code already is as asked for.
+// It is a plan of no change, which is not the one a caller expects that
+// planned some.
+func (q *query) unchanged(server *language.Server, wanted planParams) (changed, error) {
+	edit, err := language.ReadEdit(jsontext.Value(`{"changes": {}}`))
+	if err != nil {
+		return changed{}, err
+	}
+	made, err := q.plan(server, edit)
+	if err != nil {
+		return changed{}, err
+	}
+	result := changed{ID: made.id, Answer: q.answer(server.Name(), "nothing is to change")}
+	result.Changes, result.Applied, err = q.carry(server, made, wanted, result.Answer)
+	return result, err
+}
+
 // ran runs a command of a provider's row and answers with its result and
 // the edits it sent, which are collected and not applied. The provider is
 // first shown the files beside the one the command is about that the row
@@ -879,6 +900,13 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 		switch len(sent) {
 		case 0:
+			if result.Result == nil && row.Already {
+				d.already = true
+				if edit, err = language.ReadEdit(jsontext.Value(`{"changes": {}}`)); err != nil {
+					return nil, nil, err
+				}
+				break
+			}
 			if result.Result == nil {
 				return stop(q.none(server, fmt.Sprintf("%s ran %s and answered no edit", server.Name(), run.Command)))
 			}
@@ -1034,6 +1062,9 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 	made, err := q.plan(server, edit)
 	if err != nil {
 		return changed{}, err
+	}
+	if len(made.changes) == 0 && d.already {
+		return q.unchanged(server, wanted)
 	}
 	if len(made.changes) == 0 {
 		return q.none(server, server.Name()+" answered an edit that changes nothing"), nil

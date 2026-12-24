@@ -34,8 +34,8 @@ The last line says how much was checked: complete, partial with what was not
 and why, or unavailable with why. An edit is unavailable when the language
 server lacks the operation, as the TypeScript ones do, when it refuses, in
 its words, or when it needs an option, which the line names. Nothing changes
-then, and a retry answers the same. Exit codes: 0 complete, 4 partial,
-5 unavailable.`
+then, and a retry answers the same. Code that is as asked already is complete:
+nothing to change. Exit codes: 0 complete, 4 partial, 5 unavailable.`
 )
 
 // codeEdit is a command that edits, and how it was asked: to plan the edit

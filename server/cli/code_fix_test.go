@@ -134,8 +134,8 @@ func TestGoplsFixesFormatsImplementsAndWritesFromASubdirectory(t *testing.T) {
 	matched([]string{"code", "generate", "test", "../shape.go:area"}, `^\.\./shape_test\.go: created\ncomplete: 1 edit in 1 file made; gopls writes the test whether or not one of its name is there[^\n]*\n$`, 0)
 	matched([]string{"code", "generate", "docs", "../shape.go:area"}, `^unavailable: gopls generates [^\n]+, and not docs; nothing changed\n$`, 5)
 
-	// The manifest needs nothing, which the language server answers with no edit.
-	matched([]string{"code", "tidy"}, `^unavailable: gopls [^\n]+; nothing changed\n$`, 5)
+	// The manifest needs nothing, which gopls answers with no edit.
+	matched([]string{"code", "tidy"}, `^complete: nothing to change\n$`, 0)
 	written := read(t, repo, map[string]string{"shape.go": "", "shape_test.go": ""})
 	if !strings.Contains(written["shape.go"], ") Area() float64 {\n\tpanic(") || !strings.Contains(written["shape_test.go"], "func Test_area(t *testing.T) {") {
 		t.Errorf("after implement and generate the files are %q, want Circle with Area, and a test of area", written)

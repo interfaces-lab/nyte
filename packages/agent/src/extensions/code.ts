@@ -141,7 +141,7 @@ const COMMANDS: readonly Command[] = [
   {
     afterNyte: "code tidy [<PATH>]",
     inSkill:
-      "edits the manifest to what the code needs, as `go mod tidy` does, and answers unavailable when nothing is to change.",
+      "edits the manifest to what the code needs, as `go mod tidy` does, or says `complete: nothing to change`.",
   },
   {
     afterNyte: "code status [<PATH>]",
