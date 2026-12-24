@@ -45,9 +45,10 @@ func (u *UnservedError) Unwrap() error { return u.err }
 // Serve answers with the server for the file at path in folder, as
 // language.request finds it: started when it isn't running, waited for until
 // it is ready, and shown the file and every file an editor has open under its
-// root. A server that loads its root isn't shown the file unless an editor
-// has it open: it is told of every change made on disk before the call, where
-// it asked to be. When no server can answer, the error is an *UnservedError.
+// root. It is first told of every change made on disk before the call, where
+// it asked to be. A server that loads its root isn't shown the file unless an
+// editor has it open. When no server can answer, the error is an
+// *UnservedError.
 func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, error) {
 	t, err := locate(folder, path)
 	if err != nil {
@@ -57,13 +58,13 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 	if err != nil {
 		return nil, err
 	}
+	in.mu.Lock()
+	watch := in.watch
+	in.mu.Unlock()
+	if watch != nil {
+		watch.Flush()
+	}
 	if in.server.loads == loadsRoot {
-		in.mu.Lock()
-		watch := in.watch
-		in.mu.Unlock()
-		if watch != nil {
-			watch.Flush()
-		}
 		in.syncing.Lock()
 		err = in.follow()
 		in.syncing.Unlock()
@@ -194,10 +195,19 @@ func (s *Server) Request(ctx context.Context, method string, params any) (jsonte
 	return s.in.call(ctx, method, params)
 }
 
-// Apply applies a workspace edit the server answered with, as language.apply
-// does.
-func (s *Server) Apply(ctx context.Context, edit jsontext.Value) error {
-	return s.in.edit(ctx, edit)
+// Checks says whether the server answers textDocument/diagnostic for any
+// file: it named a diagnosticProvider or registered the request, or its row
+// names languages it answers for without saying so.
+func (s *Server) Checks() bool {
+	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || len(s.in.server.diagnoses) > 0
+}
+
+// Diagnoses says whether the server answers textDocument/diagnostic for a
+// file with all it has to say about it: it named a diagnosticProvider or
+// registered the request, or its row says it answers for the file's language
+// without saying so.
+func (s *Server) Diagnoses(file string) bool {
+	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || slices.Contains(s.in.server.diagnoses, s.in.server.language(file))
 }
 
 // Release lets go of the server and closes, in it, the files it was shown

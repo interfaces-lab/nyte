@@ -79,6 +79,13 @@ func (w *Workspace) Remove(ctx context.Context, folder, path string) error {
 	return err
 }
 
+// Spliced is a text with edits applied to it in order, as documents.change
+// applies them. name names the text in an error.
+func Spliced(name, text string, edits []Edit) (string, error) {
+	text, _, err := splice(name, text, edits)
+	return text, err
+}
+
 type DiskEvent = fsevents.Event
 
 // DiskWatch tells of changes to a folder's files until it is closed. Flush

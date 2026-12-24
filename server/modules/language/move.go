@@ -104,7 +104,7 @@ func (l *Language) move(ctx context.Context, _ api.Owner, p moveParams) (api.Non
 	}
 	var failures []error
 	for _, plan := range plans {
-		if done := plan.in.apply(ctx, plan.steps); !done.Applied {
+		if done := plan.in.apply(ctx, plan.steps, nil); !done.Applied {
 			failures = append(failures, fmt.Errorf("%s: %s", plan.in.server.name, done.FailureReason))
 		}
 	}
