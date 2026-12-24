@@ -343,6 +343,9 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
 	asked := filepath.Join(q.folder, p.Path)
+	if err := q.present(asked); err != nil {
+		return statusResult{}, err
+	}
 	declared, err := c.declares(ctx, q.folder)
 	if err != nil {
 		return statusResult{}, err

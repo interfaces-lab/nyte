@@ -573,6 +573,7 @@ func TestAFileThatIsNotThereIsNotFoundWhereverAPathIsAsked(t *testing.T) {
 	// A server asked about a file that is not there answers as it does for an
 	// empty one, which would read as a complete answer with no rows.
 	for method, asked := range map[string]params{
+		"code.status":     {"folder": dir, "path": "lib/gone.ts"},
 		"code.symbols":    {"folder": dir, "path": "lib/gone.ts"},
 		"code.definition": {"folder": dir, "path": "lib/gone.ts", "line": 1, "column": 1},
 		"code.references": {"folder": dir, "path": "lib/gone.ts", "line": 1, "column": 1},
