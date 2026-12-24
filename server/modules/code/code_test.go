@@ -198,10 +198,10 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 
 			outline := owner.Call("code.symbols", params{"folder": dir, "path": "lib/host.ts"}).Decode[listed]("")
 			want := []code.Symbol{
-				{Path: "lib/host.ts", Line: 1, Column: 5, Text: "def host", Name: "host", Kind: "function"},
-				{Path: "lib/host.ts", Line: 2, Column: 7, Text: "class Box", Name: "Box", Kind: "class"},
-				{Path: "lib/host.ts", Line: 3, Column: 7, Text: "def open", Name: "open", Kind: "method", Container: "Box"},
-				{Path: "lib/host.ts", Line: 4, Column: 7, Text: "def shut", Name: "shut", Kind: "method", Container: "Box"},
+				{Path: "lib/host.ts", Line: 1, Column: 5, Text: "def host", Name: "host", Kind: "function", EndLine: 1, EndColumn: 9},
+				{Path: "lib/host.ts", Line: 2, Column: 7, Text: "class Box", Name: "Box", Kind: "class", EndLine: 4, EndColumn: 11},
+				{Path: "lib/host.ts", Line: 3, Column: 7, Text: "def open", Name: "open", Kind: "method", Container: "Box", EndLine: 3, EndColumn: 11},
+				{Path: "lib/host.ts", Line: 4, Column: 7, Text: "def shut", Name: "shut", Kind: "method", Container: "Box", EndLine: 4, EndColumn: 11},
 			}
 			if !slices.Equal(outline.Symbols, want) || !same(outline.Answer, code.Answer{State: code.Complete, Provider: "typescript"}) {
 				t.Errorf("the outline of lib/host.ts is\n%+v\n%+v\nwant\n%+v", outline.Symbols, outline.Answer, want)

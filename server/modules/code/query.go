@@ -87,6 +87,8 @@ type (
 		// start and end are where all of it is written, its body included.
 		start, end position
 	}
+		// detail is what its server says of it beside its name.
+		detail string
 	target struct {
 		place
 		server *language.Server
@@ -343,6 +345,7 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 	type documentSymbol struct {
 		Name           string `json:"name"`
 		Kind           int    `json:"kind"`
+		Detail         string `json:"detail"`
 		ContainerName  string `json:"containerName"`
 		Range          *span  `json:"range"`
 		SelectionRange *span  `json:"selectionRange"`
@@ -369,7 +372,7 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 		}
 		path := slices.Concat(container, parts(s.ContainerName), parts(s.Name))
 		whole := cmp.Or(s.Range, at)
-		found = append(found, symbol{file: file, at: at.Start, path: path, raw: s.Name, kind: s.Kind, start: whole.Start, end: whole.End})
+		found = append(found, symbol{file: file, at: at.Start, path: path, raw: s.Name, kind: s.Kind, start: whole.Start, end: whole.End, detail: s.Detail})
 		for _, child := range s.Children {
 			if err := walk(child, path); err != nil {
 				return err
@@ -404,6 +407,14 @@ func (q *query) symbolRow(server *language.Server, s symbol) Symbol {
 }
 
 // scanned is what reading the outlines of many files found.
+// outlineRow is a symbol's row in an outline, which has where all of the
+// symbol ends and what its server says of it as well.
+func (q *query) outlineRow(server *language.Server, s symbol) Symbol {
+	row := q.symbolRow(server, s)
+	row.EndLine, row.EndColumn, row.Detail = s.end.Line+1, s.end.Character+1, s.detail
+	return row
+}
+
 type scanned struct {
 	symbols []symbol
 	// by is the server that read each file a symbol is in.
