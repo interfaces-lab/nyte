@@ -55,6 +55,15 @@ test("breakpoints are kept for the folder, move with one pane's edits however ma
   expect(lines(held)).toEqual(["b.go:2"]);
 });
 
+test("a breakpoint that is off stays off when what it does is changed", () => {
+  const held = new Breakpoints(FOLDER, memory());
+
+  held.set({ path: "pkg/a.go", line: 2 });
+  held.enable(new Set(held.get().breakpoints.map(({ id }) => id)), false);
+  held.set({ path: "pkg/a.go", line: 2 }, { condition: "i == 1" });
+  expect(held.at("pkg/a.go", 2)).toMatchObject({ condition: "i == 1", disabled: true });
+});
+
 test("a file that changed while it was closed has its breakpoints at the nearest line with their text", () => {
   const store = memory();
   const held = new Breakpoints(FOLDER, store);

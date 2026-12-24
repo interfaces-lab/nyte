@@ -151,7 +151,7 @@ export class Breakpoints {
     return this.state.breakpoints.find((held) => held.path === path && held.line === line);
   }
 
-  /** Sets a breakpoint, in place of one at its line. False when there are as many as a launch takes. */
+  /** Sets a breakpoint, or changes what the one at its line does. False when there are as many as a launch takes. */
   set(
     place: { readonly path: string; readonly line: number; readonly text?: string | undefined },
     details: BreakpointDetails = {},
@@ -166,6 +166,7 @@ export class Breakpoints {
       path,
       line,
       ...details,
+      ...(was?.disabled === true ? { disabled: true } : {}),
       ...(text === undefined ? {} : { text }),
     };
 
