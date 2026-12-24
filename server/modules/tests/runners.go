@@ -21,8 +21,8 @@ type Runner struct {
 	// A package is a folder that holds the marker, and the row serves it when
 	// the marker says what the row asks of it.
 	Marker  string   `json:"marker" jsonschema:"the file whose folder is a package, such as go.mod or package.json"`
-	Field   string   `json:"field,omitzero" jsonschema:"a JSON pointer into the marker, such as /scripts/test; the marker alone marks a package when absent"`
-	Matches string   `json:"matches,omitzero" jsonschema:"a regular expression the text at field matches in full; a named group is a placeholder of that name in command and all, written as it was read"`
+	Field   string   `json:"field,omitzero" jsonschema:"a JSON pointer into the marker, such as /scripts/test, to the text that must match"`
+	Matches string   `json:"matches,omitzero" jsonschema:"a regular expression that the text at field matches in full, or without field a line of the marker, such as the module line of one go.mod; a named group is a placeholder of that name in command and all, written as it was read. The marker alone marks a package when both are absent"`
 	Files   []string `json:"files,omitzero" jsonschema:"the names of the files the row runs the tests of, as globs; any file in the package when absent"`
 
 	Needs string `json:"needs,omitzero" jsonschema:"the program the command starts, looked for on the PATH the command gets"`
@@ -113,33 +113,39 @@ func (r *Runner) serves(dir string) (read map[string]string, ok bool) {
 	if err != nil {
 		return nil, false
 	}
-	if r.Field == "" {
-		return nil, true
-	}
-	var at any
-	if json.Unmarshal(marker, &at) != nil {
-		return nil, false
-	}
-	for name := range strings.SplitSeq(strings.TrimPrefix(r.Field, "/"), "/") {
-		inside, _ := at.(map[string]any)
-		at = inside[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
-	}
-	text, isText := at.(string)
-	if !isText {
-		return nil, false
+	// What must match is the text at Field, or any line of a marker that is
+	// not read as JSON.
+	texts := lines(string(marker))
+	if r.Field != "" {
+		var at any
+		if json.Unmarshal(marker, &at) != nil {
+			return nil, false
+		}
+		for name := range strings.SplitSeq(strings.TrimPrefix(r.Field, "/"), "/") {
+			inside, _ := at.(map[string]any)
+			at = inside[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
+		}
+		text, isText := at.(string)
+		if !isText {
+			return nil, false
+		}
+		texts = []string{text}
 	}
 	matches := regexp.MustCompile(`^(?:` + r.Matches + `)$`)
-	found := matches.FindStringSubmatch(text)
-	if found == nil {
-		return nil, false
-	}
-	read = map[string]string{}
-	for i, name := range matches.SubexpNames() {
-		if name != "" {
-			read["{"+name+"}"] = strings.TrimSpace(found[i])
+	for _, text := range texts {
+		found := matches.FindStringSubmatch(text)
+		if found == nil {
+			continue
 		}
+		read = map[string]string{}
+		for i, name := range matches.SubexpNames() {
+			if name != "" {
+				read["{"+name+"}"] = strings.TrimSpace(found[i])
+			}
+		}
+		return read, true
 	}
-	return read, true
+	return nil, r.Field == "" && r.Matches == ""
 }
 
 // takes says whether the row runs the tests of a file with this name.
