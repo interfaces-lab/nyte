@@ -182,7 +182,11 @@ func treeOf(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(tree), err
 }
 
-var goHeading = regexp.MustCompile(`(?m)^# \[?([^\s\]]+)`)
+var (
+	goHeading = regexp.MustCompile(`(?m)^# \[?([^\s\]]+)`)
+	// goPlace is a finding of go vet's, which has no heading of its own.
+	goPlace = regexp.MustCompile(`(?m)^(?:vet: )?(\S+\.go):\d+:`)
+)
 
 // failing lists the packages of the copy that go build or go vet fails, in the
 // task's module. Vet checks the tests with the code they test, so a test an
@@ -193,6 +197,11 @@ func (b bench) failing(ctx context.Context, in instance) (build, vet []string, e
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	dir, env := filepath.Join(b.copyDir(), in.module), b.goEnv(b.cacheDir())
+	// go list names a folder by its real path.
+	within, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, nil, err
+	}
 	var over []string
 	for pattern := range strings.FieldsSeq(cmp.Or(in.checks, "./...")) {
 		if _, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(pattern, "..."))); err == nil {
@@ -206,22 +215,25 @@ func (b bench) failing(ctx context.Context, in instance) (build, vet []string, e
 		{&build, []string{"list", "-e"}, []string{"build", "-o", os.DevNull}},
 		{&vet, []string{"list", "-e", "-test"}, []string{"vet"}},
 	} {
-		listed, err := offline(ctx, dir, env, "go", slices.Concat(does.list, []string{"-f", "{{.ImportPath}}\t{{.Incomplete}}"}, over)...)
+		listed, err := offline(ctx, dir, env, "go", slices.Concat(does.list, []string{"-f", "{{.ImportPath}}\t{{.Incomplete}}\t{{.Dir}}\t{{len .GoFiles}}{{len .CgoFiles}}"}, over)...)
 		if err != nil {
 			*does.into = []string{"go list: " + strings.ReplaceAll(ending(string(listed)), b.copyDir()+"/", "")}
 			continue
 		}
-		loads := map[string]bool{}
+		loads, at := map[string]bool{}, map[string]string{}
 		for line := range strings.Lines(string(listed)) {
-			name, incomplete, ok := strings.Cut(strings.TrimSpace(line), "\t")
-			if !ok {
+			told := strings.Split(strings.TrimSpace(line), "\t")
+			// go build refuses a package that has nothing but tests.
+			if len(told) != 4 || told[3] == "00" && does.runs[0] == "build" {
 				continue
 			}
+			name, incomplete := told[0], told[1]
 			// A package's tests are listed as p.test, p [p.test] and p_test [p.test].
 			if _, of, isTest := strings.Cut(name, " ["); isTest {
 				name = strings.TrimSuffix(of, "]")
 			}
 			name = strings.TrimSuffix(name, ".test")
+			at[told[2]] = name
 			before, seen := loads[name]
 			loads[name] = incomplete == "false" && (before || !seen)
 		}
@@ -243,7 +255,13 @@ func (b bench) failing(ctx context.Context, in instance) (build, vet []string, e
 			for _, heading := range headings {
 				failed[strings.TrimSuffix(heading[1], "_test")] = true
 			}
-			if err != nil && len(headings) == 0 {
+			places := goPlace.FindAllStringSubmatch(string(printed), -1)
+			for _, place := range places {
+				if name, known := at[filepath.Join(within, filepath.Dir(place[1]))]; known {
+					failed[name] = true
+				}
+			}
+			if err != nil && len(headings)+len(places) == 0 {
 				failed["go "+does.runs[0]+": "+strings.ReplaceAll(ending(string(printed)), b.copyDir()+"/", "")] = true
 			}
 		}
