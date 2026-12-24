@@ -166,6 +166,10 @@ local discount int = 10
 		{"debug", "next"},
 		{"debug", "set", "abcdef", "sum"},
 		{"debug", "adapters", "price.go", "--install", "js-debug"},
+		{"debug", "next", "abcdef", "--count", "-1"},
+		{"debug", "break", "abcdef", "price.go:12", "--hits", "-1"},
+		{"debug", "eval", "abcdef", "sum", "--bytes", "-1"},
+		{"debug", "vars", "abcdef", "--bytes", "-1"},
 	} {
 		if stdout, stderr, code := runIn(t, module, home, args...); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "Error: ") {
 			t.Errorf("nyte %v = exit %d, stdout %q, stderr %q; want exit 2 and why on stderr", args, code, stdout, stderr)
