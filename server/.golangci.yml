@@ -267,8 +267,41 @@ linters:
                 desc: "language sits on the workspace alone",
               }
             - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/code,
+                desc: "the code engine asks language servers, never the reverse",
+              }
+            - {
                 pkg: github.com/interfaces-lab/nyte/server/connections,
                 desc: "language is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
+        code:
+          list-mode: lax
+          files: ["!$test", "**/modules/code/*.go"]
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "the code engine keeps nothing: an answer is read from the files and the language servers each time",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "the code engine is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "the code engine is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/terminals,
+                desc: "the code engine sits on the workspace and the language servers alone",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "the code engine is below connections",
               }
             - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
             - {

@@ -22,6 +22,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/attachments"
 	"github.com/interfaces-lab/nyte/server/modules/canvas"
 	"github.com/interfaces-lab/nyte/server/modules/capabilities"
+	"github.com/interfaces-lab/nyte/server/modules/code"
 	"github.com/interfaces-lab/nyte/server/modules/desks"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
 	"github.com/interfaces-lab/nyte/server/modules/language"
@@ -96,6 +97,7 @@ type services struct {
 	broker     *broker.Broker
 	canvas     *canvas.Service
 	chats      *chats.Chats
+	code       *code.Code
 	desks      *desks.Desks
 	extensions *extensions.Extensions
 	files      *workspace.Workspace
@@ -249,6 +251,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
 	a.language = language.New(a.files, a.Trees)
+	a.code = code.New(a.files, a.language)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -353,6 +356,7 @@ func Manifest() api.Manifest {
 		activity:   nil,
 		canvas:     canvas.New(nil),
 		chats:      nil,
+		code:       code.New(nil, nil),
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
 		language:   language.New(nil, nil),
@@ -481,6 +485,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.review.Methods(),
 		s.terminals.Methods(),
 		s.language.Methods(),
+		s.code.Methods(),
 		s.tailscale.Methods(),
 		s.resources.Methods(),
 		s.workspaces.Methods(),
