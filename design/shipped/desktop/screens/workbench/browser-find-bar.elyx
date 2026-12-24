@@ -1,0 +1,55 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-find scene in kit/scenes/code-browser.mjs.
+export browserFind = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserFindQuery, browserFindPrevious, browserFindNext, browserFindClose],
+
+  drawn = frame : codeBrowserCode.BrowserFind {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserFindQuery = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: "browser-find.query"},
+  left: 702px, top: 86px, width: 246px, height: 28px
+}
+
+browserFindPrevious = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: "browser-find.previous"},
+  left: 1030px, top: 88px, width: 24px, height: 24px
+}
+
+browserFindNext = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: "browser-find.next"},
+  left: 1060px, top: 88px, width: 24px, height: 24px
+}
+
+browserFindClose = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: "browser-find.close"},
+  left: 1090px, top: 88px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-find-empty-query scene in kit/scenes/code-browser.mjs.
+browserFindEmptyQuery = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserFindEmptyQuery {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-find-no-match scene in kit/scenes/code-browser.mjs.
+browserFindNoMatch = frame {
+  meta: {surface: "desktop-workbench/Browser find bar", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserFindNoMatch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

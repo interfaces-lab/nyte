@@ -1,0 +1,118 @@
+import "components/code-editor.tsx" as codeEditorCode
+
+// Written by kit/boards.mjs from the code-review scene in kit/scenes/code-editor.mjs.
+export codeReview = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, reviewPrevious, reviewNext, reviewUndoFile, reviewKeepFile, reviewComment, reviewUndo, reviewKeep],
+
+  drawn = frame : codeEditorCode.CodeReview {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+reviewPrevious = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.previous"},
+  left: 689px, top: 732px, width: 24px, height: 24px
+}
+
+reviewNext = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.next"},
+  left: 715px, top: 732px, width: 24px, height: 24px
+}
+
+reviewUndoFile = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.undo-file"},
+  left: 755px, top: 732px, width: 75px, height: 24px
+}
+
+reviewKeepFile = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.keep-file"},
+  left: 833px, top: 732px, width: 73px, height: 24px
+}
+
+reviewComment = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.comment"},
+  left: 1146px, top: 330px, width: 20px, height: 20px
+}
+
+reviewUndo = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.undo"},
+  left: 1169px, top: 330px, width: 43px, height: 20px
+}
+
+reviewKeep = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: "review.keep"},
+  left: 1213px, top: 330px, width: 41px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the code-review-one-edit scene in kit/scenes/code-editor.mjs.
+codeReviewOneEdit = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewOneEdit {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-review-done scene in kit/scenes/code-editor.mjs.
+codeReviewDone = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewDone {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-review-too-large scene in kit/scenes/code-editor.mjs.
+codeReviewTooLarge = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewTooLarge {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-review-busy scene in kit/scenes/code-editor.mjs.
+codeReviewBusy = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewBusy {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-review-conflict scene in kit/scenes/code-editor.mjs.
+codeReviewConflict = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewConflict {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-review-failed scene in kit/scenes/code-editor.mjs.
+codeReviewFailed = frame {
+  meta: {surface: "desktop-workbench/Review edits", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeReviewFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

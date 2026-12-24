@@ -1,0 +1,40 @@
+import "components/code-language.tsx" as codeLanguageCode
+import "screens/workbench/caret-message.elyx" as desktopWorkbenchCaretMessageScreen
+
+// Written by kit/boards.mjs from the code-rename scene in kit/scenes/code-language.mjs.
+export codeRename = frame {
+  meta: {surface: "desktop-workbench/Rename symbol popover", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, renameSymbolName, renameSymbolConfirm, renameSymbolCancel],
+
+  drawn = frame : codeLanguageCode.CodeRename {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+renameSymbolName = frame {
+  meta: {surface: "desktop-workbench/Rename symbol popover", actions: "rename-symbol.name"},
+  left: 380px, top: 580px, width: 186px, height: 28px
+}
+
+renameSymbolConfirm = frame {
+  meta: {surface: "desktop-workbench/Rename symbol popover", actions: "rename-symbol.confirm"},
+  connections: {target: desktopWorkbenchCaretMessageScreen.codeMessage},
+left: 442px, top: 614px, width: 66px, height: 24px
+}
+
+renameSymbolCancel = frame {
+  meta: {surface: "desktop-workbench/Rename symbol popover", actions: "rename-symbol.cancel"},
+  left: 512px, top: 614px, width: 59px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-rename-busy scene in kit/scenes/code-language.mjs.
+codeRenameBusy = frame {
+  meta: {surface: "desktop-workbench/Rename symbol popover", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeRenameBusy {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

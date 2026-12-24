@@ -1,0 +1,39 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-history scene in kit/scenes/code-browser.mjs.
+export browserHistory = frame {
+  doc: "No button or menu opens this, only a shortcut.",
+meta: {surface: "desktop-workbench/Visit history panel", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, visitsOpen, visitsRemove, visitsResize],
+
+  drawn = frame : codeBrowserCode.BrowserHistory {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+visitsOpen = frame {
+  meta: {surface: "desktop-workbench/Visit history panel", actions: "visits.open"},
+  left: 1081px, top: 162px, width: 183px, height: 30px
+}
+
+visitsRemove = frame {
+  meta: {surface: "desktop-workbench/Visit history panel", actions: "visits.remove"},
+  left: 1240px, top: 165px, width: 24px, height: 24px
+}
+
+visitsResize = frame {
+  meta: {surface: "desktop-workbench/Visit history panel", actions: "visits.resize"},
+  left: 1073px, top: 82px, width: 8px, height: 710px
+}
+}
+
+// Written by kit/boards.mjs from the browser-history-empty scene in kit/scenes/code-browser.mjs.
+browserHistoryEmpty = frame {
+  meta: {surface: "desktop-workbench/Visit history panel", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserHistoryEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,106 @@
+import "components/code-sidebar.tsx" as codeSidebarCode
+import "screens/workbench/diff-document.elyx" as desktopWorkbenchDiffDocumentScreen
+import "screens/workbench/code-discard-dialog.elyx" as desktopWorkbenchCodeDiscardDialogScreen
+
+// Written by kit/boards.mjs from the code-changes scene in kit/scenes/code-sidebar.mjs.
+export codeChanges = frame {
+  doc: "A file's Discard button shows while the pointer is on its row.",
+meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeChangesPush, codeChangesMessage, codeChangesCommit, codeChangesStage, codeChangesOpen, codeChangesDiscard],
+
+  drawn = frame : codeSidebarCode.CodeChanges {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeChangesPush = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.push"},
+  left: 157px, top: 78px, width: 85px, height: 24px
+}
+
+codeChangesMessage = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.message"},
+  left: 8px, top: 108px, width: 234px, height: 56px
+}
+
+codeChangesCommit = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.commit"},
+  left: 8px, top: 170px, width: 234px, height: 24px
+}
+
+codeChangesStage = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.stage"},
+  left: 15px, top: 289px, width: 14px, height: 14px
+}
+
+codeChangesOpen = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.open"},
+  connections: {target: desktopWorkbenchDiffDocumentScreen.codeDiff},
+left: 32px, top: 282px, width: 178px, height: 28px
+}
+
+codeChangesDiscard = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: "code-changes.discard"},
+  connections: {target: desktopWorkbenchCodeDiscardDialogScreen.codeDiscard},
+left: 216px, top: 284px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-changes-staged scene in kit/scenes/code-sidebar.mjs.
+codeChangesStaged = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeChangesStaged {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-changes-committing scene in kit/scenes/code-sidebar.mjs.
+codeChangesCommitting = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeChangesCommitting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-changes-error scene in kit/scenes/code-sidebar.mjs.
+codeChangesError = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeChangesError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-changes-clean scene in kit/scenes/code-sidebar.mjs.
+codeChangesClean = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeChangesClean {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-changes-not-a-repository scene in kit/scenes/code-sidebar.mjs.
+codeChangesNotARepository = frame {
+  meta: {surface: "desktop-workbench/Code changes", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeChangesNotARepository {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

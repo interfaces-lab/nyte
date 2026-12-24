@@ -1,0 +1,70 @@
+import "components/code-explorer.tsx" as codeExplorerCode
+
+// Written by kit/boards.mjs from the code-explorer scene in kit/scenes/code-explorer.mjs.
+export codeExplorer = frame {
+  doc: "Colors follow git: added, modified, untracked. Drag an entry onto a folder to move it.",
+meta: {surface: "desktop-workbench/Code explorer", actions: "code-explorer.open-split code-explorer.open-pinned code-explorer.move code-explorer.rename-key code-explorer.menu"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeExplorerOpen, codeExplorerToggleFolder],
+
+  drawn = frame : codeExplorerCode.CodeExplorer {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeExplorerOpen = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: "code-explorer.open"},
+  left: 6px, top: 196px, width: 238px, height: 24px
+}
+
+codeExplorerToggleFolder = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: "code-explorer.toggle-folder"},
+  left: 6px, top: 292px, width: 238px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-explorer-loading scene in kit/scenes/code-explorer.mjs.
+codeExplorerLoading = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeExplorerLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-explorer-error scene in kit/scenes/code-explorer.mjs.
+codeExplorerError = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeExplorerError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-explorer-move-failed scene in kit/scenes/code-explorer.mjs.
+codeExplorerMoveFailed = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeExplorerMoveFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-explorer-move-warning scene in kit/scenes/code-explorer.mjs.
+codeExplorerMoveWarning = frame {
+  meta: {surface: "desktop-workbench/Code explorer", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeExplorerMoveWarning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

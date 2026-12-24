@@ -1,0 +1,36 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-peek scene in kit/scenes/code-language.mjs.
+export codePeek = frame {
+  meta: {surface: "desktop-workbench/Definition peek", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, peekEdit],
+
+  drawn = frame : codeLanguageCode.CodePeek {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+peekEdit = frame {
+  meta: {surface: "desktop-workbench/Definition peek", actions: "peek.edit"},
+  left: 797px, top: 346px, width: 100px, height: 16px
+}
+}
+
+// Written by kit/boards.mjs from the code-peek-many scene in kit/scenes/code-language.mjs.
+codePeekMany = frame {
+  meta: {surface: "desktop-workbench/Definition peek", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, peekPrevious, peekNext],
+
+  drawn = frame : codeLanguageCode.CodePeekMany {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+peekPrevious = frame {
+  meta: {surface: "desktop-workbench/Definition peek", actions: "peek.previous"},
+  left: 721px, top: 346px, width: 16px, height: 16px
+}
+
+peekNext = frame {
+  meta: {surface: "desktop-workbench/Definition peek", actions: "peek.next"},
+  left: 773px, top: 346px, width: 16px, height: 16px
+}
+}

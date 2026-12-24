@@ -1,0 +1,57 @@
+import "components/code-sidebar.tsx" as codeSidebarCode
+
+// Written by kit/boards.mjs from the code-discard scene in kit/scenes/code-sidebar.mjs.
+export codeDiscard = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeDiscardCancel, codeDiscardConfirm],
+
+  drawn = frame : codeSidebarCode.CodeDiscard {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeDiscardCancel = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: "code-discard.cancel"},
+  left: 432px, top: 417px, width: 204px, height: 28px
+}
+
+codeDiscardConfirm = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: "code-discard.confirm"},
+  left: 644px, top: 417px, width: 204px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-discard-untracked scene in kit/scenes/code-sidebar.mjs.
+codeDiscardUntracked = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeDiscardUntracked {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-discard-pending scene in kit/scenes/code-sidebar.mjs.
+codeDiscardPending = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeDiscardPending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-discard-error scene in kit/scenes/code-sidebar.mjs.
+codeDiscardError = frame {
+  meta: {surface: "desktop-workbench/Code discard dialog", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeSidebarCode.CodeDiscardError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,27 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-intelligence scene in kit/scenes/code-language.mjs.
+export codeIntelligence = frame {
+  doc: "With the primary key held, the name under the pointer is a link to its definition.",
+meta: {surface: "desktop-workbench/Code intelligence", actions: "intel.complete-type intel.complete-key intel.parameters-key intel.hover intel.hover-key intel.definition-key intel.definition-click intel.definition-middle intel.type-definition-click intel.type-definition-key intel.peek-key intel.references-key intel.implementation-key intel.rename-key intel.actions-key intel.format-key intel.calls-key intel.snippet-key intel.dismiss-key intel.next-occurrence-key intel.all-occurrences-key intel.delete-lines-key intel.toggle-case-key intel.line-before-key intel.join-lines-key intel.caret-lines-key intel.clone-caret-key"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeIntelligence {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-intelligence-snippet scene in kit/scenes/code-language.mjs.
+codeIntelligenceSnippet = frame {
+  doc: "Tab moves between a snippet's placeholders. Escape ends it.",
+meta: {surface: "desktop-workbench/Code intelligence", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeIntelligenceSnippet {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

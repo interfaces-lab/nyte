@@ -1,0 +1,30 @@
+import "components/code-language.tsx" as codeLanguageCode
+import "screens/workbench/caret-message.elyx" as desktopWorkbenchCaretMessageScreen
+
+// Written by kit/boards.mjs from the code-actions scene in kit/scenes/code-language.mjs.
+export codeActions = frame {
+  meta: {surface: "desktop-workbench/Code actions menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeActionsPick],
+
+  drawn = frame : codeLanguageCode.CodeActions {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeActionsPick = frame {
+  meta: {surface: "desktop-workbench/Code actions menu", actions: "code-actions.pick"},
+  connections: {target: desktopWorkbenchCaretMessageScreen.codeMessage},
+left: 422px, top: 216px, width: 365px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-actions-applying scene in kit/scenes/code-language.mjs.
+codeActionsApplying = frame {
+  meta: {surface: "desktop-workbench/Code actions menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeActionsApplying {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

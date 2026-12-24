@@ -1,0 +1,274 @@
+import "components/code-tab-terminal.tsx" as codeTabTerminalCode
+
+// Written by kit/boards.mjs from the terminal-tab scene in kit/scenes/code-tab-terminal.mjs.
+export terminalTab = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.copy-key terminal.line-edit-keys terminal.select terminal.link terminal.scroll"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalInput, terminalScrollbar],
+
+  drawn = frame : codeTabTerminalCode.TerminalTab {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalInput = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.input"},
+  left: 823px, top: 764px, width: 1px, height: 14px
+}
+
+terminalScrollbar = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.scrollbar"},
+  left: 1264px, top: 44px, width: 6px, height: 746px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-starting scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabStarting = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabStarting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-sized-elsewhere scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabSizedElsewhere = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalFit],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabSizedElsewhere {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalFit = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.fit"},
+  left: 1155px, top: 50px, width: 105px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-exited scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabExited = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalRestart],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabExited {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalRestart = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.restart"},
+  left: 1139px, top: 50px, width: 121px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-exited-code scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabExitedCode = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabExitedCode {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalRetry],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalRetry = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.retry"},
+  left: 1180px, top: 50px, width: 80px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-program-working scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabProgramWorking = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabProgramWorking {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-program-waiting scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabProgramWaiting = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabProgramWaiting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-program-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabProgramFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabProgramFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-program-done scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabProgramDone = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabProgramDone {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-write-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabWriteFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabWriteFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-start-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabStartFailed = frame {
+  doc: "No tab opens when a shell can't start.",
+meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 12320px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabStartFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-job-running scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabJobRunning = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 13440px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalStopJob, terminalInput],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabJobRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalStopJob = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.stop-job"},
+  left: 1144px, top: 50px, width: 116px, height: 28px
+}
+
+terminalInput = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.input"},
+  left: 823px, top: 192px, width: 1px, height: 14px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-job-stopping scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabJobStopping = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 14560px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabJobStopping {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-job-done scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabJobDone = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 15680px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabJobDone {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-job-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabJobFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 16800px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabJobFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-job-missing scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabJobMissing = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 17920px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabJobMissing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminal-tab-stream-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabStreamFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 19040px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalReconnect],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabStreamFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalReconnect = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.reconnect"},
+  left: 1174px, top: 82px, width: 86px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-output-failed scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabOutputFailed = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 20160px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalRetryOutput],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabOutputFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalRetryOutput = frame {
+  meta: {surface: "desktop-workbench/Terminal tab", actions: "terminal.retry-output"},
+  left: 1180px, top: 50px, width: 80px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the terminal-tab-unavailable scene in kit/scenes/code-tab-terminal.mjs.
+terminalTabUnavailable = frame {
+  doc: "An agent's command from before the window opened.",
+meta: {surface: "desktop-workbench/Terminal tab", actions: ""},
+  left: 0px, top: 21280px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeTabTerminalCode.TerminalTabUnavailable {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

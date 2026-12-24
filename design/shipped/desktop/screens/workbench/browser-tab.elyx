@@ -1,0 +1,198 @@
+import "components/code-browser.tsx" as codeBrowserCode
+import "screens/workbench/address-suggestions.elyx" as desktopWorkbenchAddressSuggestionsScreen
+import "screens/workbench/design-bar.elyx" as desktopWorkbenchDesignBarScreen
+import "screens/workbench/ad-blocking-menu.elyx" as desktopWorkbenchAdBlockingMenuScreen
+import "screens/workbench/browser-actions-menu.elyx" as desktopWorkbenchBrowserActionsMenuScreen
+
+// Written by kit/boards.mjs from the browser-tab scene in kit/scenes/code-browser.mjs.
+export browserTab = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.back-key browser.reload-key browser.hard-reload-key browser.address-key browser.find-key browser.find-step-key browser.bookmark-key browser.history-key browser.zoom-key browser.devtools-key browser.design-key"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserBack, browserForward, browserReload, browserAddress, browserShare, browserDesign, browserShield, browserExternal, browserActions],
+
+  drawn = frame : codeBrowserCode.BrowserTab {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserBack = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.back"},
+  left: 692px, top: 48px, width: 28px, height: 28px
+}
+
+browserForward = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.forward"},
+  left: 728px, top: 48px, width: 28px, height: 28px
+}
+
+browserReload = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.reload"},
+  left: 764px, top: 48px, width: 28px, height: 28px
+}
+
+browserAddress = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.address"},
+  connections: {target: desktopWorkbenchAddressSuggestionsScreen.browserAddress},
+left: 830px, top: 48px, width: 227px, height: 28px
+}
+
+browserShare = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.share"},
+  left: 1077px, top: 48px, width: 28px, height: 28px
+}
+
+browserDesign = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.design"},
+  connections: {target: desktopWorkbenchDesignBarScreen.browserDesign},
+left: 1113px, top: 48px, width: 28px, height: 28px
+}
+
+browserShield = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.shield"},
+  connections: {target: desktopWorkbenchAdBlockingMenuScreen.browserShield},
+left: 1149px, top: 48px, width: 43px, height: 28px
+}
+
+browserExternal = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.external"},
+  left: 1200px, top: 48px, width: 28px, height: 28px
+}
+
+browserActions = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.actions"},
+  connections: {target: desktopWorkbenchBrowserActionsMenuScreen.browserMenu},
+left: 1236px, top: 48px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-tab-blank scene in kit/scenes/code-browser.mjs.
+browserTabBlank = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabBlank {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-tab-loading scene in kit/scenes/code-browser.mjs.
+browserTabLoading = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserReload],
+
+  drawn = frame : codeBrowserCode.BrowserTabLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserReload = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.reload"},
+  left: 764px, top: 48px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-tab-permissions-blocked scene in kit/scenes/code-browser.mjs.
+browserTabPermissionsBlocked = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabPermissionsBlocked {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-tab-load-error scene in kit/scenes/code-browser.mjs.
+browserTabLoadError = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserRetry],
+
+  drawn = frame : codeBrowserCode.BrowserTabLoadError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserRetry = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.retry"},
+  left: 878px, top: 448px, width: 200px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-tab-untrusted-certificate scene in kit/scenes/code-browser.mjs.
+browserTabUntrustedCertificate = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserTrust],
+
+  drawn = frame : codeBrowserCode.BrowserTabUntrustedCertificate {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserTrust = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.trust"},
+  left: 798px, top: 456px, width: 360px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-tab-failure scene in kit/scenes/code-browser.mjs.
+browserTabFailure = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserDismissFailure],
+
+  drawn = frame : codeBrowserCode.BrowserTabFailure {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserDismissFailure = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: "browser.dismiss-failure"},
+  left: 1236px, top: 88px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-tab-shared scene in kit/scenes/code-browser.mjs.
+browserTabShared = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabShared {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-tab-agent-held scene in kit/scenes/code-browser.mjs.
+browserTabAgentHeld = frame {
+  doc: "Sharing is not offered while an agent holds the page.",
+meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabAgentHeld {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-tab-agent-active scene in kit/scenes/code-browser.mjs.
+browserTabAgentActive = frame {
+  meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabAgentActive {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-tab-fullscreen scene in kit/scenes/code-browser.mjs.
+browserTabFullscreen = frame {
+  doc: "A page that asks for full screen covers the window.",
+meta: {surface: "desktop-workbench/Browser tab", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserTabFullscreen {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

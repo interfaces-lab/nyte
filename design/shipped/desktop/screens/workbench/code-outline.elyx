@@ -1,0 +1,74 @@
+import "components/code-explorer.tsx" as codeExplorerCode
+
+// Written by kit/boards.mjs from the code-outline scene in kit/scenes/code-explorer.mjs.
+export codeOutline = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeOutlineToggle, codeOutlineFilter, codeOutlineSymbol],
+
+  drawn = frame : codeExplorerCode.CodeOutline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeOutlineToggle = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: "code-outline.toggle"},
+  left: 4px, top: 501px, width: 67px, height: 20px
+}
+
+codeOutlineFilter = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: "code-outline.filter"},
+  left: 18px, top: 549px, width: 145px, height: 24px
+}
+
+codeOutlineSymbol = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: "code-outline.symbol"},
+  left: 18px, top: 579px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-outline-closed scene in kit/scenes/code-explorer.mjs.
+codeOutlineClosed = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeOutlineClosed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-outline-no-file scene in kit/scenes/code-explorer.mjs.
+codeOutlineNoFile = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeOutlineNoFile {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-outline-empty scene in kit/scenes/code-explorer.mjs.
+codeOutlineEmpty = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeOutlineEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-outline-filtered scene in kit/scenes/code-explorer.mjs.
+codeOutlineFiltered = frame {
+  meta: {surface: "desktop-workbench/Code outline", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeOutlineFiltered {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

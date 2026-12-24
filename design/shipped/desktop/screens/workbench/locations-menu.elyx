@@ -1,0 +1,40 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-locations scene in kit/scenes/code-language.mjs.
+export codeLocations = frame {
+  meta: {surface: "desktop-workbench/Locations menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, locationsPick],
+
+  drawn = frame : codeLanguageCode.CodeLocations {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+locationsPick = frame {
+  meta: {surface: "desktop-workbench/Locations menu", actions: "locations.pick"},
+  left: 422px, top: 414px, width: 522px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-locations-loading scene in kit/scenes/code-language.mjs.
+codeLocationsLoading = frame {
+  meta: {surface: "desktop-workbench/Locations menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeLocationsLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-locations-definitions scene in kit/scenes/code-language.mjs.
+codeLocationsDefinitions = frame {
+  meta: {surface: "desktop-workbench/Locations menu", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeLocationsDefinitions {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

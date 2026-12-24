@@ -1,0 +1,85 @@
+// The system menu bar while a Nyte Code window is in front. Labels are from apps/desktop/src/main/code-menu.ts, and
+// those of roles are Electron's.
+import { LINE, menuBar, row } from "../samples/code-native.mjs";
+
+const menu = (name, opened, rows, doc, mac) => ({ name: `code-app-menu-${name}`, surface: "desktop-workbench/Nyte Code application menu", ...(doc === undefined ? {} : { doc }), ...menuBar(opened, rows, mac) });
+const id = (name) => `code-menu.${name}`;
+
+const FILE = [
+  row(id("new-file"), "New File…", "⌘N"),
+  row(id("new-window"), "New Window", "⇧⌘N"),
+  LINE,
+  row(id("open-folder"), "Open Folder…", "⌘O"),
+  row(id("open-file"), "Open File…"),
+  LINE,
+  row(id("save"), "Save", "⌘S"),
+  LINE,
+  row(id("close-tab"), "Close Tab", "⌘W"),
+];
+
+export default [
+  menu("file", "File", [...FILE, row(id("close-window"), "Close Window", "⇧⌘W")], "Drawn by macOS."),
+  menu("nyte", "Nyte", [row(null, "About Nyte"), LINE, row(id("settings"), "Settings…", "⌘,"), LINE, row(null, "Services", "", { sub: true }), LINE, row(null, "Hide Nyte", "⌘H"), row(null, "Hide Others", "⌥⌘H"), row(null, "Show All"), LINE, row(null, "Quit Nyte", "⌘Q")]),
+  menu("edit", "Edit", [
+    row(null, "Undo", "⌘Z"),
+    row(null, "Redo", "⇧⌘Z"),
+    LINE,
+    row(null, "Cut", "⌘X"),
+    row(null, "Copy", "⌘C"),
+    row(null, "Paste", "⌘V"),
+    row(null, "Select All", "⌘A"),
+    LINE,
+    row(id("find"), "Find…", "⌘F"),
+    row(id("replace"), "Find and Replace…", "⌥⌘F"),
+    row(id("format"), "Format Document", "⌥⇧F"),
+  ]),
+  menu("view", "View", [
+    row(id("nyte"), "Nyte", "⌃⇧1"),
+    LINE,
+    row(id("palette"), "Command Palette…", "⇧⌘P"),
+    LINE,
+    row(id("sidebar"), "Toggle Sidebar", "⌘B"),
+    row(id("files"), "Files"),
+    row(id("search"), "Search", "⇧⌘F"),
+    row(id("changes"), "Changes"),
+    row(id("outline"), "Outline"),
+    LINE,
+    row(id("problems"), "Problems", "⇧⌘M"),
+    row(id("terminal"), "Terminal", "⌃`"),
+    row(id("chat"), "Chat", "⌥⌘B"),
+    LINE,
+    row(id("split-right"), "Split Right", "⌘\\"),
+    row(id("split-down"), "Split Down"),
+    row(id("zoom-pane"), "Zoom Pane"),
+    row(id("close-pane"), "Close Pane"),
+    LINE,
+    row(null, "Reload", "⌘R"),
+    row(null, "Force Reload", "⇧⌘R"),
+    row(null, "Toggle Developer Tools", "⌥⌘I"),
+    LINE,
+    row(id("actual-size"), "Actual Size", "⌘0"),
+    row(id("zoom-in"), "Zoom In", "⌘+"),
+    row(id("zoom-out"), "Zoom Out", "⌘-"),
+    LINE,
+    row(null, "Toggle Full Screen", "⌃⌘F"),
+  ]),
+  menu("go", "Go", [
+    row(id("go-file"), "Go to File…", "⌘P"),
+    row(id("go-symbol"), "Go to Symbol…", "⇧⌘O"),
+    row(id("go-workspace-symbol"), "Go to Symbol in Workspace…", "⌘T"),
+    row(id("go-line"), "Go to Line…", "⌃G"),
+    LINE,
+    row(id("definition"), "Go to Definition", "F12"),
+    row(id("type-definition"), "Go to Type Definition"),
+    row(id("implementation"), "Go to Implementations", "⌘F12"),
+    row(id("references"), "Find All References", "⇧F12"),
+    row(id("call-hierarchy"), "Show Call Hierarchy"),
+  ]),
+  menu(
+    "file-elsewhere",
+    "File",
+    [...FILE, LINE, row(id("settings"), "Settings…", "Ctrl+,"), row(null, "Exit")].map((one) => (one === LINE ? one : { ...one, keys: one.keys.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+") })),
+    "On Windows and Linux, Settings and Exit are here and Close Window is absent.",
+    false,
+  ),
+];

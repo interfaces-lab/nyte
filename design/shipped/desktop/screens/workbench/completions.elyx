@@ -1,0 +1,57 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-completions scene in kit/scenes/code-language.mjs.
+export codeCompletions = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: "completions.accept-key completions.move-key completions.close-key"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, completionsPick, completionsLink],
+
+  drawn = frame : codeLanguageCode.CodeCompletions {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+completionsPick = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: "completions.pick"},
+  left: 363px, top: 636px, width: 412px, height: 28px
+}
+
+completionsLink = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: "completions.link"},
+  left: 921px, top: 703px, width: 69px, height: 15px
+}
+}
+
+// Written by kit/boards.mjs from the code-completions-list scene in kit/scenes/code-language.mjs.
+codeCompletionsList = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeCompletionsList {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-completions-deprecated scene in kit/scenes/code-language.mjs.
+codeCompletionsDeprecated = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeCompletionsDeprecated {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-completions-empty scene in kit/scenes/code-language.mjs.
+codeCompletionsEmpty = frame {
+  meta: {surface: "desktop-workbench/Completions", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeCompletionsEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

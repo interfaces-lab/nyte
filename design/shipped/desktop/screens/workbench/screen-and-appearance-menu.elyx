@@ -1,0 +1,74 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-screen scene in kit/scenes/code-browser.mjs.
+export browserScreen = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, screenMenuFit, screenMenuPhone, screenMenuSmallPhone, screenMenuTablet, screenMenuLaptop, screenMenuDesktop, screenMenuRotate, screenMenuSystem, screenMenuLight, screenMenuDark],
+
+  drawn = frame : codeBrowserCode.BrowserScreen {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+screenMenuFit = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.fit"},
+  left: 1049px, top: 142px, width: 211px, height: 28px
+}
+
+screenMenuPhone = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.phone"},
+  left: 1049px, top: 170px, width: 211px, height: 28px
+}
+
+screenMenuSmallPhone = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.small-phone"},
+  left: 1049px, top: 198px, width: 211px, height: 28px
+}
+
+screenMenuTablet = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.tablet"},
+  left: 1049px, top: 226px, width: 211px, height: 28px
+}
+
+screenMenuLaptop = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.laptop"},
+  left: 1049px, top: 254px, width: 211px, height: 28px
+}
+
+screenMenuDesktop = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.desktop"},
+  left: 1049px, top: 282px, width: 211px, height: 28px
+}
+
+screenMenuRotate = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.rotate"},
+  left: 1049px, top: 310px, width: 211px, height: 28px
+}
+
+screenMenuSystem = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.system"},
+  left: 1049px, top: 369px, width: 211px, height: 28px
+}
+
+screenMenuLight = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.light"},
+  left: 1049px, top: 397px, width: 211px, height: 28px
+}
+
+screenMenuDark = frame {
+  meta: {surface: "desktop-workbench/Screen and appearance menu", actions: "screen-menu.dark"},
+  left: 1049px, top: 425px, width: 211px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-screen-fit scene in kit/scenes/code-browser.mjs.
+browserScreenFit = frame {
+  doc: "Rotate needs a device.",
+meta: {surface: "desktop-workbench/Screen and appearance menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserScreenFit {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

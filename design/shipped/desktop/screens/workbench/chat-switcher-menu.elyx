@@ -1,0 +1,57 @@
+import "components/code-chat.tsx" as codeChatCode
+import "screens/workbench/folder-chats-list.elyx" as desktopWorkbenchFolderChatsListScreen
+
+// Written by kit/boards.mjs from the code-chat-switcher scene in kit/scenes/code-chat.mjs.
+export codeChatSwitcher = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, chatSwitcherNew, chatSwitcherDraft, chatSwitcherChat, chatSwitcherAll],
+
+  drawn = frame : codeChatCode.CodeChatSwitcher {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+chatSwitcherNew = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: "chat-switcher.new"},
+  left: 954px, top: 47px, width: 249px, height: 28px
+}
+
+chatSwitcherDraft = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: "chat-switcher.draft"},
+  left: 954px, top: 97px, width: 249px, height: 28px
+}
+
+chatSwitcherChat = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: "chat-switcher.chat"},
+  left: 954px, top: 175px, width: 249px, height: 28px
+}
+
+chatSwitcherAll = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: "chat-switcher.all"},
+  connections: {target: desktopWorkbenchFolderChatsListScreen.codeChatList},
+left: 954px, top: 287px, width: 249px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-chat-switcher-no-drafts scene in kit/scenes/code-chat.mjs.
+codeChatSwitcherNoDrafts = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeChatCode.CodeChatSwitcherNoDrafts {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-chat-switcher-no-chats scene in kit/scenes/code-chat.mjs.
+codeChatSwitcherNoChats = frame {
+  meta: {surface: "desktop-workbench/Chat switcher menu", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeChatCode.CodeChatSwitcherNoChats {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

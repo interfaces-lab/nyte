@@ -1,0 +1,114 @@
+import "components/code-editor.tsx" as codeEditorCode
+
+// Written by kit/boards.mjs from the code-find scene in kit/scenes/code-editor.mjs.
+export codeFind = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeFindToggleReplace, codeFindQuery, codeFindCase, codeFindWord, codeFindRegex, codeFindPrevious, codeFindNext, codeFindClose, codeFindReplaceText, codeFindReplaceOne, codeFindReplaceAll],
+
+  drawn = frame : codeEditorCode.CodeFind {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeFindToggleReplace = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.toggle-replace"},
+  left: 820px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindQuery = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.query"},
+  left: 856px, top: 82px, width: 158px, height: 28px
+}
+
+codeFindCase = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.case"},
+  left: 1020px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindWord = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.word"},
+  left: 1045px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindRegex = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.regex"},
+  left: 1070px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindPrevious = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.previous"},
+  left: 1161px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindNext = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.next"},
+  left: 1186px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindClose = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.close"},
+  left: 1211px, top: 84px, width: 24px, height: 24px
+}
+
+codeFindReplaceText = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.replace-text"},
+  left: 856px, top: 114px, width: 234px, height: 28px
+}
+
+codeFindReplaceOne = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.replace-one"},
+  left: 1100px, top: 116px, width: 66px, height: 24px
+}
+
+codeFindReplaceAll = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: "code-find.replace-all"},
+  left: 1167px, top: 116px, width: 85px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-find-only scene in kit/scenes/code-editor.mjs.
+codeFindOnly = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeFindOnly {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-find-empty scene in kit/scenes/code-editor.mjs.
+codeFindEmpty = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeFindEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-find-no-results scene in kit/scenes/code-editor.mjs.
+codeFindNoResults = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeFindNoResults {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-find-invalid-pattern scene in kit/scenes/code-editor.mjs.
+codeFindInvalidPattern = frame {
+  meta: {surface: "desktop-workbench/Code find bar", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeFindInvalidPattern {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

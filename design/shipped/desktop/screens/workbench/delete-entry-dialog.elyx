@@ -1,0 +1,51 @@
+import "components/code-explorer.tsx" as codeExplorerCode
+
+// Written by kit/boards.mjs from the code-delete-entry scene in kit/scenes/code-explorer.mjs.
+export codeDeleteEntry = frame {
+  meta: {surface: "desktop-workbench/Delete entry dialog", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, deleteEntryDontAsk, deleteEntryCancel, deleteEntryConfirm],
+
+  drawn = frame : codeExplorerCode.CodeDeleteEntry {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+deleteEntryDontAsk = frame {
+  meta: {surface: "desktop-workbench/Delete entry dialog", actions: "delete-entry.dont-ask"},
+  left: 437px, top: 402px, width: 14px, height: 14px
+}
+
+deleteEntryCancel = frame {
+  meta: {surface: "desktop-workbench/Delete entry dialog", actions: "delete-entry.cancel"},
+  left: 432px, top: 439px, width: 204px, height: 28px
+}
+
+deleteEntryConfirm = frame {
+  meta: {surface: "desktop-workbench/Delete entry dialog", actions: "delete-entry.confirm"},
+  left: 644px, top: 439px, width: 204px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-delete-entry-folder scene in kit/scenes/code-explorer.mjs.
+codeDeleteEntryFolder = frame {
+  meta: {surface: "desktop-workbench/Delete entry dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeDeleteEntryFolder {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-delete-entry-failed scene in kit/scenes/code-explorer.mjs.
+codeDeleteEntryFailed = frame {
+  doc: "The dialog has already closed when a delete fails.",
+meta: {surface: "desktop-workbench/Delete entry dialog", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeExplorerCode.CodeDeleteEntryFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,38 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-parameters scene in kit/scenes/code-language.mjs.
+export codeParameters = frame {
+  meta: {surface: "desktop-workbench/Parameter hints", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, parametersPrevious, parametersNext, parametersLink],
+
+  drawn = frame : codeLanguageCode.CodeParameters {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+parametersPrevious = frame {
+  meta: {surface: "desktop-workbench/Parameter hints", actions: "parameters.previous"},
+  left: 497px, top: 207px, width: 16px, height: 16px
+}
+
+parametersNext = frame {
+  meta: {surface: "desktop-workbench/Parameter hints", actions: "parameters.next"},
+  left: 543px, top: 207px, width: 16px, height: 16px
+}
+
+parametersLink = frame {
+  meta: {surface: "desktop-workbench/Parameter hints", actions: "parameters.link"},
+  left: 613px, top: 277px, width: 126px, height: 15px
+}
+}
+
+// Written by kit/boards.mjs from the code-parameters-one scene in kit/scenes/code-language.mjs.
+codeParametersOne = frame {
+  meta: {surface: "desktop-workbench/Parameter hints", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeParametersOne {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

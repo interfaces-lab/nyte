@@ -1,0 +1,38 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-downloads scene in kit/scenes/code-browser.mjs.
+export browserDownloads = frame {
+  meta: {surface: "desktop-workbench/Downloads bar", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, downloadsCancel, downloadsReveal, downloadsDismiss],
+
+  drawn = frame : codeBrowserCode.BrowserDownloads {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+downloadsCancel = frame {
+  meta: {surface: "desktop-workbench/Downloads bar", actions: "downloads.cancel"},
+  left: 1203px, top: 86px, width: 59px, height: 24px
+}
+
+downloadsReveal = frame {
+  meta: {surface: "desktop-workbench/Downloads bar", actions: "downloads.reveal"},
+  left: 1206px, top: 118px, width: 24px, height: 24px
+}
+
+downloadsDismiss = frame {
+  meta: {surface: "desktop-workbench/Downloads bar", actions: "downloads.dismiss"},
+  left: 1238px, top: 118px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-downloads-stopped scene in kit/scenes/code-browser.mjs.
+browserDownloadsStopped = frame {
+  meta: {surface: "desktop-workbench/Downloads bar", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserDownloadsStopped {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

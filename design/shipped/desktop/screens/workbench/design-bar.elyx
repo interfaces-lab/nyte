@@ -1,0 +1,78 @@
+import "components/code-browser.tsx" as codeBrowserCode
+import "screens/workbench/page-comment-popover.elyx" as desktopWorkbenchPageCommentPopoverScreen
+import "screens/workbench/screen-and-appearance-menu.elyx" as desktopWorkbenchScreenAndAppearanceMenuScreen
+
+// Written by kit/boards.mjs from the browser-design scene in kit/scenes/code-browser.mjs.
+export browserDesign = frame {
+  doc: "The page draws the outlines, rulers and grid itself.",
+meta: {surface: "desktop-workbench/Design bar", actions: "design.pick design.parent-key design.exit-key"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, designExit, designXray, designRulers, designGrid, designContrast, designComment, designDevice],
+
+  drawn = frame : codeBrowserCode.BrowserDesign {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+designExit = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.exit"},
+  left: 690px, top: 86px, width: 24px, height: 24px
+}
+
+designXray = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.xray"},
+  left: 839px, top: 86px, width: 68px, height: 24px
+}
+
+designRulers = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.rulers"},
+  left: 911px, top: 86px, width: 73px, height: 24px
+}
+
+designGrid = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.grid"},
+  left: 988px, top: 86px, width: 60px, height: 24px
+}
+
+designContrast = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.contrast"},
+  left: 1052px, top: 86px, width: 87px, height: 24px
+}
+
+designComment = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.comment"},
+  connections: {target: desktopWorkbenchPageCommentPopoverScreen.browserComment},
+left: 1144px, top: 86px, width: 94px, height: 24px
+}
+
+designDevice = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.device"},
+  connections: {target: desktopWorkbenchScreenAndAppearanceMenuScreen.browserScreen},
+left: 1242px, top: 86px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-design-comment-on scene in kit/scenes/code-browser.mjs.
+browserDesignCommentOn = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserDesignCommentOn {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-design-emulation-only scene in kit/scenes/code-browser.mjs.
+browserDesignEmulationOnly = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, designExit],
+
+  drawn = frame : codeBrowserCode.BrowserDesignEmulationOnly {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+designExit = frame {
+  meta: {surface: "desktop-workbench/Design bar", actions: "design.exit"},
+  left: 690px, top: 86px, width: 24px, height: 24px
+}
+}

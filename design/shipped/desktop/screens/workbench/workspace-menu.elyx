@@ -1,0 +1,49 @@
+import "components/code-window.tsx" as codeWindowCode
+import "screens/workbench/command-menu.elyx" as desktopWorkbenchCommandMenuScreen
+
+// Written by kit/boards.mjs from the code-workspace-menu scene in kit/scenes/code-window.mjs.
+export codeWorkspaceMenu = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, workspaceMenuOpenFolder, workspaceMenuCommands, workspaceMenuSettings],
+
+  drawn = frame : codeWindowCode.CodeWorkspaceMenu {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+workspaceMenuOpenFolder = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: "workspace-menu.open-folder"},
+  left: 14px, top: 80px, width: 188px, height: 28px
+}
+
+workspaceMenuCommands = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: "workspace-menu.commands"},
+  connections: {target: desktopWorkbenchCommandMenuScreen.codeCommand},
+left: 14px, top: 108px, width: 188px, height: 28px
+}
+
+workspaceMenuSettings = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: "workspace-menu.settings"},
+  left: 14px, top: 136px, width: 188px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-workspace-menu-no-host scene in kit/scenes/code-window.mjs.
+codeWorkspaceMenuNoHost = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, workspaceMenuCommands, workspaceMenuSettings],
+
+  drawn = frame : codeWindowCode.CodeWorkspaceMenuNoHost {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+workspaceMenuCommands = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: "workspace-menu.commands"},
+  connections: {target: desktopWorkbenchCommandMenuScreen.codeCommand},
+left: 14px, top: 80px, width: 188px, height: 28px
+}
+
+workspaceMenuSettings = frame {
+  meta: {surface: "desktop-workbench/Workspace menu", actions: "workspace-menu.settings"},
+  left: 14px, top: 108px, width: 188px, height: 28px
+}
+}

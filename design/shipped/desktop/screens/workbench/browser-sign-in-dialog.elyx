@@ -1,0 +1,48 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-login scene in kit/scenes/code-browser.mjs.
+export browserLogin = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserLoginUsername, browserLoginPassword, browserLoginShowPassword, browserLoginCancel, browserLoginSubmit],
+
+  drawn = frame : codeBrowserCode.BrowserLogin {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+browserLoginUsername = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: "browser-login.username"},
+  left: 474px, top: 394px, width: 334px, height: 28px
+}
+
+browserLoginPassword = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: "browser-login.password"},
+  left: 474px, top: 452px, width: 304px, height: 28px
+}
+
+browserLoginShowPassword = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: "browser-login.show-password"},
+  left: 784px, top: 454px, width: 24px, height: 24px
+}
+
+browserLoginCancel = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: "browser-login.cancel"},
+  left: 466px, top: 490px, width: 170px, height: 28px
+}
+
+browserLoginSubmit = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: "browser-login.submit"},
+  left: 644px, top: 490px, width: 170px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-login-plain scene in kit/scenes/code-browser.mjs.
+browserLoginPlain = frame {
+  meta: {surface: "desktop-workbench/Browser sign-in dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserLoginPlain {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,72 @@
+import "components/code-editor.tsx" as codeEditorCode
+import "screens/workbench/code-intelligence.elyx" as desktopWorkbenchCodeIntelligenceScreen
+
+// Written by kit/boards.mjs from the code-document scene in kit/scenes/code-editor.mjs.
+export codeDocument = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeDocumentEdit],
+
+  drawn = frame : codeEditorCode.CodeDocument {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeDocumentEdit = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: "code-document.edit"},
+  connections: {target: desktopWorkbenchCodeIntelligenceScreen.codeIntelligence},
+left: 250px, top: 70px, width: 1022px, height: 706px
+}
+}
+
+// Written by kit/boards.mjs from the code-document-loading scene in kit/scenes/code-editor.mjs.
+codeDocumentLoading = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeDocumentLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-document-error scene in kit/scenes/code-editor.mjs.
+codeDocumentError = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeDocumentRetry],
+
+  drawn = frame : codeEditorCode.CodeDocumentError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeDocumentRetry = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: "code-document.retry"},
+  left: 723px, top: 436px, width: 76px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the code-document-markdown scene in kit/scenes/code-editor.mjs.
+codeDocumentMarkdown = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, codeDocumentMarkdownLink],
+
+  drawn = frame : codeEditorCode.CodeDocumentMarkdown {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+codeDocumentMarkdownLink = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: "code-document.markdown-link"},
+  left: 530px, top: 346px, width: 72px, height: 23px
+}
+}
+
+// Written by kit/boards.mjs from the code-document-markdown-source scene in kit/scenes/code-editor.mjs.
+codeDocumentMarkdownSource = frame {
+  meta: {surface: "desktop-workbench/Code document", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeDocumentMarkdownSource {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

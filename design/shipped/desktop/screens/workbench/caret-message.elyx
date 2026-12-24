@@ -1,0 +1,37 @@
+import "components/code-language.tsx" as codeLanguageCode
+
+// Written by kit/boards.mjs from the code-message scene in kit/scenes/code-language.mjs.
+export codeMessage = frame {
+  meta: {surface: "desktop-workbench/Caret message", actions: "caret-message.close"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeMessage {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-message-empty scene in kit/scenes/code-language.mjs.
+codeMessageEmpty = frame {
+  meta: {surface: "desktop-workbench/Caret message", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeMessageEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-message-error scene in kit/scenes/code-language.mjs.
+codeMessageError = frame {
+  meta: {surface: "desktop-workbench/Caret message", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeMessageError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

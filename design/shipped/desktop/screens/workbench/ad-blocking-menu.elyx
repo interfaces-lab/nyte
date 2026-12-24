@@ -1,0 +1,57 @@
+import "components/code-browser.tsx" as codeBrowserCode
+
+// Written by kit/boards.mjs from the browser-shield scene in kit/scenes/code-browser.mjs.
+export browserShield = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, shieldSite, shieldEverywhere],
+
+  drawn = frame : codeBrowserCode.BrowserShield {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+shieldSite = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: "shield.site"},
+  left: 938px, top: 108px, width: 248px, height: 28px
+}
+
+shieldEverywhere = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: "shield.everywhere"},
+  left: 938px, top: 145px, width: 248px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the browser-shield-paused scene in kit/scenes/code-browser.mjs.
+browserShieldPaused = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserShieldPaused {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-shield-off scene in kit/scenes/code-browser.mjs.
+browserShieldOff = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserShieldOff {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the browser-shield-unavailable scene in kit/scenes/code-browser.mjs.
+browserShieldUnavailable = frame {
+  meta: {surface: "desktop-workbench/Ad blocking menu", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserShieldUnavailable {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

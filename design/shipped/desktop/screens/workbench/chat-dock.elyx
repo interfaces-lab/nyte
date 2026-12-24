@@ -1,0 +1,69 @@
+import "components/code-chat.tsx" as codeChatCode
+import "screens/workbench/chat-switcher-menu.elyx" as desktopWorkbenchChatSwitcherMenuScreen
+
+// Written by kit/boards.mjs from the code-chat-dock scene in kit/scenes/code-chat.mjs.
+export codeChatDock = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, dockSwitch, dockOpenNyte, dockClose, dockResize],
+
+  drawn = frame : codeChatCode.CodeChatDock {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+dockSwitch = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: "dock.switch"},
+  connections: {target: desktopWorkbenchChatSwitcherMenuScreen.codeChatSwitcher},
+left: 1185px, top: 13px, width: 24px, height: 24px
+}
+
+dockOpenNyte = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: "dock.open-nyte"},
+  left: 1211px, top: 13px, width: 24px, height: 24px
+}
+
+dockClose = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: "dock.close"},
+  left: 1237px, top: 13px, width: 24px, height: 24px
+}
+
+dockResize = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: "dock.resize"},
+  left: 816px, top: 8px, width: 8px, height: 768px
+}
+}
+
+// Written by kit/boards.mjs from the code-chat-dock-new-chat scene in kit/scenes/code-chat.mjs.
+codeChatDockNewChat = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeChatCode.CodeChatDockNewChat {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-chat-dock-offline scene in kit/scenes/code-chat.mjs.
+codeChatDockOffline = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeChatCode.CodeChatDockOffline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-chat-dock-file-outside scene in kit/scenes/code-chat.mjs.
+codeChatDockFileOutside = frame {
+  meta: {surface: "desktop-workbench/Chat dock", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeChatCode.CodeChatDockFileOutside {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

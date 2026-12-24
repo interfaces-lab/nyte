@@ -1,0 +1,276 @@
+import "components/code-browser.tsx" as codeBrowserCode
+import "screens/workbench/bookmark-bar.elyx" as desktopWorkbenchBookmarkBarScreen
+import "screens/workbench/clear-browsing-data-dialog.elyx" as desktopWorkbenchClearBrowsingDataDialogScreen
+
+// Written by kit/boards.mjs from the browser-menu scene in kit/scenes/code-browser.mjs.
+export browserMenu = frame {
+  doc: "Drawn by macOS.",
+meta: {surface: "desktop-workbench/Browser actions menu", actions: ""},
+  left: 0px, top: 0px, width: 320px, height: 355px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserMenuChatScreenshot, browserMenuChatConsole, browserMenuScreenshot, browserMenuHardReload, browserMenuCopyUrl, browserMenuBookmarks, browserMenuCloseTabs, browserMenuClearHistory, browserMenuClearCookies, browserMenuClearCache],
+
+  drawn = frame : codeBrowserCode.BrowserMenu {left: 0px, top: 0px, width: 320px, height: 355px}
+
+browserMenuChatScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-screenshot"},
+  left: 30px, top: 30px, width: 248px, height: 24px
+}
+
+browserMenuChatConsole = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-console"},
+  left: 30px, top: 54px, width: 248px, height: 24px
+}
+
+browserMenuScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.screenshot"},
+  left: 30px, top: 89px, width: 248px, height: 24px
+}
+
+browserMenuHardReload = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.hard-reload"},
+  left: 30px, top: 124px, width: 248px, height: 24px
+}
+
+browserMenuCopyUrl = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.copy-url"},
+  left: 30px, top: 148px, width: 248px, height: 24px
+}
+
+browserMenuBookmarks = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.bookmarks"},
+  connections: {target: desktopWorkbenchBookmarkBarScreen.browserBookmarks},
+left: 30px, top: 183px, width: 248px, height: 24px
+}
+
+browserMenuCloseTabs = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.close-tabs"},
+  left: 30px, top: 218px, width: 248px, height: 24px
+}
+
+browserMenuClearHistory = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-history"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 253px, width: 248px, height: 24px
+}
+
+browserMenuClearCookies = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cookies"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 277px, width: 248px, height: 24px
+}
+
+browserMenuClearCache = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cache"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 301px, width: 248px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-menu-blank-page scene in kit/scenes/code-browser.mjs.
+browserMenuBlankPage = frame {
+  doc: "With no page open.",
+meta: {surface: "desktop-workbench/Browser actions menu", actions: ""},
+  left: 0px, top: 675px, width: 320px, height: 355px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserMenuChatScreenshot, browserMenuChatConsole, browserMenuScreenshot, browserMenuHardReload, browserMenuCopyUrl, browserMenuBookmarks, browserMenuCloseTabs, browserMenuClearHistory, browserMenuClearCookies, browserMenuClearCache],
+
+  drawn = frame : codeBrowserCode.BrowserMenuBlankPage {left: 0px, top: 0px, width: 320px, height: 355px}
+
+browserMenuChatScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-screenshot"},
+  left: 30px, top: 30px, width: 248px, height: 24px
+}
+
+browserMenuChatConsole = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-console"},
+  left: 30px, top: 54px, width: 248px, height: 24px
+}
+
+browserMenuScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.screenshot"},
+  left: 30px, top: 89px, width: 248px, height: 24px
+}
+
+browserMenuHardReload = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.hard-reload"},
+  left: 30px, top: 124px, width: 248px, height: 24px
+}
+
+browserMenuCopyUrl = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.copy-url"},
+  left: 30px, top: 148px, width: 248px, height: 24px
+}
+
+browserMenuBookmarks = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.bookmarks"},
+  connections: {target: desktopWorkbenchBookmarkBarScreen.browserBookmarks},
+left: 30px, top: 183px, width: 248px, height: 24px
+}
+
+browserMenuCloseTabs = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.close-tabs"},
+  left: 30px, top: 218px, width: 248px, height: 24px
+}
+
+browserMenuClearHistory = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-history"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 253px, width: 248px, height: 24px
+}
+
+browserMenuClearCookies = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cookies"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 277px, width: 248px, height: 24px
+}
+
+browserMenuClearCache = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cache"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 301px, width: 248px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-menu-no-console scene in kit/scenes/code-browser.mjs.
+browserMenuNoConsole = frame {
+  doc: "The page has logged nothing.",
+meta: {surface: "desktop-workbench/Browser actions menu", actions: ""},
+  left: 0px, top: 1350px, width: 320px, height: 355px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserMenuChatScreenshot, browserMenuChatConsole, browserMenuScreenshot, browserMenuHardReload, browserMenuCopyUrl, browserMenuBookmarks, browserMenuCloseTabs, browserMenuClearHistory, browserMenuClearCookies, browserMenuClearCache],
+
+  drawn = frame : codeBrowserCode.BrowserMenuNoConsole {left: 0px, top: 0px, width: 320px, height: 355px}
+
+browserMenuChatScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-screenshot"},
+  left: 30px, top: 30px, width: 248px, height: 24px
+}
+
+browserMenuChatConsole = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-console"},
+  left: 30px, top: 54px, width: 248px, height: 24px
+}
+
+browserMenuScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.screenshot"},
+  left: 30px, top: 89px, width: 248px, height: 24px
+}
+
+browserMenuHardReload = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.hard-reload"},
+  left: 30px, top: 124px, width: 248px, height: 24px
+}
+
+browserMenuCopyUrl = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.copy-url"},
+  left: 30px, top: 148px, width: 248px, height: 24px
+}
+
+browserMenuBookmarks = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.bookmarks"},
+  connections: {target: desktopWorkbenchBookmarkBarScreen.browserBookmarks},
+left: 30px, top: 183px, width: 248px, height: 24px
+}
+
+browserMenuCloseTabs = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.close-tabs"},
+  left: 30px, top: 218px, width: 248px, height: 24px
+}
+
+browserMenuClearHistory = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-history"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 253px, width: 248px, height: 24px
+}
+
+browserMenuClearCookies = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cookies"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 277px, width: 248px, height: 24px
+}
+
+browserMenuClearCache = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cache"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 301px, width: 248px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-menu-bookmarks-shown scene in kit/scenes/code-browser.mjs.
+browserMenuBookmarksShown = frame {
+  doc: "With the bookmark bar on.",
+meta: {surface: "desktop-workbench/Browser actions menu", actions: ""},
+  left: 0px, top: 2025px, width: 320px, height: 355px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, browserMenuChatScreenshot, browserMenuChatConsole, browserMenuScreenshot, browserMenuHardReload, browserMenuCopyUrl, browserMenuBookmarks, browserMenuCloseTabs, browserMenuClearHistory, browserMenuClearCookies, browserMenuClearCache],
+
+  drawn = frame : codeBrowserCode.BrowserMenuBookmarksShown {left: 0px, top: 0px, width: 320px, height: 355px}
+
+browserMenuChatScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-screenshot"},
+  left: 30px, top: 30px, width: 248px, height: 24px
+}
+
+browserMenuChatConsole = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.chat-console"},
+  left: 30px, top: 54px, width: 248px, height: 24px
+}
+
+browserMenuScreenshot = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.screenshot"},
+  left: 30px, top: 89px, width: 248px, height: 24px
+}
+
+browserMenuHardReload = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.hard-reload"},
+  left: 30px, top: 124px, width: 248px, height: 24px
+}
+
+browserMenuCopyUrl = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.copy-url"},
+  left: 30px, top: 148px, width: 248px, height: 24px
+}
+
+browserMenuBookmarks = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.bookmarks"},
+  connections: {target: desktopWorkbenchBookmarkBarScreen.browserBookmarks},
+left: 30px, top: 183px, width: 248px, height: 24px
+}
+
+browserMenuCloseTabs = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.close-tabs"},
+  left: 30px, top: 218px, width: 248px, height: 24px
+}
+
+browserMenuClearHistory = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-history"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 253px, width: 248px, height: 24px
+}
+
+browserMenuClearCookies = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cookies"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 277px, width: 248px, height: 24px
+}
+
+browserMenuClearCache = frame {
+  meta: {surface: "desktop-workbench/Browser actions menu", actions: "browser-menu.clear-cache"},
+  connections: {target: desktopWorkbenchClearBrowsingDataDialogScreen.browserClearHistory},
+left: 30px, top: 301px, width: 248px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the browser-menu-no-chat scene in kit/scenes/code-browser.mjs.
+browserMenuNoChat = frame {
+  doc: "What a chat row does when no chat is open.",
+meta: {surface: "desktop-workbench/Browser actions menu", actions: ""},
+  left: 0px, top: 2700px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeBrowserCode.BrowserMenuNoChat {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,65 @@
+import "components/code-language.tsx" as codeLanguageCode
+import "screens/workbench/caret-message.elyx" as desktopWorkbenchCaretMessageScreen
+import "screens/workbench/code-actions-menu.elyx" as desktopWorkbenchCodeActionsMenuScreen
+
+// Written by kit/boards.mjs from the code-hover scene in kit/scenes/code-language.mjs.
+export codeHover = frame {
+  doc: "A link to a file loses its address here, so only web links open.",
+meta: {surface: "desktop-workbench/Hover card", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, hoverLink],
+
+  drawn = frame : codeLanguageCode.CodeHover {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+hoverLink = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: "hover.link"},
+  left: 425px, top: 576px, width: 69px, height: 15px
+}
+}
+
+// Written by kit/boards.mjs from the code-hover-diagnostics scene in kit/scenes/code-language.mjs.
+codeHoverDiagnostics = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, hoverFix, hoverMoreFixes],
+
+  drawn = frame : codeLanguageCode.CodeHoverDiagnostics {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+hoverFix = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: "hover.fix"},
+  connections: {target: desktopWorkbenchCaretMessageScreen.codeMessage},
+left: 421px, top: 681px, width: 134px, height: 20px
+}
+
+hoverMoreFixes = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: "hover.more-fixes"},
+  connections: {target: desktopWorkbenchCodeActionsMenuScreen.codeActions},
+left: 751px, top: 681px, width: 86px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the code-hover-checking-fixes scene in kit/scenes/code-language.mjs.
+codeHoverCheckingFixes = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeHoverCheckingFixes {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-hover-applying scene in kit/scenes/code-language.mjs.
+codeHoverApplying = frame {
+  meta: {surface: "desktop-workbench/Hover card", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeLanguageCode.CodeHoverApplying {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

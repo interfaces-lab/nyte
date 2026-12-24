@@ -1,0 +1,72 @@
+import "components/code-editor.tsx" as codeEditorCode
+
+// Written by kit/boards.mjs from the code-problems scene in kit/scenes/code-editor.mjs.
+export codeProblems = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, problemsAll, problemsErrors, problemsWarnings, problemsHide, problemsGo],
+
+  drawn = frame : codeEditorCode.CodeProblems {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+problemsAll = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: "problems.all"},
+  left: 328px, top: 562px, width: 48px, height: 24px
+}
+
+problemsErrors = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: "problems.errors"},
+  left: 377px, top: 562px, width: 70px, height: 24px
+}
+
+problemsWarnings = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: "problems.warnings"},
+  left: 448px, top: 562px, width: 91px, height: 24px
+}
+
+problemsHide = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: "problems.hide"},
+  left: 1242px, top: 562px, width: 24px, height: 24px
+}
+
+problemsGo = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: "problems.go"},
+  left: 260px, top: 598px, width: 1002px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the code-problems-empty scene in kit/scenes/code-editor.mjs.
+codeProblemsEmpty = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeProblemsEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-problems-no-errors scene in kit/scenes/code-editor.mjs.
+codeProblemsNoErrors = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeProblemsNoErrors {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the code-problems-no-warnings scene in kit/scenes/code-editor.mjs.
+codeProblemsNoWarnings = frame {
+  meta: {surface: "desktop-workbench/Problems panel", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : codeEditorCode.CodeProblemsNoWarnings {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
