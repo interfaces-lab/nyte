@@ -85,6 +85,10 @@ type server struct {
 	// uncoded is what the server writes as the code of a finding it has no
 	// code for, which says nothing of the finding. An answer leaves it out.
 	uncoded string
+	// unparsed is the source of the error the server finds in a file it
+	// can't parse. It offers nothing to do to all of such a file, and
+	// answers as it does for one with nothing to change.
+	unparsed string
 }
 
 // An Operation is how a server carries out an operation that changes code,
@@ -188,6 +192,7 @@ var servers = []server{
 		// source, and the analyzer's category for it as its code: default
 		// where the analyzer has none.
 		uncoded:  "default",
+		unparsed: "syntax",
 		places:   placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
 		views:    viewing{command: "gopls.views", id: "ID"},
 		options:  jsontext.Value(goplsSettings),

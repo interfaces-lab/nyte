@@ -340,15 +340,44 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 	return q.perform(doing{server: server, file: file, at: where, row: server.Operation("fix"), chosen: p.chosen, findings: findings, about: about}, p.planParams)
 }
 
+// unparsed is what a provider finds in the way of parsing a file, where its
+// row says how it names that. It is empty for a file it parses, and for one
+// it says nothing about.
+func (q *query) unparsed(server *language.Server, file string) (string, error) {
+	if server.Unparsed() == "" || !server.Pulls(file) {
+		return "", nil
+	}
+	items, _, err := q.pulled(server, file)
+	if err != nil {
+		return "", err
+	}
+	for _, raw := range items {
+		var item struct {
+			Range   span   `json:"range"`
+			Source  string `json:"source"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.shown(file), err)
+		}
+		if item.Source == server.Unparsed() {
+			return fmt.Sprintf("%s: %d:%d: %s", server.Name(), item.Range.Start.Line+1, item.Range.Start.Character+1, brief(item.Message)), nil
+		}
+	}
+	return "", nil
+}
+
 // one is the edit a provider makes for one file of a sweep: none where it
-// offers no action there, and otherwise the edit or why there is none.
+// offers no action there and the file is as it should be, and otherwise the
+// edit or why there is none.
 func (q *query) one(d doing) (*language.Edit, string, error) {
 	edit, stopped, err := q.made(&d)
 	switch {
 	case err != nil || stopped == nil:
 		return edit, "", err
 	case stopped.nothing:
-		return nil, "", nil
+		why, err := q.unparsed(d.server, d.file)
+		return nil, why, err
 	}
 	return nil, stopped.Answer.Reason, nil
 }

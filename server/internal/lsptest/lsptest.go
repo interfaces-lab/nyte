@@ -13,6 +13,8 @@
 //	is <name>         is a use that makes the class above a kind of it
 //	warn <text>       is a warning, and note <text> a hint
 //	bad <text>        is an error at the start of the line, with the code bad
+//	unparsed <text>   is an error of the source syntax there, as gopls has one
+//	                  in a file it can't parse
 //
 // and anything else is prose. A use of what nothing declares is an error. A
 // call of a name that ends in ! is a call through a value: the server names
@@ -415,6 +417,10 @@ func (f *fake) diagnose(file string) []any {
 		}
 		if text, ok := strings.CutPrefix(line, "bad "); ok {
 			finding(n, 0, 0, 1, "bad", text)
+		}
+		if text, ok := strings.CutPrefix(line, "unparsed "); ok {
+			at := point{n, 0}
+			found = append(found, map[string]any{"range": span{Start: at, End: at}, "severity": 1, "source": "syntax", "message": text})
 		}
 	}
 	for _, w := range f.words(file) {
