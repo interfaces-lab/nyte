@@ -14,6 +14,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 // read is the text of each of a tree's files, as it is on disk.
@@ -37,7 +38,7 @@ func TestRenameMakesTheEditOrPlansItAsADiffGitApplies(t *testing.T) {
 	planned, renamed := gittest.New(t).Dir, gittest.New(t).Dir
 	for _, repo := range []string{planned, renamed} {
 		writeTree(t, repo, hosts)
-		languageServer(t, repo)
+		lsptest.Install(t, repo, "typescript-language-server")
 	}
 	home := serve(t)
 	after := map[string]string{
@@ -97,7 +98,7 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 	files := map[string]string{"host.ts": "def host\nuse host\n", "notes.ts": "the host is only written about here\n"}
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, files)
-	languageServer(t, repo, "NYTE_TEST_LACKS=definitionProvider")
+	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
 	home := serve(t)
 
 	stdout, stderr, code := runIn(t, repo, home, "code", "rename", "host", "guest")
@@ -123,7 +124,7 @@ func TestARenameWhoseAnswerIsLostPointsAtWhatChanged(t *testing.T) {
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
 	hung := filepath.Join(t.TempDir(), "hung")
-	languageServer(t, repo, "NYTE_TEST_HANGS=textDocument/rename", "NYTE_TEST_HUNG="+hung)
+	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_HANGS=textDocument/rename", "NYTE_TEST_HUNG="+hung)
 
 	// This server is killed, so it is not one serve starts.
 	home := shortHome(t, "nl-")

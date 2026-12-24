@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -181,7 +182,7 @@ func typescriptProject(t *testing.T, tree map[string]string) string {
 		t.Skip("this machine has no node")
 	}
 	dir := repository(t, tree)
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +369,7 @@ func offlineModules(t *testing.T, environment ...string) string {
 		"go.sum":  "golang.org/x/sync v0.1.0 h1:wsuoTGHzEhffawBOhz5CYhcrV4IdKZbEyZjBMuTp12o=\ngolang.org/x/sync v0.1.0/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=\ngolang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=\ngolang.org/x/text v0.3.0/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=\n",
 		"main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"golang.org/x/text/language\"\n)\n\nfunc main() {\n\ttags, _, err := language.ParseAcceptLanguage(os.Args[1])\n\tfmt.Println(tags, err)\n}\n",
 	})
-	fakeServer(t, dir, "gopls")
+	lsptest.Install(t, dir, "gopls")
 	env := append([]string{"GOPROXY=file://" + cache, "GOSUMDB=off", "GOVULNDB=file://" + database}, environment...)
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "gopls"), []byte("#!/bin/sh\n"+strings.Join(env, " ")+" exec '"+gopls+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)

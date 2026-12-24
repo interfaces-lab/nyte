@@ -572,6 +572,8 @@ linters:
         text: G204|G702|G703
       - path: gittest/
         linters: [gosec]
+      - path: lsptest/
+        linters: [gosec]
       - path: workspace/git\.go
         linters: [gosec]
         text: G204|G702

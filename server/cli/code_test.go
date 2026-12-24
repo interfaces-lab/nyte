@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 // hosts is a repository of two folders: lib declares host and a class, app
@@ -59,7 +60,7 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {
@@ -127,7 +128,7 @@ func TestANameSeveralSymbolsShareIsRefusedWithEachOnItsOwnLine(t *testing.T) {
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	stdout, stderr, code := runIn(t, app, home, "code", "refs", "host")
@@ -162,10 +163,10 @@ func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 
 	partial := gittest.New(t).Dir
 	writeTree(t, partial, map[string]string{"host.ts": "def host\nuse host\n", "notes.ts": "the host is only written about here\n"})
-	languageServer(t, partial, "NYTE_TEST_LACKS=definitionProvider")
+	lsptest.Install(t, partial, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
 	lacking := gittest.New(t).Dir
 	writeTree(t, lacking, hosts)
-	languageServer(t, lacking, "NYTE_TEST_LACKS=referencesProvider")
+	lsptest.Install(t, lacking, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
 	home := serve(t)
 
 	stdout, stderr, code := runIn(t, partial, home, "code", "refs", "host")
@@ -212,7 +213,7 @@ func TestMoreThanAHundredRowsAreCutAndTheLastLineSaysSo(t *testing.T) {
 		"many.ts": "def host\n" + strings.Repeat("use host\n", 150),
 		"deep.ts": strings.Repeat("class Box\n"+strings.Repeat("  def open\n", 60), 3),
 	})
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home := serve(t)
 
 	for _, tc := range []struct {
@@ -272,10 +273,10 @@ func TestCallsAndTypesPrintEachRowWithWhatItIsToTheSymbol(t *testing.T) {
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, shapes)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	flat := gittest.New(t).Dir
 	writeTree(t, flat, shapes)
-	languageServer(t, flat, "NYTE_TEST_LACKS=typeHierarchyProvider")
+	lsptest.Install(t, flat, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {

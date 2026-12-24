@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -44,7 +45,7 @@ var breaks = map[string]string{
 func TestACheckOfAFolderFindsWhatACheckOfAFileDoesNot(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, breaks)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	check := func(with params) checked {
 		t.Helper()
@@ -124,8 +125,8 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "opened")
 	// Neither names a diagnosticProvider. The row for gopls says it answers
 	// for Go files all the same.
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
 	owner := nytetest.New(t).Owner()
 	check := func(paths ...string) checked {
 		t.Helper()
@@ -187,7 +188,7 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 		"go/tagged/main.go": "//go:build special\n\npackage main\n\nfunc main() { helper() }\n",
 		"go/tagged/help.go": "//go:build special\n\npackage main\n\nfunc helper() {}\n",
 	})
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
 		"tools/gen_tagged.go":   "use nothing\n",
 	})
 	log := filepath.Join(t.TempDir(), "opened")
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
 	owner := nytetest.New(t).Owner()
 
 	first := owner.Call("code.check", params{"folder": dir})
@@ -308,7 +309,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 		"vendor/c/three.h":        "use nothing\n",
 		"vendor/c/d/four.h":       "use nothing\n",
 	})
-	fakeServer(t, dir, "clangd", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_PUBLISHES=1")
+	lsptest.Install(t, dir, "clangd", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_PUBLISHES=1")
 	app := nytetest.New(t)
 	owner := app.Owner()
 

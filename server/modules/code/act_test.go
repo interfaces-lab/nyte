@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -15,7 +16,7 @@ import (
 func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {
 		t.Helper()
@@ -137,7 +138,7 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 func TestAnActionChangesADocumentInPlace(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 	before := files(t, dir)
 
@@ -177,7 +178,7 @@ func TestAnActionChangesADocumentInPlace(t *testing.T) {
 func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")

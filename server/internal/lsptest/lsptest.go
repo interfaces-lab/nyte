@@ -1,20 +1,6 @@
-package code_test
-
-import (
-	"bufio"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"fmt"
-	"io"
-	"net/url"
-	"os"
-	"path/filepath"
-	"slices"
-	"strconv"
-	"strings"
-	"testing"
-)
-
+// Package lsptest is a language server for tests, installed as any server
+// of the table and run from the test binary itself.
+//
 // The fake server speaks LSP for a language made for these tests. A file is
 // lines, each one of:
 //
@@ -26,6 +12,7 @@ import (
 //	call <name>       is a use that calls it, from the def above when only calls are between, else from the file
 //	is <name>         is a use that makes the class above a kind of it
 //	warn <text>       is a warning, and note <text> a hint
+//	bad <text>        is an error at the start of the line, with the code bad
 //
 // and anything else is prose. A use of what nothing declares is an error. A
 // call of a name that ends in ! is a call through a value: the server names
@@ -63,9 +50,42 @@ import (
 // With NYTE_TEST_PUBLISHES it publishes what it finds in a file once each
 // time the file is opened, with the version, as clangd does, but for a file
 // with silent in its name.
+//
+// A file with the line refuse is one it refuses to say what is wrong in. A
+// request NYTE_TEST_HANGS names is never answered, while the file
+// NYTE_TEST_WHILE names is there when it names one, and the server makes the
+// file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
+// and the file the request is about, to the file NYTE_TEST_ASKED names.
+//
+// With NYTE_TEST_CONFIGURES it is like oxlint --lsp: it finds nothing until
+// it has asked for its configuration and been answered, and then asks to be
+// asked again. It appends a line to the file NYTE_TEST_STARTED names when it
+// is initialized: the name NYTE_TEST_NAME gives it, the variables WRAPPED and
+// FLAG as it has them, and the options it was started with.
+package lsptest
+
+import (
+	"bufio"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// fake is the server: the files it is shown, and what it has loaded since.
 type fake struct {
 	open map[string]string
 	late map[string]bool
+	// unconfigured says it finds nothing yet: it has not been answered
+	// what its configuration is.
+	unconfigured bool
 	// other says the request being answered is about a file of the other
 	// build, which is answered from that build's view.
 	other bool
@@ -101,28 +121,38 @@ type (
 	}
 )
 
-func fakeServer(t *testing.T, dir, command string, env ...string) {
-	t.Helper()
+// serving is the variable that says a test binary was started as the fake.
+const serving = "NYTE_TEST_LANGUAGE_SERVER"
+
+// Install installs the fake under a command's name in the node_modules/.bin
+// of dir, where the language module looks for a server first, with env in
+// its environment. The fake is the test binary itself, whose TestMain asks
+// Served.
+func Install(tb testing.TB, dir, command string, env ...string) {
+	tb.Helper()
 	self, err := os.Executable()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	file := filepath.Join(dir, "node_modules", ".bin", command)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nNYTE_TEST_CODE_SERVER=1 %s exec '%s'\n", strings.Join(env, " "), self)
+	script := fmt.Sprintf("#!/bin/sh\n%s=1 %s exec '%s'\n", serving, strings.Join(env, " "), self)
 	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 }
 
-func TestMain(m *testing.M) {
-	if os.Getenv("NYTE_TEST_CODE_SERVER") != "" {
-		(&fake{open: map[string]string{}, late: map[string]bool{}}).serve(os.Stdin, os.Stdout)
-		return
+// Served serves as the fake, until its client is gone, when the process
+// was started as one by what Install wrote, and says whether it was. A
+// TestMain returns when it was, and runs its tests when it was not.
+func Served() bool {
+	if os.Getenv(serving) == "" {
+		return false
 	}
-	os.Exit(m.Run())
+	(&fake{open: map[string]string{}, late: map[string]bool{}, unconfigured: os.Getenv("NYTE_TEST_CONFIGURES") != ""}).serve(os.Stdin, os.Stdout)
+	return true
 }
 
 func frame(reader *bufio.Reader) ([]byte, error) {
@@ -160,7 +190,8 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			ID     jsontext.Value `json:"id,omitzero"`
 			Method string         `json:"method"`
 			Params struct {
-				TextDocument struct {
+				InitializationOptions jsontext.Value `json:"initializationOptions"`
+				TextDocument          struct {
 					URI     string `json:"uri"`
 					Text    string `json:"text"`
 					Version int    `json:"version"`
@@ -187,6 +218,27 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		if parsed, err := url.Parse(file); err == nil {
 			file = parsed.Path
 		}
+		if log := os.Getenv("NYTE_TEST_ASKED"); log != "" && m.Method != "" {
+			asked, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			_, _ = fmt.Fprintln(asked, m.Method, file)
+			_ = asked.Close()
+		}
+		if m.Method == "" {
+			// The client answered what the server asked.
+			if string(m.ID) == `"configuration"` {
+				f.unconfigured = false
+				write(map[string]any{"id": "refresh", "method": "workspace/diagnostic/refresh"})
+			}
+			continue
+		}
+		if os.Getenv("NYTE_TEST_HANGS") == m.Method {
+			if _, err := os.Stat(os.Getenv("NYTE_TEST_WHILE")); err == nil || os.Getenv("NYTE_TEST_WHILE") == "" {
+				if hung := os.Getenv("NYTE_TEST_HUNG"); hung != "" {
+					_ = os.WriteFile(hung, nil, 0o644)
+				}
+				continue
+			}
+		}
 		var result any
 		_, shown := f.open[file]
 		f.other = shown && unloaded(file)
@@ -211,6 +263,11 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 		case "exit":
 			return
 		case "initialize":
+			if log := os.Getenv("NYTE_TEST_STARTED"); log != "" {
+				started, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				_, _ = fmt.Fprintf(started, "%s wrapped=%s flag=%s options=%s\n", os.Getenv("NYTE_TEST_NAME"), os.Getenv("WRAPPED"), os.Getenv("FLAG"), m.Params.InitializationOptions)
+				_ = started.Close()
+			}
 			capabilities := map[string]any{
 				"textDocumentSync": 1, "documentSymbolProvider": true, "definitionProvider": true, "referencesProvider": true,
 				"renameProvider": map[string]any{"prepareProvider": true}, "diagnosticProvider": map[string]any{"interFileDependencies": true},
@@ -286,7 +343,15 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			result = f.references(file, m.Params.Position, m.Params.Context.IncludeDeclaration)
 		case "textDocument/implementation", "textDocument/signatureHelp", "textDocument/prepareCallHierarchy", "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls", "textDocument/prepareTypeHierarchy", "typeHierarchy/supertypes", "typeHierarchy/subtypes":
 			result = f.hierarchy(m.Method, file, m.Params.Position, m.Params.Item)
+		case "initialized":
+			if f.unconfigured {
+				write(map[string]any{"id": "configuration", "method": "workspace/configuration", "params": map[string]any{"items": []any{map[string]any{"section": "fake"}}}})
+			}
 		case "textDocument/diagnostic":
+			if slices.Contains(strings.Split(f.text(file), "\n"), "refuse") {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "this file is not to be read"}})
+				continue
+			}
 			result = map[string]any{"kind": "full", "items": f.diagnose(file)}
 		case "textDocument/prepareRename":
 			if at, ok := f.at(file, m.Params.Position); ok {
@@ -327,6 +392,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 
 func (f *fake) diagnose(file string) []any {
 	found := []any{}
+	if f.unconfigured {
+		return found
+	}
 	finding := func(line, from, to, severity int, code, message string) {
 		found = append(found, map[string]any{"range": span{Start: point{line, from}, End: point{line, to}}, "severity": severity, "code": code, "source": "fake", "message": message})
 	}
@@ -339,6 +407,9 @@ func (f *fake) diagnose(file string) []any {
 		}
 		if text, ok := strings.CutPrefix(line, "note "); ok {
 			finding(n, 0, len(line), 4, "noted", text)
+		}
+		if text, ok := strings.CutPrefix(line, "bad "); ok {
+			finding(n, 0, 0, 1, "bad", text)
 		}
 	}
 	for _, w := range f.words(file) {

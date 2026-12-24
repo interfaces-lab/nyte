@@ -17,6 +17,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/cli"
 	"github.com/interfaces-lab/nyte/server/client"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 const stopping = "NYTE_TEST_STOPPING"
@@ -27,8 +28,7 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "nyte" {
 		os.Exit(cli.Main("dev", os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	if os.Getenv(servingLanguage) != "" {
-		(&fakeLanguage{open: map[string]string{}}).serve(os.Stdin, os.Stdout)
+	if lsptest.Served() {
 		return
 	}
 	if os.Getenv(stopping) != "" {

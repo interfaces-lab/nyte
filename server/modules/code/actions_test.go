@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -66,7 +67,7 @@ func diffs(got acted) string {
 func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, shop)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {
 		t.Helper()
