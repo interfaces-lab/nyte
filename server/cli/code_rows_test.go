@@ -21,9 +21,9 @@ func TestAnOutlineOfTooManySymbolsPrintsTheOuterLevelsThatFit(t *testing.T) {
 			}
 		}
 	}
-	q := codeQuestion{noun: "symbol", in: "in deep.ts", nested: true, line: namePath}
+	q := codeQuestion{nested: true, line: namePath, found: func(r codeResult) string { return counted(len(r.rows), "symbol") + " in deep.ts" }}
 
-	printed := strings.Split(strings.TrimSuffix(q.text(codeAnswer{State: "complete"}, rows, rowLimit), "\n"), "\n")
+	printed := strings.Split(strings.TrimSuffix(q.text(codeResult{rows: rows, Answer: codeAnswer{State: "complete"}}, rowLimit), "\n"), "\n")
 	if want := "complete: 333 symbols in deep.ts; printed the 33 in the top 2 levels, --all prints every row"; len(printed) != 34 || printed[1] != "C0.m0" || printed[33] != want {
 		t.Errorf("an outline of 333 symbols printed %d lines ending %q, want the 33 classes and methods, then %q", len(printed), printed[len(printed)-1], want)
 	}
@@ -32,7 +32,7 @@ func TestAnOutlineOfTooManySymbolsPrintsTheOuterLevelsThatFit(t *testing.T) {
 	for i := range wide {
 		wide[i] = codeRow{Name: fmt.Sprintf("f%d", i), Kind: "function"}
 	}
-	printed = strings.Split(strings.TrimSuffix(q.text(codeAnswer{State: "partial"}, wide, rowLimit), "\n"), "\n")
+	printed = strings.Split(strings.TrimSuffix(q.text(codeResult{rows: wide, Answer: codeAnswer{State: "partial"}}, rowLimit), "\n"), "\n")
 	if want := "partial: 150 symbols in deep.ts; printed the first 100 at the top level, --all prints every row"; len(printed) != 101 || printed[99] != "f99" || printed[100] != want {
 		t.Errorf("an outline of 150 functions printed %d lines ending %q, want the first 100, then %q", len(printed), printed[len(printed)-1], want)
 	}
