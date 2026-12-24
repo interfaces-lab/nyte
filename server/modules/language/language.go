@@ -69,8 +69,11 @@ type server struct {
 	// code, by the operation's name. One that is not here is one the server
 	// does not offer.
 	operations map[string]Operation
-	// formatting is the options textDocument/formatting is asked with.
+	// formatting is the options textDocument/formatting is asked with for a
+	// text that has no line indented to read them from.
 	formatting jsontext.Value
+	// manifest is the name of the file that says what a project depends on.
+	manifest string
 	// withholds is the kinds of code action the server declares that it is
 	// not asked for, each with why, which the answer to a caller that names
 	// the kind says.
@@ -108,6 +111,20 @@ type Operation struct {
 	// Parameter matches a parameter's name in the label the server's
 	// signature help gives the parameter.
 	Parameter string
+	// Finding is the code of the finding the action is a fix for. The
+	// action is then asked for at such a finding where the operation is
+	// addressed, with the finding told.
+	Finding string
+	// Shows names files beside the manifest that the server must be shown
+	// while Command runs. A server may write a file it is not shown itself,
+	// as gopls writes go.sum, in place of sending the edit.
+	Shows []string
+	// Source is the source of the findings Command leaves on the manifest,
+	// which are its answer, and Reads names how they, or the result of
+	// Command, are read into rows.
+	Source, Reads string
+	// Reaches is what Command reaches over the network.
+	Reaches string
 }
 
 // placing is a command that answers which projects files are in.
@@ -144,11 +161,15 @@ const (
 	loadsRoot
 )
 
+// indents is what the TypeScript servers are known to do to the lines a fix
+// adds.
+const indents = "the TypeScript server indents the lines it adds by 4 spaces, whatever the file is indented by"
+
 var servers = []server{
 	{
 		name:      "gopls",
 		commands:  [][]string{{"gopls"}},
-		languages: map[string]string{".go": "go", "go.mod": "go.mod", "go.work": "go.work"},
+		languages: map[string]string{".go": "go", "go.mod": "go.mod", "go.sum": "go.sum", "go.work": "go.work"},
 		markers:   []string{"go.work", "go.mod"},
 		scope:     perWorkspace,
 		loads:     loadsRoot,
@@ -181,7 +202,38 @@ var servers = []server{
 				Parameter: `^[\pL_][\pL\pN_]*`,
 			},
 			"signature.unused": {Kinds: []string{"refactor.rewrite.removeUnusedParam"}},
+			// gopls has a fix for what an analyzer finds only once it has
+			// checked the file's package in full, which this has it do.
+			"settle":  {Command: "gopls.diagnose_files", Arguments: `[{"Files": "${uris}"}]`},
+			"fix":     {Kinds: []string{"quickfix"}},
+			"fix.all": {Kinds: []string{"source.fixAll"}},
+			"imports": {Kinds: []string{"source.organizeImports"}},
+			"implement": {
+				Kinds: []string{"refactor.rewrite.implementInterface"}, Answers: map[string]string{"interface": "interface", "typeParam": "type_arguments"},
+			},
+			"generate.test": {
+				Kinds: []string{"source.addTest"}, Then: []string{"format"},
+				Leaves: "gopls writes the test whether or not one of its name is there, and two of one name do not build",
+			},
+			"generate.fill": {Kinds: []string{"refactor.rewrite.fillStruct"}},
+			"deps.upgrades": {
+				Command: "gopls.check_upgrades", Arguments: `[{"URI": "${manifest}", "Modules": ["all"]}]`,
+				Source: "upgrade available", Reads: "gopls upgrade", Reaches: "the Go module proxy (GOPROXY)",
+			},
+			"deps.vulnerabilities": {
+				Command: "gopls.vulncheck", Arguments: `[{"URI": "${manifest}", "Pattern": "./..."}]`,
+				Reads: "govulncheck", Reaches: "the Go vulnerability database (GOVULNDB)",
+			},
+			"upgrade": {
+				Command: "gopls.upgrade_dependency", Arguments: `[{"URI": "${manifest}", "GoCmdArgs": ["${module}@${version}"], "AddRequire": false}]`,
+				Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
+			},
+			"tidy": {
+				Command: "gopls.tidy", Arguments: `[{"URIs": ["${manifest}"]}]`,
+				Shows: []string{"go.sum"}, Reaches: "the Go module proxy (GOPROXY)",
+			},
 		},
+		manifest: "go.mod",
 		withholds: map[string]string{
 			"refactor.move.moveType": "gopls moves a type on its own only to otherpkg/destfile.go beside the type's file, whatever destination it is given, so it is not asked to; code.move moves a type as a declaration, with its methods",
 		},
@@ -199,6 +251,16 @@ var servers = []server{
 		options:  jsontext.Value(typescriptOptions),
 		settings: jsontext.Value(typescriptSettings),
 		announce: true,
+		// The TypeScript servers format with 4 spaces unless told otherwise.
+		formatting: jsontext.Value(`{"tabSize": 4, "insertSpaces": true}`),
+		operations: map[string]Operation{
+			"fix":     {Kinds: []string{"quickfix"}, Leaves: indents},
+			"fix.all": {Kinds: []string{"source.fixAll.ts"}, Leaves: indents},
+			"imports": {Kinds: []string{"source.organizeImports.ts"}},
+			// A class that says it implements an interface and lacks a
+			// member of it has finding 2420, and the fix for that adds them.
+			"implement": {Kinds: []string{"quickfix"}, Finding: "2420", Leaves: indents},
+		},
 	},
 	{
 		name:      "rust-analyzer",

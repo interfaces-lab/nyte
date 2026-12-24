@@ -720,6 +720,26 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 }
 
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
+	id, answer, err := in.ask(ctx, method, params)
+	if err != nil {
+		return nil, err
+	}
+	defer in.forget(id)
+	select {
+	case m := <-answer:
+		return in.answerOf(m)
+	case <-in.done:
+		_, msg := in.status()
+		return nil, fmt.Errorf("%s failed: %s", in.server.name, msg)
+	case <-ctx.Done():
+		in.cancel(id)
+		return nil, ctx.Err()
+	}
+}
+
+// ask sends a request, and answers with its ID and where its answer comes.
+// The caller forgets the ID once it has the answer or stops waiting for it.
+func (in *instance) ask(ctx context.Context, method string, params any) (int64, <-chan message, error) {
 	in.mu.Lock()
 	// While the server is shown texts no file has, a request that is not
 	// about them waits, so that it is answered from the files.
@@ -729,7 +749,7 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 		select {
 		case <-over:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return 0, nil, ctx.Err()
 		}
 		in.mu.Lock()
 	}
@@ -738,32 +758,31 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 	answer := make(chan message, 1)
 	in.waiting[id] = answer
 	in.mu.Unlock()
-
-	defer func() {
-		in.mu.Lock()
-		delete(in.waiting, id)
-		in.mu.Unlock()
-	}()
-
 	if err := in.send(outMessage{ID: id, Method: method, Params: params}); err != nil {
-		return nil, err
+		in.forget(id)
+		return 0, nil, err
 	}
+	return id, answer, nil
+}
 
-	select {
-	case m := <-answer:
-		if m.Error != nil {
-			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s: %s", in.server.name, m.Error.Message)}
-		}
-		return m.Result, nil
-	case <-in.done:
-		_, msg := in.status()
-		return nil, fmt.Errorf("%s failed: %s", in.server.name, msg)
-	case <-ctx.Done():
-		_ = in.notify("$/cancelRequest", struct {
-			ID int64 `json:"id"`
-		}{ID: id})
-		return nil, ctx.Err()
+func (in *instance) forget(id int64) {
+	in.mu.Lock()
+	delete(in.waiting, id)
+	in.mu.Unlock()
+}
+
+func (in *instance) cancel(id int64) {
+	_ = in.notify("$/cancelRequest", struct {
+		ID int64 `json:"id"`
+	}{ID: id})
+}
+
+// answerOf is a request's result, or the error the server answered with.
+func (in *instance) answerOf(m message) (jsontext.Value, error) {
+	if m.Error != nil {
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s: %s", in.server.name, m.Error.Message)}
 	}
+	return m.Result, nil
 }
 
 func (in *instance) notify(method string, params any) error {
