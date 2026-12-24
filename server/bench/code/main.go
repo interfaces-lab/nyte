@@ -23,8 +23,7 @@ var (
 	repo     = flag.String("repo", ".", "the repository the trials' copies borrow from, which holds the pinned commit; it is read, never written")
 	scratch  = flag.String("scratch", "~/nyte-scratch/codebench", "the folder for a trial's copy and its server's home, each removed when the trial ends")
 	agent    = flag.String("agent", "claude-code/sonnet", "the model that does the tasks in every arm, as provider/id or provider/id@thinking")
-	arms     = flag.String("arms", armNone, "the arms to run, comma separated: none, engine")
-	skill    = flag.String("skill", "", "the folder of the engine's skill, which the engine arm lists and the none arm doesn't")
+	arms     = flag.String("arms", armNone+","+armEngine, "the arms to run, comma separated: none, which sets code.skill off, and engine, which leaves it on")
 	only     = flag.String("tasks", "", "the tasks to run, comma separated; every task when empty")
 	reps     = flag.Int("reps", 1, "how many times each arm runs each task")
 	variant  = flag.String("variant", "", "a label for the server build, written on every record; summaries pair the arms within one")
@@ -36,6 +35,10 @@ var (
 )
 
 func main() {
+	// The script installShim writes runs this program in place of nyte.
+	if len(os.Args) > 4 && os.Args[1] == "-shim" {
+		os.Exit(shim(os.Args[2], os.Args[3], os.Args[5:]))
+	}
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	err := run(ctx)
@@ -62,7 +65,7 @@ func run(ctx context.Context) error {
 		return nil
 	}
 
-	b := bench{nyte: *nyte, agent: *agent, variant: *variant, skill: *skill, limit: *deadline}
+	b := bench{nyte: *nyte, agent: *agent, variant: *variant, limit: *deadline}
 	var err error
 	if b.repo, err = output(ctx, *repo, "git", "rev-parse", "--show-toplevel"); err != nil {
 		return err
@@ -117,8 +120,8 @@ func run(ctx context.Context) error {
 		}
 		order := strings.Split(*arms, ",")
 		for _, arm := range order {
-			if err := checkArm(arm, b.skill); err != nil {
-				return err
+			if arm != armNone && arm != armEngine {
+				return errors.New("-arms takes none, engine or both")
 			}
 		}
 		for rep := range *reps {
@@ -151,7 +154,7 @@ func (b bench) rescore(ctx context.Context, r record) (record, error) {
 		return r, nil
 	}
 	t := tasks[at]
-	r.measures = measure(r.Calls)
+	r.measures = measure(r.Calls, r.Ran)
 	if t.kind == change {
 		if err := b.clear(); err != nil {
 			return r, err

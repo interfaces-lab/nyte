@@ -3,68 +3,119 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/interfaces-lab/nyte/server/client"
 )
 
 const (
 	armNone   = "none"
 	armEngine = "engine"
+
+	// skillSetting is the switch of the code extension
+	// (packages/agent/src/extensions/code.ts). On, the extension lists the
+	// skill nyte-code and adds one prompt section that points at it, to Nyte's
+	// own loop, Claude Code and Codex. Off, it adds neither. nyte code itself
+	// runs either way.
+	skillSetting = "code.skill"
+	skillName    = "nyte-code"
 )
 
-// listSkill is the one thing the arms differ in: in the engine arm the agent
-// is told the engine's skill exists, and in the none arm it is not. The prompt,
-// the model, the server and the nyte on the PATH are the same in both, so
-// nyte code is there in the none arm too, unannounced. It returns the SHA-256
-// of the SKILL.md it listed.
-//
-// TODO(code engine): how the skill ships isn't settled. Today this copies the
-// skill's folder, given with -skill, into the trial's copy where each agent
-// looks for a project's skills: .claude/skills for Claude Code, and
-// .agents/skills for Codex and for the agents Nyte runs itself. That needs
-// nothing from the server, and it holds only while the server lists the skill
-// to no agent on its own. Once the skill ships with the server, as the canvas
-// skill does from packages/agent/src/extensions/canvas.ts, the none arm must
-// turn that listing off and the engine arm must leave it on, here, through
-// whatever switch the skill's author provides: a setting to set over the API
-// before the chat is made, or a variable in the server's environment.
-func listSkill(arm, skill, dir string) (string, error) {
-	if arm != armEngine {
-		return "", nil
-	}
-	text, err := os.ReadFile(filepath.Join(skill, "SKILL.md")) //nolint:gosec // The owner names the skill's folder.
-	if err != nil {
-		return "", err
-	}
-	// The copies stay out of git's sight, so the agent's own changes are all
-	// git status and the trial's patch show.
-	exclude, err := os.OpenFile(filepath.Join(dir, ".git", "info", "exclude"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // The path is inside the trial's copy.
-	if err != nil {
-		return "", err
-	}
-	defer exclude.Close()
-	for _, skills := range []string{".claude/skills", ".agents/skills"} {
-		listed := filepath.Join(skills, filepath.Base(skill))
-		if _, err := exclude.WriteString("/" + listed + "/\n"); err != nil {
-			return "", err
-		}
-		if err := os.CopyFS(filepath.Join(dir, listed), os.DirFS(skill)); err != nil {
-			return "", err
-		}
-	}
-	sum := sha256.Sum256(text)
-	return hex.EncodeToString(sum[:]), nil
+// taught is what a trial confirmed about the skill before its chat was made.
+type taught struct {
+	// Setting is the value of code.skill as settings.watch gave it.
+	Setting bool `json:"code_skill"`
+	// Listed says catalog.watch listed the skill nyte-code for the copy.
+	Listed bool `json:"skill_listed"`
+	// Skill is the SHA-256 of the SKILL.md the server wrote in its home. The
+	// file is there in both arms; only the engine arm is pointed at it.
+	Skill string `json:"skill,omitzero"`
 }
 
-func checkArm(arm, skill string) error {
-	switch {
-	case arm != armNone && arm != armEngine:
-		return errors.New("-arms takes none, engine or both")
-	case arm == armEngine && skill == "":
-		return errors.New("the engine arm lists the engine's skill: name its folder with -skill")
+var errSeen = errors.New("seen")
+
+// teach is the one thing the arms differ in. The engine arm leaves code.skill
+// as a new home has it, on, and the none arm sets it to false. Both wait for
+// the catalog to say so, because a Claude Code or Codex chat keeps the prompt
+// it started with.
+//
+// Both arms first wait for the skill to be listed. The extension connects
+// without it and lists it once it is told its setting, so a catalog read
+// before that lacks the skill in either arm, and a none arm that took that
+// for its answer could start its chat just before the skill appeared.
+func teach(ctx context.Context, owner *client.Client, arm, home, dir string) (taught, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	listed := func(want bool) error {
+		err := owner.Stream(ctx, "catalog.watch", map[string]any{"folder": dir}, func(event jsontext.Value) error {
+			var catalog struct {
+				Skills []struct {
+					Name string `json:"name"`
+				} `json:"skills"`
+			}
+			if err := json.Unmarshal(event, &catalog); err != nil {
+				return err
+			}
+			has := false
+			for _, skill := range catalog.Skills {
+				has = has || skill.Name == skillName
+			}
+			if has == want {
+				return errSeen
+			}
+			return nil
+		}, nil)
+		if errors.Is(err, errSeen) {
+			return nil
+		}
+		return fmt.Errorf("the catalog never said the skill %s is listed=%t: %w", skillName, want, err)
 	}
-	return nil
+
+	on := arm == armEngine
+	if err := listed(true); err != nil {
+		return taught{}, err
+	}
+	if !on {
+		if err := owner.Call(ctx, "settings.set", map[string]any{"id": skillSetting, "value": false}, nil); err != nil {
+			return taught{}, err
+		}
+		if err := listed(false); err != nil {
+			return taught{}, err
+		}
+	}
+
+	var declared struct {
+		Settings []struct {
+			ID    string         `json:"id"`
+			Value jsontext.Value `json:"value"`
+		} `json:"settings"`
+	}
+	if err := owner.First(ctx, "settings.watch", map[string]any{}, &declared); err != nil {
+		return taught{}, err
+	}
+	confirmed := taught{Listed: on}
+	for _, setting := range declared.Settings {
+		if setting.ID == skillSetting {
+			confirmed.Setting = string(setting.Value) == "true"
+		}
+	}
+	if confirmed.Setting != on {
+		return taught{}, fmt.Errorf("%s is %t in the %s arm", skillSetting, confirmed.Setting, arm)
+	}
+	text, err := os.ReadFile(filepath.Join(home, "agent", "skills", skillName, "SKILL.md")) //nolint:gosec // The path is inside the bench's own home.
+	if err != nil {
+		return taught{}, err
+	}
+	sum := sha256.Sum256(text)
+	confirmed.Skill = hex.EncodeToString(sum[:])
+	return confirmed, nil
 }

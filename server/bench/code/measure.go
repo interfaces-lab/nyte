@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,20 +18,34 @@ type call struct {
 	Name string `json:"name"`
 	// Command is the command line of a call that ran one.
 	Command string `json:"command,omitzero"`
+	// Path is the file or folder a read, an edit or a search named.
+	Path    string `json:"path,omitzero"`
 	Outcome string `json:"outcome,omitzero"`
-	// Output is the end of what a command that ran nyte code printed, where
-	// the answer's state is.
+	// Output is the end of what a command that names nyte code printed, kept
+	// for a reader of the record. Nothing is counted from it.
 	Output string `json:"output,omitzero"`
 }
 
-// measures are counted from a trial's tool calls.
+// measures are counted from a trial's tool calls and from what the shim saw.
 type measures struct {
 	// Steps is every tool call.
 	Steps int `json:"steps"`
-	// Engine is the nyte code commands run, by subcommand.
-	Engine      map[string]int `json:"engine,omitzero"`
-	Unavailable int            `json:"unavailable,omitzero"`
-	Partial     int            `json:"partial,omitzero"`
+	// Engine is the nyte code commands the trial ran, by the word after
+	// nyte code, whatever it is.
+	Engine map[string]int `json:"engine,omitzero"`
+	// Exits is the same commands by that word and their exit code, as "refs 0".
+	Exits map[string]int `json:"exits,omitzero"`
+	// Complete, Partial and Unavailable are the answers that exited 0, 4 and 5.
+	// Misused are the commands that exited 2: they couldn't run as given, as
+	// with a mistyped address or a name several symbols share. Failed are the
+	// ones that exited 1, as with a name no symbol has.
+	Complete    int `json:"complete,omitzero"`
+	Partial     int `json:"partial,omitzero"`
+	Unavailable int `json:"unavailable,omitzero"`
+	Misused     int `json:"misused,omitzero"`
+	Failed      int `json:"failed,omitzero"`
+	// SkillRead says a call read the skill's SKILL.md.
+	SkillRead bool `json:"skill_read,omitzero"`
 	// Searches is grep, rg, ag, ack, find, fd and git grep at the head of a
 	// pipeline, and the agent's own search and file-finding tools.
 	Searches int `json:"searches,omitzero"`
@@ -176,62 +191,44 @@ func reads(args []string) bool {
 	return false
 }
 
-// engineSubcommand is the subcommand of a nyte code command, or "" for any
-// other command.
-func engineSubcommand(words []string) string {
-	if len(words) < 2 || filepath.Base(words[0]) != "nyte" {
-		return ""
-	}
-	at := slices.Index(words, "code")
-	if at < 0 || slices.ContainsFunc(words[1:at], func(word string) bool { return !strings.HasPrefix(word, "-") }) {
-		return ""
-	}
-	for _, word := range words[at+1:] {
-		if !strings.HasPrefix(word, "-") {
-			return word
+// measure counts a trial's measures from its tool calls, and its nyte code
+// commands from what the shim saw of them.
+func measure(calls []call, seen []ran) measures {
+	m := measures{Steps: len(calls)}
+	for _, r := range seen {
+		sub, _ := subcommand(r.Args)
+		if m.Engine == nil {
+			m.Engine, m.Exits = map[string]int{}, map[string]int{}
+		}
+		m.Engine[sub]++
+		m.Exits[fmt.Sprintf("%s %d", sub, r.Exit)]++
+		switch r.Exit {
+		case 0:
+			m.Complete++
+		case 4:
+			m.Partial++
+		case 5:
+			m.Unavailable++
+		case 2:
+			m.Misused++
+		case 1:
+			m.Failed++
 		}
 	}
-	return "help"
-}
-
-// TODO(code engine): the CLI's contract for an answer's state isn't settled.
-// The server's code module answers with state complete, partial or
-// unavailable, and says partial and unavailable are results, not errors, so
-// the exit code can't tell them apart. This reads the state from --json
-// output, or from a line that starts with the state's name or with "state:" or
-// "answer:". Replace it with whatever nyte code prints once it exists.
-var answered = regexp.MustCompile(`"state"\s*:\s*"(partial|unavailable)"|(?mi)^\W*(?:(?:state|answer)\W+)?(partial|unavailable)\b`)
-
-// measure counts a trial's measures from its tool calls.
-func measure(calls []call) measures {
-	m := measures{Steps: len(calls)}
 	for _, c := range calls {
-		engine := 0
+		if strings.Contains(c.Path+c.Command, skillName+"/SKILL.md") {
+			m.SkillRead = true
+		}
 		for _, words := range heads(c.Command) {
 			words = bare(words)
 			if len(words) == 0 {
 				continue
 			}
-			name := filepath.Base(words[0])
-			sub := engineSubcommand(words)
-			switch {
-			case sub != "":
-				if m.Engine == nil {
-					m.Engine = map[string]int{}
-				}
-				m.Engine[sub]++
-				engine++
+			switch name := filepath.Base(words[0]); {
 			case slices.Contains(searchers, name), name == "git" && slices.Contains(words[1:min(len(words), 5)], "grep"):
 				m.Searches++
 			case slices.Contains(readers, name) && reads(words[1:]), name == "sed" && slices.Contains(words, "-n"):
 				m.Reads++
-			}
-		}
-		for _, state := range answered.FindAllStringSubmatch(c.Output, engine) {
-			if state[1]+state[2] == "partial" {
-				m.Partial++
-			} else {
-				m.Unavailable++
 			}
 		}
 		if c.Command != "" {

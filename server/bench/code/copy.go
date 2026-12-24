@@ -38,9 +38,9 @@ func makeCopy(ctx context.Context, repo string, t task, dir string) error {
 			return err
 		}
 	}
-	if t.lang != "ts" {
-		return nil
-	}
+	// A Go task's copy gets its links too: the repository's root has a
+	// node_modules, and a language server for the scripts beside the Go code
+	// is found there.
 	if err := linkModules(repo, dir, "."); err != nil {
 		return err
 	}

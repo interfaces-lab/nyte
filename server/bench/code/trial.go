@@ -30,8 +30,8 @@ type record struct {
 	Kind    string `json:"kind"`
 	Rep     int    `json:"rep"`
 	Pin     string `json:"pin"`
-	// Skill is the SHA-256 of the SKILL.md the engine arm listed.
-	Skill string `json:"skill,omitzero"`
+	// taught is what the trial confirmed about the skill before its chat was made.
+	taught
 	// Error says the trial itself failed, as when the server didn't start or
 	// the provider refused the run. Such a trial is left out of the summaries.
 	Error string `json:"error,omitzero"`
@@ -42,7 +42,9 @@ type record struct {
 	Tokens  usage   `json:"tokens"`
 	measures
 	verdict
-	Calls  []call `json:"calls"`
+	Calls []call `json:"calls"`
+	// Ran is every nyte code command of the trial, in the order they ended.
+	Ran    []ran  `json:"ran,omitzero"`
 	Answer string `json:"answer,omitzero"`
 	Patch  string `json:"patch,omitzero"`
 }
@@ -125,12 +127,12 @@ type bench struct {
 	scratch string
 	agent   string
 	variant string
-	skill   string
 	limit   time.Duration
 }
 
 func (b bench) copyDir() string { return filepath.Join(b.scratch, "copy") }
 func (b bench) homeDir() string { return filepath.Join(b.scratch, "home") }
+func (b bench) ranLog() string  { return filepath.Join(b.scratch, "ran.jsonl") }
 
 var unsafeInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
 
@@ -156,7 +158,7 @@ func (b bench) clear() error {
 		cancel()
 	}
 	var failed error
-	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), filepath.Join(b.scratch, "server.log")) {
+	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
 		failed = errors.Join(failed, os.RemoveAll(dir))
 	}
 	return failed
@@ -243,20 +245,25 @@ func (b bench) trial(ctx context.Context, t task, arm string, rep int) record {
 	if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
 		return failed(err)
 	}
-	var err error
-	if r.Skill, err = listSkill(arm, b.skill, b.copyDir()); err != nil {
-		return failed(err)
-	}
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return failed(err)
 	}
 	defer stop()
+	if r.taught, err = teach(ctx, owner, arm, b.homeDir(), b.copyDir()); err != nil {
+		return failed(err)
+	}
+	if err := b.installShim(); err != nil {
+		return failed(err)
+	}
 
 	if err := b.ask(ctx, owner, t.prompt, &r); err != nil {
 		return failed(fmt.Errorf("%w; the server's log ends: %s", err, b.logTail()))
 	}
-	r.measures = measure(r.Calls)
+	if r.Ran, err = readRan(b.ranLog()); err != nil {
+		return failed(err)
+	}
+	r.measures = measure(r.Calls, r.Ran)
 
 	// The trial's own time limit may have passed; judging gets its own.
 	judging, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
@@ -436,6 +443,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 			}
 			made := call{Name: st.Name, Outcome: st.Outcome}
 			made.Command, _ = st.Input["command"].(string)
+			made.Path, _ = st.Input["path"].(string)
 			// A step leaves out an input over 2 KB, and clips a result to its start.
 			if st.Input == nil && st.Name == "shell" {
 				var said entry
@@ -448,7 +456,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 					}
 				}
 			}
-			if strings.Contains(made.Command, "nyte") && measure([]call{made}).engineCalls() > 0 && st.Result != "" {
+			if strings.Contains(made.Command, "nyte code") && st.Result != "" {
 				var result entry
 				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Result}, &result); err != nil {
 					return err
