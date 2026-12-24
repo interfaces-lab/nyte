@@ -256,6 +256,7 @@ export interface ChatsChatHeader {
   context?: number;
   tools?: ChatsToolKind[];
 }
+export type ChatsCompared = "start" | "earlier" | "none";
 export interface ChatsEdit {
   path: string;
   status: ChatsEditStatus;
@@ -281,6 +282,7 @@ export interface ChatsEntry {
   created_at: string;
   message: ChatsMessage;
 }
+export type ChatsFindingStatus = "new" | "present";
 export interface ChatsListChange {
   pinned?: ChatsRow[];
   chats: ChatsRow[];
@@ -340,6 +342,54 @@ export interface ChatsNode {
   role: ChatsRole;
   label: string;
   on_path?: boolean;
+}
+export interface ChatsObservation {
+  state: ChatsObservationState;
+  reason?: string;
+  at: string;
+  changed: number;
+  edited?: number;
+  scopes: ChatsObservedScope[];
+  findings: ChatsObservedFinding[];
+  more?: number;
+  counts: ChatsObservedCounts;
+  answer?: ChatsObservedAnswer;
+  sent?: IdEntry;
+}
+export type ChatsObservationState = "clean" | "findings" | "unfinished" | "unavailable";
+export interface ChatsObservedAnswer {
+  state: string;
+  provider?: string;
+  checked?: string;
+  unchecked?: ChatsObservedUnchecked[];
+  reason?: string;
+  declared?: string;
+}
+export interface ChatsObservedCounts {
+  new: number;
+  present: number;
+  unchanged: number;
+  fixed: number;
+}
+export interface ChatsObservedFinding {
+  path: string;
+  line: number;
+  column: number;
+  text?: string;
+  code?: string;
+  source?: string;
+  message: string;
+  checkers: string[];
+  scope: string;
+  status: ChatsFindingStatus;
+}
+export interface ChatsObservedScope {
+  path: string;
+  compared: ChatsCompared;
+}
+export interface ChatsObservedUnchecked {
+  what: string;
+  why: string;
 }
 export type ChatsOutcome = "ok" | "error" | "unknown" | "stopped";
 export interface ChatsPart {
@@ -407,6 +457,7 @@ export interface ChatsRunView {
   partial?: boolean;
   waiting?: ChatsWaiting;
   retry?: ChatsRetry;
+  observation?: ChatsObservation;
 }
 export interface ChatsSpan {
   part: number;
@@ -517,6 +568,218 @@ export interface ChatsWrite {
   old_text?: string;
   new_text?: string;
 }
+export interface CodeAction {
+  kind?: string;
+  title: string;
+  disabled?: string;
+  fixes?: string;
+  inputs?: CodeInput[];
+}
+export interface CodeAnswer {
+  state: CodeState;
+  provider?: string;
+  checked?: string;
+  unchecked?: CodeUnchecked[];
+  reason?: string;
+  declared?: string;
+}
+export interface CodeCall {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  name: string;
+  kind: string;
+  container?: string;
+}
+export interface CodeChange {
+  path: string;
+  edits: number;
+  operation?: string;
+  diff?: string;
+}
+export interface CodeChecker {
+  name: string;
+  files: number;
+}
+export interface CodeCounts {
+  errors: number;
+  warnings: number;
+  information: number;
+  hints: number;
+}
+export interface CodeDeclares {
+  name: string;
+  files: number;
+  not_run?: string;
+}
+export interface CodeDiagnostic {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  severity: CodeSeverity;
+  code?: string;
+  source?: string;
+  message: string;
+  checkers: string[];
+}
+export interface CodeInput {
+  name: string;
+  description?: string;
+  kind?: string;
+  required?: boolean;
+  default?: string;
+  options?: string[];
+  error?: string;
+}
+export interface CodeLocation {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+}
+export interface CodeProvider {
+  name: string;
+  state: LanguageState;
+  root?: string;
+  message?: string;
+  files?: number;
+  offers?: string[];
+  lacks?: string[];
+}
+export interface CodeReference {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  declaration?: boolean;
+  twin?: boolean;
+}
+export type CodeSeverity = "error" | "warning" | "information" | "hint";
+export interface CodeSite {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+}
+export type CodeState = "complete" | "partial" | "unavailable";
+export interface CodeSymbol {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  name: string;
+  kind: string;
+  container?: string;
+  end_line?: number;
+  end_column?: number;
+  detail?: string;
+}
+export interface CodeUnchecked {
+  what: string;
+  why: string;
+}
+export interface CodeUpgrade {
+  path: string;
+  line: number;
+  column: number;
+  text: string;
+  module: string;
+  version: string;
+  latest: string;
+}
+export interface CodeVulnerability {
+  id: string;
+  aliases?: string[];
+  summary?: string;
+  module: string;
+  version: string;
+  fixed?: string;
+  reach: string;
+  calls?: string;
+  at?: CodeSite;
+}
+export interface DebugBreakpoint {
+  path: string;
+  line: number;
+  condition?: string;
+  hits?: number;
+  log?: string;
+  bound: boolean;
+  moved?: number;
+  message?: string;
+}
+export interface DebugEnd {
+  why: DebugWhy;
+  code?: number;
+  message?: string;
+}
+export interface DebugFrame {
+  index: number;
+  function: string;
+  path?: string;
+  line?: number;
+}
+export interface DebugHit {
+  path: string;
+  line: number;
+  text: string;
+  cut?: number;
+}
+export interface DebugRow {
+  name: string;
+  files?: string[];
+  state: string;
+  message?: string;
+  launches: string[];
+}
+export interface DebugSession {
+  id: string;
+  status: DebugStatus;
+  adapter: string;
+  kind: string;
+  target: string;
+  folder: string;
+  chat?: IdChat;
+  stop?: DebugStop;
+  end?: DebugEnd;
+  breakpoints?: DebugBreakpoint[];
+  output?: string;
+  logged?: DebugHit[];
+  logged_cut?: number;
+}
+export type DebugStatus = "starting" | "running" | "stopped" | "ended";
+export interface DebugStop {
+  reason: string;
+  message?: string;
+  path?: string;
+  line?: number;
+  function?: string;
+  text?: string;
+  thread?: number;
+  frames: DebugFrame[];
+  above?: number;
+  more?: number;
+  locals: DebugVariable[];
+  locals_cut?: number;
+}
+export interface DebugValue {
+  expression: string;
+  type?: string;
+  value?: string;
+  cut?: number;
+  ref?: number;
+  error?: string;
+}
+export interface DebugVariable {
+  name: string;
+  type?: string;
+  value: string;
+  cut?: number;
+  ref?: number;
+}
+export type DebugWhy = "exited" | "asked" | "stopped" | "timeout" | "idle" | "run_ended" | "server_stopped" | "refused" | "failed";
 export interface DesksBench {
   folder: string;
   tabs: DesksBenchTab[];
@@ -1130,6 +1393,139 @@ export interface TerminalsWheel {
   column?: number;
   row?: number;
 }
+export interface TestsBenchmark {
+  name: string;
+  runs: number;
+  each: string;
+}
+export interface TestsCapture {
+  id: string;
+  kind: string;
+  runner: string;
+  folder: string;
+  command: string;
+  paths?: string;
+  run?: string;
+  bench?: string;
+  benchtime?: number;
+  tree?: string;
+  captured_at: string;
+  file?: string;
+  bytes: number;
+  reader: string;
+  ran: TestsEnded;
+}
+export interface TestsCounts {
+  passed: number;
+  failed: number;
+  skipped: number;
+}
+export interface TestsCovered {
+  path: string;
+  covered: number;
+  total: number;
+  unit: string;
+}
+export interface TestsEdge {
+  name: string;
+  path?: string;
+  line?: number;
+  value: number;
+}
+export interface TestsEnded {
+  counts: TestsCounts;
+  benchmarks?: TestsBenchmark[];
+  failed?: number;
+  exit: number;
+  elapsed_ms: number;
+}
+export interface TestsFailure {
+  path: string;
+  line?: number;
+  column?: number;
+  kind: TestsKind;
+  name?: string;
+  suite?: string;
+  message: string;
+  cut?: number;
+}
+export interface TestsFunction {
+  name: string;
+  path?: string;
+  line?: number;
+  flat: number;
+  cum: number;
+  inlined?: boolean;
+}
+export type TestsKind = "test" | "build" | "run";
+export interface TestsListed {
+  suite?: string;
+  name: string;
+  outcome: TestsOutcome;
+}
+export interface TestsMeasure {
+  type: string;
+  unit: string;
+  total: number;
+  sampled?: boolean;
+  samples?: number;
+  duration_ns?: number;
+  types: string[];
+}
+export type TestsOutcome = "passed" | "failed" | "skipped";
+export interface TestsPeek {
+  name: string;
+  path?: string;
+  line?: number;
+  flat: number;
+  cum: number;
+  inlined?: boolean;
+  callers: TestsEdge[];
+  callees: TestsEdge[];
+}
+export interface TestsRange {
+  line: number;
+  end: number;
+}
+export interface TestsRun {
+  runner: string;
+  folder: string;
+  command: string;
+  paths?: string;
+  wider?: TestsWider[];
+  reader?: string;
+  exit: number;
+  stopped?: boolean;
+  counts: TestsCounts;
+  suites?: TestsSuite[];
+  output?: string;
+  cut?: number;
+  elapsed_ms: number;
+}
+export interface TestsSource {
+  name: string;
+  path?: string;
+  line?: number;
+  flat: number;
+  cum: number;
+  inlined?: boolean;
+  lines: TestsSourceLine[];
+}
+export interface TestsSourceLine {
+  line: number;
+  flat: number;
+  cum: number;
+  text: string;
+}
+export interface TestsSuite {
+  name: string;
+  counts: TestsCounts;
+  cached?: boolean;
+}
+export interface TestsWider {
+  path: string;
+  ran: string;
+}
 export interface WorkspaceBranch {
   name: string;
   commit: string;
@@ -1595,6 +1991,481 @@ export interface Methods {
     events: ChatsListChange;
     result: {};
   };
+  "code.act": {
+    params: {
+      folder: string;
+      path: string;
+      line: number;
+      column: number;
+      end_line?: number;
+      end_column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      inputs?: { [k: string]: string };
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.actions": {
+    params: {
+      folder: string;
+      path: string;
+      line: number;
+      column: number;
+      end_line?: number;
+      end_column?: number;
+      kinds?: string[];
+    };
+    result: {
+      actions: CodeAction[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.callees": {
+    params: {
+      folder: AbsPath;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+    };
+    result: {
+      callees: CodeSymbol[];
+      outside?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.callers": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      outside?: boolean;
+    };
+    result: {
+      callers: CodeCall[];
+      outside?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.check": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+      severity?: CodeSeverity;
+    };
+    result: {
+      diagnostics: CodeDiagnostic[];
+      counts: CodeCounts;
+      checkers: CodeChecker[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.definition": {
+    params: {
+      folder: AbsPath;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+    };
+    result: {
+      definitions: CodeLocation[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.deps": {
+    params: {
+      folder: string;
+      path?: string;
+      what?: string[];
+    };
+    result: {
+      manifest?: string;
+      upgrades: CodeUpgrade[];
+      vulnerabilities: CodeVulnerability[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.extract": {
+    params: {
+      folder: string;
+      path: string;
+      line: number;
+      column: number;
+      end_line?: number;
+      end_column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      to?: string;
+      name?: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.fix": {
+    params: {
+      folder: AbsPath;
+      path?: string;
+      line?: number;
+      column?: number;
+      code?: string;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.format": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.generate": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      what: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.implement": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      interface?: string;
+      type_arguments?: string[];
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.implementations": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      outside?: boolean;
+    };
+    result: {
+      implementations: CodeSymbol[];
+      outside?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.imports": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.inline": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.move": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      kind?: string;
+      title?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      to?: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.references": {
+    params: {
+      folder: AbsPath;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+    };
+    result: {
+      references: CodeReference[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.rename": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      new_name: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      answer: CodeAnswer;
+    };
+  };
+  "code.signature": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      remove?: string[];
+      order?: string[];
+      add?: string[];
+      results?: string[];
+      unused?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.status": {
+    params: {
+      folder: AbsPath;
+      path?: string;
+    };
+    result: {
+      providers: CodeProvider[];
+      checkers: CodeDeclares[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.subtypes": {
+    params: {
+      folder: string;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+      outside?: boolean;
+    };
+    result: {
+      subtypes: CodeSymbol[];
+      outside?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.supertypes": {
+    params: {
+      folder: AbsPath;
+      symbol?: string;
+      path?: string;
+      line?: number;
+      column?: number;
+    };
+    result: {
+      supertypes: CodeSymbol[];
+      outside?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.symbols": {
+    params: {
+      folder: AbsPath;
+      path?: string;
+      query?: string;
+    };
+    result: {
+      symbols: CodeSymbol[];
+      answer: CodeAnswer;
+    };
+  };
+  "code.tidy": {
+    params: {
+      folder: string;
+      path?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "code.upgrade": {
+    params: {
+      folder: string;
+      path?: string;
+      plan?: boolean;
+      expect?: string;
+      partial?: boolean;
+      module: string;
+      version: string;
+    };
+    result: {
+      changes: CodeChange[];
+      applied: boolean;
+      id?: string;
+      actions?: CodeAction[];
+      inputs?: CodeInput[];
+      leaves?: string;
+      result?: ApiJSON;
+      unchanged?: number;
+      answer: CodeAnswer;
+    };
+  };
   "commands.list": {
     params: {};
     result: {
@@ -1614,6 +2485,232 @@ export interface Methods {
       entry?: ChatsEntry;
       notice?: string;
     };
+  };
+  "debug.adapters": {
+    params: {
+      folder: AbsPath;
+      path?: string;
+    };
+    result: {
+      adapters: DebugRow[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.breakpoint": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      path: string;
+      line: number;
+      condition?: string;
+      hits?: number;
+      log?: string;
+      remove?: boolean;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.continue": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      to?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      };
+      count?: number;
+      evaluate?: string[];
+      wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.evaluate": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      expressions: string[];
+      frame?: number;
+      length?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.launch": {
+    params: {
+      folder: AbsPath;
+      kind: string;
+      path: string;
+      adapter?: string;
+      run?: string;
+      args?: string[];
+      breakpoints?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      }[];
+      evaluate?: string[];
+      keep?: boolean;
+      wait?: number;
+      chat?: IdChat;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.list": {
+    params: {
+      chat?: IdChat;
+    };
+    result: {
+      sessions: DebugSession[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.next": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      to?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      };
+      count?: number;
+      evaluate?: string[];
+      wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.pause": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      to?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      };
+      count?: number;
+      evaluate?: string[];
+      wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.stack": {
+    params: {
+      session: string;
+      chat?: IdChat;
+    };
+    result: {
+      folder: string;
+      frames: DebugFrame[];
+      more?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "debug.step_in": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      to?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      };
+      count?: number;
+      evaluate?: string[];
+      wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.step_out": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      to?: {
+        path: string;
+        line: number;
+        condition?: string;
+        hits?: number;
+        log?: string;
+      };
+      count?: number;
+      evaluate?: string[];
+      wait?: number;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.stop": {
+    params: {
+      session: string;
+      chat?: IdChat;
+    };
+    result: {
+      session?: DebugSession;
+      values?: DebugValue[];
+      answer: CodeAnswer;
+    };
+  };
+  "debug.variables": {
+    params: {
+      session: string;
+      chat?: IdChat;
+      frame?: number;
+      ref?: number;
+      length?: number;
+    };
+    result: {
+      variables: DebugVariable[];
+      cut?: number;
+      answer: CodeAnswer;
+    };
+  };
+  "debug.watch": {
+    params: {
+      session: string;
+      chat?: IdChat;
+    };
+    events: DebugSession;
+    result: {};
   };
   "desks.change": {
     params: {
@@ -2208,6 +3305,95 @@ export interface Methods {
     events: PortsListening;
     result: {};
   };
+  "profile.capture": {
+    params: {
+      folder: AbsPath;
+      path?: string;
+      run?: string;
+      bench?: string;
+      benchtime?: number;
+      kind?: string;
+      sample?: string;
+      cum?: boolean;
+      all?: boolean;
+      timeout?: number;
+    };
+    result: {
+      functions: TestsFunction[];
+      of: number;
+      measure: TestsMeasure;
+      profile?: TestsCapture;
+      evicted?: string[];
+      output?: string;
+      answer: CodeAnswer;
+    };
+  };
+  "profile.lines": {
+    params: {
+      folder: AbsPath;
+      id: string;
+      function: string;
+      sample?: string;
+    };
+    result: {
+      functions: TestsSource[];
+      measure: TestsMeasure;
+      profile: TestsCapture;
+      answer: CodeAnswer;
+    };
+  };
+  "profile.peek": {
+    params: {
+      folder: AbsPath;
+      id: string;
+      function: string;
+      sample?: string;
+    };
+    result: {
+      functions: TestsPeek[];
+      measure: TestsMeasure;
+      profile: TestsCapture;
+      answer: CodeAnswer;
+    };
+  };
+  "profile.remove": {
+    params: {
+      ids?: string[];
+      all?: boolean;
+    };
+    result: {
+      removed: string[];
+    };
+  };
+  "profile.saved": {
+    params: {
+      folder: AbsPath;
+    };
+    result: {
+      profiles: TestsCapture[];
+      bytes: number;
+      evicted?: string[];
+      answer: CodeAnswer;
+    };
+  };
+  "profile.top": {
+    params: {
+      folder: AbsPath;
+      id: string;
+      sample?: string;
+      cum?: boolean;
+      all?: boolean;
+    };
+    result: {
+      functions: TestsFunction[];
+      of: number;
+      measure: TestsMeasure;
+      profile?: TestsCapture;
+      evicted?: string[];
+      output?: string;
+      answer: CodeAnswer;
+    };
+  };
   "review.keep": {
     params: {
       folder: AbsPath;
@@ -2406,6 +3592,14 @@ export interface Methods {
     result: {
       entry: ChatsEntry;
     };
+  };
+  "runs.send_observation": {
+    params: {
+      chat: IdChat;
+      run: IdRun;
+      id: IdEntry;
+    };
+    result: {};
   };
   "runs.stop": {
     params: {
@@ -2668,6 +3862,30 @@ export interface Methods {
       data: string;
     };
     result: {};
+  };
+  "tests.run": {
+    params: {
+      folder: AbsPath;
+      paths?: string[];
+      run?: string;
+      cover?: boolean;
+      uncovered?: string;
+      fresh?: boolean;
+      full?: boolean;
+      list?: TestsOutcome[];
+      timeout?: number;
+    };
+    result: {
+      failures: TestsFailure[];
+      tests?: TestsListed[];
+      counts: TestsCounts;
+      runs: TestsRun[];
+      unserved?: string[];
+      untested?: string[];
+      coverage?: TestsCovered[];
+      uncovered?: TestsRange[];
+      answer: CodeAnswer;
+    };
   };
   "tools.call": {
     params: {
@@ -3073,10 +4291,143 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "code.act": {
+    "since": 11
+  },
+  "code.actions": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.callees": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.callers": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.check": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.definition": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.deps": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.extract": {
+    "since": 11
+  },
+  "code.fix": {
+    "since": 11
+  },
+  "code.format": {
+    "since": 11
+  },
+  "code.generate": {
+    "since": 11
+  },
+  "code.implement": {
+    "since": 11
+  },
+  "code.implementations": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.imports": {
+    "since": 11
+  },
+  "code.inline": {
+    "since": 11
+  },
+  "code.move": {
+    "since": 11
+  },
+  "code.references": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.rename": {
+    "since": 11
+  },
+  "code.signature": {
+    "since": 11
+  },
+  "code.status": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.subtypes": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.supertypes": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.symbols": {
+    "since": 11,
+    "repeatable": true
+  },
+  "code.tidy": {
+    "since": 11
+  },
+  "code.upgrade": {
+    "since": 11
+  },
   "commands.list": {
     "repeatable": true
   },
   "commands.run": {},
+  "debug.adapters": {
+    "since": 11,
+    "repeatable": true
+  },
+  "debug.breakpoint": {
+    "since": 11
+  },
+  "debug.continue": {
+    "since": 11
+  },
+  "debug.evaluate": {
+    "since": 11
+  },
+  "debug.launch": {
+    "since": 11
+  },
+  "debug.list": {
+    "since": 11,
+    "repeatable": true
+  },
+  "debug.next": {
+    "since": 11
+  },
+  "debug.pause": {
+    "since": 11
+  },
+  "debug.stack": {
+    "since": 11
+  },
+  "debug.step_in": {
+    "since": 11
+  },
+  "debug.step_out": {
+    "since": 11
+  },
+  "debug.stop": {
+    "since": 11
+  },
+  "debug.variables": {
+    "since": 11
+  },
+  "debug.watch": {
+    "since": 11,
+    "repeatable": true,
+    "stream": true
+  },
   "desks.change": {
     "since": 3,
     "ordered": true
@@ -3236,6 +4587,27 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "profile.capture": {
+    "since": 11
+  },
+  "profile.lines": {
+    "since": 11,
+    "repeatable": true
+  },
+  "profile.peek": {
+    "since": 11,
+    "repeatable": true
+  },
+  "profile.remove": {
+    "since": 11
+  },
+  "profile.saved": {
+    "since": 11
+  },
+  "profile.top": {
+    "since": 11,
+    "repeatable": true
+  },
   "review.keep": {},
   "review.keep_all": {
     "repeatable": true
@@ -3269,6 +4641,11 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "runs.report": {},
   "runs.result": {},
+  "runs.send_observation": {
+    "since": 11,
+    "repeatable": true,
+    "ordered": true
+  },
   "runs.stop": {
     "repeatable": true
   },
@@ -3355,6 +4732,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "terminals.write": {},
+  "tests.run": {
+    "since": 11
+  },
   "tools.call": {},
   "tools.list": {
     "repeatable": true
@@ -3396,4 +4776,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const api = {"revision":10,"oldestServer":0} as const;
+export const api = {"revision":11,"oldestServer":0} as const;
