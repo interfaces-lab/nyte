@@ -47,6 +47,10 @@ const PARTIAL = {
 
 const RENAME_ID = "3f2a9c0d1b7e4a55";
 
+const CHECK_MS = 1200;
+
+const SLOW_REFERENCES_MS = 600;
+
 const FINDING = {
   path: PATH,
   line: 4,
@@ -175,8 +179,18 @@ function stubConnection(recorded: Recorded): Connection {
     call: (method: string, params: Record<string, unknown>): Promise<unknown> => {
       if (method.startsWith("code.")) {
         recorded.code.push({ method, params });
+        const answered = answer(method, params, applyRename);
 
-        return Promise.resolve(answer(method, params, applyRename));
+        const wait =
+          method === "code.check"
+            ? CHECK_MS
+            : method === "code.references" && params["line"] === 4
+              ? SLOW_REFERENCES_MS
+              : 0;
+
+        return wait === 0
+          ? Promise.resolve(answered)
+          : new Promise((resolve) => setTimeout(() => resolve(answered), wait));
       }
       switch (method) {
         case "documents.read":
@@ -398,6 +412,11 @@ export async function run(): Promise<string> {
 
     for (let step = 0; step < 3; step += 1) await press("ArrowDown");
     await press("F12", 8);
+    const busy = await until(
+      () => document.querySelector('[role="status"][aria-label="Finding references…"]'),
+      "the message that references are being found",
+    );
+    const finding = busy.textContent;
     const refused = await until(
       () =>
         [...document.querySelectorAll('[role="status"], [role="alert"], [role="dialog"]')].find(
@@ -448,11 +467,31 @@ export async function run(): Promise<string> {
     const undone = [lineText(shadow, 1), lineText(shadow, 4)];
 
     await press("m", primary + 8);
+    const section = await until(
+      () => document.querySelector('[aria-label="Problems"]'),
+      "the Problems panel",
+    );
+    const opened = {
+      rows: labels('[aria-label="Problems"] button[aria-label^="warning"]'),
+      status: texts('[aria-label="Problems"] [role="status"]'),
+    };
+    const waiting = await until(
+      () => section.querySelector('[role="status"]'),
+      "the panel to say it is checking",
+    );
+    const checking = {
+      status: waiting.textContent,
+      rows: labels('[aria-label="Problems"] button[aria-label^="warning"]'),
+    };
+
     await until(
       () => document.querySelector('[aria-label="Problems"] [role="note"]'),
       "the problems the check finds",
     );
     const problems = {
+      opened,
+      checking,
+      status: texts('[aria-label="Problems"] [role="status"]'),
       rows: labels('[aria-label="Problems"] button[aria-label^="warning"]'),
       note: texts('[aria-label="Problems"] [role="note"]'),
       asked: asked("code.check"),
@@ -463,6 +502,7 @@ export async function run(): Promise<string> {
       symbols: asked("code.symbols")[0],
       references,
       referencesAsked: asked("code.references"),
+      finding,
       unavailable,
       partial,
       renamed,

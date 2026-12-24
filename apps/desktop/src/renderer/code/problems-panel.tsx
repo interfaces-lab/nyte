@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { DiagnosticIcon } from "@nyte-ai/ui/editor/diagnostic";
 import { Row } from "@nyte-ai/ui/row";
+import { Loader } from "@nyte-ai/ui/loader";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -15,7 +16,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
 import { ProblemsCheck } from "./problems.ts";
-import type { CheckedProblems, Problem } from "./problems.ts";
+import type { Problem, ProblemsState } from "./problems.ts";
 
 type ProblemEntry = Problem;
 
@@ -82,11 +83,11 @@ function formatSourceCode(
   return cleanSource ?? cleanCode;
 }
 
-function useProblems(source: ProblemsSource): CheckedProblems | undefined {
+function useProblems(source: ProblemsSource): ProblemsState {
   const { connection, folder, paths, diagnostics } = source;
   const checks = connection.supports("code.check");
   const [check] = useState(() => new ProblemsCheck(connection, folder));
-  const checked = useSyncExternalStore(check.subscribe, check.get);
+  const state = useSyncExternalStore(check.subscribe, check.get);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The check is a call to the server, asked again when the open files or what their language servers report change.
   useEffect(() => {
@@ -94,12 +95,12 @@ function useProblems(source: ProblemsSource): CheckedProblems | undefined {
   }, [checks, check, paths, diagnostics]);
   useMountEffect(() => () => check.stop());
 
-  return checks ? checked : { problems: diagnostics, note: undefined };
+  return checks ? state : { checked: { problems: diagnostics, note: undefined }, waiting: false };
 }
 
 export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelProps): ReactElement {
   const [filter, setFilter] = useState<ProblemFilter>("all");
-  const checked = useProblems(source);
+  const { checked, waiting } = useProblems(source);
   const diagnostics = checked?.problems ?? [];
 
   const errorCount = diagnostics.filter((entry) => entry.severity === "error").length;
@@ -143,6 +144,12 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
               )}
             </Toggle>
           </ToggleGroup>
+          {waiting && checked !== undefined && (
+            <span role="status" {...props(text.sm, styles.checking)}>
+              <Loader />
+              Checking…
+            </span>
+          )}
         </div>
         <Button
           size="sm"
@@ -159,8 +166,15 @@ export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelPro
           {checked.note}
         </p>
       )}
-      <div {...props(styles.list)}>
-        {checked === undefined ? null : visible.length === 0 ? (
+      <div aria-busy={checked === undefined} {...props(styles.list)}>
+        {checked === undefined ? (
+          waiting && (
+            <p role="status" {...props(text.sm, styles.empty, styles.checking)}>
+              <Loader />
+              Checking open files…
+            </p>
+          )
+        ) : visible.length === 0 ? (
           <p {...props(text.sm, styles.empty)}>
             {diagnostics.length === 0
               ? "No problems in open files."
@@ -238,6 +252,13 @@ const styles = create({
     fontVariantNumeric: "tabular-nums",
   },
   countTinted: { color: role.contentAccent },
+  checking: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    flexShrink: 0,
+    color: role.contentSecondary,
+  },
   list: {
     display: "flex",
     flexDirection: "column",
