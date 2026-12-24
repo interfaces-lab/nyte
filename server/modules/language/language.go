@@ -340,7 +340,7 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 		if err != nil {
 			return api.None{}, err
 		}
-		diagnostics, published := in.published(uri)
+		diagnostics, _, published := in.published(uri)
 		in.mu.Lock()
 		refreshed := in.refreshed
 		in.mu.Unlock()

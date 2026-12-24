@@ -46,7 +46,7 @@ var capabilities = jsontext.Value(`{
 	},
 	"textDocument": {
 		"synchronization": {},
-		"publishDiagnostics": {"relatedInformation": true, "tagSupport": {"valueSet": [1, 2]}, "codeDescriptionSupport": true},
+		"publishDiagnostics": {"relatedInformation": true, "versionSupport": true, "tagSupport": {"valueSet": [1, 2]}, "codeDescriptionSupport": true},
 		"diagnostic": {},
 		"hover": {"contentFormat": ["markdown", "plaintext"]},
 		"completion": {
@@ -121,6 +121,10 @@ type instance struct {
 
 	syncing sync.Mutex
 	shown   map[string]shown
+	// closed is the version each file that was shown and closed had last,
+	// so that a file opened again counts on from it: what the server
+	// publishes for the file is then known from what it published before.
+	closed map[string]int
 	// opened counts the files shown since the server started.
 	opened uint64
 
@@ -159,7 +163,10 @@ type (
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
-		woken       chan struct{}
+		// version is the version of the file the diagnostics are for, where
+		// the server said it.
+		version *int
+		woken   chan struct{}
 	}
 	message struct {
 		JSONRPC string         `json:"jsonrpc"`
@@ -203,6 +210,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		ready:     make(chan struct{}),
 		done:      make(chan struct{}),
 		shown:     map[string]shown{},
+		closed:    map[string]int{},
 		state:     StateStarting,
 		waiting:   map[int64]chan message{},
 		pushed:    map[string]*pushed{},
@@ -517,6 +525,7 @@ func (in *instance) answer(ctx context.Context, request message) {
 func (in *instance) publish(params jsontext.Value) {
 	var p struct {
 		URI         string           `json:"uri"`
+		Version     *int             `json:"version"`
 		Diagnostics []api.JSONObject `json:"diagnostics"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -525,24 +534,27 @@ func (in *instance) publish(params jsontext.Value) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	pushed := in.pushedFor(p.URI)
-	pushed.diagnostics = p.Diagnostics
+	pushed.diagnostics, pushed.version = p.Diagnostics, p.Version
 	switch {
 	case pushed.woken != nil:
 		close(pushed.woken)
 		pushed.woken = nil
-	case len(p.Diagnostics) == 0:
+	case len(p.Diagnostics) == 0 && p.Version == nil:
 		delete(in.pushed, p.URI)
 	}
 }
 
-func (in *instance) published(uri string) ([]api.JSONObject, <-chan struct{}) {
+// published is what the server last published for a file, the version of
+// the file it said that was for, and a channel closed when it publishes for
+// the file again.
+func (in *instance) published(uri string) ([]api.JSONObject, *int, <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	p := in.pushedFor(uri)
 	if p.woken == nil {
 		p.woken = make(chan struct{})
 	}
-	return p.diagnostics, p.woken
+	return p.diagnostics, p.version, p.woken
 }
 
 func (in *instance) pushedFor(uri string) *pushed {
@@ -601,16 +613,25 @@ func (in *instance) tidy() error {
 }
 
 func (in *instance) hide(path string) error {
-	uri := fileURI(filepath.Join(in.root, path))
+	if err := in.close(path); err != nil {
+		return err
+	}
+	in.mu.Lock()
+	delete(in.pushed, fileURI(filepath.Join(in.root, path)))
+	in.mu.Unlock()
+	return nil
+}
+
+// close closes a file in the server, and leaves what the server published
+// for it to whoever waits for more.
+func (in *instance) close(path string) error {
 	var params textDocParams
-	params.TextDocument.URI = uri
+	params.TextDocument.URI = fileURI(filepath.Join(in.root, path))
 	if err := in.notify("textDocument/didClose", params); err != nil {
 		return err
 	}
+	in.closed[path] = in.shown[path].number
 	delete(in.shown, path)
-	in.mu.Lock()
-	delete(in.pushed, uri)
-	in.mu.Unlock()
 	return nil
 }
 
@@ -621,7 +642,7 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 		return nil, err
 	}
 	uri := fileURI(filepath.Join(in.root, path))
-	now := shown{version: shared.Version, number: was.number + 1}
+	now := shown{version: shared.Version, number: max(was.number, in.closed[path]) + 1}
 
 	switch {
 	case !opened:
