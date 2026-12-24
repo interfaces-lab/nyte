@@ -14,9 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
-// A hierarchy is asked in two steps: the request an operation names here
-// prepares the items the symbol at a place is, and a second request lists
-// what an item leads to.
 var (
 	implements = operation{"implementations", "textDocument/implementation", "implementationProvider"}
 	opCallers  = operation{"callers", "textDocument/prepareCallHierarchy", "callHierarchyProvider"}
@@ -25,26 +22,17 @@ var (
 	below      = operation{"subtypes", "textDocument/prepareTypeHierarchy", "typeHierarchyProvider"}
 )
 
-// What the descriptions of the methods here share.
 const (
-	// related says what complete means for a question about what a symbol's
-	// type is to other types.
 	related = " What was checked depends on how the provider loads code. One that loads its root when it starts, as gopls does, compares the symbol with every type in the packages it has loaded, whether they name the symbol or not. It has loaded more once it was asked about a file it had left out and could load, so it is first asked about every file in the symbol's language under its root, up to 1000, and its answer is then the same whatever it was asked before. It stays known to have loaded a file it answered about until the file, or one that marks a project, changes on disk. checked says how many of those files it has loaded, and complete means all of them. The files it refuses, such as a Go file built for another system, are named in unchecked: a type declared only there is not listed. So is a file an editor has open that the provider was not known to have loaded before, since a file it is shown is one it may load another way. A provider that answers for the projects of the files it is shown, as the TypeScript servers do, is brought to load the files that have the symbol's name as code.references brings it to, and checked and unchecked say what they say there. It is asked from the symbol, and from the first use in each file it knows from another view of the code. Such a provider finds what is written with the name: a class or an interface that extends or implements it, and an object, a class or a function written where the type is declared to be expected. Where its language lets a value fit a type without naming it, the answer is never complete, and unchecked says what the provider does not list: for the TypeScript servers, what fits the type without naming it."
-	// local and wide say which rows a method lists, by one rule for the five:
-	// what rests on the symbol is listed in the folder's own files, and what
-	// the symbol rests on is listed wherever it is.
-	local = " Which rows are listed is one rule for the hierarchy methods. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files: those under folder that git does not ignore. A row in any other file, outside folder as in a standard library or the module cache, or in a file git ignores in it as under node_modules, is counted in outside and not listed: such rows can be hundreds, and are not the folder's to change. With the param outside they are listed too, after the folder's own, each group sorted as rows are. outside is the same count with the param and without. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared."
-	wide  = " Which rows are listed is one rule for the hierarchy methods. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared, since that is often outside folder, as io.Closer is for a type that closes, and is what was asked. The rows in the folder's own files, those under folder that git does not ignore, come first, then the others, each group sorted as rows are, and outside counts the others. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files and counted in outside elsewhere."
-	// titles says how a row that is a symbol is named.
-	titles = " A row is a symbol as code.symbols lists one: name, kind and container are read from the outline of the row's file, where a symbol's name is written at the row's place. Where none is, as at an object written where a type is expected, name and kind are what the provider gave, kind symbol when it gave none, and container is the name path of the symbol the place is inside."
+	local   = " Which rows are listed is one rule for the hierarchy methods. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files: those under folder that git does not ignore. A row in any other file, outside folder as in a standard library or the module cache, or in a file git ignores in it as under node_modules, is counted in outside and not listed: such rows can be hundreds, and are not the folder's to change. With the param outside they are listed too, after the folder's own, each group sorted as rows are. outside is the same count with the param and without. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared."
+	wide    = " Which rows are listed is one rule for the hierarchy methods. What a symbol rests on, its supertypes and its callees, is listed wherever it is declared, since that is often outside folder, as io.Closer is for a type that closes, and is what was asked. The rows in the folder's own files, those under folder that git does not ignore, come first, then the others, each group sorted as rows are, and outside counts the others. What rests on a symbol, its implementations, its subtypes and its callers, is listed in the folder's own files and counted in outside elsewhere."
+	titles  = " A row is a symbol as code.symbols lists one: name, kind and container are read from the outline of the row's file, where a symbol's name is written at the row's place. Where none is, as at an object written where a type is expected, name and kind are what the provider gave, kind symbol when it gave none, and container is the name path of the symbol the place is inside."
 )
 
 const (
 	incoming = "callHierarchy/incomingCalls"
 	outgoing = "callHierarchy/outgoingCalls"
-	// signed asks what call is being written at a place. A provider answers
-	// it after the characters it says begin one.
-	signed = "textDocument/signatureHelp"
+	signed   = "textDocument/signatureHelp"
 )
 
 // Call is a place a symbol is called from, with the function the call is in.
@@ -56,7 +44,6 @@ type Call struct {
 }
 
 type (
-	// restingParams address a symbol for a question about what rests on it.
 	restingParams struct {
 		symbolParams
 		Outside bool `json:"outside,omitzero" jsonschema:"list the rows in files that are not the folder's own too, after the folder's own"`
@@ -93,10 +80,6 @@ type (
 	}
 )
 
-// item is a symbol as a provider's hierarchy names it: where its name is
-// written, what the provider calls it, and the item as the provider wrote it,
-// which a request about it sends back. sites is where the calls between it
-// and the symbol asked about are written.
 type item struct {
 	place
 	name  string
@@ -167,13 +150,10 @@ func (q *query) parseHierarchyItem(raw jsontext.Value) (item, bool, error) {
 	return each, true, nil
 }
 
-// prepared asks a server for the items of a hierarchy that the symbol at a
-// place is. An Answer in their place says the server has none there, in its
-// words when it gave any.
 func (q *query) prepared(server *language.Server, op operation, at place) ([]item, *Answer, error) {
 	var found []item
 	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
-		found, err = q.items(server, op.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
+		found, err = q.items(server, op.method, textDocPos(at))
 		return err
 	})
 	switch {
@@ -185,8 +165,6 @@ func (q *query) prepared(server *language.Server, op operation, at place) ([]ite
 	return found, nil, err
 }
 
-// byPath orders places as an answer's rows are: by the path a row gives,
-// which is absolute for a file outside the folder, then by line and column.
 func (q *query) byPath(a, b place) int {
 	return cmp.Or(cmp.Compare(q.rel(a.file), q.rel(b.file)), comparePlaces(place{at: a.at}, place{at: b.at}))
 }
@@ -225,20 +203,15 @@ func ownFirst[T any](q *query, found []T, at func(T) place) ([]T, int, error) {
 	return append(ours, rest...), len(rest), nil
 }
 
-// holds says a symbol's text, its body included, has a position in it.
 func (s symbol) holds(at position) bool {
 	return comparePlaces(place{at: s.start}, place{at: at}) <= 0 && comparePlaces(place{at: at}, place{at: s.end}) <= 0
 }
 
-// outlined reads the outline of each file a row is in, to name the row as
-// code.symbols does. A file its server gives no outline for has none: one
-// outside the root of a server that reads only what it is shown, or one the
-// server refuses.
 func (q *query) outlined(server *language.Server, files []string) (map[string][]symbol, error) {
 	files = slices.Clone(files)
 	slices.Sort(files)
 	files = slices.DeleteFunc(slices.Compact(files), func(file string) bool {
-		return !server.Offers(outlines.method, outlines.capability) || !server.Within(file) && !server.LoadsRoot()
+		return !outlines.offeredBy(server) || !server.Within(file) && !server.LoadsRoot()
 	})
 	if !server.LoadsRoot() {
 		if err := server.Show(files...); err != nil {
@@ -335,7 +308,7 @@ func (q *query) loadForHierarchy(t *target) ([]place, string, error) {
 		q.skipFiles("", files[askLimit:], fmt.Sprintf("over the %d files a call takes up with %s", askLimit, server.Name()))
 		files = files[:askLimit]
 	}
-	if !server.Offers(defines.method, defines.capability) {
+	if !defines.offeredBy(server) {
 		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability), files...)
 		return []place{t.place}, count(len(files), "file"), nil
 	}
@@ -387,9 +360,9 @@ func (c *Code) implementations(ctx context.Context, _ api.Owner, p restingParams
 	switch {
 	case err != nil:
 		return implementationsResult{}, err
-	case !t.server.Offers(implements.method, implements.capability):
+	case !implements.offeredBy(t.server):
 		return implementationsResult{Answer: q.lacks(t.server, implements)}, nil
-	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
+	case !t.server.LoadsRoot() && !refers.offeredBy(t.server):
 		return implementationsResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
@@ -449,8 +422,6 @@ func (q *query) itemRows(server *language.Server, found []item, p restingParams)
 	return rows, outside, nil
 }
 
-// everywhere is a call that lists what a symbol rests on: every row,
-// wherever it is declared.
 func everywhere(p symbolParams) restingParams {
 	return restingParams{symbolParams: p, Outside: true}
 }
@@ -465,8 +436,6 @@ func (c *Code) subtypes(ctx context.Context, _ api.Owner, p restingParams) (subt
 	return subtypesResult{Subtypes: rows, Outside: outside, Answer: answer}, err
 }
 
-// related lists the types above or below a type, as a provider's type
-// hierarchy has them, with how many are outside the folder's own files.
 func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Symbol, int, Answer, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
@@ -477,9 +446,9 @@ func (c *Code) related(ctx context.Context, p restingParams, op operation) ([]Sy
 	switch {
 	case err != nil:
 		return nil, 0, Answer{}, err
-	case !t.server.Offers(op.method, op.capability):
+	case !op.offeredBy(t.server):
 		return nil, 0, q.lacks(t.server, op), nil
-	case !t.server.LoadsRoot() && !t.server.Offers(refers.method, refers.capability):
+	case !t.server.LoadsRoot() && !refers.offeredBy(t.server):
 		return nil, 0, q.lacks(t.server, refers), nil
 	}
 	server := t.server
@@ -525,9 +494,9 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 	switch {
 	case err != nil:
 		return callersResult{}, err
-	case !t.server.Offers(opCallers.method, opCallers.capability):
+	case !opCallers.offeredBy(t.server):
 		return callersResult{Answer: q.lacks(t.server, opCallers)}, nil
-	case !t.server.Offers(refers.method, refers.capability):
+	case !refers.offeredBy(t.server):
 		return callersResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
@@ -651,7 +620,7 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 	switch {
 	case err != nil:
 		return calleesResult{}, err
-	case !t.server.Offers(opCallees.method, opCallees.capability):
+	case !opCallees.offeredBy(t.server):
 		return calleesResult{Answer: q.lacks(t.server, opCallees)}, nil
 	}
 	server := t.server

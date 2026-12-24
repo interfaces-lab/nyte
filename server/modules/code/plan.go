@@ -17,10 +17,6 @@ type Change struct {
 	Diff      string `json:"diff,omitzero" jsonschema:"with plan, what the edit does to the file as git writes a diff, from the text its provider is shown, unsaved text included; git apply takes it in folder"`
 }
 
-// plan is a workspace edit a provider answered with, and what applying it
-// would do: a row and a diff for each file it changes, in path order, and an
-// ID that names the edit by what it does. Every question that ends in an edit
-// plans it, and then answers the plan or carries it out.
 type plan struct {
 	edit    *language.Edit
 	planned []language.Planned
@@ -54,11 +50,8 @@ func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
 	return made
 }
 
-// carry answers a plan's rows and applies them when the caller asked for
-// that: not for a plan alone, and, where the answer is partial, only when
-// told to apply it anyway. Rows carry their diffs only for a plan alone. An
-// edit that is no longer the one the caller expects is a conflict that
-// changes nothing, and so is a file that changed since the plan read it.
+// carry returns plan rows and applies them unless plan-only, expecting a
+// different ID, or partial without consent.
 func (q *query) carry(server *language.Server, made plan, wanted planParams, answer Answer) (rows []Change, applied bool, err error) {
 	switch {
 	case wanted.Expect != "" && wanted.Expect != made.id:
@@ -77,8 +70,6 @@ func (q *query) carry(server *language.Server, made plan, wanted planParams, ans
 	return rows, true, server.Apply(q.ctx, made.edit, made.planned)
 }
 
-// planParams is what every method that ends in an edit takes beside its own
-// params.
 type planParams struct {
 	Plan    bool   `json:"plan,omitzero" jsonschema:"answer what the edit would change, with a diff for each file, and change nothing"`
 	Expect  string `json:"expect,omitzero" jsonschema:"the id a plan answered: apply only if the edit is still that one"`

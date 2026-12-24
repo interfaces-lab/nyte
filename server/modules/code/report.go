@@ -15,42 +15,29 @@ import (
 	"strings"
 )
 
-// reportLimit is the longest report of a checker that is read.
 const reportLimit = 64 << 20
 
 const reportIncomplete = "its report says it did not run to its end"
 
-// reported is a checker's report as its reader read it.
 type reported struct {
-	findings []noted
-	// unfinished is nonempty when the report says the checker did not run to its end.
+	findings   []noted
 	unfinished string
 }
 
-// noted is one finding as a report writes it.
 type noted struct {
-	// path is the file as the report names it: absolute, or relative to the
-	// folder the checker ran in. It is empty when the report gives no place.
-	path string
-	// line and column count from 1, and are 0 where the report gives none.
-	// counts is what the report says a column counts, where it says: points
-	// for code points.
-	line, column int
-	counts       string
-	// severity is -1 where the report gives none.
+	path                  string
+	line, column          int
+	counts                string
 	severity              int
 	code, source, message string
 }
 
-// A reader reads one format of findings, whatever checker wrote it.
-// reportReaders are the formats a row's reader can name.
 var reportReaders = map[string]func(io.Reader, *CheckerRow) (reported, error){
 	"sarif":        readSARIF,
 	"react-doctor": readReactDoctor,
 	"lines":        readLines,
 }
 
-// severityNamed is the severity a report's word for one stands for, or -1.
 func severityNamed(word string) int {
 	switch strings.ToLower(word) {
 	case "error", "err", "fatal":
@@ -65,9 +52,6 @@ func severityNamed(word string) int {
 	return -1
 }
 
-// readSARIF reads SARIF 2.1.0. A result that passed or does not apply is no
-// finding. Whether the checker ran to its end is read from the invocations,
-// where a run has them.
 func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 	type located struct {
 		URI       string `json:"uri"`
@@ -178,8 +162,6 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 	return read, nil
 }
 
-// uriFile is the path a report's URI names: that of a file URI, or the URI
-// itself, a path relative to where the checker ran.
 func uriFile(uri string) (string, error) {
 	parsed, err := url.Parse(uri)
 	switch {
@@ -191,9 +173,6 @@ func uriFile(uri string) (string, error) {
 	return filepath.FromSlash(parsed.Path), nil
 }
 
-// readReactDoctor reads the JSON report of react-doctor --json, version 3,
-// which has an ID for each finding and says of each project whether all of
-// it was checked.
 func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 	var report struct {
 		SchemaVersion int   `json:"schemaVersion"`
@@ -260,13 +239,8 @@ func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 	return read, nil
 }
 
-// linesPattern reads path:line:column: message, the column optional, as
-// compilers and many linters write a finding.
 const linesPattern = `^(?P<path>[^\s:]+):(?P<line>\d+):(?:(?P<column>\d+):)?\s*(?:(?P<severity>error|warning|info|note|hint):\s*)?(?P<message>.+)$`
 
-// readLines reads the lines that match the row's pattern, each a finding,
-// and leaves the rest. Such output never says whether the checker ran to its
-// end.
 func readLines(r io.Reader, row *CheckerRow) (reported, error) {
 	pattern := regexp.MustCompile(cmp.Or(row.Pattern, linesPattern))
 	var read reported

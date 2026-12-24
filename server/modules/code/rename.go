@@ -40,14 +40,12 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	switch {
 	case err != nil:
 		return renameResult{}, err
-	case !t.server.Offers(renames.method, renames.capability):
+	case !renames.offeredBy(t.server):
 		return renameResult{Answer: q.lacks(t.server, renames)}, nil
-	case !t.server.Offers(refers.method, refers.capability):
+	case !refers.offeredBy(t.server):
 		return renameResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	// The provider renames in the code it has loaded, so it is brought to
-	// load every file that could use the symbol, as for its references.
 	found, err := q.uses(t)
 	if refused(err) {
 		return renameResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
@@ -55,8 +53,6 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if err != nil {
 		return renameResult{}, err
 	}
-	// What is declared in a file that isn't the folder's own is not the
-	// caller's to rename.
 	if found.outside != "" {
 		return renameResult{Answer: q.unavailable(server.Name(), cmp.Or(p.Symbol, t.name)+" is declared outside the folder's own files, in "+q.rel(found.outside))}, nil
 	}
@@ -77,7 +73,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	left := untouchedUses(made.planned, found.places)
 	mine := map[place]bool{}
 	for _, use := range left {
-		if mine[use] = slices.Contains(declared, use); mine[use] || !server.Offers(defines.method, defines.capability) {
+		if mine[use] = slices.Contains(declared, use); mine[use] || !defines.offeredBy(server) {
 			continue
 		}
 		leads, err := q.definitionAt(server, use)
@@ -130,7 +126,7 @@ func (q *query) renameAt(server *language.Server, at place, newName string) (*la
 	var edit *language.Edit
 	err := q.askShowingOnRefusal(server, at.file, func() error {
 		if string(server.Capability("renameProvider.prepareProvider")) == "true" {
-			able, err := server.Request(q.ctx, "textDocument/prepareRename", map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at})
+			able, err := server.Request(q.ctx, "textDocument/prepareRename", textDocPos(at))
 			if err != nil {
 				return err
 			}
@@ -138,7 +134,9 @@ func (q *query) renameAt(server *language.Server, at place, newName string) (*la
 				return &api.Error{Code: api.CodeBadRequest, Message: server.Name() + " renames nothing at this place"}
 			}
 		}
-		answer, err := server.Request(q.ctx, renames.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at, "newName": newName})
+		params := textDocPos(at)
+		params["newName"] = newName
+		answer, err := server.Request(q.ctx, renames.method, params)
 		if err != nil {
 			return err
 		}

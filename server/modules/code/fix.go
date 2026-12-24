@@ -31,12 +31,10 @@ type (
 	}
 )
 
-// settled has a provider finish working out what it finds in files it is
-// shown, where its row says how. gopls answers what an analyzer finds at
-// once and has a fix for it only after that.
+// gopls only produces analyzer fixes after diagnosing files explicitly.
 func (q *query) settled(server *language.Server, files []string) error {
 	row := server.Operation("settle")
-	if row.Command == "" || !server.Offers(commands.method, commands.capability) {
+	if row.Command == "" || !commands.offeredBy(server) {
 		return nil
 	}
 	uris := make([]any, len(files))
@@ -123,7 +121,6 @@ func (q *query) findingsAt(server *language.Server, file string, at position, co
 	return matchedFindings{raw: raws, where: chosen[0].rng, about: chosen[0].name}, "", nil
 }
 
-// whole is the range of all of a file's text, as its provider is shown it.
 func (q *query) whole(server *language.Server, file string) (span, error) {
 	lines, err := q.lines(server, file)
 	if err != nil {
@@ -132,11 +129,6 @@ func (q *query) whole(server *language.Server, file string) (span, error) {
 	return span{End: position{Line: len(lines) - 1, Character: units(lines[len(lines)-1])}}, nil
 }
 
-// sweep is an operation done to each of several files, whose edits are one
-// edit: able says a provider offers it, and fits, where it is there, that
-// it does for a file; ready is called once for a provider with all its
-// files, shown; and each answers with the edit for one file, or none where
-// the file is as it should be, or why the file was not done.
 type sweep struct {
 	name  string
 	able  func(*language.Server) bool
@@ -383,7 +375,7 @@ func (c *Code) format(ctx context.Context, _ api.Owner, p filesParams) (changed,
 			if err != nil {
 				return nil, "", err
 			}
-			answer, err := server.Request(q.ctx, formats, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}, "options": formattingOptions(text, server.Formatting())})
+			answer, err := server.Request(q.ctx, formats, map[string]any{"textDocument": textDoc(file), "options": formattingOptions(text, server.Formatting())})
 			if refused(err) {
 				return nil, refusalText(err), nil
 			}

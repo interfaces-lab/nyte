@@ -26,18 +26,11 @@ import (
 )
 
 const (
-	// declaredIn is the file a folder declares its checkers in.
-	declaredIn = ".nyte/code.json"
-	// checkerWithin is how long one command of a checker may take when its
-	// row names no timeout.
-	checkerWithin = 5 * time.Minute
-	// commandsAtOnce is how many commands of checkers one call runs at a
-	// time.
+	declaredIn     = ".nyte/code.json"
+	checkerWithin  = 5 * time.Minute
 	commandsAtOnce = 4
 )
 
-// declaredChecks is what code.check's description says of the checkers a
-// folder declares.
 const declaredChecks = " A folder may declare checkers of its own in .nyte/code.json, which are asked beside the providers, each for the files among the paths that its globs cover; a file only such a checker covers is checked too. A checker is a row of data. One with a command is run by /bin/sh for the paths asked, a folder written as the row's folder says and a file as its file says, in the folder or in each folder above a covered file that holds the row's marker, with the environment a chat's shell command gets, up to 4 at a time, each for up to its timeout, 300 s when it names none. When the call is canceled or the time runs out, everything the command started is ended. Its findings are read from what it prints, or from the file the row names, by the reader for their format: sarif, for SARIF 2.1.0, with the level as the severity and note as information; react-doctor, for the JSON of react-doctor --json, version 3; lines, for lines such as path:line:column: message, or those the row's pattern matches, where a line that names only a file is a finding without a line; or none, where the exit code is all that is read, and a code that tells of findings makes one finding without a line, at the folder the command ran in, that says the checker exited so: what it printed is not read. Whether a command ran to its end is read from its report where the report says, as an invocation of SARIF or a project of React Doctor does, and else from its exit code: 0 for nothing found and 1 for findings unless the row says otherwise, and any other code is a failure. A command reads the disk. So a file an editor holds unsaved text of is named in unchecked with the commands that did not check it, and nothing they say of that file is listed. Nor is what it says of a file that was not asked about. A checker with a server is a language server asked textDocument/diagnostic for each file, shown as an editor has it, so unsaved text is checked; no other request reaches it. Each finding names in checkers who found it, and the findings of all are one list, sorted by path, line and column, then by checker. A finding a command gives no line for has line 0. Checkers that say the same of the same place, by code and message, make one finding that names each of them, with the worst of their severities. checkers lists a declared checker beside the providers, with how many of the files it covers it ran to its end over. A declared checker that is not installed, does not start, exits with a code that is a failure, times out, or writes what its reader can't read is named in unchecked with why, and nothing is listed for it. complete then means, too, that every declared checker that covers a file in the paths ran to its end. What the file declares is used only where the owner trusts the folder, as workspace.trust says. Elsewhere no declared checker is started, and unchecked names those that cover the paths and says the folder is not trusted. A file that can't be read, or has a field its schema does not, declares nothing, and unchecked names it with why."
 
 var errCheckerTimedOut = errors.New("the checker timed out")
@@ -711,7 +704,7 @@ func (k *checking) serve(p *part) (partResult, error) {
 		if err := server.Show(file); err != nil {
 			return err
 		}
-		answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
+		answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": textDoc(file)})
 		if err != nil {
 			return fmt.Errorf("%s: %w", q.rel(file), err)
 		}
