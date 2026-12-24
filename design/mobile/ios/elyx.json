@@ -1,6 +1,6 @@
 {
   "files": {
-    "include": [".", "fonts/SFNS.ttf", "icons/sf"]
+    "include": [".", "fonts/SFNS.ttf", "icons/sf", "icons/central"]
   },
   "fonts": {
     "include": ["fonts"]

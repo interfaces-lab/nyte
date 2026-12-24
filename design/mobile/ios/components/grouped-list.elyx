@@ -1,8 +1,8 @@
 import "tokens/color.elyx" as color
 import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
-import "icons/agents/claude.svg" as claudeMark
-import "icons/agents/codex.svg" as codexMark
+import "icons/central/provider-claude-code.svg" as claudeMark
+import "icons/central/provider-openai-codex.svg" as codexMark
 import "icons/sf/ellipsis-quiet.png" as ellipsisQuiet
 import "icons/sf/plus-circle.png" as plusCircle
 import "icons/sf/chevron-down.png" as chevronDown
@@ -18,7 +18,8 @@ export folderHeader = frame {
     grid: {
       columns: [1fr, 32px, 32px],
       column-gap: geo.space.tight,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [0px, geo.space.sheet, 0px, geo.space.turn],
@@ -55,7 +56,9 @@ export folderHeader = frame {
   }
 }
 
-// The agent a chat runs, as a small tile. The dot marks an unread chat.
+// The provider a chat runs on, as a color tile: the provider's mark from the
+// icon set in white, on its plate. Every mark sits in the same box, so the
+// tiles match in size. The dot marks an unread chat.
 @variants(codexTile)
 export agentTile = frame {
   left: 0px,
@@ -64,14 +67,13 @@ export agentTile = frame {
   height: geo.sizes.agent-tile,
   layout: {stack: {justify-content: .center, align-items: .center}},
   fill: color.agent.claude-plate,
-  border: color.role.tile-edge,
   corner-radius: geo.radii.agent-tile,
   corner-smoothing: 0.6,
   children: [mark, unread],
 
   mark = asset {
-    width: 20px,
-    height: 20px,
+    width: geo.sizes.agent-mark,
+    height: geo.sizes.agent-mark,
     fill: color.agent.claude-ink,
     contents: claudeMark
   }
@@ -113,7 +115,8 @@ export groupedRow = frame {
       columns: [32px, 1fr],
       column-gap: geo.space.slot,
       justify-items: .stretch,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [0px, 0px, 0px, geo.space.gutter],
@@ -128,7 +131,8 @@ export groupedRow = frame {
         columns: [1fr, .auto, 11px],
         column-gap: geo.space.control,
         justify-items: .stretch,
-        align-items: .center
+        align-items: .center,
+        align-content: .center
       }
     },
     border: {color: color.role.divider, width: 0.5px, sides: .bottom},
@@ -231,7 +235,7 @@ needsYouGroupedRow = frame : groupedRow {
       }
 
       detail {
-        contents: "Run pnpm db:migrate?"
+        contents: "Backfill existing orders too?"
       }
     }
   }

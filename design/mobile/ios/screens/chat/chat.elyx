@@ -1,19 +1,30 @@
-import "tokens/color.elyx" as color
 import "tokens/transcript.elyx" as chat
 import "components/transcript-button.elyx" as buttons
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as wording
 import "icons/sf/transcript-button-stop.png" as buttonStopIcon
 import "components/transcript-chat.elyx" as chatkit
+import "components/glass.elyx" as glass
 import "components/transcript-rows.elyx" as rows
 import "icons/sf/transcript-status-working.png" as statusWorkingIcon
 import "components/transcript-panels.elyx" as panels
 import "icons/transcript-lock.svg" as lockPicture
 import "icons/sf/transcript-button-arrow-down-link.png" as buttonArrowDownLinkIcon
 import "icons/sf/transcript-button-parent.png" as buttonParentIcon
-import "icons/sf/transcript-unavailable-chat.png" as unavailableChatIcon
-import "screens/chat/chat-options-menu.elyx" as optionsBoard
+import "components/transcript-canvas.elyx" as canvas
+import "icons/sf/transcript-system-back.png" as systemBackIcon
+import "icons/sf/transcript-system-forward.png" as systemForwardIcon
+import "icons/sf/transcript-system-page.png" as systemPageIcon
+import "icons/sf/transcript-system-reload.png" as systemReloadIcon
+import "icons/sf/transcript-system-safari.png" as systemSafariIcon
+import "icons/sf/transcript-system-share.png" as systemShareIcon
+import "screens/chat/transcript.elyx" as transcriptBoards
+import "screens/chat/menus.elyx" as menusBoards
 
 // A chat: the transcript under a glass header, and the composer in the dock.
-export loaded = frame : chatkit.chatScreen {
+export chatLoaded = frame : chatkit.chatScreen {
   doc: "A chat with its reply.",
   meta: {
     actions: "chat.back-swipe chat.back-key",
@@ -29,18 +40,18 @@ export loaded = frame : chatkit.chatScreen {
       insert(time, after = .nil),
       insert(ask, after = time),
       insert(answer, after = ask),
-      insert(changes, after = answer),
-      insert(second, after = changes),
+      insert(second, after = answer),
       insert(summary, after = second),
       insert(third, after = summary),
-      insert(reply, after = third)
+      insert(reply, after = third),
+      insert(changes, after = reply)
     ],
     top: .nil
   }
 
   topBar {
     options {
-      connections[0].target: optionsBoard.menuOpen,
+      connections[0].target: menusBoards.chatOptionsMenu,
       meta: {actions: "chat.options", surface: "ios-chat/Chat screen"}
     }
 
@@ -96,7 +107,7 @@ export loaded = frame : chatkit.chatScreen {
   }
 }
 
-scrolledAway = frame : loaded {
+scrolledAway = frame : chatLoaded {
   doc: "Scrolled up: Jump to latest shows over the composer.",
   left: 702px,
   top: 0px,
@@ -106,7 +117,7 @@ scrolledAway = frame : loaded {
     top: 0px,
     bottom: .nil,
     overrides: [
-      insert(older, after = loaded.time),
+      insert(older, after = chatLoaded.time),
       insert(cause, after = older)
     ]
   }
@@ -132,7 +143,7 @@ scrolledAway = frame : loaded {
   }
 }
 
-asking = frame : loaded {
+scrolledAwayFromAsk = frame : chatLoaded {
   doc: "Scrolled up while an ask card waits at the end: the button says so.",
   left: 1404px,
   top: 0px,
@@ -140,13 +151,20 @@ asking = frame : loaded {
 
   dock {
     @with-variant(chatkit.composerRunning)
-    composer {}
+    composer {
+      capsule {
+        placeholder {
+          contents: "Answer in your own words"
+        }
+      }
+    }
   }
 
   transcript {
     overrides: [
-      insert(older, after = loaded.time),
-      insert(cause, after = older)
+      insert(older, after = chatLoaded.time),
+      insert(cause, after = older),
+      remove(chatLoaded.changes)
     ],
     top: 0px,
     bottom: .nil
@@ -188,90 +206,10 @@ asking = frame : loaded {
   }
 }
 
-loading = frame : chatkit.chatScreen {
-  doc: "No snapshot yet. The spinner shows after a second, and VoiceOver says “Loading chat”.",
+tailscaleSignIn = frame : chatkit.chatScreen {
+  doc: "Tailscale needs a sign-in before the host can be reached.",
   left: 2106px,
   top: 0px,
-  overrides: [insert(wait, after = chatkit.chatScreen.homeIndicator)],
-
-  wait = asset : buttons.spinner {
-    left: 191px,
-    top: 427px,
-    width: 20px,
-    height: 20px
-  }
-}
-
-loadError = frame : chatkit.chatScreen {
-  doc: "The server refused the chat. Its message shows as it came.",
-  left: 2808px,
-  top: 0px,
-  overrides: [
-    insert(failure, after = chatkit.chatScreen.homeIndicator),
-    remove(chatkit.chatScreen.dock),
-    remove(chatkit.chatScreen.topEdge),
-    remove(chatkit.chatScreen.transcript)
-  ],
-
-  failure = frame : panels.unavailable {
-    left: 16px,
-    top: 390px,
-
-    glyphSlot {
-      glyph {
-        width: 64px,
-        height: 57px,
-        contents: unavailableChatIcon
-      }
-    }
-
-    action {
-      display: .none
-    }
-
-    title {
-      contents: "Couldn't load this chat"
-    }
-
-    description {
-      contents: "The host returned an error: database is locked"
-    }
-  }
-}
-
-offline = frame : chatkit.chatScreen {
-  doc: "The iPhone has no connection and this chat was never saved on it.",
-  left: 3510px,
-  top: 0px,
-  overrides: [
-    insert(empty, after = chatkit.chatScreen.homeIndicator),
-    remove(chatkit.chatScreen.dock),
-    remove(chatkit.chatScreen.topEdge),
-    remove(chatkit.chatScreen.transcript)
-  ],
-
-  empty = frame : panels.offlineState {
-    left: 0px,
-    top: 330px
-  }
-}
-
-hostAway = frame : offline {
-  doc: "The iPhone is online and the host is not.",
-  left: 0px,
-  top: 1100px,
-
-  empty {
-    detail {
-      contents: "Nyte will reconnect when MacBook Pro is back on Tailscale."
-    }
-  }
-}
-
-signIn = frame : chatkit.chatScreen {
-  doc: "Tailscale needs a sign-in before the host can be reached.",
-  left: 702px,
-  top: 1100px,
   overrides: [
     insert(empty, after = chatkit.chatScreen.homeIndicator),
     remove(chatkit.chatScreen.dock),
@@ -307,10 +245,10 @@ signIn = frame : chatkit.chatScreen {
   }
 }
 
-startTailscale = frame : signIn {
+startTailscale = frame : tailscaleSignIn {
   doc: "Tailscale stopped inside Nyte.",
-  left: 1404px,
-  top: 1100px,
+  left: 2808px,
+  top: 0px,
 
   empty {
     action {
@@ -336,70 +274,10 @@ startTailscale = frame : signIn {
   }
 }
 
-approval = frame : signIn {
-  doc: "The tailnet waits for its admin. There is nothing to press.",
-  left: 2106px,
-  top: 1100px,
-
-  empty {
-    action {
-      display: .none
-    }
-
-    title {
-      contents: "Waiting for your admin"
-    }
-
-    detail {
-      contents: "Ask your Tailscale admin to approve this iPhone. Nyte will connect automatically."
-    }
-  }
-}
-
-offlineSaved = frame : loaded {
-  doc: "The host is gone and the transcript was saved: it stays readable, and the composer says Offline.",
-  left: 2808px,
-  top: 1100px,
-
-  dock {
-    composer {
-      capsule {
-        placeholder {
-          contents: "Offline"
-        }
-      }
-    }
-  }
-
-  transcript {
-    overrides: [insert(stale, after = loaded.reply)]
-  }
-
-  stale = frame : rows.staleLine {}
-}
-
-starting = frame : chatkit.chatScreen {
-  doc: "Sent from New agent and not delivered yet. The chat has no title, so the header has none.",
-  left: 3510px,
-  top: 1100px,
-
-  transcript {
-    overrides: [insert(ask, after = .nil)]
-  }
-
-  topBar {
-    title {
-      display: .hidden
-    }
-  }
-
-  ask = frame : rows.sendingMessage {}
-}
-
 export subagentChat = frame : chatkit.chatScreen {
   doc: "A subagent’s chat: the Subagent bar replaces the composer.",
-  left: 0px,
-  top: 2200px,
+  left: 3510px,
+  top: 0px,
 
   topBar {
     title {
@@ -477,7 +355,7 @@ export subagentChat = frame : chatkit.chatScreen {
 
     parent = frame : buttons.glassPill {
       meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
-      connections[0].target: loaded,
+      connections[0].target: ::chatLoaded,
 
       glass {
         glyph {
@@ -494,40 +372,253 @@ export subagentChat = frame : chatkit.chatScreen {
   }
 }
 
-reduceTransparency = frame : loaded {
-  doc: "Reduce Transparency is on: the header strip is solid paper to the bar’s lower edge, and glass becomes a plain raised fill.",
+// What failed and why, over the composer.
+export errorToast = frame : chatkit.chatScreen {
+  doc: "Goes after 4 seconds, or on a tap, a pull down or the × button.",
+  meta: {
+    code: "apps/ios/src/ui/toast.tsx#Toaster",
+    surface: "ios-chat/Error toast"
+  },
+  left: 0px,
+  top: 1134px,
+  overrides: [insert(failure, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    composer {
+      capsule {
+        placeholder {
+          contents: "Offline"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask),
+      insert(changes, after = answer)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  changes = frame : rows.changesStrip {
+    padding-top: 12px
+  }
+
+  failure = frame : panels.toastCard {
+    meta: {actions: "toast.dismiss", surface: "ios-chat/Error toast"},
+    left: 16px,
+    top: 714px,
+
+    dismiss {
+      meta: {actions: "toast.close", surface: "ios-chat/Error toast"}
+    }
+
+    texts {
+      title {
+        contents: "Couldn't fork"
+      }
+
+      reason {
+        contents: "MacBook Pro isn’t connected."
+      }
+    }
+  }
+}
+
+// A link that leads nowhere in the app.
+export chatNotFound = frame : chatkit.chatScreen {
+  doc: "A chat, or its changed files.",
+  meta: {
+    code: "apps/ios/src/ui/not-found.tsx#NotFound",
+    surface: "ios-chat/Not found"
+  },
   left: 702px,
-  top: 2200px,
+  top: 1134px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
 
   topBar {
     options {
-      fill[0].color: color.role.paper
+      display: .hidden
     }
 
     title {
-      fill[0].color: color.role.paper
-    }
-
-    back {
-      fill[0].color: color.role.paper
+      display: .hidden
     }
   }
 
-  dock {
-    fill[0].color: color.role.paper,
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
 
-    composer {
-      capsule {
-        fill[0].color: color.role.paper
+    action {
+      button {
+        meta: {actions: "not-found.back", surface: "ios-chat/Not found"}
       }
     }
 
-    filter[0].visible: .false
+    title {
+      contents: "Chat not found"
+    }
+
+    description {
+      contents: "This chat doesn’t exist."
+    }
+  }
+}
+
+// A page the host serves on its own localhost, in Safari’s view.
+export forwardedPage = frame : chatkit.chatScreen {
+  doc: "Traffic goes through Nyte’s connection to the host. Done ends it.",
+  meta: {
+    code: "apps/ios/src/computers/forwarded-page.ts#openForwardedPage",
+    surface: "ios-chat/Forwarded page"
+  },
+  left: 1404px,
+  top: 1134px,
+  overrides: [
+    insert(page, after = chatkit.chatScreen.homeIndicator),
+    insert(address, after = page),
+    insert(done, after = address),
+    insert(tools, after = done),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  page = frame {
+    left: 0px,
+    top: 116px,
+    width: 402px,
+    height: 700px,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.gutter
+      }
+    },
+    padding: [geo.space.turn, geo.space.gutter],
+    children: [title, lead, drawing],
+
+    title = text : wording.heading {
+      contents: "Webhooks"
+    }
+
+    lead = text : txt.content {
+      width: 100%,
+      contents: "Every failed delivery and when it tries again.",
+      fill[0].color: color.role.secondary-label
+    }
+
+    drawing = frame : canvas.sampleCanvas {
+      width: 370px,
+      corner-radius: geo.radii.code,
+      border[0].color: color.role.divider
+    }
   }
 
-  topEdge {
-    fill[0].color: color.role.paper,
-    height: chat.box.header,
-    filter[0].visible: .false
+  address = frame {
+    left: 88px,
+    top: 62px,
+    width: 298px,
+    height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    fill: chat.surface.alert-field,
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.space.slot],
+    children: [page, host, reload],
+
+    page = asset {
+      width: 19px,
+      height: 17px,
+      contents: systemPageIcon
+    }
+
+    host = text : txt.content {
+      contents: "localhost"
+    }
+
+    reload = asset {
+      width: 17px,
+      height: 19px,
+      contents: systemReloadIcon
+    }
+  }
+
+  done = frame : glass.glassDisc {
+    meta: {actions: "forwarded-page.done", surface: "ios-chat/Forwarded page"},
+    left: 12px,
+    top: 62px,
+    width: 68px,
+    height: 44px,
+    connections[0].target: transcriptBoards.replyLinks,
+    overrides: [insert(label, after = .nil), remove(glass.glassDisc.glyph)],
+
+    label = text : txt.buttonLabel {
+      contents: "Done"
+    }
+  }
+
+  tools = frame : glass.glassDisc {
+    left: 16px,
+    top: 792px,
+    width: 370px,
+    height: 48px,
+    padding-left: geo.space.sheet,
+    padding-right: geo.space.sheet,
+    layout.stack.justify-content: .space-between,
+    overrides: [
+      insert(before, after = .nil),
+      insert(next, after = before),
+      insert(share, after = next),
+      insert(safari, after = share),
+      remove(glass.glassDisc.glyph)
+    ],
+
+    before = asset {
+      width: 14px,
+      height: 20px,
+      contents: systemBackIcon
+    }
+
+    next = asset {
+      width: 14px,
+      height: 20px,
+      contents: systemForwardIcon
+    }
+
+    share = asset {
+      width: 20px,
+      height: 25px,
+      contents: systemShareIcon
+    }
+
+    safari = asset {
+      width: 23px,
+      height: 23px,
+      contents: systemSafariIcon
+    }
   }
 }

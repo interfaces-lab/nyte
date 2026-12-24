@@ -44,7 +44,7 @@ export askCard = frame {
 
     title = text : txt.title {
       width: 100%,
-      contents: "Permission required"
+      contents: "Which waits should the retries use?"
     }
   }
 
@@ -95,85 +95,6 @@ export missingField = frame : answerField {
   top: 224px,
   border[0].color: color.role.error-ink,
   border[0].width: 2px
-}
-
-// `ApprovalCard`: the first action is solid, the rest are outlined.
-export approvalCard = frame : askCard {
-  meta: {code: "apps/ios/src/answers/approval-card.tsx#ApprovalCard"},
-  left: 500px,
-  top: 0px,
-  overrides: [insert(detail, after = askCard.heading)],
-
-  actions {
-    overrides: [
-      insert(allow, after = .nil),
-      insert(always, after = allow),
-      insert(deny, after = always)
-    ]
-  }
-
-  heading {
-    title {
-      contents: "Run this command?"
-    }
-  }
-
-  allow = frame : buttons.solidButton {
-    label {
-      contents: "Allow"
-    }
-  }
-
-  always = frame : buttons.outlineButton {
-    label {
-      contents: "Always Allow"
-    }
-  }
-
-  deny = frame : buttons.outlineButton {
-    label {
-      contents: "Deny"
-    }
-  }
-
-  detail = text : words.code {
-    width: 100%,
-    contents: "pnpm db:migrate --env staging"
-  }
-}
-
-// An approval with no actions takes typed text.
-export replyCard = frame : askCard {
-  meta: {code: "apps/ios/src/answers/approval-card.tsx#ApprovalCard"},
-  left: 500px,
-  top: 186px,
-  overrides: [insert(detail, after = askCard.heading)],
-
-  actions {
-    layout.stack.wrap: .false,
-    overrides: [insert(field, after = .nil), insert(send, after = field)]
-  }
-
-  heading {
-    title {
-      contents: "Authentication required"
-    }
-  }
-
-  field = frame : answerField {}
-
-  send = frame : buttons.solidButton {
-    opacity: chat.opacity.disabled,
-
-    label {
-      contents: "Send"
-    }
-  }
-
-  detail = text : words.code {
-    width: 100%,
-    contents: "npm needs a one-time password to publish @nyte-ai/sdk."
-  }
 }
 
 // One answer in a question.

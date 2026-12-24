@@ -83,7 +83,8 @@ export formRow = frame {
       columns: [29px, 1fr],
       column-gap: geo.space.slot,
       justify-items: .stretch,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [0px, 0px, 0px, geo.space.gutter],
@@ -98,7 +99,8 @@ export formRow = frame {
         columns: [1fr, .auto],
         column-gap: geo.space.control,
         justify-items: .stretch,
-        align-items: .center
+        align-items: .center,
+        align-content: .center
       }
     },
     border: {color: color.role.divider, width: 0.5px, sides: .bottom},

@@ -18,7 +18,8 @@ export sheetBar = frame {
       columns: [44px, 1fr, 44px],
       column-gap: geo.space.control,
       justify-items: .center,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [geo.space.gutter, geo.space.gutter, 0px],

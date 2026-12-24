@@ -1,16 +1,19 @@
-import "tokens/color.elyx" as color
 import "tokens/transcript.elyx" as chat
 import "components/transcript-button.elyx" as buttons
+import "tokens/color.elyx" as color
 import "icons/sf/transcript-button-stop.png" as buttonStopIcon
 import "components/transcript-chat.elyx" as chatkit
 import "components/transcript-rows.elyx" as rows
 import "icons/sf/transcript-status-needs-you.png" as statusNeedsYouIcon
 import "components/transcript-ask.elyx" as asks
 import "icons/sf/transcript-button-parent.png" as buttonParentIcon
-import "screens/chat/chat-screen.elyx" as chatBoard
+import "icons/sf/transcript-eye-slash.png" as eyeSlashIcon
+import "components/menu.elyx" as menu
+import "components/transcript-panels.elyx" as panels
+import "screens/chat/chat.elyx" as chatBoards
 
 // The agent asks a question. One card holds every question it asked.
-export single = frame : chatkit.chatScreen {
+export questionSingle = frame : chatkit.chatScreen {
   doc: "One answer. Send waits for a choice or typed words in the composer.",
   meta: {
     code: "apps/ios/src/answers/question-card.tsx#QuestionCard",
@@ -70,7 +73,7 @@ export single = frame : chatkit.chatScreen {
   }
 }
 
-chosen = frame : single {
+questionChosen = frame : questionSingle {
   doc: "A choice turns Send Answer on.",
   left: 702px,
   top: 0px,
@@ -98,7 +101,7 @@ chosen = frame : single {
   }
 }
 
-multiple = frame : single {
+questionMultiple = frame : questionSingle {
   doc: "Any number of answers. Several questions show their place, and Next moves on.",
   left: 1404px,
   top: 0px,
@@ -185,7 +188,7 @@ multiple = frame : single {
   }
 }
 
-lastOfTwo = frame : single {
+questionLastOfTwo = frame : questionSingle {
   doc: "Back returns to the question before.",
   left: 2106px,
   top: 0px,
@@ -226,48 +229,9 @@ lastOfTwo = frame : single {
   }
 }
 
-freeText = frame : single {
-  doc: "No choices: the answer is typed in the composer.",
-  left: 2808px,
-  top: 0px,
-
-  dock {
-    @with-variant(chatkit.composerRunning)
-    composer {
-      capsule {
-        placeholder {
-          contents: "Answer in your own words"
-        }
-      }
-    }
-  }
-
-  transcript {
-    footer {
-      card {
-        choices {
-          display: .none
-        }
-
-        heading {
-          topic {
-            header {
-              contents: "Name"
-            }
-          }
-
-          title {
-            contents: "What should the new table be called?"
-          }
-        }
-      }
-    }
-  }
-}
-
-inSubagentChat = frame : single {
+questionInSubagentChat = frame : questionSingle {
   doc: "A subagent’s chat has no composer, so the card holds the field.",
-  left: 3510px,
+  left: 2808px,
   top: 0px,
 
   topBar {
@@ -286,7 +250,7 @@ inSubagentChat = frame : single {
   }
 
   transcript {
-    overrides: [insert(brief, after = .nil), remove(single.ask)],
+    overrides: [insert(brief, after = .nil), remove(questionSingle.ask)],
 
     footer {
       card {
@@ -358,7 +322,7 @@ inSubagentChat = frame : single {
 
     parent = frame : buttons.glassPill {
       meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
-      connections[0].target: chatBoard.loaded,
+      connections[0].target: chatBoards.chatLoaded,
 
       glass {
         glyph {
@@ -375,17 +339,90 @@ inSubagentChat = frame : single {
   }
 }
 
-fromSubagent = frame : single {
-  doc: "A waiting subagent asks in its parent’s chat. Its name takes the header’s place.",
+// The agent asks for a key, a token or a password.
+export secretEmpty = frame : chatkit.chatScreen {
+  doc: "Nothing typed yet. The lifetime, Decline and Save are a few points wider than the card, so Save drops to a line of its own.",
+  meta: {
+    code: "apps/ios/src/answers/secret-card.tsx#SecretCard",
+    surface: "ios-chat/Secret card"
+  },
   left: 0px,
-  top: 1100px,
+  top: 1134px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(says, after = ask),
+      insert(work, after = says),
+      insert(footer, after = work)
+    ]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  says = frame : rows.replyText {
+    words {
+      contents: "The tests sign their own events, so they need the secret Stripe signs with."
+    }
+  }
+
+  work = frame : rows.needsYouLine {}
+
+  footer = frame : rows.entryGroup {
+    overrides: [insert(card, after = .nil)],
+
+    card = frame : asks.secretCard {
+      actions {
+        lifetime {
+          connections[0].target: ::secretLifetimeMenu,
+          meta: {actions: "secret.lifetime", surface: "ios-chat/Secret card"}
+        }
+
+        decline {
+          meta: {actions: "secret.decline", surface: "ios-chat/Secret card"},
+
+          label {
+            contents: "Decline"
+          }
+        }
+
+        save {
+          meta: {actions: "secret.save", surface: "ios-chat/Secret card"}
+        }
+      }
+
+      entry {
+        field {
+          meta: {
+            actions: "secret.field secret.field-done",
+            surface: "ios-chat/Secret card"
+          }
+        }
+
+        reveal {
+          meta: {actions: "secret.show", surface: "ios-chat/Secret card"}
+        }
+      }
+    }
+  }
+}
+
+secretRevealed = frame : secretEmpty {
+  doc: "Show was pressed.",
+  left: 702px,
+  top: 1134px,
 
   dock {
     @with-variant(chatkit.composerRunning)
     composer {
       capsule {
         placeholder {
-          contents: "Answer in your own words"
+          contents: "Reply to agent…"
         }
       }
     }
@@ -394,10 +431,19 @@ fromSubagent = frame : single {
   transcript {
     footer {
       card {
-        heading {
-          topic {
-            header {
-              contents: "Check the Stripe docs asks"
+        entry {
+          field {
+            value {
+              fill[0].color: color.role.label,
+              contents: "whsec_8Kq2vT0sample"
+            }
+          }
+
+          reveal {
+            meta: {actions: "secret.hide", surface: "ios-chat/Secret card"},
+
+            glyph {
+              contents: eyeSlashIcon
             }
           }
         }
@@ -406,193 +452,164 @@ fromSubagent = frame : single {
   }
 }
 
-late = frame : single {
-  doc: "The agent went on without an answer.",
-  left: 702px,
-  top: 1100px,
-
-  transcript {
-    overrides: [insert(going, after = single.ask), remove(single.work)],
-
-    footer {
-      card {
-        heading {
-          hint {
-            display: .visible,
-            contents: "This chat kept going. You can still answer."
-          }
-        }
-      }
-    }
-  }
-
-  going = frame : rows.workLine {
-    texts {
-      line {
-        contents: "Editing retry.ts"
-      }
-    }
-  }
-}
-
-sending = frame : single {
-  doc: "Send Answer was pressed.",
+secretWithLink = frame : secretEmpty {
+  doc: "A page where you can find the value.",
   left: 1404px,
-  top: 1100px,
-
-  transcript {
-    footer {
-      card {
-        note {
-          display: .none
-        }
-
-        actions {
-          send {
-            opacity: 1,
-
-            busy {
-              display: .visible
-            }
-          }
-
-          dismiss {
-            opacity: chat.opacity.disabled
-          }
-        }
-
-        choices {
-          third {
-            opacity: chat.opacity.disabled
-          }
-
-          second {
-            opacity: chat.opacity.disabled
-          }
-
-          @with-variant(asks.chosenOption)
-          first {
-            opacity: chat.opacity.disabled
-          }
-        }
-      }
-    }
-  }
-}
-
-sentAnswers = frame : single {
-  doc: "The card says so until it leaves.",
-  left: 2106px,
-  top: 1100px,
-
-  transcript {
-    footer {
-      card {
-        actions {
-          dismiss {
-            opacity: chat.opacity.disabled
-          }
-        }
-
-        choices {
-          third {
-            opacity: chat.opacity.disabled
-          }
-
-          second {
-            opacity: chat.opacity.disabled
-          }
-
-          @with-variant(asks.chosenOption)
-          first {
-            opacity: chat.opacity.disabled
-          }
-        }
-
-        note {
-          contents: "Answers sent."
-        }
-      }
-    }
-  }
-}
-
-failed = frame : single {
-  doc: "The answers didn’t reach the agent.",
-  left: 2808px,
-  top: 1100px,
-
-  transcript {
-    footer {
-      card {
-        note {
-          fill[0].color: color.role.error-ink,
-          contents: "Couldn't send your answer."
-        }
-
-        actions {
-          send {
-            opacity: 1
-          }
-        }
-
-        choices {
-          @with-variant(asks.chosenOption)
-          first {}
-        }
-      }
-    }
-  }
-}
-
-offline = frame : single {
-  doc: "The host is away.",
-  left: 3510px,
-  top: 1100px,
+  top: 1134px,
 
   dock {
-    @with-variant(chatkit.composerRest)
+    @with-variant(chatkit.composerRunning)
     composer {
       capsule {
         placeholder {
-          contents: "Offline"
+          contents: "Reply to agent…"
         }
       }
     }
   }
 
   transcript {
-    overrides: [insert(last, after = single.ask), remove(single.work)],
-
     footer {
       card {
-        actions {
-          dismiss {
-            opacity: chat.opacity.disabled
+        heading {
+          link {
+            meta: {actions: "secret.link", surface: "ios-chat/Secret card"},
+            display: .visible
           }
-        }
-
-        choices {
-          third {
-            opacity: chat.opacity.disabled
-          }
-
-          second {
-            opacity: chat.opacity.disabled
-          }
-
-          @with-variant(asks.chosenOption)
-          first {
-            opacity: chat.opacity.disabled
-          }
-        }
-
-        note {
-          contents: "MacBook Pro isn’t connected."
         }
       }
     }
   }
+}
 
-  last = frame : rows.staleLine {}
+// How long the host keeps the secret.
+export secretLifetimeMenu = frame : secretEmpty {
+  doc: "A day, unless you choose.",
+  meta: {
+    code: "apps/ios/src/answers/secret-card.tsx#LifetimeMenu",
+    surface: "ios-chat/Secret lifetime menu"
+  },
+  left: 2106px,
+  top: 1134px,
+  overrides: [insert(lifetimeMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  lifetimeMenu = frame : panels.chatMenu {
+    left: 34px,
+    top: 196px,
+    width: 250px,
+    overrides: [
+      insert(day, after = .nil),
+      insert(three, after = day),
+      insert(week, after = three),
+      insert(month, after = week),
+      insert(never, after = month)
+    ],
+
+    day = frame : menu.menuRow {
+      meta: {
+        actions: "secret-lifetime.1-day",
+        surface: "ios-chat/Secret lifetime menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 18px,
+          height: 16px,
+          contents: menu.checkmark
+        }
+      }
+
+      texts {
+        label {
+          contents: "Delete after 24 hours"
+        }
+      }
+    }
+
+    three = frame : menu.menuRow {
+      meta: {
+        actions: "secret-lifetime.3-days",
+        surface: "ios-chat/Secret lifetime menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Delete after 3 days"
+        }
+      }
+    }
+
+    week = frame : menu.menuRow {
+      meta: {
+        actions: "secret-lifetime.7-days",
+        surface: "ios-chat/Secret lifetime menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Delete after 7 days"
+        }
+      }
+    }
+
+    month = frame : menu.menuRow {
+      meta: {
+        actions: "secret-lifetime.30-days",
+        surface: "ios-chat/Secret lifetime menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Delete after 30 days"
+        }
+      }
+    }
+
+    never = frame : menu.menuRow {
+      meta: {
+        actions: "secret-lifetime.never",
+        surface: "ios-chat/Secret lifetime menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Never delete"
+        }
+      }
+    }
+  }
 }

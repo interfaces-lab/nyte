@@ -21,7 +21,7 @@ homePull = frame : homeScreen.home {
     height: 76px,
     opacity: 0.7,
     layout: {stack: {justify-content: .center, align-items: .center}},
-    padding: [geo.space.slot, 40px, geo.space.tight],
+    padding: [geo.space.slot, geo.space.gutter, geo.space.tight],
     children: field,
 
     field = frame : palette.paletteField {
@@ -46,6 +46,11 @@ commandPanel = frame : homeScreen.home {
     insert(keyboard, after = panel)
   ],
 
+  topBar {
+    doc: "Fades out while the panel is open, so its controls don't peek above the panel's top edge.",
+    display: .hidden
+  }
+
   scrim = frame {
     left: 0px,
     top: 0px,
@@ -58,7 +63,7 @@ commandPanel = frame : homeScreen.home {
   panel = frame : palette.palettePanel {
     left: geo.space.gutter,
     top: 68px,
-    height: 458px,
+    height: 446px,
     ignore-stack: .true,
     overrides: [
       insert(quickTitle, after = palette.palettePanel.fieldRow),

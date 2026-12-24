@@ -1,0 +1,1070 @@
+import "components/composer-phone.elyx" as ph
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "tokens/composer-size.elyx" as dim
+import "components/composer-parts.elyx" as part
+import "components/composer-row.elyx" as row
+import "icons/sf/composer-doc-on-clipboard-20-label-semibold.png" as iDocOnClipboard20LabelSemibold
+import "components/composer-capsule.elyx" as cap
+import "components/composer-photo.elyx" as photo
+import "components/composer-empty.elyx" as empty
+import "icons/sf/composer-ellipsis-17-label-semibold-n.png" as iEllipsis17LabelSemiboldN
+import "icons/sf/composer-minus-circle-17-label-medium-n.png" as iMinusCircle17LabelMediumN
+import "components/composer-sheet.elyx" as sheets
+import "icons/sf/composer-doc-text-fill-56-gray-light-n.png" as iDocTextFill56GrayLightN
+import "icons/sf/composer-doc-zipper-56-gray-light-n.png" as iDocZipper56GrayLightN
+import "icons/sf/composer-film-48-gray-light-n.png" as iFilm48GrayLightN
+import "icons/sf/composer-photo-48-gray-light-n.png" as iPhoto48GrayLightN
+import "screens/chat/composer.elyx" as composerBoards
+import "screens/chat/viewers.elyx" as viewersBoards
+
+// Camera, Photos and Files, grown out of the composer.
+export attachmentMenu = frame : ph.chat {
+  doc: "Grows out of the plus button and takes the composer's place. A tap outside folds it back.",
+  meta: {
+    actions: "attach-menu.close attach-menu.escape",
+    surface: "ios-chat/Attachment menu"
+  },
+  left: 0px,
+  top: 0px,
+  connections[0].target: composerBoards.chatComposer,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : row.choiceMenu {
+    left: 16px,
+    top: 714px,
+
+    files {
+      connections[0].target: ::filesPicker,
+      meta: {actions: "attach-menu.files", surface: "ios-chat/Attachment menu"}
+    }
+
+    photos {
+      connections[0].target: ::photosPanel,
+      meta: {actions: "attach-menu.photos", surface: "ios-chat/Attachment menu"}
+    }
+
+    camera {
+      connections[0].target: ::cameraPanel,
+      meta: {actions: "attach-menu.camera", surface: "ios-chat/Attachment menu"}
+    }
+  }
+}
+
+attachmentMenuPaste = frame : ph.chat {
+  doc: "The clipboard holds something to attach. If it is gone by the tap, the composer shows There's nothing to attach on the clipboard.",
+  meta: {surface: "ios-chat/Attachment menu"},
+  left: 702px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : row.choiceMenu {
+    left: 16px,
+    top: 670px,
+    overrides: [insert(paste, after = row.choiceMenu.files)],
+
+    paste = frame : row.choiceRow {
+      meta: {actions: "attach-menu.paste", surface: "ios-chat/Attachment menu"},
+      connections[0].target: ::stagedAttachments,
+
+      circle {
+        glyph {
+          contents: iDocOnClipboard20LabelSemibold
+        }
+      }
+
+      label {
+        contents: "Paste"
+      }
+    }
+  }
+}
+
+// Recent photos, fanned out of a held plus button.
+export recentPhotosTray = frame : ph.chat {
+  doc: "Holding + for 280 ms fans out up to four photos. Dragging onto one and letting go attaches it, and the tray stays open. A swipe down or a tap above closes it.",
+  meta: {
+    actions: "hold-tray.close hold-tray.swipe",
+    surface: "ios-chat/Recent photos tray"
+  },
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(photos, after = band),
+    insert(tiles, after = photos),
+    insert(dock, after = tiles)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 546px
+  }
+
+  photos = frame : part.trayPhotos {
+    meta: {actions: "hold-tray.photos", surface: "ios-chat/Recent photos tray"},
+    left: 20px,
+    top: 646px,
+    connections[0].target: ::photosPanel
+  }
+
+  tiles = frame {
+    left: 20px,
+    top: 694px,
+    layout: {stack: {item-gap: geo.space.control}},
+    children: [a, b, c, d],
+
+    a = frame : photo.trayTile {
+      meta: {actions: "hold-tray.tile", surface: "ios-chat/Recent photos tray"},
+
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.screenshot {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 130%
+      }
+    }
+
+    b = frame : photo.trayTile {}
+
+    c = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          insert(length, after = pic),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.sea {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+
+      length = frame : photo.videoBadge {
+        left: 6px,
+        bottom: 6px
+      }
+    }
+
+    d = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.plant {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        add {
+          connections[0].target: composerBoards.chatComposer,
+          meta: {
+            actions: "composer.add-close",
+            surface: "ios-chat/Chat composer"
+          }
+        }
+      }
+    }
+  }
+}
+
+trayNotAsked = frame : ph.chat {
+  doc: "Photo access not asked for yet.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 628px,
+
+    actions {
+      album {
+        connections[0].target: ::photosPanel,
+        meta: {
+          actions: "hold-tray.album",
+          surface: "ios-chat/Recent photos tray"
+        }
+      }
+
+      main {
+        connections[0].target: ::recentPhotosTray,
+        meta: {
+          actions: "hold-tray.allow",
+          surface: "ios-chat/Recent photos tray"
+        }
+      }
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}
+
+trayDenied = frame : ph.chat {
+  doc: "Access refused.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 2808px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 614px,
+
+    actions {
+      main {
+        meta: {
+          actions: "hold-tray.settings",
+          surface: "ios-chat/Recent photos tray"
+        },
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+    }
+
+    header {
+      title {
+        contents: "Photo access is off"
+      }
+    }
+
+    words {
+      contents: "Enable Photos in Settings to preview and attach recent shots from here."
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}
+
+trayNoPhotos = frame : ph.chat {
+  doc: "Access is given but nothing is shared.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 614px,
+
+    actions {
+      main {
+        meta: {
+          actions: "hold-tray.choose",
+          surface: "ios-chat/Recent photos tray"
+        },
+
+        label {
+          contents: "Choose Photos"
+        }
+      }
+    }
+
+    header {
+      title {
+        contents: "No recent photos"
+      }
+    }
+
+    words {
+      contents: "Choose photos to share with Nyte or open the photo album."
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}
+
+// Recent photos, picked without leaving the chat.
+export photosPanel = frame : ph.chat {
+  doc: "The newest 24 photos and videos. A tap attaches one; holding it for 400 ms opens it.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 0px,
+  top: 1134px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    controls {
+      trail {
+        done {
+          connections[0].target: ::stagedAttachments,
+          meta: {actions: "photos-panel.done", surface: "ios-chat/Photos panel"}
+        }
+      }
+
+      back {
+        connections[0].target: ::attachmentMenu,
+        meta: {actions: "photos-panel.back", surface: "ios-chat/Photos panel"}
+      }
+    }
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px,
+
+      a {
+        connections[0].target: ::photoPeek,
+        connections[0].label: "Hold",
+        meta: {
+          actions: "photos-panel.add photos-panel.peek",
+          surface: "ios-chat/Photos panel"
+        }
+      }
+    }
+  }
+}
+
+photosPanelChosen = frame : ph.chat {
+  doc: "Two chosen, numbered in order. At ten attachments the other cells stop responding but look the same.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 702px,
+  top: 1134px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    controls {
+      trail {
+        done {
+          label {
+            contents: "Done · 2"
+          }
+        }
+      }
+    }
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px,
+      overrides: [
+        insert(one, after = photo.grid.a),
+        insert(two, after = photo.grid.d),
+        remove(photo.grid.e),
+        remove(photo.grid.b)
+      ],
+
+      one = frame : photo.cellChosen {
+        meta: {actions: "photos-panel.remove", surface: "ios-chat/Photos panel"}
+      }
+
+      two = frame : photo.cellChosen {
+        badge {
+          number {
+            contents: "2"
+          }
+        }
+
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.lamp {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+    }
+  }
+}
+
+photosPanelLimited = frame : ph.chat {
+  doc: "Only some photos are shared. The … button closes the panel and opens the system's photo sharing picker. At ten attachments it is enabled but does nothing.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 1404px,
+  top: 1134px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(cells, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    cells = frame {
+      left: 0px,
+      top: 0px,
+      width: 378px,
+      layout: {stack: {item-gap: 0.4px}},
+      children: [a, b, c],
+
+      a = frame : photo.cell {}
+
+      b = frame : photo.cell {
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.plant {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+
+      c = frame : photo.cell {
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.lamp {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      meta: {actions: "photos-panel.manage", surface: "ios-chat/Photos panel"},
+
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+photosPanelNotAsked = frame : ph.chat {
+  doc: "Photo access not asked for yet.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 2106px,
+  top: 1134px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 168px,
+      width: 378px,
+
+      action {
+        connections[0].target: ::photosPanel,
+        meta: {actions: "photos-panel.allow", surface: "ios-chat/Photos panel"},
+
+        label {
+          contents: "Allow Photos"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+
+      words {
+        detail {
+          contents: "Choose photos right from your composer without leaving the chat."
+        }
+
+        title {
+          contents: "Allow photo access"
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+photosPanelDenied = frame : ph.chat {
+  doc: "Access refused. Open Settings goes to Nyte's page in iOS Settings.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 2808px,
+  top: 1134px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 190px,
+      width: 378px,
+
+      action {
+        meta: {
+          actions: "photos-panel.settings",
+          surface: "ios-chat/Photos panel"
+        },
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+
+      words {
+        detail {
+          display: .none
+        }
+
+        title {
+          contents: "Photo access is off"
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+// A photo at full size, with one action.
+export photoPeek = frame : ph.chat {
+  doc: "Held open from a cell. A tap anywhere, or a drag down, shrinks it back.",
+  meta: {
+    actions: "photo-peek.dismiss-tap photo-peek.dismiss-drag",
+    surface: "ios-chat/Photo peek"
+  },
+  left: 0px,
+  top: 2268px,
+  connections[0].target: ::photosPanel,
+  overrides: [insert(card, after = ph.phone.nav), insert(peek, after = card)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px
+    }
+  }
+
+  peek = frame : photo.peek {
+    left: 0px,
+    top: 0px,
+
+    action {
+      connections[0].target: ::photosPanel,
+      meta: {actions: "photo-peek.add", surface: "ios-chat/Photo peek"}
+    }
+  }
+}
+
+photoPeekChosen = frame : ph.chat {
+  doc: "The photo is already attached.",
+  meta: {surface: "ios-chat/Photo peek"},
+  left: 702px,
+  top: 2268px,
+  overrides: [insert(card, after = ph.phone.nav), insert(peek, after = card)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px
+    }
+  }
+
+  peek = frame : photo.peek {
+    left: 0px,
+    top: 0px,
+
+    action {
+      meta: {actions: "photo-peek.remove", surface: "ios-chat/Photo peek"},
+      left: 91px,
+      width: 220px,
+
+      glyph {
+        width: 21px,
+        height: 21px,
+        contents: iMinusCircle17LabelMediumN
+      }
+
+      label {
+        contents: "Remove from Message"
+      }
+    }
+  }
+}
+
+// The camera, inside the attachment surface. Always dark.
+export cameraPanel = frame : ph.chat {
+  doc: "Live. The shutter takes one photo, closes the panel and stages it. It is disabled while the camera starts and while it takes the photo, and looks the same.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 1404px,
+  top: 2268px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+
+    controls {
+      back {
+        connections[0].target: ::attachmentMenu,
+        meta: {actions: "camera.back", surface: "ios-chat/Camera panel"}
+      }
+    }
+
+    shutter {
+      connections[0].target: ::stagedAttachments,
+      meta: {actions: "camera.shutter", surface: "ios-chat/Camera panel"}
+    }
+  }
+}
+
+cameraCaptureFailed = frame : ph.chat {
+  doc: "Taking the photo failed. Try again takes another.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 2106px,
+  top: 2268px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(failure, after = photo.cameraLive.view)],
+
+    failure = frame {
+      left: 16px,
+      top: 16px,
+      width: 346px,
+      layout: {stack: {direction: .column, item-gap: geo.space.control}},
+      fill: ship.dark.elevated,
+      corner-radius: geo.radii.card,
+      corner-smoothing: 0.6,
+      padding: geo.space.gutter,
+      children: [words, retry],
+
+      words = text : ct.content {
+        contents: "Couldn't take photo. Try again.",
+        fill[0].color: ship.dark.label
+      }
+
+      retry = frame : part.buttonOutline {
+        meta: {actions: "camera.retry", surface: "ios-chat/Camera panel"},
+        fill[0].color: ship.dark.button-fill,
+
+        label {
+          fill[0].color: ship.dark.label,
+          contents: "Try again"
+        }
+      }
+    }
+  }
+}
+
+cameraAccessOff = frame : ph.chat {
+  doc: "Camera access refused.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 2808px,
+  top: 2268px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = photo.cameraLive.view)],
+
+    view {
+      display: .none
+    }
+
+    shutter {
+      display: .none
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 190px,
+      width: 378px,
+
+      words {
+        title {
+          fill[0].color: ship.dark.label,
+          contents: "Camera access is off"
+        }
+
+        detail {
+          display: .none
+        }
+      }
+
+      action {
+        fill[0].color: ship.dark.accent,
+        meta: {actions: "camera.settings", surface: "ios-chat/Camera panel"},
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+    }
+  }
+}
+
+// The system's document picker.
+export filesPicker = frame : ph.chat {
+  doc: "iOS draws this sheet; the board only stands for it. Several files can be picked while there is room for more than one.",
+  meta: {surface: "ios-chat/Files picker"},
+  left: 3510px,
+  top: 2268px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheetFull {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(items, after = sheets.sheet.panel.bar)],
+
+      bar {
+        title {
+          contents: "Recents"
+        }
+      }
+    }
+
+    items = frame {
+      left: 16px,
+      top: 84px,
+      width: 370px,
+      layout: {stack: {item-gap: 20px, wrap: .true, line-gap: 24px}},
+      children: [a, b, c, d, e],
+
+      a = frame : row.pickerFile {
+        meta: {actions: "files-picker.pick", surface: "ios-chat/Files picker"},
+        connections[0].target: ::stagedAttachments
+      }
+
+      b = frame : row.pickerFile {
+        glyph {
+          width: 60px,
+          height: 69px,
+          contents: iDocTextFill56GrayLightN
+        }
+
+        name {
+          contents: "notes.md"
+        }
+
+        size {
+          contents: "4 KB"
+        }
+      }
+
+      c = frame : row.pickerFile {
+        glyph {
+          width: 67px,
+          height: 51px,
+          contents: iFilm48GrayLightN
+        }
+
+        name {
+          contents: "demo.mov"
+        }
+
+        size {
+          contents: "8.4 MB"
+        }
+      }
+
+      d = frame : row.pickerFile {
+        glyph {
+          width: 67px,
+          height: 51px,
+          contents: iPhoto48GrayLightN
+        }
+
+        name {
+          contents: "hero.png"
+        }
+
+        size {
+          contents: "640 KB"
+        }
+      }
+
+      e = frame : row.pickerFile {
+        glyph {
+          width: 60px,
+          height: 72px,
+          contents: iDocZipper56GrayLightN
+        }
+
+        name {
+          contents: "logs.zip"
+        }
+
+        size {
+          contents: "140 MB"
+        }
+      }
+    }
+  }
+}
+
+// What the next message carries, at the top of the composer.
+export stagedAttachments = frame : ph.chat {
+  doc: "Photos first, then files. Rows wrap at the capsule's width.",
+  meta: {
+    actions: "staged.file-remove-a11y",
+    surface: "ios-chat/Staged attachments"
+  },
+  left: 0px,
+  top: 3402px,
+  overrides: [insert(dock, after = ph.phone.homeIndicator)],
+
+  dock = frame : cap.dock {
+    left: 0px,
+    bottom: 34px,
+
+    open {
+      overrides: [insert(strip, after = .nil)],
+
+      field {
+        caret {
+          display: .none
+        }
+
+        words {
+          contents: "Show retries in the log like this"
+        }
+      }
+    }
+
+    strip = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          item-gap: dim.sizes.thumb-gap,
+          wrap: .true,
+          line-gap: dim.sizes.thumb-gap
+        }
+      },
+      padding: [12px, 6px, 6px],
+      children: [one, two, spec, demo],
+
+      one = frame : photo.thumb {
+        clip {
+          connections[0].target: viewersBoards.markup,
+          meta: {
+            actions: "staged.photo",
+            surface: "ios-chat/Staged attachments"
+          }
+        }
+
+        remove {
+          meta: {
+            actions: "staged.photo-remove",
+            surface: "ios-chat/Staged attachments"
+          }
+        }
+      }
+
+      two = frame : photo.thumb {
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.thumb.clip.image)]
+        }
+
+        pic = frame : photo.plant {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+
+      spec = frame : photo.fileChip {
+        remove {
+          meta: {
+            actions: "staged.file-remove",
+            surface: "ios-chat/Staged attachments"
+          }
+        }
+      }
+
+      demo = frame : photo.videoChip {}
+    }
+  }
+}
+
+stagedPreparing = frame : ph.chat {
+  doc: "A photo being prepared and a video being exported. The cross drops either one.",
+  meta: {surface: "ios-chat/Staged attachments"},
+  left: 702px,
+  top: 3402px,
+  overrides: [insert(dock, after = ph.phone.homeIndicator)],
+
+  dock = frame : cap.dock {
+    left: 0px,
+    bottom: 34px,
+
+    open {
+      overrides: [insert(strip, after = .nil)],
+
+      field {
+        caret {
+          display: .none
+        }
+
+        words {
+          contents: "Show retries in the log like this"
+        }
+      }
+
+      controls {
+        trailing {
+          disc {
+            glyph {
+              opacity: 0.4
+            }
+          }
+        }
+      }
+    }
+
+    strip = frame {
+      width: 100%,
+      layout: {stack: {item-gap: dim.sizes.thumb-gap}},
+      padding: [12px, 6px, 6px],
+      children: [one, demo],
+
+      one = frame : photo.thumbPreparing {
+        remove {
+          meta: {
+            actions: "staged.photo-cancel",
+            surface: "ios-chat/Staged attachments"
+          }
+        }
+      }
+
+      demo = frame : photo.videoChip {
+        words {
+          size {
+            contents: "Preparing · 42%"
+          }
+        }
+
+        poster {
+          preparing {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+}

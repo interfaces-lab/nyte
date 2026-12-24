@@ -1,22 +1,27 @@
 import "tokens/color.elyx" as color
 import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "tokens/space.elyx" as geo
 import "components/text.elyx" as txt
 import "components/transcript-text.elyx" as wording
-import "components/transcript-button.elyx" as buttons
 import "icons/sf/transcript-button-stop.png" as buttonStopIcon
 import "components/transcript-chat.elyx" as chatkit
 import "components/transcript-rows.elyx" as rows
 import "icons/sf/transcript-status-working.png" as statusWorkingIcon
-import "components/transcript-ask.elyx" as asks
 import "icons/sf/transcript-button-parent.png" as buttonParentIcon
-import "screens/chat/chat-screen.elyx" as chatBoard
-import "screens/chat/changed-files.elyx" as changedBoard
-import "screens/chat/forwarded-page.elyx" as forwardedBoard
-import "screens/chat/terminal.elyx" as terminalBoard
+import "components/transcript-media.elyx" as media
+import "components/transcript-reply.elyx" as reply
+import "components/transcript-canvas.elyx" as canvas
+import "screens/chat/chat.elyx" as chatBoards
+import "screens/chat/menus.elyx" as menusBoards
+import "screens/chat/activity.elyx" as activityBoards
+import "screens/chat/changes.elyx" as changesBoards
+import "screens/chat/viewers.elyx" as viewersBoards
+import "screens/chat/terminals.elyx" as terminalsBoards
 
 // The transcript: turns, subagents, jobs, and the notes between them.
 export conversation = frame : chatkit.chatScreen {
-  doc: "A finished turn whose subagents still work. The transcript follows new content while its end is in view.",
+  doc: "A finished turn with one subagent still at work. The transcript follows new content while its end is in view.",
   meta: {
     actions: "transcript.load-earlier transcript.dismiss-keyboard",
     code: "apps/ios/src/chat/transcript-list.tsx#Transcript",
@@ -24,6 +29,10 @@ export conversation = frame : chatkit.chatScreen {
   },
   left: 0px,
   top: 0px,
+
+  dock {
+    overrides: [insert(pills, after = .nil)]
+  }
 
   transcript {
     overrides: [
@@ -44,36 +53,15 @@ export conversation = frame : chatkit.chatScreen {
   ask = frame : rows.userMessage {}
 
   agents = frame : rows.entryGroup {
-    overrides: [
-      insert(tests, after = .nil),
-      insert(docs, after = tests),
-      insert(codes, after = docs),
-      insert(done, after = codes)
-    ],
+    overrides: [insert(tests, after = .nil), insert(done, after = tests)],
 
     tests = frame : rows.agentRow {
       meta: {actions: "transcript.agent-row", surface: "ios-chat/Transcript"},
-      connections[0].target: chatBoard.subagentChat,
+      connections[0].target: chatBoards.subagentChat,
 
       texts {
         title {
           contents: "Write the retry tests"
-        }
-      }
-    }
-
-    docs = frame : rows.needsYouAgent {
-      texts {
-        title {
-          contents: "Check the Stripe docs"
-        }
-      }
-    }
-
-    codes = frame : rows.failedAgent {
-      texts {
-        title {
-          contents: "Review the error codes"
         }
       }
     }
@@ -99,250 +87,26 @@ export conversation = frame : chatkit.chatScreen {
   changes = frame : rows.changesStrip {
     meta: {actions: "transcript.changes-strip", surface: "ios-chat/Transcript"},
     padding-top: 12px,
-    connections[0].target: changedBoard.changedFiles
-  }
-}
-
-agentsOpen = frame : conversation {
-  doc: "Every subagent finished, and the fold is open.",
-  left: 702px,
-  top: 0px,
-
-  transcript {
-    overrides: [
-      insert(allAgents, after = conversation.ask),
-      remove(conversation.agents)
-    ]
+    connections[0].target: changesBoards.changedFiles
   }
 
-  allAgents = frame : rows.entryGroup {
-    overrides: [
-      insert(done, after = .nil),
-      insert(tests, after = done),
-      insert(docs, after = tests),
-      insert(codes, after = docs),
-      insert(draft, after = codes)
-    ],
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
 
-    done = frame : rows.openFinishedLine {
-      label {
-        contents: "4 agents finished"
-      }
-    }
-
-    tests = frame : rows.finishedAgent {
-      texts {
-        title {
-          contents: "Write the retry tests"
+    agents = frame : buttons.menuPill {
+      glass {
+        label {
+          contents: "1 working"
         }
       }
     }
-
-    docs = frame : rows.finishedAgent {
-      texts {
-        status {
-          subrange[0].range: [0, 8],
-          subrange[0].fill[0].color: color.role.success-ink,
-          contents: "Finished in 48s"
-        }
-
-        title {
-          contents: "Check the Stripe docs"
-        }
-      }
-    }
-
-    codes = frame : rows.stoppedAgent {
-      texts {
-        title {
-          contents: "Review the error codes"
-        }
-      }
-    }
-
-    draft = frame : rows.finishedAgent {
-      texts {
-        status {
-          subrange[0].range: [0, 8],
-          subrange[0].fill[0].color: color.role.success-ink,
-          contents: "Finished in 2m 5s"
-        }
-
-        title {
-          contents: "Draft the migration"
-        }
-      }
-
-      chevron {
-        display: .hidden
-      }
-    }
-  }
-}
-
-agentStates = frame : conversation {
-  doc: "The host is gone: subagents read as last seen, and one was retrying.",
-  left: 1404px,
-  top: 0px,
-
-  dock {
-    composer {
-      capsule {
-        placeholder {
-          contents: "Offline"
-        }
-      }
-    }
-  }
-
-  transcript {
-    overrides: [
-      insert(lastAgents, after = conversation.ask),
-      insert(stale, after = lastAgents),
-      remove(conversation.changes),
-      remove(conversation.agents),
-      remove(conversation.answer)
-    ]
-  }
-
-  lastAgents = frame : rows.entryGroup {
-    overrides: [insert(tests, after = .nil), insert(docs, after = tests)],
-
-    tests = frame : rows.staleAgent {
-      texts {
-        title {
-          contents: "Write the retry tests"
-        }
-      }
-    }
-
-    docs = frame : rows.staleAgent {
-      texts {
-        title {
-          contents: "Check the Stripe docs"
-        }
-      }
-    }
-  }
-
-  stale = frame : rows.staleLine {}
-}
-
-agentRetrying = frame : conversation {
-  doc: "A subagent’s provider failed and it tries again.",
-  left: 2106px,
-  top: 0px,
-
-  transcript {
-    agents {
-      @with-variant(rows.retryingAgent)
-      tests {}
-    }
-  }
-}
-
-loadingEarlier = frame : chatkit.chatScreen {
-  doc: "Scrolled to the top: earlier turns load above the marker.",
-  left: 2808px,
-  top: 0px,
-
-  transcript {
-    overrides: [
-      insert(earlier, after = .nil),
-      insert(time, after = earlier),
-      insert(ask, after = time),
-      insert(answer, after = ask),
-      insert(later, after = answer),
-      insert(second, after = later),
-      insert(reply, after = second)
-    ]
-  }
-
-  earlier = frame : rows.marker {
-    label {
-      contents: "Loading earlier messages"
-    }
-  }
-
-  time = frame : rows.timestamp {
-    label {
-      contents: "Monday 10:02 AM"
-    }
-  }
-
-  ask = frame : rows.userMessage {
-    bubble {
-      words {
-        contents: "Why do some webhooks never arrive?"
-      }
-    }
-  }
-
-  answer = frame : rows.replyText {
-    words {
-      contents: "The sender drops an event after one failed request. Nothing retries it, and the log keeps only the status code."
-    }
-  }
-
-  later = frame : rows.timestamp {
-    label {
-      contents: "Yesterday 6:40 PM"
-    }
-  }
-
-  second = frame : rows.userMessage {}
-
-  reply = frame : rows.replyText {
-    words {
-      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
-    }
-  }
-}
-
-unread = frame : chatkit.chatScreen {
-  doc: "Replies that came while you were away start under New.",
-  left: 3510px,
-  top: 0px,
-
-  transcript {
-    overrides: [
-      insert(time, after = .nil),
-      insert(ask, after = time),
-      insert(fresh, after = ask),
-      insert(answer, after = fresh),
-      insert(changes, after = answer)
-    ]
-  }
-
-  time = frame : rows.timestamp {
-    label {
-      contents: "Today 9:12 AM"
-    }
-  }
-
-  ask = frame : rows.userMessage {}
-
-  fresh = frame : rows.marker {
-    label {
-      contents: "New"
-    }
-  }
-
-  answer = frame : rows.replyText {
-    words {
-      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
-    }
-  }
-
-  changes = frame : rows.changesStrip {
-    padding-top: 12px
   }
 }
 
 summarized = frame : chatkit.chatScreen {
   doc: "The chat was compacted. When the server sent no summary, the same words show as a plain marker.",
-  left: 0px,
-  top: 1100px,
+  left: 702px,
+  top: 0px,
 
   transcript {
     overrides: [
@@ -375,72 +139,10 @@ summarized = frame : chatkit.chatScreen {
   }
 }
 
-summaryOpen = frame : summarized {
-  doc: "The summary, open in the transcript.",
-  left: 702px,
-  top: 1100px,
-
-  transcript {
-    summary {
-      overrides: [insert(summaryWords, after = summarized.summary.fold)],
-
-      @with-variant(rows.openSummaryLine)
-      fold {}
-    }
-  }
-
-  summaryWords = text : txt.body {
-    width: 100%,
-    contents: "You asked for webhook retries with backoff. The schedule is 1, 5, 30, 120 and 600 seconds, and lives in retry.ts. Failed events stay in the table. The console still needs a replay button.",
-    fill[0].color: color.role.secondary-label
-  }
-}
-
-markers = frame : chatkit.chatScreen {
-  doc: "A compaction without a summary, and a job that ended after its turn.",
-  left: 1404px,
-  top: 1100px,
-
-  transcript {
-    overrides: [
-      insert(compacted, after = .nil),
-      insert(ask, after = compacted),
-      insert(answer, after = ask),
-      insert(job, after = answer)
-    ]
-  }
-
-  compacted = frame : rows.marker {
-    label {
-      contents: "Earlier context summarized"
-    }
-  }
-
-  ask = frame : rows.userMessage {
-    bubble {
-      words {
-        contents: "Start the dev server and check the replay button."
-      }
-    }
-  }
-
-  answer = frame : rows.replyText {
-    words {
-      contents: "The button works against a test event. The dev server runs in a terminal."
-    }
-  }
-
-  job = frame : rows.marker {
-    label {
-      contents: "Job finished: pnpm build"
-    }
-  }
-}
-
 fromParent = frame : chatkit.chatScreen {
   doc: "A subagent’s chat opens with what its parent asked.",
-  left: 2106px,
-  top: 1100px,
+  left: 1404px,
+  top: 0px,
 
   topBar {
     title {
@@ -468,7 +170,7 @@ fromParent = frame : chatkit.chatScreen {
   brief = frame : rows.parentMessage {
     card {
       from {
-        connections[0].target: chatBoard.loaded,
+        connections[0].target: chatBoards.chatLoaded,
         meta: {
           actions: "transcript.parent-link",
           surface: "ios-chat/Transcript"
@@ -527,7 +229,7 @@ fromParent = frame : chatkit.chatScreen {
 
     parent = frame : buttons.glassPill {
       meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
-      connections[0].target: chatBoard.loaded,
+      connections[0].target: chatBoards.chatLoaded,
 
       glass {
         glyph {
@@ -544,53 +246,17 @@ fromParent = frame : chatkit.chatScreen {
   }
 }
 
-reports = frame : chatkit.chatScreen {
-  doc: "A subagent reports back in its parent’s chat.",
-  left: 2808px,
-  top: 1100px,
-
-  transcript {
-    overrides: [
-      insert(ask, after = .nil),
-      insert(report, after = ask),
-      insert(answer, after = report)
-    ]
-  }
-
-  ask = frame : rows.userMessage {}
-
-  report = frame : rows.entryGroup {
-    overrides: [insert(from, after = .nil), insert(body, after = from)],
-
-    from = text : wording.note {
-      contents: "Write the retry tests reports"
-    }
-
-    body = text : txt.body {
-      width: 100%,
-      contents: "Twelve tests cover the schedule. A success on the third try stops it, and the fifth failure marks the event failed."
-    }
-  }
-
-  answer = frame : rows.replyText {
-    words {
-      contents: "The tests are in. All 48 pass, so the schedule is ready to ship."
-    }
-  }
-}
-
 jobReports = frame : chatkit.chatScreen {
   doc: "Jobs the agent left running, reported when they end. A row opens its terminal while that terminal exists.",
-  left: 3510px,
-  top: 1100px,
+  left: 2106px,
+  top: 0px,
 
   transcript {
     overrides: [
       insert(ask, after = .nil),
       insert(started, after = ask),
       insert(build, after = started),
-      insert(tests, after = build),
-      insert(dev, after = tests)
+      insert(tests, after = build)
     ]
   }
 
@@ -621,7 +287,7 @@ jobReports = frame : chatkit.chatScreen {
       padding-left: 0px,
       padding-bottom: 0px,
       padding-right: 0px,
-      connections[0].target: terminalBoard.agentJob,
+      connections[0].target: terminalsBoards.terminalAgentJob,
 
       texts {
         line {
@@ -679,39 +345,19 @@ jobReports = frame : chatkit.chatScreen {
       }
     }
   }
-
-  dev = frame : rows.entryGroup {
-    overrides: [insert(devLine, after = .nil)],
-
-    devLine = frame : rows.quietLine {
-      width: chat.box.entry,
-      padding-top: 0px,
-      padding-left: 0px,
-      padding-bottom: 0px,
-      padding-right: 0px,
-
-      texts {
-        line {
-          width: .auto,
-          contents: "Stopped · pnpm dev"
-        }
-
-        note {
-          contents: "Exited when it was stopped.",
-          display: .visible
-        }
-      }
-    }
-  }
 }
 
-outputOpen = frame : chatkit.chatScreen {
+jobOutputOpen = frame : chatkit.chatScreen {
   doc: "Show output opens the last 40 lines. The text can be selected.",
-  left: 0px,
-  top: 2200px,
+  left: 2808px,
+  top: 0px,
 
   transcript {
-    overrides: [insert(ask, after = .nil), insert(tests, after = ask)]
+    overrides: [
+      insert(ask, after = .nil),
+      insert(started, after = ask),
+      insert(tests, after = started)
+    ]
   }
 
   ask = frame : rows.userMessage {
@@ -719,6 +365,12 @@ outputOpen = frame : chatkit.chatScreen {
       words {
         contents: "Run the webhook tests against the local server."
       }
+    }
+  }
+
+  started = frame : rows.replyText {
+    words {
+      contents: "They run in the background. I’ll report when they end."
     }
   }
 
@@ -752,7 +404,7 @@ outputOpen = frame : chatkit.chatScreen {
       output {
         subrange[0].range: [79, 109],
         subrange[0].fill[0].color: chat.ink.link,
-        connections[0].target: forwardedBoard.showing,
+        connections[0].target: chatBoards.forwardedPage,
         meta: {
           actions: "transcript.output-link transcript.output-select",
           surface: "ios-chat/Transcript"
@@ -782,72 +434,612 @@ outputOpen = frame : chatkit.chatScreen {
   }
 }
 
-outputWhole = frame : chatkit.chatScreen {
-  doc: "Show all opens every line in the transcript.",
-  left: 702px,
-  top: 2200px,
+// A message you sent, its photos and files, and how delivery stands.
+export messageSent = frame : chatkit.chatScreen {
+  doc: "Sent, with two photos. Photos stack at 180 pt, over the text.",
+  meta: {
+    code: "apps/ios/src/chat/user-message.tsx#UserMessage",
+    surface: "ios-chat/User message"
+  },
+  left: 0px,
+  top: 1134px,
 
   transcript {
-    overrides: [insert(ask, after = .nil), insert(tests, after = ask)]
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
   }
 
   ask = frame : rows.userMessage {
+    overrides: [insert(first, after = .nil), insert(second, after = first)],
+
+    bubble {
+      connections[0].target: menusBoards.messageMenuSent,
+      meta: {actions: "user-message.hold", surface: "ios-chat/User message"},
+
+      words {
+        contents: "These two came from the console."
+      }
+    }
+
+    first = frame : media.dawnPhoto {
+      meta: {actions: "user-message.photo", surface: "ios-chat/User message"},
+      corner-radius: geo.radii.bubble,
+      corner-smoothing: 0.6,
+      connections[0].target: viewersBoards.photoViewer
+    }
+
+    second = frame : media.seaPhoto {
+      corner-radius: geo.radii.bubble,
+      corner-smoothing: 0.6
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Both screens show the same event. The first one was read before the retry landed."
+    }
+  }
+}
+
+messageWithFile = frame : chatkit.chatScreen {
+  doc: "A file opens in Quick Look.",
+  left: 702px,
+  top: 1134px,
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {
+    overrides: [insert(file, after = .nil)],
+
     bubble {
       words {
-        contents: "Run the webhook tests against the local server."
+        contents: "Here are the failures from last week."
+      }
+    }
+
+    file = frame : media.fileTile {
+      meta: {
+        actions: "user-message.file user-message.attachment-hold",
+        surface: "ios-chat/User message"
+      },
+      connections[0].target: viewersBoards.quickLook,
+      connections[1].target: menusBoards.messageMenuSent
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Most of them are one endpoint that was down for two hours on Tuesday."
+    }
+  }
+}
+
+messageQueued = frame : chatkit.chatScreen {
+  doc: "Sent while the agent works, with delivery set to Queue.",
+  left: 1404px,
+  top: 1134px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(before, after = time),
+      insert(work, after = before),
+      insert(ask, after = work)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:41 AM"
+    }
+  }
+
+  before = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Editing retry.ts"
       }
     }
   }
 
-  tests = frame : rows.entryGroup {
-    overrides: [
-      insert(testsLine, after = .nil),
-      insert(testsOut, after = testsLine)
-    ],
-
-    testsLine = frame : rows.quietLine {
-      width: chat.box.entry,
-      padding-top: 0px,
-      padding-left: 0px,
-      padding-bottom: 0px,
-      padding-right: 0px,
-
-      texts {
-        line {
-          width: .auto,
-          contents: "Done · pnpm vitest run webhook"
-        }
-
-        note {
-          contents: "Exited with code 0.",
-          display: .visible
-        }
+  ask = frame : rows.queuedMessage {
+    bubble {
+      words {
+        contents: "Then add the wait to the delivery log."
       }
     }
 
-    testsOut = frame : rows.openOutput {
-      command {
-        display: .none
-      }
-
-      output {
-        contents: "RUN  v3.2.1 ~/Developer/nyte\n\n✓ backoff.test.ts (4 tests)\n✓ clock.test.ts (9 tests)\n✓ console.test.ts (18 tests)\n✓ deliver.test.ts (36 tests)\n✓ events.test.ts (22 tests)\n✓ ledger.test.ts (14 tests)\n✓ replay.test.ts (11 tests)\n✓ retry.test.ts (12 tests)\n✓ signing.test.ts (8 tests)\n✓ store.test.ts (27 tests)\n\n✓ retry.test.ts (12 tests)\n✓ deliver.test.ts (36 tests)\n\nLocal server ready at\nhttp://localhost:5173/webhooks\n\nTests  48 passed (48)\nDuration  2.31s"
+    delivery {
+      label {
+        contents: "Queued after this run"
       }
     }
   }
 }
 
-waiting = frame : chatkit.chatScreen {
-  doc: "An ask card takes the place of the changes strip at the end of the transcript.",
+messagePhotoFailed = frame : messageSent {
+  doc: "A photo that didn’t load. Tap it to try again.",
+  left: 2106px,
+  top: 1134px,
+
+  transcript {
+    ask {
+      overrides: [
+        insert(tile, after = messageSent.ask.first),
+        remove(messageSent.ask.second)
+      ]
+    }
+  }
+
+  tile = frame : media.failedTile {
+    meta: {
+      actions: "user-message.photo-retry",
+      surface: "ios-chat/User message"
+    }
+  }
+}
+
+// What the agent writes, drawn from Markdown.
+export replyComplete = frame : chatkit.chatScreen {
+  doc: "A finished reply: headings, links, lists, code and tables.",
+  meta: {
+    code: "apps/ios/src/chat/answer-text.tsx#AnswerText",
+    surface: "ios-chat/Reply"
+  },
+  left: 0px,
+  top: 2268px,
+
+  transcript {
+    overrides: [insert(answer, after = .nil)]
+  }
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(title, after = .nil),
+      insert(intro, after = title),
+      insert(points, after = intro),
+      insert(code, after = points),
+      insert(table, after = code),
+      insert(note, after = table),
+      remove(rows.replyText.words)
+    ],
+
+    title = text : wording.heading {
+      width: 100%,
+      contents: "Webhook retries"
+    }
+
+    intro = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: [place, rest],
+
+      place = frame : reply.mixedLine {
+        overrides: [
+          insert(file, after = reply.mixedLine.before),
+          insert(after, after = file)
+        ],
+
+        before {
+          contents: "The schedule is in"
+        }
+
+        file = frame : reply.linkPill {
+          meta: {
+            actions: "reply.file-link reply.link-hold",
+            surface: "ios-chat/Reply"
+          },
+          connections[0].target: viewersBoards.quickLook,
+          connections[1].target: menusBoards.replyFileLinkMenu
+        }
+
+        after = text : txt.body {
+          contents: "with"
+        }
+      }
+
+      rest = text : txt.body {
+        meta: {actions: "reply.select", surface: "ios-chat/Reply"},
+        width: 100%,
+        contents: "five waits. Then the event is marked failed.",
+        connections[0].target: menusBoards.replySelectionMenu
+      }
+    }
+
+    points = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: [one, two],
+
+      one = frame : reply.listItem {
+        words {
+          contents: "Waits grow from 1 second to 10 minutes."
+        }
+      }
+
+      two = frame : reply.listItem {
+        words {
+          contents: "A success at any try stops the schedule."
+        }
+      }
+    }
+
+    code = frame : reply.codeBlock {
+      meta: {actions: "reply.block-hold", surface: "ios-chat/Reply"},
+
+      header {
+        copy {
+          meta: {actions: "reply.code-copy", surface: "ios-chat/Reply"}
+        }
+      }
+    }
+
+    table = frame : reply.replyTable {}
+
+    note = text : txt.body {
+      meta: {actions: "reply.web-link", surface: "ios-chat/Reply"},
+      width: 100%,
+      contents: "The table follows Stripe’s guidance.",
+      subrange[0].fill[0].color: chat.ink.link,
+      subrange[0].range: [18, 35]
+    }
+  }
+}
+
+replyLinks = frame : chatkit.chatScreen {
+  doc: "Links to a subagent’s chat, a page on the host, and a skill.",
+  left: 702px,
+  top: 2268px,
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Who wrote the tests, and can I see the page?"
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(who, after = .nil),
+      insert(page, after = who),
+      insert(ship, after = page),
+      remove(rows.replyText.words)
+    ],
+
+    who = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: [by, all],
+
+      by = frame : reply.mixedLine {
+        overrides: [
+          insert(agent, after = reply.mixedLine.before),
+          insert(after, after = agent)
+        ],
+
+        before {
+          display: .none
+        }
+
+        agent = frame : reply.linkPill {
+          meta: {actions: "reply.agent-link", surface: "ios-chat/Reply"},
+          connections[0].target: chatBoards.subagentChat,
+
+          label {
+            contents: "Write the retry tests"
+          }
+        }
+
+        after = text : txt.body {
+          contents: "did."
+        }
+      }
+
+      all = text : txt.body {
+        width: 100%,
+        contents: "All twelve pass."
+      }
+    }
+
+    page = text : txt.body {
+      meta: {actions: "reply.loopback-link", surface: "ios-chat/Reply"},
+      width: 100%,
+      contents: "The console runs at localhost:5173.",
+      connections[0].target: chatBoards.forwardedPage,
+      connections[1].target: menusBoards.replyPageLinkMenu,
+      subrange[0].fill[0].color: chat.ink.link,
+      subrange[0].range: [20, 34]
+    }
+
+    ship = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: deploying,
+
+      deploying = frame : reply.mixedLine {
+        overrides: [
+          insert(skill, after = reply.mixedLine.before),
+          insert(after, after = skill)
+        ],
+
+        before {
+          contents: "To ship it, use"
+        }
+
+        skill = frame : reply.skillPill {
+          label {
+            contents: "deploy"
+          }
+        }
+
+        after = text : txt.body {
+          contents: "next."
+        }
+      }
+    }
+  }
+}
+
+replyImage = frame : chatkit.chatScreen {
+  doc: "An image from the host, up to 360 pt tall, and a small one inside a line of text.",
   left: 1404px,
-  top: 2200px,
+  top: 2268px,
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Show me the page."
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(says, after = .nil),
+      insert(picture, after = says),
+      insert(badge, after = picture),
+      remove(rows.replyText.words)
+    ],
+
+    says = text : txt.body {
+      width: 100%,
+      contents: "Here is the page with the new badge."
+    }
+
+    picture = frame : media.dawnPhoto {
+      meta: {actions: "reply.image", surface: "ios-chat/Reply"},
+      width: 100%,
+      height: 265px,
+      corner-radius: geo.radii.code,
+      connections[0].target: viewersBoards.photoViewer,
+
+      sun {
+        height: 21.4%
+      }
+    }
+
+    badge = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: row,
+
+      row = frame : reply.mixedLine {
+        overrides: [
+          insert(dot, after = reply.mixedLine.before),
+          insert(after, after = dot)
+        ],
+
+        before {
+          contents: "Healthy endpoints show"
+        }
+
+        dot = frame : media.seaPhoto {
+          meta: {actions: "reply.inline-image", surface: "ios-chat/Reply"},
+          width: 24px,
+          height: 24px,
+          connections[0].target: viewersBoards.photoViewer
+        }
+
+        after = text : txt.body {
+          contents: "in the list."
+        }
+      }
+    }
+  }
+}
+
+replyImageFailed = frame : replyImage {
+  doc: "The reason, and a second try on tap.",
+  left: 2106px,
+  top: 2268px,
+
+  transcript {
+    answer {
+      overrides: [
+        insert(broken, after = replyImage.answer.says),
+        remove(replyImage.answer.badge),
+        remove(replyImage.answer.picture)
+      ]
+    }
+  }
+
+  broken = frame : media.failedImage {
+    meta: {actions: "reply.image-retry", surface: "ios-chat/Reply"},
+
+    texts {
+      alt {
+        contents: "Console with the retry badge"
+      }
+    }
+  }
+}
+
+replyIsland = frame : chatkit.chatScreen {
+  doc: "An interactive view the agent drew inside its reply. It has no header and runs its own controls.",
+  left: 2808px,
+  top: 2268px,
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "How many failed this week?"
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(says, after = .nil),
+      insert(island, after = says),
+      insert(more, after = island),
+      remove(rows.replyText.words)
+    ],
+
+    says = text : txt.body {
+      width: 100%,
+      contents: "Failures fell every day after the change."
+    }
+
+    island = frame : canvas.sampleCanvas {
+      meta: {actions: "reply.island", surface: "ios-chat/Reply"},
+      width: 354px,
+      padding-left: 0px,
+      padding-right: 0px
+    }
+
+    more = text : txt.body {
+      width: 100%,
+      contents: "Most of what is left is one endpoint."
+    }
+  }
+}
+
+// The line under a turn: what the agent does now, or how the run ended.
+export workLineWorking = frame : chatkit.chatScreen {
+  doc: "The agent is at work. Minutes show after the first. The line opens Activity.",
+  meta: {
+    code: "apps/ios/src/chat/work-line.tsx#WorkLine",
+    surface: "ios-chat/Work line"
+  },
+  left: 0px,
+  top: 3402px,
 
   dock {
     @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:41 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    meta: {actions: "work-line.open", surface: "ios-chat/Work line"},
+    connections[0].target: activityBoards.activityLive,
+
+    texts {
+      line {
+        subrange[0].range: [33, 37],
+        contents: "Editing retry.ts, ran 2 commands · 3m"
+      }
+    }
+  }
+}
+
+workLineRetrying = frame : chatkit.chatScreen {
+  doc: "The provider failed. The seconds count down.",
+  left: 702px,
+  top: 3402px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:41 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.retryingLine {
+    connections[0].target: activityBoards.activityLive
+  }
+}
+
+workLineFailed = frame : chatkit.chatScreen {
+  doc: "The run failed and nothing else can be done here.",
+  left: 1404px,
+  top: 3402px,
+
+  dock {
     composer {
       capsule {
         placeholder {
-          contents: "Answer in your own words"
+          contents: "Reply to retry"
         }
       }
     }
@@ -855,28 +1047,89 @@ waiting = frame : chatkit.chatScreen {
 
   transcript {
     overrides: [
-      insert(ask, after = .nil),
-      insert(answer, after = ask),
-      insert(work, after = answer),
-      insert(footer, after = work)
-    ],
-    top: .nil,
-    bottom: 94px
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:41 AM"
+    }
   }
 
   ask = frame : rows.userMessage {}
 
-  answer = frame : rows.replyText {
-    words {
-      contents: "One choice is yours before I write the last step."
+  work = frame : rows.failedLine {
+    connections[0].target: activityBoards.activityLive
+  }
+}
+
+workLineTooLong = frame : chatkit.chatScreen {
+  doc: "The chat outgrew the model. Compacting folds it into a summary.",
+  left: 2106px,
+  top: 3402px,
+
+  dock {
+    composer {
+      capsule {
+        placeholder {
+          contents: "Reply to retry"
+        }
+      }
     }
   }
 
-  work = frame : rows.needsYouLine {}
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask),
+      insert(recovery, after = work)
+    ]
+  }
 
-  footer = frame : rows.entryGroup {
-    overrides: [insert(card, after = .nil)],
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:41 AM"
+    }
+  }
 
-    card = frame : asks.questionCard {}
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.failedLine {
+    connections[0].target: activityBoards.activityLive,
+
+    texts {
+      line {
+        subrange[0].range: [0, 6],
+        subrange[0].fill[0].color: color.role.error-ink,
+        contents: "Failed · This chat no longer fits the model's context window."
+      }
+
+      note {
+        display: .none
+      }
+    }
+  }
+
+  recovery = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [0px, geo.space.turn, 0px, 46px],
+    children: compact,
+
+    compact = frame : buttons.outlineButton {
+      meta: {actions: "work-line.compact", surface: "ios-chat/Work line"},
+
+      label {
+        contents: "Compact chat"
+      }
+
+      glyph {
+        display: .visible
+      }
+    }
   }
 }

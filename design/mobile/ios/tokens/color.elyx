@@ -26,7 +26,6 @@ export role = tokens {
   glass-rim: #0000001f,
   glass-highlight: #ffffffe6,
   glass-lens: #0000000d,
-  tile-edge: #1b120014,
   badge-fill: #1b12000f,
   menu-glass: #ffffffe0,
   menu-shadow: #0000002e,
@@ -48,12 +47,12 @@ export system = tokens {
   home-indicator: .black
 }
 
-// Agent tiles in the grouped chat list, after each provider's mark.
+// Provider tiles in the chat list: each provider's plate, and its mark's ink.
 export agent = tokens {
   claude-plate: #d97757,
   claude-ink: .white,
-  codex-plate: .white,
-  codex-ink: .black
+  codex-plate: .black,
+  codex-ink: .white
 }
 
 // Settings tiles: the iOS system colors `tileTints` in apps/ios/src/ui/theme.ts uses.

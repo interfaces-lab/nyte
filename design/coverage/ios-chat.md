@@ -239,6 +239,7 @@ States: open ("Delete “{title}”?", "This chat and its history are deleted.")
 ## Approval card
 
 Source: `apps/ios/src/answers/approval-card.tsx#ApprovalCard`
+Not drawn: no board. Nothing in the repository opens this card. Agents run with full access and ask only questions and secrets, so only an outside caller of `activity.notify` with kind permission or auth reaches it.
 Opens from: footer of [Transcript] when the agent, or a waiting subagent, asks for permission or sign-in
 States: actions (server-provided buttons), text-reply (no actions, field and Send), from-subagent ("{subagent title} asks"), with-detail (monospaced detail), pending (chosen button spins, all disabled), done (disabled until the card goes away), failed (red message), offline (disabled with the reason)
 

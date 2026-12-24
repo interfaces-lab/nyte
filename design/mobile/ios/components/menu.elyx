@@ -16,7 +16,8 @@ export menuRow = frame {
       columns: [24px, 1fr],
       column-gap: geo.space.slot,
       justify-items: .stretch,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   padding: [0px, geo.space.gutter],

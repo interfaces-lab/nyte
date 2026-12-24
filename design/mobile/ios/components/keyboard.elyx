@@ -259,7 +259,7 @@ export keyboard = frame {
     }
 
     space = frame : key {
-      width: 206px,
+      width: 202px,
 
       cap {
         contents: "space",

@@ -7,29 +7,38 @@ import "icons/sf/field-search.png" as searchGlyph
 import "icons/sf/field-mic.png" as micGlyph
 import "icons/sf/tile-compose.png" as composeGlyph
 
-// The command panel's search field.
+// The command panel's search field. Its columns match `paletteRow`, so the
+// glyph sits over the tiles and the placeholder over the labels.
 export paletteField = frame {
   left: 0px,
   top: 0px,
-  width: 370px,
+  width: 354px,
   height: 40px,
   layout: {
     grid: {
-      columns: [20px, 1fr, 17px],
-      column-gap: geo.space.control,
+      columns: [29px, 1fr, 17px],
+      column-gap: geo.space.slot,
       justify-items: .stretch,
-      align-items: .center
+      align-items: .center,
+      align-content: .center
     }
   },
   fill: color.control.field-fill,
   corner-radius: geo.radii.capsule,
-  padding: [0px, geo.space.slot],
-  children: [glyph, placeholder, mic],
+  padding: [0px, geo.space.control],
+  children: [slot, placeholder, mic],
 
-  glyph = asset {
-    width: 20px,
-    height: 19px,
-    contents: searchGlyph
+  slot = frame {
+    width: geo.sizes.settings-tile,
+    height: geo.sizes.settings-tile,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 20px,
+      height: 19px,
+      contents: searchGlyph
+    }
   }
 
   placeholder = text : txt.body {
@@ -120,8 +129,8 @@ paletteChat = frame : paletteRow {
     height: geo.sizes.settings-tile,
 
     mark {
-      width: 18px,
-      height: 18px
+      width: geo.sizes.agent-mark-compact,
+      height: geo.sizes.agent-mark-compact
     }
   }
 }
@@ -175,7 +184,7 @@ export palettePanel = frame {
   fieldRow = frame {
     width: 100%,
     layout: {stack: {}},
-    padding: [geo.space.tight, geo.space.tight, geo.space.control],
+    padding: [geo.space.tight, 0px, geo.space.control],
     children: field,
 
     field = frame : paletteField {

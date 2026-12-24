@@ -26,6 +26,8 @@ export sizes = tokens {
   row-chat: 64,
   unread-dot: 8,
   agent-tile: 32,
+  agent-mark: 22,
+  agent-mark-compact: 20,
   grouped-row: 62,
   menu-width: 260,
   menu-row: 44,
