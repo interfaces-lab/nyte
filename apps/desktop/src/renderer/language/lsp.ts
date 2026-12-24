@@ -36,6 +36,8 @@ export interface DiagnosticItem {
   readonly source: string | null;
   readonly code: string | null;
   readonly range: LspRange;
+  /** As its server sent it, which is how the server takes it back. */
+  readonly raw: Record<string, unknown>;
 }
 
 export interface DefinitionTarget {
@@ -124,6 +126,7 @@ interface ParsedDiagnostic {
   readonly message: string;
   readonly source: string | null;
   readonly code: string | null;
+  readonly raw: Record<string, unknown>;
 }
 
 const BOUNDARY_CHAR = /[^\p{L}\p{N}]/u;
@@ -290,6 +293,7 @@ function parseDiagnostic(value: unknown): ParsedDiagnostic | undefined {
     message,
     source: typeof rawSource === "string" ? rawSource : null,
     code: typeof rawCode === "string" || typeof rawCode === "number" ? String(rawCode) : null,
+    raw: value,
   };
 }
 
@@ -327,6 +331,7 @@ export function parseLspDiagnostics(
       source: parsed.source,
       code: parsed.code,
       range: parsed.range,
+      raw: parsed.raw,
     });
   }
   return { markers, summary: { errors, warnings }, items };
@@ -713,13 +718,7 @@ export async function requestCodeActions(
   },
 ): Promise<readonly CodeActionItem[]> {
   const context: Record<string, unknown> = {
-    diagnostics: (input.diagnostics ?? []).map((d) => ({
-      range: d.range,
-      severity: SEVERITY_BY_CODE.indexOf(d.severity) + 1,
-      message: d.message,
-      ...(d.source === null ? {} : { source: d.source }),
-      ...(d.code === null ? {} : { code: d.code }),
-    })),
+    diagnostics: (input.diagnostics ?? []).map((diagnostic) => diagnostic.raw),
     ...(input.only !== undefined && input.only.length > 0 ? { only: [...input.only] } : {}),
   };
 
