@@ -237,6 +237,20 @@ type Method struct {
 	service *Service
 }
 
+// Name is the method's name, such as chats.list.
+func (m Method) Name() string { return m.core.meta.Name }
+
+// Ask calls the method from inside the server, as caller would call it over
+// a socket: params are checked and read as a client's are, and the answer is
+// the result as a client reads it. What a stream emits is dropped.
+func (m Method) Ask(ctx context.Context, caller Caller, params any) (jsontext.Value, error) {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	return m.core.call(ctx, caller, raw, func(jsontext.Value) error { return nil })
+}
+
 func Define[C Caller, P, R object](name, description string, handle func(context.Context, C, P) (R, error), options ...Option) Method {
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), nil, reflect.TypeFor[R](), options,
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, _ func(jsontext.Value) error) (any, error) {
