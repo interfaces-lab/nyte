@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="calc" time="0.001473" disabled="0" errors="0" tests="4" failures="2" skipped="1" timestamp="2026-12-24T10:07:54.523Z" hostname="host">
+		<testcase name="adds" time="0.000238" classname="calc" file="/scratch/nod/scripts/calc.test.mjs"/>
+		<testcase name="compares wrongly" time="0.000712" classname="calc" file="/scratch/nod/scripts/calc.test.mjs">
+			<failure type="testCodeFailure" message="Expected values to be strictly deep-equal:&#10;+ actual - expected&#10;&#10;  {&#10;+   a: 1,&#10;-   a: 2,&#10;    b: [&#10;      1,&#10;      2&#10;    ]&#10;  }">
+[Error [ERR_TEST_FAILURE]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   a: 1,
+-   a: 2,
+    b: [
+      1,
+      2
+    ]
+  }
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   a: 1,
+  -   a: 2,
+      b: [
+        1,
+        2
+      ]
+    }
+  
+      at TestContext.&lt;anonymous> (file:///scratch/nod/scripts/calc.test.mjs:10:12)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { a: 1, b: [Array] },
+    expected: { a: 2, b: [Array] },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+}
+			</failure>
+		</testcase>
+		<testcase name="is skipped" time="0.000031" classname="calc" file="/scratch/nod/scripts/calc.test.mjs">
+			<skipped type="skipped" message="true"/>
+		</testcase>
+		<testcase name="throws &lt;&amp;> fails" time="0.000033" classname="calc" file="/scratch/nod/scripts/calc.test.mjs">
+			<failure type="testCodeFailure" message="boom &quot;quoted&quot;">
+[Error [ERR_TEST_FAILURE]: boom "quoted"] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: Error: boom "quoted"
+      at TestContext.&lt;anonymous> (file:///scratch/nod/scripts/calc.test.mjs:14:11)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7)
+}
+			</failure>
+		</testcase>
+	</testsuite>
+	<testcase name="top level passes" time="0.000046" classname="test" file="/scratch/nod/scripts/calc.test.mjs"/>
+	<testcase name="fine" time="0.000316" classname="test" file="/scratch/nod/scripts/ok.test.mjs"/>
+	<!-- tests 6 -->
+	<!-- suites 1 -->
+	<!-- pass 3 -->
+	<!-- fail 2 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 1 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 38.734958 -->
+</testsuites>

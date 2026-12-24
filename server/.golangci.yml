@@ -308,6 +308,39 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
+        tests:
+          list-mode: lax
+          files: ["!$test", "**/modules/tests/*.go"]
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "a test run keeps nothing: its answer is read from what the runner writes each time",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "running tests is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "running tests is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/language,
+                desc: "a runner is a row and a reader; no language server is asked",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/terminals,
+                desc: "a test run is a command under the supervisor, not a terminal",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "running tests is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         resources:
           list-mode: lax
           files: ["!$test", "**/resources/*.go"]

@@ -1,0 +1,34 @@
+{"ImportPath":"example.com/nobuild/deep/er","Action":"build-output","Output":"# example.com/nobuild/deep/er\n"}
+{"ImportPath":"example.com/nobuild/deep/er","Action":"build-output","Output":"deep/er/e.go:3:23: cannot use \"s\" (untyped string constant) as int value in return statement\n"}
+{"ImportPath":"example.com/nobuild/deep/er","Action":"build-fail"}
+{"ImportPath":"example.com/nobuild/deep/er [example.com/nobuild/deep/er.test]","Action":"build-output","Output":"# example.com/nobuild/deep/er [example.com/nobuild/deep/er.test]\n"}
+{"ImportPath":"example.com/nobuild/deep/er [example.com/nobuild/deep/er.test]","Action":"build-output","Output":"deep/er/e.go:3:23: cannot use \"s\" (untyped string constant) as int value in return statement\n"}
+{"ImportPath":"example.com/nobuild/deep/er [example.com/nobuild/deep/er.test]","Action":"build-fail"}
+{"ImportPath":"example.com/nobuild [example.com/nobuild.test]","Action":"build-output","Output":"# example.com/nobuild [example.com/nobuild.test]\n"}
+{"ImportPath":"example.com/nobuild [example.com/nobuild.test]","Action":"build-output","Output":"./a.go:3:37: undefined: missing\n"}
+{"ImportPath":"example.com/nobuild [example.com/nobuild.test]","Action":"build-output","Output":"./a_test.go:6:17: cannot use Add(1, 2) (value of type int) as string value in variable declaration\n"}
+{"ImportPath":"example.com/nobuild [example.com/nobuild.test]","Action":"build-fail"}
+{"Time":"2026-12-24T05:17:44.117365-05:00","Action":"start","Package":"example.com/nobuild"}
+{"Time":"2026-12-24T05:17:44.11761-05:00","Action":"output","Package":"example.com/nobuild","Output":"FAIL\texample.com/nobuild [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117654-05:00","Action":"start","Package":"example.com/nobuild/deep/er"}
+{"Time":"2026-12-24T05:17:44.117674-05:00","Action":"fail","Package":"example.com/nobuild","Elapsed":0,"FailedBuild":"example.com/nobuild [example.com/nobuild.test]"}
+{"Time":"2026-12-24T05:17:44.117691-05:00","Action":"output","Package":"example.com/nobuild/deep/er","Output":"FAIL\texample.com/nobuild/deep/er [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117706-05:00","Action":"fail","Package":"example.com/nobuild/deep/er","Elapsed":0,"FailedBuild":"example.com/nobuild/deep/er [example.com/nobuild/deep/er.test]"}
+{"Time":"2026-12-24T05:17:44.11772-05:00","Action":"start","Package":"example.com/nobuild/ok"}
+{"Time":"2026-12-24T05:17:44.117738-05:00","Action":"run","Package":"example.com/nobuild/ok","Test":"TestFine"}
+{"Time":"2026-12-24T05:17:44.117747-05:00","Action":"output","Package":"example.com/nobuild/ok","Test":"TestFine","Output":"=== RUN   TestFine\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117757-05:00","Action":"output","Package":"example.com/nobuild/ok","Test":"TestFine","Output":"--- PASS: TestFine (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117763-05:00","Action":"pass","Package":"example.com/nobuild/ok","Test":"TestFine","Elapsed":0}
+{"Time":"2026-12-24T05:17:44.11777-05:00","Action":"output","Package":"example.com/nobuild/ok","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117776-05:00","Action":"output","Package":"example.com/nobuild/ok","Output":"ok  \texample.com/nobuild/ok\t(cached)\n"}
+{"Time":"2026-12-24T05:17:44.117781-05:00","Action":"pass","Package":"example.com/nobuild/ok","Elapsed":0}
+{"Time":"2026-12-24T05:17:44.117758-05:00","Action":"start","Package":"example.com/nobuild/uses"}
+{"Time":"2026-12-24T05:17:44.117823-05:00","Action":"output","Package":"example.com/nobuild/uses","Output":"FAIL\texample.com/nobuild/uses [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.117844-05:00","Action":"fail","Package":"example.com/nobuild/uses","Elapsed":0,"FailedBuild":"example.com/nobuild/deep/er"}
+{"ImportPath":"example.com/nobuild/vet [example.com/nobuild/vet.test]","Action":"build-output","Output":"# example.com/nobuild/vet\n"}
+{"ImportPath":"example.com/nobuild/vet [example.com/nobuild/vet.test]","Action":"build-output","Output":"# [example.com/nobuild/vet]\n"}
+{"ImportPath":"example.com/nobuild/vet [example.com/nobuild/vet.test]","Action":"build-output","Output":"vet/v_test.go:8:40: fmt.Printf format %d has arg \"x\" of wrong type string\n"}
+{"ImportPath":"example.com/nobuild/vet [example.com/nobuild/vet.test]","Action":"build-fail"}
+{"Time":"2026-12-24T05:17:44.169633-05:00","Action":"start","Package":"example.com/nobuild/vet"}
+{"Time":"2026-12-24T05:17:44.169657-05:00","Action":"output","Package":"example.com/nobuild/vet","Output":"FAIL\texample.com/nobuild/vet [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:44.169664-05:00","Action":"fail","Package":"example.com/nobuild/vet","Elapsed":0,"FailedBuild":"example.com/nobuild/vet [example.com/nobuild/vet.test]"}
