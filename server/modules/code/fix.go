@@ -309,6 +309,9 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 				if err != nil || refusal != "" {
 					return nil, refusal, err
 				}
+				if findings == nil {
+					findings = []jsontext.Value{}
+				}
 				all, err := q.whole(server, file)
 				if err != nil {
 					return nil, "", err
@@ -341,15 +344,21 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 }
 
 // unparsed is what a provider finds in the way of parsing a file, where its
-// row says how it names that. It is empty for a file it parses, and for one
+// row says how it names that. When items is non-nil it reuses those diagnostics
+// instead of pulling them again. It is empty for a file it parses, and for one
 // it says nothing about.
-func (q *query) unparsed(server *language.Server, file string) (string, error) {
+func (q *query) unparsed(server *language.Server, file string, items []jsontext.Value) (string, error) {
 	if server.Unparsed() == "" || !server.Pulls(file) {
 		return "", nil
 	}
-	items, _, err := q.pulled(server, file)
-	if err != nil {
-		return "", err
+	if items == nil {
+		var (
+			refusal string
+			err     error
+		)
+		if items, refusal, err = q.pulled(server, file); err != nil || refusal != "" {
+			return refusal, err
+		}
 	}
 	for _, raw := range items {
 		var item struct {
@@ -376,7 +385,7 @@ func (q *query) one(d doing) (*language.Edit, string, error) {
 	case err != nil || stopped == nil:
 		return edit, "", err
 	case stopped.nothing:
-		why, err := q.unparsed(d.server, d.file)
+		why, err := q.unparsed(d.server, d.file, d.findings)
 		return nil, why, err
 	}
 	return nil, stopped.Answer.Reason, nil
