@@ -38,7 +38,8 @@ const (
 	codeHelp = `The Nyte server runs a language server for each language and asks it. Answers
 cover a folder: --folder, else the nearest folder at or above the working
 directory that holds .git, else the working directory. Paths you give and
-paths printed are relative to the working directory.
+paths in rows are relative to the working directory. The last line names what
+was not checked by paths relative to the folder.
 
 <SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
 or server/cli/cli.go:env.report, or a place the name is written,

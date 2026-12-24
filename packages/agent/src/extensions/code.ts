@@ -64,9 +64,9 @@ const COMMANDS: readonly Command[] = [
   },
   {
     usage: "check [<PATH>...]",
-    inPrompt: "errors; run it before you say done",
+    inPrompt: "errors; run it on what you changed before you say done",
     inSkill:
-      "what the language servers find wrong in files or folders, the whole repository when there are none. One row for each error, then one line that counts the warnings and hints not listed and names who checked. Clean is that one line. An edit can break another file, so check both. `--severity warning` lists more.",
+      "what the language servers find wrong in the files and folders you name. Name what you changed and what uses it: an edit can break another file, and with no path the whole repository is checked, which is slow in a large one. One row for each error, then one line that counts the warnings and hints not listed and names who checked. Clean is that one line. `--severity warning` lists more.",
   },
   {
     usage: "status [<PATH>]",
