@@ -349,10 +349,15 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// With a document open the server is shown a file, so that one load no
-	// longer answers for all: each mention is asked about. Unsaved text counts.
+	// A file an editor has open is shown to the server. One its views have
+	// leaves them as they were, and the answer too.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.go"})
 	version := document.Next().Decode[int]("version")
+	held := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"})
+	if a, b := string(first.JSON().Raw("")), string(held.JSON().Raw("")); a != b {
+		t.Errorf("with a document open the call answered\n%s\nwant what it answered with none,\n%s", b, a)
+	}
+	// Unsaved text counts, and the server still answers from the one load.
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "app/notes.go", "version": version,
 		"changes": []params{{"text": "import ../lib/host.go\nuse host\n"}},
@@ -362,8 +367,20 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 	if !slices.Equal(rows(edited.References), want) {
 		t.Errorf("with a use in unsaved text, the references are\n%s\nwant\n%s", strings.Join(rows(edited.References), "\n"), strings.Join(want, "\n"))
 	}
-	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention host; asked about 4 mentions it did not list"}); !same(edited.Answer, answer) {
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention host; gopls had loaded 1 it listed nothing in; asked about 2 mentions it did not list"}); !same(edited.Answer, answer) {
 		t.Errorf("the answer ends %+v, want %+v", edited.Answer, answer)
+	}
+
+	// A file of the other build, open in an editor, has the server take a
+	// second view. What it says of one file then says nothing of another,
+	// so each mention it did not list is asked about.
+	owner.Watch("documents.open", params{"folder": dir, "path": "app/main_foreign.go"}).Next()
+	apart := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"}).Decode[referenced]("")
+	if !slices.Equal(rows(apart.References), want) {
+		t.Errorf("with a file of the other build open, the references are\n%s\nwant\n%s", strings.Join(rows(apart.References), "\n"), strings.Join(want, "\n"))
+	}
+	if answer := (code.Answer{State: code.Complete, Provider: "gopls", Checked: "6 files mention host; asked about 4 mentions it did not list"}); !same(apart.Answer, answer) {
+		t.Errorf("the answer ends %+v, want %+v", apart.Answer, answer)
 	}
 }
 
