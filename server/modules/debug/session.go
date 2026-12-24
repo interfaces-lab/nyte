@@ -69,11 +69,12 @@ type session struct {
 	// takes no more.
 	dial func() (net.Conn, error)
 	// life ends when the session begins to end, and with it what waits on
-	// the adapter. exited is closed when the adapter's process has ended,
-	// gone once the session has ended and all it started is gone.
+	// the adapter. begun is closed when the adapter's process has started,
+	// or never will, exited when it has ended, and gone once the session has
+	// ended and all it started is gone.
 	life                                 context.Context
 	cancel                               context.CancelFunc
-	exited, gone                         chan struct{}
+	begun, exited, gone                  chan struct{}
 	ending                               sync.Once
 	logged, unnamed, own, chatter, trace *regexp.Regexp
 	// exit is the file the program's exit code is written to, when the
@@ -295,7 +296,7 @@ func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 	s := &session{
 		d: d, id: name(), owner: l.chat, row: row, kind: l.kind, folder: l.folder, real: l.folder, at: l.at, dir: l.dir,
 		tree:   tree.Tree{Tag: uuid.NewV7().String()},
-		exited: make(chan struct{}), gone: make(chan struct{}),
+		begun: make(chan struct{}), exited: make(chan struct{}), gone: make(chan struct{}),
 		status: Starting, output: &supervisor.Clip{Head: outputHead, Tail: outputTail}, changed: make(chan struct{}),
 		numbers: map[thread]int{}, partly: map[string]string{}, bins: l.ran.bins, stops: l.stops, anyway: l.anyway, idle: l.idle,
 	}
@@ -391,6 +392,8 @@ func (s *session) launch(how Launch, l launching) *End {
 		}
 		return &End{Why: Failed, Message: message}
 	}
+	begun := sync.OnceFunc(func() { close(s.begun) })
+	defer begun()
 
 	var err error
 	if s.d.scratch != "" {
@@ -473,6 +476,7 @@ func (s *session) launch(how Launch, l launching) *End {
 	}
 	s.tree.Session = s.cmd.Process.Pid
 	_ = s.d.trees.Lead(s.tree.Tag, s.tree.Session)
+	begun()
 	go func() {
 		_ = s.cmd.Wait()
 		close(s.exited)
@@ -2231,6 +2235,7 @@ func (s *session) end(why End) {
 
 		s.leave()
 		s.cancel()
+		<-s.begun
 		s.mu.Lock()
 		parts := slices.Clone(s.parts)
 		s.mu.Unlock()
