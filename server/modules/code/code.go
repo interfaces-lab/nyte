@@ -186,50 +186,9 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	}
 	server := t.server
 
-	// Every file that has the name is one a use can be in.
-	found, err := workspace.Mentioning(ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
+	shown, err := q.load(t)
 	if err != nil {
 		return referencesResult{}, err
-	}
-	files := slices.Concat(found, c.files.Open(q.folder))
-	slices.Sort(files)
-	var (
-		mentions = map[string][]position{}
-		inside   []string
-		outside  = map[string][]string{}
-		packages = map[string]bool{}
-	)
-	for _, rel := range slices.Compact(files) {
-		file := filepath.Join(q.folder, rel)
-		if server.Language(file) == "" {
-			continue
-		}
-		if !server.Within(file) {
-			if slices.Contains(found, rel) {
-				outside[server.Package(file)] = append(outside[server.Package(file)], file)
-			}
-			continue
-		}
-		lines, err := q.lines(server, file)
-		if err != nil {
-			return referencesResult{}, err
-		}
-		if at := occurrences(lines, t.name); len(at) > 0 {
-			mentions[file], inside = at, append(inside, file)
-		}
-	}
-	for dir, files := range outside {
-		q.gap(fmt.Sprintf("%s, with %s in the text of %s: %s", q.shown(dir), t.name, count(len(files), "file"), q.list(files)), fmt.Sprintf("it is outside %s, the root %s runs for, so %s can't be shown it", q.shown(server.Root()), server.Name(), server.Name()))
-	}
-	if len(inside) > showLimit {
-		q.gap(fmt.Sprintf("%s from %s on, in path order", count(len(inside)-showLimit, "file"), q.shown(inside[showLimit])), fmt.Sprintf("%d files have %s in their text, and one call shows %s the first %d", len(inside), t.name, server.Name(), showLimit))
-		inside = inside[:showLimit]
-	}
-	if err := server.Show(inside...); err != nil {
-		return referencesResult{}, err
-	}
-	for _, file := range inside {
-		packages[server.Package(file)] = true
 	}
 
 	including := map[string]any{"context": map[string]bool{"includeDeclaration": true}}
@@ -255,12 +214,12 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 		listed[use.file] = true
 	}
 	asked, quiet, added := 0, 0, 0
-	for _, file := range inside {
+	for _, file := range shown.files {
 		if listed[file] || !confirmed {
 			continue
 		}
 		quiet++
-		for _, at := range mentions[file] {
+		for _, at := range shown.mentions[file] {
 			here := place{file: file, at: at}
 			if slices.Contains(declared, here) {
 				continue
@@ -286,7 +245,7 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 		}
 	}
 	if !confirmed {
-		for _, file := range inside {
+		for _, file := range shown.files {
 			if !listed[file] {
 				quiet++
 			}
@@ -307,7 +266,7 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	if server.Root() == q.folder {
 		where = "in the folder"
 	}
-	checked := fmt.Sprintf("%s was shown every file %s with %s in its text (%s in %s) before it answered textDocument/references for %s", server.Name(), where, t.name, count(len(inside), "file"), count(len(packages), "package"), t.label)
+	checked := fmt.Sprintf("%s was shown every file %s with %s in its text (%s in %s) before it answered textDocument/references for %s", server.Name(), where, t.name, count(len(shown.files), "file"), count(shown.packages, "package"), t.label)
 	if confirmed && quiet > 0 {
 		checked += fmt.Sprintf("; where it listed nothing (%s), it was asked with textDocument/definition what the name is at each place it is written (%s), which added %s", count(quiet, "file"), count(asked, "place"), count(added, "row"))
 	}
