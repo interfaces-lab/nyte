@@ -341,6 +341,39 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
+        debug:
+          list-mode: lax
+          files: ["!$test", "**/modules/debug/*.go"]
+          deny:
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "a debug session keeps nothing: it ends with its program, and at the latest with the server",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "debugging is below chats and the broker; app tells it when a chat's run ends",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "debugging is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/language,
+                desc: "an adapter is a row of data; no language server is asked",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/modules/terminals,
+                desc: "an adapter is a process the session owns, not a terminal",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "debugging is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         resources:
           list-mode: lax
           files: ["!$test", "**/resources/*.go"]
