@@ -4,6 +4,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ReviewFile } from "@nyte-ai/sdk/server";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import { afterEach, expect, test } from "vitest";
+import { AnnotationLines } from "./annotation-lines.ts";
 import { createReviewFeed } from "./review-feed.ts";
 import { ReviewSession } from "./review-session.ts";
 
@@ -51,14 +52,14 @@ async function open(entry: ReviewFile, initial: string) {
       getViewState: () => ({}),
       applyEdits: () => undefined,
     }),
-    viewer: () => ({
+    annotations: new AnnotationLines("a.ts", () => ({
       getItem: () => item,
       updateItem: (next) => {
         item = next;
 
         return true;
       },
-    }),
+    })),
     onRemoved: () => removed.push("a.ts"),
   });
 

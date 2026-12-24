@@ -1,14 +1,14 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ReviewFile } from "@nyte-ai/sdk/server";
-import type { FileContents, LineAnnotation } from "@nyte-ai/ui/diffs";
+import type { FileContents } from "@nyte-ai/ui/diffs";
 import type { EditorSelection, TextEdit } from "@nyte-ai/ui/diffs/edit";
-import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
 import { toast } from "@nyte-ai/ui/toast";
 import { errorMessage } from "../../shared/error-message.ts";
 import { addCommentToChat } from "../shared/comment-box.tsx";
 import type { CommentLines } from "../shared/comment-box.tsx";
 import { replaceContents } from "../editing/outside-edits.ts";
 import { adoptSheet } from "../editing/pierre-editor.ts";
+import type { AnnotationLines } from "./annotation-lines.ts";
 import type { ReviewFeed, ReviewJump } from "./review-feed.ts";
 import {
   hunkAtLine,
@@ -64,10 +64,7 @@ export interface ReviewSessionInput {
         getViewState(): { readonly selections?: EditorSelection[] };
       }
     | undefined;
-  readonly viewer: () => {
-    getItem(id: string): CodeViewItem<undefined> | undefined;
-    updateItem(item: CodeViewItem<undefined>): boolean;
-  } | null;
+  readonly annotations: AnnotationLines;
   readonly onCount?: (count: number | undefined) => void;
   readonly onRemoved?: () => void;
 }
@@ -134,7 +131,6 @@ export class ReviewSession {
   private readonly sheet: CSSStyleSheet | undefined =
     typeof CSSStyleSheet === "function" ? new CSSStyleSheet() : undefined;
   private sheetText = "";
-  private annotationVersion = 0;
   private hover = -1;
   private saved: string | undefined;
   private scheduled = false;
@@ -535,17 +531,6 @@ export class ReviewSession {
       this.sheet.replaceSync(text);
     }
 
-    const lines = [...slots.keys()].toSorted((left, right) => left - right);
-    const viewer = this.input.viewer();
-    const item = viewer?.getItem(this.input.path);
-
-    if (viewer === null || item?.type !== "file") return;
-    const held = (item.annotations ?? []).map((annotation) => annotation.lineNumber);
-
-    if (held.length === lines.length && held.every((line, index) => line === lines[index])) return;
-    this.annotationVersion = Math.max(this.annotationVersion, item.version ?? 0) + 1;
-    const annotations: LineAnnotation[] = lines.map((lineNumber) => ({ lineNumber }));
-
-    viewer.updateItem({ ...item, annotations, version: this.annotationVersion });
+    this.input.annotations.set(this, slots.keys());
   }
 }

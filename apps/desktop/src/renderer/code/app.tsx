@@ -10,7 +10,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { toast, ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
+import { toast, ToastStack } from "@nyte-ai/ui/toast";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -50,6 +50,9 @@ import type { DefinitionTarget, DiagnosticItem } from "../language/lsp.ts";
 import { OutlineSection } from "./outline.tsx";
 import { PaneStage } from "./pane-stage.tsx";
 import { ProblemsPanel } from "./problems-panel.tsx";
+import { CodeProviders } from "./test-view.tsx";
+import { TestsPanel } from "./tests-panel.tsx";
+import { useWindowTests } from "./window-tests.ts";
 import { SearchPanel } from "./search-panel.tsx";
 import type { DeviceSettings } from "./settings/device.ts";
 import {
@@ -157,7 +160,8 @@ export function App({
   const [explorerCreate, setExplorerCreate] = useState<ExplorerCreateSignal | undefined>(undefined);
   const [findOpen, setFindOpen] = useState(false);
   const [findReplace, setFindReplace] = useState(false);
-  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [docked, setDocked] = useState<"problems" | "tests" | null>(null);
+  const problemsOpen = docked === "problems";
   const [diagnosticsByPath, setDiagnosticsByPath] = useState<
     ReadonlyMap<string, readonly DiagnosticItem[]>
   >(new Map());
@@ -188,6 +192,9 @@ export function App({
     shownTab === undefined
       ? ""
       : `${shownTab.kind === "diff" ? shownTab.style : shownTab.kind}:${shownTab.path}`;
+
+  const activeSlot =
+    currentTab?.kind === "file" ? documentSlotKey(activePane.id, currentTab.path) : undefined;
 
   const tabShown = useEffectEvent(() => onTabShown?.(shownTab));
 
@@ -269,6 +276,16 @@ export function App({
     host?.openNyte?.(open && shows.kind === "chat" ? shows.chat : undefined);
   };
 
+  const tests = useWindowTests({
+    connection,
+    folder,
+    path: activeFilePath,
+    cursorSlot: activeSlot,
+    chat: chatDock,
+    onToggle: () => setDocked((panel) => (panel === "tests" ? null : "tests")),
+    onShow: () => setDocked("tests"),
+  });
+
   const menuActions: Record<string, () => void> = {
     settings: () => openSettings(),
     "open-folder": () => {
@@ -324,7 +341,8 @@ export function App({
       showSection("files");
       editorSettings.outline.set(true);
     },
-    "toggle-problems": () => setProblemsOpen((open) => !open),
+    "toggle-problems": () => setDocked((panel) => (panel === "problems" ? null : "problems")),
+    ...tests.actions,
     "toggle-terminal": terminals.toggle,
     "toggle-chat": chatDock.toggle,
     "new-terminal": terminals.create,
@@ -409,8 +427,6 @@ export function App({
     updateLayout: setLayout,
   });
 
-  const activeSlot =
-    currentTab?.kind === "file" ? documentSlotKey(activePane.id, currentTab.path) : undefined;
   const activeSymbols =
     (activeFilePath === null ? undefined : symbolsByPath.get(activeFilePath)) ?? [];
   const openFilePaths = new Set(
@@ -543,6 +559,7 @@ export function App({
     sidebarOpen,
     chatOpen: chatDock.dock.open,
     reviewing: reviewing.files.length,
+    tests: tests.commands,
   }).map((spec) => ({
     key: spec.key,
     label: spec.label,
@@ -557,7 +574,7 @@ export function App({
     workspace.changes.length > 0 ? `Changes (${String(workspace.changes.length)})` : "Changes";
 
   return (
-    <ToastProvider>
+    <CodeProviders runs={tests.runs} send={tests.send}>
       <WindowShell xstyle={[styles.shell, !sidebarOpen && titlebarStyles.leadClear]}>
         <FileTypeIconSprite />
         <div {...props(styles.body)}>
@@ -771,7 +788,15 @@ export function App({
                   folder={folder}
                   paths={[...diagnosticsByPath.keys()].filter((path) => openFilePaths.has(path))}
                   onSelect={(path, line) => openFile(path, { line })}
-                  onClose={() => setProblemsOpen(false)}
+                  onClose={() => setDocked(null)}
+                />
+              </div>
+            )}
+            {docked === "tests" && tests.commands !== undefined && (
+              <div {...props(cardSurface, styles.problemsDock)}>
+                <TestsPanel
+                  onSelect={(path, line) => openFile(path, { line })}
+                  onClose={() => setDocked(null)}
                 />
               </div>
             )}
@@ -807,6 +832,8 @@ export function App({
           warnings={totalWarnings}
           problemsOpen={problemsOpen}
           terminalOpen={terminals.open}
+          testsOpen={docked === "tests"}
+          onToggleTests={tests.actions["toggle-tests"]}
           reviewFiles={reviewing.files.length}
           onReview={() => runMenuCommand("review-next")}
           onToggleProblems={() => runMenuCommand("toggle-problems")}
@@ -851,7 +878,7 @@ export function App({
           onToggleSidebar={() => setSidebarOpen((open) => !open)}
         />
       </WindowShell>
-    </ToastProvider>
+    </CodeProviders>
   );
 }
 

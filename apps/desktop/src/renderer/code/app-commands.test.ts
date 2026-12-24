@@ -51,3 +51,46 @@ test("⌘T opens the project's symbol search", () => {
     shortcutCommand(key({ key: "T", code: "KeyT", metaKey: true, shiftKey: true }), true, true),
   ).toBeNull();
 });
+
+test("the commands for tests are there with something to act on, and not against a server without them", () => {
+  const specs = (tests: Parameters<typeof buildCommandSpecs>[0]["tests"]) =>
+    buildCommandSpecs({
+      hasHost: true,
+      hasWindows: true,
+      currentTab: { kind: "file", path: "a_test.go" },
+      changedPaths: new Set(),
+      paneCount: 1,
+      zoomed: false,
+      sidebarOpen: true,
+      chatOpen: false,
+      tests,
+    })
+      .filter((spec) => /tests?\b|coverage/iu.test(spec.label))
+      .map((spec) => `${spec.label} ${spec.keys?.join("") ?? ""}`.trim());
+
+  expect(specs(undefined)).toEqual([]);
+  expect(specs({ running: false, ran: false, covered: false })).toEqual([
+    "Run Test at Cursor ⌥⌘T",
+    "Run Tests in File ⇧⌥⌘T",
+    "Run Tests in File with Coverage",
+    "Toggle Tests",
+  ]);
+  expect(specs({ running: true, ran: true, covered: true })).toEqual([
+    "Run Test at Cursor ⌥⌘T",
+    "Run Tests in File ⇧⌥⌘T",
+    "Run Tests in File with Coverage",
+    "Run Last Tests Again ⌥⌘R",
+    "Stop Tests ⌥⌘.",
+    "Clear Coverage",
+    "Toggle Tests",
+  ]);
+  const pressed = (init: KeyboardEventInit) =>
+    shortcutCommand(key({ metaKey: true, altKey: true, ...init }), true, true);
+
+  expect([
+    pressed({ key: "†", code: "KeyT" }),
+    pressed({ key: "ˇ", code: "KeyT", shiftKey: true }),
+    pressed({ key: "®", code: "KeyR" }),
+    pressed({ key: "≥", code: "Period" }),
+  ]).toEqual(["run-test", "run-file-tests", "run-last-tests", "stop-tests"]);
+});

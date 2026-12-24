@@ -35,6 +35,7 @@ import { activeTab, tabKey, tabTitle } from "./split-layout.ts";
 import type { DiffStyle, Pane, Tab } from "./split-layout.ts";
 import type { DocumentSymbol } from "../language/symbols.ts";
 import { TabBoundary } from "./tab-boundary.tsx";
+import { FileTests } from "./test-view.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
 import type { DropTarget } from "./tab-drag.ts";
 
@@ -494,7 +495,9 @@ export function EditorPane({
             cursorSlot={documentSlotKey(pane.id, active.path)}
             onSelectFile={(path) => onOpenFile(path)}
             onSelectLine={(line) => opened.current.get(active.path)?.scrollToLine(line)}
-          />
+          >
+            <FileTests path={active.path} />
+          </Breadcrumbs>
         )}
 
         {shown.conflict && active !== undefined && active.kind === "file" && (

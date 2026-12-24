@@ -14,7 +14,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
 
 interface BreadcrumbSymbol {
@@ -31,6 +31,8 @@ interface BreadcrumbsProps {
   readonly cursorSlot?: string | undefined;
   readonly onSelectFile: (path: string) => void;
   readonly onSelectLine?: (line: number) => void;
+  /** Actions on the file, at the end of the bar. */
+  readonly children?: ReactNode;
 }
 
 interface DirectoryEntry {
@@ -67,6 +69,7 @@ export function Breadcrumbs({
   cursorSlot,
   onSelectFile,
   onSelectLine,
+  children,
 }: BreadcrumbsProps): ReactElement {
   const segments = path.split("/").filter((segment) => segment.length > 0);
   const fileName = segments.at(-1) ?? path;
@@ -107,6 +110,7 @@ export function Breadcrumbs({
           />
         )}
       </Crumbs>
+      {children !== undefined && <div {...props(styles.actions)}>{children}</div>}
     </div>
   );
 }
@@ -259,6 +263,7 @@ const styles = create({
     overflowX: "auto",
     overflowY: "hidden",
   },
+  actions: { display: "flex", marginInlineStart: "auto", paddingInlineStart: space.s2 },
   symbolLabel: { color: role.contentPrimary },
   menu: {
     maxWidth: "min(320px, var(--available-width))",

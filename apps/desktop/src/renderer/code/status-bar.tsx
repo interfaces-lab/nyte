@@ -18,6 +18,7 @@ import { baseName, LANGUAGE_STATE_LABELS, plural } from "./format.ts";
 import { GitBranchMenu } from "./git-branch-menu.tsx";
 import { activeWork, nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
 import type { StatusPolling } from "./language-status.ts";
+import { askedLabel, needsLook, runSummary, useTestRuns } from "./test-runs.ts";
 
 export interface CursorLocation {
   readonly line: number;
@@ -34,6 +35,9 @@ interface StatusBarProps {
   readonly warnings: number;
   readonly problemsOpen?: boolean;
   readonly terminalOpen?: boolean;
+  readonly testsOpen?: boolean;
+  /** Undefined against a server that can't list tests. */
+  readonly onToggleTests?: (() => void) | undefined;
   readonly reviewFiles?: number;
   readonly onReview?: () => void;
   readonly onToggleProblems: () => void;
@@ -220,6 +224,42 @@ function LanguageIndicator({
   );
 }
 
+function TestsToggle({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const { run } = useTestRuns().state;
+  const failed = (run?.result?.failures.length ?? 0) > 0;
+  const look = run !== undefined && needsLook(run);
+
+  return (
+    <Toggle
+      size="xs"
+      icon="test-tube"
+      pressed={open}
+      title={run === undefined ? "Tests" : `${askedLabel(run.asked)}: ${runSummary(run)}`}
+      onPressedChange={onToggle}
+    >
+      Tests
+      {run !== undefined && (
+        <span
+          role="status"
+          {...props(
+            look && (failed ? intent.danger : intent.warning),
+            styles.tests,
+            look && styles.testsTinted,
+          )}
+        >
+          {run.phase === "running" ? "running" : runSummary(run)}
+        </span>
+      )}
+    </Toggle>
+  );
+}
+
 export function StatusBar({
   connection,
   folder,
@@ -230,6 +270,8 @@ export function StatusBar({
   warnings,
   problemsOpen = false,
   terminalOpen = false,
+  testsOpen = false,
+  onToggleTests,
   reviewFiles = 0,
   onReview,
   onToggleProblems,
@@ -284,6 +326,7 @@ export function StatusBar({
             </span>
           </span>
         </Toggle>
+        {onToggleTests !== undefined && <TestsToggle open={testsOpen} onToggle={onToggleTests} />}
         <Toggle size="xs" icon="console" pressed={terminalOpen} onPressedChange={onToggleTerminal}>
           Terminal
         </Toggle>
@@ -370,6 +413,11 @@ const styles = create({
     alignItems: "center",
     gap: space.s0_5,
   },
+  tests: {
+    marginInlineStart: space.s1,
+    fontVariantNumeric: "tabular-nums",
+  },
+  testsTinted: { color: role.contentAccent },
   problemAccent: {
     color: role.strokeAccent,
   },
