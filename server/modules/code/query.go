@@ -587,3 +587,66 @@ func (q *query) distinct(symbols []symbol, by map[string]*language.Server) ([]sy
 	slices.SortFunc(distinct, func(a, b symbol) int { return comparePlaces(a.place, b.place) })
 	return distinct, nil
 }
+
+// loaded is what a server was shown so that it answers for every project a
+// symbol could be used in: the files, in path order, where the symbol's name
+// is written in each, and how many packages they are in.
+type loaded struct {
+	files    []string
+	mentions map[string][]position
+	packages int
+}
+
+// load shows a symbol's server every file under its root that has the
+// symbol's name in its text as a whole word, on disk or in an open document,
+// among the files it serves. A server that answers only for the projects it
+// has loaded then answers for each one that could use the symbol. What it
+// could not be shown is left in the query's gaps.
+func (q *query) load(t *target) (loaded, error) {
+	server := t.server
+	found, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: t.name, CaseSensitive: true, WholeWord: true})
+	if err != nil {
+		return loaded{}, err
+	}
+	files := slices.Concat(found, q.code.files.Open(q.folder))
+	slices.Sort(files)
+	var (
+		shown    = loaded{mentions: map[string][]position{}}
+		outside  = map[string][]string{}
+		packages = map[string]bool{}
+	)
+	for _, rel := range slices.Compact(files) {
+		file := filepath.Join(q.folder, rel)
+		if server.Language(file) == "" {
+			continue
+		}
+		if !server.Within(file) {
+			if _, onDisk := slices.BinarySearch(found, rel); onDisk {
+				outside[server.Package(file)] = append(outside[server.Package(file)], file)
+			}
+			continue
+		}
+		lines, err := q.lines(server, file)
+		if err != nil {
+			return loaded{}, err
+		}
+		if at := occurrences(lines, t.name); len(at) > 0 {
+			shown.mentions[file], shown.files = at, append(shown.files, file)
+		}
+	}
+	for dir, files := range outside {
+		q.gap(fmt.Sprintf("%s, with %s in the text of %s: %s", q.shown(dir), t.name, count(len(files), "file"), q.list(files)), fmt.Sprintf("it is outside %s, the root %s runs for, so %s can't be shown it", q.shown(server.Root()), server.Name(), server.Name()))
+	}
+	if len(shown.files) > showLimit {
+		q.gap(fmt.Sprintf("%s from %s on, in path order", count(len(shown.files)-showLimit, "file"), q.shown(shown.files[showLimit])), fmt.Sprintf("%d files have %s in their text, and one call shows %s the first %d", len(shown.files), t.name, server.Name(), showLimit))
+		shown.files = shown.files[:showLimit]
+	}
+	if err := server.Show(shown.files...); err != nil {
+		return loaded{}, err
+	}
+	for _, file := range shown.files {
+		packages[server.Package(file)] = true
+	}
+	shown.packages = len(packages)
+	return shown, nil
+}
