@@ -84,6 +84,10 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 		defer close(answered)
 		in.commands.Lock()
 		defer in.commands.Unlock()
+		if err := ctx.Err(); err != nil {
+			got.err = err
+			return
+		}
 		in.mu.Lock()
 		in.collected = &got.edits
 		in.mu.Unlock()
