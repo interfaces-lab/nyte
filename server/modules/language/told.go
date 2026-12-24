@@ -26,6 +26,11 @@ func (s *Server) Pulls(file string) bool {
 	return s.Offers("textDocument/diagnostic", "diagnosticProvider") || slices.Contains(s.in.server.diagnoses, s.in.server.language(file))
 }
 
+// Uncoded is what the server writes as the code of a finding it has no code
+// for, as its row says: a finding with that code has none. It is empty for a
+// server that leaves the code out.
+func (s *Server) Uncoded() string { return s.in.server.uncoded }
+
 // Tells says the server's row has it publish all it has to say about a file
 // once each time the file is opened in it, which Told reads.
 func (s *Server) Tells() bool { return s.in.server.tells }

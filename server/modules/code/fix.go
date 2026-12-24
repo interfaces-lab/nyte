@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
@@ -53,9 +52,11 @@ func (q *query) settled(server *language.Server, files []string) error {
 }
 
 // finds is what a provider finds at a place of a file it is shown, as it
-// wrote the findings, with where the first of them is and what it says. The
-// findings are those that start at the place, or else those the place is in,
-// and with a code only those that have it. because is why there are none.
+// wrote the findings, with where the first of them is and what a row of
+// code.check names it by. The findings are those that start at the place, or
+// else those the place is in, and with a code only those that have it.
+// because is why the provider was not asked, or what it said when it
+// refused; there are none, and no because, where it finds nothing there.
 func (q *query) finds(server *language.Server, file string, at position, code string) (picked []jsontext.Value, where span, about, because string, err error) {
 	if !server.Pulls(file) {
 		return nil, span{}, "", server.Name() + " is not asked what it finds in a file of this kind", nil
@@ -95,13 +96,20 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 		if code != "" && named != code && item.Source != code || comparePlaces(from, here) > 0 || comparePlaces(here, to) > 0 {
 			continue
 		}
-		said := brief(strings.TrimPrefix(item.Source+" "+named+": "+item.Message, " "))
+		name := item.Source
+		switch {
+		case named == "" || named == item.Source || named == server.Uncoded():
+		case name == "":
+			name = named
+		default:
+			name += "(" + named + ")"
+		}
 		if len(around) == 0 {
-			where, about = item.Range, said
+			where, about = item.Range, name
 		}
 		if around = append(around, raw); from == here {
 			if len(picked) == 0 {
-				where, about = item.Range, said
+				where, about = item.Range, name
 			}
 			picked = append(picked, raw)
 		}
@@ -109,14 +117,7 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 	if picked == nil {
 		picked = around
 	}
-	if picked == nil {
-		because = fmt.Sprintf("%s finds nothing at %s", server.Name(), q.where(file, span{at, at}))
-		if code != "" {
-			because += " with the code " + code
-		}
-		because += "; code.check lists what it finds"
-	}
-	return picked, where, about, because, nil
+	return picked, where, about, "", nil
 }
 
 // whole is the range of all of a file's text, as its provider is shown it.
@@ -331,6 +332,10 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 		return changed{}, err
 	case none != "":
 		return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), none)}, nil
+	case findings == nil && p.Code != "":
+		return q.none(server, fmt.Sprintf("%s finds nothing with the code %s at %s; code.check lists what it finds", server.Name(), p.Code, q.where(file, span{at.Start, at.Start}))), nil
+	case findings == nil:
+		return q.none(server, fmt.Sprintf("%s finds nothing at %s; code.check lists what it finds", server.Name(), q.where(file, span{at.Start, at.Start}))), nil
 	}
 	return q.perform(doing{server: server, file: file, at: where, row: server.Operation("fix"), chosen: p.chosen, findings: findings, about: about}, p.planParams)
 }

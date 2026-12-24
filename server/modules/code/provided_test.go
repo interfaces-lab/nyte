@@ -1,6 +1,7 @@
 package code_test
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -105,10 +106,23 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	if !strings.Contains(diffs(only), "-\tvar total interface{} = 0\n+\tvar total any = 0\n") || only.Answer.State != code.Complete {
 		t.Errorf("a finding with one fix plans %+v, want it taken", only)
 	}
-	if none := call("code.fix", finding("%d names")); none.Answer.State != code.Unavailable || !strings.HasPrefix(none.Answer.Reason, "gopls offers no action of kind quickfix at vet.go:6:14-6:16, for printf default: fmt.Printf format %d has arg \"three\" of wrong type string") {
+	if none := call("code.fix", finding("%d names")); none.Answer.State != code.Unavailable || none.Answer.Reason != "gopls offers no action of kind quickfix at vet.go:6:14-6:16 for printf" {
 		t.Errorf("a finding gopls has no fix for answers %+v", none)
 	}
 	sameFiles(t, "after fixes were listed and planned", files(t, dir), before)
+
+	// gopls writes default as the code of a finding its analyzer puts in no
+	// category, which says nothing: the finding is listed without a code,
+	// and one that has a code keeps it.
+	var named []string
+	for _, d := range owner.Call("code.check", params{"folder": dir, "paths": []string{"vet.go", "im/roll.go"}, "severity": "hint"}).Decode[checked]("").Diagnostics {
+		named = append(named, fmt.Sprintf("%s:%d %s(%s)", d.Path, d.Line, d.Source, d.Code))
+	}
+	for _, want := range []string{"vet.go:6 printf()", "vet.go:16 stringintconv()", "im/roll.go:10 compiler(UndeclaredName)"} {
+		if !slices.Contains(named, want) {
+			t.Errorf("the findings are named %q, want %q among them", named, want)
+		}
+	}
 
 	delete(chosen, "plan")
 	chosen["expect"] = plan.ID
@@ -207,7 +221,7 @@ func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 	}
 	// A call with an argument too many has no fix, which is the answer.
 	line, column := spotted(t, wares["calls.ts"], "3);")
-	if none := call("code.fix", params{"path": "calls.ts", "line": line, "column": column}); none.Applied || !same(none.Answer, code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript offers no action of kind quickfix at calls.ts:3:39-3:40, for ts 2554: Expected 1 arguments, but got 2."}) {
+	if none := call("code.fix", params{"path": "calls.ts", "line": line, "column": column}); none.Applied || !same(none.Answer, code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript offers no action of kind quickfix at calls.ts:3:39-3:40 for ts(2554)"}) {
 		t.Errorf("a finding tsc has no fix for answers %+v", none)
 	}
 
@@ -220,7 +234,7 @@ func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 	if fix := call("code.fix", params{"path": "circle.ts", "line": 3, "column": 14, "plan": true}); fix.ID != implement.ID {
 		t.Errorf("the fix for the finding plans %+v, want the edit %s", fix, implement.ID)
 	}
-	if whole := call("code.implement", params{"symbol": "shapes.ts:Rect"}); whole.Answer.State != code.Unavailable || !strings.HasPrefix(whole.Answer.Reason, "typescript finds nothing at shapes.ts:5:14 with the code 2420") {
+	if whole := call("code.implement", params{"symbol": "shapes.ts:Rect"}); whole.Answer.State != code.Unavailable || whole.Answer.Reason != "typescript finds nothing with the code 2420 at shapes.ts:5:14, and implements an interface only as the fix for that; code.check lists what it finds" {
 		t.Errorf("implementing at a class that lacks nothing answers %+v", whole)
 	}
 

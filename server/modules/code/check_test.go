@@ -361,7 +361,7 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 		silent <- owner.Dial().Call("code.check", params{"folder": dir, "paths": []string{"built/quiet_silent.c"}}).Decode[checked]("")
 	}()
 	app.Clock().Pass(time.Minute)
-	if got, want := <-silent, (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in built", Why: "nothing from clangd in 30s"}}}); !same(got.Answer, want) || len(got.Checkers) != 0 {
+	if got, want := <-silent, (code.Answer{State: code.Partial, Checked: "0 files", Unchecked: []code.Unchecked{{What: "1 file in built", Why: "nothing from clangd in 30 s"}}}); !same(got.Answer, want) || len(got.Checkers) != 0 {
 		t.Errorf("a check of a file clangd publishes nothing for ends %+v with %+v, want %+v", got.Answer, got.Checkers, want)
 	}
 }

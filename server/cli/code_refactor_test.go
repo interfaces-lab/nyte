@@ -99,10 +99,10 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 		want string
 	}{
 		// Statements in a method are a function or a method: both are rows, and neither is taken.
-		{[]string{"code", "extract", "../shapes.go:10-11"}, `^refactor\.extract\.function: Extract function\nrefactor\.extract\.method: Extract method\nunavailable: gopls offers 2 actions at shapes\.go:10:1-11:10 that match; --kind <KIND> takes one of the rows above; nothing changed\n$`},
+		{[]string{"code", "extract", "../shapes.go:10-11"}, `^refactor\.extract\.function: Extract function\nrefactor\.extract\.method: Extract method\nunavailable: gopls offers 2 actions that match at shapes\.go:10:1-11:10; --kind <KIND> takes one of the rows above; nothing changed\n$`},
 		{[]string{"code", "move", "../shapes.go:Describe"}, `^unavailable: gopls needs --to <FILE>; nothing changed\n$`},
 		{[]string{"code", "move", "../shapes.go:Describe", "--to", "../notes.txt"}, `^unavailable: gopls refuses --to: [^\n]+; nothing changed\n$`},
-		{[]string{"code", "act", "../shapes.go:21:9", "--kind", "refactor"}, `^refactor\.move\.moveDeclaration: Move declaration NewConfig; needs --input to=<FILE>\nrefactor\.rewrite\.fillStruct: Fill Config\nunavailable: gopls offers 2 actions at shapes\.go:21:9 that match; --kind <KIND> takes one of the rows above; nothing changed\n$`},
+		{[]string{"code", "act", "../shapes.go:21:9", "--kind", "refactor"}, `^refactor\.move\.moveDeclaration: Move declaration NewConfig; needs --input to=<FILE>\nrefactor\.rewrite\.fillStruct: Fill Config\nunavailable: gopls offers 2 actions that match at shapes\.go:21:9; --kind <KIND> takes one of the rows above; nothing changed\n$`},
 		// gopls adds no parameter, and inlines no call at a declaration: its words, or the engine's, are the line.
 		{[]string{"code", "signature", "../price.go:Total", "--add", "v bool"}, `^unavailable: gopls: [^\n]+; nothing changed\n$`},
 		{[]string{"code", "inline", "../price.go:Total"}, `^unavailable: gopls offers no action of kind [^\n]+ at price\.go:8:6; nothing changed\n$`},

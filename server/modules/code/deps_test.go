@@ -137,7 +137,7 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	late := owner.Watch("code.upgrade", params{"folder": dir, "module": "hang", "version": "v2"})
 	held()
 	app.Clock().Pass(2 * time.Minute)
-	if got := late.End().Decode[acted](""); !unavailable(got, "gopls did not finish gopls.upgrade_dependency within 2m0s and was told to stop; it reaches the Go module proxy (GOPROXY)") {
+	if got := late.End().Decode[acted](""); !unavailable(got, "gopls did not finish gopls.upgrade_dependency within 120 s and was told to stop; it reaches the Go module proxy (GOPROXY)") {
 		t.Errorf("an upgrade the provider never finishes answers %+v", got)
 	}
 	// So it is when the caller gives up first.

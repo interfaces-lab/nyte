@@ -87,7 +87,7 @@ func TestAnInterfaceIsImplementedByTheFixForTheFindingThatSaysItIsNot(t *testing
 	if given := call("code.implement", params{"symbol": "lib/shape.ts:Circle", "interface": "Shape"}); given.Applied || given.Answer.State != code.Unavailable || !asks(given, code.Input{Name: "interface", Error: "typescript asks for no such thing here"}) {
 		t.Errorf("an interface given to a provider that asks for none answers %+v", given)
 	}
-	why := "typescript finds nothing at lib/shape.ts:4:7 with the code 2420; code.check lists what it finds; typescript offers this as the fix for that finding"
+	why := "typescript finds nothing with the code 2420 at lib/shape.ts:4:7, and implements an interface only as the fix for that; code.check lists what it finds"
 	if whole := call("code.implement", params{"symbol": "lib/shape.ts:Square"}); whole.Applied || !same(whole.Answer, code.Answer{State: code.Unavailable, Provider: "typescript", Reason: why}) {
 		t.Errorf("implementing at a class with no such finding answers %+v, want %s", whole, why)
 	}

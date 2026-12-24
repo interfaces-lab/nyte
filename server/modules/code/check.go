@@ -47,7 +47,7 @@ func (Severity) JSONSchema() *jsonschema.Schema {
 type Diagnostic struct {
 	Location
 	Severity Severity `json:"severity"`
-	Code     string   `json:"code,omitzero" jsonschema:"the checker's name or number for the finding, such as TS2554 without the TS, or UndeclaredName"`
+	Code     string   `json:"code,omitzero" jsonschema:"the checker's name or number for the finding, such as TS2554 without the TS, or UndeclaredName; absent where the checker has none, or writes one that only says so, as gopls writes default"`
 	Source   string   `json:"source,omitzero" jsonschema:"what within the checker found it, such as compiler or the name of an analyzer"`
 	Message  string   `json:"message"`
 	Checkers []string `json:"checkers" jsonschema:"the checkers that found it, by their names in checkers, sorted: one, or each of those that say the same of the same place"`
@@ -260,6 +260,9 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			if item.Code.Kind() == '"' {
 				_ = json.Unmarshal(item.Code, &code)
 			}
+			if code == asks[i].server.Uncoded() {
+				code = ""
+			}
 			// A finding without a severity is the client's to rank.
 			severity := min(max(item.Severity, 1), len(severities)) - 1
 			found[i] = append(found[i], finding{file: asks[i].file, at: item.Range.Start, server: asks[i].server, severity: severity, code: code, source: item.Source, message: item.Message})
@@ -378,7 +381,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		case outside[i]:
 			why = ask.server.Places()
 		case silent[i]:
-			why = fmt.Sprintf("nothing from %s in %s", ask.server.Name(), toldWithin)
+			why = fmt.Sprintf("nothing from %s in %d s", ask.server.Name(), int(toldWithin.Seconds()))
 		case refusals[i] != "":
 			unread[refusals[i]] = append(unread[refusals[i]], ask.file)
 			continue

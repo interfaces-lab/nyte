@@ -53,7 +53,9 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 		case err != nil:
 			return changed{}, err
 		case none != "":
-			return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), none+"; "+server.Name()+" offers this as the fix for that finding")}, nil
+			return q.none(server, none), nil
+		case findings == nil:
+			return q.none(server, fmt.Sprintf("%s finds nothing with the code %s at %s, and implements an interface only as the fix for that; code.check lists what it finds", server.Name(), row.Finding, q.where(t.file, span{t.at, t.at}))), nil
 		}
 		d.findings, d.at, d.about = findings, where, about
 	}

@@ -135,9 +135,9 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 			{Kind: "refactor.extract.variable-all", Title: "Extract 2 occurrences of x"},
 			{Kind: "refactor.move", Title: "Move it", Disabled: "it stays", Inputs: []codeInput{file, {Name: "depth", Description: "how deep"}}},
 		},
-		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 3 actions at a.go:1:1 that match; name one by kind, and by title where several have the kind"},
+		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 3 actions that match at a.go:1:1; name one by kind, and by title where several have the kind"},
 	}
-	want := "refactor.extract.variable: Extract variable\nrefactor.extract.variable-all: Extract 2 occurrences of x\nrefactor.move: Move it (disabled: it stays); needs --input to=<FILE>; takes --input depth=<VALUE> (how deep)\nunavailable: gopls offers 3 actions at a.go:1:1 that match; --kind <KIND> takes one of the rows above; nothing changed\n"
+	want := "refactor.extract.variable: Extract variable\nrefactor.extract.variable-all: Extract 2 occurrences of x\nrefactor.move: Move it (disabled: it stays); needs --input to=<FILE>; takes --input depth=<VALUE> (how deep)\nunavailable: gopls offers 3 actions that match at a.go:1:1; --kind <KIND> takes one of the rows above; nothing changed\n"
 	if got := act.declined(several, ""); got != want {
 		t.Errorf("an edit with several actions to take prints\n%s\nwant\n%s", got, want)
 	}
@@ -166,9 +166,9 @@ func TestSeveralFixesAreToldApartByTitleAndAnOptionOfAnotherNameIsNamed(t *testi
 			{Kind: "quickfix", Title: "Convert single rune to string", Fixes: "conversion from int to string yields a string of one rune"},
 			{Kind: "quickfix", Title: "Format number as decimal", Fixes: "conversion from int to string yields a string of one rune"},
 		},
-		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 2 actions at a.go:31:9, for stringintconv: conversion; from int that match; name one by kind, and by title where several have the kind"},
+		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 2 actions that match at a.go:31:9 for stringintconv; name one by kind, and by title where several have the kind"},
 	}
-	want := "quickfix: Convert single rune to string\nquickfix: Format number as decimal\nunavailable: gopls offers 2 actions at a.go:31:9, for stringintconv: conversion; from int that match; --title <TITLE> takes one of the rows above; nothing changed\n"
+	want := "quickfix: Convert single rune to string\nquickfix: Format number as decimal\nunavailable: gopls offers 2 actions that match at a.go:31:9 for stringintconv; --title <TITLE> takes one of the rows above; nothing changed\n"
 	if got := fix.declined(several, ""); got != want {
 		t.Errorf("two fixes for one finding print\n%s\nwant\n%s", got, want)
 	}
