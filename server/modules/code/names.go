@@ -115,14 +115,7 @@ func occurrences(lines []string, name string) []position {
 
 // wordAt is the name a character of a line is in, or comes just after.
 func wordAt(line string, character int) string {
-	at, seen := len(line), 0
-	for i, r := range line {
-		if seen >= character {
-			at = i
-			break
-		}
-		seen += utf16.RuneLen(r)
-	}
+	at := byteOffset(line, character)
 	start, end := at, at
 	for start > 0 {
 		r, size := utf8.DecodeLastRuneInString(line[:start])
@@ -139,6 +132,19 @@ func wordAt(line string, character int) string {
 		end += size
 	}
 	return line[start:end]
+}
+
+// byteOffset returns the byte index of UTF-16 column character in line, or
+// len(line) when character lies past the end.
+func byteOffset(line string, character int) int {
+	seen := 0
+	for i, r := range line {
+		if seen >= character {
+			return i
+		}
+		seen += utf16.RuneLen(r)
+	}
+	return len(line)
 }
 
 func units(text string) int {

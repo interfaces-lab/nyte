@@ -88,3 +88,22 @@ func TestAReasonNamesTheFolderOwnFilesAsAnAnswerDoes(t *testing.T) {
 		}
 	}
 }
+
+func TestByteOffsetLandsOnRuneBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		line string
+		col  int
+		want int
+	}{
+		{"abc", 0, 0},
+		{"abc", 2, 2},
+		{"abc", 9, 3},
+		{"界.F(", 2, 4},
+		{"😀 f(x)", 3, 5},
+	} {
+		if got := byteOffset(c.line, c.col); got != c.want {
+			t.Errorf("byteOffset(%q, %d) = %d, want %d", c.line, c.col, got, c.want)
+		}
+	}
+}

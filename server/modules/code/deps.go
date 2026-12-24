@@ -365,13 +365,10 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 			// What the finding marks is read from its line, where LSP
 			// counts in UTF-16 units.
 			line := lines[finding.Range.Start.Line]
-			from, to := len(line), len(line)
-			for i := len(line); i >= 0; i-- {
-				if at := units(line[:i]); at >= finding.Range.Start.Character {
-					if from = i; finding.Range.End.Line == finding.Range.Start.Line && at >= finding.Range.End.Character {
-						to = i
-					}
-				}
+			from := byteOffset(line, finding.Range.Start.Character)
+			to := len(line)
+			if finding.Range.End.Line == finding.Range.Start.Line {
+				to = max(from, byteOffset(line, finding.Range.End.Character))
 			}
 			found := upgradeReaders[row.Reads](line[from:to], fixes)
 			found.Location = q.location(server, place{file: manifest, at: finding.Range.Start})
