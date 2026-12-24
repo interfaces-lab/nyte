@@ -53,7 +53,7 @@ type Answer struct {
 }
 
 type Unchecked struct {
-	What string `json:"what" jsonschema:"what was not checked: files, by the first in path order and how many more, or a package"`
+	What string `json:"what" jsonschema:"what was not checked: files, by the first in path order and how many more, a package, or what the method's description names, such as a call"`
 	Why  string `json:"why"`
 }
 
