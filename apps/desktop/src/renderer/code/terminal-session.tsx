@@ -288,9 +288,9 @@ function mountTerminalSession(input: {
     const id = input.terminalId;
 
     void input.connection
-      .call("terminals.stop", { id })
+      .call("terminals.stop", { id }, { waits: true })
       .catch(() => undefined)
-      .then(() => input.connection.call("terminals.remove", { id }))
+      .then(() => input.connection.call("terminals.remove", { id }, { waits: true }))
       .catch(() => undefined);
   };
 

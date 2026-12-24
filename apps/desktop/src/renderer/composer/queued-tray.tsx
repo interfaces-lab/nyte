@@ -1,6 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
-import { wholeQueued } from "@nyte-ai/sdk/view";
+import { steerQueued } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
@@ -120,23 +120,9 @@ export function useQueuedRows(
 
   const steer = (item: StoreItem): void =>
     act(item, { kind: "sending" }, held ? "send" : "steer", async () => {
-      if (held) {
-        await connection.call("inbox.deliver", { chat });
+      const sent = await steerQueued(connection, chat, item, held);
 
-        return true;
-      }
-      const whole = await wholeQueued(connection, chat, item);
-
-      if (whole === undefined) return true;
-      await connection.call("inbox.edit", {
-        chat,
-        item: item.id,
-        text: whole.text,
-        files: (whole.files ?? []).map((file) => ({ path: file.path })),
-        delivery: "steer",
-      });
-
-      return false;
+      return held || !sent;
     });
 
   const next = held ? undefined : items.find((item) => item.delivery === "queue");

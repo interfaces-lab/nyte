@@ -324,10 +324,10 @@ async function askOwner(
   text: string,
   options: readonly { readonly optionId: string; readonly name: string }[],
 ): Promise<string | undefined> {
-  const answer = await sink.ask(
-    text,
-    options.map((option) => ({ id: option.optionId, label: option.name })),
-  );
+  const answer = await sink.ask(text, [
+    ...options.map((option) => ({ id: option.optionId, label: option.name })),
+    { id: "dismiss", label: "Dismiss" },
+  ]);
 
   return options.some((option) => option.optionId === answer.action) ? answer.action : undefined;
 }

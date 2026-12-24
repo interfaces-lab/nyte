@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { StoreModel as ModelRef, StoreThinking as Thinking } from "../../src/server/client.ts";
 import type { ModelOption } from "../../src/view/model-catalog.ts";
-import { sessionModel } from "../../src/view/model-picker.ts";
+import { chatModelChoice, sessionModel } from "../../src/view/model-picker.ts";
 import type { SessionModel } from "../../src/view/model-picker.ts";
 
 const SWIFT: ModelOption = {
@@ -68,4 +68,18 @@ test.each<{
   },
 ])("the session model: $name", (row) => {
   expect(sessionModel(row.catalog, row.choice)).toEqual(row.model);
+});
+
+test("a chat runs with the server's default for whichever of model and level it doesn't have", () => {
+  const defaults = { model: ref("swift"), thinking: "high" } as const;
+
+  expect(chatModelChoice(defaults, {})).toEqual(defaults);
+  expect(chatModelChoice(defaults, { model: ref("gone") })).toEqual({
+    model: ref("gone"),
+    thinking: "high",
+  });
+  expect(chatModelChoice(defaults, { thinking: "off" })).toEqual({
+    model: ref("swift"),
+    thinking: "off",
+  });
 });

@@ -1,5 +1,6 @@
 import { api, connect, methods, patchFailed, ServerError } from "../server/client.ts";
 import type {
+  CallOptions,
   Method,
   Params,
   Result,
@@ -43,10 +44,25 @@ export interface OpenOptions {
   readonly onUnsupported?: (method: Method) => void;
 }
 
-export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
+export interface ConnectionCallOptions extends CallOptions {
+  /**
+   * Whether the call waits however long the server is away. By default a read does, and so do a
+   * message, typing, and a window's own state on the server. Any other call is an action: it is given up
+   * after a short wait, so it can't land long after the owner asked. Give false to a read that an
+   * action follows.
+   */
+  readonly waits?: boolean;
+}
+
+export interface Connection extends Pick<Server, "watch" | "close"> {
   readonly state: Live<ConnectionState>;
   readonly retry: Live<number | undefined>;
   readonly outbox: Outbox;
+  call<M extends Method>(
+    method: M,
+    params: Params<M>,
+    options?: ConnectionCallOptions,
+  ): Promise<Result<M>>;
   supports<M extends Method>(method: M, param?: keyof Params<M> & string): boolean;
   wake(): void;
   resume(): void;
@@ -70,8 +86,60 @@ const PROBE_MS = 15_000;
 const RESUME_PROBE_MS = 2000;
 const HEARTBEAT_MS = 10_000;
 const SERVER_DROPS_AFTER_MS = 45_000;
+const ACTION_WAIT_MS = 10_000;
 const CLOSED = "The connection to the server closed.";
 const SILENT = "The server didn't answer.";
+const UNSENT = "Couldn't reach the Nyte server. Try again once it's connected.";
+const UNANSWERED =
+  "The connection dropped before the server answered, so this may have gone through.";
+const CUT_SHORT = "The connection dropped before this finished.";
+
+const WAITING: ReadonlySet<Method> = new Set<Method>([
+  "blobs.read",
+  "canvas.read",
+  "canvas.report",
+  "canvas.state",
+  "chats.create",
+  "chats.list",
+  "chats.read",
+  "chats.send",
+  "commands.list",
+  "desks.change",
+  "desks.create",
+  "documents.change",
+  "documents.read",
+  "entries.list",
+  "entries.read",
+  "files.list",
+  "files.read",
+  "files.stat",
+  "git.blame",
+  "git.blob",
+  "git.changes",
+  "git.file",
+  "git.log",
+  "git.patches",
+  "git.refs",
+  "git.status",
+  "github.status",
+  "language.request",
+  "language.status",
+  "language.tokens",
+  "runs.read",
+  "secrets.list",
+  "server.memory",
+  "server.version",
+  "server.work",
+  "terminals.connect",
+  "terminals.input",
+  "terminals.read",
+  "terminals.start",
+  "terminals.write",
+  "tools.list",
+  "turns.list",
+  "usage.list",
+  "work.list",
+]);
 
 interface Dialed {
   readonly socket: ServerSocket;
@@ -146,6 +214,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let wakeSpent = false;
   let openedAt = 0;
   let heardAt = -Infinity;
+  let actionsWaitUntil = Date.now() + ACTION_WAIT_MS;
   let roundTripMs = 0;
   let activeProbe: Probe | undefined;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
@@ -191,6 +260,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }
     server.close();
     if (!active || halted()) return;
+    actionsWaitUntil = Date.now() + ACTION_WAIT_MS;
     if (blameless) {
       skipWait = true;
     } else if (heardAt > -Infinity && Date.now() - openedAt >= HEALTHY_AFTER_MS) {
@@ -329,16 +399,28 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     throw stopped();
   };
 
-  const connected = (signal?: AbortSignal): Promise<Server> => {
+  const connected = (signal?: AbortSignal, late?: ServerError): Promise<Server> => {
     if (current !== null) return Promise.resolve(current);
     const ready = (connecting ??= run());
-    if (signal === undefined) return ready;
+    if (signal === undefined && late === undefined) return ready;
 
     return new Promise((resolve, reject) => {
-      const abort = (): void => reject(signal.reason);
-      if (signal.aborted) return abort();
-      signal.addEventListener("abort", abort, { once: true });
-      void ready.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+      const abort = (): void => reject(signal?.reason);
+      if (aborted(signal)) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      const until = Math.max(actionsWaitUntil, Date.now());
+      const timer =
+        late === undefined ? undefined : setTimeout(() => reject(late), until - Date.now());
+      void ready
+        .then((server) => {
+          // WARNING: timers stand still while the machine sleeps, so the clock has the last word.
+          if (late !== undefined && Date.now() > until) reject(late);
+          else resolve(server);
+        }, reject)
+        .finally(() => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
+        });
     });
   };
 
@@ -383,7 +465,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     throw new ServerError("unsupported", UNSUPPORTED);
   };
 
-  const onLost = (live: Server, method: Method, cause: unknown, signal?: AbortSignal): void => {
+  const onLost = (
+    live: Server,
+    method: Method,
+    repeats: boolean,
+    cause: unknown,
+    signal?: AbortSignal,
+  ): void => {
     if (
       !(cause instanceof ServerError) ||
       aborted(signal) ||
@@ -392,17 +480,17 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       throw cause;
     }
     drop(live, cause.message);
-    if (methods[method].repeatable !== true) {
-      const detail = methods[method].stream
-        ? "ended when the connection dropped, and isn't safe to open again."
-        : "may have run: the connection dropped before the server answered.";
-      throw new ServerError("unknown", `${method} ${detail}`);
+    if (!repeats) {
+      throw new ServerError("unknown", methods[method].stream ? CUT_SHORT : UNANSWERED);
     }
   };
 
-  const call: Server["call"] = async (method, params, opts) => {
+  const call: Connection["call"] = async (method, params, opts) => {
+    const waits = opts?.waits ?? WAITING.has(method);
+    const asked = Date.now();
+    let late = waits ? undefined : new ServerError("unavailable", UNSENT);
     for (;;) {
-      const live = await connected(opts?.signal);
+      const live = await connected(opts?.signal, late);
       try {
         refuseUnsupported(method, params);
       } catch (cause) {
@@ -412,7 +500,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       try {
         return await live.call(method, params, opts);
       } catch (cause) {
-        onLost(live, method, cause, opts?.signal);
+        // WARNING: a Stop can take the owner's message out of the chat, and only its answer has it.
+        const recovers = waits || method === "runs.stop";
+        const repeats =
+          methods[method].repeatable === true &&
+          (recovers || Date.now() - asked < SERVER_DROPS_AFTER_MS);
+        onLost(live, method, repeats, cause, opts?.signal);
+        late = recovers ? undefined : new ServerError("unknown", UNANSWERED);
       }
     }
   };
@@ -571,7 +665,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
           clearAfter = true;
           continue;
         }
-        onLost(live, method, cause, opts?.signal);
+        onLost(live, method, methods[method].repeatable === true, cause, opts?.signal);
       }
     }
     return undefined;
@@ -583,7 +677,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     state,
     retry,
     outbox: createOutbox({
-      call,
+      call: (method, params, opts) => call(method, params, { ...opts, waits: true }),
       ready: connected,
       signal: ending.signal,
       store: options.outbox,
@@ -595,6 +689,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     wake() {
       const live = current;
       if (live === null) {
+        actionsWaitUntil = Date.now() + ACTION_WAIT_MS;
         const fresh =
           dialing !== undefined && Date.now() - dialing.started <= WAKE_REDIALS_AFTER_MS;
         if (gated || wakeSpent || fresh) return;
@@ -616,6 +711,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       wakeSpent = false;
       const live = current;
       if (live === null) {
+        actionsWaitUntil = Date.now() + ACTION_WAIT_MS;
         if (gated) return;
         skipWait = true;
         dialing?.quit.abort(new ServerError("unavailable", SILENT));

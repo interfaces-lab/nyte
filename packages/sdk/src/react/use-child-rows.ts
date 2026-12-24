@@ -34,6 +34,7 @@ export function useFamilyRows(
   const changed = live
     .filter((row) => row.id === parent || rows.includes(row))
     .map((row) => `${row.id}:${row.status ?? ""}:${row.title}`)
+    .toSorted()
     .join(" ");
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads chats.list{parent} again each time the live snapshot shows the parent or one of its children start, settle or rename

@@ -1,5 +1,8 @@
 import type { ActivityRecord, ChatsRow, IdChat, SettingsSetting } from "../server/client.ts";
-import { chatDisplayTitle, parseTimestampMs } from "./format.ts";
+import { chatDisplayTitle, parseTimestampMs, taskStateForChat } from "./format.ts";
+import { backgroundByParent, rowMark } from "./row-mark.ts";
+import type { ChatMarks } from "./session-view.ts";
+import { chatsWithJobs, withoutCommands } from "./tasks.ts";
 
 export type AlertState = "waiting" | "failed" | "done";
 
@@ -46,7 +49,7 @@ export function readAlertSettings(settings: readonly SettingsSetting[]): AlertSe
   };
 }
 
-export type ChatAlert =
+type ChatAlert =
   | { readonly key: string; readonly state: undefined }
   | { readonly key: string; readonly state: AlertState; readonly body: string };
 
@@ -56,19 +59,22 @@ const ASKING = ":asking";
 
 const ENDED = "ended:";
 
-export function chatAlert(
-  row: ChatsRow,
-  asks: ReadonlyMap<IdChat, string>,
-  asksBelow: ReadonlySet<IdChat>,
-): ChatAlert {
-  const own = ownAlert(row, asks.get(row.id));
+const BACKGROUND = "background";
 
-  return own.state === "waiting" || !asksBelow.has(row.id)
+function chatAlert(
+  row: ChatsRow,
+  ask: string | undefined,
+  askedBelow: boolean,
+  worksBelow: boolean,
+): ChatAlert {
+  const own = ownAlert(row, ask, worksBelow);
+
+  return own.state === "waiting" || !askedBelow
     ? own
     : { key: `${own.key}${ASKING}`, state: "waiting", body: ASKED };
 }
 
-function ownAlert(row: ChatsRow, ask: string | undefined): ChatAlert {
+function ownAlert(row: ChatsRow, ask: string | undefined, worksBelow: boolean): ChatAlert {
   if (ask !== undefined) return { key: `waiting:${ask}`, state: "waiting", body: ASKED };
 
   switch (row.status) {
@@ -83,15 +89,26 @@ function ownAlert(row: ChatsRow, ask: string | undefined): ChatAlert {
       return { key: `${ENDED}stopped`, state: undefined };
     case "completed":
     case undefined:
-      return { key: `${ENDED}done`, state: "done", body: "Done" };
+      return worksBelow
+        ? { key: BACKGROUND, state: undefined }
+        : { key: `${ENDED}done`, state: "done", body: "Done" };
   }
 }
 
-export function alertNews(previous: string | undefined, alert: ChatAlert): boolean {
-  return alert.key !== previous && previous !== `${alert.key}${ASKING}`;
+function alertNews(before: string, alert: ChatAlert): boolean {
+  switch (alert.state) {
+    case "waiting":
+      return before !== alert.key && !(before.endsWith(ASKING) && alert.key.endsWith(ASKING));
+    case "failed":
+      return !before.startsWith(ENDED);
+    case "done":
+      return !before.startsWith(ENDED) && before !== BACKGROUND;
+    case undefined:
+      return false;
+  }
 }
 
-export function alertsOnChat(
+function alertsOnChat(
   row: Pick<ChatsRow, "parent">,
   alert: ChatAlert,
   parentAsks: boolean,
@@ -131,6 +148,20 @@ export function chatAsks(records: readonly ActivityRecord[]): ReadonlyMap<IdChat
   return asks;
 }
 
+/** What each chat's row shows, from its newest run and from what works or asks below it. */
+export function chatMarks(
+  rows: readonly ChatsRow[],
+  records: readonly ActivityRecord[],
+): ChatMarks {
+  const live = new Map(rows.map((row) => [row.id, row]));
+  const blocked = new Set(chatAsks(records).keys());
+  const jobs = chatsWithJobs(records);
+  const background = backgroundByParent(rows, blocked);
+
+  return (row) =>
+    rowMark(taskStateForChat(live.get(row.id) ?? row, blocked, jobs), background.get(row.id));
+}
+
 export function planAttention(input: {
   readonly previous: AttentionSeen | undefined;
   readonly rows: readonly ChatsRow[];
@@ -149,7 +180,11 @@ export function planAttention(input: {
     }),
   );
 
-  const attended = input.rows.map((row) => ({ row, alert: chatAlert(row, asks, asksBelow) }));
+  const marks = chatMarks(input.rows, withoutCommands(input.records));
+  const attended = input.rows.map((row) => ({
+    row,
+    alert: chatAlert(row, asks.get(row.id), asksBelow.has(row.id), marks(row) === "background"),
+  }));
 
   const asking = new Set(
     attended.flatMap((entry) =>
@@ -165,7 +200,7 @@ export function planAttention(input: {
     const moved =
       before === undefined
         ? alert.state === "waiting" && parseTimestampMs(row.created_at) >= input.since
-        : alertNews(before, alert) && (alert.state === "waiting" || !before.startsWith(ENDED));
+        : alertNews(before, alert);
 
     const counted =
       row.archived !== true &&

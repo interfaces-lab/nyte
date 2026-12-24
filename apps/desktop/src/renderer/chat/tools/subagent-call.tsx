@@ -13,6 +13,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
   agentActivity,
+  callWorkflow,
   parseTimestampMs,
   taskEnded,
   taskLabel,
@@ -27,7 +28,7 @@ import type { FamilyRows } from "@nyte-ai/sdk/react";
 import { modelDisplayName } from "../../models/picker-state.ts";
 import { TaskMark } from "../../shared/task-mark.tsx";
 import { TextRoll } from "../../shared/text-roll.tsx";
-import type { TaskState, ToolClass, ToolPart } from "@nyte-ai/sdk/view";
+import type { SubagentTask, TaskState, ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { MorphText } from "../../shared/morph-text.tsx";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
@@ -43,6 +44,7 @@ const SUBAGENT_TITLE = "Subagent";
 export interface Subagents {
   readonly family: FamilyRows;
   readonly blocked: ReadonlySet<IdChat>;
+  readonly workflows: readonly SubagentTask[];
   readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
   readonly models: ModelsView | undefined;
 }
@@ -50,6 +52,11 @@ export interface Subagents {
 export const SubagentsContext = createContext<Subagents | undefined>(undefined);
 
 const NO_FAMILY: FamilyRows = { rows: [], listed: false };
+const NO_WORKFLOWS: readonly SubagentTask[] = [];
+
+function useWorkflows(): readonly SubagentTask[] {
+  return useContext(SubagentsContext)?.workflows ?? NO_WORKFLOWS;
+}
 
 function useFamily(): FamilyRows {
   return useContext(SubagentsContext)?.family ?? NO_FAMILY;
@@ -246,6 +253,7 @@ function SubagentRow({
   parent,
   callState,
   callStopped,
+  callEnded,
   xstyle,
 }: {
   readonly title: string;
@@ -254,6 +262,7 @@ function SubagentRow({
   readonly parent: IdChat | undefined;
   readonly callState: TaskState;
   readonly callStopped: boolean;
+  readonly callEnded: boolean;
   readonly xstyle: StyleXStyles;
 }): ReactElement {
   const open = useOpenChild();
@@ -268,9 +277,11 @@ function SubagentRow({
     state === "working" ? agentActivity(task?.activity, task?.folder, family.rows) : undefined;
   const words = stopped
     ? "Stopped"
-    : task === undefined && child !== undefined && state === "working"
-      ? "Starting up"
-      : (activity ?? taskLabel(state));
+    : callEnded
+      ? "Ended"
+      : task === undefined && child !== undefined && state === "working"
+        ? "Starting up"
+        : (activity ?? taskLabel(state));
 
   const content = (
     <>
@@ -319,7 +330,10 @@ export function callTaskState(
   toolClass: DelegateToolClass,
   parent: IdChat | undefined,
   family: FamilyRows,
+  workflows: readonly SubagentTask[],
 ): TaskState {
+  const workflow = callWorkflow(call, workflows);
+  if (workflow !== undefined) return workflow === "ended" ? "done" : workflow.state;
   const status = toolStatus(call);
   const answered = call.endedAt;
 
@@ -345,6 +359,7 @@ export function SubagentCallView({
 }): ReactElement {
   const child = task?.id ?? toolClass.child ?? undefined;
   const family = useFamily();
+  const workflows = useWorkflows();
 
   return (
     <div {...props(toolCardStyles.stack)}>
@@ -353,8 +368,9 @@ export function SubagentCallView({
         task={task}
         child={child}
         parent={parent}
-        callState={callTaskState(call, toolClass, parent, family)}
+        callState={callTaskState(call, toolClass, parent, family, workflows)}
         callStopped={toolStatus(call).tone === "stopped"}
+        callEnded={callWorkflow(call, workflows) === "ended"}
         xstyle={styles.header}
       />
     </div>
@@ -370,6 +386,7 @@ export function SubagentGroupView({
 }): ReactElement {
   const blocked = useBlocked();
   const family = useFamily();
+  const workflows = useWorkflows();
   const tasks = family.rows;
 
   const rows = calls.flatMap((call) => {
@@ -382,7 +399,7 @@ export function SubagentGroupView({
     const task = findChild(tasks, toolClass);
 
     return task === undefined
-      ? callTaskState(call, toolClass, parent, family)
+      ? callTaskState(call, toolClass, parent, family, workflows)
       : taskStateForChat(task, blocked);
   });
 

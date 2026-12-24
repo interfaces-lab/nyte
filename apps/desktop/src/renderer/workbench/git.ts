@@ -205,7 +205,7 @@ export async function readGitPatches(
 }
 
 export async function dirtyPaths(connection: Connection, folder: string): Promise<string[]> {
-  const status = await connection.call("git.status", { folder });
+  const status = await connection.call("git.status", { folder }, { waits: false });
 
   return status.files.flatMap((file) =>
     file.from === undefined ? [file.path] : [file.path, file.from],

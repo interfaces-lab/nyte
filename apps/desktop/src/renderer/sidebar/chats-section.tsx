@@ -84,7 +84,8 @@ export function ChatsSection({
   );
 }
 
-const FOLDER_BUSY = "A chat in this folder is still working. Stop it, then try again.";
+const FOLDER_BUSY =
+  "A chat in this folder, or a subagent it started, is still working. Stop each one in its chat, then try again.";
 
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const list = useChatListContext();

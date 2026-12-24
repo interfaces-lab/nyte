@@ -244,7 +244,7 @@ test("after Stop the tray says the inbox is held and lists the steer that never 
   await press(queueRow(host, steer.id), "Remove Queued Message");
 
   expect(called(fake, "inbox.deliver")).toEqual([{ chat: CHAT }]);
-  expect(called(fake, "inbox.edit")).toEqual([]);
+  expect(called(fake, "inbox.edit")).toMatchObject([{ item: first.id, delivery: "steer" }]);
   expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: steer.id }]);
 });
 

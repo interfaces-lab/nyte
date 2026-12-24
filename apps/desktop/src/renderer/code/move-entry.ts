@@ -16,7 +16,7 @@ export interface MovedEntry {
 async function served(connection: Connection, folder: string, path: string): Promise<boolean> {
   if (TSC_RENAME_FILTER.test(path)) return true;
   const status = await connection
-    .call("language.status", { folder, path })
+    .call("language.status", { folder, path }, { waits: false })
     .catch(() => ({ servers: [] }));
 
   return status.servers.some((server) => server.state !== "missing");

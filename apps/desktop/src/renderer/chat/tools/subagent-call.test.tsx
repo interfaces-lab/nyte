@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeProvider } from "../transcript-context.ts";
 import { SubagentGroupView, SubagentsContext } from "./subagent-call.tsx";
+import type { Subagents } from "./subagent-call.tsx";
 import { ToolCallView } from "./tool-call.tsx";
 
 const PARENT = "chat_parent";
@@ -60,6 +61,7 @@ function render(
   step: ChatsStep,
   rows: readonly ChatsRow[],
   view: "card" | "line" = "card",
+  workflows: Subagents["workflows"] = [],
 ): string {
   const message = turnParts({
     steps: [step],
@@ -76,6 +78,7 @@ function render(
         value={{
           family: { rows, listed: true },
           blocked: new Set(),
+          workflows,
           open: () => undefined,
           models: MODELS,
         }}
@@ -144,6 +147,28 @@ test("a background agent whose row hasn't arrived is starting up, not done", () 
 
   expect(offPage).toContain("Done");
   expect(offPage).not.toContain("Starting up");
+});
+
+test("a workflow says how it does while its record is there, and no more than Ended after", () => {
+  const started = delegate({
+    input: { title: "Check it all", background: true },
+    result: "entry_result",
+    outcome: "ok",
+    ended_at: "2026-12-11T10:00:05Z",
+  });
+  const running = {
+    kind: "subagent",
+    id: "chat_parent/task_w",
+    title: "Check it all",
+    state: "working",
+    live: true,
+    stopped: false,
+    note: "1 of 3 agents done",
+  } as const;
+  const rows = [agent("chat_later", "Lint: one", { created_at: "2026-12-11T10:09:00Z" })];
+
+  expect(render(started, rows, "card", [running])).toContain(">Working<");
+  expect(render(started, rows)).toContain("Ended");
 });
 
 test("a follow-up line names the agent it was sent to", () => {

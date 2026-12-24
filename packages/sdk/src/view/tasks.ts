@@ -1,3 +1,5 @@
+import type { Connection } from "../connect/index.ts";
+import { ServerError } from "../server/client.ts";
 import type {
   ActivityRecord,
   ChatsRow,
@@ -6,8 +8,10 @@ import type {
   TerminalsExit,
   TerminalsTerminal,
 } from "../server/client.ts";
-import { parseTimestampMs, taskStateForChat } from "./format.ts";
+import { parseTimestampMs, runIsActive, taskStateForChat } from "./format.ts";
 import { rowRunStart } from "./row-mark.ts";
+import { stopParams } from "./run-status.ts";
+import type { ToolPart } from "./step-parts.ts";
 import { taskEnded } from "./task-state.ts";
 import type { TaskState } from "./task-state.ts";
 import type { ToolStatus } from "./tool-words.ts";
@@ -29,27 +33,28 @@ export interface ChildTask {
 export function describeChildren(
   rows: readonly ChatsRow[],
   blocked: ReadonlySet<IdChat>,
+  jobs?: ReadonlySet<IdChat>,
 ): readonly ChildTask[] {
-  return rows.flatMap((row) => (row.side === true ? [] : [childTask(row, blocked)]));
+  return rows.flatMap((row) => (row.side === true ? [] : [childTask(row, blocked, jobs)]));
 }
 
-function childTask(row: ChatsRow, blocked: ReadonlySet<IdChat>): ChildTask {
-  const live =
-    row.status === "queued" ||
-    row.status === "running" ||
-    row.status === "stopping" ||
-    row.status === "unresponsive";
+function childTask(
+  row: ChatsRow,
+  blocked: ReadonlySet<IdChat>,
+  jobs: ReadonlySet<IdChat> | undefined,
+): ChildTask {
+  const state = taskStateForChat(row, blocked, jobs);
 
   return {
     kind: "child",
     id: row.id,
     title: row.title,
-    state: taskStateForChat(row, blocked),
-    live,
-    stopped: row.status === "stopped",
+    state,
+    live: runIsActive(row),
+    stopped: state === "done" && row.status === "stopped",
     unread: row.unread === true,
     startedAt: rowRunStart(row) ?? parseTimestampMs(row.created_at),
-    endedAt: live ? undefined : parseTimestampMs(row.updated_at),
+    endedAt: taskEnded(state) ? parseTimestampMs(row.updated_at) : undefined,
   };
 }
 
@@ -110,6 +115,36 @@ export function describeSubagents(
             note: record.state === "working" ? record.msg : undefined,
           },
         ],
+  );
+}
+
+/**
+ * The workflow a call started. The call is answered as soon as the workflow starts, so its record
+ * says how it does. Only the title ties the two, so the newest record with it counts. "ended" is a
+ * workflow with no record left: it was stopped, or it ended before the server last started.
+ */
+export function callWorkflow(
+  call: Pick<ToolPart, "args" | "class" | "phase">,
+  tasks: readonly Task[],
+): SubagentTask | "ended" | undefined {
+  const called = call.class;
+
+  if (
+    call.phase !== "ok" ||
+    called.kind !== "delegate" ||
+    called.role !== "create" ||
+    called.child !== null
+  ) {
+    return undefined;
+  }
+
+  // WARNING: a record's title is cut at 250 characters, see background-records.ts.
+  const title = String(call.args?.["title"]).slice(0, 250);
+
+  return (
+    tasks.findLast(
+      (task): task is SubagentTask => task.kind === "subagent" && task.title === title,
+    ) ?? "ended"
   );
 }
 
@@ -194,6 +229,38 @@ export function chatsWithJobs(records: readonly ActivityRecord[]): ReadonlySet<I
         : [],
     ),
   );
+}
+
+/** Stops one task. One that has ended by itself needs nothing more. */
+export async function stopTask(connection: Pick<Connection, "call">, task: Task): Promise<void> {
+  try {
+    if (task.kind !== "child") {
+      const act = () => connection.call("activity.act", { id: task.id, action: "stop" });
+
+      // WARNING: a record that changes just then refuses what was asked of it with a conflict.
+      await act().catch((cause: unknown) => {
+        if (cause instanceof ServerError && cause.code === "conflict") return act();
+        throw cause;
+      });
+
+      return;
+    }
+    const { runs } = await connection.call(
+      "chats.read",
+      { chat: task.id, brief: true },
+      { waits: false },
+    );
+    const going = runs.find((run) => runIsActive(run));
+
+    if (going !== undefined) await connection.call("runs.stop", stopParams(task.id, going));
+  } catch (cause) {
+    if (!(cause instanceof ServerError && cause.code === "not_found")) throw cause;
+  }
+}
+
+/** The records of what still works towards an answer: not the commands left running, as a dev server never ends. */
+export function withoutCommands(records: readonly ActivityRecord[]): readonly ActivityRecord[] {
+  return records.filter((record) => record.app !== "job");
 }
 
 export function trayTasks<T extends Task>(

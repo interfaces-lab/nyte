@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, IdChat, StoreSequence } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
@@ -85,6 +86,12 @@ const styles = create({
 
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
+};
+
+const orToast = (title: string, work: Promise<unknown>): void => {
+  void work.catch((cause: unknown) =>
+    toast.add({ type: "error", title, description: errorMessage(cause) }),
+  );
 };
 
 const nextDeskId = (): string => crypto.randomUUID();
@@ -200,6 +207,9 @@ export function App({
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
   const settles = useConnectionState(connection, () => connection.supports("chats.settle"));
+  const stopsToDelete = useConnectionState(connection, () =>
+    connection.supports("chats.delete", "stop"),
+  );
   const settingsFeed = useSettingsFeed(connection);
 
   useRevealHold(
@@ -311,7 +321,8 @@ export function App({
     const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
     if (picked === null || picked.length === 0) return;
     setDraftFolder(picked);
-    fire(
+    orToast(
+      "Couldn't add the folder.",
       connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked }),
     );
   };
@@ -328,7 +339,7 @@ export function App({
     if (chatId === selectedChatId) {
       stepTo(nextNeedingYou(listedChats.current, blocked.blockedChatIds, chatId));
     }
-    fire(connection.call("chats.settle", { chat: chatId }));
+    orToast("Couldn't settle the chat.", connection.call("chats.settle", { chat: chatId }));
   };
 
   const runMenuCommand = (command: ShellMenuCommand): void => {
@@ -423,7 +434,8 @@ export function App({
 
     setDraftFolder(target);
     if (known === undefined) {
-      fire(
+      orToast(
+        "Couldn't add the folder.",
         connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: target }),
       );
     }
@@ -503,7 +515,8 @@ export function App({
         ? { kind: "open", place: { kind: "chat", chatId: next } }
         : undefined,
     );
-    fire(
+    orToast(
+      archived ? "Couldn't archive the chat." : "Couldn't bring the chat back.",
       layoutStore
         .flushed()
         .then(() => connection.call("chats.archive", { chat: chatId, archived }))
@@ -513,13 +526,36 @@ export function App({
     );
   };
 
+  const deleteChat = (chat: IdChat): void => {
+    connection.call("chats.delete", { chat, ...(stopsToDelete ? { stop: true } : {}) }).then(
+      () => composerDrafts.forget(`chat:${chat}`),
+      (cause: unknown) =>
+        toast.add({
+          type: "error",
+          title: "Couldn't delete the chat.",
+          description:
+            cause instanceof ServerError && cause.code === "conflict"
+              ? "It, or a subagent it started, is still working. Stop each one, then try again."
+              : errorMessage(cause),
+        }),
+    );
+  };
+
   const chatActions: PaneChatActions = {
-    onPinChat: (chatId, pinned) => fire(connection.call("chats.update", { chat: chatId, pinned })),
-    onRenameChat: (chatId, title) => fire(connection.call("chats.update", { chat: chatId, title })),
+    onPinChat: (chatId, pinned) =>
+      orToast("Couldn't pin the chat.", connection.call("chats.update", { chat: chatId, pinned })),
+    onRenameChat: (chatId, title) =>
+      orToast(
+        "Couldn't rename the chat.",
+        connection.call("chats.update", { chat: chatId, title }),
+      ),
     onForkChat: (chatId) => {
       const id: IdChat = `chat_${crypto.randomUUID()}`;
 
-      fire(connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id)));
+      orToast(
+        "Couldn't fork the chat.",
+        connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id)),
+      );
     },
   };
 
@@ -604,16 +640,7 @@ export function App({
               onPinChat={chatActions.onPinChat}
               onArchiveChat={archiveChat}
               onSettleChat={settles ? settleChat : undefined}
-              onDeleteChat={(chatId) => {
-                composerDrafts.forget(`chat:${chatId}`);
-                void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
-                  toast.add({
-                    type: "error",
-                    title: "Couldn't delete the chat.",
-                    description: errorMessage(cause),
-                  }),
-                );
-              }}
+              onDeleteChat={deleteChat}
               onRenameChat={chatActions.onRenameChat}
               onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
               onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
@@ -715,6 +742,7 @@ export function App({
         onOpenChange={setSearchOpen}
         chats={chats}
         blockedChatIds={blocked.blockedChatIds}
+        jobChatIds={jobChatIds}
         mac={mac}
         onSelectChat={openChat}
         onWarmChat={warmChat}

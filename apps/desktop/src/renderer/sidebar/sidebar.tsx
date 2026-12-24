@@ -26,6 +26,7 @@ import {
   parseTimestampMs,
   rowFailure,
   rowMark,
+  taskEnded,
   taskLabel,
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
@@ -516,8 +517,10 @@ function ChatRow({
       <ConfirmDialog handle={confirmDialog} finalFocus={returnFocusRef}>
         {() => ({
           title: "Delete Chat",
-          confirmLabel: "Delete Chat",
-          description: "The chat and its history are deleted. This can't be undone.",
+          confirmLabel: taskEnded(mark) ? "Delete Chat" : "Stop and Delete",
+          description: taskEnded(mark)
+            ? "This stops anything still working in the chat, then deletes it and its history. This can't be undone."
+            : "The chat is still working. This stops its agent, subagents and commands, then deletes the chat and its history. This can't be undone.",
           onConfirm: () => {
             confirmDialog.close();
             onDelete(chat.id);

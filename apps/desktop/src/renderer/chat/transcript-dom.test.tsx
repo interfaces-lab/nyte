@@ -76,6 +76,7 @@ test("a report's agent name opens the agent beside this chat", () => {
   const subagents: Subagents = {
     family: { rows: [agent], listed: true },
     blocked: new Set(),
+    workflows: [],
     models: undefined,
     open,
   };

@@ -46,6 +46,7 @@ export async function run(): Promise<string> {
               value={{
                 family: { rows: [agent("chat_steps", "Step groups"), queue], listed: true },
                 blocked: new Set(),
+                workflows: [],
                 open: (child, parent, row) => opened.push([child, parent, row?.title]),
                 models: undefined,
               }}

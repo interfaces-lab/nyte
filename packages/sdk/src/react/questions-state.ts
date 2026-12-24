@@ -20,7 +20,9 @@ export function answerParams(
   const actions = record.actions ?? [];
 
   if (answers === null) {
-    const dismiss = actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
+    const dismiss =
+      actions.find((action) => action.id === "dismiss") ??
+      actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
 
     return dismiss === undefined
       ? { id: record.id, dismiss: true }

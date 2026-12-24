@@ -1,6 +1,7 @@
 import type { ActivityRecord } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { dockView, stepDock } from "../../src/view/question-dock.ts";
+import { answerParams } from "../../src/react/questions-state.ts";
+import { dockView, questionFields, stepDock } from "../../src/view/question-dock.ts";
 import type { DockEvent, DockOutcome, RequestDraft } from "../../src/view/question-dock.ts";
 
 const ask: ActivityRecord = {
@@ -86,4 +87,22 @@ test("a typed answer passed with the send counts", () => {
 
 test("dismissing needs no answer", () => {
   expect(play([{ kind: "dismiss" }]).outcome).toEqual({ kind: "send", answers: null });
+});
+
+test("a way to dismiss among a question's actions is what Dismiss sends, not a choice", () => {
+  const chosen: ActivityRecord = {
+    id: "q2",
+    app: "agent",
+    state: "blocked",
+    kind: "question",
+    msg: "Red or blue?",
+    actions: [
+      { id: "option_0", label: "Red" },
+      { id: "option_1", label: "Blue" },
+      { id: "dismiss", label: "Dismiss" },
+    ],
+  };
+
+  expect(questionFields(chosen)[0]?.options).toEqual([{ label: "Red" }, { label: "Blue" }]);
+  expect(answerParams(chosen, null)).toEqual({ id: "q2", action: "dismiss" });
 });

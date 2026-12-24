@@ -181,9 +181,12 @@ export async function promptUser(
   const showActions = !allowMultiple && actions.length > 0;
   const promptText =
     !showActions && options.length > 0 ? `${text}\n\nChoose any of: ${options.join(", ")}` : text;
-  const response = await sink.ask(promptText, showActions ? actions : undefined);
+  const response = await sink.ask(
+    promptText,
+    showActions ? [...actions, { id: "dismiss", label: "Dismiss" }] : undefined,
+  );
 
-  if (response.dismiss === true) return undefined;
+  if (response.dismiss === true || response.action === "dismiss") return undefined;
 
   return (
     actions.find((action) => action.id === response.action)?.label ??

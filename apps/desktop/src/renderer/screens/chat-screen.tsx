@@ -39,6 +39,7 @@ import type { AgentTask } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
 import {
   chatContext,
+  chatsWithJobs,
   describeChildren,
   describeJobs,
   describeSubagents,
@@ -54,6 +55,7 @@ import {
   shownView,
   stepRecall,
   stopParams,
+  stopTask,
   takenBack,
   textView,
   wholeQueued,
@@ -372,10 +374,17 @@ function ChatView({
       record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
     ),
   );
-  const subagents: Subagents = { family, blocked, open: openChild, models: modelsView };
+  const workflows = describeSubagents(activityRecords, chatId);
+  const subagents: Subagents = {
+    family,
+    blocked,
+    workflows,
+    open: openChild,
+    models: modelsView,
+  };
   const childRows = family.rows.filter((row) => row.parent === chatId);
   const agents = listAgents(
-    [...describeChildren(childRows, blocked), ...describeSubagents(activityRecords, chatId)],
+    [...describeChildren(childRows, blocked, chatsWithJobs(activityRecords)), ...workflows],
     cleared,
   );
   const trayView = showTray(kept, {
@@ -383,14 +392,8 @@ function ChatView({
     terminals: terminals.map((terminal) => terminal.id),
   });
   const stopAgent = async (id: AgentTask["id"]): Promise<void> => {
-    const child = childRows.find((row) => row.id === id)?.id;
-    if (child === undefined) {
-      await connection.call("activity.act", { id, action: "stop" });
-      return;
-    }
-    const { runs } = await connection.call("chats.read", { chat: child });
-    const going = runs.find((run) => runIsActive(run));
-    if (going !== undefined) await connection.call("runs.stop", { chat: child, run: going.id });
+    const agent = agents.find((task) => task.id === id);
+    if (agent !== undefined) await stopTask(connection, agent);
   };
 
   const handleAct = async (params: Params<"activity.act">): Promise<void> => {
@@ -534,18 +537,26 @@ function ChatView({
     );
   };
 
+  const orNotify = (failure: string, work: Promise<unknown>): void => {
+    void work.catch((cause: unknown) => notify(`${failure}: ${errorMessage(cause)}`));
+  };
+
   const handleSelectModel = (model: StoreModel, thinking: StoreThinking): void => {
-    fire(connection.call("chats.update", { chat: chatId, model, thinking }));
+    orNotify(
+      "Couldn't change the model",
+      connection.call("chats.update", { chat: chatId, model, thinking }),
+    );
     recordUse(connection, modelsView, { model, thinking });
   };
 
   const handleStarModel = (model: StoreModel, starred: boolean): void => {
-    fire(connection.call("models.set_listing", { model, starred }));
+    orNotify("Couldn't star the model", connection.call("models.set_listing", { model, starred }));
   };
 
   const handleStop = (): void => {
     if (activeRun === undefined) return;
-    fire(
+    orNotify(
+      "Couldn't stop",
       connection.call("runs.stop", stopParams(chatId, activeRun)).then((stopped) => {
         const back = takenBack(stopped);
 
@@ -704,7 +715,8 @@ function ChatView({
               : { element: dock, composer: dockComposer, paging: sideOf === undefined }
           }
           onFork={(entryId) =>
-            fire(
+            orNotify(
+              "Couldn't fork the chat",
               connection.call("chats.fork", {
                 chat: chatId,
                 entry: entryId,

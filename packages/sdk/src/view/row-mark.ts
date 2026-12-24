@@ -1,6 +1,6 @@
 import type { ChatsRow, IdChat } from "../server/client.ts";
 import { parseTimestampMs, taskStateForChat } from "./format.ts";
-import { taskLabel } from "./task-state.ts";
+import { taskEnded, taskLabel } from "./task-state.ts";
 import type { TaskState } from "./task-state.ts";
 import { failureNotice } from "./tool-words.ts";
 import type { FailureNotice } from "./tool-words.ts";
@@ -21,11 +21,12 @@ export function backgroundByParent(
   for (const chat of chats) {
     if (chat.parent === undefined || chat.archived === true || chat.side === true) continue;
     const state = taskStateForChat(chat, blockedChatIds);
-    if (state !== "working" && state !== "waiting") continue;
+    if (taskEnded(state)) continue;
     const current = counts.get(chat.parent) ?? NO_BACKGROUND;
+    const waiting = state === "waiting" ? 1 : 0;
     counts.set(chat.parent, {
-      working: current.working + (state === "working" ? 1 : 0),
-      waiting: current.waiting + (state === "waiting" ? 1 : 0),
+      working: current.working + 1 - waiting,
+      waiting: current.waiting + waiting,
     });
   }
   return counts;

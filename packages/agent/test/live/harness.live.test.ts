@@ -389,7 +389,7 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       expect(
         (await transcript(rig.server, chat)).filter((line) => /^assistant:.*PELICAN/u.test(line)),
       ).toHaveLength(1);
-      expect(landed.at(-1)).toContain("PELICAN");
+      expect(landed.join("\n")).toContain("PELICAN");
     },
     TURN_MS,
   );

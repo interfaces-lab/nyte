@@ -347,6 +347,13 @@ test.each([
     answer: "You chose Blue",
   },
   {
+    agent: CODEX,
+    ask: "ask me",
+    msg: "Red or blue?",
+    action: "dismiss",
+    answer: "You chose ",
+  },
+  {
     agent: ANTIGRAVITY_AGENT,
     ask: "question",
     msg: "Ship it?",

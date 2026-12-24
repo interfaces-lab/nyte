@@ -1,6 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import { ServerError } from "@nyte-ai/sdk/server";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -77,6 +78,7 @@ function fakeConnection(
   chats?: readonly ChatsRow[],
   saved: readonly WireDesk[] = [],
   answers: Readonly<Record<string, unknown>> = {},
+  deleteChat: (params: object) => Promise<unknown> = () => new Promise(() => undefined),
 ): {
   readonly connection: Connection;
   readonly set: (next: ConnectionState) => void;
@@ -119,6 +121,7 @@ function fakeConnection(
       }
     },
     call: (method: string, params: { id: string; label: string; tab: string; pane: string }) => {
+      if (method === "chats.delete") return deleteChat(params);
       if (method !== "desks.create") return new Promise(() => undefined);
       const desk: WireDesk = {
         id: params.id,
@@ -923,4 +926,48 @@ test("a window that switches chats, splits, opens the workbench, closes a pane a
   } finally {
     balance.restore();
   }
+});
+
+const folderJob = {
+  records: [
+    { id: "job", app: "job", state: "working", title: "pnpm dev", chat: "chat_folder" as const },
+  ],
+};
+
+test("deleting a chat that works says what it stops first", async () => {
+  const deletes: unknown[] = [];
+  const answers = { "activity.watch": folderJob };
+  const fake = fakeConnection(OPEN, [folderChat()], [], answers, (params) => {
+    deletes.push(params);
+
+    return Promise.reject(new ServerError("conflict", "chat chat_folder has run run_1 going"));
+  });
+  render(fake.connection);
+  await settle();
+  const press = async (selector: string, label: string): Promise<void> => {
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>(selector)]
+        .findLast((found) => found.textContent === label)
+        ?.click(),
+    );
+    await settle();
+    advance(500);
+    await settle();
+  };
+
+  act(() => {
+    document
+      .querySelector('[data-testid="chat-row"] button')
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  await press('[role="menuitem"]', "Delete Chat…");
+
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    "This stops its agent, subagents and commands",
+  );
+  await press('[role="alertdialog"] button', "Stop and Delete");
+  expect(deletes).toEqual([{ chat: "chat_folder", stop: true }]);
+  expect(document.body.textContent).toContain("is still working. Stop each one");
+  expect(document.body.textContent).not.toContain("run_1");
 });

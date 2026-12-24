@@ -26,7 +26,9 @@ export function questionFields(record: ActivityRecord): readonly QuestionInfo[] 
         {
           header,
           question: record.msg?.trim() || header,
-          options: (record.actions ?? []).map((action) => ({ label: action.label })),
+          options: (record.actions ?? []).flatMap(({ id, label }) =>
+            id === "dismiss" ? [] : [{ label }],
+          ),
           multiple: false,
         },
       ];

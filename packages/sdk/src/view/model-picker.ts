@@ -29,9 +29,10 @@ export function chatModelChoice(
   defaults: StoreDefault | undefined,
   chat: { readonly model?: ModelRef | undefined; readonly thinking?: Thinking | undefined },
 ): ModelChoice {
-  return chat.model === undefined
-    ? { model: defaults?.model, thinking: chat.thinking ?? defaults?.thinking }
-    : { model: chat.model, thinking: chat.thinking };
+  return {
+    model: chat.model ?? defaults?.model,
+    thinking: chat.thinking ?? defaults?.thinking,
+  };
 }
 
 export function sessionModel(

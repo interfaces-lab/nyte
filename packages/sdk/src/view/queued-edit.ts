@@ -46,9 +46,39 @@ export async function wholeQueued(
   item: StoreItem,
 ): Promise<StoreItem | undefined> {
   if (item.clipped === undefined) return item;
-  const { inbox } = await connection.call("chats.read", { chat, full_inbox: true });
+  const { inbox } = await connection.call(
+    "chats.read",
+    { chat, full_inbox: true },
+    { waits: false },
+  );
 
   return inbox.find((waiting) => waiting.id === item.id);
+}
+
+export async function steerQueued(
+  connection: Connection,
+  chat: IdChat,
+  item: StoreItem,
+  held: boolean,
+): Promise<boolean> {
+  if (held && item.delivery === "steer") {
+    await connection.call("inbox.deliver", { chat });
+
+    return true;
+  }
+  const whole = await wholeQueued(connection, chat, item);
+
+  if (whole === undefined) return false;
+  await connection.call("inbox.edit", {
+    chat,
+    item: item.id,
+    text: whole.text,
+    files: (whole.files ?? []).map((file) => ({ path: file.path })),
+    delivery: "steer",
+  });
+  if (held) await connection.call("inbox.deliver", { chat });
+
+  return true;
 }
 
 export function textView(text: string): ComposerView {

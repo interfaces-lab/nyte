@@ -1,11 +1,17 @@
 import type { ActivityRecord, ChatsRow, IdChat, SettingsSetting } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
 import {
+  chatMarks,
   DEFAULT_ALERT_SETTINGS,
   planAttention,
   readAlertSettings,
 } from "../../src/view/attention.ts";
-import type { AlertSettings, AttentionDelivery, AttentionPlan } from "../../src/view/attention.ts";
+import type {
+  AlertSettings,
+  AttentionDelivery,
+  AttentionPlan,
+  AttentionSeen,
+} from "../../src/view/attention.ts";
 
 function chat(id: string, status: ChatsRow["status"], row: Partial<ChatsRow> = {}): ChatsRow {
   return {
@@ -142,7 +148,7 @@ test.each<{
       ["child", "waiting:p1"],
     ],
     rows: [chat("parent", undefined), chat("child", "running", child)],
-    plan: { seen: ["parent=ended:done", "child=working"], deliveries: [] },
+    plan: { seen: ["parent=background", "child=working"], deliveries: [] },
   },
   {
     name: "a subagent below an archived parent alerts for its question itself",
@@ -254,6 +260,104 @@ test.each<{
   });
 
   expect(summarise(plan)).toEqual(row.plan);
+});
+
+interface Moment {
+  readonly rows: readonly ChatsRow[];
+  readonly records?: readonly ActivityRecord[];
+}
+
+function told(...moments: readonly Moment[]): readonly (readonly string[])[] {
+  let seen: AttentionSeen | undefined;
+
+  return moments.map(({ rows, records = [] }) => {
+    const plan = planAttention({
+      previous: seen,
+      rows,
+      records,
+      settings: { ...DEFAULT_ALERT_SETTINGS, done: true },
+      since: 0,
+    });
+
+    seen = plan.seen;
+
+    return plan.deliveries.map((delivery) => `${delivery.chat} ${delivery.state}`);
+  });
+}
+
+const workflow: ActivityRecord = {
+  id: "parent/task_1",
+  app: "subagent",
+  state: "working",
+  chat: "parent",
+};
+
+test("a chat is done once the run its last subagent's report starts has ended", () => {
+  const reading = chat("reader", "running", child);
+  const writing = chat("writer", "running", child);
+
+  expect(
+    told(
+      { rows: [chat("parent", "running"), reading, writing] },
+      { rows: [chat("parent", undefined), reading, writing] },
+      { rows: [chat("parent", "running"), writing] },
+      { rows: [chat("parent", undefined), writing] },
+      { rows: [chat("parent", undefined)] },
+      { rows: [chat("parent", "running")] },
+      { rows: [chat("parent", undefined)] },
+    ),
+  ).toEqual([[], [], [], [], [], [], ["parent done"]]);
+});
+
+test("a workflow holds a chat's Done, and one the owner stops leaves nothing to tell", () => {
+  expect(
+    told(
+      { rows: [chat("parent", "running")], records: [workflow] },
+      { rows: [chat("parent", undefined)], records: [workflow] },
+      { rows: [chat("parent", undefined)] },
+    ),
+  ).toEqual([[], [], []]);
+});
+
+test("a command left running, such as a dev server, doesn't hold a chat's Done", () => {
+  const command = { ...workflow, app: "job" };
+
+  expect(
+    told(
+      { rows: [chat("parent", "running")], records: [command] },
+      { rows: [chat("parent", undefined)], records: [command] },
+    ),
+  ).toEqual([[], ["parent done"]]);
+});
+
+test("a report's run that fails at once is told", () => {
+  expect(
+    told(
+      { rows: [chat("parent", undefined)], records: [workflow] },
+      { rows: [chat("parent", "failed")] },
+    ),
+  ).toEqual([[], ["parent failed"]]);
+});
+
+test("a subagent's question is told once, though its parent's reply ends before the answer", () => {
+  const asking = { records: [ask("child")] };
+  const below = chat("child", "running", child);
+
+  expect(
+    told(
+      { rows: [chat("parent", "running"), below] },
+      { rows: [chat("parent", "running"), below], ...asking },
+      { rows: [chat("parent", undefined), below], ...asking },
+      { rows: [chat("parent", undefined), below] },
+    ),
+  ).toEqual([[], ["parent waiting"], [], []]);
+});
+
+test("a row read before a report's run is marked by the chat's row in the live list", () => {
+  const marks = chatMarks([chat("parent", "running")], []);
+
+  expect(marks(chat("parent", undefined))).toBe("working");
+  expect(marks(chat("older", undefined))).toBe("done");
 });
 
 test("the notifications settings read their values, then their defaults", () => {

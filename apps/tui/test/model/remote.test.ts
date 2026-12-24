@@ -329,7 +329,7 @@ test("a new chat is created on the server's default as its own model, unless one
 
   expect(created(ready)).toEqual([{ folder: ready.cwd, model: fallback, thinking: "high" }]);
   expect(created({ ...ready, model: picked })).toEqual([
-    { folder: ready.cwd, model: picked, thinking: null },
+    { folder: ready.cwd, model: picked, thinking: "high" },
   ]);
 });
 

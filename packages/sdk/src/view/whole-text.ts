@@ -1,10 +1,24 @@
-import type { ChatsEntry, ChatsTurn, IdEntry } from "../server/client.ts";
+import type { Connection } from "../connect/index.ts";
+import type { ChatsEntry, ChatsStep, ChatsTurn, IdChat, IdEntry } from "../server/client.ts";
 import type { TurnSteps } from "./transcript-turns.ts";
 
 export interface ClippedText {
   readonly key: string;
   readonly entry: IdEntry;
   readonly part: number | undefined;
+}
+
+export function clippedStep(step: ChatsStep): ClippedText | undefined {
+  if (step.clipped === undefined || step.kind === "tool") return undefined;
+
+  return {
+    key: step.key,
+    entry: step.entry,
+    part:
+      step.kind === "compaction"
+        ? undefined
+        : Number(step.key.slice(step.key.lastIndexOf(":") + 1)),
+  };
 }
 
 export function clippedTexts(
@@ -17,22 +31,7 @@ export function clippedTexts(
     const steps = feed?.status === "ready" ? feed.data.steps : [];
 
     return [
-      ...steps.flatMap((step): ClippedText[] => {
-        if (step.clipped === undefined || step.kind === "tool" || step.entry === answer?.id) {
-          return [];
-        }
-
-        return [
-          {
-            key: step.key,
-            entry: step.entry,
-            part:
-              step.kind === "compaction"
-                ? undefined
-                : Number(step.key.slice(step.key.lastIndexOf(":") + 1)),
-          },
-        ];
-      }),
+      ...steps.flatMap((step) => (step.entry === answer?.id ? [] : (clippedStep(step) ?? []))),
       ...(answer?.clipped === undefined
         ? []
         : [{ key: answer.id, entry: answer.id, part: undefined }]),
@@ -46,4 +45,17 @@ export function entryText(entry: ChatsEntry, part: number | undefined): string {
   return entry.message.parts
     .flatMap((said) => (said.type === "text" && said.text !== undefined ? [said.text] : []))
     .join("\n\n");
+}
+
+export async function wholeSent(
+  connection: Connection,
+  chat: IdChat,
+  { id, text = "", clipped }: Pick<ChatsTurn, "id" | "text" | "clipped">,
+): Promise<string> {
+  if (clipped === undefined) return text;
+
+  return entryText(
+    (await connection.call("entries.read", { chat, entry: id }, { waits: false })).entry,
+    undefined,
+  );
 }

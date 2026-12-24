@@ -141,5 +141,7 @@ test("without the dialog, a busy folder says why it stayed", async () => {
   await chooseRemove();
 
   expect(document.body.textContent).toContain("Couldn't remove nyte");
-  expect(document.body.textContent).toContain("A chat in this folder is still working.");
+  expect(document.body.textContent).toContain(
+    "A chat in this folder, or a subagent it started, is still working.",
+  );
 });

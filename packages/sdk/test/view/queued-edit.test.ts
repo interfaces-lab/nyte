@@ -6,10 +6,12 @@ import {
   nextDraft,
   shownView,
   textView,
+  steerQueued,
   wholeQueued,
 } from "../../src/view/queued-edit.ts";
 import type { ComposerDraft, ComposerDraftEvent } from "../../src/view/queued-edit.ts";
 import type { ComposerAttachment } from "../../src/view/composer-attachment.ts";
+import { wholeSent } from "../../src/view/whole-text.ts";
 
 const shot = {
   path: "/srv/attachments/chat_1/shot.png",
@@ -123,32 +125,73 @@ test("a send that didn't land joins what was typed since, ahead of it", () => {
   expect(draft.composer.attachments).toEqual([image]);
 });
 
+const whole = "Describe the token port. ".repeat(60);
+const clipped: StoreItem = {
+  id: "entry_q2",
+  delivery: "queue",
+  text: whole.slice(0, 1024),
+  clipped: whole.length,
+};
+
+function answering(answer: unknown) {
+  const calls: unknown[] = [];
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- only the calls these tests read are answered
+  const connection = {
+    call: (method: string, params: unknown) => {
+      calls.push([method, params]);
+
+      return Promise.resolve(answer);
+    },
+  } as unknown as Connection;
+
+  return { calls, connection };
+}
+
 test("a clipped waiting message is read whole from chats.read; one sent whole needs no read", async () => {
-  const whole = "Describe the token port. ".repeat(60);
-  const clipped: StoreItem = {
-    id: "entry_q2",
-    delivery: "queue",
-    text: whole.slice(0, 1024),
-    clipped: whole.length,
-  };
-  const reads: unknown[] = [];
-  const reading = (inbox: readonly StoreItem[]) =>
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- only chats.read is called
-    ({
-      call: (method: string, params: unknown) => {
-        reads.push([method, params]);
+  const { calls, connection } = answering({ inbox: [queued, { ...clipped, text: whole }] });
 
-        return Promise.resolve({ inbox });
-      },
-    }) as unknown as Connection;
-
-  expect(await wholeQueued(reading([]), "chat_1", queued)).toBe(queued);
-  expect(reads).toEqual([]);
+  expect(await wholeQueued(connection, "chat_1", queued)).toBe(queued);
+  expect(calls).toEqual([]);
+  expect((await wholeQueued(connection, "chat_1", clipped))?.text).toBe(whole);
+  expect(calls).toEqual([["chats.read", { chat: "chat_1", full_inbox: true }]]);
   expect(
-    (await wholeQueued(reading([queued, { ...clipped, text: whole }]), "chat_1", clipped))?.text,
+    await wholeQueued(answering({ inbox: [queued] }).connection, "chat_1", clipped),
+  ).toBeUndefined();
+});
+
+test("steering a queued message sends all of it with its files, and nothing once it has gone", async () => {
+  const file = { path: "/srv/notes.pdf", name: "notes.pdf", mime: "application/pdf", size: 3 };
+  const waiting = answering({ inbox: [{ ...clipped, text: whole, files: [file] }] });
+
+  expect(await steerQueued(waiting.connection, "chat_1", clipped, false)).toBe(true);
+  expect(waiting.calls.at(-1)).toEqual([
+    "inbox.edit",
+    {
+      chat: "chat_1",
+      item: "entry_q2",
+      text: whole,
+      files: [{ path: "/srv/notes.pdf" }],
+      delivery: "steer",
+    },
+  ]);
+  await steerQueued(waiting.connection, "chat_1", clipped, true);
+  expect(waiting.calls.at(-1)).toEqual(["inbox.deliver", { chat: "chat_1" }]);
+  const gone = answering({ inbox: [] });
+
+  expect(await steerQueued(gone.connection, "chat_1", clipped, true)).toBe(false);
+  expect(gone.calls).toHaveLength(1);
+});
+
+test("a clipped sent message is read whole from its entry; one sent whole needs no read", async () => {
+  const parts = [{ type: "text", text: whole }];
+  const { calls, connection } = answering({ entry: { message: { role: "user", parts } } });
+
+  expect(await wholeSent(connection, "chat_1", { id: "entry_s", text: "Short" })).toBe("Short");
+  expect(calls).toEqual([]);
+  expect(
+    await wholeSent(connection, "chat_1", { id: "entry_s", text: "Descr", clipped: whole.length }),
   ).toBe(whole);
-  expect(reads).toEqual([["chats.read", { chat: "chat_1", full_inbox: true }]]);
-  expect(await wholeQueued(reading([queued]), "chat_1", clipped)).toBeUndefined();
+  expect(calls).toEqual([["entries.read", { chat: "chat_1", entry: "entry_s" }]]);
 });
 
 test("leaving the chat folds a changed edit into the draft, as when it is lost", () => {

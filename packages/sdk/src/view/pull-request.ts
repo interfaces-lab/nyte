@@ -111,7 +111,7 @@ export async function pushBranch(
     pushed.result.outcome === "failed";
 
   const remotes = refused
-    ? await connection.call("git.refs", { folder }).then(
+    ? await connection.call("git.refs", { folder }, { waits: false }).then(
         (refs) => refs.remotes.length,
         () => undefined,
       )

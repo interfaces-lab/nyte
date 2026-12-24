@@ -40,6 +40,14 @@ describe("rowMark", () => {
     expect(mark({}, new Set(["c_child"]))).toBe("waiting");
   });
 
+  test("an idle chat works in the background while its subagent retries", () => {
+    const background = backgroundByParent([
+      chat({ id: "c_child", parent: "c_parent", status: "running", retrying: true }),
+    ]);
+
+    expect(rowMark("done", background.get("c_parent"))).toBe("background");
+  });
+
   test("a working chat keeps working while its subagent only has a message queued", () => {
     expect(mark({ waiting: 1 }, new Set())).toBe("working");
   });

@@ -26,6 +26,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { MotionConfig } from "motion/react";
@@ -262,9 +263,15 @@ function DockCard({
 
     if (picked === null || picked.length === 0) return;
     setDraftFolder(picked);
-    fire(
-      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked }),
-    );
+    connection
+      .call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked })
+      .catch((cause: unknown) =>
+        toast.add({
+          type: "error",
+          title: "Couldn't add the folder.",
+          description: errorMessage(cause),
+        }),
+      );
   };
 
   const stepWidth = (next: number): void => onWidthChange(clampDockWidth(next, measure()));

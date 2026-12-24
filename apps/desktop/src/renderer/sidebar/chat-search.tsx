@@ -11,9 +11,11 @@ import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import {
+  backgroundByParent,
   chatDisplayTitle,
   formatTimeAgo,
   parseTimestampMs,
+  rowMark,
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
@@ -48,6 +50,7 @@ export interface ChatSearchProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly chats: readonly ChatsRow[];
   readonly blockedChatIds?: ReadonlySet<IdChat>;
+  readonly jobChatIds?: ReadonlySet<IdChat>;
   readonly mac: boolean;
   readonly onSelectChat: (chatId: IdChat) => void;
   readonly onWarmChat?: (chatId: IdChat) => void;
@@ -245,6 +248,7 @@ function SearchPalette({
   onClose,
   chats,
   blockedChatIds,
+  jobChatIds,
   mac,
   onSelectChat,
   onWarmChat,
@@ -263,6 +267,7 @@ function SearchPalette({
   const needle = query.trim();
   const includeChats = tab === "all" || tab === "chats";
   const shownChats = includeChats ? filterSearchChats(chats, query) : [];
+  const background = backgroundByParent(chats, blockedChatIds);
 
   const allActions = buildSearchActions({
     mac,
@@ -298,7 +303,10 @@ function SearchPalette({
           value={chat.id}
           leading={
             <TaskMark
-              state={taskStateForChat(chat, blockedChatIds)}
+              state={rowMark(
+                taskStateForChat(chat, blockedChatIds, jobChatIds),
+                background.get(chat.id),
+              )}
               unread={chat.unread === true}
             />
           }
