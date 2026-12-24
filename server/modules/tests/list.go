@@ -103,12 +103,13 @@ func (t *Tests) list(ctx context.Context, _ api.Owner, p listParams) (listResult
 		if u.row.FileRuns != "" && len(all) > 0 {
 			r.Run = finds.only(all...)
 		}
+		r.Answer.Checked = count(len(r.Tests), "test")
 		for why, on := range unknown {
 			a.gap(where(a.shown(filepath.Join(a.folder, p.Path)), on), why)
 		}
 	}
 	slices.SortFunc(a.gaps, code.Unchecked.Compare)
-	r.Answer.Checked, r.Answer.Unchecked = count(len(r.Tests), "test"), a.gaps
+	r.Answer.Unchecked = a.gaps
 	if len(a.gaps) > 0 {
 		r.Answer.State = code.Partial
 	}

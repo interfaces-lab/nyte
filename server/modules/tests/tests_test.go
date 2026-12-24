@@ -1,6 +1,7 @@
 package tests_test
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -445,12 +446,19 @@ func waiting(t *testing.T) (dir, fifo string) {
 
 func started(t *testing.T, fifo string) []int {
 	t.Helper()
-	said, err := os.ReadFile(fifo)
+	// Opened to write as well, it does not wait for the end of what was
+	// written, which macOS may never tell of.
+	from, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = from.Close() }()
+	said, err := bufio.NewReader(from).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
 	var pids []int
-	for field := range strings.FieldsSeq(string(said)) {
+	for field := range strings.FieldsSeq(said) {
 		pid, _ := strconv.Atoi(field)
 		pids = append(pids, pid)
 	}
@@ -501,14 +509,19 @@ func TestCancelingTheCallEndsEverythingTheTestsStarted(t *testing.T) {
 // what the tests started has: the client had its answer at once.
 func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
 	t.Helper()
-	for deadline := time.Now().Add(nytetest.Patience); app.Server().API.Running()[method] > 0; runtime.Gosched() {
+	deadline := time.Now().Add(nytetest.Patience)
+	for ; app.Server().API.Running()[method] > 0; runtime.Gosched() {
 		if time.Now().After(deadline) {
 			t.Fatalf("the canceled call still runs after %s", nytetest.Patience)
 		}
 	}
+	// One that was killed is there until the system has taken its exit.
 	for _, pid := range pids {
-		if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-			t.Errorf("process %d is still there once the canceled call ended (%v)", pid, err)
+		for syscall.Kill(pid, 0) != syscall.ESRCH {
+			if time.Now().After(deadline) {
+				t.Fatalf("process %d is still there %s after the call was canceled", pid, nytetest.Patience)
+			}
+			runtime.Gosched()
 		}
 	}
 }
