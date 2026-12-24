@@ -60,8 +60,11 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 		}
 		return nil
 	}
+	// A question about an item is answered from the view of the item's file.
 	if parsed, err := url.Parse(held.URI); err == nil && held.URI != "" {
 		file, at = parsed.Path, held.SelectionRange.Start
+		_, shown := f.open[file]
+		f.other = shown && unloaded(file)
 	}
 	asked, ok := f.at(file, at)
 	if !ok {
