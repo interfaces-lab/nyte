@@ -45,6 +45,7 @@ type Runner struct {
 	Reader string `json:"reader,omitzero" jsonschema:"the format of the results: go-test-json, junit or tap; the run is answered with its exit code and the end of its output when absent"`
 	Report string `json:"report,omitzero" jsonschema:"the file the command writes its results to; what it prints when absent"`
 
+	Finds   *Finds   `json:"finds,omitzero" jsonschema:"how the tests of a file are found without running it; when absent, as the built-in row of the same name finds them, and there is no other way"`
 	Cover   *Cover   `json:"cover,omitzero" jsonschema:"how coverage is asked for; the runner has none when absent"`
 	Profile *Profile `json:"profile,omitzero" jsonschema:"how a profile of the tests is captured; the runner captures none when absent"`
 	// Unprofiled says why, for a runner that could be made to write a
@@ -91,7 +92,11 @@ var Runners = []Runner{
 		All:     "./...", Folder: "./{path}/...", File: "./{dir}", FileRuns: "the package in its folder",
 		Run: "-run {pattern}", Fresh: "-count=1",
 		Reader: "go-test-json",
-		Cover:  &Cover{Option: "-coverprofile={tmp}/cover.out", Reader: "go-cover", Profile: "{tmp}/cover.out"},
+		Finds: &Finds{
+			Files: []string{"*_test.go"}, Spans: goSpans, One: "^{name}$",
+			Test: `(?m)^func (?P<name>(?:Test|Fuzz|Example)(?:[_\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{N}][_\p{L}\p{N}]*)?)\((?:\w+ \*testing\.[TF])?\)`,
+		},
+		Cover: &Cover{Option: "-coverprofile={tmp}/cover.out", Reader: "go-cover", Profile: "{tmp}/cover.out"},
 		// go test keeps the test binary beside a profile, in the folder it
 		// runs in unless it is told where.
 		Profile: &Profile{
@@ -111,7 +116,13 @@ var Runners = []Runner{
 		Needs: "vitest", Bin: "node_modules/.bin",
 		Command: "vitest --run --reporter=junit --outputFile={tmp}/junit.xml {cover} {run} {paths}",
 		Folder:  "{path}/", File: "{path}",
-		Run:    "-t {pattern}",
+		Run: "-t {pattern}",
+		Finds: &Finds{
+			// vitest had a space between the names until version 5.
+			Files: []string{"*.test.*", "*.spec.*"}, Spans: scriptSpans, One: "^{name}$", Between: "(?: > | )",
+			Test:  scriptCall("test|it", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
+			Group: scriptCall("describe|suite", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
+		},
 		Reader: "junit", Report: "{tmp}/junit.xml",
 		Cover: &Cover{
 			Option:  "--coverage.enabled --coverage.reporter=lcovonly --coverage.reportsDirectory={tmp}/coverage",
@@ -128,7 +139,12 @@ var Runners = []Runner{
 		Needs:   "bun",
 		Command: "bun test --reporter=junit --reporter-outfile={tmp}/junit.xml {cover} {profile} {run} {paths}",
 		All:     "{files}", Folder: "./{path}/", File: "./{path}",
-		Run:    "-t {pattern}",
+		Run: "-t {pattern}",
+		Finds: &Finds{
+			Files: []string{"*.test.*", "*_test.*", "*.spec.*", "*_spec.*"}, Spans: scriptSpans, One: "^{name}$",
+			Test:  scriptCall("test|it", "only|skip|todo|concurrent|serial|failing|if|skipIf|todoIf"),
+			Group: scriptCall("describe", "only|skip|todo|concurrent|serial|failing|if|skipIf|todoIf"),
+		},
 		Reader: "junit", Report: "{tmp}/junit.xml",
 		Cover: &Cover{Option: "--coverage --coverage-reporter=lcov --coverage-dir={tmp}/coverage", Reader: "lcov", Profile: "{tmp}/coverage/lcov.info"},
 		Profile: &Profile{
@@ -141,7 +157,12 @@ var Runners = []Runner{
 		Needs:   "node",
 		Command: "node --test --test-reporter=tap --test-reporter-destination={tmp}/report.tap {cover} {profile} {run} {paths}",
 		All:     "{files}", File: "{path}",
-		Run:    "--test-name-pattern={pattern}",
+		Run: "--test-name-pattern={pattern}",
+		Finds: &Finds{
+			Files: []string{"*.test.*", "*-test.*", "*_test.*", "test-*.*", "test.*"}, Spans: scriptSpans, One: "^{name}$", Own: true,
+			Test:  scriptCall("test|it", "only|skip|todo|expectFailure"),
+			Group: scriptCall("describe|suite", "only|skip|todo|expectFailure"),
+		},
 		Reader: "tap", Report: "{tmp}/report.tap",
 		Cover: &Cover{Option: "--experimental-test-coverage --test-reporter=lcov --test-reporter-destination={tmp}/lcov.info", Reader: "lcov", Profile: "{tmp}/lcov.info"},
 		Profile: &Profile{

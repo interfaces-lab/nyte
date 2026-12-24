@@ -24,6 +24,9 @@ type goEvent struct {
 	FailedBuild string
 }
 
+// goSteps are the events a test begins and ends with.
+var goSteps = map[string]Outcome{"run": "", "pass": Passed, "skip": Skipped, "fail": Failed}
+
 type goSaid struct{ text, kind string }
 
 type goTest struct {
@@ -88,6 +91,9 @@ func readGoTest(in io.Reader, src source) (report, error) {
 				packages[e.Package], order = p, append(order, p)
 			}
 			p.take(e)
+			if outcome, told := goSteps[e.Action]; told && e.Test != "" && src.tell != nil {
+				src.tell(goFolder(module, e.Package), e.Test, outcome)
+			}
 		}
 		if err != nil {
 			break

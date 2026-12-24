@@ -47,6 +47,11 @@ func (r *Runner) Valid() error {
 			return err
 		}
 	}
+	if r.Finds != nil {
+		if err := r.Finds.valid(); err != nil {
+			return err
+		}
+	}
 	if r.Cover != nil {
 		if err := known("cover.reader", r.Cover.Reader, slices.Collect(maps.Keys(covers))); err != nil {
 			return err

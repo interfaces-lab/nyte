@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -358,7 +359,7 @@ func TestCoverCountsTheStatementsTheTestsRanAndUncoveredListsTheLinesTheyDidNot(
 	owner := nytetest.New(t).Owner()
 
 	got := owner.Call("tests.run", params{"folder": dir, "cover": true}).Decode[ran]("")
-	if want := []tests.Covered{{Path: "price.go", Covered: 2, Total: 3, Unit: "statements"}, {Path: "sub/s.go", Covered: 0, Total: 1, Unit: "statements"}}; !slices.Equal(got.Coverage, want) {
+	if want := []tests.Covered{{Path: "price.go", Covered: 2, Total: 3, Unit: "statements"}, {Path: "sub/s.go", Covered: 0, Total: 1, Unit: "statements"}}; !reflect.DeepEqual(got.Coverage, want) {
 		t.Errorf("the coverage is %+v, want %+v", got.Coverage, want)
 	}
 	if got.Uncovered != nil || got.Answer.State != code.Complete {
@@ -386,7 +387,7 @@ func TestASuiteThatPanicsWritesNoCoverageAndTheAnswerSaysSo(t *testing.T) {
 	why := "go wrote no coverage of its tests, which did not run to their end"
 	got := owner.Call("tests.run", params{"folder": dir, "cover": true}).Decode[ran]("")
 	differ(t, "what was not checked", unchecked(got.Answer), []string{". (" + why + ")"})
-	if want := []tests.Covered{{Path: "sub/s.go", Covered: 1, Total: 1, Unit: "statements"}}; !slices.Equal(got.Coverage, want) || got.Answer.State != code.Partial || len(got.Failures) != 1 {
+	if want := []tests.Covered{{Path: "sub/s.go", Covered: 1, Total: 1, Unit: "statements"}}; !reflect.DeepEqual(got.Coverage, want) || got.Answer.State != code.Partial || len(got.Failures) != 1 {
 		t.Errorf("the coverage is %+v with %d failures and the answer %+v, want only what sub has, the panic, and the answer partial", got.Coverage, len(got.Failures), got.Answer)
 	}
 	lines := owner.Call("tests.run", params{"folder": dir, "uncovered": "price.go"}).Decode[ran]("")
@@ -493,9 +494,14 @@ func TestCancelingTheCallEndsEverythingTheTestsStarted(t *testing.T) {
 	running.Cancel()
 	running.End().AssertCode(api.CodeCanceled)
 
-	// The client has its answer at once. The server's call ends when what
-	// the tests started has.
-	for deadline := time.Now().Add(nytetest.Patience); app.Server().API.Running()["tests.run"] > 0; runtime.Gosched() {
+	gone(t, app, "tests.run", pids)
+}
+
+// gone waits until the server's call of a method ended, which it does when
+// what the tests started has: the client had its answer at once.
+func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
+	t.Helper()
+	for deadline := time.Now().Add(nytetest.Patience); app.Server().API.Running()[method] > 0; runtime.Gosched() {
 		if time.Now().After(deadline) {
 			t.Fatalf("the canceled call still runs after %s", nytetest.Patience)
 		}
