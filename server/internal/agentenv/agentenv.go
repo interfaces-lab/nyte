@@ -55,6 +55,14 @@ func (e Env) Link() error {
 	return os.Rename(fresh, link)
 }
 
+// Path returns PATH with Bin prepended, or the inherited PATH for the zero Env.
+func (e Env) Path() string {
+	if e == (Env{}) {
+		return os.Getenv("PATH")
+	}
+	return e.Bin + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
 // Vars are the variables to put after the server's own environment for a
 // process that works for chat, or for no chat when it is nil. They set
 // NYTE_HOME to the server's home, whatever the server inherited, and put Bin
@@ -65,7 +73,7 @@ func (e Env) Vars(chat *id.Chat) []string {
 	}
 	vars := []string{
 		Home + "=" + e.Home,
-		"PATH=" + e.Bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"PATH=" + e.Path(),
 	}
 	if chat != nil {
 		vars = append(vars, Chat+"="+chat.String())
