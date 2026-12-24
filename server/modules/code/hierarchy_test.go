@@ -309,6 +309,79 @@ func TestAFileAnEditorShowsIsNotTakenForOneTheServerLoadedAtTheStart(t *testing.
 	})
 }
 
+// TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere has
+// a folder in a repository, with a file git ignores in it, and a file beside
+// the folder that declares what the folder uses.
+func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		"repo/package.json":     "{}\n",
+		"repo/.gitignore":       "generated.ts\n",
+		"repo/app/main.ts":      "import ../../deps/shape.ts\nclass Box\n  is Shape\n  def area\ndef start\n  call host\n  call local\ndef local\n",
+		"repo/app/generated.ts": "import ../../deps/shape.ts\nclass Made\n  is Shape\ndef made\n  call host\n",
+		"deps/shape.ts":         "class Shape\n  def area\ndef host\nclass Round\n  is Shape\ndef far\n  call host\n",
+	})
+	folder, deps := filepath.Join(dir, "repo"), filepath.Join(dir, "deps", "shape.ts")
+	fakeServer(t, folder, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+	type counted struct {
+		Outside int `json:"outside"`
+	}
+	asked := func(method string, with params) (*nytetest.Result, int) {
+		t.Helper()
+		with["folder"] = folder
+		first := owner.Call(method, with)
+		if a, b := string(first.JSON().Raw("")), string(owner.Call(method, with).JSON().Raw("")); a != b {
+			t.Errorf("the same %s answered\n%s\nand then\n%s", method, a, b)
+		}
+		return first, first.Decode[counted]("").Outside
+	}
+	differs := func(what string, got, want []string, outside, wanted int) {
+		t.Helper()
+		if !slices.Equal(got, want) || outside != wanted {
+			t.Errorf("%s are\n%s\nwith %d outside, want\n%s\nwith %d outside", what, strings.Join(got, "\n"), outside, strings.Join(want, "\n"), wanted)
+		}
+	}
+
+	// What rests on a symbol is listed in the folder's own files. The rest is
+	// counted: what a file outside the folder has, and what one git ignores
+	// in it has. Asked for, it is listed after the folder's own.
+	// An implementation is a place, and this server outlines no file outside
+	// its root to name it by; a subtype has the name its server gave.
+	for method, round := range map[string]string{"code.implementations": "symbol ", "code.subtypes": "class Round"} {
+		kinds := []string{"app/main.ts:2:7 class Box", deps + ":4:7 " + round, "app/generated.ts:2:7 class Made"}
+		answer, outside := asked(method, params{"symbol": "Shape"})
+		rows := slices.Concat(answer.Decode[implemented]("").Implementations, answer.Decode[below]("").Subtypes)
+		differs("by default, the rows of "+method+" for Shape", titles(rows), kinds[:1], outside, 2)
+		answer, outside = asked(method, params{"symbol": "Shape", "outside": true})
+		rows = slices.Concat(answer.Decode[implemented]("").Implementations, answer.Decode[below]("").Subtypes)
+		differs("with outside, the rows of "+method+" for Shape", titles(rows), kinds, outside, 2)
+	}
+	calls := []string{
+		"app/main.ts:6:8 call host, in function start",
+		deps + ":7:8 call host, in function far",
+		"app/generated.ts:5:8 call host, in function made",
+	}
+	answer, outside := asked("code.callers", params{"symbol": "host"})
+	differs("by default, the callers of host", sites(answer.Decode[called]("").Callers), calls[:1], outside, 2)
+	if state := answer.Decode[called]("").Answer.State; state != code.Complete {
+		t.Errorf("the callers of host, with two counted and not listed, are %s, want complete", state)
+	}
+	answer, outside = asked("code.callers", params{"symbol": "host", "outside": true})
+	differs("with outside, the callers of host", sites(answer.Decode[called]("").Callers), calls, outside, 2)
+
+	// What a symbol rests on is listed wherever it is declared, the folder's
+	// own first.
+	answer, outside = asked("code.supertypes", params{"symbol": "Box"})
+	differs("the supertypes of Box", titles(answer.Decode[above]("").Supertypes), []string{deps + ":1:7 class Shape"}, outside, 1)
+	answer, outside = asked("code.callees", params{"symbol": "start"})
+	differs("the callees of start", titles(answer.Decode[calling]("").Callees), []string{"app/main.ts:8:5 function local", deps + ":3:5 function host"}, outside, 1)
+	// Where nothing is outside, the count is absent.
+	if answer, _ = asked("code.callees", params{"symbol": "app/main.ts:Box.area"}); strings.Contains(string(answer.JSON().Raw("")), "outside") {
+		t.Errorf("the callees of a method that calls nothing are %s, want no count of what is outside", answer.JSON().Raw(""))
+	}
+}
+
 func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
@@ -450,6 +523,60 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		State: code.Partial, Provider: "gopls", Checked: "gopls has loaded 4 of 6 files",
 		Unchecked: []code.Unchecked{{What: "app/more.go and 1 more", Why: "not loaded by gopls"}},
 	})
+}
+
+// TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin runs the gopls on this
+// machine, when it has one.
+func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("gopls"); err != nil {
+		t.Skip("this machine has no gopls")
+	}
+	dir := repository(t, map[string]string{
+		"go.mod":                "module example.com/tw\n\ngo 1.24\n",
+		"power/online.go":       "//go:build !plan9\n\npackage power\n\nfunc Online() bool { return true }\n",
+		"power/online_plan9.go": "package power\n\nfunc Online() bool { return false }\n",
+		"power/sleep_plan9.go":  "package power\n\nfunc Asleep() bool { return !Online() }\n",
+		"cmd/app/main.go":       "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/tw/power\"\n)\n\nfunc main() { fmt.Println(power.Online()) }\n",
+		"cmd/app/shut.go":       "package main\n\nimport \"io\"\n\ntype door struct{}\n\nfunc (door) Close() error { return nil }\n\nvar _ io.Closer = door{}\n",
+	})
+	owner := nytetest.New(t).Owner()
+
+	// The standard library has many types that close, and the folder one.
+	type counted struct {
+		Outside int `json:"outside"`
+	}
+	first := owner.Call("code.implementations", params{"folder": dir, "symbol": "io.Closer"})
+	own, outside := first.Decode[implemented](""), first.Decode[counted]("").Outside
+	if want := []string{"cmd/app/shut.go:5:6 struct door"}; !slices.Equal(titles(own.Implementations), want) || outside < 10 || own.Answer.State != code.Partial {
+		t.Errorf("what implements io.Closer is %q with %d outside, %+v, want %q, the standard library's counted, and the file for plan9 not checked", titles(own.Implementations), outside, own.Answer, want)
+	}
+	all := owner.Call("code.implementations", params{"folder": dir, "symbol": "io.Closer", "outside": true})
+	if rows := all.Decode[implemented]("").Implementations; len(rows) != 1+outside || all.Decode[counted]("").Outside != outside || rows[0].Path != "cmd/app/shut.go" || !filepath.IsAbs(rows[1].Path) {
+		t.Errorf("with outside, what implements io.Closer is %d rows from %q with %d outside, want the folder's own and then the %d", len(rows), titles(rows[:min(2, len(rows))]), all.Decode[counted]("").Outside, outside)
+	}
+	if a, b := string(first.JSON().Raw("")), string(owner.Call("code.implementations", params{"folder": dir, "symbol": "io.Closer"}).JSON().Raw("")); a != b {
+		t.Errorf("the same call answered\n%s\nand, after another,\n%s", a, b)
+	}
+	// What a type is a kind of is listed where it is declared.
+	super := owner.Call("code.supertypes", params{"folder": dir, "symbol": "door"})
+	if rows := super.Decode[above]("").Supertypes; len(rows) == 0 || super.Decode[counted]("").Outside != len(rows) || !slices.ContainsFunc(rows, func(s code.Symbol) bool {
+		return s.Name == "Closer" && strings.HasSuffix(s.Path, filepath.Join("io", "io.go"))
+	}) {
+		t.Errorf("the supertypes of door are %q with %d outside, want io.Closer among them and all of them outside", titles(rows), super.Decode[counted]("").Outside)
+	}
+
+	// Online is declared for plan9 again, and Asleep calls it there.
+	for _, symbol := range []string{"power/online.go:Online", "power/online_plan9.go:Online"} {
+		callers := owner.Call("code.callers", params{"folder": dir, "symbol": symbol}).Decode[called]("")
+		want := []string{
+			"cmd/app/main.go:9:33 func main() { fmt.Println(power.Online()) }, in function main",
+			"power/sleep_plan9.go:3:30 func Asleep() bool { return !Online() }, in function Asleep",
+		}
+		if !slices.Equal(sites(callers.Callers), want) || callers.Answer.State != code.Complete || !strings.Contains(callers.Answer.Checked, "; declared again for another build at power/online") {
+			t.Errorf("the callers of %s are\n%s\n%+v\nwant, complete and with the twin named,\n%s", symbol, strings.Join(sites(callers.Callers), "\n"), callers.Answer, strings.Join(want, "\n"))
+		}
+	}
 }
 
 // TestTypeScriptAnswersTheHierarchiesItHas runs the TypeScript server this
