@@ -1,0 +1,845 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/menu.elyx" as menu
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/transcript-edit-more.png" as editMoreIcon
+import "icons/sf/transcript-menu-activity.png" as menuActivityIcon
+import "icons/sf/transcript-menu-copy-markdown.png" as menuCopyMarkdownIcon
+import "icons/sf/transcript-menu-copy.png" as menuCopyIcon
+import "icons/sf/transcript-menu-fork.png" as menuForkIcon
+import "screens/chat/chat-screen.elyx" as chatBoard
+import "screens/chat/activity-sheet.elyx" as activityBoard
+
+// The menu over selected reply text. The app’s items come first, then the system’s.
+export selected = frame : chatkit.chatScreen {
+  doc: "Selecting text opens the edit menu. The chevron opens the rest as a list.",
+  meta: {
+    code: "apps/ios/src/chat/markdown.tsx#Markdown",
+    surface: "ios-chat/Reply selection menu"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(firstLine, after = chatkit.chatScreen.homeIndicator),
+    insert(secondLine, after = firstLine),
+    insert(start, after = secondLine),
+    insert(end, after = start),
+    insert(editMenu, after = end)
+  ],
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(first, after = .nil),
+      insert(second, after = first),
+      remove(rows.replyText.words)
+    ],
+
+    first = text : txt.body {
+      width: 100%,
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds."
+    }
+
+    second = text : txt.body {
+      width: 100%,
+      contents: "After the last try the event is kept and marked failed."
+    }
+  }
+
+  firstLine = frame {
+    left: 24px,
+    top: 270px,
+    width: 348px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  secondLine = frame {
+    left: 24px,
+    top: 294px,
+    width: 47px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  start = frame {
+    left: 18px,
+    top: 262px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 8px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 0px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  end = frame {
+    left: 65px,
+    top: 294px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 0px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 23px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  editMenu = frame : panels.chatMenu {
+    left: 60px,
+    top: 214px,
+    width: .auto,
+    height: 44px,
+    corner-radius: geo.radii.capsule,
+    padding-top: 0px,
+    padding-left: 0px,
+    padding-bottom: 0px,
+    padding-right: 0px,
+    layout.stack.align-items: .center,
+    layout.stack.direction: .row,
+    overrides: [
+      insert(copyMessage, after = .nil),
+      insert(activity, after = copyMessage),
+      insert(more, after = activity)
+    ],
+
+    copyMessage = frame {
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      border: {color: color.role.menu-divider, width: 0.5px, sides: .right},
+      padding: [0px, 14px],
+      children: label,
+
+      label = text : txt.content {
+        contents: "Copy Message"
+      }
+    }
+
+    activity = frame {
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      border: {color: color.role.menu-divider, width: 0.5px, sides: .right},
+      padding: [0px, 14px],
+      connections: {target: activityBoard.live},
+      children: label,
+
+      label = text : txt.content {
+        contents: "View Activity"
+      }
+    }
+
+    more = frame {
+      width: 40px,
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 11px,
+        height: 14px,
+        contents: editMoreIcon
+      }
+    }
+  }
+}
+
+listed = frame : chatkit.chatScreen {
+  doc: "The whole list. iOS adds its own items after these, such as Look Up and Share.",
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(firstLine, after = chatkit.chatScreen.homeIndicator),
+    insert(secondLine, after = firstLine),
+    insert(start, after = secondLine),
+    insert(end, after = start),
+    insert(list, after = end)
+  ],
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(first, after = .nil),
+      insert(second, after = first),
+      remove(rows.replyText.words)
+    ],
+
+    first = text : txt.body {
+      width: 100%,
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds."
+    }
+
+    second = text : txt.body {
+      width: 100%,
+      contents: "After the last try the event is kept and marked failed."
+    }
+  }
+
+  firstLine = frame {
+    left: 24px,
+    top: 270px,
+    width: 348px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  secondLine = frame {
+    left: 24px,
+    top: 294px,
+    width: 47px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  start = frame {
+    left: 18px,
+    top: 262px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 8px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 0px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  end = frame {
+    left: 65px,
+    top: 294px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 0px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 23px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  list = frame : panels.chatMenu {
+    left: 24px,
+    top: 330px,
+    overrides: [
+      insert(copyMessage, after = .nil),
+      insert(activity, after = copyMessage),
+      insert(fork, after = activity),
+      insert(line, after = fork),
+      insert(copy, after = line),
+      insert(all, after = copy),
+      insert(markdown, after = all)
+    ],
+
+    copyMessage = frame : menu.menuRow {
+      meta: {
+        actions: "reply-menu.copy-message",
+        surface: "ios-chat/Reply selection menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: menuCopyIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Message"
+        }
+      }
+    }
+
+    activity = frame : menu.menuRow {
+      meta: {
+        actions: "reply-menu.view-activity",
+        surface: "ios-chat/Reply selection menu"
+      },
+      width: 100%,
+      connections[0].target: activityBoard.live,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: menuActivityIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "View Activity"
+        }
+      }
+    }
+
+    fork = frame : menu.menuRow {
+      meta: {
+        actions: "reply-menu.fork",
+        surface: "ios-chat/Reply selection menu"
+      },
+      width: 100%,
+      connections[0].target: chatBoard.loaded,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 18px,
+          contents: menuForkIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Fork From Here"
+        }
+      }
+    }
+
+    line = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    copy = frame : menu.menuRow {
+      meta: {
+        actions: "reply-menu.system",
+        surface: "ios-chat/Reply selection menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: menuCopyIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy"
+        }
+      }
+    }
+
+    all = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Select All"
+        }
+      }
+    }
+
+    markdown = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 18px,
+          height: 20px,
+          contents: menuCopyMarkdownIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy as Markdown"
+        }
+      }
+    }
+  }
+}
+
+interim = frame : chatkit.chatScreen {
+  doc: "A reply between steps, or a message from a parent or a subagent, can’t be forked. Parent and subagent messages have no activity either.",
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(firstLine, after = chatkit.chatScreen.homeIndicator),
+    insert(secondLine, after = firstLine),
+    insert(start, after = secondLine),
+    insert(end, after = start),
+    insert(list, after = end)
+  ],
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(answer, after = ask),
+      insert(work, after = answer)
+    ]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(first, after = .nil),
+      insert(second, after = first),
+      remove(rows.replyText.words)
+    ],
+
+    first = text : txt.body {
+      width: 100%,
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds."
+    }
+
+    second = text : txt.body {
+      width: 100%,
+      contents: "After the last try the event is kept and marked failed."
+    }
+  }
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Editing retry.ts"
+      }
+    }
+  }
+
+  firstLine = frame {
+    left: 24px,
+    top: 270px,
+    width: 348px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  secondLine = frame {
+    left: 24px,
+    top: 294px,
+    width: 47px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  start = frame {
+    left: 18px,
+    top: 262px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 8px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 0px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  end = frame {
+    left: 65px,
+    top: 294px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 0px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 23px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  list = frame : panels.chatMenu {
+    left: 24px,
+    top: 330px,
+    overrides: [
+      insert(copyMessage, after = .nil),
+      insert(activity, after = copyMessage),
+      insert(line, after = activity),
+      insert(copy, after = line),
+      insert(all, after = copy),
+      insert(markdown, after = all)
+    ],
+
+    copyMessage = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: menuCopyIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Message"
+        }
+      }
+    }
+
+    activity = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: menuActivityIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "View Activity"
+        }
+      }
+    }
+
+    line = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    copy = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: menuCopyIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy"
+        }
+      }
+    }
+
+    all = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Select All"
+        }
+      }
+    }
+
+    markdown = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 18px,
+          height: 20px,
+          contents: menuCopyMarkdownIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy as Markdown"
+        }
+      }
+    }
+  }
+}
+
+streamingMenu = frame : chatkit.chatScreen {
+  doc: "While the reply streams, only the system’s items show.",
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(firstLine, after = chatkit.chatScreen.homeIndicator),
+    insert(secondLine, after = firstLine),
+    insert(start, after = secondLine),
+    insert(end, after = start),
+    insert(list, after = end)
+  ],
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(answer, after = ask),
+      insert(work, after = answer)
+    ]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    overrides: [
+      insert(first, after = .nil),
+      insert(second, after = first),
+      remove(rows.replyText.words)
+    ],
+
+    first = text : txt.body {
+      width: 100%,
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds."
+    }
+
+    second = text : txt.body {
+      width: 100%,
+      contents: "After the last try the event is kept and marked failed."
+    }
+  }
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Writing"
+      }
+    }
+  }
+
+  firstLine = frame {
+    left: 24px,
+    top: 270px,
+    width: 348px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  secondLine = frame {
+    left: 24px,
+    top: 294px,
+    width: 47px,
+    height: 24px,
+    fill: opacity(color.tile.blue, 20%)
+  }
+
+  start = frame {
+    left: 18px,
+    top: 262px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 8px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 0px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  end = frame {
+    left: 65px,
+    top: 294px,
+    width: 12px,
+    height: 34px,
+    children: [bar, knob],
+
+    bar = frame {
+      left: 5px,
+      top: 0px,
+      width: 2px,
+      height: 25px,
+      fill: color.tile.blue
+    }
+
+    knob = frame {
+      left: 1px,
+      top: 23px,
+      width: 10px,
+      height: 10px,
+      fill: color.tile.blue,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  list = frame : panels.chatMenu {
+    left: 24px,
+    top: 330px,
+    overrides: [
+      insert(copy, after = .nil),
+      insert(all, after = copy),
+      insert(markdown, after = all)
+    ],
+
+    copy = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: menuCopyIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy"
+        }
+      }
+    }
+
+    all = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Select All"
+        }
+      }
+    }
+
+    markdown = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 18px,
+          height: 20px,
+          contents: menuCopyMarkdownIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy as Markdown"
+        }
+      }
+    }
+  }
+}

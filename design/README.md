@@ -34,6 +34,7 @@ The iOS boards need their glyphs, which can't be redistributed and so are ignore
 pnpm --dir ../../../apps/ios icons:sync
 swift scripts/sf-symbols.swift
 swift scripts/composer-symbols.swift
+swift scripts/transcript-symbols.swift
 ```
 
 `elyx` is in `/Applications/Elyx.app/Contents/Resources/bin` when it is not on your `PATH`.

@@ -1,0 +1,475 @@
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-panels.elyx" as panels
+import "components/transcript-canvas.elyx" as canvas
+import "icons/sf/transcript-button-night-xmark.png" as buttonNightXmarkIcon
+import "screens/chat/canvas-card.elyx" as canvasBoard
+
+// A canvas, full screen. It is always dark.
+export content = frame : chatkit.chatScreen {
+  doc: "The canvas centers when it is shorter than the screen.",
+  meta: {
+    actions: "canvas.dismiss-swipe",
+    code: "apps/ios/src/chat/canvas-screen.tsx#CanvasScreen",
+    surface: "ios-chat/Canvas screen"
+  },
+  left: 0px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(drawing, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Failed deliveries, version 2",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      fill[0].color: chat.night.glass-button,
+      border[0].color: chat.night.glass-rim,
+      shadow[1].inner-shadow.color: chat.night.glass-highlight,
+      connections[0].target: canvasBoard.ready,
+      meta: {actions: "canvas.close", surface: "ios-chat/Canvas screen"},
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  statusBar {
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
+  }
+
+  drawing = frame : canvas.nightCanvas {
+    meta: {actions: "canvas.content", surface: "ios-chat/Canvas screen"},
+    left: 16px,
+    top: 340px,
+    corner-radius: geo.radii.code
+  }
+}
+
+loading = frame : chatkit.chatScreen {
+  doc: "The canvas is on its way.",
+  left: 702px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(wait, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Canvas",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      fill[0].color: chat.night.glass-button,
+      border[0].color: chat.night.glass-rim,
+      shadow[1].inner-shadow.color: chat.night.glass-highlight,
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  statusBar {
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
+  }
+
+  wait = asset : buttons.spinner {
+    left: 191px,
+    top: 463px,
+    width: 20px,
+    height: 20px,
+    fill[0].color: chat.night.secondary-label
+  }
+}
+
+offline = frame : chatkit.chatScreen {
+  doc: "The host is away.",
+  left: 1404px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Canvas",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      fill[0].color: chat.night.glass-button,
+      border[0].color: chat.night.glass-rim,
+      shadow[1].inner-shadow.color: chat.night.glass-highlight,
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  statusBar {
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 440px,
+
+    title {
+      fill[0].color: chat.night.label,
+      contents: "Couldn't load the canvas"
+    }
+
+    description {
+      fill[0].color: chat.night.secondary-label,
+      contents: "Can’t reach MacBook Pro"
+    }
+
+    glyphSlot {
+      display: .none
+    }
+
+    action {
+      display: .none
+    }
+  }
+}
+
+gone = frame : chatkit.chatScreen {
+  doc: "The canvas was removed.",
+  left: 2106px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Canvas",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      fill[0].color: chat.night.glass-button,
+      border[0].color: chat.night.glass-rim,
+      shadow[1].inner-shadow.color: chat.night.glass-highlight,
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  statusBar {
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 440px,
+
+    title {
+      fill[0].color: chat.night.label,
+      contents: "Canvas not found"
+    }
+
+    description {
+      fill[0].color: chat.night.secondary-label,
+      contents: "It's no longer in this chat."
+    }
+
+    glyphSlot {
+      display: .none
+    }
+
+    action {
+      display: .none
+    }
+  }
+}
+
+failed = frame : chatkit.chatScreen {
+  doc: "The host can’t draw it.",
+  left: 2808px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Canvas",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      fill[0].color: chat.night.glass-button,
+      border[0].color: chat.night.glass-rim,
+      shadow[1].inner-shadow.color: chat.night.glass-highlight,
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  statusBar {
+    levelsSlot {
+      batteryGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      wifiGlyph {
+        fill[0].color: chat.night.system
+      }
+
+      cellularGlyph {
+        fill[0].color: chat.night.system
+      }
+    }
+
+    timeSlot {
+      time {
+        fill[0].color: chat.night.system
+      }
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 440px,
+
+    title {
+      fill[0].color: chat.night.label,
+      contents: "Canvas unavailable"
+    }
+
+    description {
+      fill[0].color: chat.night.secondary-label,
+      contents: "This canvas can't be shown."
+    }
+
+    glyphSlot {
+      display: .none
+    }
+
+    action {
+      display: .none
+    }
+  }
+}

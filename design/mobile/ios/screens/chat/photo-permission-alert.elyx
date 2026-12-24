@@ -1,0 +1,62 @@
+import "tokens/color.elyx" as color
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-panels.elyx" as panels
+import "screens/chat/photo-viewer.elyx" as viewerBoard
+
+// Nyte may not add to Photos.
+export permission = frame : viewerBoard.many {
+  doc: "Save was pressed and Photos is off for Nyte.",
+  meta: {
+    code: "apps/ios/src/chat/photo-viewer.tsx#PhotoActions",
+    surface: "ios-chat/Photo permission alert"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = viewerBoard.many.save),
+    insert(alert, after = dim),
+    move(chatkit.chatScreen.statusBar, after = alert),
+    move(chatkit.chatScreen.homeIndicator, after = chatkit.chatScreen.statusBar)
+  ],
+
+  dim = frame : chatkit.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 352px,
+
+    buttons {
+      confirm {
+        label {
+          fill[0].color: color.role.label,
+          contents: "Open Settings"
+        }
+
+        meta: {
+          actions: "photo-permission.settings",
+          surface: "ios-chat/Photo permission alert"
+        }
+      }
+
+      cancel {
+        meta: {
+          actions: "photo-permission.cancel",
+          surface: "ios-chat/Photo permission alert"
+        }
+      }
+    }
+
+    texts {
+      title {
+        contents: "Allow Nyte to Add Photos"
+      }
+
+      message {
+        contents: "Turn on Photos for Nyte in Settings to save this photo."
+      }
+    }
+  }
+}

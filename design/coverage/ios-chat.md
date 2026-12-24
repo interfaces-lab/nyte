@@ -861,6 +861,7 @@ States: title-and-reason. Titles raised in scope: "Couldn't send", "Couldn't edi
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | toast.dismiss | {title}, {reason} | gesture | exclamationmark.circle.fill | click or swipe down | Dismisses it early | apps/ios/src/ui/notice-card.tsx:91 |
+| toast.close | Dismiss {title} | icon-button | xmark | click | Dismisses it early | apps/ios/src/ui/notice-card.tsx:150 |
 
 ## Not reachable
 

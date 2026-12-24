@@ -7,6 +7,7 @@ import "icons/sf/composer-exclamationmark-triangle-48-secondary-n.png" as iExcla
 import "icons/sf/composer-folder-badge-plus-48-secondary-n.png" as iFolderBadgePlus48SecondaryN
 import "screens/chat/model-picker.elyx" as toModelPicker
 import "screens/chat/project-menu.elyx" as toProjectMenu
+import "screens/chat/chat-screen.elyx" as toChatScreen
 
 // A new chat: a blank page over the composer.
 export newAgentScreen = frame : ph.phone {
@@ -56,6 +57,7 @@ export newAgentScreen = frame : ph.phone {
 
         trailing {
           disc {
+            connections[0].target: toChatScreen.loaded,
             meta: {
               actions: "new-agent.send",
               surface: "ios-chat/New agent screen"

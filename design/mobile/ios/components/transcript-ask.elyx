@@ -1,0 +1,489 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as words
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-chosen.png" as chosenGlyph
+import "icons/sf/transcript-key.png" as keyGlyph
+import "icons/sf/transcript-globe.png" as globeGlyph
+import "icons/sf/transcript-eye.png" as eyeGlyph
+import "icons/sf/transcript-lifetime-updown.png" as updownGlyph
+import "icons/sf/transcript-lifetime-warning.png" as warningGlyph
+
+// `AskCard`: what the agent waits for, in the transcript's footer.
+export askCard = frame {
+  meta: {code: "apps/ios/src/answers/ask-card.tsx#AskCard"},
+  left: 0px,
+  top: 0px,
+  width: chat.box.entry,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .stretch,
+      item-gap: geo.space.control
+    }
+  },
+  fill: chat.surface.button,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: geo.radii.card,
+  corner-smoothing: 0.6,
+  padding: chat.box.card-inset,
+  children: [heading, actions, note],
+
+  heading = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch, item-gap: 2px}},
+    children: [asker, title],
+
+    asker = text : words.note {
+      display: .none,
+      contents: "Write the retry tests asks",
+      font-style: "Medium"
+    }
+
+    title = text : txt.title {
+      width: 100%,
+      contents: "Permission required"
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        justify-content: .end,
+        align-items: .center,
+        item-gap: geo.space.control,
+        wrap: .true,
+        line-gap: geo.space.control
+      }
+    },
+    padding: [2px, 0px, 0px]
+  }
+
+  note = text : words.note {
+    width: 100%,
+    display: .none,
+    contents: "MacBook Pro isn’t connected."
+  }
+}
+
+// The text field of an ask: 15pt on white, 44pt tall.
+@variants(missingField)
+export answerField = frame {
+  left: 0px,
+  top: 116px,
+  width: 100%,
+  min-height: geo.sizes.target,
+  layout: {stack: {align-items: .center}},
+  fill: color.role.grouped-card,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: chat.corner.option,
+  corner-smoothing: 0.6,
+  padding: [chat.box.card-inset, chat.box.option-inline],
+  children: value,
+
+  value = text : txt.content {
+    contents: "Enter response",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+export missingField = frame : answerField {
+  left: 0px,
+  top: 224px,
+  border[0].color: color.role.error-ink,
+  border[0].width: 2px
+}
+
+// `ApprovalCard`: the first action is solid, the rest are outlined.
+export approvalCard = frame : askCard {
+  meta: {code: "apps/ios/src/answers/approval-card.tsx#ApprovalCard"},
+  left: 500px,
+  top: 0px,
+  overrides: [insert(detail, after = askCard.heading)],
+
+  actions {
+    overrides: [
+      insert(allow, after = .nil),
+      insert(always, after = allow),
+      insert(deny, after = always)
+    ]
+  }
+
+  heading {
+    title {
+      contents: "Run this command?"
+    }
+  }
+
+  allow = frame : buttons.solidButton {
+    label {
+      contents: "Allow"
+    }
+  }
+
+  always = frame : buttons.outlineButton {
+    label {
+      contents: "Always Allow"
+    }
+  }
+
+  deny = frame : buttons.outlineButton {
+    label {
+      contents: "Deny"
+    }
+  }
+
+  detail = text : words.code {
+    width: 100%,
+    contents: "pnpm db:migrate --env staging"
+  }
+}
+
+// An approval with no actions takes typed text.
+export replyCard = frame : askCard {
+  meta: {code: "apps/ios/src/answers/approval-card.tsx#ApprovalCard"},
+  left: 500px,
+  top: 186px,
+  overrides: [insert(detail, after = askCard.heading)],
+
+  actions {
+    layout.stack.wrap: .false,
+    overrides: [insert(field, after = .nil), insert(send, after = field)]
+  }
+
+  heading {
+    title {
+      contents: "Authentication required"
+    }
+  }
+
+  field = frame : answerField {}
+
+  send = frame : buttons.solidButton {
+    opacity: chat.opacity.disabled,
+
+    label {
+      contents: "Send"
+    }
+  }
+
+  detail = text : words.code {
+    width: 100%,
+    contents: "npm needs a one-time password to publish @nyte-ai/sdk."
+  }
+}
+
+// One answer in a question.
+@variants(chosenOption)
+export option = frame {
+  meta: {code: "apps/ios/src/answers/question-choices.tsx#QuestionChoices"},
+  left: 1000px,
+  top: 0px,
+  width: 100%,
+  min-height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [1fr, .auto],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  fill: color.role.grouped-card,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: chat.corner.option,
+  corner-smoothing: 0.6,
+  padding: [chat.box.card-inset, chat.box.option-inline],
+  children: [texts, check],
+
+  texts = frame {
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [label, description],
+
+    label = text : txt.listTitle {
+      width: 100%,
+      contents: "Keep failed events"
+    }
+
+    description = text : words.note {
+      width: 100%,
+      contents: "Mark them failed and list them for replay."
+    }
+  }
+
+  check = asset {
+    width: 20px,
+    height: 20px,
+    display: .none,
+    contents: chosenGlyph
+  }
+}
+
+export chosenOption = frame : option {
+  left: 1000px,
+  top: 126px,
+  border[0].color: chat.surface.selected,
+  border[0].width: 2px,
+
+  check {
+    display: .visible
+  }
+}
+
+// `QuestionCard`: one question at a time.
+export questionCard = frame : askCard {
+  meta: {code: "apps/ios/src/answers/question-card.tsx#QuestionCard"},
+  left: 1000px,
+  top: 252px,
+  overrides: [insert(choices, after = askCard.heading)],
+
+  actions {
+    overrides: [
+      insert(dismiss, after = .nil),
+      insert(gap, after = dismiss),
+      insert(back, after = gap),
+      insert(send, after = back)
+    ],
+    layout.stack.wrap: .false
+  }
+
+  heading {
+    overrides: [
+      insert(topic, after = .nil),
+      insert(hint, after = askCard.heading.title),
+      remove(askCard.heading.asker)
+    ],
+
+    title {
+      contents: "What should happen after the last try?"
+    }
+  }
+
+  topic = frame {
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [header, step],
+
+    header = text : words.note {
+      contents: "Failed events",
+      font-style: "Medium"
+    }
+
+    step = text : txt.meta {
+      display: .none,
+      contents: "1 of 2"
+    }
+  }
+
+  hint = text : words.note {
+    width: 100%,
+    display: .none,
+    contents: "Choose any that apply."
+  }
+
+  choices = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.control
+      }
+    },
+    children: [first, second, third],
+
+    first = frame : option {}
+
+    second = frame : option {
+      texts {
+        label {
+          contents: "Delete failed events"
+        }
+
+        description {
+          contents: "Drop them after the fifth try."
+        }
+      }
+    }
+
+    third = frame : option {
+      texts {
+        label {
+          contents: "Email the owner"
+        }
+
+        description {
+          contents: "Send one message a day with the list."
+        }
+      }
+    }
+  }
+
+  dismiss = frame : buttons.ghostButton {}
+
+  gap = frame {
+    width: 100%,
+    height: 1px
+  }
+
+  back = frame : buttons.outlineButton {
+    display: .none,
+
+    label {
+      contents: "Back"
+    }
+  }
+
+  send = frame : buttons.solidButton {}
+}
+
+// `SecretCard`: a key, token or password.
+export secretCard = frame : askCard {
+  meta: {code: "apps/ios/src/answers/secret-card.tsx#SecretCard"},
+  left: 1500px,
+  top: 0px,
+  overrides: [
+    insert(entry, after = askCard.heading),
+    insert(missing, after = entry),
+    insert(caption, after = missing)
+  ],
+
+  actions {
+    overrides: [
+      insert(lifetime, after = .nil),
+      insert(gap, after = lifetime),
+      insert(decline, after = gap),
+      insert(save, after = decline)
+    ],
+    layout.stack.justify-content: .start
+  }
+
+  heading {
+    overrides: [
+      insert(name, after = askCard.heading.asker),
+      insert(reason, after = name),
+      insert(link, after = reason),
+      remove(askCard.heading.title)
+    ]
+  }
+
+  name = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [glyph, title],
+
+    glyph = asset {
+      width: 14px,
+      height: 14px,
+      contents: keyGlyph
+    }
+
+    title = text : txt.title {
+      contents: "Stripe webhook secret"
+    }
+  }
+
+  reason = text : words.note {
+    width: 100%,
+    contents: "The retry tests sign their own events with it."
+  }
+
+  link = frame {
+    min-height: geo.sizes.target,
+    display: .none,
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [glyph, label],
+
+    glyph = asset {
+      width: 14px,
+      height: 14px,
+      contents: globeGlyph
+    }
+
+    label = text : words.note {
+      contents: "Open dashboard.stripe.com",
+      fill[0].color: chat.ink.link
+    }
+  }
+
+  entry = frame {
+    width: 100%,
+    layout: {
+      grid: {
+        columns: [1fr, 44px],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .center
+      }
+    },
+    children: [field, reveal],
+
+    field = frame : answerField {
+      value {
+        contents: "Paste it here"
+      }
+    }
+
+    reveal = frame {
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 20px,
+        height: 20px,
+        contents: eyeGlyph
+      }
+    }
+  }
+
+  missing = text : words.note {
+    width: 100%,
+    display: .none,
+    contents: "Paste the Stripe webhook secret first.",
+    fill[0].color: color.role.error-ink
+  }
+
+  caption = text : words.note {
+    width: 100%,
+    contents: "Saved to a private file only the agent's commands can read."
+  }
+
+  lifetime = frame {
+    min-height: geo.sizes.target,
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [warning, label, updown],
+
+    warning = asset {
+      width: 18px,
+      height: 15px,
+      display: .none,
+      contents: warningGlyph
+    }
+
+    label = text : words.note {
+      contents: "Delete after 24 hours",
+      font-style: "Medium"
+    }
+
+    updown = asset {
+      width: 11px,
+      height: 14px,
+      contents: updownGlyph
+    }
+  }
+
+  gap = frame {
+    height: 1px
+  }
+
+  decline = frame : buttons.outlineButton {}
+
+  save = frame : buttons.solidButton {
+    label {
+      contents: "Save"
+    }
+  }
+}

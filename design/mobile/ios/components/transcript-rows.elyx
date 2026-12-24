@@ -1,0 +1,835 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as words
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-chevron-right.png" as chevronRight
+import "icons/sf/transcript-chevron-down.png" as chevronDown
+import "icons/sf/transcript-chevron-up.png" as chevronUp
+import "icons/sf/transcript-clock.png" as clockGlyph
+import "icons/sf/transcript-refused.png" as refusedGlyph
+import "icons/sf/transcript-status-working.png" as workingGlyph
+import "icons/sf/transcript-status-retrying.png" as retryingGlyph
+import "icons/sf/transcript-status-needs-you.png" as needsYouGlyph
+import "icons/sf/transcript-status-failed.png" as failedGlyph
+import "icons/sf/transcript-status-finished.png" as finishedGlyph
+import "icons/sf/transcript-status-stopped.png" as stoppedGlyph
+import "icons/sf/transcript-status-stale.png" as staleGlyph
+import "icons/sf/transcript-activity-changes.png" as changesGlyph
+import "icons/sf/transcript-activity-tool.png" as toolGlyph
+
+// Each row is as wide as the screen and holds its own insets, as `Inset` and the
+// 12pt above a `TranscriptEntry` do.
+// `Marker`: a note between two rules.
+export marker = frame {
+  meta: {code: "apps/ios/src/chat/marker.tsx#Marker"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {
+    grid: {
+      columns: [1fr, .auto, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [geo.space.slot, geo.space.turn, 0px],
+  children: [before, label, after],
+
+  before = frame {
+    height: 0.5px,
+    fill: color.role.divider
+  }
+
+  label = text : words.note {
+    min-height: chat.box.marker,
+    contents: "New",
+    vertical-align: .center
+  }
+
+  after = frame {
+    height: 0.5px,
+    fill: color.role.divider
+  }
+}
+
+// `Timestamp`: shown after a gap of 15 minutes.
+export timestamp = frame {
+  meta: {code: "apps/ios/src/chat/timestamp.tsx#Timestamp"},
+  left: 0px,
+  top: 120px,
+  width: geo.device.width,
+  layout: {stack: {justify-content: .center}},
+  padding: [geo.space.slot, geo.space.turn, 0px],
+  children: label,
+
+  label = text : words.note {
+    min-height: chat.box.timestamp,
+    contents: "Today 9:12 AM",
+    vertical-align: .center
+  }
+}
+
+// `UserMessage`: files, then the bubble, then how delivery stands.
+@variants(queuedMessage, sendingMessage, refusedMessage)
+export userMessage = frame {
+  meta: {code: "apps/ios/src/chat/user-message.tsx#UserMessage"},
+  left: 0px,
+  top: 232px,
+  width: geo.device.width,
+  layout: {
+    stack: {direction: .column, align-items: .end, item-gap: geo.space.tight}
+  },
+  padding: [geo.space.slot, geo.space.turn, 0px, 56px],
+  children: [bubble, delivery],
+
+  bubble = frame {
+    layout: {stack: {}},
+    fill: chat.surface.bubble,
+    corner-radius: geo.radii.bubble,
+    corner-smoothing: 0.6,
+    padding: [geo.space.control, geo.space.gutter],
+    children: words,
+
+    words = text : txt.body {
+      max-width: 290px,
+      contents: "Retry failed webhook deliveries with backoff, and stop after five tries."
+    }
+  }
+
+  delivery = frame {
+    display: .none,
+    layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+    children: [spinner, glyph, label],
+
+    spinner = asset : buttons.spinner {
+      display: .none
+    }
+
+    glyph = asset {
+      width: 12px,
+      height: 12px,
+      contents: clockGlyph
+    }
+
+    label = text : words.note {}
+  }
+}
+
+// Queued, held, or waiting for the host: a clock under a faded bubble.
+export queuedMessage = frame : userMessage {
+  left: 0px,
+  top: 372px,
+
+  bubble {
+    opacity: chat.opacity.pending
+  }
+
+  delivery {
+    display: .visible
+  }
+}
+
+// Sending or joining: a spinner under a faded bubble.
+export sendingMessage = frame : userMessage {
+  left: 0px,
+  top: 534px,
+
+  delivery {
+    glyph {
+      display: .none
+    }
+
+    label {
+      contents: "Sending…"
+    }
+
+    display: .visible,
+
+    spinner {
+      display: .visible
+    }
+  }
+
+  bubble {
+    opacity: chat.opacity.pending
+  }
+}
+
+export refusedMessage = frame : userMessage {
+  left: 0px,
+  top: 696px,
+
+  delivery {
+    label {
+      fill[0].color: color.role.error-ink,
+      contents: "Couldn't send · The host refused it."
+    }
+
+    glyph {
+      width: 14px,
+      height: 14px,
+      contents: refusedGlyph
+    }
+
+    display: .visible
+  }
+}
+
+// A reply's paragraph: 17pt on 24.
+export replyText = frame {
+  meta: {code: "apps/ios/src/chat/answer-text.tsx#AnswerText"},
+  left: 0px,
+  top: 858px,
+  width: geo.device.width,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.slot}
+  },
+  padding: [geo.space.slot, geo.space.turn, 0px],
+  children: words,
+
+  words = text : txt.body {
+    width: 100%,
+    contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+  }
+}
+
+// `WorkLineBody`: what the turn is doing. The words before the first dot carry the tone.
+@variants(retryingLine, needsYouLine, failedLine, staleLine, quietLine)
+export workLine = frame {
+  meta: {code: "apps/ios/src/chat/work-line.tsx#WorkLine"},
+  left: 500px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  padding: [geo.space.slot, geo.space.turn, 0px],
+  children: [glyph, texts, chevron],
+
+  glyph = asset {
+    width: 16px,
+    height: 16px,
+    contents: workingGlyph,
+    sizing: .fit
+  }
+
+  texts = frame {
+    min-height: chat.box.line,
+    layout: {stack: {direction: .column, justify-content: .center}},
+    padding: [geo.space.tight, 0px],
+    children: [line, note],
+
+    line = text : txt.content {
+      contents: "Planning next moves"
+    }
+
+    note = text : words.note {
+      display: .none
+    }
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: chevronRight
+  }
+}
+
+export retryingLine = frame : workLine {
+  left: 500px,
+  top: 104px,
+
+  texts {
+    line {
+      fill[0].color: color.role.secondary-label,
+      subrange[0].range: [0, 8],
+      subrange[0].fill[0].color: color.role.label,
+      contents: "Retrying · The model is overloaded"
+    }
+
+    note {
+      display: .visible,
+      contents: "Retrying in 12 s · attempt 3"
+    }
+  }
+
+  glyph {
+    contents: retryingGlyph
+  }
+}
+
+export needsYouLine = frame : workLine {
+  left: 500px,
+  top: 226px,
+
+  texts {
+    line {
+      fill[0].color: chat.ink.link,
+      contents: "Waiting for your answer",
+      font-style: "Medium"
+    }
+  }
+
+  glyph {
+    contents: needsYouGlyph
+  }
+}
+
+export failedLine = frame : workLine {
+  left: 500px,
+  top: 330px,
+
+  texts {
+    line {
+      fill[0].color: color.role.secondary-label,
+      subrange[0].range: [0, 6],
+      subrange[0].fill[0].color: color.role.error-ink,
+      width: 314px,
+      contents: "Failed · Connection lost. Check your network and try again."
+    }
+
+    note {
+      display: .visible,
+      contents: "Reply to retry"
+    }
+  }
+
+  glyph {
+    contents: failedGlyph
+  }
+}
+
+export staleLine = frame : workLine {
+  left: 500px,
+  top: 472px,
+
+  texts {
+    line {
+      fill[0].color: color.role.secondary-label,
+      contents: "Last seen working"
+    }
+  }
+
+  glyph {
+    opacity: 0.6,
+    contents: staleGlyph
+  }
+}
+
+// A turn that ended without failing has no glyph.
+export quietLine = frame : workLine {
+  left: 500px,
+  top: 576px,
+
+  texts {
+    line {
+      fill[0].color: color.role.secondary-label,
+      contents: "Finished without a reply"
+    }
+  }
+
+  glyph {
+    display: .none
+  }
+}
+
+// `AgentRow`: a subagent, its state, and a chevron when its chat can open.
+@variants(
+  needsYouAgent,
+  failedAgent,
+  finishedAgent,
+  retryingAgent,
+  stoppedAgent,
+  staleAgent
+)
+export agentRow = frame {
+  meta: {code: "apps/ios/src/chat/agent-group.tsx#AgentRow"},
+  left: 1000px,
+  top: 0px,
+  width: chat.box.entry,
+  min-height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [28px, 1fr, 12px],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  padding: [geo.space.tight, 0px],
+  children: [mark, texts, chevron],
+
+  mark = frame {
+    height: 18px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 18px,
+      height: 18px,
+      contents: workingGlyph
+    }
+  }
+
+  texts = frame {
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [title, status],
+
+    title = text : words.cardButton {
+      width: 100%,
+      contents: "Write the retry tests"
+    }
+
+    status = text : words.note {
+      contents: "Working · 2m",
+      subrange[0].fill[0].color: chat.ink.link,
+      subrange[0].range: [0, 7]
+    }
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: chevronRight
+  }
+}
+
+export needsYouAgent = frame : agentRow {
+  left: 1000px,
+  top: 110px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 9],
+      subrange[0].fill[0].color: chat.ink.link,
+      contents: "Needs you"
+    }
+  }
+
+  mark {
+    glyph {
+      contents: needsYouGlyph
+    }
+  }
+}
+
+export failedAgent = frame : agentRow {
+  left: 1000px,
+  top: 220px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 6],
+      subrange[0].fill[0].color: color.role.error-ink,
+      contents: "Failed in 1m 12s"
+    }
+  }
+
+  mark {
+    glyph {
+      contents: failedGlyph
+    }
+  }
+}
+
+export finishedAgent = frame : agentRow {
+  left: 1000px,
+  top: 330px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 8],
+      subrange[0].fill[0].color: color.role.success-ink,
+      contents: "Finished in 3m 40s"
+    }
+  }
+
+  mark {
+    glyph {
+      contents: finishedGlyph
+    }
+  }
+}
+
+export retryingAgent = frame : agentRow {
+  left: 1000px,
+  top: 440px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 8],
+      subrange[0].fill[0].color: color.role.warning-ink,
+      contents: "Retrying · 4m"
+    }
+  }
+
+  mark {
+    glyph {
+      contents: retryingGlyph
+    }
+  }
+}
+
+export stoppedAgent = frame : agentRow {
+  left: 1000px,
+  top: 550px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 7],
+      subrange[0].fill[0].color: color.role.secondary-label,
+      contents: "Stopped"
+    }
+  }
+
+  mark {
+    glyph {
+      contents: stoppedGlyph
+    }
+  }
+}
+
+export staleAgent = frame : agentRow {
+  left: 1000px,
+  top: 660px,
+
+  texts {
+    status {
+      subrange[0].range: [0, 17],
+      subrange[0].fill[0].color: color.role.secondary-label,
+      contents: "Last seen working"
+    }
+  }
+
+  mark {
+    glyph {
+      opacity: 0.6,
+      contents: staleGlyph
+    }
+  }
+}
+
+// `FinishedLine`: folds two or more finished subagents.
+@variants(openFinishedLine)
+export finishedLine = frame {
+  meta: {code: "apps/ios/src/chat/agent-group.tsx#FinishedLine"},
+  left: 1000px,
+  top: 770px,
+  width: chat.box.entry,
+  min-height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [28px, 1fr, 12px],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  children: [mark, label, chevron],
+
+  mark = frame {
+    height: 18px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 18px,
+      height: 18px,
+      contents: finishedGlyph
+    }
+  }
+
+  label = text : txt.content {
+    contents: "3 more finished",
+    fill[0].color: color.role.secondary-label
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: chevronDown
+  }
+}
+
+export openFinishedLine = frame : finishedLine {
+  left: 1000px,
+  top: 878px,
+
+  chevron {
+    contents: chevronUp
+  }
+}
+
+// A group of rows between the composer's insets.
+export entryGroup = frame {
+  left: 1000px,
+  top: 986px,
+  width: geo.device.width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  padding: [geo.space.slot, geo.space.turn, 0px]
+}
+
+// `SummaryLine`: where earlier context was folded into a summary.
+@variants(openSummaryLine)
+export summaryLine = frame {
+  meta: {code: "apps/ios/src/chat/summary-line.tsx#SummaryLine"},
+  left: 1500px,
+  top: 0px,
+  width: chat.box.entry,
+  min-height: chat.box.line,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  padding: [geo.space.tight, 0px],
+  children: [label, chevron],
+
+  label = text : txt.content {
+    contents: "Earlier context summarized",
+    fill[0].color: color.role.secondary-label
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: chevronDown
+  }
+}
+
+export openSummaryLine = frame : summaryLine {
+  left: 1500px,
+  top: 92px,
+
+  chevron {
+    contents: chevronUp
+  }
+}
+
+// `ToolOutput` folded to one line.
+export foldedOutput = frame {
+  meta: {code: "apps/ios/src/chat/tool-output.tsx#ToolOutput"},
+  left: 1500px,
+  top: 184px,
+  width: chat.box.entry,
+  height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [1fr, .auto],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
+  padding: [0px, geo.space.slot],
+  children: [line, show],
+
+  line = text : words.code {
+    contents: "Tests  48 passed (48)"
+  }
+
+  show = text : words.note {
+    contents: "Show output",
+    fill[0].color: chat.ink.link
+  }
+}
+
+// `ToolOutput` open: the first or last 40 lines, then a button for the rest.
+export openOutput = frame {
+  meta: {code: "apps/ios/src/chat/tool-output.tsx#ToolOutput"},
+  left: 1500px,
+  top: 292px,
+  width: chat.box.entry,
+  layout: {stack: {direction: .column}},
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [chat.box.card-inset, geo.space.slot],
+  children: [command, output, more],
+
+  command = text : words.code {
+    width: 330px,
+    contents: "$ pnpm vitest run webhook",
+    fill[0].color: color.role.secondary-label
+  }
+
+  output = text : words.code {
+    width: 330px,
+    contents: "✓ retry.test.ts (12 tests)\n✓ deliver.test.ts (36 tests)\n\nTests  48 passed (48)"
+  }
+
+  more = frame {
+    display: .none,
+    layout: {stack: {}},
+    padding: [geo.space.control, 0px, 0px],
+    children: all,
+
+    all = frame : buttons.outlineButton {
+      label {
+        contents: "Show all 212 lines"
+      }
+    }
+  }
+}
+
+// `DiffStat`: lines added and removed.
+export diffStat = text : words.code {
+  meta: {code: "apps/ios/src/changes/diff-stat.tsx#DiffStat"},
+  left: 1500px,
+  top: 466px,
+  contents: "+84 −12",
+  fill[0].color: color.role.success-ink,
+  subrange[0].fill[0].color: color.role.error-ink,
+  subrange[0].range: [4, 7]
+}
+
+// `ChangesStrip`: the turn's file changes, under the last reply.
+export changesStrip = frame {
+  meta: {code: "apps/ios/src/changes/changes-strip.tsx#ChangesStrip"},
+  left: 1500px,
+  top: 548px,
+  width: geo.device.width,
+  layout: {
+    grid: {
+      columns: [20px, 1fr, .auto, 12px],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  padding: [0px, geo.space.turn],
+  children: [glyph, label, stat, chevron],
+
+  glyph = asset {
+    width: 18px,
+    height: 18px,
+    contents: changesGlyph
+  }
+
+  label = text : words.cardButton {
+    min-height: 36px,
+    contents: "3 files changed",
+    vertical-align: .center
+  }
+
+  stat = text : diffStat {}
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: chevronRight
+  }
+}
+
+// `ToolLine` in the Activity sheet: 17pt words after a 16pt or 18pt glyph.
+export toolLine = frame {
+  meta: {code: "apps/ios/src/chat/run-sheet-row.tsx#RunSheetRow"},
+  left: 1500px,
+  top: 648px,
+  width: 100%,
+  min-height: chat.box.sheet-line,
+  layout: {
+    grid: {
+      columns: [18px, 1fr, .auto, .auto],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  children: [glyph, label, stat, chevron],
+
+  glyph = asset {
+    width: 18px,
+    height: 18px,
+    contents: toolGlyph,
+    sizing: .fit
+  }
+
+  label = text : txt.body {
+    contents: "Read retry.ts",
+    fill[0].color: color.role.secondary-label,
+    subrange[0].fill[0].color: color.role.label,
+    subrange[0].range: [5, 13]
+  }
+
+  stat = text : diffStat {
+    display: .none
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    display: .none,
+    contents: chevronRight
+  }
+}
+
+// `ParentMessage`: what the parent agent asked, in a subagent's chat.
+export parentMessage = frame {
+  meta: {code: "apps/ios/src/chat/parent-message.tsx#ParentMessage"},
+  left: 0px,
+  top: 1006px,
+  width: geo.device.width,
+  layout: {stack: {}},
+  padding: [geo.space.slot, 56px, 0px, geo.space.turn],
+  children: card,
+
+  card = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch, item-gap: 2px}},
+    fill: chat.surface.quiet,
+    corner-radius: geo.radii.bubble,
+    corner-smoothing: 0.6,
+    padding: [geo.space.control, geo.space.gutter, geo.space.slot],
+    children: [from, body],
+
+    from = text : words.note {
+      contents: "Add webhook retries asks"
+    }
+
+    body = text : txt.body {
+      width: 100%,
+      contents: "Write tests for the retry schedule. Cover the waits, the fifth failure and a success on the third try."
+    }
+  }
+}
+
+// The state at the leading end of `SubagentBar`. The words wrap to two lines beside two buttons.
+export barStatus = frame {
+  meta: {code: "apps/ios/src/chat/subagent-bar.tsx#SubagentBar"},
+  left: 500px,
+  top: 680px,
+  width: 100%,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  children: [glyph, body],
+
+  glyph = asset {
+    width: 16px,
+    height: 16px,
+    contents: workingGlyph,
+    sizing: .fit
+  }
+
+  body = text : txt.content {
+    contents: "Working · 2m 14s",
+    fill[0].color: color.role.secondary-label,
+    subrange[0].fill[0].color: chat.ink.link,
+    subrange[0].range: [0, 7]
+  }
+}
+
+// `Bar`: a row of the dock.
+export dockBar = frame {
+  meta: {code: "apps/ios/src/ui/layout.tsx#Bar"},
+  left: 500px,
+  top: 764px,
+  width: geo.device.width,
+  layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  padding: [geo.space.control, geo.space.gutter]
+}

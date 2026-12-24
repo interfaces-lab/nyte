@@ -1,0 +1,261 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/type.elyx" as typo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as words
+import "icons/sf/transcript-code-copy.png" as copyGlyph
+
+// A file, agent or skill link: a capsule in the line.
+@variants(skillPill, busyPill)
+export linkPill = frame {
+  meta: {code: "apps/ios/src/chat/markdown-style.ts#markdownStyle"},
+  left: 0px,
+  top: 0px,
+  layout: {stack: {}},
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.glyph-label],
+  children: label,
+
+  label = text : txt.body {
+    contents: "retry.ts",
+    fill[0].color: chat.ink.link
+  }
+}
+
+export skillPill = frame : linkPill {
+  left: 0px,
+  top: 88px,
+
+  label {
+    fill[0].color: color.role.warning-ink,
+    contents: "deploy"
+  }
+}
+
+// The link that is loading into Quick Look.
+export busyPill = frame : linkPill {
+  left: 0px,
+  top: 176px,
+
+  label {
+    fill[0].color: color.role.tertiary-label
+  }
+}
+
+// `code` inside a sentence.
+export inlineCode = frame {
+  left: 0px,
+  top: 264px,
+  layout: {stack: {}},
+  fill: chat.surface.button,
+  corner-radius: 4px,
+  padding: [1px, geo.space.tight],
+  children: label,
+
+  label = text : words.code {
+    contents: "failed_at",
+    font-size: chat.scale.mono,
+    line-height: chat.scale.mono-leading
+  }
+}
+
+// One line of a paragraph that holds a capsule or code between its words.
+export mixedLine = frame {
+  left: 0px,
+  top: 351px,
+  height: 24px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.tight}},
+  children: before,
+
+  before = text : txt.body {
+    contents: "The schedule is in"
+  }
+}
+
+// A list item: the marker in the 16pt margin.
+export listItem = frame {
+  left: 0px,
+  top: 439px,
+  width: chat.box.entry,
+  layout: {
+    grid: {
+      columns: [.auto, 1fr],
+      column-gap: geo.space.control,
+      justify-items: .stretch
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [mark, words],
+
+  mark = text : txt.body {
+    contents: "•",
+    fill[0].color: color.role.secondary-label
+  }
+
+  words = text : txt.body {
+    width: 100%,
+    contents: "Waits grow from 1 second to 10 minutes."
+  }
+}
+
+// A fenced code block: the library's header, then the code.
+export codeBlock = frame {
+  left: 500px,
+  top: 0px,
+  width: chat.box.entry,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: chat.surface.button,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: geo.radii.code,
+  overflow: .clip,
+  padding: [10px, 0px, geo.space.slot],
+  children: [header, rule, body],
+
+  header = frame {
+    width: 100%,
+    height: 20px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [0px, geo.space.slot],
+    children: [language, copy],
+
+    language = text {
+      opacity: 0.6,
+      fill: color.role.label,
+      contents: "ts",
+      font-size: 11,
+      font-family: typo.family.sans,
+      font-style: "Medium",
+      line-height: 1.273
+    }
+
+    copy = asset {
+      width: 12px,
+      height: 14px,
+      opacity: 0.6,
+      contents: copyGlyph
+    }
+  }
+
+  rule = frame {
+    width: 100%,
+    height: 1px,
+    fill: chat.surface.code-rule
+  }
+
+  body = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [geo.space.control, geo.space.slot, 0px],
+    children: code,
+
+    code = text : words.code {
+      contents: "const WAITS = [1, 5, 30, 120, 600];\n\nexport function nextTry(tries: number) {\n  return WAITS[tries] ?? \"failed\";\n}",
+      subrange[0].fill[0].color: chat.ink.code-keyword,
+      subrange[0].range: [0, 5],
+      subrange[10].fill[0].color: chat.ink.code-string,
+      subrange[10].range: [103, 111],
+      subrange[1].fill[0].color: chat.ink.code-number,
+      subrange[1].range: [15, 16],
+      subrange[2].fill[0].color: chat.ink.code-number,
+      subrange[2].range: [18, 19],
+      subrange[3].fill[0].color: chat.ink.code-number,
+      subrange[3].range: [21, 23],
+      subrange[4].fill[0].color: chat.ink.code-number,
+      subrange[4].range: [25, 28],
+      subrange[5].fill[0].color: chat.ink.code-number,
+      subrange[5].range: [30, 33],
+      subrange[6].fill[0].color: chat.ink.code-keyword,
+      subrange[6].range: [37, 52],
+      subrange[7].fill[0].color: chat.ink.code-function,
+      subrange[7].range: [53, 60],
+      subrange[8].fill[0].color: chat.ink.code-function,
+      subrange[8].range: [68, 74],
+      subrange[9].fill[0].color: chat.ink.code-keyword,
+      subrange[9].range: [80, 86]
+    }
+  }
+}
+
+// One row of a table.
+export tableRow = frame {
+  left: 500px,
+  top: 377px,
+  width: 100%,
+  layout: {
+    grid: {columns: [90px, 1fr], justify-items: .stretch, align-items: .center}
+  },
+  border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+  children: [name, value],
+
+  name = frame {
+    layout: {stack: {}},
+    border: {color: color.role.divider, width: 0.5px, sides: .right},
+    padding: [geo.space.control, geo.space.slot],
+    children: label,
+
+    label = text : txt.content {
+      contents: "1"
+    }
+  }
+
+  value = frame {
+    layout: {stack: {}},
+    padding: [geo.space.control, geo.space.slot],
+    children: label,
+
+    label = text : txt.content {
+      contents: "1 second"
+    }
+  }
+}
+
+// A table: 15pt cells between hairlines.
+export replyTable = frame {
+  left: 500px,
+  top: 205px,
+  width: chat.box.entry,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: chat.surface.quiet,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: geo.radii.code,
+  overflow: .clip,
+  children: [header, first, last],
+
+  header = frame : tableRow {
+    name {
+      label {
+        fill[0].color: color.role.secondary-label,
+        contents: "Try",
+        font-style: "Semibold"
+      }
+    }
+
+    value {
+      label {
+        fill[0].color: color.role.secondary-label,
+        contents: "Waits",
+        font-style: "Semibold"
+      }
+    }
+  }
+
+  first = frame : tableRow {}
+
+  last = frame : tableRow {
+    border[0].visible: .false,
+
+    name {
+      label {
+        contents: "5"
+      }
+    }
+
+    value {
+      label {
+        contents: "10 minutes"
+      }
+    }
+  }
+}

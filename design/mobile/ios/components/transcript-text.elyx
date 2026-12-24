@@ -1,0 +1,65 @@
+use "fonts/SFNS.ttf"
+
+import "tokens/color.elyx" as color
+import "tokens/type.elyx" as typo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+
+// NDS `Text size="base" tone="secondary"`: notes, markers and status lines.
+export note = text : txt.meta {
+  left: 0px,
+  top: 0px,
+  contents: "Queued after this run",
+  fill[0].color: color.role.secondary-label
+}
+
+// `textStyles.code`: 13pt Menlo.
+export code = text {
+  left: 0px,
+  top: 82px,
+  fill: color.role.label,
+  contents: "pnpm vitest run webhook",
+  font-size: chat.scale.code,
+  font-family: chat.face.mono,
+  font-style: "Regular",
+  line-height: chat.scale.menlo-leading
+}
+
+// `textStyles.cardButton`: 15pt medium.
+export cardButton = text {
+  left: 0px,
+  top: 164px,
+  fill: color.role.label,
+  contents: "Compact chat",
+  font-size: typo.size.content,
+  font-family: typo.family.sans,
+  font-style: "Medium",
+  line-height: typo.leading.content,
+  letter-spacing: typo.tracking.content
+}
+
+// `typeScale.sheetTitle`: a first-level heading in a reply, 22pt semibold.
+export heading = text {
+  left: 0px,
+  top: 248px,
+  fill: color.role.label,
+  contents: "Webhook retries",
+  font-size: chat.scale.heading,
+  font-family: typo.family.sans,
+  font-style: "Semibold",
+  line-height: chat.scale.heading-leading,
+  letter-spacing: -1%
+}
+
+// `typeScale.readingSection`: a second-level heading in a reply, 20pt semibold.
+export section = text {
+  left: 0px,
+  top: 340px,
+  fill: color.role.label,
+  contents: "What changed",
+  font-size: chat.scale.section,
+  font-family: typo.family.sans,
+  font-style: "Semibold",
+  line-height: chat.scale.section-leading,
+  letter-spacing: -1%
+}

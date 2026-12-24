@@ -1,0 +1,533 @@
+import "tokens/color.elyx" as color
+import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-button-stop.png" as buttonStopIcon
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "icons/sf/transcript-status-working.png" as statusWorkingIcon
+import "components/transcript-panels.elyx" as panels
+import "icons/transcript-lock.svg" as lockPicture
+import "icons/sf/transcript-button-arrow-down-link.png" as buttonArrowDownLinkIcon
+import "icons/sf/transcript-button-parent.png" as buttonParentIcon
+import "icons/sf/transcript-unavailable-chat.png" as unavailableChatIcon
+import "screens/chat/chat-options-menu.elyx" as optionsBoard
+
+// A chat: the transcript under a glass header, and the composer in the dock.
+export loaded = frame : chatkit.chatScreen {
+  doc: "A chat with its reply.",
+  meta: {
+    actions: "chat.back-swipe chat.back-key",
+    code: "apps/ios/src/chat/chat-screen.tsx#ChatScreen",
+    surface: "ios-chat/Chat screen"
+  },
+  left: 0px,
+  top: 0px,
+
+  transcript {
+    bottom: 94px,
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask),
+      insert(changes, after = answer),
+      insert(second, after = changes),
+      insert(summary, after = second),
+      insert(third, after = summary),
+      insert(reply, after = third)
+    ],
+    top: .nil
+  }
+
+  topBar {
+    options {
+      connections[0].target: optionsBoard.menuOpen,
+      meta: {actions: "chat.options", surface: "ios-chat/Chat screen"}
+    }
+
+    back {
+      meta: {actions: "chat.back", surface: "ios-chat/Chat screen"}
+    }
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  changes = frame : rows.changesStrip {
+    padding-top: 12px
+  }
+
+  second = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Show the wait before each try in the delivery log too."
+      }
+    }
+  }
+
+  summary = frame : rows.replyText {
+    words {
+      contents: "The waits live in retry.ts as one list, so a change to the schedule is a change to one line. The queue worker and the manual replay both read it, and the tests cover each wait.\n\nDelivery logs keep the status code and the first 200 characters of the answer."
+    }
+  }
+
+  third = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "And the console?"
+      }
+    }
+  }
+
+  reply = frame : rows.replyText {
+    words {
+      contents: "Each log row now says when the next try runs, such as “Next try in 30 s”. A failed event says “No more tries”."
+    }
+  }
+}
+
+scrolledAway = frame : loaded {
+  doc: "Scrolled up: Jump to latest shows over the composer.",
+  left: 702px,
+  top: 0px,
+  overrides: [insert(jump, after = chatkit.chatScreen.homeIndicator)],
+
+  transcript {
+    top: 0px,
+    bottom: .nil,
+    overrides: [
+      insert(older, after = loaded.time),
+      insert(cause, after = older)
+    ]
+  }
+
+  older = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Why do some webhooks never arrive?"
+      }
+    }
+  }
+
+  cause = frame : rows.replyText {
+    words {
+      contents: "The sender drops an event after one failed request, and nothing tries it again."
+    }
+  }
+
+  jump = frame : buttons.discPill {
+    meta: {actions: "chat.jump-latest", surface: "ios-chat/Chat screen"},
+    left: 179px,
+    top: 732px
+  }
+}
+
+asking = frame : loaded {
+  doc: "Scrolled up while an ask card waits at the end: the button says so.",
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(answerButton, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(older, after = loaded.time),
+      insert(cause, after = older)
+    ],
+    top: 0px,
+    bottom: .nil
+  }
+
+  older = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Why do some webhooks never arrive?"
+      }
+    }
+  }
+
+  cause = frame : rows.replyText {
+    words {
+      contents: "The sender drops an event after one failed request, and nothing tries it again."
+    }
+  }
+
+  answerButton = frame : buttons.glassPill {
+    meta: {actions: "chat.answer-question", surface: "ios-chat/Chat screen"},
+    left: 121px,
+    top: 732px,
+
+    glass {
+      fill[0].color: chat.surface.glass-prominent,
+
+      label {
+        fill[0].color: chat.ink.link,
+        contents: "Answer question"
+      }
+
+      glyph {
+        width: 18px,
+        height: 19px,
+        contents: buttonArrowDownLinkIcon
+      }
+    }
+  }
+}
+
+loading = frame : chatkit.chatScreen {
+  doc: "No snapshot yet. The spinner shows after a second, and VoiceOver says “Loading chat”.",
+  left: 2106px,
+  top: 0px,
+  overrides: [insert(wait, after = chatkit.chatScreen.homeIndicator)],
+
+  wait = asset : buttons.spinner {
+    left: 191px,
+    top: 427px,
+    width: 20px,
+    height: 20px
+  }
+}
+
+loadError = frame : chatkit.chatScreen {
+  doc: "The server refused the chat. Its message shows as it came.",
+  left: 2808px,
+  top: 0px,
+  overrides: [
+    insert(failure, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  failure = frame : panels.unavailable {
+    left: 16px,
+    top: 390px,
+
+    glyphSlot {
+      glyph {
+        width: 64px,
+        height: 57px,
+        contents: unavailableChatIcon
+      }
+    }
+
+    action {
+      display: .none
+    }
+
+    title {
+      contents: "Couldn't load this chat"
+    }
+
+    description {
+      contents: "The host returned an error: database is locked"
+    }
+  }
+}
+
+offline = frame : chatkit.chatScreen {
+  doc: "The iPhone has no connection and this chat was never saved on it.",
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(empty, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  empty = frame : panels.offlineState {
+    left: 0px,
+    top: 330px
+  }
+}
+
+hostAway = frame : offline {
+  doc: "The iPhone is online and the host is not.",
+  left: 0px,
+  top: 1100px,
+
+  empty {
+    detail {
+      contents: "Nyte will reconnect when MacBook Pro is back on Tailscale."
+    }
+  }
+}
+
+signIn = frame : chatkit.chatScreen {
+  doc: "Tailscale needs a sign-in before the host can be reached.",
+  left: 702px,
+  top: 1100px,
+  overrides: [
+    insert(empty, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  empty = frame : panels.offlineState {
+    left: 0px,
+    top: 304px,
+
+    action {
+      button {
+        meta: {actions: "chat.offline-sign-in", surface: "ios-chat/Chat screen"}
+      }
+
+      display: .visible
+    }
+
+    picture {
+      width: 216px,
+      height: 144px,
+      contents: lockPicture
+    }
+
+    title {
+      contents: "Connect through Nyte"
+    }
+
+    detail {
+      contents: "Sign in with the Tailscale account used on MacBook Pro. No separate VPN app is needed."
+    }
+  }
+}
+
+startTailscale = frame : signIn {
+  doc: "Tailscale stopped inside Nyte.",
+  left: 1404px,
+  top: 1100px,
+
+  empty {
+    action {
+      button {
+        meta: {
+          actions: "chat.offline-start-tailscale",
+          surface: "ios-chat/Chat screen"
+        },
+
+        label {
+          contents: "Start Tailscale"
+        }
+      }
+    }
+
+    title {
+      contents: "Tailscale stopped"
+    }
+
+    detail {
+      contents: "Nyte can’t reach MacBook Pro until Tailscale runs again. Your saved chats stay readable."
+    }
+  }
+}
+
+approval = frame : signIn {
+  doc: "The tailnet waits for its admin. There is nothing to press.",
+  left: 2106px,
+  top: 1100px,
+
+  empty {
+    action {
+      display: .none
+    }
+
+    title {
+      contents: "Waiting for your admin"
+    }
+
+    detail {
+      contents: "Ask your Tailscale admin to approve this iPhone. Nyte will connect automatically."
+    }
+  }
+}
+
+offlineSaved = frame : loaded {
+  doc: "The host is gone and the transcript was saved: it stays readable, and the composer says Offline.",
+  left: 2808px,
+  top: 1100px,
+
+  dock {
+    composer {
+      capsule {
+        placeholder {
+          contents: "Offline"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [insert(stale, after = loaded.reply)]
+  }
+
+  stale = frame : rows.staleLine {}
+}
+
+starting = frame : chatkit.chatScreen {
+  doc: "Sent from New agent and not delivered yet. The chat has no title, so the header has none.",
+  left: 3510px,
+  top: 1100px,
+
+  transcript {
+    overrides: [insert(ask, after = .nil)]
+  }
+
+  topBar {
+    title {
+      display: .hidden
+    }
+  }
+
+  ask = frame : rows.sendingMessage {}
+}
+
+export subagentChat = frame : chatkit.chatScreen {
+  doc: "A subagent’s chat: the Subagent bar replaces the composer.",
+  left: 0px,
+  top: 2200px,
+
+  topBar {
+    title {
+      name {
+        contents: "Write the retry tests"
+      }
+    }
+  }
+
+  dock {
+    overrides: [
+      insert(agentBar, after = .nil),
+      remove(chatkit.chatScreen.dock.composer)
+    ]
+  }
+
+  transcript {
+    overrides: [
+      insert(brief, after = .nil),
+      insert(answer, after = brief),
+      insert(work, after = answer)
+    ]
+  }
+
+  brief = frame : rows.parentMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "I’ll start with the waits, then cover a success on the third try."
+    }
+  }
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        subrange[0].range: [0, 7],
+        contents: "Editing retry.test.ts · 2m"
+      }
+    }
+  }
+
+  agentBar = frame : rows.dockBar {
+    overrides: [
+      insert(status, after = .nil),
+      insert(stop, after = status),
+      insert(parent, after = stop)
+    ],
+
+    status = frame : rows.barStatus {
+      body {
+        subrange[0].range: [0, 7],
+        subrange[0].fill[0].color: chat.ink.link,
+        width: 94px,
+        contents: "Working · 2m 14s"
+      }
+
+      glyph {
+        contents: statusWorkingIcon
+      }
+    }
+
+    stop = frame : buttons.glassPill {
+      glass {
+        glyph {
+          width: 18px,
+          height: 17px,
+          contents: buttonStopIcon
+        }
+
+        label {
+          contents: "Stop"
+        }
+      }
+    }
+
+    parent = frame : buttons.glassPill {
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
+      connections[0].target: loaded,
+
+      glass {
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: buttonParentIcon
+        }
+
+        label {
+          contents: "Open Parent"
+        }
+      }
+    }
+  }
+}
+
+reduceTransparency = frame : loaded {
+  doc: "Reduce Transparency is on: the header strip is solid paper to the bar’s lower edge, and glass becomes a plain raised fill.",
+  left: 702px,
+  top: 2200px,
+
+  topBar {
+    options {
+      fill[0].color: color.role.paper
+    }
+
+    title {
+      fill[0].color: color.role.paper
+    }
+
+    back {
+      fill[0].color: color.role.paper
+    }
+  }
+
+  dock {
+    fill[0].color: color.role.paper,
+
+    composer {
+      capsule {
+        fill[0].color: color.role.paper
+      }
+    }
+
+    filter[0].visible: .false
+  }
+
+  topEdge {
+    fill[0].color: color.role.paper,
+    height: chat.box.header,
+    filter[0].visible: .false
+  }
+}

@@ -1,0 +1,193 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/glass.elyx" as glass
+import "components/transcript-text.elyx" as wording
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+import "components/transcript-canvas.elyx" as canvas
+import "icons/sf/transcript-system-back.png" as systemBackIcon
+import "icons/sf/transcript-system-forward.png" as systemForwardIcon
+import "icons/sf/transcript-system-page.png" as systemPageIcon
+import "icons/sf/transcript-system-reload.png" as systemReloadIcon
+import "icons/sf/transcript-system-safari.png" as systemSafariIcon
+import "icons/sf/transcript-system-share.png" as systemShareIcon
+import "screens/chat/reply.elyx" as replyBoard
+
+// A page the host serves on its own localhost, in Safari’s view.
+export showing = frame : chatkit.chatScreen {
+  doc: "Traffic goes through Nyte’s connection to the host. Done ends it.",
+  meta: {
+    code: "apps/ios/src/computers/forwarded-page.ts#openForwardedPage",
+    surface: "ios-chat/Forwarded page"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(page, after = chatkit.chatScreen.homeIndicator),
+    insert(address, after = page),
+    insert(done, after = address),
+    insert(tools, after = done),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  page = frame {
+    left: 0px,
+    top: 116px,
+    width: 402px,
+    height: 700px,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.gutter
+      }
+    },
+    padding: [geo.space.turn, geo.space.gutter],
+    children: [title, lead, drawing],
+
+    title = text : wording.heading {
+      contents: "Webhooks"
+    }
+
+    lead = text : txt.content {
+      width: 100%,
+      contents: "Every failed delivery and when it tries again.",
+      fill[0].color: color.role.secondary-label
+    }
+
+    drawing = frame : canvas.sampleCanvas {
+      width: 370px,
+      corner-radius: geo.radii.code,
+      border[0].color: color.role.divider
+    }
+  }
+
+  address = frame {
+    left: 88px,
+    top: 62px,
+    width: 298px,
+    height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    fill: chat.surface.alert-field,
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.space.slot],
+    children: [page, host, reload],
+
+    page = asset {
+      width: 19px,
+      height: 17px,
+      contents: systemPageIcon
+    }
+
+    host = text : txt.content {
+      contents: "localhost"
+    }
+
+    reload = asset {
+      width: 17px,
+      height: 19px,
+      contents: systemReloadIcon
+    }
+  }
+
+  done = frame : glass.glassDisc {
+    meta: {actions: "forwarded-page.done", surface: "ios-chat/Forwarded page"},
+    left: 12px,
+    top: 62px,
+    width: 68px,
+    height: 44px,
+    connections[0].target: replyBoard.links,
+    overrides: [insert(label, after = .nil), remove(glass.glassDisc.glyph)],
+
+    label = text : txt.buttonLabel {
+      contents: "Done"
+    }
+  }
+
+  tools = frame : glass.glassDisc {
+    left: 16px,
+    top: 792px,
+    width: 370px,
+    height: 48px,
+    padding-left: geo.space.sheet,
+    padding-right: geo.space.sheet,
+    layout.stack.justify-content: .space-between,
+    overrides: [
+      insert(before, after = .nil),
+      insert(next, after = before),
+      insert(share, after = next),
+      insert(safari, after = share),
+      remove(glass.glassDisc.glyph)
+    ],
+
+    before = asset {
+      width: 14px,
+      height: 20px,
+      contents: systemBackIcon
+    }
+
+    next = asset {
+      width: 14px,
+      height: 20px,
+      contents: systemForwardIcon
+    }
+
+    share = asset {
+      width: 20px,
+      height: 25px,
+      contents: systemShareIcon
+    }
+
+    safari = asset {
+      width: 23px,
+      height: 23px,
+      contents: systemSafariIcon
+    }
+  }
+}
+
+failed = frame : chatkit.chatScreen {
+  doc: "The page didn’t open.",
+  left: 702px,
+  top: 0px,
+  overrides: [insert(failure, after = chatkit.chatScreen.homeIndicator)],
+
+  transcript {
+    overrides: [insert(ask, after = .nil), insert(answer, after = ask)]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Can I see the page?"
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "The console runs at localhost:5173."
+    }
+  }
+
+  failure = frame : panels.toastCard {
+    left: 16px,
+    top: 702px,
+
+    texts {
+      title {
+        contents: "Couldn't open localhost:5173"
+      }
+
+      reason {
+        contents: "Couldn’t reach your Mac. Check that Tailscale is on and the Mac is awake."
+      }
+    }
+  }
+}

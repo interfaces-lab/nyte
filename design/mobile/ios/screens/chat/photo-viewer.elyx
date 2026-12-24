@@ -1,0 +1,714 @@
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-media.elyx" as media
+import "icons/sf/transcript-button-night-xmark.png" as buttonNightXmarkIcon
+import "icons/sf/transcript-button-night-save.png" as buttonNightSaveIcon
+import "icons/sf/transcript-button-night-saved.png" as buttonNightSavedIcon
+import "icons/sf/transcript-button-night-share.png" as buttonNightShareIcon
+import "icons/sf/transcript-night-photo-failed.png" as nightPhotoFailedIcon
+import "screens/chat/user-message.elyx" as userMessageBoard
+import "screens/chat/photo-permission-alert.elyx" as permissionBoard
+import "screens/chat/photo-failure-alert.elyx" as failureBoard
+
+// A photo, full screen. It grows out of its thumbnail and is always dark.
+export many = frame : chatkit.chatScreen {
+  doc: "The first of two photos. Swipe to turn the page, pull down to close, and tap to hide the buttons.",
+  meta: {
+    actions: "photo-viewer.toggle-chrome photo-viewer.double-tap photo-viewer.pinch photo-viewer.pan photo-viewer.page photo-viewer.dismiss photo-viewer.adjust photo-viewer.escape",
+    code: "apps/ios/src/chat/photo-viewer.tsx#PhotoViewer",
+    surface: "ios-chat/Photo viewer"
+  },
+  left: 0px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(close, after = photo),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  statusBar {
+    doc: "The viewer doesn’t set the status bar, so in light appearance its ink stays dark over the dark screen."
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 0px,
+    top: 169px,
+    width: 402px,
+    height: 536px,
+
+    sun {
+      height: 12%
+    }
+  }
+
+  close = frame : media.nightDisc {
+    meta: {actions: "photo-viewer.close", surface: "ios-chat/Photo viewer"},
+    left: 12px,
+    top: 70px,
+    connections[0].target: userMessageBoard.sent
+  }
+
+  share = frame : media.nightDisc {
+    meta: {actions: "photo-viewer.share", surface: "ios-chat/Photo viewer"},
+    left: 294px,
+    top: 70px,
+    connections[0].target: failureBoard.shareFailed,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    meta: {actions: "photo-viewer.save", surface: "ios-chat/Photo viewer"},
+    left: 346px,
+    top: 70px,
+    connections[0].target: permissionBoard.permission,
+    connections[1].target: failureBoard.saveFailed,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+export one = frame : chatkit.chatScreen {
+  doc: "One photo from a reply. It has no page to turn.",
+  left: 702px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(close, after = photo),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 0px,
+    top: 286px,
+    width: 402px,
+    height: 302px,
+
+    sun {
+      height: 21.3%
+    }
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+paging = frame : chatkit.chatScreen {
+  doc: "Between two pages. Photos keep 20 pt apart.",
+  left: 1404px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(next, after = photo),
+    insert(close, after = next),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: -180px,
+    top: 169px,
+    width: 402px,
+    height: 536px,
+
+    sun {
+      height: 12%
+    }
+  }
+
+  next = frame : media.seaPhoto {
+    left: 242px,
+    top: 169px,
+    width: 402px,
+    height: 536px
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+chromeHidden = frame : chatkit.chatScreen {
+  doc: "A tap hides the buttons.",
+  left: 2106px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 0px,
+    top: 169px,
+    width: 402px,
+    height: 536px,
+
+    sun {
+      height: 12%
+    }
+  }
+}
+
+zoomed = frame : chatkit.chatScreen {
+  doc: "A double tap zooms to 2.5 times at the finger.",
+  left: 2808px,
+  top: 0px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(close, after = photo),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: -420px,
+    top: -300px,
+    width: 1005px,
+    height: 1340px,
+
+    sun {
+      height: 12%
+    }
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+dragging = frame : chatkit.chatScreen {
+  doc: "Pulling down shrinks the photo and fades the dark away over the chat.",
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(veil, after = chatkit.chatScreen.homeIndicator),
+    insert(photo, after = veil),
+    move(chatkit.chatScreen.statusBar, after = photo),
+    move(chatkit.chatScreen.homeIndicator, after = chatkit.chatScreen.statusBar)
+  ],
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {
+    overrides: [insert(first, after = .nil), insert(second, after = first)],
+
+    bubble {
+      words {
+        contents: "These two came from the console."
+      }
+    }
+
+    first = frame : media.dawnPhoto {
+      opacity: 0
+    }
+
+    second = frame : media.seaPhoto {
+      corner-radius: geo.radii.bubble,
+      corner-smoothing: 0.6
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Both screens show the same event. The first one was read before the retry landed."
+    }
+  }
+
+  veil = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    fill: opacity(chat.night.paper, 55%)
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 52px,
+    top: 330px,
+    width: 322px,
+    height: 429px,
+
+    sun {
+      height: 12%
+    }
+  }
+}
+
+loading = frame : chatkit.chatScreen {
+  doc: "The full photo isn’t here yet, so there is nothing to share or save.",
+  left: 0px,
+  top: 1100px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(wait, after = .nil),
+    insert(close, after = wait),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  wait = asset : buttons.spinner {
+    left: 191px,
+    top: 427px,
+    width: 20px,
+    height: 20px,
+    fill[0].color: chat.night.secondary-label
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+    opacity: chat.opacity.disabled,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+    opacity: chat.opacity.disabled,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+failed = frame : chatkit.chatScreen {
+  doc: "iOS can’t draw this file.",
+  left: 702px,
+  top: 1100px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(broken, after = .nil),
+    insert(close, after = broken),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  broken = asset {
+    left: 191px,
+    top: 427px,
+    width: 20px,
+    height: 20px,
+    contents: nightPhotoFailedIcon
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+saving = frame : chatkit.chatScreen {
+  doc: "Save was pressed.",
+  left: 1404px,
+  top: 1100px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(close, after = photo),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 0px,
+    top: 169px,
+    width: 402px,
+    height: 536px,
+
+    sun {
+      height: 12%
+    }
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+    opacity: chat.opacity.disabled,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 23px,
+        contents: buttonNightSaveIcon
+      }
+    }
+  }
+}
+
+saved = frame : chatkit.chatScreen {
+  doc: "Saved to Photos. The button stays off for this photo.",
+  left: 2106px,
+  top: 1100px,
+  fill[0].color: chat.night.paper,
+  overrides: [
+    insert(photo, after = .nil),
+    insert(close, after = photo),
+    insert(share, after = close),
+    insert(save, after = share),
+    remove(chatkit.chatScreen.topBar),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  homeIndicator {
+    bar {
+      fill[0].color: chat.night.system
+    }
+  }
+
+  photo = frame : media.dawnPhoto {
+    left: 0px,
+    top: 169px,
+    width: 402px,
+    height: 536px,
+
+    sun {
+      height: 12%
+    }
+  }
+
+  close = frame : media.nightDisc {
+    left: 12px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: buttonNightXmarkIcon
+      }
+    }
+  }
+
+  share = frame : media.nightDisc {
+    left: 294px,
+    top: 70px,
+
+    glass {
+      glyph {
+        width: 20px,
+        height: 24px,
+        contents: buttonNightShareIcon
+      }
+    }
+  }
+
+  save = frame : media.nightDisc {
+    left: 346px,
+    top: 70px,
+    opacity: chat.opacity.disabled,
+
+    glass {
+      glyph {
+        width: 19px,
+        height: 18px,
+        contents: buttonNightSavedIcon
+      }
+    }
+  }
+}

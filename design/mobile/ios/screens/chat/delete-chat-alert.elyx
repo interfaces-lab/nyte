@@ -1,0 +1,132 @@
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+
+// Delete Chat in the chat’s options.
+export deleteOpen = frame : chatkit.chatScreen {
+  doc: "Delete leaves the chat’s screen.",
+  meta: {
+    code: "apps/ios/src/inbox/session-actions.ts#useSessionActions",
+    surface: "ios-chat/Delete chat alert"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = chatkit.chatScreen.homeIndicator),
+    insert(alert, after = dim),
+    move(chatkit.chatScreen.statusBar, after = alert),
+    move(chatkit.chatScreen.homeIndicator, after = chatkit.chatScreen.statusBar)
+  ],
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask),
+      insert(changes, after = answer)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  changes = frame : rows.changesStrip {
+    padding-top: 12px
+  }
+
+  dim = frame : chatkit.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  alert = frame : panels.alertPanel {
+    left: 51px,
+    top: 362px,
+
+    buttons {
+      cancel {
+        meta: {
+          actions: "delete-chat.cancel",
+          surface: "ios-chat/Delete chat alert"
+        }
+      }
+
+      confirm {
+        meta: {
+          actions: "delete-chat.confirm",
+          surface: "ios-chat/Delete chat alert"
+        }
+      }
+    }
+  }
+}
+
+refused = frame : chatkit.chatScreen {
+  doc: "The host is away: the alert never opens, and a toast says why.",
+  left: 702px,
+  top: 0px,
+  overrides: [insert(failure, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    composer {
+      capsule {
+        placeholder {
+          contents: "Offline"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask),
+      insert(changes, after = answer)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  changes = frame : rows.changesStrip {
+    padding-top: 12px
+  }
+
+  failure = frame : panels.toastCard {
+    left: 16px,
+    top: 714px,
+
+    texts {
+      title {
+        contents: "Couldn't delete"
+      }
+
+      reason {
+        contents: "MacBook Pro isn’t connected."
+      }
+    }
+  }
+}

@@ -1,0 +1,228 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as words
+import "icons/transcript-loader.svg" as loader
+import "icons/sf/transcript-compact.png" as compactGlyph
+import "icons/sf/transcript-button-stop.png" as stopGlyph
+import "icons/sf/transcript-button-arrow-down.png" as downGlyph
+import "icons/sf/transcript-pill-agents.png" as agentsGlyph
+import "icons/sf/transcript-pill-chevron.png" as pillChevron
+
+// `Loader`: a quarter arc turning on a faint ring, once every 0.8 s.
+export spinner = asset {
+  meta: {code: "apps/ios/src/ui/loader.tsx#Loader"},
+  left: 0px,
+  top: 0px,
+  width: 12px,
+  height: 12px,
+  fill: color.role.secondary-label,
+  contents: loader
+}
+
+// `Button` at size md: 44pt high, 15pt label.
+@variants(solidButton, ghostButton)
+export outlineButton = frame {
+  meta: {code: "apps/ios/src/ui/button.tsx#Button"},
+  left: 0px,
+  top: 76px,
+  height: geo.sizes.target,
+  layout: {
+    stack: {
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  fill: color.role.grouped-card,
+  border: color.role.quiet-rule,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.sheet],
+  children: [busy, glyph, label],
+
+  busy = asset : spinner {
+    width: 16px,
+    height: 16px,
+    display: .none,
+    fill[0].color: color.role.label
+  }
+
+  glyph = asset {
+    width: 14px,
+    height: 14px,
+    display: .none,
+    contents: compactGlyph
+  }
+
+  label = text : words.cardButton {
+    contents: "Decline"
+  }
+}
+
+// The card's main action, in the strongest ink.
+export solidButton = frame : outlineButton {
+  left: 200px,
+  top: 0px,
+  border[0].visible: .false,
+  fill[0].color: chat.surface.strong,
+
+  busy {
+    fill[0].color: chat.ink.on-strong
+  }
+
+  label {
+    fill[0].color: chat.ink.on-strong,
+    contents: "Send Answer",
+    font-style: "Semibold"
+  }
+}
+
+export ghostButton = frame : outlineButton {
+  left: 400px,
+  top: 0px,
+  border[0].visible: .false,
+  fill[0].visible: .false,
+
+  label {
+    contents: "Dismiss"
+  }
+}
+
+// `GlassButton`: 36pt of glass in a 44pt target, body semibold.
+@variants(largerPill, menuPill, discPill)
+export glassPill = frame {
+  meta: {code: "apps/ios/src/ui/glass-button.tsx#GlassButton"},
+  left: 0px,
+  top: 184px,
+  height: geo.sizes.target,
+  min-width: geo.sizes.target,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  children: glass,
+
+  glass = frame {
+    height: chat.box.pill,
+    layout: {
+      stack: {
+        justify-content: .center,
+        align-items: .center,
+        item-gap: geo.space.control
+      }
+    },
+    fill: chat.surface.glass-button,
+    border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+    shadow: [
+      {
+        drop-shadow: {
+          color: color.role.glass-shadow,
+          offset: point(0px, 2px),
+          blur-radius: 10px
+        }
+      },
+      {
+        inner-shadow: {
+          color: color.role.glass-highlight,
+          offset: point(0px, 1px),
+          blur-radius: 1.5px
+        }
+      },
+      {
+        inner-shadow: {
+          color: color.role.glass-lens,
+          offset: point(0px, 0px),
+          blur-radius: 8px,
+          spread: 1px
+        }
+      }
+    ],
+    filter: [
+      {
+        type: .glass,
+        depth: 0.25,
+        refraction: 0.7,
+        dispersion: 0,
+        light-angle: -45deg,
+        light-intensity: 0.9
+      },
+      {type: .background-blur, radius: 6px}
+    ],
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.sizes.chip-padding],
+    children: [glyph, label],
+
+    glyph = asset {
+      width: 18px,
+      height: 17px,
+      contents: stopGlyph
+    }
+
+    label = text : txt.buttonLabel {
+      contents: "Stop"
+    }
+  }
+}
+
+// `size="target"`: 44pt of glass, as on the Activity sheet.
+export largerPill = frame : glassPill {
+  left: 200px,
+  top: 108px,
+
+  glass {
+    height: geo.sizes.target
+  }
+}
+
+// A `GlassButton` that opens a menu: 15pt medium and a chevron.
+export menuPill = frame : glassPill {
+  left: 400px,
+  top: 108px,
+
+  glass {
+    layout.stack.direction: .row,
+    layout.stack.justify-content: .center,
+    layout.stack.align-items: .center,
+    layout.stack.item-gap: geo.space.glyph-label,
+    overrides: [insert(chevron, after = glassPill.glass.label)],
+
+    glyph {
+      width: 16px,
+      height: 18px,
+      contents: agentsGlyph
+    }
+
+    label {
+      contents: "2 working",
+      font-size: 15,
+      font-style: "Medium"
+    }
+  }
+
+  chevron = asset {
+    width: 14px,
+    height: 8px,
+    contents: pillChevron
+  }
+}
+
+// `iconOnly`: a 36pt glass disc in a 44pt target.
+export discPill = frame : glassPill {
+  left: 600px,
+  top: 0px,
+
+  glass {
+    width: chat.box.pill,
+
+    glyph {
+      width: 18px,
+      height: 19px,
+      contents: downGlyph
+    }
+
+    label {
+      display: .none
+    }
+
+    padding-left: 0px,
+    padding-right: 0px
+  }
+}

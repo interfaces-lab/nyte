@@ -1,0 +1,303 @@
+import "tokens/color.elyx" as color
+import "tokens/transcript.elyx" as chat
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-ask.elyx" as asks
+
+// The agent asks for permission or a sign-in.
+export actions = frame : chatkit.chatScreen {
+  doc: "The buttons come from the agent. The first is solid, the rest are outlined.",
+  meta: {
+    code: "apps/ios/src/answers/approval-card.tsx#ApprovalCard",
+    surface: "ios-chat/Approval card"
+  },
+  left: 0px,
+  top: 0px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(says, after = ask),
+      insert(work, after = says),
+      insert(footer, after = work)
+    ]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Move staging to the new events table."
+      }
+    }
+  }
+
+  says = frame : rows.replyText {
+    words {
+      contents: "The migration is ready. It adds one column and an index."
+    }
+  }
+
+  work = frame : rows.needsYouLine {}
+
+  footer = frame : rows.entryGroup {
+    overrides: [insert(card, after = .nil)],
+
+    card = frame : asks.approvalCard {
+      actions {
+        allow {
+          meta: {actions: "approval.action", surface: "ios-chat/Approval card"}
+        }
+      }
+    }
+  }
+}
+
+fromSubagent = frame : chatkit.chatScreen {
+  doc: "A waiting subagent asks in its parent’s chat.",
+  left: 702px,
+  top: 0px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(says, after = ask),
+      insert(work, after = says),
+      insert(footer, after = work)
+    ]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Move staging to the new events table."
+      }
+    }
+  }
+
+  says = frame : rows.replyText {
+    words {
+      contents: "The migration is ready. It adds one column and an index."
+    }
+  }
+
+  work = frame : rows.needsYouLine {}
+
+  footer = frame : rows.entryGroup {
+    overrides: [insert(card, after = .nil)],
+
+    card = frame : asks.approvalCard {
+      heading {
+        asker {
+          display: .visible,
+          contents: "Draft the migration asks"
+        }
+      }
+    }
+  }
+}
+
+allowing = frame : actions {
+  doc: "The pressed button spins, and all of them are off until the card leaves.",
+  left: 1404px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          allow {
+            opacity: chat.opacity.disabled,
+
+            busy {
+              display: .visible
+            }
+          }
+
+          always {
+            opacity: chat.opacity.disabled
+          }
+
+          deny {
+            opacity: chat.opacity.disabled
+          }
+        }
+      }
+    }
+  }
+}
+
+sent = frame : actions {
+  doc: "The answer arrived. The card stays, off, until the agent takes it back.",
+  left: 2106px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          allow {
+            opacity: chat.opacity.disabled
+          }
+
+          always {
+            opacity: chat.opacity.disabled
+          }
+
+          deny {
+            opacity: chat.opacity.disabled
+          }
+        }
+      }
+    }
+  }
+}
+
+failed = frame : actions {
+  doc: "The answer didn’t reach the agent.",
+  left: 2808px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        note {
+          fill[0].color: color.role.error-ink,
+          display: .visible,
+          contents: "Couldn't send your answer."
+        }
+      }
+    }
+  }
+}
+
+offline = frame : actions {
+  doc: "The host is away.",
+  left: 3510px,
+  top: 0px,
+
+  dock {
+    @with-variant(chatkit.composerRest)
+    composer {
+      capsule {
+        placeholder {
+          contents: "Offline"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [insert(last, after = actions.says), remove(actions.work)],
+
+    footer {
+      card {
+        actions {
+          deny {
+            opacity: chat.opacity.disabled
+          }
+
+          always {
+            opacity: chat.opacity.disabled
+          }
+
+          allow {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        note {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  last = frame : rows.staleLine {}
+}
+
+typed = frame : chatkit.chatScreen {
+  doc: "An ask with no buttons takes typed text. Send waits for some.",
+  left: 0px,
+  top: 1100px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(says, after = ask),
+      insert(work, after = says),
+      insert(footer, after = work)
+    ]
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Move staging to the new events table."
+      }
+    }
+  }
+
+  says = frame : rows.replyText {
+    words {
+      contents: "The migration is ready. It adds one column and an index."
+    }
+  }
+
+  work = frame : rows.needsYouLine {}
+
+  footer = frame : rows.entryGroup {
+    overrides: [insert(card, after = .nil)],
+
+    card = frame : asks.replyCard {
+      actions {
+        field {
+          meta: {
+            actions: "approval.field approval.field-send",
+            surface: "ios-chat/Approval card"
+          }
+        }
+      }
+    }
+  }
+}
+
+typedReady = frame : typed {
+  doc: "With text, Send is on. So is the keyboard’s Send key.",
+  left: 702px,
+  top: 1100px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          field {
+            value {
+              fill[0].color: color.role.label,
+              contents: "418 203"
+            }
+          }
+
+          send {
+            meta: {actions: "approval.send", surface: "ios-chat/Approval card"},
+            opacity: 1
+          }
+        }
+      }
+    }
+  }
+}

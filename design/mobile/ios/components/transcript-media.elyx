@@ -1,0 +1,244 @@
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/transcript-text.elyx" as words
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-doc.png" as docGlyph
+import "icons/sf/transcript-triangle.png" as triangleGlyph
+import "icons/sf/transcript-photo.png" as photoGlyph
+import "icons/sf/transcript-button-night-xmark.png" as closeGlyph
+
+// A stand-in photo: hills at dawn. Its parts scale with its frame.
+export dawnPhoto = frame {
+  left: 0px,
+  top: 0px,
+  width: chat.box.photo,
+  height: chat.box.photo,
+  fill: {
+    linear-gradient: {
+      angle: 180deg,
+      stops: [
+        stop(0%, chat.sample.dawn-top),
+        stop(48%, chat.sample.dawn-middle),
+        stop(70%, chat.sample.dawn-low)
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [sun, far, near, front],
+
+  sun = shape {
+    left: 58%,
+    top: 36%,
+    width: 16%,
+    height: 16%,
+    fill: chat.sample.sun,
+    type: .ellipse
+  }
+
+  far = shape {
+    left: -20%,
+    top: 52%,
+    width: 95%,
+    height: 70%,
+    fill: chat.sample.ridge-far,
+    type: .ellipse
+  }
+
+  near = shape {
+    left: 30%,
+    top: 60%,
+    width: 110%,
+    height: 80%,
+    fill: chat.sample.ridge-near,
+    type: .ellipse
+  }
+
+  front = shape {
+    left: -35%,
+    top: 76%,
+    width: 130%,
+    height: 70%,
+    fill: chat.sample.ridge-front,
+    type: .ellipse
+  }
+}
+
+// A second stand-in photo: a beach from above.
+export seaPhoto = frame {
+  left: 240px,
+  top: 0px,
+  width: chat.box.photo,
+  height: chat.box.photo,
+  fill: {
+    linear-gradient: {
+      angle: 200deg,
+      stops: [stop(0%, chat.sample.sea-low), stop(65%, chat.sample.sea-top)]
+    }
+  },
+  overflow: .clip,
+  children: [foam, sand],
+
+  foam = shape {
+    left: -30%,
+    top: 56%,
+    width: 150%,
+    height: 90%,
+    fill: chat.sample.sun,
+    type: .ellipse
+  }
+
+  sand = shape {
+    left: -30%,
+    top: 61%,
+    width: 150%,
+    height: 90%,
+    fill: chat.sample.sand,
+    type: .ellipse
+  }
+}
+
+// `MessagePhotos`: a sent file that isn't a photo, or a photo that didn't load.
+@variants(loadingTile, failedTile, removedTile)
+export fileTile = frame {
+  meta: {code: "apps/ios/src/chat/message-photos.tsx#MessagePhotos"},
+  left: 480px,
+  top: 0px,
+  width: chat.box.photo,
+  height: chat.box.photo,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.tight
+    }
+  },
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.bubble,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: geo.space.slot,
+  children: [glyph, name],
+
+  glyph = asset {
+    width: 20px,
+    height: 20px,
+    contents: docGlyph
+  }
+
+  name = text : words.note {
+    width: 100%,
+    contents: "webhook-failures.csv",
+    align: .center
+  }
+}
+
+export loadingTile = frame : fileTile {
+  left: 720px,
+  top: 0px,
+
+  glyph {
+    display: .none
+  }
+
+  name {
+    display: .none
+  }
+}
+
+export failedTile = frame : fileTile {
+  left: 960px,
+  top: 0px,
+
+  name {
+    display: .none
+  }
+
+  glyph {
+    contents: triangleGlyph
+  }
+}
+
+export removedTile = frame : fileTile {
+  left: 1200px,
+  top: 0px,
+
+  glyph {
+    display: .none
+  }
+
+  name {
+    contents: "Image removed to save space"
+  }
+}
+
+// `ReplyImage` when it can't be loaded.
+export failedImage = frame {
+  meta: {code: "apps/ios/src/chat/reply-image.tsx#ReplyImage"},
+  left: 0px,
+  top: 244px,
+  width: chat.box.entry,
+  layout: {
+    grid: {
+      columns: [20px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
+  padding: geo.space.slot,
+  children: [glyph, texts],
+
+  glyph = asset {
+    width: 20px,
+    height: 20px,
+    contents: photoGlyph
+  }
+
+  texts = frame {
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [alt, reason],
+
+    alt = text : words.note {
+      width: 100%,
+      contents: "Retry schedule"
+    }
+
+    reason = text : words.note {
+      width: 100%,
+      contents: "Couldn’t load it from MacBook Pro. Tap to try again."
+    }
+  }
+}
+
+// `ReplyImage` before its size is known: 4:3 of the column.
+export waitingImage = frame {
+  meta: {code: "apps/ios/src/chat/reply-image.tsx#ReplyImage"},
+  left: 480px,
+  top: 244px,
+  width: chat.box.entry,
+  height: 265px,
+  fill: chat.surface.quiet,
+  corner-radius: geo.radii.code
+}
+
+// A `GlassButton` in the photo viewer, which is always dark.
+export nightDisc = frame : buttons.discPill {
+  left: 960px,
+  top: 244px,
+
+  glass {
+    fill[0].color: chat.night.glass-button,
+    border[0].color: chat.night.glass-rim,
+    shadow[1].inner-shadow.color: chat.night.glass-highlight,
+
+    glyph {
+      width: 18px,
+      height: 17px,
+      contents: closeGlyph
+    }
+  }
+}

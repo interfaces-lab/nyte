@@ -1,0 +1,289 @@
+import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-pill-agents.png" as pillAgentsIcon
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "icons/sf/transcript-pill-chevron-link.png" as pillChevronLinkIcon
+import "icons/sf/transcript-pill-needs-you.png" as pillNeedsYouIcon
+import "icons/sf/transcript-pill-terminal.png" as pillTerminalIcon
+import "screens/chat/subagents-menu.elyx" as agentsMenuBoard
+import "screens/chat/background-terminals-menu.elyx" as terminalsMenuBoard
+
+// Subagents at work, counted over the composer.
+export workingPill = frame : chatkit.chatScreen {
+  doc: "Hidden when no subagent is going.",
+  meta: {
+    code: "apps/ios/src/chat/agents-pill.tsx#AgentsPill",
+    surface: "ios-chat/Subagents pill"
+  },
+  left: 0px,
+  top: 0px,
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      meta: {actions: "agents-pill.open", surface: "ios-chat/Subagents pill"},
+      connections[0].target: agentsMenuBoard.agentsOpen,
+
+      glass {
+        glyph {
+          width: 16px,
+          height: 18px,
+          contents: pillAgentsIcon
+        }
+
+        label {
+          contents: "2 working"
+        }
+      }
+    }
+  }
+}
+
+needsYouPill = frame : chatkit.chatScreen {
+  doc: "One subagent waits for you: the pill takes the accent.",
+  left: 702px,
+  top: 0px,
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      meta: {actions: "agents-pill.open", surface: "ios-chat/Subagents pill"},
+      connections[0].target: agentsMenuBoard.agentsOpen,
+
+      glass {
+        fill[0].color: chat.surface.glass-prominent,
+
+        label {
+          fill[0].color: chat.ink.link,
+          contents: "1 needs you"
+        }
+
+        glyph {
+          width: 19px,
+          height: 17px,
+          contents: pillNeedsYouIcon
+        }
+
+        chevron {
+          contents: pillChevronLinkIcon
+        }
+      }
+    }
+  }
+}
+
+mixedPill = frame : chatkit.chatScreen {
+  doc: "Every count that isn’t zero, in this order.",
+  left: 1404px,
+  top: 0px,
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      meta: {actions: "agents-pill.open", surface: "ios-chat/Subagents pill"},
+      connections[0].target: agentsMenuBoard.agentsOpen,
+
+      glass {
+        fill[0].color: chat.surface.glass-prominent,
+
+        label {
+          fill[0].color: chat.ink.link,
+          contents: "1 needs you · 2 working · 1 retrying"
+        }
+
+        glyph {
+          width: 19px,
+          height: 17px,
+          contents: pillNeedsYouIcon
+        }
+
+        chevron {
+          contents: pillChevronLinkIcon
+        }
+      }
+    }
+  }
+}
+
+withTerminalsAndJump = frame : chatkit.chatScreen {
+  doc: "Both pills and Jump to latest share one row.",
+  left: 2106px,
+  top: 0px,
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [
+      insert(agents, after = .nil),
+      insert(terminals, after = agents),
+      insert(gap, after = terminals),
+      insert(jump, after = gap)
+    ],
+
+    agents = frame : buttons.menuPill {
+      meta: {actions: "agents-pill.open", surface: "ios-chat/Subagents pill"},
+      connections[0].target: agentsMenuBoard.agentsOpen,
+
+      glass {
+        glyph {
+          width: 16px,
+          height: 18px,
+          contents: pillAgentsIcon
+        }
+
+        label {
+          contents: "2 working"
+        }
+      }
+    }
+
+    terminals = frame : buttons.menuPill {
+      connections[0].target: terminalsMenuBoard.terminalsOpen,
+
+      glass {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: pillTerminalIcon
+        }
+
+        label {
+          contents: "1 terminal"
+        }
+      }
+    }
+
+    gap = frame {
+      width: 100%,
+      height: 1px
+    }
+
+    jump = frame : buttons.discPill {}
+  }
+}

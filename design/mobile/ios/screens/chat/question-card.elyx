@@ -1,0 +1,598 @@
+import "tokens/color.elyx" as color
+import "tokens/transcript.elyx" as chat
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-button-stop.png" as buttonStopIcon
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "icons/sf/transcript-status-needs-you.png" as statusNeedsYouIcon
+import "components/transcript-ask.elyx" as asks
+import "icons/sf/transcript-button-parent.png" as buttonParentIcon
+import "screens/chat/chat-screen.elyx" as chatBoard
+
+// The agent asks a question. One card holds every question it asked.
+export single = frame : chatkit.chatScreen {
+  doc: "One answer. Send waits for a choice or typed words in the composer.",
+  meta: {
+    code: "apps/ios/src/answers/question-card.tsx#QuestionCard",
+    surface: "ios-chat/Question card"
+  },
+  left: 0px,
+  top: 0px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {
+      capsule {
+        placeholder {
+          contents: "Answer in your own words"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [
+      insert(ask, after = .nil),
+      insert(work, after = ask),
+      insert(footer, after = work)
+    ]
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.needsYouLine {}
+
+  footer = frame : rows.entryGroup {
+    overrides: [insert(card, after = .nil)],
+
+    card = frame : asks.questionCard {
+      actions {
+        dismiss {
+          meta: {actions: "question.dismiss", surface: "ios-chat/Question card"}
+        }
+
+        send {
+          opacity: chat.opacity.disabled
+        }
+      }
+
+      choices {
+        first {
+          meta: {actions: "question.option", surface: "ios-chat/Question card"}
+        }
+      }
+
+      note {
+        display: .visible,
+        contents: "Choose or type an answer first."
+      }
+    }
+  }
+}
+
+chosen = frame : single {
+  doc: "A choice turns Send Answer on.",
+  left: 702px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          send {
+            meta: {actions: "question.send", surface: "ios-chat/Question card"},
+            opacity: 1
+          }
+        }
+
+        note {
+          display: .none
+        }
+
+        choices {
+          @with-variant(asks.chosenOption)
+          first {}
+        }
+      }
+    }
+  }
+}
+
+multiple = frame : single {
+  doc: "Any number of answers. Several questions show their place, and Next moves on.",
+  left: 1404px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          send {
+            meta: {actions: "question.next", surface: "ios-chat/Question card"},
+            opacity: 1,
+
+            label {
+              contents: "Next"
+            }
+          }
+        }
+
+        note {
+          display: .none
+        }
+
+        choices {
+          third {
+            texts {
+              description {
+                contents: "It only shows in the console."
+              }
+
+              label {
+                contents: "No one"
+              }
+            }
+          }
+
+          @with-variant(asks.chosenOption)
+          second {
+            texts {
+              description {
+                contents: "One message for each endpoint."
+              }
+
+              label {
+                contents: "The team channel"
+              }
+            }
+          }
+
+          @with-variant(asks.chosenOption)
+          first {
+            texts {
+              description {
+                contents: "A page, at any hour."
+              }
+
+              label {
+                contents: "The person on call"
+              }
+            }
+          }
+        }
+
+        heading {
+          title {
+            contents: "Who should hear about a failure?"
+          }
+
+          topic {
+            header {
+              contents: "Alerts"
+            }
+
+            step {
+              display: .visible
+            }
+          }
+
+          hint {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+}
+
+lastOfTwo = frame : single {
+  doc: "Back returns to the question before.",
+  left: 2106px,
+  top: 0px,
+
+  transcript {
+    footer {
+      card {
+        note {
+          display: .none
+        }
+
+        actions {
+          send {
+            opacity: 1
+          }
+
+          back {
+            meta: {actions: "question.back", surface: "ios-chat/Question card"},
+            display: .visible
+          }
+        }
+
+        choices {
+          @with-variant(asks.chosenOption)
+          first {}
+        }
+
+        heading {
+          topic {
+            step {
+              display: .visible,
+              contents: "2 of 2"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+freeText = frame : single {
+  doc: "No choices: the answer is typed in the composer.",
+  left: 2808px,
+  top: 0px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {
+      capsule {
+        placeholder {
+          contents: "Answer in your own words"
+        }
+      }
+    }
+  }
+
+  transcript {
+    footer {
+      card {
+        choices {
+          display: .none
+        }
+
+        heading {
+          topic {
+            header {
+              contents: "Name"
+            }
+          }
+
+          title {
+            contents: "What should the new table be called?"
+          }
+        }
+      }
+    }
+  }
+}
+
+inSubagentChat = frame : single {
+  doc: "A subagent’s chat has no composer, so the card holds the field.",
+  left: 3510px,
+  top: 0px,
+
+  topBar {
+    title {
+      name {
+        contents: "Write the retry tests"
+      }
+    }
+  }
+
+  dock {
+    overrides: [
+      insert(agentBar, after = .nil),
+      remove(chatkit.chatScreen.dock.composer)
+    ]
+  }
+
+  transcript {
+    overrides: [insert(brief, after = .nil), remove(single.ask)],
+
+    footer {
+      card {
+        overrides: [insert(own, after = asks.questionCard.choices)],
+
+        note {
+          display: .none
+        }
+
+        actions {
+          send {
+            opacity: 1
+          }
+        }
+
+        choices {
+          @with-variant(asks.chosenOption)
+          first {}
+        }
+      }
+    }
+  }
+
+  brief = frame : rows.parentMessage {}
+
+  own = frame : asks.answerField {
+    meta: {
+      actions: "question.own-answer question.own-answer-submit",
+      surface: "ios-chat/Question card"
+    },
+
+    value {
+      contents: "Answer in your own words"
+    }
+  }
+
+  agentBar = frame : rows.dockBar {
+    overrides: [
+      insert(status, after = .nil),
+      insert(stop, after = status),
+      insert(parent, after = stop)
+    ],
+
+    status = frame : rows.barStatus {
+      body {
+        subrange[0].range: [0, 9],
+        subrange[0].fill[0].color: chat.ink.link,
+        contents: "Needs you"
+      }
+
+      glyph {
+        contents: statusNeedsYouIcon
+      }
+    }
+
+    stop = frame : buttons.glassPill {
+      glass {
+        glyph {
+          width: 18px,
+          height: 17px,
+          contents: buttonStopIcon
+        }
+
+        label {
+          contents: "Stop"
+        }
+      }
+    }
+
+    parent = frame : buttons.glassPill {
+      meta: {actions: "subagent-bar.parent", surface: "ios-chat/Subagent bar"},
+      connections[0].target: chatBoard.loaded,
+
+      glass {
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: buttonParentIcon
+        }
+
+        label {
+          contents: "Open Parent"
+        }
+      }
+    }
+  }
+}
+
+fromSubagent = frame : single {
+  doc: "A waiting subagent asks in its parent’s chat. Its name takes the header’s place.",
+  left: 0px,
+  top: 1100px,
+
+  dock {
+    @with-variant(chatkit.composerRunning)
+    composer {
+      capsule {
+        placeholder {
+          contents: "Answer in your own words"
+        }
+      }
+    }
+  }
+
+  transcript {
+    footer {
+      card {
+        heading {
+          topic {
+            header {
+              contents: "Check the Stripe docs asks"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+late = frame : single {
+  doc: "The agent went on without an answer.",
+  left: 702px,
+  top: 1100px,
+
+  transcript {
+    overrides: [insert(going, after = single.ask), remove(single.work)],
+
+    footer {
+      card {
+        heading {
+          hint {
+            display: .visible,
+            contents: "This chat kept going. You can still answer."
+          }
+        }
+      }
+    }
+  }
+
+  going = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Editing retry.ts"
+      }
+    }
+  }
+}
+
+sending = frame : single {
+  doc: "Send Answer was pressed.",
+  left: 1404px,
+  top: 1100px,
+
+  transcript {
+    footer {
+      card {
+        note {
+          display: .none
+        }
+
+        actions {
+          send {
+            opacity: 1,
+
+            busy {
+              display: .visible
+            }
+          }
+
+          dismiss {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        choices {
+          third {
+            opacity: chat.opacity.disabled
+          }
+
+          second {
+            opacity: chat.opacity.disabled
+          }
+
+          @with-variant(asks.chosenOption)
+          first {
+            opacity: chat.opacity.disabled
+          }
+        }
+      }
+    }
+  }
+}
+
+sentAnswers = frame : single {
+  doc: "The card says so until it leaves.",
+  left: 2106px,
+  top: 1100px,
+
+  transcript {
+    footer {
+      card {
+        actions {
+          dismiss {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        choices {
+          third {
+            opacity: chat.opacity.disabled
+          }
+
+          second {
+            opacity: chat.opacity.disabled
+          }
+
+          @with-variant(asks.chosenOption)
+          first {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        note {
+          contents: "Answers sent."
+        }
+      }
+    }
+  }
+}
+
+failed = frame : single {
+  doc: "The answers didn’t reach the agent.",
+  left: 2808px,
+  top: 1100px,
+
+  transcript {
+    footer {
+      card {
+        note {
+          fill[0].color: color.role.error-ink,
+          contents: "Couldn't send your answer."
+        }
+
+        actions {
+          send {
+            opacity: 1
+          }
+        }
+
+        choices {
+          @with-variant(asks.chosenOption)
+          first {}
+        }
+      }
+    }
+  }
+}
+
+offline = frame : single {
+  doc: "The host is away.",
+  left: 3510px,
+  top: 1100px,
+
+  dock {
+    @with-variant(chatkit.composerRest)
+    composer {
+      capsule {
+        placeholder {
+          contents: "Offline"
+        }
+      }
+    }
+  }
+
+  transcript {
+    overrides: [insert(last, after = single.ask), remove(single.work)],
+
+    footer {
+      card {
+        actions {
+          dismiss {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        choices {
+          third {
+            opacity: chat.opacity.disabled
+          }
+
+          second {
+            opacity: chat.opacity.disabled
+          }
+
+          @with-variant(asks.chosenOption)
+          first {
+            opacity: chat.opacity.disabled
+          }
+        }
+
+        note {
+          contents: "MacBook Pro isn’t connected."
+        }
+      }
+    }
+  }
+
+  last = frame : rows.staleLine {}
+}

@@ -1,0 +1,238 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/device.elyx" as device
+import "components/glass.elyx" as glass
+import "icons/sf/nav-back.png" as backGlyph
+import "icons/sf/transcript-composer-plus.png" as plusGlyph
+import "icons/sf/transcript-composer-mic.png" as micGlyph
+import "icons/sf/transcript-composer-stop.png" as stopGlyph
+
+// The composer at rest, as context for the transcript. Its own board is in the composer half.
+@variants(composerRunning)
+export composerRest = frame {
+  meta: {code: "apps/ios/src/composer/composer-capsule.tsx#ComposerCapsule"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {stack: {justify-content: .center}},
+  padding: [geo.space.control, geo.space.gutter],
+  children: capsule,
+
+  capsule = frame : glass.glassDisc {
+    width: 370px,
+    height: geo.sizes.target,
+    padding-top: 0px,
+    padding-left: geo.space.glyph-label,
+    padding-bottom: 0px,
+    padding-right: geo.space.glyph-label,
+    fill[0].color: color.role.glass-tint,
+    filter[1].radius: 6px,
+    filter[1].type: .background-blur,
+    layout.stack.item-gap: geo.space.tight,
+    layout.stack.justify-content: .start,
+    overrides: [
+      insert(add, after = .nil),
+      insert(placeholder, after = add),
+      insert(trailing, after = placeholder),
+      remove(glass.glassDisc.glyph)
+    ],
+
+    add = frame {
+      width: 44px,
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: plus,
+
+      plus = asset {
+        width: 22px,
+        height: 22px,
+        contents: plusGlyph
+      }
+    }
+
+    placeholder = text : txt.body {
+      width: 262px,
+      contents: "Reply to agent…",
+      fill[0].color: color.role.secondary-label
+    }
+
+    trailing = frame {
+      width: 44px,
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: [mic, stop],
+
+      mic = asset {
+        width: 24px,
+        height: 24px,
+        contents: micGlyph
+      }
+
+      stop = frame : glass.glassDisc {
+        width: 36px,
+        height: 36px,
+        display: .none,
+
+        glyph {
+          width: 12px,
+          height: 12px,
+          contents: stopGlyph
+        }
+      }
+    }
+  }
+}
+
+// While a run goes and the field is empty, the trailing button is Stop.
+export composerRunning = frame : composerRest {
+  left: 0px,
+  top: 124px,
+
+  capsule {
+    trailing {
+      mic {
+        display: .none
+      }
+
+      stop {
+        display: .visible
+      }
+    }
+  }
+}
+
+// `ChatScreen`: the transcript under a glass header and the dock. Insert rows into
+// `transcript`, and notes or pills into `dock` before `composer`.
+export chatScreen = frame {
+  meta: {code: "apps/ios/src/chat/chat-screen.tsx#ChatScreen"},
+  left: 0px,
+  top: 248px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: color.role.paper,
+  corner-radius: chat.corner.screen,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [transcript, topEdge, dock, statusBar, topBar, homeIndicator],
+
+  transcript = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    padding: [chat.box.header, 0px, geo.space.slot]
+  }
+
+  topEdge = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 140px,
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, chat.edge.top-start),
+          stop(56%, chat.edge.top-middle),
+          stop(80%, chat.edge.top-late),
+          stop(100%, chat.edge.top-end)
+        ]
+      }
+    },
+    filter: {
+      type: .background-blur,
+      start: {position: point(50%, 0%), radius: 8px},
+      end: {position: point(50%, 100%), radius: 0px}
+    }
+  }
+
+  dock = frame {
+    left: 0px,
+    bottom: 0px,
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, chat.edge.top-end),
+          stop(45%, chat.edge.bottom-middle),
+          stop(100%, chat.edge.bottom-end)
+        ]
+      }
+    },
+    filter: {
+      type: .background-blur,
+      start: {position: point(50%, 0%), radius: 0px},
+      end: {position: point(50%, 100%), radius: 8px}
+    },
+    padding: [0px, 0px, geo.device.safe-bottom],
+    children: composer,
+
+    composer = frame : composerRest {}
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px
+  }
+
+  topBar = frame {
+    left: 0px,
+    top: geo.device.safe-top,
+    width: 100%,
+    height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [44px, 1fr, 44px],
+        column-gap: geo.space.control,
+        justify-items: .center,
+        align-items: .center
+      }
+    },
+    padding: [0px, geo.space.gutter],
+    children: [back, title, options],
+
+    back = frame : glass.toolbarCircle {
+      glyph {
+        width: 15px,
+        height: 20px,
+        contents: backGlyph
+      }
+    }
+
+    title = frame : glass.glassDisc {
+      meta: {code: "apps/ios/src/chat/chat-header.tsx#ChatTitle"},
+      width: .auto,
+      height: geo.sizes.target,
+      padding-left: geo.sizes.chip-padding,
+      padding-right: geo.sizes.chip-padding,
+      fill[0].color: color.role.glass-tint,
+      filter[1].radius: 6px,
+      filter[1].type: .background-blur,
+      overrides: [insert(name, after = .nil), remove(glass.glassDisc.glyph)],
+
+      name = text : txt.hostName {
+        contents: "Add webhook retries"
+      }
+    }
+
+    options = frame : glass.moreDisc {}
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    top: 840px
+  }
+}
+
+// The dark cover behind a menu, an alert or a sheet.
+export scrim = frame {
+  left: 502px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: chat.surface.alert-scrim
+}

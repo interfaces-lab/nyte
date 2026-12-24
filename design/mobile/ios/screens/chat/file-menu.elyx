@@ -10,6 +10,7 @@ import "icons/sf/composer-doc-on-doc-16-label-n.png" as iDocOnDoc16LabelN
 import "icons/sf/composer-eye-16-label-n.png" as iEye16LabelN
 import "icons/sf/composer-trash-16-red-n.png" as iTrash16RedN
 import "screens/chat/discard-file-alert.elyx" as toDiscardFileAlert
+import "screens/chat/quick-look.elyx" as toQuickLook
 
 // A long press on a changed file.
 export fileMenu = frame : chg.pageFiles {
@@ -40,6 +41,7 @@ export fileMenu = frame : chg.pageFiles {
 
     look = frame : sys.item {
       meta: {actions: "file-menu.quick-look", surface: "ios-chat/File menu"},
+      connections[0].target: toQuickLook.showing,
 
       slot {
         glyph {

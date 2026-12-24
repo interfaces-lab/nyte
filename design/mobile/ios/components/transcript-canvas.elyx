@@ -1,0 +1,285 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/transcript-text.elyx" as words
+import "icons/sf/transcript-canvas.png" as canvasGlyph
+import "icons/sf/transcript-expand.png" as expandGlyph
+
+// One bar of the sample canvas.
+export sampleBar = frame {
+  left: 0px,
+  top: 0px,
+  width: 44px,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .end,
+      align-items: .center,
+      item-gap: geo.space.tight
+    }
+  },
+  children: [bar, day],
+
+  bar = frame {
+    width: 28px,
+    height: 60px,
+    fill: chat.sample.bar-quiet,
+    corner-radius: 4px
+  }
+
+  day = text : txt.stamp {
+    contents: "Mon"
+  }
+}
+
+// What an agent's canvas could draw: failed deliveries by day, and a link.
+@variants(nightCanvas)
+export sampleCanvas = frame {
+  left: 0px,
+  top: 144px,
+  width: 353px,
+  layout: {
+    stack: {direction: .column, align-items: .stretch, item-gap: geo.space.slot}
+  },
+  padding: [geo.space.control, geo.space.gutter, geo.space.gutter],
+  children: [figures, bars, link],
+
+  figures = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [total, caption],
+
+    total = text : words.heading {
+      contents: "38 failed"
+    }
+
+    caption = text : words.note {
+      contents: "Down from 214 last week"
+    }
+  }
+
+  bars = frame {
+    width: 100%,
+    height: 140px,
+    layout: {stack: {justify-content: .space-between, align-items: .end}},
+    children: [mon, tue, wed, thu, fri, sat],
+
+    mon = frame : sampleBar {
+      bar {
+        height: 112px
+      }
+    }
+
+    tue = frame : sampleBar {
+      bar {
+        height: 90px
+      }
+
+      day {
+        contents: "Tue"
+      }
+    }
+
+    wed = frame : sampleBar {
+      bar {
+        height: 72px
+      }
+
+      day {
+        contents: "Wed"
+      }
+    }
+
+    thu = frame : sampleBar {
+      bar {
+        height: 36px
+      }
+
+      day {
+        contents: "Thu"
+      }
+    }
+
+    fri = frame : sampleBar {
+      bar {
+        height: 22px
+      }
+
+      day {
+        contents: "Fri"
+      }
+    }
+
+    sat = frame : sampleBar {
+      bar {
+        fill[0].color: chat.sample.bar,
+        height: 12px
+      }
+
+      day {
+        contents: "Sat"
+      }
+    }
+  }
+
+  link = text : txt.content {
+    contents: "Open the delivery log",
+    fill[0].color: chat.sample.bar
+  }
+}
+
+// The same canvas full screen, where the app is always dark.
+export nightCanvas = frame : sampleCanvas {
+  left: 400px,
+  top: 0px,
+  width: 370px,
+  padding-top: geo.space.gutter,
+  fill[0].color: chat.night.elevated,
+
+  link {
+    fill[0].color: chat.night.accent
+  }
+
+  bars {
+    sat {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+
+    fri {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+
+    thu {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+
+    wed {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+
+    tue {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+
+    mon {
+      day {
+        fill[0].color: chat.night.secondary-label
+      }
+    }
+  }
+
+  figures {
+    caption {
+      fill[0].color: chat.night.secondary-label
+    }
+
+    total {
+      fill[0].color: chat.night.label
+    }
+  }
+}
+
+// `CanvasCard`: a header over the canvas. Insert what it draws into `body`.
+export canvasCard = frame {
+  meta: {code: "apps/ios/src/chat/canvas-card.tsx#CanvasCard"},
+  left: 800px,
+  top: 0px,
+  width: chat.box.entry,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.paper,
+  border: {color: color.role.divider, width: 0.5px},
+  corner-radius: geo.radii.code,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [header, body],
+
+  header = frame {
+    width: 100%,
+    min-height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [14px, 1fr, .auto],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .center,
+        align-content: .center
+      }
+    },
+    padding: [0px, 0px, 0px, geo.space.slot],
+    children: [glyph, title, expand, drafting],
+
+    glyph = asset {
+      width: 14px,
+      height: 14px,
+      contents: canvasGlyph
+    }
+
+    title = text : words.note {
+      contents: "Failed deliveries"
+    }
+
+    expand = frame {
+      width: 44px,
+      height: 44px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 14px,
+        height: 14px,
+        contents: expandGlyph
+      }
+    }
+
+    drafting = frame {
+      height: 44px,
+      display: .none,
+      layout: {stack: {align-items: .center}},
+      padding: [0px, geo.space.slot, 0px, 0px],
+      children: label,
+
+      label = text : txt.meta {
+        contents: "Drafting"
+      }
+    }
+  }
+
+  body = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .center
+      }
+    }
+  }
+}
+
+// `Notice`: words in place of the canvas.
+export canvasNotice = frame {
+  meta: {code: "apps/ios/src/chat/canvas-web-view.tsx#CanvasWebView"},
+  left: 800px,
+  top: 108px,
+  width: 100%,
+  min-height: 80px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  padding: geo.space.slot,
+  children: label,
+
+  label = text : txt.content {
+    contents: "Update Nyte to see this canvas.",
+    fill[0].color: color.role.secondary-label
+  }
+}

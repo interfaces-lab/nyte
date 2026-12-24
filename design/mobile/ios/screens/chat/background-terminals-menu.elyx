@@ -1,0 +1,463 @@
+import "tokens/color.elyx" as color
+import "components/menu.elyx" as menu
+import "components/transcript-button.elyx" as buttons
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/transcript-menu-stop.png" as menuStopIcon
+import "icons/sf/menu-terminal.png" as terminalRowIcon
+import "icons/sf/transcript-menu-stop-all.png" as menuStopAllIcon
+import "icons/sf/transcript-pill-terminal.png" as pillTerminalIcon
+import "screens/chat/terminals.elyx" as terminalsBoard
+
+// The menu of the Terminals pill.
+export terminalsOpen = frame : chatkit.chatScreen {
+  doc: "Pressing a job stops it at once. Stop All shows from two jobs up.",
+  meta: {
+    code: "apps/ios/src/chat/terminals-pill.tsx#TerminalsPill",
+    surface: "ios-chat/Background terminals menu"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(terminalsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)]
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Start the dev server and watch the tests."
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Both run in the background. The server is at localhost:5173."
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(terminals, after = .nil)],
+
+    terminals = frame : buttons.menuPill {
+      connections[0].target: terminalsOpen,
+
+      glass {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: pillTerminalIcon
+        }
+
+        label {
+          contents: "2 terminals"
+        }
+      }
+    }
+  }
+
+  terminalsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 280px,
+    overrides: [
+      insert(title, after = .nil),
+      insert(dev, after = title),
+      insert(watch, after = dev),
+      insert(a, after = watch),
+      insert(all, after = a),
+      insert(show, after = all)
+    ],
+
+    title = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Running"
+      }
+    }
+
+    dev = frame : panels.stopRow {
+      meta: {
+        actions: "terminals-menu.stop-job",
+        surface: "ios-chat/Background terminals menu"
+      },
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuStopIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "pnpm dev"
+        }
+
+        detail {
+          contents: "Running · 12 minutes",
+          display: .visible
+        }
+      }
+    }
+
+    watch = frame : panels.stopRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuStopIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "pnpm vitest --watch"
+        }
+
+        detail {
+          contents: "Running",
+          display: .visible
+        }
+      }
+    }
+
+    a = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    all = frame : panels.dangerRow {
+      meta: {
+        actions: "terminals-menu.stop-all",
+        surface: "ios-chat/Background terminals menu"
+      },
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: menuStopAllIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Stop All"
+        }
+      }
+    }
+
+    show = frame : menu.menuRow {
+      meta: {
+        actions: "terminals-menu.show",
+        surface: "ios-chat/Background terminals menu"
+      },
+      width: 100%,
+      connections[0].target: terminalsBoard.terminals,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 24px,
+          height: 18px,
+          contents: terminalRowIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Show Terminals"
+        }
+      }
+    }
+  }
+}
+
+oneJob = frame : chatkit.chatScreen {
+  doc: "One job has no Stop All.",
+  left: 702px,
+  top: 0px,
+  overrides: [insert(terminalsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)]
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Start the dev server and watch the tests."
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Both run in the background. The server is at localhost:5173."
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(terminals, after = .nil)],
+
+    terminals = frame : buttons.menuPill {
+      connections[0].target: terminalsOpen,
+
+      glass {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: pillTerminalIcon
+        }
+
+        label {
+          contents: "1 terminal"
+        }
+      }
+    }
+  }
+
+  terminalsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 280px,
+    overrides: [
+      insert(title, after = .nil),
+      insert(dev, after = title),
+      insert(a, after = dev),
+      insert(show, after = a)
+    ],
+
+    title = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Running"
+      }
+    }
+
+    dev = frame : panels.stopRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuStopIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "pnpm dev"
+        }
+
+        detail {
+          contents: "Running · 1 hour 4 minutes",
+          display: .visible
+        }
+      }
+    }
+
+    a = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    show = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 24px,
+          height: 18px,
+          contents: terminalRowIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Show Terminals"
+        }
+      }
+    }
+  }
+}
+
+cantStop = frame : chatkit.chatScreen {
+  doc: "A job the host can’t stop shows its note and can’t be pressed.",
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(terminalsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)]
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {
+    bubble {
+      words {
+        contents: "Start the dev server and watch the tests."
+      }
+    }
+  }
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Both run in the background. The server is at localhost:5173."
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(terminals, after = .nil)],
+
+    terminals = frame : buttons.menuPill {
+      connections[0].target: terminalsOpen,
+
+      glass {
+        glyph {
+          width: 20px,
+          height: 15px,
+          contents: pillTerminalIcon
+        }
+
+        label {
+          contents: "1 terminal"
+        }
+      }
+    }
+  }
+
+  terminalsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 280px,
+    overrides: [
+      insert(title, after = .nil),
+      insert(dev, after = title),
+      insert(a, after = dev),
+      insert(show, after = a)
+    ],
+
+    title = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Running"
+      }
+    }
+
+    dev = frame : menu.menuRow {
+      meta: {
+        actions: "terminals-menu.job",
+        surface: "ios-chat/Background terminals menu"
+      },
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      texts {
+        label {
+          fill[0].color: color.role.tertiary-label,
+          contents: "pnpm dev"
+        }
+
+        detail {
+          contents: "Started outside this run",
+          display: .visible
+        }
+      }
+
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+    }
+
+    a = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    show = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 24px,
+          height: 18px,
+          contents: terminalRowIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Show Terminals"
+        }
+      }
+    }
+  }
+}

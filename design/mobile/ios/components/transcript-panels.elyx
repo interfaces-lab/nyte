@@ -1,0 +1,520 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/type.elyx" as typo
+import "tokens/transcript.elyx" as chat
+import "components/text.elyx" as txt
+import "components/menu.elyx" as menu
+import "components/glass.elyx" as glass
+import "components/glass-button.elyx" as wide
+import "components/transcript-text.elyx" as words
+import "components/transcript-button.elyx" as buttons
+import "icons/transcript-drawer.svg" as drawer
+import "icons/sf/nav-close.png" as closeGlyph
+import "icons/sf/transcript-alert.png" as alertGlyph
+import "icons/sf/transcript-xmark.png" as dismissGlyph
+import "icons/sf/transcript-unavailable-question.png" as questionGlyph
+import "icons/sf/transcript-menu-remove.png" as removeGlyph
+import "icons/sf/transcript-menu-stop.png" as stopGlyph
+
+// The menu panel, empty. Insert rows into it.
+export chatMenu = frame : menu.menuPanel {
+  left: 0px,
+  top: 0px,
+  overrides: [remove(menu.menuPanel.second), remove(menu.menuPanel.first)]
+}
+
+// A destructive action.
+@variants(stopRow)
+export dangerRow = frame : menu.menuRow {
+  left: 340px,
+  top: 0px,
+
+  texts {
+    label {
+      fill[0].color: chat.ink.destructive,
+      contents: "Remove"
+    }
+  }
+
+  slot {
+    glyph {
+      width: 18px,
+      height: 21px,
+      contents: removeGlyph
+    }
+  }
+}
+
+// A destructive action with a second line, such as stopping a job.
+export stopRow = frame : dangerRow {
+  left: 340px,
+  top: 110px,
+  padding-top: 8px,
+  padding-bottom: 8px,
+
+  slot {
+    glyph {
+      width: 19px,
+      height: 19px,
+      contents: stopGlyph
+    }
+  }
+
+  texts {
+    label {
+      contents: "pnpm dev"
+    }
+
+    detail {
+      contents: "Running · 12 minutes",
+      display: .visible
+    }
+  }
+}
+
+// `Alert.alert`: the system alert on iOS 26.
+@variants(noticePanel, promptPanel)
+export alertPanel = frame {
+  left: 680px,
+  top: 0px,
+  width: 300px,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .stretch,
+      item-gap: geo.space.gutter
+    }
+  },
+  fill: color.role.menu-glass,
+  border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.menu-shadow,
+        offset: point(0px, 16px),
+        blur-radius: 48px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.8},
+  corner-radius: chat.corner.alert,
+  corner-smoothing: 0.6,
+  padding: [22px, 14px, 14px],
+  children: [texts, buttons],
+
+  texts = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.glyph-label
+      }
+    },
+    padding: [0px, geo.space.control],
+    children: [title, message],
+
+    title = text : txt.title {
+      width: 100%,
+      contents: "Delete “Add webhook retries”?"
+    }
+
+    message = text : txt.content {
+      width: 100%,
+      contents: "This chat and its history are deleted.",
+      fill[0].color: color.role.secondary-label
+    }
+  }
+
+  buttons = frame {
+    width: 100%,
+    layout: {
+      grid: {
+        columns: [1fr, 1fr],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .stretch
+      }
+    },
+    children: [cancel, confirm],
+
+    cancel = frame {
+      height: geo.sizes.bar-button,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: chat.surface.alert-button,
+      corner-radius: geo.radii.capsule,
+      children: label,
+
+      label = text : txt.buttonLabel {
+        contents: "Cancel",
+        font-style: "Medium"
+      }
+    }
+
+    confirm = frame {
+      height: geo.sizes.bar-button,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: chat.surface.alert-button,
+      corner-radius: geo.radii.capsule,
+      children: label,
+
+      label = text : txt.buttonLabel {
+        contents: "Delete",
+        font-style: "Medium",
+        fill[0].color: chat.ink.destructive
+      }
+    }
+  }
+}
+
+// An alert with one button, which iOS labels OK.
+export noticePanel = frame : alertPanel {
+  left: 680px,
+  top: 212px,
+
+  buttons {
+    confirm {
+      label {
+        fill[0].color: color.role.label,
+        contents: "OK"
+      }
+    }
+
+    cancel {
+      display: .none
+    }
+
+    layout.grid.columns: 1fr
+  }
+
+  texts {
+    title {
+      contents: "Couldn't Share the Photo"
+    }
+
+    message {
+      contents: "Try again."
+    }
+  }
+}
+
+// `Alert.prompt`: a title, one field, and the system's buttons.
+export promptPanel = frame : alertPanel {
+  left: 680px,
+  top: 424px,
+  overrides: [insert(field, after = alertPanel.texts)],
+
+  buttons {
+    confirm {
+      label {
+        fill[0].color: color.role.label,
+        contents: "OK"
+      }
+    }
+  }
+
+  texts {
+    message {
+      display: .none
+    }
+
+    title {
+      contents: "Rename Chat"
+    }
+  }
+
+  field = frame {
+    width: 100%,
+    height: geo.sizes.target,
+    layout: {stack: {align-items: .center, item-gap: 1px}},
+    fill: chat.surface.alert-field,
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.space.gutter],
+    children: [value, caret],
+
+    value = text : txt.body {
+      contents: "Add webhook retries"
+    }
+
+    caret = frame {
+      width: 2px,
+      height: 22px,
+      fill: color.tile.blue,
+      corner-radius: 1px
+    }
+  }
+}
+
+// `NoticeCard`: a failure over the composer. It goes after 4 seconds.
+export toastCard = frame : glass.glassDisc {
+  meta: {code: "apps/ios/src/ui/notice-card.tsx#NoticeCard"},
+  left: 1060px,
+  top: 0px,
+  width: 370px,
+  height: .auto,
+  min-height: 56px,
+  corner-radius: chat.corner.composer,
+  corner-smoothing: 0.6,
+  padding-top: geo.space.glyph-label,
+  padding-left: geo.space.gutter,
+  padding-bottom: geo.space.glyph-label,
+  padding-right: geo.space.control,
+  fill[0].color: color.role.glass-tint,
+  filter[1].radius: 6px,
+  filter[1].type: .background-blur,
+  layout.stack.item-gap: geo.space.slot,
+  layout.stack.justify-content: .start,
+  overrides: [
+    insert(texts, after = glass.glassDisc.glyph),
+    insert(dismiss, after = texts)
+  ],
+
+  glyph {
+    width: 20px,
+    height: 20px,
+    contents: alertGlyph
+  }
+
+  texts = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [title, reason],
+
+    title = text : txt.content {
+      width: 100%,
+      contents: "Couldn't rename"
+    }
+
+    reason = text : words.note {
+      width: 100%,
+      contents: "MacBook Pro isn’t connected."
+    }
+  }
+
+  dismiss = frame {
+    width: 44px,
+    height: 44px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 14px,
+      height: 14px,
+      contents: dismissGlyph
+    }
+  }
+}
+
+// `Unavailable`: SwiftUI's `ContentUnavailableView`.
+export unavailable = frame {
+  meta: {code: "apps/ios/src/ui/unavailable.tsx#Unavailable"},
+  left: 1060px,
+  top: 120px,
+  width: 370px,
+  layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+  children: [glyphSlot, title, description, action],
+
+  glyphSlot = frame {
+    layout: {stack: {}},
+    padding: [0px, 0px, geo.space.control],
+    children: glyph,
+
+    glyph = asset {
+      width: 56px,
+      height: 56px,
+      contents: questionGlyph
+    }
+  }
+
+  title = text : words.heading {
+    width: 306px,
+    contents: "Chat not found",
+    font-style: "Bold",
+    align: .center
+  }
+
+  description = text : txt.content {
+    width: 306px,
+    contents: "This chat doesn’t exist.",
+    align: .center,
+    fill[0].color: color.role.secondary-label
+  }
+
+  action = frame {
+    layout: {stack: {}},
+    padding: [geo.space.gutter, 0px, 0px],
+    children: button,
+
+    button = frame : wide.glassButton {
+      width: .auto,
+      padding-left: geo.space.sheet,
+      padding-right: geo.space.sheet,
+
+      label {
+        contents: "Back to Inbox",
+        font-style: "Medium"
+      }
+    }
+  }
+}
+
+// `OfflineEmptyState`: nothing is saved here and the host can't be reached.
+export offlineState = frame {
+  meta: {code: "apps/ios/src/ui/offline-empty-state.tsx#OfflineEmptyState"},
+  left: 1060px,
+  top: 380px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  padding: [0px, geo.space.section, geo.space.section],
+  children: [picture, title, detail, action],
+
+  picture = asset {
+    width: 192px,
+    height: 128px,
+    contents: drawer
+  }
+
+  title = text : txt.title {
+    width: 306px,
+    contents: "Chat not saved on this iPhone",
+    align: .center
+  }
+
+  detail = text : txt.content {
+    width: 306px,
+    contents: "Connect to Wi-Fi or cellular data. Nyte will reconnect to MacBook Pro automatically.",
+    align: .center,
+    fill[0].color: color.role.secondary-label
+  }
+
+  action = frame {
+    display: .none,
+    layout: {stack: {}},
+    padding: [geo.space.control, 0px, 0px],
+    children: button,
+
+    button = frame : buttons.solidButton {
+      label {
+        contents: "Sign In to Tailscale",
+        font-size: typo.size.body
+      }
+    }
+  }
+}
+
+// The Activity form sheet at half height: iOS 26 insets it from the screen's edges.
+@variants(fullSheet)
+export activitySheet = frame {
+  meta: {code: "apps/ios/src/chat/run-sheet.tsx#RunSheetScreen"},
+  left: 1520px,
+  top: 0px,
+  width: 386px,
+  height: 440px,
+  fill: chat.surface.elevated,
+  corner-radius: [
+    chat.corner.sheet,
+    chat.corner.sheet,
+    chat.corner.sheet-bottom,
+    chat.corner.sheet-bottom
+  ],
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [steps, bar, dock],
+
+  steps = frame {
+    left: 0px,
+    top: 72px,
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    padding: [0px, geo.space.sheet]
+  }
+
+  bar = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 72px,
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, chat.surface.elevated),
+          stop(70%, chat.surface.elevated),
+          stop(100%, chat.edge.top-end)
+        ]
+      }
+    },
+    children: [grabber, close, title],
+
+    grabber = frame {
+      left: 175px,
+      top: 5px,
+      width: 36px,
+      height: 5px,
+      fill: color.control.grabber,
+      corner-radius: geo.radii.capsule
+    }
+
+    close = frame : glass.toolbarCircle {
+      left: 16px,
+      top: 16px,
+
+      glyph {
+        width: 18px,
+        height: 17px,
+        contents: closeGlyph
+      }
+    }
+
+    title = text : txt.title {
+      left: 93px,
+      top: 27px,
+      width: 200px,
+      contents: "Activity",
+      align: .center
+    }
+  }
+
+  dock = frame {
+    left: 0px,
+    bottom: 0px,
+    width: 100%,
+    layout: {stack: {justify-content: .center}},
+    padding: [0px, 0px, 26px]
+  }
+}
+
+export fullSheet = frame : activitySheet {
+  left: 2020px,
+  top: 0px,
+  width: geo.device.width,
+  height: 812px,
+  corner-radius: [chat.corner.sheet, chat.corner.sheet, 0px, 0px],
+
+  bar {
+    grabber {
+      left: 183px
+    }
+
+    title {
+      left: 101px
+    }
+  }
+
+  dock {
+    padding-bottom: geo.device.safe-bottom
+  }
+}

@@ -1,0 +1,607 @@
+import "tokens/color.elyx" as color
+import "tokens/transcript.elyx" as chat
+import "components/menu.elyx" as menu
+import "components/transcript-button.elyx" as buttons
+import "icons/sf/transcript-pill-agents.png" as pillAgentsIcon
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+import "icons/sf/transcript-menu-stop.png" as menuStopIcon
+import "icons/sf/transcript-menu-failed.png" as menuFailedIcon
+import "icons/sf/transcript-menu-finished-quiet.png" as menuFinishedQuietIcon
+import "icons/sf/transcript-menu-finished.png" as menuFinishedIcon
+import "icons/sf/transcript-menu-needs-you.png" as menuNeedsYouIcon
+import "icons/sf/transcript-menu-retrying.png" as menuRetryingIcon
+import "icons/sf/transcript-menu-stopped.png" as menuStoppedIcon
+import "icons/sf/transcript-menu-submenu.png" as menuSubmenuIcon
+import "icons/sf/transcript-menu-working.png" as menuWorkingIcon
+import "icons/sf/transcript-pill-chevron-link.png" as pillChevronLinkIcon
+import "icons/sf/transcript-pill-needs-you.png" as pillNeedsYouIcon
+import "screens/chat/chat-screen.elyx" as chatBoard
+
+// The menu of the Subagents pill.
+export agentsOpen = frame : chatkit.chatScreen {
+  doc: "A subagent with a chat opens it. One that runs inside the agent has no chat: pressing it stops it at once, and it can’t be pressed after it ends.",
+  meta: {
+    code: "apps/ios/src/chat/agents-pill.tsx#AgentsPill",
+    surface: "ios-chat/Subagents menu"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(agentsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      connections[0].target: agentsOpen,
+
+      glass {
+        fill[0].color: chat.surface.glass-prominent,
+
+        label {
+          fill[0].color: chat.ink.link,
+          contents: "1 needs you · 2 working"
+        }
+
+        glyph {
+          width: 19px,
+          height: 17px,
+          contents: pillNeedsYouIcon
+        }
+
+        chevron {
+          contents: pillChevronLinkIcon
+        }
+      }
+    }
+  }
+
+  agentsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 300px,
+    overrides: [
+      insert(needsTitle, after = .nil),
+      insert(docs, after = needsTitle),
+      insert(a, after = docs),
+      insert(workTitle, after = a),
+      insert(tests, after = workTitle),
+      insert(inner, after = tests),
+      insert(b, after = inner),
+      insert(failTitle, after = b),
+      insert(lint, after = failTitle),
+      insert(c, after = lint),
+      insert(finishedRow, after = c)
+    ],
+
+    needsTitle = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Needs You"
+      }
+    }
+
+    docs = frame : menu.menuRow {
+      meta: {actions: "agents-menu.agent", surface: "ios-chat/Subagents menu"},
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 22px,
+          height: 20px,
+          contents: menuNeedsYouIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Check the Stripe docs"
+        }
+
+        detail {
+          contents: "Needs you",
+          display: .visible
+        }
+      }
+    }
+
+    a = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    workTitle = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Working"
+      }
+    }
+
+    tests = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 20px,
+          contents: menuWorkingIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Write the retry tests"
+        }
+
+        detail {
+          contents: "Working · 12 minutes",
+          display: .visible
+        }
+      }
+    }
+
+    inner = frame : panels.stopRow {
+      meta: {
+        actions: "agents-menu.stop-workflow",
+        surface: "ios-chat/Subagents menu"
+      },
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuStopIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Review the error codes"
+        }
+
+        detail {
+          contents: "Reading errors.ts",
+          display: .visible
+        }
+      }
+    }
+
+    b = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    failTitle = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Failed"
+      }
+    }
+
+    lint = frame : menu.menuRow {
+      meta: {
+        actions: "agents-menu.workflow-ended",
+        surface: "ios-chat/Subagents menu"
+      },
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      layout.grid.align-content: .center,
+
+      texts {
+        label {
+          fill[0].color: color.role.tertiary-label,
+          contents: "Lint the console"
+        }
+
+        detail {
+          contents: "Failed",
+          display: .visible
+        }
+      }
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuFailedIcon
+        }
+      }
+    }
+
+    c = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    finishedRow = frame : menu.menuRow {
+      meta: {
+        actions: "agents-menu.finished",
+        surface: "ios-chat/Subagents menu"
+      },
+      width: 100%,
+      connections[0].target: finishedOpen,
+      layout.grid.align-content: .center,
+      layout.grid.columns: [24px, 1fr, 12px],
+      overrides: [insert(more, after = menu.menuRow.texts)],
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuFinishedIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "3 agents finished"
+        }
+      }
+
+      more = asset {
+        width: 12px,
+        height: 17px,
+        contents: menuSubmenuIcon
+      }
+    }
+  }
+}
+
+finishedOpen = frame : chatkit.chatScreen {
+  doc: "Finished subagents sit in a submenu.",
+  left: 702px,
+  top: 0px,
+  overrides: [insert(agentsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      connections[0].target: agentsOpen,
+
+      glass {
+        fill[0].color: chat.surface.glass-prominent,
+
+        label {
+          fill[0].color: chat.ink.link,
+          contents: "1 needs you · 2 working"
+        }
+
+        glyph {
+          width: 19px,
+          height: 17px,
+          contents: pillNeedsYouIcon
+        }
+
+        chevron {
+          contents: pillChevronLinkIcon
+        }
+      }
+    }
+  }
+
+  agentsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 300px,
+    overrides: [
+      insert(back, after = .nil),
+      insert(a, after = back),
+      insert(draft, after = a),
+      insert(codes, after = draft),
+      insert(old, after = codes)
+    ],
+
+    back = frame : menu.menuRow {
+      width: 100%,
+      layout.grid.align-content: .center,
+
+      texts {
+        label {
+          fill[0].color: color.role.tertiary-label,
+          contents: "3 agents finished"
+        }
+      }
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuFinishedQuietIcon
+        }
+      }
+    }
+
+    a = frame : menu.menuDivider {
+      width: 100%
+    }
+
+    draft = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuFinishedIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Draft the migration"
+        }
+
+        detail {
+          contents: "Finished in 2 minutes 5 seconds",
+          display: .visible
+        }
+      }
+    }
+
+    codes = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 19px,
+          height: 19px,
+          contents: menuFinishedIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "List the error codes"
+        }
+
+        detail {
+          contents: "Finished in 48 seconds",
+          display: .visible
+        }
+      }
+    }
+
+    old = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 22px,
+          height: 20px,
+          contents: menuStoppedIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Try a cron job"
+        }
+
+        detail {
+          contents: "Stopped",
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+retryingAgent = frame : chatkit.chatScreen {
+  doc: "Sections show only when they hold something.",
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(agentsMenu, after = chatkit.chatScreen.homeIndicator)],
+
+  dock {
+    overrides: [insert(pills, after = .nil)],
+
+    @with-variant(chatkit.composerRunning)
+    composer {}
+  }
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(work, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  work = frame : rows.workLine {
+    texts {
+      line {
+        contents: "Waiting on Write the retry tests"
+      }
+    }
+  }
+
+  pills = frame : rows.dockBar {
+    overrides: [insert(agents, after = .nil)],
+
+    agents = frame : buttons.menuPill {
+      connections[0].target: agentsOpen,
+
+      glass {
+        glyph {
+          width: 16px,
+          height: 18px,
+          contents: pillAgentsIcon
+        }
+
+        label {
+          contents: "1 working · 1 retrying"
+        }
+      }
+    }
+  }
+
+  agentsMenu = frame : panels.chatMenu {
+    left: 16px,
+    bottom: 150px,
+    width: 300px,
+    overrides: [
+      insert(workTitle, after = .nil),
+      insert(tests, after = workTitle),
+      insert(docs, after = tests)
+    ],
+
+    workTitle = frame : menu.menuTitle {
+      width: 100%,
+
+      title {
+        contents: "Working"
+      }
+    }
+
+    tests = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 20px,
+          contents: menuWorkingIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Write the retry tests"
+        }
+
+        detail {
+          contents: "Working · 12 minutes",
+          display: .visible
+        }
+      }
+    }
+
+    docs = frame : menu.menuRow {
+      width: 100%,
+      padding-top: 8px,
+      padding-bottom: 8px,
+      connections[0].target: chatBoard.subagentChat,
+      layout.grid.align-content: .center,
+
+      slot {
+        glyph {
+          width: 17px,
+          height: 20px,
+          contents: menuRetryingIcon
+        }
+      }
+
+      texts {
+        label {
+          contents: "Check the Stripe docs"
+        }
+
+        detail {
+          contents: "Retrying · 1 minute",
+          display: .visible
+        }
+      }
+    }
+  }
+}

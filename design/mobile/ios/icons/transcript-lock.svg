@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <g stroke="#494846" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" fill="#ffffff">
+    <path d="M68 64L113 41L180 74V118Q180 122 176 124L135 145L68 112Z"/>
+    <path d="M67 65L135 99V145L70 113Q67 111 67 108Z"/>
+    <path d="M67 65L112 42L180 75L135 99Z" fill="#f9f8f7"/>
+    <path d="M67 72L135 106L180 82" stroke-width="1.1" opacity="0.65" fill="none"/>
+    <path d="M133 83Q143 77 155 83Q145 90 133 83Z M86 61Q96 55 106 61Q96 67 86 61Z"/>
+    <path d="M96 59V44C96 20 111 8 128 14Q151 22 151 49V58" stroke="#3c5f85" stroke-width="12" fill="none"/>
+    <path d="M96 59V44C96 20 111 8 128 14Q151 22 151 49V58" stroke="#edf5ff" stroke-width="8" fill="none"/>
+    <path d="M163 45L169 36M168 54L180 51M165 63L174 68" stroke="#3c5f85" stroke-width="1.8"/>
+    <path d="M146 58Q151 55 156 58Q151 64 146 58Z" stroke="#3c5f85" fill="#edf5ff"/>
+  </g>
+  <g transform="matrix(1 .5 0 1 90 90)" fill="#2c2c2b">
+    <circle cx="0" cy="0" r="3.85" opacity="0.28"/>
+    <circle cx="11" cy="0" r="3.85" opacity="0.28"/>
+    <circle cx="22" cy="0" r="3.85" opacity="0.28"/>
+    <circle cx="0" cy="11" r="3.85" opacity="0.9"/>
+    <circle cx="11" cy="11" r="3.85" opacity="0.9"/>
+    <circle cx="22" cy="11" r="3.85" opacity="0.9"/>
+    <circle cx="0" cy="22" r="3.85" opacity="0.28"/>
+    <circle cx="11" cy="22" r="3.85" opacity="0.9"/>
+    <circle cx="22" cy="22" r="3.85" opacity="0.28"/>
+  </g>
+</svg>

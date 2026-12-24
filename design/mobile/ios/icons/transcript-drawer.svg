@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <g stroke="#494846" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" fill="#ffffff">
+    <path d="M87 108V118L157 153L209 127V115Z M157 143V153"/>
+    <path d="M83 38V110L157 147L214 118.5V46Z"/>
+    <path d="M83 38V110L157 147V75Z M81 36V41L157 79L216 49.5V44.5Z"/>
+    <path d="M81 36L140 6.5L216 44.5L157 74Z M157 74V79" fill="#f9f8f7"/>
+    <path d="M88 47L152 79V108L88 76Z M88 81L152 113V140L88 108Z"/>
+    <path d="M110 96V103L130 113V106M114 112L126 118" fill="none"/>
+    <path d="M26 72L83 43.5V77.5L26 106Z"/>
+    <path d="M26 99.5L83 71L151 109L98 135.5Z"/>
+    <g stroke="#3c5f85">
+      <g transform="translate(79 38)">
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+      </g>
+      <g transform="translate(61 47)">
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+      </g>
+      <g transform="translate(43 56)">
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z"/>
+        <path d="M0 4Q0 0 4 2L50 25Q54 27 54 31V70L0 43Z" fill="#3c5f85" opacity="0.1"/>
+      </g>
+      <path d="M51 69L86 86.5M51 75L73 86M47 46L42 35M39 51L28 45M55 43L56 34" fill="none"/>
+    </g>
+    <path d="M98 108L151 81.5V109L98 135.5Z"/>
+    <path d="M26 72V106L98 142V108Z"/>
+    <path d="M49 91.5L74 104V115L64 110L58 112V107L49 102.5Z M52 113L71 122.5"/>
+  </g>
+  <g transform="matrix(1 .5 -1 .5 148.5 29) scale(0.028739) translate(-129.244 -129.244)" fill="#494846">
+    <path d="M337.582 469.626A134.447 134.447 0 1 1 449.341 357.866A83.093 83.093 0 1 0 337.582 469.626Z"/>
+    <path d="M501.965 327.015A171.019 171.019 0 1 1 644.125 469.176A105.696 105.696 0 1 0 501.965 327.015Z"/>
+    <path d="M644.125 554.824A171.019 171.019 0 1 1 501.965 696.985A105.696 105.696 0 1 0 644.125 554.824Z"/>
+    <path d="M449.341 666.134A134.447 134.447 0 1 1 337.582 554.374A83.093 83.093 0 1 0 449.341 666.134Z"/>
+  </g>
+</svg>

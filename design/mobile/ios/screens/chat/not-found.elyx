@@ -1,0 +1,374 @@
+import "tokens/transcript.elyx" as chat
+import "components/transcript-chat.elyx" as chatkit
+import "components/transcript-rows.elyx" as rows
+import "components/transcript-panels.elyx" as panels
+
+// A link that leads nowhere in the app.
+export chatNotFound = frame : chatkit.chatScreen {
+  doc: "A chat, or its changed files.",
+  meta: {
+    code: "apps/ios/src/ui/not-found.tsx#NotFound",
+    surface: "ios-chat/Not found"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  topBar {
+    options {
+      display: .hidden
+    }
+
+    title {
+      display: .hidden
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
+
+    action {
+      button {
+        meta: {actions: "not-found.back", surface: "ios-chat/Not found"}
+      }
+    }
+
+    title {
+      contents: "Chat not found"
+    }
+
+    description {
+      contents: "This chat doesn’t exist."
+    }
+  }
+}
+
+terminalNotFound = frame : chatkit.chatScreen {
+  doc: "A terminal.",
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Terminal",
+        font-size: 17
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
+
+    title {
+      contents: "Terminal not found"
+    }
+
+    description {
+      contents: "This terminal doesn’t exist."
+    }
+  }
+}
+
+terminalsNotFound = frame : chatkit.chatScreen {
+  doc: "The terminals of a folder or a chat.",
+  left: 1404px,
+  top: 0px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Terminals",
+        font-size: 17
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
+
+    title {
+      contents: "Terminals not found"
+    }
+
+    description {
+      contents: "Open terminals from a folder or a chat."
+    }
+  }
+}
+
+canvasNotFound = frame : chatkit.chatScreen {
+  doc: "A canvas with no address. Canvas is always dark, and this screen follows the system.",
+  left: 2106px,
+  top: 0px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  topBar {
+    options {
+      display: .hidden
+    }
+
+    title {
+      display: .hidden
+    }
+
+    back {
+      display: .hidden
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
+
+    title {
+      contents: "Canvas not found"
+    }
+
+    description {
+      contents: "This canvas doesn’t exist."
+    }
+  }
+}
+
+markupNotFound = frame : chatkit.chatScreen {
+  doc: "Markup without a photo. The bar keeps the light title of Markup’s dark screen, which can’t be read on light paper.",
+  left: 2808px,
+  top: 0px,
+  overrides: [
+    insert(gone, after = chatkit.chatScreen.homeIndicator),
+    remove(chatkit.chatScreen.topEdge),
+    remove(chatkit.chatScreen.dock),
+    remove(chatkit.chatScreen.transcript)
+  ],
+
+  topBar {
+    title {
+      border[0].visible: .false,
+      fill[0].visible: .false,
+      filter[0].visible: .false,
+      filter[1].visible: .false,
+      shadow[0]: .nil,
+      shadow[2]: .nil,
+      shadow[1]: .nil,
+
+      name {
+        contents: "Markup",
+        font-size: 17,
+        fill[0].color: chat.night.label
+      }
+    }
+
+    options {
+      display: .hidden
+    }
+
+    back {
+      display: .hidden
+    }
+  }
+
+  gone = frame : panels.unavailable {
+    left: 16px,
+    top: 330px,
+
+    title {
+      contents: "No photo to mark up"
+    }
+
+    description {
+      contents: "Attach a photo first, then open markup."
+    }
+  }
+}
+
+workNotFound = frame : chatkit.chatScreen {
+  doc: "The Activity sheet of a turn that isn’t there.",
+  left: 3510px,
+  top: 0px,
+  overrides: [
+    insert(dim, after = chatkit.chatScreen.homeIndicator),
+    insert(sheet, after = dim),
+    move(chatkit.chatScreen.statusBar, after = sheet),
+    move(chatkit.chatScreen.homeIndicator, after = chatkit.chatScreen.statusBar)
+  ],
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  dim = frame : chatkit.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  sheet = frame : panels.activitySheet {
+    left: 8px,
+    top: 426px,
+
+    steps {
+      padding-top: 40px,
+      overrides: [insert(gone, after = .nil)]
+    }
+
+    bar {
+      close {
+        display: .none
+      }
+
+      title {
+        display: .none
+      }
+    }
+
+    gone = frame : panels.unavailable {
+      width: 100%,
+
+      title {
+        contents: "Work not found"
+      }
+
+      description {
+        contents: "This work isn't in a chat."
+      }
+    }
+  }
+}
+
+modelNotFound = frame : chatkit.chatScreen {
+  doc: "The Model sheet without a chat.",
+  left: 0px,
+  top: 1100px,
+  overrides: [
+    insert(dim, after = chatkit.chatScreen.homeIndicator),
+    insert(sheet, after = dim),
+    move(chatkit.chatScreen.statusBar, after = sheet),
+    move(chatkit.chatScreen.homeIndicator, after = chatkit.chatScreen.statusBar)
+  ],
+
+  transcript {
+    overrides: [
+      insert(time, after = .nil),
+      insert(ask, after = time),
+      insert(answer, after = ask)
+    ]
+  }
+
+  time = frame : rows.timestamp {
+    label {
+      contents: "Today 9:12 AM"
+    }
+  }
+
+  ask = frame : rows.userMessage {}
+
+  answer = frame : rows.replyText {
+    words {
+      contents: "Deliveries now retry five times, waiting 1, 5, 30, 120 and 600 seconds. After the last try the event is kept and marked failed."
+    }
+  }
+
+  dim = frame : chatkit.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  sheet = frame : panels.activitySheet {
+    left: 8px,
+    top: 426px,
+
+    steps {
+      padding-top: 40px,
+      overrides: [insert(gone, after = .nil)]
+    }
+
+    bar {
+      close {
+        display: .none
+      }
+
+      title {
+        display: .none
+      }
+    }
+
+    gone = frame : panels.unavailable {
+      width: 100%,
+
+      title {
+        contents: "No chat here"
+      }
+
+      description {
+        contents: "Open the chat, then choose its model."
+      }
+    }
+  }
+}
