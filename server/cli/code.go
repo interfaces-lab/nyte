@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ import (
 )
 
 const (
+	// exitFound is how nyte code check ends when it found an error, however
+	// much it checked.
+	exitFound       = 3
 	exitPartial     = 4
 	exitUnavailable = 5
 
@@ -36,9 +40,13 @@ cover a folder: --folder, else the nearest folder at or above the working
 directory that holds .git, else the working directory. Paths you give and
 paths printed are relative to the working directory.
 
+<SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
+or server/cli/cli.go:env.report, or a place the name is written,
+<PATH>:<LINE>:<COLUMN>, as rows print one.
+
 Every answer is one row to a line, then one last line that says how much of
 the question was checked:
-  complete: ...     all of it
+  complete: ...     all of it, so no rows means there are none
   partial: ...      all but what the line names, with why
   unavailable: ...  none of it, with why, such as what to install
 
@@ -46,15 +54,20 @@ At most 100 rows are printed. The last line says when rows were left out, and
 --all prints every row. --json prints the server's result as it is, with
 paths relative to the folder.
 
-Exit codes: 0 complete, 4 partial, 5 unavailable, 2 a command that can't run
-as given (mistyped, a name several symbols share, no server running), 1 any
-other failure, such as a symbol nothing declares.`
+Exit codes: 0 complete, 3 check found errors, 4 partial, 5 unavailable, 2 a
+command that can't run as given (mistyped, a name several symbols share, no
+server running), 1 any other failure, such as a symbol nothing declares.`
 
 	symbolHelp = `<SYMBOL> is a name path, [<PATH>:]<NAME>[.<NAME>...], such as Language.Request
 or server/cli/cli.go:env.report: a symbol's name after the names of what it is
 inside. Or it is a place its name is written, <PATH>:<LINE>:<COLUMN>, counted
 from 1. An argument that ends in two numbers is a place. A name path several
 symbols share is refused with the list of them: add the path, or give a place.`
+
+	answerHelp = `The last line says how much was checked: complete, partial with what was not
+and why, or unavailable with why. Exit codes: 0 complete, 4 partial,
+5 unavailable. At most 100 rows are printed unless --all is given, and the
+last line says when rows were left out.`
 )
 
 // codeScope is where a code command looks: the folder its answers cover, and
@@ -63,15 +76,18 @@ type codeScope struct{ folder, cwd string }
 
 // codeAnswer ends every result of the engine.
 type codeAnswer struct {
-	State     string `json:"state"`
-	Unchecked []struct {
-		What string `json:"what"`
-		Why  string `json:"why"`
-	} `json:"unchecked"`
-	Reason string `json:"reason"`
+	State     string          `json:"state"`
+	Unchecked []codeUnchecked `json:"unchecked"`
+	Reason    string          `json:"reason"`
 }
 
-// codeRow is a row of any result: a place, a symbol or a provider.
+type codeUnchecked struct {
+	What string `json:"what"`
+	Why  string `json:"why"`
+}
+
+// codeRow is a row of any result: a place, a symbol, a call, a provider, a
+// finding or a file an edit changes.
 type codeRow struct {
 	Path        string   `json:"path"`
 	Line        int      `json:"line"`
@@ -85,35 +101,70 @@ type codeRow struct {
 	Root        string   `json:"root"`
 	Message     string   `json:"message"`
 	Files       int      `json:"files"`
-	Offers      []string `json:"offers"`
 	Lacks       []string `json:"lacks"`
+	Severity    string   `json:"severity"`
+	Code        string   `json:"code"`
+	Source      string   `json:"source"`
+	Edits       int      `json:"edits"`
+	Operation   string   `json:"operation"`
+	Diff        string   `json:"diff"`
+	// label says which question a row answers, where a command asks several.
+	label string
+}
+
+// codeResult is what a method of the engine answers: its rows, how much was
+// checked, and what only some methods have.
+type codeResult struct {
+	raw    jsontext.Value
+	rows   []codeRow
+	Answer codeAnswer `json:"answer"`
+	Counts struct {
+		Errors      int `json:"errors"`
+		Warnings    int `json:"warnings"`
+		Information int `json:"information"`
+		Hints       int `json:"hints"`
+	} `json:"counts"`
+	Checkers []struct {
+		Name  string `json:"name"`
+		Files int    `json:"files"`
+	} `json:"checkers"`
+	Applied bool   `json:"applied"`
+	ID      string `json:"id"`
 }
 
 // codeQuestion is one call of the engine and how its answer reads.
 type codeQuestion struct {
 	method string
 	params map[string]any
-	// rows is the result's key that holds the rows, and noun what one is.
-	rows, noun string
-	// in is what the last line says the rows were looked for in.
-	in   string
+	// rows is the result's key that holds the rows.
+	rows string
 	line func(codeRow) string
+	// found is what the last line says after the state: what the rows are,
+	// and where they were looked for.
+	found func(codeResult) string
 	// nested rows are an outline's. Too many to print are cut to the outer
 	// levels, where the others are cut to the first.
 	nested bool
 	// asked is the symbol the question is about, as it was given.
 	asked string
+	// edit says how a question that ends in an edit was asked.
+	edit *codeEdit
 }
+
+// codeEdit is what a command that edits was told: to plan the edit and
+// change nothing, or to make it.
+type codeEdit struct{ plan bool }
 
 var (
 	placeArgument = regexp.MustCompile(`^(.+):(\d+):(\d+)$`)
 	listedPlace   = regexp.MustCompile(`^(.+)(:\d+:\d+ .+)$`)
+	severities    = []string{"error", "warning", "information", "hint"}
 )
 
 func codeCommand(e *env) *cobra.Command {
-	code := group("code", "Ask language servers where code is defined and used",
+	code := group("code", "Ask language servers about code, check it and rename in it",
 		e.codeAction("status [<PATH>]", "List the language servers for a file or a folder",
-			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it offers. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them.",
+			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it lacks. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them.",
 			"  See what serves this folder:\n    nyte code status\n\n  See what serves one file:\n    nyte code status server/cli/cli.go",
 			func(cmd *cobra.Command, args []string) error {
 				if len(args) > 1 {
@@ -122,7 +173,7 @@ func codeCommand(e *env) *cobra.Command {
 				return nil
 			},
 			func(s codeScope, args []string) (codeQuestion, error) {
-				q := codeQuestion{method: "code.status", params: map[string]any{}, rows: "providers", noun: "language server", in: "under " + s.shown(""), line: s.provider}
+				q := codeQuestion{method: "code.status", params: map[string]any{}, rows: "providers", line: s.provider, found: s.found("language server", "under "+s.shown(""))}
 				if len(args) == 0 {
 					return q, nil
 				}
@@ -131,57 +182,258 @@ func codeCommand(e *env) *cobra.Command {
 					return q, err
 				}
 				if path != "." {
-					q.params["path"], q.in = path, "for "+s.shown(path)
+					q.params["path"], q.found = path, s.found("language server", "for "+s.shown(path))
 				}
 				return q, nil
 			}),
 		e.symbolAction("def", "Print where a symbol is defined",
 			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text.",
-			"code.definition", "definitions", "definition",
-			"  Find a method by its name path:\n    nyte code def Language.Request\n\n  Find what the name at a place is:\n    nyte code def server/cli/cli.go:75:9"),
+			"  Find a method by its name path:\n    nyte code def Language.Request\n\n  Find what the name at a place is:\n    nyte code def server/cli/cli.go:75:9",
+			func(s codeScope) codeQuestion {
+				return codeQuestion{method: "code.definition", rows: "definitions", line: s.place, found: s.found("definition", "under "+s.shown(""))}
+			}),
 		e.symbolAction("refs", "List every place a symbol is used, and its declaration",
 			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared. complete means every file under the\nfolder that has the symbol's name in its text was checked. A use written\nunder another name, as after an import that renames it, can be missing.",
-			"code.references", "references", "reference",
-			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure"),
+			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure",
+			func(s codeScope) codeQuestion {
+				return codeQuestion{method: "code.references", rows: "references", line: s.place, found: s.found("reference", "under "+s.shown(""))}
+			}),
+		e.symbolAction("impls", "List what implements an interface or a method of one",
+			"Each row is <PATH>:<LINE>:<COLUMN>, the kind and the name path of a type that\nimplements the interface, or of a method that implements the method. A row\nfor a value written where the type is expected names what it is inside.\nTypeScript lets a value fit a type without naming it, so its answers are\npartial: they list what names the type.",
+			"  List the types that implement an interface:\n    nyte code impls server/store/store.go:Reader",
+			func(s codeScope) codeQuestion {
+				return codeQuestion{method: "code.implementations", rows: "implementations", line: s.symbol, found: s.found("implementation", "under "+s.shown(""))}
+			}),
+		e.callsCommand(),
+		e.typesCommand(),
+		e.checkCommand(),
+		e.editAction("rename <SYMBOL> <NEW_NAME>", "Rename a symbol everywhere it is used",
+			"The rename is made in every file, and each row is <PATH>: the number of\nedits made there. Nothing is checked afterwards. <NEW_NAME> is taken as\ngiven: a name the language doesn't allow, or one already taken, can break\nthe code.\n\nA partial answer changes nothing unless --partial is given, and the last\nline says so. --plan changes nothing and prints the edit as a diff, with an\nID in the last line: --expect <ID> then makes the edit only if it is still\nthat one. The diff's paths are relative to the folder, so git apply takes\nit there. Below the top of a repository git apply skips the files outside\nthe working directory and says nothing, so the last line names the command\nthat applies all of it.\n\n"+symbolHelp+"\n\nThe last line says how much was checked for uses: complete, partial with\nwhat was not and why, or unavailable with why, as when the language server\nrefuses the name. Exit codes: 0 complete, 4 partial, 5 unavailable.",
+			"  Rename a method:\n    nyte code rename Language.Request Ask\n\n  See the edit first, then make exactly that one:\n    nyte code rename Language.Request Ask --plan\n    nyte code rename Language.Request Ask --expect 1d8785a544ea4dcb",
+			func(cmd *cobra.Command, args []string) error {
+				if len(args) == 2 && args[0] != "" && args[1] != "" {
+					return nil
+				}
+				return usageFor(cmd, cmd.CommandPath()+" takes a symbol and its new name")
+			},
+			func(s codeScope, args []string) (codeQuestion, error) {
+				params, err := s.address(args[0])
+				if err != nil {
+					return codeQuestion{}, err
+				}
+				params["new_name"] = args[1]
+				return codeQuestion{method: "code.rename", params: params, rows: "changes", asked: args[0]}, nil
+			}),
 		e.codeAction("outline <FILE>", "List the symbols a file declares",
-			"Each row is <LINE>:<COLUMN>, the symbol's kind and its name path. Of more than\n100 symbols, the outer levels that fit are printed.",
+			"Each row is <LINE>:<COLUMN>, the symbol's kind and its name path. Of more than\n100 symbols, the outer levels that fit are printed.\n\n"+answerHelp,
 			"  See what a file declares:\n    nyte code outline server/cli/cli.go",
 			one("a file"),
 			func(s codeScope, args []string) (codeQuestion, error) {
 				path, err := s.inside(args[0])
 				return codeQuestion{
-					method: "code.symbols", params: map[string]any{"path": path}, rows: "symbols", noun: "symbol", in: "in " + s.shown(path), nested: true,
-					line: func(r codeRow) string { return fmt.Sprintf("%d:%d %s %s", r.Line, r.Column, r.Kind, namePath(r)) },
+					method: "code.symbols", params: map[string]any{"path": path}, rows: "symbols", nested: true,
+					line:  func(r codeRow) string { return fmt.Sprintf("%d:%d %s %s", r.Line, r.Column, r.Kind, namePath(r)) },
+					found: func(r codeResult) string { return counted(len(r.rows), "symbol") + " in " + s.shown(path) },
 				}, err
 			}),
 		e.codeAction("symbols <QUERY>", "Find symbols by part of their name path",
-			"Each row is <PATH>:<LINE>:<COLUMN>, the symbol's kind and its name path.\n<QUERY> matches in any case and reaches into the symbol's own name: request\nand Language.Req both find Language.Request.",
+			"Each row is <PATH>:<LINE>:<COLUMN>, the symbol's kind and its name path.\n<QUERY> matches in any case and reaches into the symbol's own name: request\nand Language.Req both find Language.Request.\n\n"+answerHelp,
 			"  Find a symbol by part of its name:\n    nyte code symbols extensionHost",
 			one("a query"),
 			func(s codeScope, args []string) (codeQuestion, error) {
-				return codeQuestion{
-					method: "code.symbols", params: map[string]any{"query": args[0]}, rows: "symbols", noun: "symbol", in: "under " + s.shown(""),
-					line: func(r codeRow) string {
-						return fmt.Sprintf("%s:%d:%d %s %s", s.shown(r.Path), r.Line, r.Column, r.Kind, namePath(r))
-					},
-				}, nil
+				return codeQuestion{method: "code.symbols", params: map[string]any{"query": args[0]}, rows: "symbols", line: s.symbol, found: s.found("symbol", "under "+s.shown(""))}, nil
 			}),
 	)
 	code.Long = codeHelp
 	return code
 }
 
-// symbolAction is a command that asks one method about one symbol and prints
-// the places it answers with.
-func (e *env) symbolAction(name, short, long, method, rows, noun, example string) *cobra.Command {
-	return e.codeAction(name+" <SYMBOL>", short, long+"\n\n"+symbolHelp, example, one("a symbol"),
-		func(s codeScope, args []string) (codeQuestion, error) {
-			params, err := s.address(args[0])
-			return codeQuestion{method: method, params: params, rows: rows, noun: noun, in: "under " + s.shown(""), line: s.place, asked: args[0]}, err
+// symbolAction is a command that asks one method about one symbol.
+func (e *env) symbolAction(name, short, long, example string, ask func(codeScope) codeQuestion) *cobra.Command {
+	return e.codeAction(name+" <SYMBOL>", short, long+"\n\n"+symbolHelp+"\n\n"+answerHelp, example, one("a symbol"),
+		func(s codeScope, args []string) (q codeQuestion, err error) {
+			q = ask(s)
+			q.params, err = s.address(args[0])
+			q.asked = args[0]
+			return q, err
 		})
 }
 
+func (e *env) callsCommand() *cobra.Command {
+	var callees bool
+	cmd := e.symbolAction("calls", "List every call of a function, or what it calls",
+		"Each row is a call: <PATH>:<LINE>:<COLUMN>, in and the name path of the\nfunction the call is in, then that line's text. A call outside any function\nnames what the language server names instead, such as the file. complete\nmeans every file with the function's name in its text was checked.\n\nWith --callees each row is a function the symbol's body calls, once: where\nit is declared, its kind and its name path. A call through a value, such as\na parameter that holds a function, is in no row.",
+		"  List the calls of a function, each with the function it is in:\n    nyte code calls packages/sdk/src/server/client.ts:connect\n\n  List what a function calls:\n    nyte code calls server/cli/code.go:newCodeScope --callees",
+		func(s codeScope) codeQuestion {
+			if callees {
+				return codeQuestion{method: "code.callees", rows: "callees", line: s.symbol, found: func(r codeResult) string { return counted(len(r.rows), "callee") }}
+			}
+			return codeQuestion{method: "code.callers", rows: "callers", line: s.call, found: s.found("call", "under "+s.shown(""))}
+		})
+	cmd.Flags().BoolVar(&callees, "callees", false, "list what the symbol calls, not the calls of it")
+	return cmd
+}
+
+// typesCommand asks for the types above a type and for those below it, and
+// answers both as one: each row says which it is.
+func (e *env) typesCommand() *cobra.Command {
+	return e.codeCommand("types <SYMBOL>", "List the types a type is a kind of, and the kinds of it",
+		"Each row is <PATH>:<LINE>:<COLUMN>, supertype or subtype, the kind and the name\npath: a supertype is a type directly above the symbol, such as an interface\nit satisfies or the class it extends, and a subtype one directly below. A\nlanguage server without a type hierarchy, as the TypeScript ones are,\nanswers unavailable: nyte code impls lists what implements a type there.\n--json prints the server's two results, under supertypes and subtypes.\n\n"+symbolHelp+"\n\n"+answerHelp,
+		"  List what a type satisfies and what satisfies it:\n    nyte code types server/store/store.go:Reader",
+		one("a symbol"),
+		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
+			params, err := s.address(args[0])
+			if err != nil {
+				return err
+			}
+			var (
+				both   codeResult
+				raw    = map[string]jsontext.Value{}
+				counts []string
+				none   []string
+			)
+			for _, label := range []string{"supertype", "subtype"} {
+				q := codeQuestion{method: "code." + label + "s", params: params, rows: label + "s", asked: args[0]}
+				r, err := e.ask(cmd, s, q)
+				if err != nil {
+					return err
+				}
+				raw[q.rows] = r.raw
+				counts = append(counts, counted(len(r.rows), label))
+				for _, row := range r.rows {
+					row.label = label
+					both.rows = append(both.rows, row)
+				}
+				if r.Answer.State == "unavailable" {
+					none = append(none, r.Answer.Reason)
+					r.Answer.Unchecked = []codeUnchecked{{What: q.rows, Why: r.Answer.Reason}}
+				}
+				for _, gap := range r.Answer.Unchecked {
+					if !slices.Contains(both.Answer.Unchecked, gap) {
+						both.Answer.Unchecked = append(both.Answer.Unchecked, gap)
+					}
+				}
+			}
+			// The answer is as complete as the less complete of the two, and
+			// unavailable only when neither has anything.
+			switch {
+			case len(none) == len(raw):
+				both.Answer = codeAnswer{State: "unavailable", Reason: strings.Join(slices.Compact(none), "; ")}
+			case len(both.Answer.Unchecked) > 0:
+				both.Answer.State = "partial"
+			default:
+				both.Answer.State = "complete"
+			}
+			if both.raw, err = json.Marshal(raw, json.Deterministic(true)); err != nil {
+				return err
+			}
+			return e.show(codeQuestion{
+				line:  func(r codeRow) string { return s.at(r) + " " + r.label + " " + r.Kind + " " + namePath(r) },
+				found: func(codeResult) string { return strings.Join(counts, ", ") + " under " + s.shown("") },
+			}, both, limit)
+		})
+}
+
+func (e *env) checkCommand() *cobra.Command {
+	var severity string
+	cmd := e.codeAction("check [<PATH>...]", "Say what is wrong in files, as their language servers find it",
+		"Each <PATH> is a file or a folder, and the whole folder is checked when\nthere are none. An error that an edit to one file causes in another is found\nwhen both are checked. Nothing is checked unless this is run.\n\nEach row is an error: <PATH>:<LINE>:<COLUMN>, error, the checker's name for\nit as <SOURCE>(<CODE>), and the first line of its message. The one last line\nsays how much was checked, counts the findings that are not listed, and\nnames each language server that checked with its files. So a clean check\nprints one line. --severity lists findings down to a lower severity.\n\nExit codes: 0 complete with no errors, 3 errors were found, however much\nwas checked, 4 partial with none found, 5 unavailable.",
+		"  Check the files you changed:\n    nyte code check server/cli/code.go server/cli/cli.go\n\n  Check the whole folder, and list warnings too:\n    nyte code check --severity warning",
+		func(cmd *cobra.Command, _ []string) error {
+			if !slices.Contains(severities, severity) {
+				return usageFor(cmd, "--severity is "+printable(severity)+"; give error, warning, information or hint")
+			}
+			return nil
+		},
+		func(s codeScope, args []string) (codeQuestion, error) {
+			paths := make([]string, len(args))
+			for i, arg := range args {
+				path, err := s.inside(arg)
+				if err != nil {
+					return codeQuestion{}, err
+				}
+				paths[i] = path
+			}
+			return codeQuestion{
+				method: "code.check", params: map[string]any{"paths": paths, "severity": severity}, rows: "diagnostics",
+				line: func(r codeRow) string {
+					said, _, _ := strings.Cut(r.Message, "\n")
+					return s.at(r) + " " + strings.TrimSuffix(r.Severity+" "+checkerName(r), " ") + ": " + printable(said)
+				},
+				found: func(r codeResult) string { return r.checked(slices.Index(severities, severity)) },
+			}, nil
+		})
+	cmd.Flags().StringVar(&severity, "severity", "error", "the least severe `<LEVEL>` to list: error, warning, information or hint")
+	return cmd
+}
+
+// editAction is a command that asks for an edit and makes it, or with --plan
+// prints it and changes nothing.
+func (e *env) editAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(codeScope, []string) (codeQuestion, error)) *cobra.Command {
+	var (
+		edit    codeEdit
+		expect  string
+		partial bool
+	)
+	cmd := e.codeAction(use, short, long, example, takes, func(s codeScope, args []string) (codeQuestion, error) {
+		q, err := ask(s, args)
+		if err != nil {
+			return q, err
+		}
+		q.edit = &edit
+		maps.Copy(q.params, map[string]any{"plan": edit.plan, "expect": expect, "partial": partial})
+		q.line = func(r codeRow) string {
+			switch {
+			case edit.plan:
+				return strings.TrimSuffix(r.Diff, "\n")
+			case r.Operation != "":
+				return s.shown(r.Path) + ": " + r.Operation + "d"
+			}
+			return s.shown(r.Path) + ": " + counted(r.Edits, "edit")
+		}
+		q.found = func(r codeResult) string {
+			edits := 0
+			for _, row := range r.rows {
+				edits += row.Edits
+			}
+			what := counted(edits, "edit") + " in " + counted(len(r.rows), "file")
+			switch {
+			case len(r.rows) == 0:
+				return "nothing to change"
+			case r.Applied:
+				return what + " made"
+			case !edit.plan:
+				return "nothing changed; --partial makes the " + what
+			case s.cwd != s.folder:
+				return what + " planned as " + r.ID + "; nothing changed; git -C " + s.shown("") + " apply takes the diff"
+			}
+			return what + " planned as " + r.ID + "; nothing changed"
+		}
+		return q, nil
+	})
+	cmd.Flags().BoolVar(&edit.plan, "plan", false, "change nothing, and print the edit as a diff")
+	cmd.Flags().StringVar(&expect, "expect", "", "make the edit only if it is still the one --plan named `<ID>`")
+	cmd.Flags().BoolVar(&partial, "partial", false, "make the edit even when the answer is partial")
+	return cmd
+}
+
+// codeAction is a command that asks the engine one question.
 func (e *env) codeAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(codeScope, []string) (codeQuestion, error)) *cobra.Command {
+	return e.codeCommand(use, short, long, example, takes, func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
+		q, err := ask(s, args)
+		if err != nil {
+			return err
+		}
+		r, err := e.ask(cmd, s, q)
+		if err != nil {
+			return err
+		}
+		return e.show(q, r, limit)
+	})
+}
+
+// codeCommand is a command of nyte code: it has the options they all have.
+func (e *env) codeCommand(use, short, long, example string, takes cobra.PositionalArgs, run func(*cobra.Command, codeScope, []string, int) error) *cobra.Command {
 	var (
 		folder string
 		all    bool
@@ -197,18 +449,14 @@ func (e *env) codeAction(use, short, long, example string, takes cobra.Positiona
 			if err != nil {
 				return err
 			}
-			q, err := ask(s, args)
-			if err != nil {
-				return err
-			}
 			limit := rowLimit
 			if all {
 				limit = math.MaxInt
 			}
-			return e.answerCode(cmd, s, q, limit)
+			return run(cmd, s, args, limit)
 		},
 	}
-	cmd.Flags().StringVar(&folder, "folder", "", "the folder answers cover (default the nearest with .git)")
+	cmd.Flags().StringVar(&folder, "folder", "", "the `<DIR>` answers cover (default the nearest with .git)")
 	cmd.Flags().BoolVar(&all, "all", false, "print every row, however many")
 	cmd.Flags().BoolVar(&e.json, "json", false, "print the server's result as JSON")
 	return cmd
@@ -306,12 +554,38 @@ func (s codeScope) address(arg string) (map[string]any, error) {
 	return map[string]any{"symbol": path + ":" + name}, nil
 }
 
+// found is the last line's words for rows that are places: how many, in how
+// many files, and where they were looked for.
+func (s codeScope) found(noun, in string) func(codeResult) string {
+	return func(r codeResult) string {
+		files := map[string]bool{}
+		for _, row := range r.rows {
+			files[row.Path] = true
+		}
+		said := counted(len(r.rows), noun)
+		if len(r.rows) > 1 && !files[""] {
+			said += " in " + counted(len(files), "file")
+		}
+		return said + " " + in
+	}
+}
+
+func (s codeScope) at(r codeRow) string {
+	return fmt.Sprintf("%s:%d:%d", s.shown(r.Path), r.Line, r.Column)
+}
+
 func (s codeScope) place(r codeRow) string {
 	text := printable(strings.ReplaceAll(r.Text, "\t", " "))
 	if r.Declaration {
 		text = "declaration: " + text
 	}
-	return fmt.Sprintf("%s:%d:%d %s", s.shown(r.Path), r.Line, r.Column, text)
+	return s.at(r) + " " + text
+}
+
+func (s codeScope) symbol(r codeRow) string { return s.at(r) + " " + r.Kind + " " + namePath(r) }
+
+func (s codeScope) call(r codeRow) string {
+	return s.at(r) + " in " + namePath(r) + ": " + printable(strings.ReplaceAll(r.Text, "\t", " "))
 }
 
 func (s codeScope) provider(r codeRow) string {
@@ -325,12 +599,11 @@ func (s codeScope) provider(r codeRow) string {
 			root = filepath.ToSlash(rel)
 		}
 		line += ", root " + root
-	}
-	if len(r.Offers) > 0 {
-		line += ", offers " + strings.Join(r.Offers, " ")
-	}
-	if len(r.Lacks) > 0 {
-		line += ", lacks " + strings.Join(r.Lacks, " ")
+		if len(r.Lacks) > 0 {
+			line += ", lacks " + strings.Join(r.Lacks, " ")
+		} else {
+			line += ", offers every operation"
+		}
 	}
 	if r.Message != "" {
 		line += ": " + printable(r.Message)
@@ -338,11 +611,29 @@ func (s codeScope) provider(r codeRow) string {
 	return line
 }
 
+// namePath is a symbol's name after the names of what it is inside. A row
+// for what has no name of its own, such as a value written where a type is
+// expected, is named by what it is inside.
 func namePath(r codeRow) string {
-	if r.Container == "" {
+	switch {
+	case r.Container == "":
 		return printable(r.Name)
+	case r.Name == "":
+		return printable(r.Container)
 	}
 	return printable(r.Container + "." + r.Name)
+}
+
+// checkerName is what a checker calls a finding, as editors write it: the
+// part of the checker that found it, and its code there.
+func checkerName(r codeRow) string {
+	switch {
+	case r.Code == "" || r.Code == r.Source:
+		return printable(r.Source)
+	case r.Source == "":
+		return printable(r.Code)
+	}
+	return printable(r.Source + "(" + r.Code + ")")
 }
 
 func counted(n int, thing string) string {
@@ -355,62 +646,109 @@ func counted(n int, thing string) string {
 	return strconv.Itoa(n) + " " + thing + "s"
 }
 
-func (e *env) answerCode(cmd *cobra.Command, s codeScope, q codeQuestion, limit int) error {
+// checked is the last line's words for a check: the findings listed, by
+// severity down to the least one asked for, those not listed, and each
+// checker that ran.
+func (r codeResult) checked(least int) string {
+	if len(r.Checkers) == 0 {
+		return "nothing was checked"
+	}
+	listed, rest := []string{counted(r.Counts.Errors, "error")}, []string{}
+	for i, n := range []int{r.Counts.Warnings, r.Counts.Information, r.Counts.Hints} {
+		said := counted(n, severities[i+1])
+		if severities[i+1] == "information" {
+			said = strconv.Itoa(n) + " information"
+		}
+		switch {
+		case n == 0:
+		case i+1 <= least:
+			listed = append(listed, said)
+		default:
+			rest = append(rest, said)
+		}
+	}
+	said := strings.Join(listed, ", ")
+	if len(rest) > 0 {
+		said += "; " + strings.Join(rest, ", ") + " not listed"
+	}
+	ran := make([]string, len(r.Checkers))
+	for i, checker := range r.Checkers {
+		ran[i] = printable(checker.Name) + " checked " + counted(checker.Files, "file")
+	}
+	return said + "; " + strings.Join(ran, ", ")
+}
+
+// ask calls the engine and reads its answer.
+func (e *env) ask(cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, error) {
 	p, err := e.paths()
 	if err != nil {
-		return err
+		return codeResult{}, err
 	}
 	params := maps.Clone(q.params)
 	params["folder"] = s.folder
+	editing := q.edit != nil && !q.edit.plan
 
 	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer release()
-	result, err := call(ctx, p, q.method, params, codeWithin, nil)
-	if ctx.Err() != nil {
-		return stopped("Stopped waiting.")
-	}
-	if err != nil {
-		return q.refused(cmd, s, err)
+	raw, err := call(ctx, p, q.method, params, codeWithin, nil)
+	switch {
+	case ctx.Err() != nil && editing:
+		return codeResult{}, stopped("Stopped waiting. The edit may still be made: git diff shows what changed.")
+	case ctx.Err() != nil:
+		return codeResult{}, stopped("Stopped waiting.")
+	case err != nil:
+		return codeResult{}, q.refused(cmd, s, err, editing)
 	}
 
+	r := codeResult{raw: raw}
 	var parts map[string]jsontext.Value
-	if err := json.Unmarshal(result, &parts); err != nil {
-		return fmt.Errorf("read the result of %s: %w", q.method, err)
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return r, fmt.Errorf("read the result of %s: %w", q.method, err)
 	}
-	var (
-		answer codeAnswer
-		rows   []codeRow
-	)
-	if err := errors.Join(json.Unmarshal(parts["answer"], &answer), json.Unmarshal(parts[q.rows], &rows)); err != nil {
-		return fmt.Errorf("read the result of %s: %w", q.method, err)
+	if err := errors.Join(json.Unmarshal(raw, &r), json.Unmarshal(parts[q.rows], &r.rows)); err != nil {
+		return r, fmt.Errorf("read the result of %s: %w", q.method, err)
 	}
+	return r, nil
+}
 
+// show prints an answer, and ends the command by how much the answer says
+// was checked.
+func (e *env) show(q codeQuestion, r codeResult, limit int) (err error) {
 	if e.json {
-		err = e.printJSON(result)
+		err = e.printJSON(r.raw)
 	} else {
-		_, err = fmt.Fprint(e.stdout, q.text(answer, rows, limit))
+		_, err = fmt.Fprint(e.stdout, q.text(r, limit))
 	}
 	switch {
 	case err != nil:
 		return err
-	case answer.State == "complete":
-		return nil
-	case answer.State == "unavailable":
+	case r.Answer.State == "unavailable":
 		return unfinished(exitUnavailable)
+	case r.Counts.Errors > 0:
+		return unfinished(exitFound)
+	case r.Answer.State != "complete":
+		return unfinished(exitPartial)
 	}
-	return unfinished(exitPartial)
+	return nil
 }
 
 // text is an answer as a command prints it: its rows, up to the limit, then
 // the one line that says how much was checked.
-func (q codeQuestion) text(answer codeAnswer, rows []codeRow, limit int) string {
-	if answer.State == "unavailable" {
-		return "unavailable: " + printable(answer.Reason) + "\n"
+func (q codeQuestion) text(r codeResult, limit int) string {
+	if r.Answer.State == "unavailable" {
+		if q.edit != nil {
+			return "unavailable: " + printable(r.Answer.Reason) + "; nothing changed\n"
+		}
+		return "unavailable: " + printable(r.Answer.Reason) + "\n"
 	}
 
+	rows := r.rows
 	printed, left := rows, ""
 	switch {
-	case len(rows) <= limit:
+	case q.edit != nil && !q.edit.plan && !r.Applied:
+		// The rows of an edit that wasn't made are what it would change.
+		printed = nil
+	case len(rows) <= limit || q.edit != nil && q.edit.plan:
 	case q.nested:
 		// Rows up to a level are the symbols with at most that many names in
 		// their path. All of them are too many, so the loop ends.
@@ -440,22 +778,14 @@ func (q codeQuestion) text(answer codeAnswer, rows []codeRow, limit int) string 
 	}
 
 	var out strings.Builder
-	files := map[string]bool{}
-	for _, r := range rows {
-		files[r.Path] = true
+	for _, row := range printed {
+		out.WriteString(q.line(row) + "\n")
 	}
-	for _, r := range printed {
-		out.WriteString(q.line(r) + "\n")
-	}
-	out.WriteString(answer.State + ": " + counted(len(rows), q.noun))
-	if !q.nested && len(rows) > 1 && !files[""] {
-		out.WriteString(" in " + counted(len(files), "file"))
-	}
-	out.WriteString(" " + q.in)
+	out.WriteString(r.Answer.State + ": " + q.found(r))
 	if left != "" {
 		out.WriteString("; " + left + ", --all prints every row")
 	}
-	for i, gap := range answer.Unchecked {
+	for i, gap := range r.Answer.Unchecked {
 		lead := "; "
 		if i == 0 {
 			lead = "; not checked: "
@@ -466,11 +796,20 @@ func (q codeQuestion) text(answer codeAnswer, rows []codeRow, limit int) string 
 	return out.String()
 }
 
-// refused writes what the server refused a question with as a failure of the
-// command. A refusal that lists symbols, as one for a name several share
-// does, keeps the list one to a line, with paths as the command prints them.
-func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error) error {
+// refused writes what a question failed with as a failure of the command. A
+// refusal that lists symbols, as one for a name several share does, keeps
+// the list one to a line, with paths as the command prints them. A question
+// that may have changed files before its answer was lost says where to look.
+func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editing bool) error {
+	gitDiff := []string{"git", "diff"}
+	if rel, err := filepath.Rel(s.folder, s.cwd); err != nil || !filepath.IsLocal(rel) {
+		gitDiff = []string{"git", "-C", s.folder, "diff"}
+	}
 	failed, ok := errors.AsType[*failure](err)
+	if ok && editing && failed.reason == reasonUnknown {
+		failed.next = []step{{label: "The edit may still be made. See what changed", argv: gitDiff}}
+		return failed
+	}
 	if !ok || failed.refused == nil || strings.HasPrefix(failed.refused.Message, "unknown method") {
 		return err
 	}
@@ -512,6 +851,19 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error) error 
 			headline: "Can't find the symbol " + printable(q.asked),
 			rows:     append([]row{{"Server reported", printable(said)}}, listed...),
 			next:     []step{{label: "Look for it by part of its name", argv: []string{"nyte", "code", "symbols", name[strings.LastIndexByte(name, '.')+1:]}}},
+		}
+	case failed.refused.Code == api.CodeConflict && q.edit != nil:
+		// A conflict found before anything changed says so. One found while
+		// the edit was being made leaves some of it made.
+		next := step{label: "See what changed", argv: gitDiff}
+		if strings.HasSuffix(said, "nothing was changed") {
+			next = step{label: "Plan it again", argv: append(append(command, cmd.Flags().Args()...), "--plan")}
+		}
+		return &failure{
+			reason:   failed.reason,
+			headline: "Couldn't make the edit: the Nyte server found a conflict",
+			rows:     []row{{"Server reported", printable(said)}},
+			next:     []step{next},
 		}
 	}
 	return &failure{

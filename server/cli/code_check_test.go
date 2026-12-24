@@ -1,0 +1,63 @@
+package cli_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+)
+
+func TestCheckListsErrorsCountsTheRestAndNamesWhoChecked(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, map[string]string{
+		"lib/host.ts":  "def host\n",
+		"app/main.ts":  "import ../lib/host.ts\nuse host\nuse gone\nnote tidy this\nwarn slow\n",
+		"app/notes.ts": "nothing is used here\n",
+		"app/many.ts":  strings.Repeat("use gone\n", 150),
+		"README.md":    "No language server reads this.\n",
+	})
+	languageServer(t, repo)
+	blind := gittest.New(t).Dir
+	writeTree(t, blind, map[string]string{"main.ts": "use gone\n"})
+	languageServer(t, blind, "NYTE_TEST_LACKS=diagnosticProvider")
+	home, app := serve(t), filepath.Join(repo, "app")
+
+	for _, tc := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		{[]string{"code", "check", "main.ts", "../lib"}, "main.ts:3:5 error fake(undefined): undefined: gone\ncomplete: 1 error; 1 warning, 1 hint not listed; typescript checked 2 files\n", 3},
+		{[]string{"code", "check", "main.ts", "--severity", "warning"}, "main.ts:3:5 error fake(undefined): undefined: gone\nmain.ts:5:1 warning fake(warned): slow\ncomplete: 1 error, 1 warning; 1 hint not listed; typescript checked 1 file\n", 3},
+		{[]string{"code", "check", "main.ts", "--severity", "hint"}, "main.ts:3:5 error fake(undefined): undefined: gone\nmain.ts:4:1 hint fake(noted): tidy this\nmain.ts:5:1 warning fake(warned): slow\ncomplete: 1 error, 1 warning, 1 hint; typescript checked 1 file\n", 3},
+		// A clean check is one line.
+		{[]string{"code", "check", "notes.ts", "../lib"}, "complete: no errors; typescript checked 2 files\n", 0},
+		{[]string{"code", "check", "../README.md"}, "partial: nothing was checked; not checked: README.md (no language server serves it)\n", 4},
+		{[]string{"code", "check", "notes.ts", "../README.md"}, "partial: no errors; typescript checked 1 file; not checked: README.md (no language server serves it)\n", 4},
+		// Errors end the command the same way however much was checked.
+		{[]string{"code", "check", "main.ts", "../README.md"}, "main.ts:3:5 error fake(undefined): undefined: gone\npartial: 1 error; 1 warning, 1 hint not listed; typescript checked 1 file; not checked: README.md (no language server serves it)\n", 3},
+	} {
+		if stdout, stderr, code := runIn(t, app, home, tc.args...); stdout != tc.want || stderr != "" || code != tc.code {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit %d and\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
+		}
+	}
+
+	stdout, stderr, code := runIn(t, repo, home, "code", "check")
+	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	if last := "complete: 151 errors; 1 warning, 1 hint not listed; typescript checked 4 files; printed the first 100, --all prints every row"; code != 3 || stderr != "" || len(lines) != 101 || lines[len(lines)-1] != last {
+		t.Errorf("nyte code check = exit %d, stderr %q, %d lines ending %q; want exit 3, 100 rows, then %q", code, stderr, len(lines), lines[len(lines)-1], last)
+	}
+	if stdout, _, code := runIn(t, app, home, "code", "check", "main.ts", "--json"); code != 3 || !strings.Contains(stdout, `"counts":{"errors":1,"warnings":1,"information":0,"hints":1}`) {
+		t.Errorf("nyte code check --json = exit %d, stdout %q; want exit 3 and the server's result", code, stdout)
+	}
+
+	if stdout, stderr, code := runIn(t, blind, home, "code", "check"); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: typescript ") || strings.Count(stdout, "\n") != 1 {
+		t.Errorf("nyte code check with a server that checks nothing = exit %d, stderr %q, stdout %q; want exit 5 and one line that says why", code, stderr, stdout)
+	}
+	if _, stderr, code := runIn(t, app, home, "code", "check", "gone.ts"); code != 1 || !strings.Contains(stderr, "app/gone.ts is not there") {
+		t.Errorf("nyte code check gone.ts = exit %d, stderr %q; want exit 1 and that the file is not there", code, stderr)
+	}
+}

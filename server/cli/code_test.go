@@ -74,8 +74,8 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 		{app, []string{"code", "outline", "../lib/host.ts"}, "1:5 function host\n2:7 class Box\n3:7 method Box.open\ncomplete: 3 symbols in ../lib/host.ts\n"},
 		{app, []string{"code", "symbols", "box.O"}, "../lib/host.ts:3:7 method Box.open\ncomplete: 1 symbol under ..\n"},
 		{app, []string{"code", "symbols", "nothingHasThis"}, "complete: no symbols under ..\n"},
-		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers definition references symbols, lacks check rename implementations callers callees supertypes subtypes\ncomplete: 1 language server under ..\n"},
-		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers definition references symbols, lacks check rename implementations callers callees supertypes subtypes\ncomplete: 1 language server for main.ts\n"},
+		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers every operation\ncomplete: 1 language server under ..\n"},
+		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers every operation\ncomplete: 1 language server for main.ts\n"},
 		{app, []string{"code", "status", "../notes.txt"}, "complete: no language servers for ../notes.txt\n"},
 	} {
 		stdout, stderr, code := runIn(t, tc.dir, home, tc.args...)
@@ -169,7 +169,7 @@ func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
 	if stdout, stderr, code = runIn(t, lacking, home, "code", "refs", "Box.open"); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: typescript ") || !strings.Contains(stdout, "referencesProvider") || strings.Count(stdout, "\n") != 1 {
 		t.Errorf("nyte code refs from a server without references = exit %d, stderr %q, stdout %q; want exit 5 and one line that says typescript has no referencesProvider", code, stderr, stdout)
 	}
-	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., offers definition symbols, lacks references check rename implementations callers callees supertypes subtypes\n") {
+	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., lacks references") || strings.Contains(stdout, "offers") {
 		t.Errorf("nyte code status = exit %d, stdout %q; want the server with what it lacks", code, stdout)
 	}
 }
@@ -245,5 +245,60 @@ func TestACodeCommandChecksItsArgumentsThenFailsWithoutAServerAndNeverStartsOne(
 	}
 	if _, err := os.Stat(filepath.Join(home, "server")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("after the commands, the home has a server folder (%v), want none started", err)
+	}
+}
+
+// shapes is a repository of two folders: lib declares a class, a kind of it
+// and a function that calls its method, and app another kind and the calls of
+// the function, two in a function and one outside any.
+var shapes = map[string]string{
+	"lib/shape.ts": "class Shape\n  def area\nclass Square\n  is Shape\n  def area\ndef total\n  call Shape.area\n",
+	"app/main.ts":  "import ../lib/shape.ts\nclass Circle\n  is Shape\n  def area\ndef start\n  call total\n  call total\n\ncall total\n",
+}
+
+func TestCallsAndTypesPrintEachRowWithWhatItIsToTheSymbol(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, shapes)
+	languageServer(t, repo)
+	flat := gittest.New(t).Dir
+	writeTree(t, flat, shapes)
+	languageServer(t, flat, "NYTE_TEST_LACKS=typeHierarchyProvider")
+	home, app := serve(t), filepath.Join(repo, "app")
+
+	for _, tc := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		{[]string{"code", "calls", "../lib/shape.ts:total"}, "main.ts:6:8 in start: call total\nmain.ts:7:8 in start: call total\nmain.ts:9:6 in main.ts: call total\ncomplete: 3 calls in 1 file under ..\n", 0},
+		{[]string{"code", "calls", "../lib/shape.ts:total", "--callees"}, "../lib/shape.ts:2:7 method Shape.area\ncomplete: 1 callee\n", 0},
+		{[]string{"code", "types", "main.ts:Circle"}, "../lib/shape.ts:1:7 supertype class Shape\ncomplete: 1 supertype, no subtypes under ..\n", 0},
+		{[]string{"code", "types", "../lib/shape.ts:Shape"}, "main.ts:2:7 subtype class Circle\n../lib/shape.ts:3:7 subtype class Square\ncomplete: no supertypes, 2 subtypes under ..\n", 0},
+		// A TypeScript server lists what names the type, so its answer is never all of it.
+		{[]string{"code", "impls", "../lib/shape.ts:Shape"}, "main.ts:2:7 class Circle\n../lib/shape.ts:3:7 class Square\npartial: 2 implementations in 2 files under ..; not checked: what fits the type without naming it (typescript does not list it)\n", 4},
+		{[]string{"code", "impls", "../lib/shape.ts:Shape.area"}, "main.ts:4:7 method Circle.area\n../lib/shape.ts:5:7 method Square.area\npartial: 2 implementations in 2 files under ..; not checked: what fits the type without naming it (typescript does not list it)\n", 4},
+	} {
+		if stdout, stderr, code := runIn(t, app, home, tc.args...); stdout != tc.want || stderr != "" || code != tc.code {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit %d and\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
+		}
+	}
+
+	stdout, stderr, code := runIn(t, app, home, "code", "types", "../lib/shape.ts:Shape", "--json")
+	var both map[string]struct {
+		Subtypes []struct {
+			Path string `json:"path"`
+		} `json:"subtypes"`
+		Answer struct {
+			State string `json:"state"`
+		} `json:"answer"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &both); err != nil || code != 0 || stderr != "" || len(both) != 2 || len(both["subtypes"].Subtypes) != 2 || both["subtypes"].Subtypes[0].Path != "app/main.ts" || both["supertypes"].Answer.State != "complete" {
+		t.Errorf("nyte code types --json = exit %d, stderr %q, stdout %q (%v); want the two results, under supertypes and subtypes", code, stderr, stdout, err)
+	}
+
+	if stdout, stderr, code := runIn(t, flat, home, "code", "types", "Shape"); code != 5 || stderr != "" || stdout != "unavailable: typescript has no typeHierarchyProvider\n" {
+		t.Errorf("nyte code types from a server without a type hierarchy = exit %d, stderr %q, stdout %q; want exit 5 and one line that says so", code, stderr, stdout)
 	}
 }
