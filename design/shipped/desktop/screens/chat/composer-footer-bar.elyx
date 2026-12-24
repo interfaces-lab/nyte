@@ -1,0 +1,68 @@
+import "components/chat-composer.tsx" as chatComposerCode
+import "screens/chat/branch-menu.elyx" as desktopChatBranchMenuScreen
+import "screens/chat/host-menu.elyx" as desktopChatHostMenuScreen
+
+// Written by kit/boards.mjs from the footer-bar scene in kit/scenes/chat-composer.mjs.
+export footerBar = frame {
+  meta: {surface: "desktop-chat/Composer footer bar", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, footerBarBranch, footerBarHost, footerBarContext],
+
+  drawn = frame : chatComposerCode.FooterBar {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+footerBarBranch = frame {
+  meta: {surface: "desktop-chat/Composer footer bar", actions: "footer-bar.branch"},
+  connections: {target: desktopChatBranchMenuScreen.branchMenu},
+left: 314px, top: 769px, width: 70px, height: 20px
+}
+
+footerBarHost = frame {
+  meta: {surface: "desktop-chat/Composer footer bar", actions: "footer-bar.host"},
+  connections: {target: desktopChatHostMenuScreen.hostMenu},
+left: 388px, top: 769px, width: 79px, height: 20px
+}
+
+footerBarContext = frame {
+  meta: {surface: "desktop-chat/Composer footer bar", actions: "footer-bar.context"},
+  left: 842px, top: 770px, width: 152px, height: 18px
+}
+}
+
+// Written by kit/boards.mjs from the footer-bar-warning scene in kit/scenes/chat-composer.mjs.
+footerBarWarning = frame {
+  doc: "From 80%.",
+meta: {surface: "desktop-chat/Composer footer bar", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.FooterBarWarning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the footer-bar-detached scene in kit/scenes/chat-composer.mjs.
+footerBarDetached = frame {
+  meta: {surface: "desktop-chat/Composer footer bar", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.FooterBarDetached {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the footer-bar-no-repository scene in kit/scenes/chat-composer.mjs.
+footerBarNoRepository = frame {
+  doc: "No branch without a repository, and no meter until the chat has used the model.",
+meta: {surface: "desktop-chat/Composer footer bar", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.FooterBarNoRepository {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

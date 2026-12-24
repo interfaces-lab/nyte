@@ -1,0 +1,132 @@
+import "components/chat-canvas.tsx" as chatCanvasCode
+import "screens/chat/canvas-tab.elyx" as desktopChatCanvasTabScreen
+
+// Written by kit/boards.mjs from the canvas scene in kit/scenes/chat-canvas.mjs.
+export canvas = frame {
+  doc: "The canvas keeps what is picked in it.",
+meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, canvasPin, canvasOpenLink, canvasChangeState],
+
+  drawn = frame : chatCanvasCode.Canvas {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+canvasPin = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: "canvas.pin"},
+  connections: {target: desktopChatCanvasTabScreen.canvasTab},
+left: 974px, top: 164px, width: 24px, height: 24px
+}
+
+canvasOpenLink = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: "canvas.open-link"},
+  left: 401px, top: 572px, width: 232px, height: 16px
+}
+
+canvasChangeState = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: "canvas.change-state"},
+  left: 312px, top: 272px, width: 41px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the canvas-superseded scene in kit/scenes/chat-canvas.mjs.
+canvasSuperseded = frame {
+  doc: "An older version gives way to one line.",
+meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 1220px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasSuperseded {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-drafting scene in kit/scenes/chat-canvas.mjs.
+canvasDrafting = frame {
+  doc: "Drawn as the agent writes it. What is picked in it is not kept yet.",
+meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 2440px, width: 1280px, height: 1140px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasDrafting {left: 0px, top: 0px, width: 1280px, height: 1140px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-loading scene in kit/scenes/chat-canvas.mjs.
+canvasLoading = frame {
+  doc: "Its space is held while it loads.",
+meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 3900px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasLoading {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-missing scene in kit/scenes/chat-canvas.mjs.
+canvasMissing = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 5120px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasMissing {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-too-new scene in kit/scenes/chat-canvas.mjs.
+canvasTooNew = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 6340px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasTooNew {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-render-error scene in kit/scenes/chat-canvas.mjs.
+canvasRenderError = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 7560px, width: 1280px, height: 900px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasRenderError {left: 0px, top: 0px, width: 1280px, height: 900px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-inline scene in kit/scenes/chat-canvas.mjs.
+canvasInline = frame {
+  doc: "In a reply it has no title and no pin.",
+meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 8780px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatCanvasCode.CanvasInline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the canvas-inline-failed scene in kit/scenes/chat-canvas.mjs.
+canvasInlineFailed = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: ""},
+  left: 0px, top: 9900px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, canvasCopySource],
+
+  drawn = frame : chatCanvasCode.CanvasInlineFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+canvasCopySource = frame {
+  meta: {surface: "desktop-chat/Canvas", actions: "canvas.copy-source"},
+  left: 969px, top: 253px, width: 24px, height: 24px
+}
+}

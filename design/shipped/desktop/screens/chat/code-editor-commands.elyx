@@ -1,0 +1,14 @@
+import "components/chat-editing.tsx" as chatEditingCode
+
+// Written by kit/boards.mjs from the code-editor-commands scene in kit/scenes/chat-editing.mjs.
+export codeEditorCommands = frame {
+  doc: "Three occurrences selected at once, each with its own caret. These commands have no menu.",
+meta: {surface: "desktop-chat/Code editor commands", actions: "code-editor.next-occurrence code-editor.all-occurrences code-editor.delete-line code-editor.toggle-case code-editor.line-above code-editor.join-lines code-editor.caret-per-line code-editor.clone-caret code-editor.clone-caret-tap code-editor.add-caret"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatEditingCode.CodeEditorCommands {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

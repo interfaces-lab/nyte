@@ -1,0 +1,30 @@
+import "components/chat-editing.tsx" as chatEditingCode
+
+// Written by kit/boards.mjs from the tree-drop scene in kit/scenes/chat-editing.mjs.
+export treeDrop = frame {
+  doc: "Let go over a folder to move the file there. Open tabs follow it.",
+meta: {surface: "desktop-chat/File tree drop", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, treeDropMove],
+
+  drawn = frame : chatEditingCode.TreeDrop {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+treeDropMove = frame {
+  meta: {surface: "desktop-chat/File tree drop", actions: "tree-drop.move"},
+  left: 1079px, top: 390px, width: 187px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the tree-drop-failed scene in kit/scenes/chat-editing.mjs.
+treeDropFailed = frame {
+  doc: "The row goes back to where it was.",
+meta: {surface: "desktop-chat/File tree drop", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatEditingCode.TreeDropFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,121 @@
+import "components/chat-messages.tsx" as chatMessagesCode
+import "screens/chat/model-picker.elyx" as desktopChatModelPickerScreen
+
+// Written by kit/boards.mjs from the failure-quota scene in kit/scenes/chat-messages.mjs.
+export failureQuota = frame {
+  doc: "No failure offers to run again.",
+meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, failureSwitchModel],
+
+  drawn = frame : chatMessagesCode.FailureQuota {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+failureSwitchModel = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: "failure.switch-model"},
+  connections: {target: desktopChatModelPickerScreen.modelPicker},
+left: 604px, top: 156px, width: 118px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the failure-context-window scene in kit/scenes/chat-messages.mjs.
+failureContextWindow = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, failureCompact],
+
+  drawn = frame : chatMessagesCode.FailureContextWindow {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+failureCompact = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: "failure.compact"},
+  left: 667px, top: 156px, width: 109px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the failure-compacting scene in kit/scenes/chat-messages.mjs.
+failureCompacting = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureCompacting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the failure-auth scene in kit/scenes/chat-messages.mjs.
+failureAuth = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, failureSignIn],
+
+  drawn = frame : chatMessagesCode.FailureAuth {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+failureSignIn = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: "failure.sign-in"},
+  left: 540px, top: 156px, width: 101px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the failure-rate-limit scene in kit/scenes/chat-messages.mjs.
+failureRateLimit = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureRateLimit {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the failure-overloaded scene in kit/scenes/chat-messages.mjs.
+failureOverloaded = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureOverloaded {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the failure-network scene in kit/scenes/chat-messages.mjs.
+failureNetwork = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureNetwork {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the failure-other scene in kit/scenes/chat-messages.mjs.
+failureOther = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureOther {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the failure-stopped scene in kit/scenes/chat-messages.mjs.
+failureStopped = frame {
+  meta: {surface: "desktop-chat/Run failure", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatMessagesCode.FailureStopped {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

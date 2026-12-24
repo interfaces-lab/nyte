@@ -1,0 +1,62 @@
+import "components/chat-steps.tsx" as chatStepsCode
+
+// Written by kit/boards.mjs from the subagent-row scene in kit/scenes/chat-steps.mjs.
+export subagentRow = frame {
+  meta: {surface: "desktop-chat/Subagent row", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 1140px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, subagentOpen],
+
+  drawn = frame : chatStepsCode.SubagentRow {left: 0px, top: 0px, width: 1280px, height: 1140px}
+
+subagentOpen = frame {
+  meta: {surface: "desktop-chat/Subagent row", actions: "subagent.open"},
+  left: 310px, top: 146px, width: 688px, height: 62px
+}
+}
+
+// Written by kit/boards.mjs from the subagent-row-done scene in kit/scenes/chat-steps.mjs.
+subagentRowDone = frame {
+  meta: {surface: "desktop-chat/Subagent row", actions: ""},
+  left: 0px, top: 1460px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.SubagentRowDone {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the subagent-row-starting scene in kit/scenes/chat-steps.mjs.
+subagentRowStarting = frame {
+  doc: "The second agent has no chat yet, so it can't be opened.",
+meta: {surface: "desktop-chat/Subagent row", actions: ""},
+  left: 0px, top: 2580px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.SubagentRowStarting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the subagent-line scene in kit/scenes/chat-steps.mjs.
+subagentLine = frame {
+  doc: "Messages, transcript reads and stops. Clicking the verb opens the result too.",
+meta: {surface: "desktop-chat/Subagent row", actions: ""},
+  left: 0px, top: 3700px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, subagentLineOpen, subagentLineToggle],
+
+  drawn = frame : chatStepsCode.SubagentLine {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+subagentLineOpen = frame {
+  meta: {surface: "desktop-chat/Subagent row", actions: "subagent.line-open"},
+  left: 385px, top: 152px, width: 129px, height: 24px
+}
+
+subagentLineToggle = frame {
+  meta: {surface: "desktop-chat/Subagent row", actions: "subagent.line-toggle"},
+  left: 551px, top: 182px, width: 12px, height: 24px
+}
+}

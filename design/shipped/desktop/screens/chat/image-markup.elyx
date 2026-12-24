@@ -1,0 +1,252 @@
+import "components/chat-images.tsx" as chatImagesCode
+import "screens/chat/ink-and-size-popover.elyx" as desktopChatInkAndSizePopoverScreen
+import "screens/chat/composer.elyx" as desktopChatComposerScreen
+
+// Written by kit/boards.mjs from the image-markup scene in kit/scenes/chat-images.mjs.
+export imageMarkup = frame {
+  doc: "Add to Chat is off until something changes. Dragging draws with the current tool, a corner crops, the wheel pans and a pinch zooms.",
+meta: {surface: "desktop-chat/Image markup", actions: "markup.ink-key markup.straighten-step markup.straighten-jump markup.pan markup.wheel markup.key-move markup.key-draw"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, markupPen, markupHighlighter, markupEraser, markupMove, markupCircle, markupArrow, markupBox, markupInk, markupRotate, markupStraighten, markupFlip, markupAspect, markupResetCrop, markupUndo, markupRedo, markupDragOut, markupAddToChat, markupDraw, markupCrop],
+
+  drawn = frame : chatImagesCode.ImageMarkup {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+markupPen = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.pen"},
+  left: 168px, top: 709px, width: 36px, height: 32px
+}
+
+markupHighlighter = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.highlighter"},
+  left: 208px, top: 709px, width: 36px, height: 32px
+}
+
+markupEraser = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.eraser"},
+  left: 248px, top: 709px, width: 36px, height: 32px
+}
+
+markupMove = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.move"},
+  left: 294px, top: 701px, width: 32px, height: 32px
+}
+
+markupCircle = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.circle"},
+  left: 327px, top: 701px, width: 32px, height: 32px
+}
+
+markupArrow = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.arrow"},
+  left: 360px, top: 701px, width: 32px, height: 32px
+}
+
+markupBox = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.box"},
+  left: 393px, top: 701px, width: 32px, height: 32px
+}
+
+markupInk = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.ink"},
+  connections: {target: desktopChatInkAndSizePopoverScreen.inkPopover},
+left: 435px, top: 701px, width: 32px, height: 32px
+}
+
+markupRotate = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.rotate"},
+  left: 484px, top: 701px, width: 32px, height: 32px
+}
+
+markupStraighten = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.straighten"},
+  left: 518px, top: 697px, width: 96px, height: 40px
+}
+
+markupFlip = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.flip"},
+  left: 641px, top: 701px, width: 32px, height: 32px
+}
+
+markupAspect = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.aspect"},
+  left: 675px, top: 703px, width: 62px, height: 28px
+}
+
+markupResetCrop = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.reset-crop"},
+  left: 739px, top: 701px, width: 32px, height: 32px
+}
+
+markupUndo = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.undo"},
+  left: 788px, top: 701px, width: 32px, height: 32px
+}
+
+markupRedo = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.redo"},
+  left: 822px, top: 701px, width: 32px, height: 32px
+}
+
+markupDragOut = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.drag-out"},
+  left: 862px, top: 701px, width: 48px, height: 32px
+}
+
+markupAddToChat = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.add-to-chat"},
+  connections: {target: desktopChatComposerScreen.composer},
+left: 918px, top: 701px, width: 114px, height: 32px
+}
+
+markupDraw = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.draw"},
+  left: 164px, top: 63px, width: 952px, height: 635px
+}
+
+markupCrop = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.crop"},
+  left: 131px, top: 30px, width: 44px, height: 44px
+}
+}
+
+// Written by kit/boards.mjs from the image-markup-changed scene in kit/scenes/chat-images.mjs.
+imageMarkupChanged = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupChanged {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-draft scene in kit/scenes/chat-images.mjs.
+imageMarkupDraft = frame {
+  doc: "Opened from an attachment that is not sent yet.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, markupReplaceAttachment],
+
+  drawn = frame : chatImagesCode.ImageMarkupDraft {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+markupReplaceAttachment = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: "markup.replace-attachment"},
+  left: 866px, top: 701px, width: 166px, height: 32px
+}
+}
+
+// Written by kit/boards.mjs from the image-markup-drawing scene in kit/scenes/chat-images.mjs.
+imageMarkupDrawing = frame {
+  doc: "The button is off until the mark is finished.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupDrawing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-cropping scene in kit/scenes/chat-images.mjs.
+imageMarkupCropping = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupCropping {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-straightening scene in kit/scenes/chat-images.mjs.
+imageMarkupStraightening = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupStraightening {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-erasing scene in kit/scenes/chat-images.mjs.
+imageMarkupErasing = frame {
+  doc: "Marks the eraser has touched fade, and go when it is lifted.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupErasing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-moving scene in kit/scenes/chat-images.mjs.
+imageMarkupMoving = frame {
+  doc: "Dragging pans the photo in its crop. So does holding Space.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupMoving {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-saving scene in kit/scenes/chat-images.mjs.
+imageMarkupSaving = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupSaving {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-error scene in kit/scenes/chat-images.mjs.
+imageMarkupError = frame {
+  meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-keyboard scene in kit/scenes/chat-images.mjs.
+imageMarkupKeyboard = frame {
+  doc: "The ring is where Enter starts a mark.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupKeyboard {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-markup-narrow scene in kit/scenes/chat-images.mjs.
+imageMarkupNarrow = frame {
+  doc: "At 640 px the tools wrap to two rows.",
+meta: {surface: "desktop-chat/Image markup", actions: ""},
+  left: 0px, top: 12320px, width: 640px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageMarkupNarrow {left: 0px, top: 0px, width: 640px, height: 800px}
+
+
+}

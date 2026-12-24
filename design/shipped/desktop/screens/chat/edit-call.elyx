@@ -1,0 +1,82 @@
+import "components/chat-steps.tsx" as chatStepsCode
+
+// Written by kit/boards.mjs from the edit-call scene in kit/scenes/chat-steps.mjs.
+export editCall = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, editCallToggle, editCallOpenFile],
+
+  drawn = frame : chatStepsCode.EditCall {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+editCallToggle = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: "edit-call.toggle"},
+  left: 310px, top: 182px, width: 688px, height: 24px
+}
+
+editCallOpenFile = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: "edit-call.open-file"},
+  left: 357px, top: 182px, width: 61px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the edit-call-running scene in kit/scenes/chat-steps.mjs.
+editCallRunning = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.EditCallRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the edit-call-ended scene in kit/scenes/chat-steps.mjs.
+editCallEnded = frame {
+  doc: "One failed, one stopped, and one whose diff was not kept, so it doesn't open.",
+meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.EditCallEnded {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the edit-call-diff-loading scene in kit/scenes/chat-steps.mjs.
+editCallDiffLoading = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.EditCallDiffLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the edit-call-diff-failed scene in kit/scenes/chat-steps.mjs.
+editCallDiffFailed = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.EditCallDiffFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the edit-call-diff-unavailable scene in kit/scenes/chat-steps.mjs.
+editCallDiffUnavailable = frame {
+  meta: {surface: "desktop-chat/Edit call", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.EditCallDiffUnavailable {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

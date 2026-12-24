@@ -63,6 +63,7 @@ swift scripts/transcript-symbols.swift
 - A surface's first scene stands for it in connections, so put its usual state first and give each other state a scene of its own.
 - `markup` in place of a page draws what macOS draws, such as the menu bar, with the app's styles.
 - `pictures` lists selectors to keep as images, such as a terminal's canvas.
+- `serve` answers requests outside the socket, such as attachments. It gets the request, and null leaves it waiting.
 
 ## Coverage
 

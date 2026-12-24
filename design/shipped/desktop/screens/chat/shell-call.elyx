@@ -1,0 +1,59 @@
+import "components/chat-steps.tsx" as chatStepsCode
+
+// Written by kit/boards.mjs from the shell-call scene in kit/scenes/chat-steps.mjs.
+export shellCall = frame {
+  meta: {surface: "desktop-chat/Shell call", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, shellCallToggle, shellCallCopy],
+
+  drawn = frame : chatStepsCode.ShellCall {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+shellCallToggle = frame {
+  meta: {surface: "desktop-chat/Shell call", actions: "shell-call.toggle"},
+  left: 310px, top: 152px, width: 688px, height: 24px
+}
+
+shellCallCopy = frame {
+  meta: {surface: "desktop-chat/Shell call", actions: "shell-call.copy"},
+  left: 969px, top: 189px, width: 20px, height: 20px
+}
+}
+
+// Written by kit/boards.mjs from the shell-call-running scene in kit/scenes/chat-steps.mjs.
+shellCallRunning = frame {
+  doc: "Opened during a run, the output starts at its top and jumps to its end when more arrives.",
+meta: {surface: "desktop-chat/Shell call", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.ShellCallRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the shell-call-ended scene in kit/scenes/chat-steps.mjs.
+shellCallEnded = frame {
+  doc: "One failed and one stopped.",
+meta: {surface: "desktop-chat/Shell call", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.ShellCallEnded {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the shell-call-copied scene in kit/scenes/chat-steps.mjs.
+shellCallCopied = frame {
+  meta: {surface: "desktop-chat/Shell call", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.ShellCallCopied {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,57 @@
+import "components/chat-composer.tsx" as chatComposerCode
+
+// Written by kit/boards.mjs from the model-settings scene in kit/scenes/chat-composer.mjs.
+export modelSettings = frame {
+  meta: {surface: "desktop-chat/Model settings", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelSettingsEffort, modelSettingsMode, modelSettingsReset, modelSettingsStar],
+
+  drawn = frame : chatComposerCode.ModelSettings {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelSettingsEffort = frame {
+  meta: {surface: "desktop-chat/Model settings", actions: "model-settings.effort"},
+  left: 622px, top: 628px, width: 208px, height: 28px
+}
+
+modelSettingsMode = frame {
+  meta: {surface: "desktop-chat/Model settings", actions: "model-settings.mode"},
+  left: 622px, top: 665px, width: 208px, height: 28px
+}
+
+modelSettingsReset = frame {
+  meta: {surface: "desktop-chat/Model settings", actions: "model-settings.reset"},
+  left: 622px, top: 730px, width: 208px, height: 28px
+}
+
+modelSettingsStar = frame {
+  meta: {surface: "desktop-chat/Model settings", actions: "model-settings.star"},
+  left: 622px, top: 758px, width: 208px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the model-settings-starred scene in kit/scenes/chat-composer.mjs.
+modelSettingsStarred = frame {
+  doc: "At its defaults there is nothing to reset. Only the modes a model has are listed.",
+meta: {surface: "desktop-chat/Model settings", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelSettingsStarred {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-settings-no-effort scene in kit/scenes/chat-composer.mjs.
+modelSettingsNoEffort = frame {
+  doc: "One effort and no modes.",
+meta: {surface: "desktop-chat/Model settings", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelSettingsNoEffort {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

@@ -1,0 +1,128 @@
+import "components/chat-asks.tsx" as chatAsksCode
+
+// Written by kit/boards.mjs from the agents-tray scene in kit/scenes/chat-asks.mjs.
+export agentsTray = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.close"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, agentsTrayToggle, agentsTrayOpenAgent, agentsTrayStop, agentsTrayStopAll, agentsTrayClearAll],
+
+  drawn = frame : chatAsksCode.AgentsTray {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+agentsTrayToggle = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.toggle"},
+  left: 310px, top: 694px, width: 64px, height: 24px
+}
+
+agentsTrayOpenAgent = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.open-agent"},
+  left: 322px, top: 532px, width: 638px, height: 28px
+}
+
+agentsTrayStop = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.stop"},
+  left: 966px, top: 534px, width: 24px, height: 24px
+}
+
+agentsTrayStopAll = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.stop-all"},
+  left: 911px, top: 476px, width: 82px, height: 24px
+}
+
+agentsTrayClearAll = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.clear-all"},
+  left: 907px, top: 567px, width: 86px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the agents-tray-finished scene in kit/scenes/chat-asks.mjs.
+agentsTrayFinished = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, agentsTrayClear],
+
+  drawn = frame : chatAsksCode.AgentsTrayFinished {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+agentsTrayClear = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.clear"},
+  left: 966px, top: 596px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the agents-tray-armed scene in kit/scenes/chat-asks.mjs.
+agentsTrayArmed = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.stop-all-disarm"},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, agentsTrayStopAllConfirm],
+
+  drawn = frame : chatAsksCode.AgentsTrayArmed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+agentsTrayStopAllConfirm = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: "agents-tray.stop-all-confirm"},
+  left: 912px, top: 476px, width: 81px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the agents-tray-stopping scene in kit/scenes/chat-asks.mjs.
+agentsTrayStopping = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.AgentsTrayStopping {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the agents-tray-stop-failed scene in kit/scenes/chat-asks.mjs.
+agentsTrayStopFailed = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.AgentsTrayStopFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the agents-tray-plain-row scene in kit/scenes/chat-asks.mjs.
+agentsTrayPlainRow = frame {
+  doc: "A workflow has no chat of its own, so it can't be opened.",
+meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.AgentsTrayPlainRow {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the agents-tray-pill-done scene in kit/scenes/chat-asks.mjs.
+agentsTrayPillDone = frame {
+  doc: "The count alone once every agent is done.",
+meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.AgentsTrayPillDone {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the agents-tray-pill-failed scene in kit/scenes/chat-asks.mjs.
+agentsTrayPillFailed = frame {
+  meta: {surface: "desktop-chat/Agents tray", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.AgentsTrayPillFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

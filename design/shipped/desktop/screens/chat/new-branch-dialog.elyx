@@ -1,0 +1,63 @@
+import "components/chat-composer.tsx" as chatComposerCode
+
+// Written by kit/boards.mjs from the new-branch scene in kit/scenes/chat-composer.mjs.
+export newBranch = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, newBranchName, newBranchCreate, newBranchCancel],
+
+  drawn = frame : chatComposerCode.NewBranch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+newBranchName = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: "new-branch.name"},
+  left: 464px, top: 377px, width: 354px, height: 28px
+}
+
+newBranchCreate = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: "new-branch.create"},
+  left: 715px, top: 459px, width: 109px, height: 28px
+}
+
+newBranchCancel = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: "new-branch.cancel"},
+  left: 644px, top: 459px, width: 63px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the new-branch-empty scene in kit/scenes/chat-composer.mjs.
+newBranchEmpty = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.NewBranchEmpty {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-branch-creating scene in kit/scenes/chat-composer.mjs.
+newBranchCreating = frame {
+  doc: "It can't be closed until Git answers.",
+meta: {surface: "desktop-chat/New Branch dialog", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.NewBranchCreating {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the new-branch-error scene in kit/scenes/chat-composer.mjs.
+newBranchError = frame {
+  meta: {surface: "desktop-chat/New Branch dialog", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.NewBranchError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

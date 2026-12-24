@@ -1,0 +1,62 @@
+import "components/chat-start.tsx" as chatStartCode
+
+// Written by kit/boards.mjs from the side-composer scene in kit/scenes/chat-start.mjs.
+export sideComposer = frame {
+  doc: "No Add to Message and no model. Typing / and @, pasting and dropping still work.",
+meta: {surface: "desktop-chat/Side chat composer", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideComposerField, sideComposerSend],
+
+  drawn = frame : chatStartCode.SideComposer {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideComposerField = frame {
+  meta: {surface: "desktop-chat/Side chat composer", actions: "side-composer.field"},
+  left: 712px, top: 726px, width: 500px, height: 38px
+}
+
+sideComposerSend = frame {
+  meta: {surface: "desktop-chat/Side chat composer", actions: "side-composer.send"},
+  left: 1220px, top: 731px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the side-composer-running scene in kit/scenes/chat-start.mjs.
+sideComposerRunning = frame {
+  meta: {surface: "desktop-chat/Side chat composer", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, sideComposerStop],
+
+  drawn = frame : chatStartCode.SideComposerRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+sideComposerStop = frame {
+  meta: {surface: "desktop-chat/Side chat composer", actions: "side-composer.stop"},
+  left: 1220px, top: 731px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the side-composer-first-question scene in kit/scenes/chat-start.mjs.
+sideComposerFirstQuestion = frame {
+  doc: "No suggestions and no attachments until the side chat exists.",
+meta: {surface: "desktop-chat/Side chat composer", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStartCode.SideComposerFirstQuestion {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the side-composer-starting scene in kit/scenes/chat-start.mjs.
+sideComposerStarting = frame {
+  meta: {surface: "desktop-chat/Side chat composer", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStartCode.SideComposerStarting {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

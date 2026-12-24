@@ -1,0 +1,42 @@
+import "components/chat-composer.tsx" as chatComposerCode
+
+// Written by kit/boards.mjs from the suggestion-preview scene in kit/scenes/chat-composer.mjs.
+export suggestionPreview = frame {
+  doc: "A file's path as folders. Past four levels the first ones share a line.",
+meta: {surface: "desktop-chat/Suggestion preview", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, suggestionPreviewCard],
+
+  drawn = frame : chatComposerCode.SuggestionPreview {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+suggestionPreviewCard = frame {
+  meta: {surface: "desktop-chat/Suggestion preview", actions: "suggestion-preview.card"},
+  left: 986px, top: 632px, width: 280px, height: 160px
+}
+}
+
+// Written by kit/boards.mjs from the suggestion-preview-skill scene in kit/scenes/chat-composer.mjs.
+suggestionPreviewSkill = frame {
+  doc: "Shown when the row cuts the description off.",
+meta: {surface: "desktop-chat/Suggestion preview", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.SuggestionPreviewSkill {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the suggestion-preview-command scene in kit/scenes/chat-composer.mjs.
+suggestionPreviewCommand = frame {
+  meta: {surface: "desktop-chat/Suggestion preview", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.SuggestionPreviewCommand {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

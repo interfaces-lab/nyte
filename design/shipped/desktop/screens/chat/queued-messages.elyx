@@ -1,0 +1,155 @@
+import "components/chat-asks.tsx" as chatAsksCode
+import "screens/chat/composer.elyx" as desktopChatComposerScreen
+
+// Written by kit/boards.mjs from the queued scene in kit/scenes/chat-asks.mjs.
+export queued = frame {
+  doc: "A row's actions are drawn while the pointer or the focus is on it.",
+meta: {surface: "desktop-chat/Queued messages", actions: "queued.edit-key queued.steer-key queued.move-key queued.remove-key queued.focus queued.return"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, queuedEdit, queuedSteer, queuedMoveUp, queuedMoveDown, queuedRemove],
+
+  drawn = frame : chatAsksCode.Queued {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+queuedEdit = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.edit"},
+  connections: {target: desktopChatComposerScreen.composer},
+left: 842px, top: 655px, width: 28px, height: 28px
+}
+
+queuedSteer = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.steer"},
+  left: 872px, top: 655px, width: 28px, height: 28px
+}
+
+queuedMoveUp = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.move-up"},
+  left: 902px, top: 655px, width: 28px, height: 28px
+}
+
+queuedMoveDown = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.move-down"},
+  left: 932px, top: 655px, width: 28px, height: 28px
+}
+
+queuedRemove = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.remove"},
+  left: 962px, top: 655px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the queued-held scene in kit/scenes/chat-asks.mjs.
+queuedHeld = frame {
+  doc: "After a stop, one Send Now delivers all of them.",
+meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, queuedSendNow],
+
+  drawn = frame : chatAsksCode.QueuedHeld {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+queuedSendNow = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: "queued.send-now"},
+  left: 902px, top: 655px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the queued-one scene in kit/scenes/chat-asks.mjs.
+queuedOne = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedOne {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-more scene in kit/scenes/chat-asks.mjs.
+queuedMore = frame {
+  doc: "The chat sends the first of them. The rest are a count.",
+meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedMore {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-files-only scene in kit/scenes/chat-asks.mjs.
+queuedFilesOnly = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedFilesOnly {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-sending scene in kit/scenes/chat-asks.mjs.
+queuedSending = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedSending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-cancelling scene in kit/scenes/chat-asks.mjs.
+queuedCancelling = frame {
+  meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedCancelling {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-moving scene in kit/scenes/chat-asks.mjs.
+queuedMoving = frame {
+  doc: "The row has no actions until the server has moved it.",
+meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedMoving {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-failed scene in kit/scenes/chat-asks.mjs.
+queuedFailed = frame {
+  doc: "A failed row keeps its actions.",
+meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the queued-editing scene in kit/scenes/chat-asks.mjs.
+queuedEditing = frame {
+  doc: "The other rows can't be edited until this edit ends.",
+meta: {surface: "desktop-chat/Queued messages", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.QueuedEditing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

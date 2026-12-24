@@ -1,0 +1,48 @@
+import "components/chat-images.tsx" as chatImagesCode
+import "screens/chat/image-markup.elyx" as desktopChatImageMarkupScreen
+
+// Written by kit/boards.mjs from the image-viewer scene in kit/scenes/chat-images.mjs.
+export imageViewer = frame {
+  doc: "Escape or a click outside closes it. Marks are lost without a question.",
+meta: {surface: "desktop-chat/Image viewer", actions: "image-viewer.close-key image-viewer.click-away"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, imageViewerMarkup, imageViewerClose],
+
+  drawn = frame : chatImagesCode.ImageViewer {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+imageViewerMarkup = frame {
+  meta: {surface: "desktop-chat/Image viewer", actions: "image-viewer.markup"},
+  connections: {target: desktopChatImageMarkupScreen.imageMarkup},
+left: 1040px, top: 701px, width: 32px, height: 32px
+}
+
+imageViewerClose = frame {
+  meta: {surface: "desktop-chat/Image viewer", actions: "image-viewer.close"},
+  left: 1080px, top: 701px, width: 32px, height: 32px
+}
+}
+
+// Written by kit/boards.mjs from the image-viewer-loading scene in kit/scenes/chat-images.mjs.
+imageViewerLoading = frame {
+  meta: {surface: "desktop-chat/Image viewer", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageViewerLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the image-viewer-error scene in kit/scenes/chat-images.mjs.
+imageViewerError = frame {
+  meta: {surface: "desktop-chat/Image viewer", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatImagesCode.ImageViewerError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}

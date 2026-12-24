@@ -1,0 +1,256 @@
+import "components/chat-composer.tsx" as chatComposerCode
+import "components/chat-editing.tsx" as chatEditingCode
+import "screens/chat/suggestion-menu.elyx" as desktopChatSuggestionMenuScreen
+import "screens/chat/queued-messages.elyx" as desktopChatQueuedMessagesScreen
+import "screens/chat/add-to-message-menu.elyx" as desktopChatAddToMessageMenuScreen
+import "screens/chat/model-picker.elyx" as desktopChatModelPickerScreen
+
+// Written by kit/boards.mjs from the composer scene in kit/scenes/chat-composer.mjs.
+export composer = frame {
+  doc: "Send is off until there is something to send. Any printable key pressed elsewhere in the chat lands here.",
+meta: {surface: "desktop-chat/Composer", actions: "composer.enter composer.newline composer.recall-older composer.recall-newer composer.undo composer.redo composer.type-anywhere composer.paste-files composer.paste-long-text composer.drop-files composer.drop-workbench-file"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, composerField, composerSend, composerAdd, composerModel],
+
+  drawn = frame : chatComposerCode.Composer {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+composerField = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.field"},
+  connections: {target: desktopChatSuggestionMenuScreen.suggestions},
+left: 356px, top: 726px, width: 370px, height: 38px
+}
+
+composerSend = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.send"},
+  connections: {target: desktopChatQueuedMessagesScreen.queued},
+left: 962px, top: 731px, width: 28px, height: 28px
+}
+
+composerAdd = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.add"},
+  connections: {target: desktopChatAddToMessageMenuScreen.addMenu},
+left: 320px, top: 731px, width: 28px, height: 28px
+}
+
+composerModel = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.model"},
+  connections: {target: desktopChatModelPickerScreen.modelPicker},
+left: 836px, top: 733px, width: 118px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the composer-draft scene in kit/scenes/chat-composer.mjs.
+composerDraft = frame {
+  doc: "Past one and a half lines the controls move below the text.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, composerOpenUrl],
+
+  drawn = frame : chatComposerCode.ComposerDraft {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+composerOpenUrl = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.open-url"},
+  left: 322px, top: 676px, width: 525px, height: 19px
+}
+}
+
+// Written by kit/boards.mjs from the composer-collapsed scene in kit/scenes/chat-composer.mjs.
+composerCollapsed = frame {
+  doc: "A frame under 320 px wide is one line until it has the focus.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 2240px, width: 1060px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerCollapsed {left: 0px, top: 0px, width: 1060px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-running scene in kit/scenes/chat-composer.mjs.
+composerRunning = frame {
+  doc: "Enter steers the run, and Command and Enter queues for the next turn.",
+meta: {surface: "desktop-chat/Composer", actions: "composer.stop-key"},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, composerStop],
+
+  drawn = frame : chatComposerCode.ComposerRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+composerStop = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.stop"},
+  left: 962px, top: 731px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the composer-running-draft scene in kit/scenes/chat-composer.mjs.
+composerRunningDraft = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.enter-alternate"},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerRunningDraft {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-running-queue scene in kit/scenes/chat-composer.mjs.
+composerRunningQueue = frame {
+  doc: "For a model that can't be steered.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerRunningQueue {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-stopping scene in kit/scenes/chat-composer.mjs.
+composerStopping = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerStopping {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-steer-next scene in kit/scenes/chat-composer.mjs.
+composerSteerNext = frame {
+  doc: "Enter with no text steers the next queued message.",
+meta: {surface: "desktop-chat/Composer", actions: "composer.steer-next"},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerSteerNext {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-answering scene in kit/scenes/chat-composer.mjs.
+composerAnswering = frame {
+  doc: "Typing here answers the question in the user's own words.",
+meta: {surface: "desktop-chat/Composer", actions: "composer.dismiss-question"},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerAnswering {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-disabled scene in kit/scenes/chat-composer.mjs.
+composerDisabled = frame {
+  doc: "Closed while an answer is being sent.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 10080px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerDisabled {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-editing-queued scene in kit/scenes/chat-composer.mjs.
+composerEditingQueued = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 11200px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, composerCancelQueuedEdit, composerSaveQueuedEdit],
+
+  drawn = frame : chatComposerCode.ComposerEditingQueued {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+composerCancelQueuedEdit = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.cancel-queued-edit"},
+  left: 958px, top: 700px, width: 20px, height: 20px
+}
+
+composerSaveQueuedEdit = frame {
+  meta: {surface: "desktop-chat/Composer", actions: "composer.save-queued-edit"},
+  left: 962px, top: 733px, width: 28px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the composer-sending scene in kit/scenes/chat-composer.mjs.
+composerSending = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 12320px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerSending {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-attachments-reading scene in kit/scenes/chat-composer.mjs.
+composerAttachmentsReading = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 13440px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerAttachmentsReading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-attachment-error scene in kit/scenes/chat-composer.mjs.
+composerAttachmentError = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 14560px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerAttachmentError {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-offline scene in kit/scenes/chat-composer.mjs.
+composerOffline = frame {
+  doc: "The text can still be edited.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 15680px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerOffline {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-dragging-files scene in kit/scenes/chat-composer.mjs.
+composerDraggingFiles = frame {
+  meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 16800px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ComposerDraggingFiles {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the composer-dragging-mention scene in kit/scenes/chat-editing.mjs.
+composerDraggingMention = frame {
+  doc: "Rows from the explorer light the frame and leave the placeholder as it was.",
+meta: {surface: "desktop-chat/Composer", actions: ""},
+  left: 0px, top: 17920px, width: 1680px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatEditingCode.ComposerDraggingMention {left: 0px, top: 0px, width: 1680px, height: 800px}
+
+
+}

@@ -1,0 +1,114 @@
+import "components/chat-steps.tsx" as chatStepsCode
+
+// Written by kit/boards.mjs from the step-group scene in kit/scenes/chat-steps.mjs.
+export stepGroup = frame {
+  doc: "The usual state once a run ends. A click with Shift held, or one that ends a text selection, does not open it.",
+meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, stepGroupToggle],
+
+  drawn = frame : chatStepsCode.StepGroup {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+stepGroupToggle = frame {
+  meta: {surface: "desktop-chat/Step group", actions: "step-group.toggle"},
+  left: 310px, top: 122px, width: 688px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the step-group-expanded scene in kit/scenes/chat-steps.mjs.
+stepGroupExpanded = frame {
+  meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, stepGroupThought],
+
+  drawn = frame : chatStepsCode.StepGroupExpanded {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+stepGroupThought = frame {
+  meta: {surface: "desktop-chat/Step group", actions: "step-group.thought"},
+  left: 310px, top: 152px, width: 688px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the step-group-running scene in kit/scenes/chat-steps.mjs.
+stepGroupRunning = frame {
+  doc: "The preview stays at the newest step until it is scrolled up.",
+meta: {surface: "desktop-chat/Step group", actions: "step-group.scroll-preview"},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, stepGroupOpenPreview],
+
+  drawn = frame : chatStepsCode.StepGroupRunning {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+stepGroupOpenPreview = frame {
+  meta: {surface: "desktop-chat/Step group", actions: "step-group.open-preview"},
+  left: 310px, top: 146px, width: 688px, height: 144px
+}
+}
+
+// Written by kit/boards.mjs from the step-group-thinking scene in kit/scenes/chat-steps.mjs.
+stepGroupThinking = frame {
+  meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.StepGroupThinking {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the step-group-thought scene in kit/scenes/chat-steps.mjs.
+stepGroupThought = frame {
+  doc: "Reasoning alone: its title and how long it took.",
+meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.StepGroupThought {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the step-group-no-content scene in kit/scenes/chat-steps.mjs.
+stepGroupNoContent = frame {
+  doc: "Reasoning with a title and no text has nothing to open.",
+meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.StepGroupNoContent {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the step-group-trouble scene in kit/scenes/chat-steps.mjs.
+stepGroupTrouble = frame {
+  meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatStepsCode.StepGroupTrouble {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the step-group-long scene in kit/scenes/chat-steps.mjs.
+stepGroupLong = frame {
+  doc: "A group draws its last 200 steps.",
+meta: {surface: "desktop-chat/Step group", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, stepGroupShowEarlier],
+
+  drawn = frame : chatStepsCode.StepGroupLong {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+stepGroupShowEarlier = frame {
+  meta: {surface: "desktop-chat/Step group", actions: "step-group.show-earlier"},
+  left: 310px, top: 152px, width: 151px, height: 24px
+}
+}

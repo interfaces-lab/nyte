@@ -1,0 +1,143 @@
+import "components/chat-composer.tsx" as chatComposerCode
+import "screens/chat/model-settings.elyx" as desktopChatModelSettingsScreen
+import "screens/chat/model-card.elyx" as desktopChatModelCardScreen
+
+// Written by kit/boards.mjs from the model-picker scene in kit/scenes/chat-composer.mjs.
+export modelPicker = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerSearch, modelPickerPick, modelPickerEdit, modelPickerReset, modelPickerManage],
+
+  drawn = frame : chatComposerCode.ModelPicker {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerSearch = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.search"},
+  left: 866px, top: 441px, width: 190px, height: 28px
+}
+
+modelPickerPick = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.pick"},
+  left: 842px, top: 578px, width: 218px, height: 28px
+}
+
+modelPickerEdit = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.edit"},
+  connections: {target: desktopChatModelSettingsScreen.modelSettings},
+left: 1034px, top: 555px, width: 22px, height: 18px
+}
+
+modelPickerReset = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.reset"},
+  left: 1012px, top: 558px, width: 12px, height: 12px
+}
+
+modelPickerManage = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.manage"},
+  left: 842px, top: 693px, width: 218px, height: 28px
+}
+}
+
+// Written by kit/boards.mjs from the model-picker-no-match scene in kit/scenes/chat-composer.mjs.
+modelPickerNoMatch = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerNoMatch {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-not-connected scene in kit/scenes/chat-composer.mjs.
+modelPickerNotConnected = frame {
+  doc: "The chat's own model stays in the list after its provider is signed out.",
+meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerNotConnected {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-all-hidden scene in kit/scenes/chat-composer.mjs.
+modelPickerAllHidden = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerAllHidden {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-no-providers scene in kit/scenes/chat-composer.mjs.
+modelPickerNoProviders = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerNoProviders {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-no-models scene in kit/scenes/chat-composer.mjs.
+modelPickerNoModels = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 5600px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerNoModels {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-add-provider scene in kit/scenes/chat-composer.mjs.
+modelPickerAddProvider = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 6720px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerAddProvider],
+
+  drawn = frame : chatComposerCode.ModelPickerAddProvider {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerAddProvider = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.add-provider"},
+  left: 842px, top: 733px, width: 112px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the model-picker-loading scene in kit/scenes/chat-composer.mjs.
+modelPickerLoading = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 7840px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatComposerCode.ModelPickerLoading {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the model-picker-peek scene in kit/scenes/chat-composer.mjs.
+modelPickerPeek = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: ""},
+  left: 0px, top: 8960px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, modelPickerPeek],
+
+  drawn = frame : chatComposerCode.ModelPickerPeek {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+modelPickerPeek = frame {
+  meta: {surface: "desktop-chat/Model picker", actions: "model-picker.peek"},
+  connections: {target: desktopChatModelCardScreen.modelCard},
+left: 842px, top: 578px, width: 218px, height: 28px
+}
+}

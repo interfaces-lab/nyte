@@ -1,0 +1,89 @@
+import "components/chat-asks.tsx" as chatAsksCode
+import "screens/chat/job-output.elyx" as desktopChatJobOutputScreen
+
+// Written by kit/boards.mjs from the terminals-tray scene in kit/scenes/chat-asks.mjs.
+export terminalsTray = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.close"},
+  left: 0px, top: 0px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalsTrayToggle, terminalsTrayOpen, terminalsTrayStop, terminalsTrayStopAll, terminalsTrayClearAll],
+
+  drawn = frame : chatAsksCode.TerminalsTray {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalsTrayToggle = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.toggle"},
+  left: 310px, top: 694px, width: 64px, height: 24px
+}
+
+terminalsTrayOpen = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.open"},
+  connections: {target: desktopChatJobOutputScreen.jobOutput},
+left: 322px, top: 561px, width: 638px, height: 28px
+}
+
+terminalsTrayStop = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.stop"},
+  left: 966px, top: 563px, width: 24px, height: 24px
+}
+
+terminalsTrayStopAll = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.stop-all"},
+  left: 911px, top: 505px, width: 82px, height: 24px
+}
+
+terminalsTrayClearAll = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.clear-all"},
+  left: 907px, top: 596px, width: 86px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the terminals-tray-finished scene in kit/scenes/chat-asks.mjs.
+terminalsTrayFinished = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: ""},
+  left: 0px, top: 1120px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn, terminalsTrayClear],
+
+  drawn = frame : chatAsksCode.TerminalsTrayFinished {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+terminalsTrayClear = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: "terminals-tray.clear"},
+  left: 966px, top: 625px, width: 24px, height: 24px
+}
+}
+
+// Written by kit/boards.mjs from the terminals-tray-armed scene in kit/scenes/chat-asks.mjs.
+terminalsTrayArmed = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: ""},
+  left: 0px, top: 2240px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.TerminalsTrayArmed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminals-tray-job-missing scene in kit/scenes/chat-asks.mjs.
+terminalsTrayJobMissing = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: ""},
+  left: 0px, top: 3360px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.TerminalsTrayJobMissing {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
+
+// Written by kit/boards.mjs from the terminals-tray-stop-failed scene in kit/scenes/chat-asks.mjs.
+terminalsTrayStopFailed = frame {
+  meta: {surface: "desktop-chat/Terminals tray", actions: ""},
+  left: 0px, top: 4480px, width: 1280px, height: 800px,
+  overflow: .clip, corner-radius: 12px,
+  children: [drawn],
+
+  drawn = frame : chatAsksCode.TerminalsTrayStopFailed {left: 0px, top: 0px, width: 1280px, height: 800px}
+
+
+}
