@@ -1077,7 +1077,7 @@ func (d *Debug) exceptions(_ context.Context, _ api.Owner, p exceptionsParams) (
 		s.mu.Unlock()
 		for _, p := range parts {
 			if err := s.filter(p); err != nil && (p.number == 0 || !errors.Is(err, errGone)) {
-				return exceptionsResult{}, s.lost(s.gave(err))
+				return exceptionsResult{}, s.gave(s.lost(err))
 			}
 		}
 	}
