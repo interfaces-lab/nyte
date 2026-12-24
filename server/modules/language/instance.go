@@ -145,16 +145,18 @@ type instance struct {
 	collected *[]jsontext.Value
 	// supposed is open while the server is shown texts no file has. Only
 	// requests about those texts go to the server until it is closed.
-	supposed  chan struct{}
-	state     State
-	message   string
-	next      int64
-	waiting   map[int64]chan message
-	pushed    map[string]*pushed
-	broke     error
-	holds     map[string]int
-	idle      *time.Timer
-	refreshed chan struct{}
+	supposed     chan struct{}
+	normalActive int
+	drained      chan struct{}
+	state        State
+	message      string
+	next         int64
+	waiting      map[int64]chan message
+	pushed       map[string]*pushed
+	broke        error
+	holds        map[string]int
+	idle         *time.Timer
+	refreshed    chan struct{}
 	// refreshes counts the times the server asked to be asked again for
 	// what it finds.
 	refreshes int
@@ -741,11 +743,11 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 }
 
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
-	id, answer, err := in.ask(ctx, method, params)
+	id, answer, release, err := in.ask(ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
-	defer in.forget(id)
+	defer release()
 	select {
 	case m := <-answer:
 		return in.answerOf(m)
@@ -758,9 +760,9 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 	}
 }
 
-// ask sends a request, and answers with its ID and where its answer comes.
-// The caller forgets the ID once it has the answer or stops waiting for it.
-func (in *instance) ask(ctx context.Context, method string, params any) (int64, <-chan message, error) {
+// ask sends a request, and answers with its ID, where its answer comes, and a
+// release function the caller invokes once it has the answer or stops waiting.
+func (in *instance) ask(ctx context.Context, method string, params any) (int64, <-chan message, func(), error) {
 	in.mu.Lock()
 	// While the server is shown texts no file has, a request that is not
 	// about them waits, so that it is answered from the files.
@@ -770,30 +772,40 @@ func (in *instance) ask(ctx context.Context, method string, params any) (int64, 
 		select {
 		case <-over:
 		case <-ctx.Done():
-			return 0, nil, ctx.Err()
+			return 0, nil, nil, ctx.Err()
 		}
 		in.mu.Lock()
 	}
 	if err := ctx.Err(); err != nil {
 		in.mu.Unlock()
-		return 0, nil, err
+		return 0, nil, nil, err
+	}
+	normal := in.supposed == nil
+	if normal {
+		in.normalActive++
 	}
 	in.next++
 	id := in.next
 	answer := make(chan message, 1)
 	in.waiting[id] = answer
 	in.mu.Unlock()
+	release := sync.OnceFunc(func() {
+		in.mu.Lock()
+		delete(in.waiting, id)
+		if normal {
+			in.normalActive--
+			if in.normalActive == 0 && in.drained != nil {
+				close(in.drained)
+				in.drained = nil
+			}
+		}
+		in.mu.Unlock()
+	})
 	if err := in.send(outMessage{ID: id, Method: method, Params: params}); err != nil {
-		in.forget(id)
-		return 0, nil, err
+		release()
+		return 0, nil, nil, err
 	}
-	return id, answer, nil
-}
-
-func (in *instance) forget(id int64) {
-	in.mu.Lock()
-	delete(in.waiting, id)
-	in.mu.Unlock()
+	return id, answer, release, nil
 }
 
 func (in *instance) cancel(id int64) {
