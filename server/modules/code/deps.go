@@ -191,12 +191,12 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 		}
 		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
 		if at < 0 {
-			return "", nil, &Answer{State: Unavailable, Reason: "no language server serves a file in " + q.shown(from)}, nil
+			return "", nil, new(q.unavailable("", "no language server serves a file in "+q.shown(from))), nil
 		}
 		from = filepath.Join(from, entries[at].Name())
 	}
 	server, err := q.serve(from)
-	if because, ok := unavailable(err); ok {
+	if because, ok := q.unserved(err); ok {
 		return "", nil, &because, nil
 	}
 	if err != nil {
@@ -204,7 +204,7 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 	}
 	name := server.Manifest()
 	if name == "" {
-		because := unoffered(server, operation)
+		because := q.unoffered(server, operation)
 		return "", nil, &because, nil
 	}
 	for dir := filepath.Dir(from); ; dir = filepath.Dir(dir) {
@@ -217,7 +217,7 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 			return file, server, nil, err
 		}
 		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
-			return "", nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("no %s is at or above %s", name, q.shown(from))}, nil
+			return "", nil, new(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from)))), nil
 		}
 	}
 }
@@ -243,7 +243,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 		result.Answer = *because
 		return result, nil
 	case len(server.Operations("deps")) == 0:
-		result.Answer = unoffered(server, "deps")
+		result.Answer = q.unoffered(server, "deps")
 		return result, nil
 	}
 	result.Manifest = q.shown(manifest)
@@ -369,7 +369,7 @@ func (c *Code) depend(ctx context.Context, p manifestParams, wanted planParams, 
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case server.Operation(name).Command == "":
-		return changed{Changes: []Change{}, Answer: unoffered(server, name)}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(server, name)}, nil
 	}
 	values["manifest"] = language.URI(manifest)
 	return q.perform(doing{server: server, file: manifest, row: server.Operation(name), values: values}, wanted)

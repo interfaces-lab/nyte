@@ -35,7 +35,7 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations("implement")) == 0:
-		return changed{Changes: []Change{}, Answer: unoffered(t.server, "implement")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "implement")}, nil
 	}
 	server, row := t.server, t.server.Operation("implement")
 	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, chosen: p.chosen, inputs: map[string]string{}, lists: map[string][]string{}}
@@ -53,7 +53,7 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 		case err != nil:
 			return changed{}, err
 		case none != "":
-			return changed{Changes: []Change{}, Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: none + "; " + server.Name() + " offers this as the fix for that finding"}}, nil
+			return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), none+"; "+server.Name()+" offers this as the fix for that finding")}, nil
 		}
 		d.findings, d.at, d.about = findings, where, about
 	}
@@ -77,12 +77,12 @@ func (c *Code) generate(ctx context.Context, _ api.Owner, p generateParams) (cha
 	row := t.server.Operation("generate." + p.What)
 	switch {
 	case len(names) == 0:
-		return changed{Changes: []Change{}, Answer: unoffered(t.server, "generate")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "generate")}, nil
 	case row.Kinds == nil && row.Command == "":
 		for i, name := range names {
 			names[i] = strings.TrimPrefix(name, "generate.")
 		}
-		return none(t.server, fmt.Sprintf("%s generates %s, and not %s", t.server.Name(), strings.Join(names, ", "), p.What)), nil
+		return q.none(t.server, fmt.Sprintf("%s generates %s, and not %s", t.server.Name(), strings.Join(names, ", "), p.What)), nil
 	}
 	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: row, chosen: p.chosen, values: map[string]any{"location": map[string]any{"uri": language.URI(t.file), "range": span{t.at, t.at}}}}, p.planParams)
 }

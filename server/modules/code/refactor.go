@@ -68,7 +68,7 @@ type (
 
 // unoffered is the answer for an operation a provider's row names nothing
 // for, with what the provider declares it can do.
-func unoffered(server *language.Server, name string) Answer {
+func (q *query) unoffered(server *language.Server, name string) Answer {
 	var (
 		kinds, commands []string
 		declares        []string
@@ -88,7 +88,7 @@ func unoffered(server *language.Server, name string) Answer {
 	if len(declares) > 0 {
 		reason = fmt.Sprintf("%s has no %s: it declares %s, and none is known to do it", server.Name(), name, strings.Join(declares, " and "))
 	}
-	return Answer{State: Unavailable, Provider: server.Name(), Reason: reason}
+	return q.unavailable(server.Name(), reason)
 }
 
 func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (changed, error) {
@@ -103,7 +103,7 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 	}
 	names := server.Operations("extract")
 	if len(names) == 0 {
-		return changed{Changes: []Change{}, Answer: unoffered(server, "extract")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(server, "extract")}, nil
 	}
 	// Without what to extract to, every kind the row has is asked for, and
 	// the row's operation for the kind of the action taken says the rest.
@@ -121,7 +121,7 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 		for i, name := range names {
 			names[i] = strings.TrimPrefix(name, "extract.")
 		}
-		return none(server, fmt.Sprintf("%s extracts to %s, and not to %s", server.Name(), strings.Join(names, ", "), p.To)), nil
+		return q.none(server, fmt.Sprintf("%s extracts to %s, and not to %s", server.Name(), strings.Join(names, ", "), p.To)), nil
 	}
 	return q.perform(doing{server: server, file: file, at: at, rows: rows, among: among, chosen: p.chosen, name: p.Name}, p.planParams)
 }
@@ -136,7 +136,7 @@ func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations("inline")) == 0:
-		return changed{Changes: []Change{}, Answer: unoffered(t.server, "inline")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "inline")}, nil
 	}
 	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: t.server.Operation("inline"), chosen: p.chosen}, p.planParams)
 }
@@ -151,15 +151,15 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations("move")) == 0:
-		return changed{Changes: []Change{}, Answer: unoffered(t.server, "move")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "move")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return changed{Changes: []Change{}, Answer: lacks(t.server, refers)}, nil
+		return changed{Changes: []Change{}, Answer: q.lacks(t.server, refers)}, nil
 	}
 	// A move changes the uses that then reach the symbol another way, so
 	// the provider is brought to load every file that could use it.
 	found, err := q.uses(t)
 	if refused(err) {
-		return none(t.server, said(err)), nil
+		return q.none(t.server, said(err)), nil
 	}
 	if err != nil {
 		return changed{}, err
@@ -189,9 +189,9 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	case because != nil:
 		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations(name)) == 0:
-		return changed{Changes: []Change{}, Answer: unoffered(t.server, "signature")}, nil
+		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "signature")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return changed{Changes: []Change{}, Answer: lacks(t.server, refers)}, nil
+		return changed{Changes: []Change{}, Answer: q.lacks(t.server, refers)}, nil
 	}
 	server, row := t.server, t.server.Operation(name)
 	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, spread: toEvery}
@@ -221,7 +221,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	} else {
 		found, err := q.uses(function)
 		if refused(err) {
-			return none(server, said(err)), nil
+			return q.none(server, said(err)), nil
 		}
 		if err != nil {
 			return changed{}, err
@@ -329,7 +329,7 @@ reading:
 			has = fmt.Sprintf("%s has the parameters 1 %s", t.name, label)
 		}
 	}
-	unread := none(server, fmt.Sprintf("%s says which parameters a function has where a call of it is written, and says none for %s: give every parameter that stays in order, by number, and remove the others by number", server.Name(), t.name))
+	unread := q.none(server, fmt.Sprintf("%s says which parameters a function has where a call of it is written, and says none for %s: give every parameter that stays in order, by number, and remove the others by number", server.Name(), t.name))
 	var (
 		removed, kept []int
 		parameters    = []any{}

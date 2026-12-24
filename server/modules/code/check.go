@@ -207,7 +207,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
 		if at < 0 {
 			server, err := q.serve(file)
-			if because, ok := unavailable(err); ok {
+			if because, ok := q.unserved(err); ok {
 				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
@@ -219,7 +219,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		server := readers[at]
 		switch {
 		case !server.Checks():
-			because := lacks(server, checks)
+			because := q.lacks(server, checks)
 			unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
 		case !server.Pulls(file) && !server.Tells():
 			// What a server doesn't check is outside every scope but one
@@ -454,7 +454,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	// what the answer is about.
 	if len(asks) == 0 && len(unserved) == 1 && len(q.gaps) == 1 && len(result.Checkers) == 0 {
 		for _, because := range unserved {
-			result.Answer = because
+			result.Answer = q.unavailable(because.Provider, because.Reason)
 		}
 		return result, nil
 	}

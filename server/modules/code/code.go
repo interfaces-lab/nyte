@@ -5,6 +5,7 @@
 package code
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -107,6 +108,13 @@ type Provider struct {
 	Lacks   []string       `json:"lacks,omitzero" jsonschema:"the engine's operations it does not offer"`
 }
 
+// Declares is a checker a folder declares, as code.status lists it.
+type Declares struct {
+	Name   string `json:"name"`
+	Files  int    `json:"files" jsonschema:"how many of the files asked about it covers"`
+	NotRun string `json:"not_run,omitzero" jsonschema:"why code.check does not run it, such as that the folder is not trusted"`
+}
+
 type (
 	symbolParams struct {
 		api.Object
@@ -145,6 +153,7 @@ type (
 	statusResult struct {
 		api.Object
 		Providers []Provider `json:"providers"`
+		Checkers  []Declares `json:"checkers"`
 		Answer    Answer     `json:"answer"`
 	}
 )
@@ -163,7 +172,7 @@ func (c *Code) Methods() []api.Method {
 		within    = " folder is an absolute path. The provider for a file is the language server language.request finds for it, running for the same root. A provider answers for the projects of the files it is shown, so it is shown each file it is asked about, up to 400 in one call. gopls loads every project under its root when it starts and reads the disk, so it is asked without being shown a file, about up to 1000 files in one call, and is shown a file only when an editor has it open or when it refuses to answer about it."
 	)
 	return []api.Method{
-		api.Define("code.status", "Say which language servers serve a file or a folder, and what the engine can ask each. With a path to a file, providers has the one that serves it: its name, its state, the root it runs for, and which of the engine's operations it offers and lacks, definition, references, symbols, check, rename, implementations, callers, callees, supertypes, subtypes and actions, read from the capabilities it answered initialize with and the requests it registered since, and extract, inline, move, signature, fix, format, imports, implement, generate, deps, upgrade and tidy, which it offers when the engine knows an action or a command of it that does the operation and it lists code actions or runs commands; format, when it formats and the engine knows which options it takes by default. With a path to a folder, or none, providers has one for each language server that serves a file there, among the files git doesn't ignore, sorted by name, with how many it serves; it is started for the first of them in path order, and root is the root for that file. checked then counts the files matched. The call starts a provider that isn't running and waits until it is ready or has failed. One that isn't installed is missing, with what to install in message. providers is empty when no language server serves the file, or any file in the folder. answer is partial when the folder holds more files than one listing reads."+answered+within, c.status, api.Repeatable),
+		api.Define("code.status", "Say which language servers serve a file or a folder, and what the engine can ask each. With a path to a file, providers has the one that serves it: its name, its state, the root it runs for, and which of the engine's operations it offers and lacks, definition, references, symbols, check, rename, implementations, callers, callees, supertypes, subtypes and actions, read from the capabilities it answered initialize with and the requests it registered since, and extract, inline, move, signature, fix, format, imports, implement, generate, deps, upgrade and tidy, which it offers when the engine knows an action or a command of it that does the operation and it lists code actions or runs commands; format, when it formats and the engine knows which options it takes by default. With a path to a folder, or none, providers has one for each language server that serves a file there, among the files git doesn't ignore, sorted by name, with how many it serves; it is started for the first of them in path order, and root is the root for that file. checked then counts the files matched. The call starts a provider that isn't running and waits until it is ready or has failed. One that isn't installed is missing, with what to install in message. providers is empty when no language server serves the file, or any file in the folder. checkers has each checker the folder's .nyte/code.json declares that covers the file, or a file there, sorted by name, with how many it covers and, where code.check would not run it, why. answer is partial when the folder holds more files than one listing reads."+answered+within, c.status, api.Repeatable),
 		api.Define("code.symbols", "List symbols. With path, the outline of that file: every symbol its provider reports for it, at any depth. With query, the symbols under folder whose name path has query in it, in any case, reaching into the symbol's own name: request and Language.Req both find Language.Request, and Language alone finds the type and not its members. For a query, the outline is read of every file that has each name in query in its text, among everything git doesn't ignore and the open documents, each by its own provider, and checked counts the files read. Files whose provider can't outline them, files over 512 KiB, and files past the limit are named in unchecked. Give one of path and query. Each symbol has its name, its kind, the container it is inside, and where its name is written. It also has where all of it ends, its body included, as end_line and end_column, the place just after its last character, so that a symbol is inside another when its name is written after the other's and before where the other ends; and detail, what the provider says of it beside its name, such as a signature, where it says anything. container, a dot and name make the name path that code.definition and code.references take. A symbol a server names without an identifier, such as a callback, keeps the server's name and can't be addressed by a name path."+rows+answered+within, c.symbols, api.Repeatable),
 		api.Define("code.definition", "Say where a symbol is defined. definitions has each place the provider answers textDocument/definition with for the addressed name, and is empty when the provider knows none. For a symbol addressed by a name path that is where the name path was found, or, for a re-export, what it exports."+addressed+rows+answered+within, c.definition, api.Repeatable),
 		api.Define("code.references", "List every place a symbol is used, with its declaration, which is marked. A use can only be in a file that has the symbol's name in its text as a whole word: the files the provider serves under its root, among everything git doesn't ignore and the open documents. checked counts them. complete means each of those files is one the provider's answer to textDocument/references has a row in, or one the provider had loaded when it gave that answer, or one where it was asked with textDocument/definition what the name is at each place it is written. A provider that answers for the projects of the files it is shown is shown every one of the files first, so it has loaded each. A provider that loads its root when it starts, as gopls does, is not shown them. It is asked for the uses of whatever the name is in the first file it listed nothing in, then in the next file that answer has no row in, and so on: a file it answers about, or lists a row in, is one it has loaded. It is then asked about the symbol again, and checked says how many files it had loaded and listed nothing in. That holds while its views of the code are the ones it started with, which it is asked for before and after. A file an editor has open that those views have leaves them as they were. One built for another system, one in a project the root leaves out, or unsaved text that makes a file one of those has it take another view, and answer some questions from there: it is then asked about each mention instead, which takes longer. A provider that can't list its views is asked about each mention whenever it is shown a file. The files it refuses to answer about, such as a Go file built for another system or one in a module outside the workspace, are shown to it, and it is asked about each mention there. A mention that leads to the symbol is a use the answer left out, and is added with the references asked from there. A mention may lead to the symbol's twin instead: a declaration with the same name path in a file of another build, as a Go function has in a file for another system, which places that use the symbol here use there. What a mention leads to is a twin when its file's outline gives it the symbol's name path and its uses have a place in common with the symbol's. A twin's row has declaration and twin, the uses it has in its build are listed with the symbol's, and checked names where it is. Two declarations of one name path that share no use are two symbols, and the other one's mentions are only asked about. A symbol declared in a file that is not the folder's own, outside it or one git ignores in it as a dependency's is, has its uses under folder listed and counted in checked: nothing outside is searched. A call lists the first 1000 uses, in path order, and names the rest in unchecked. unchecked names each package that has the name outside the provider's root, where the provider can't be shown a file, a package being the nearest folder that marks a project for the provider, such as go.mod or package.json; the files past the limit; the files the provider listed nothing in, when it offers no textDocument/definition; and the files it refused to answer about once shown them. Complete is about the name. A use written under another name, in a file that never has the symbol's name, as after importing a renaming re-export or a default export, is listed only when the provider had that file's project loaded anyway, and the answer doesn't say whether it had. A use no provider resolves, such as a name built from strings, is never listed. A provider that refuses the question, as gopls does for a name Go itself declares, makes the answer unavailable, with what it said as reason."+addressed+rows+answered+within, c.references, api.Repeatable),
@@ -201,7 +210,7 @@ func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (def
 	case because != nil:
 		return definitionResult{Answer: *because}, nil
 	case !t.server.Offers(defines.method, defines.capability):
-		return definitionResult{Answer: lacks(t.server, defines)}, nil
+		return definitionResult{Answer: q.lacks(t.server, defines)}, nil
 	}
 	var found []place
 	err = q.asked(t.server, t.file, func() (err error) {
@@ -234,11 +243,11 @@ func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (ref
 	case because != nil:
 		return referencesResult{Answer: *because}, nil
 	case !t.server.Offers(refers.method, refers.capability):
-		return referencesResult{Answer: lacks(t.server, refers)}, nil
+		return referencesResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	found, err := q.uses(t)
 	if refused(err) {
-		return referencesResult{Answer: Answer{State: Unavailable, Provider: t.server.Name(), Reason: brief(err.Error())}}, nil
+		return referencesResult{Answer: q.unavailable(t.server.Name(), brief(err.Error()))}, nil
 	}
 	if err != nil {
 		return referencesResult{}, err
@@ -267,14 +276,14 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 	if p.Path != "" {
 		file := filepath.Join(q.folder, p.Path)
 		server, err := q.serve(file)
-		if because, ok := unavailable(err); ok {
+		if because, ok := q.unserved(err); ok {
 			return symbolsResult{Answer: because}, nil
 		}
 		if err != nil {
 			return symbolsResult{}, err
 		}
 		if !server.Offers(outlines.method, outlines.capability) {
-			return symbolsResult{Answer: lacks(server, outlines)}, nil
+			return symbolsResult{Answer: q.lacks(server, outlines)}, nil
 		}
 		var found []symbol
 		err = q.asked(server, file, func() (err error) {
@@ -331,10 +340,37 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
 	asked := filepath.Join(q.folder, p.Path)
+	declared, err := c.declares(ctx, q.folder)
+	if err != nil {
+		return statusResult{}, err
+	}
+	own := q.checking(declared)
+	if declared.Unused != "" && len(declared.Checkers)+len(declared.Providers) == 0 {
+		// A file that can't be read declares nothing that is known.
+		q.unused = declaredIn + " not used: " + declared.Unused
+	}
+	// declares lists the folder's own checkers that cover a file among
+	// files.
+	declares := func(files []string) []Declares {
+		rows := []Declares{}
+		for i, row := range own.rows {
+			covers := 0
+			for _, file := range files {
+				if own.where(i, file) != "" {
+					covers++
+				}
+			}
+			if covers > 0 {
+				rows = append(rows, Declares{Name: row.Name, Files: covers, NotRun: declared.Unused})
+			}
+		}
+		slices.SortFunc(rows, func(a, b Declares) int { return cmp.Compare(a.Name, b.Name) })
+		return rows
+	}
 
 	provider := func(file string) (Provider, error) {
 		server, err := q.serve(file)
-		if because, ok := unavailable(err); ok {
+		if because, ok := q.unserved(err); ok {
 			state := language.StateMissing
 			if unserved, _ := errors.AsType[*language.UnservedError](err); unserved.State == language.StateFailed {
 				state = language.StateFailed
@@ -364,6 +400,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 
 	result := statusResult{Providers: []Provider{}}
 	if info, err := os.Stat(asked); p.Path != "" && (err != nil || !info.IsDir()) {
+		result.Checkers = declares([]string{asked})
 		if language.Named(asked) == "" {
 			result.Answer = q.answer("", "")
 			return result, nil
@@ -386,6 +423,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		first  = map[string]string{}
 		serves = map[string]int{}
 		files  int
+		all    []string
 	)
 	for _, rel := range listed {
 		name := language.Named(rel)
@@ -393,6 +431,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 			continue
 		}
 		files++
+		all = append(all, filepath.Join(asked, rel))
 		if name == "" {
 			continue
 		}
@@ -409,6 +448,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		found.Files = serves[name]
 		result.Providers = append(result.Providers, found)
 	}
+	result.Checkers = declares(all)
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}

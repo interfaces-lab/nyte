@@ -210,7 +210,15 @@ func (q *query) undeclared(provider string) error {
 		return err
 	case declared.Unused == "":
 	case slices.Contains(declared.Providers, provider):
-		q.unused = fmt.Sprintf("%s declares how %s starts, not used: %s", declaredIn, provider, declared.Unused)
+		if !slices.Contains(q.without, provider) {
+			q.without = append(q.without, provider)
+			slices.Sort(q.without)
+		}
+		starts := q.without[0] + " starts"
+		if last := len(q.without) - 1; last > 0 {
+			starts = strings.Join(q.without[:last], ", ") + " and " + q.without[last] + " start"
+		}
+		q.unused = fmt.Sprintf("%s declares how %s, not used: %s", declaredIn, starts, declared.Unused)
 	case len(declared.Providers) == 0 && len(declared.Checkers) == 0:
 		// A file that can't be read declares nothing that is known.
 		q.unused = declaredIn + " not used: " + declared.Unused
@@ -240,6 +248,25 @@ func (q *query) checking(declared Declared) *checking {
 // path relative to the folder. No checker does outside a check.
 func (k *checking) covers(rel string) bool {
 	return k != nil && slices.ContainsFunc(k.matches, func(match func(string) bool) bool { return match(rel) })
+}
+
+// where is the folder a checker's command runs in for a file: the folder,
+// or the nearest one at or above the file that holds the row's marker. It is
+// empty for a file the checker does not cover.
+func (k *checking) where(i int, file string) string {
+	q, row := k.q, k.rows[i]
+	if !k.matches[i](q.shown(file)) {
+		return ""
+	}
+	for at := filepath.Dir(file); row.Marker != ""; at = filepath.Dir(at) {
+		if _, err := os.Lstat(filepath.Join(at, row.Marker)); err == nil {
+			return at
+		}
+		if at == q.folder || at == filepath.Dir(at) {
+			return ""
+		}
+	}
+	return q.folder
 }
 
 // part is one run of a checker: a command in a folder, or a server, with
@@ -272,20 +299,7 @@ func (k *checking) run(files, asked []string, checked map[string]int, covered ma
 		within := map[string]*part{}
 		var unread []string
 		for _, file := range files {
-			if !k.matches[i](q.shown(file)) {
-				continue
-			}
-			dir := q.folder
-			for at := filepath.Dir(file); row.Marker != ""; at = filepath.Dir(at) {
-				if _, err := os.Lstat(filepath.Join(at, row.Marker)); err == nil {
-					dir = at
-					break
-				}
-				if at == q.folder || at == filepath.Dir(at) {
-					dir = ""
-					break
-				}
-			}
+			dir := k.where(i, file)
 			switch {
 			case dir == "":
 				continue
@@ -614,7 +628,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 		}
 	}()
 	server, err := q.code.language.Diagnose(waiting, q.folder, p.row.Name, *p.row.Server)
-	because, unserved := unavailable(err)
+	because, unserved := q.unserved(err)
 	switch {
 	case unserved:
 		p.failure = because.Reason
@@ -629,7 +643,7 @@ func (k *checking) serve(p *part, holding *sync.Mutex) error {
 	q.servers = append(q.servers, server)
 	holding.Unlock()
 	if !server.Pulls(p.files[0]) {
-		p.failure = lacks(server, checks).Reason
+		p.failure = q.lacks(server, checks).Reason
 		return nil
 	}
 	if over := len(p.files) - checkLimit; over > 0 {

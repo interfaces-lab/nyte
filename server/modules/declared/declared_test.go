@@ -620,3 +620,87 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 	check(t, owner, dir)
 	differ(t, "the servers started once the file declares something else", starts(), []string{plain, fmt.Sprintf(wrapped, dir), "typescript-language-server wrapped= flag=other, with the row's options"})
 }
+
+func TestAnUnavailableAnswerSaysWhatTheFolderDeclaresThatWasNotUsed(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"package.json":            "{}\n",
+		"src/a.ts":                "bad type\n",
+		"go.mod":                  "module example.com/m\n",
+		"main.go":                 "package main\n",
+		"node_modules/.bin/gopls": "#!/bin/sh\necho no toolchain here >&2\nexit 3\n",
+		".nyte/code.json":         `{"version": 1, "providers": {"typescript": {"env": {"FLAG": "1"}}, "gopls": {"env": {"FLAG": "1"}}}}`,
+	})
+	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "gopls"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeServer(t, dir, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+	defined := func(path string) code.Answer {
+		return owner.Call("code.definition", params{"folder": dir, "path": path, "line": 1, "column": 1}).Decode[code.Answer]("answer")
+	}
+	const untrusted = ", not used: the folder is not trusted"
+
+	// A provider that lacks the operation was started, without what the
+	// folder declares for it.
+	lacks := defined("src/a.ts")
+	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no definitionProvider", Declared: ".nyte/code.json declares how typescript starts" + untrusted}); !slices.Equal([]string{string(lacks.State), lacks.Provider, lacks.Reason, lacks.Declared}, []string{string(want.State), want.Provider, want.Reason, want.Declared}) {
+		t.Errorf("the answer of a provider that lacks the operation is %+v, want %+v", lacks, want)
+	}
+	// So was one that failed to start.
+	failed := defined("main.go")
+	if want := ".nyte/code.json declares how gopls starts" + untrusted; failed.State != code.Unavailable || failed.Provider != "gopls" || !strings.Contains(failed.Reason, "no toolchain here") || failed.Declared != want {
+		t.Errorf("the answer of a provider that failed to start is %+v, want unavailable, with what it said, and declared %q", failed, want)
+	}
+	// An answer several providers were asked for names each.
+	both := check(t, owner, dir)
+	if want := ".nyte/code.json declares how gopls and typescript start" + untrusted; both.Answer.State != code.Partial || both.Answer.Declared != want {
+		t.Errorf("the answer of a check of both is %+v, want partial and declared %q", both.Answer, want)
+	}
+
+	trust(owner, dir)
+	if lacks, failed := defined("src/a.ts"), defined("main.go"); lacks.State != code.Unavailable || failed.State != code.Unavailable || lacks.Declared+failed.Declared != "" {
+		t.Errorf("in the trusted folder the answers are %+v and %+v, want both unavailable with the declaration used", lacks, failed)
+	}
+}
+
+func TestStatusListsTheCheckersAFolderDeclaresForTheFilesAsked(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"package.json":      "{}\n",
+		"src/tsconfig.json": "{}\n",
+		"src/a.ts":          "ok\n",
+		"src/b.ts":          "ok\n",
+		"other/c.ts":        "ok\n",
+		"docs/read.md":      "words\n",
+		".nyte/code.json": `{"version": 1, "checkers": [
+			{"name": "lint", "files": ["*.ts"], "command": "touch ran"},
+			{"name": "built", "files": ["*.ts"], "marker": "tsconfig.json", "command": "touch ran"},
+			{"name": "prose", "files": ["*.txt"], "command": "touch ran"}
+		]}`,
+	})
+	fakeServer(t, dir, "typescript-language-server")
+	owner := nytetest.New(t).Owner()
+	declares := func(path string) []string {
+		t.Helper()
+		rows := owner.Call("code.status", params{"folder": dir, "path": path}).Decode[[]code.Declares]("checkers")
+		lines := make([]string, len(rows))
+		for i, row := range rows {
+			lines[i] = strings.TrimSpace(fmt.Sprintf("%s %d %s", row.Name, row.Files, row.NotRun))
+		}
+		return lines
+	}
+
+	// A checker is listed where it covers a file: by its globs, and for a
+	// row with a marker under a folder that holds it.
+	differ(t, "the checkers of the folder, not trusted", declares(""), []string{"built 2 the folder is not trusted", "lint 3 the folder is not trusted"})
+	differ(t, "the checkers of a folder in it", declares("other"), []string{"lint 1 the folder is not trusted"})
+	differ(t, "the checkers of a file", declares("src/a.ts"), []string{"built 1 the folder is not trusted", "lint 1 the folder is not trusted"})
+	differ(t, "the checkers of a file none covers", declares("docs/read.md"), []string{})
+
+	trust(owner, dir)
+	differ(t, "the checkers of the folder, trusted", declares(""), []string{"built 2", "lint 3"})
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("code.status ran a checker; it only lists them")
+	}
+}

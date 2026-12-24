@@ -244,7 +244,7 @@ func (q *query) spot(p placeParams) (string, *language.Server, span, *Answer, er
 	}
 	file := filepath.Join(q.folder, p.Path)
 	server, err := q.serve(file)
-	if because, ok := unavailable(err); ok {
+	if because, ok := q.unserved(err); ok {
 		return "", nil, span{}, &because, nil
 	}
 	if err != nil {
@@ -636,8 +636,8 @@ func said(err error) string {
 
 // none is the answer for an operation that changed nothing, for the reason
 // given.
-func none(server *language.Server, reason string) changed {
-	return changed{Changes: []Change{}, Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: reason}}
+func (q *query) none(server *language.Server, reason string) changed {
+	return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), reason)}
 }
 
 // ran runs a command of a provider's row and answers with its result and
@@ -713,7 +713,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 	}
 	if row.Command != "" {
 		if !server.Offers(commands.method, commands.capability) {
-			return stop(changed{Changes: []Change{}, Answer: lacks(server, commands)})
+			return stop(changed{Changes: []Change{}, Answer: q.lacks(server, commands)})
 		}
 		var err error
 		if run.Arguments, err = filled(row.Arguments, d.values); err != nil {
@@ -721,10 +721,10 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 	} else {
 		if !server.Offers(acts.method, acts.capability) {
-			return stop(changed{Changes: []Change{}, Answer: lacks(server, acts)})
+			return stop(changed{Changes: []Change{}, Answer: q.lacks(server, acts)})
 		}
 		if why := server.Withholds(d.Kind); why != "" {
-			return stop(none(server, why))
+			return stop(q.none(server, why))
 		}
 		rows, kinds := d.rows, d.kinds
 		if rows == nil {
@@ -759,11 +759,11 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 		switch {
 		case len(there) == 0:
-			because := none(server, fmt.Sprintf("%s offers no action of kind %s at %s", server.Name(), strings.Join(asked, " or "), at))
+			because := q.none(server, fmt.Sprintf("%s offers no action of kind %s at %s", server.Name(), strings.Join(asked, " or "), at))
 			because.nothing = true
 			return stop(because)
 		case len(matching) != 1:
-			because := none(server, fmt.Sprintf("%s offers no action of kind %s at %s; actions has what it offers there", server.Name(), strings.Join(asked, " or "), at))
+			because := q.none(server, fmt.Sprintf("%s offers no action of kind %s at %s; actions has what it offers there", server.Name(), strings.Join(asked, " or "), at))
 			if d.Title != "" {
 				because.Answer.Reason = fmt.Sprintf("%s offers no action of kind %s with the title %q at %s; actions has what it offers there", server.Name(), strings.Join(asked, " or "), d.Title, at)
 			}
@@ -778,7 +778,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 		picked := matching[0]
 		if picked.Disabled != "" {
-			return stop(none(server, fmt.Sprintf("%s: %s", server.Name(), picked.Disabled)))
+			return stop(q.none(server, fmt.Sprintf("%s: %s", server.Name(), picked.Disabled)))
 		}
 		// What follows an action is what the row says follows the operation
 		// that has its kind.
@@ -800,7 +800,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 				err = json.Unmarshal(answer, &resolved)
 			}
 			if refused(err) {
-				return stop(none(server, said(err)))
+				return stop(q.none(server, said(err)))
 			}
 			if err != nil {
 				return nil, nil, err
@@ -814,7 +814,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 		if edit == nil || edit.Empty() {
 			if edit = nil; picked.command == nil {
-				because := none(server, fmt.Sprintf("%s answered no edit and no command for %q", server.Name(), picked.Title))
+				because := q.none(server, fmt.Sprintf("%s answered no edit and no command for %q", server.Name(), picked.Title))
 				because.nothing = true
 				return stop(because)
 			}
@@ -822,20 +822,20 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		}
 	}
 	if d.name != "" && !slices.Contains(row.Then, "rename") {
-		return stop(none(server, server.Name()+" names what this makes itself, and nothing says how to rename it; leave name out"))
+		return stop(q.none(server, server.Name()+" names what this makes itself, and nothing says how to rename it; leave name out"))
 	}
 
 	wrong := unasked(server, d.inputs, d.lists, nil)
 	if edit == nil {
 		var err error
 		if run, wrong, err = q.answered(*d, run); refused(err) {
-			return stop(none(server, said(err)))
+			return stop(q.none(server, said(err)))
 		} else if err != nil {
 			return nil, nil, err
 		}
 	}
 	if len(wrong) > 0 {
-		because := none(server, fmt.Sprintf("%s needs %s that the call does not give, or gives as it does not take it; inputs says which", server.Name(), count(len(wrong), "input")))
+		because := q.none(server, fmt.Sprintf("%s needs %s that the call does not give, or gives as it does not take it; inputs says which", server.Name(), count(len(wrong), "input")))
 		because.Inputs = wrong
 		return stop(because)
 	}
@@ -845,7 +845,7 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		case err != nil:
 			return nil, nil, err
 		case because != "":
-			return stop(none(server, because))
+			return stop(q.none(server, because))
 		}
 		// A command answers with its edit, or sends it.
 		result := changed{Changes: []Change{}, Leaves: row.Leaves}
@@ -862,14 +862,14 @@ func (q *query) made(d *doing) (*language.Edit, *changed, error) {
 		switch len(sent) {
 		case 0:
 			if result.Result == nil {
-				return stop(none(server, fmt.Sprintf("%s ran %s and answered no edit", server.Name(), run.Command)))
+				return stop(q.none(server, fmt.Sprintf("%s ran %s and answered no edit", server.Name(), run.Command)))
 			}
 			result.Answer = q.answer(server.Name(), fmt.Sprintf("%s ran %s", server.Name(), run.Command))
 			return stop(result)
 		case 1:
 			edit = sent[0]
 		default:
-			return stop(none(server, fmt.Sprintf("%s sent %d edits for %s, each for the text as it is, which do not make one edit", server.Name(), len(sent), run.Command)))
+			return stop(q.none(server, fmt.Sprintf("%s sent %d edits for %s, each for the text as it is, which do not make one edit", server.Name(), len(sent), run.Command)))
 		}
 	}
 	return edit, nil, nil
@@ -931,7 +931,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 				}
 			}
 			if len(made) != 1 {
-				return none(server, fmt.Sprintf("the edit %s answered brings %s that match %s, so what to name %s can't be told; leave name out", server.Name(), count(len(made), "new name"), row.Placeholder, d.name)), nil
+				return q.none(server, fmt.Sprintf("the edit %s answered brings %s that match %s, so what to name %s can't be told; leave name out", server.Name(), count(len(made), "new name"), row.Placeholder, d.name)), nil
 			}
 			err = server.Suppose(q.ctx, texts(), func(ctx context.Context) error {
 				where := map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at}
@@ -949,7 +949,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 				return err
 			})
 			if refused(err) {
-				return none(server, said(err)), nil
+				return q.none(server, said(err)), nil
 			}
 			if err != nil {
 				return changed{}, err
@@ -970,7 +970,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 				return nil
 			})
 			if refused(err) {
-				return none(server, said(err)), nil
+				return q.none(server, said(err)), nil
 			}
 			if err != nil {
 				return changed{}, err
@@ -1018,7 +1018,7 @@ func (q *query) finished(d doing, edit *language.Edit, wanted planParams) (chang
 		return changed{}, err
 	}
 	if len(made.changes) == 0 {
-		return none(server, server.Name()+" answered an edit that changes nothing"), nil
+		return q.none(server, server.Name()+" answered an edit that changes nothing"), nil
 	}
 
 	// A provider changes the uses it knows from the view of the code the
@@ -1103,7 +1103,7 @@ func (c *Code) actions(ctx context.Context, _ api.Owner, p actionsParams) (actio
 	case because != nil:
 		return actionsResult{Actions: []Action{}, Answer: *because}, nil
 	case !server.Offers(acts.method, acts.capability):
-		return actionsResult{Actions: []Action{}, Answer: lacks(server, acts)}, nil
+		return actionsResult{Actions: []Action{}, Answer: q.lacks(server, acts)}, nil
 	}
 	// It is asked as it is asked to act: about a file it is shown.
 	if err := server.Show(file); err != nil {

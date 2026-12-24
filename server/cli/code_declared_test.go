@@ -50,6 +50,7 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 		{[]string{"code", "refs", "../lib/host.ts:host"}, "main.ts:2:5 use host\n../lib/host.ts:1:5 declaration: def host\ncomplete: 2 references in 2 files under .." + unused, 0},
 		{[]string{"code", "rename", "../lib/host.ts:host", "guest", "--plan"}, "git -C .. apply takes the diff" + unused, 0},
 		{[]string{"code", "check", "main.ts"}, "partial: no errors; typescript checked 1 file; not checked: gate, notes (declared in .nyte/code.json, not run: the folder is not trusted)" + unused, 4},
+		{[]string{"code", "status", "main.ts"}, "complete: 1 language server for main.ts; declared checkers: gate for 1 file, notes for 1 file, not run: the folder is not trusted" + unused, 0},
 	} {
 		if stdout, stderr, code := runIn(t, app, home, tc.args...); !strings.HasSuffix(stdout, tc.want) || stderr != "" || code != tc.code {
 			t.Errorf("nyte %v in a folder that is not trusted = exit %d, stderr %q, stdout\n%s\nwant exit %d and an end of\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
@@ -72,6 +73,10 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 	}
 	if stdout, stderr, code := runIn(t, app, home, "code", "def", "../lib/host.ts:host"); stdout != "../lib/host.ts:1:5 def host\ncomplete: 1 definition under ..\n" || stderr != "" || code != 0 {
 		t.Errorf("nyte code def in the trusted folder = exit %d, stderr %q, stdout\n%s\nwant it without a word of the declaration", code, stderr, stdout)
+	}
+
+	if stdout, stderr, code := runIn(t, app, home, "code", "status", "main.ts"); !strings.HasSuffix(stdout, "complete: 1 language server for main.ts; declared checkers: gate for 1 file, notes for 1 file\n") || stderr != "" || code != 0 {
+		t.Errorf("nyte code status main.ts in the trusted folder = exit %d, stderr %q, stdout\n%s\nwant a last line that names the declared checkers and nothing left unused", code, stderr, stdout)
 	}
 
 	// The package the folder says has no tests is named, and nothing runs there.
