@@ -165,13 +165,17 @@ func run(ctx context.Context) error {
 
 // rescore judges a recorded trial again: its measures from its tool calls,
 // a question from its answer, and a change by applying its patch to a new
-// copy and running the task's check there.
+// copy and running the task's check there. A record of another pin, or of a
+// task that is gone, is left as it was.
 func (b bench) rescore(ctx context.Context, r record) (record, error) {
 	at := slices.IndexFunc(tasks, func(t task) bool { return t.name == r.Task })
 	if at < 0 || r.Error != "" || r.Pin != tasks[at].pin {
 		return r, nil
 	}
 	t := tasks[at]
+	// What the engine is expected to do for a task can be rewritten after a
+	// trial, and a record judged again takes it as it is now.
+	r.Tier, r.Expect = t.tier, t.expect
 	r.measures = measure(r.Calls, r.Ran)
 	if t.kind == change {
 		if err := b.clear(); err != nil {
