@@ -125,6 +125,9 @@ type Operation struct {
 	Source, Reads string
 	// Reaches is what Command reaches over the network.
 	Reaches string
+	// Silent is what an answer with no row may also mean, where the server
+	// says nothing when it could not find out.
+	Silent string
 }
 
 // placing is a command that answers which projects files are in.
@@ -219,6 +222,7 @@ var servers = []server{
 			"deps.upgrades": {
 				Command: "gopls.check_upgrades", Arguments: `[{"URI": "${manifest}", "Modules": ["all"]}]`,
 				Source: "upgrade available", Reads: "gopls upgrade", Reaches: "the Go module proxy (GOPROXY)",
+				Silent: "gopls found none, and finds none and says nothing when it cannot reach the module proxy",
 			},
 			"deps.vulnerabilities": {
 				Command: "gopls.vulncheck", Arguments: `[{"URI": "${manifest}", "Pattern": "./..."}]`,
