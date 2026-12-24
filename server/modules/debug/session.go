@@ -85,8 +85,10 @@ type session struct {
 	anyway bool
 
 	// acting is held by a call while it moves the program or asks about its
-	// stop, so that one caller's stop is not another's.
-	acting sync.Mutex
+	// stop, so that one caller's stop is not another's. A pause and a change
+	// of the breakpoints do without it: another caller may be waiting for a
+	// stop, for as long as it likes.
+	acting, pausing sync.Mutex
 	// capturing is held while a stop is read from the adapter, and telling
 	// while the adapter is told of breakpoints, so that a part that starts
 	// has the same ones as the others.
@@ -98,6 +100,17 @@ type session struct {
 	held   []held
 	total  int
 	placed int
+	// halts is how many stops there have been, which is the number of the
+	// one it is at.
+	halts int
+	// unseen is what the owner did with a chat's program that no answer to
+	// the chat has said, and ender who ended the session, when it was not
+	// the one it belongs to.
+	unseen, ender string
+	// kept is how many clients follow it that keep it once its chat's run
+	// ends, and idle how long nothing need ask it anything before it ends.
+	kept int
+	idle time.Duration
 	// parts are the connections to the adapter, the first one first. queue
 	// has the threads that are stopped and are not the session's stop.
 	// current is the halt it is at, last the thread it was last at, and
@@ -150,6 +163,11 @@ type session struct {
 	marked  []*breakpoint
 	partly  map[string]string
 	changed chan struct{}
+	// listed are the status and the stop the list of sessions last had.
+	listed struct {
+		status Status
+		stop   *Stop
+	}
 	holds   int
 	touched int
 }
@@ -166,6 +184,7 @@ type (
 		run              []string
 		stops            []string
 		anyway           bool
+		idle             time.Duration
 	}
 	// part is one connection to the adapter: its first, or one for a child
 	// session it asked for, by the name it gave it.
@@ -219,10 +238,12 @@ type (
 		in map[*part]bound
 		// mark is its number in marked.
 		mark int
-		// passing is set on one a call put there to run to and removes,
-		// told once the adapter was told of it, and said once an answer
-		// said that it did not bind.
+		// passing is set on one a call put there to run to, which is
+		// removed at the next stop, and before is the one it took the line
+		// from until then. told is set once the adapter was told of it, and
+		// said once an answer said that it did not bind.
 		passing, told, said bool
+		before              *breakpoint
 	}
 	offers struct {
 		ConfigurationDone bool `json:"supportsConfigurationDoneRequest"`
@@ -274,7 +295,7 @@ func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 		tree:   tree.Tree{Tag: uuid.NewV7().String()},
 		exited: make(chan struct{}), gone: make(chan struct{}),
 		status: Starting, output: &supervisor.Clip{Head: outputHead, Tail: outputTail}, changed: make(chan struct{}),
-		numbers: map[thread]int{}, partly: map[string]string{}, bins: l.ran.bins, stops: l.stops, anyway: l.anyway,
+		numbers: map[thread]int{}, partly: map[string]string{}, bins: l.ran.bins, stops: l.stops, anyway: l.anyway, idle: l.idle,
 	}
 	if l.chat != nil {
 		s.chat = l.chat.String()
@@ -316,6 +337,7 @@ func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 	}
 	d.sessions[s.id] = s
 	d.mu.Unlock()
+	d.stir()
 
 	go func() {
 		if failed := s.launch(how, l); failed != nil {
@@ -408,9 +430,9 @@ func (s *session) launch(how Launch, l launching) *End {
 	}
 	s.cmd = exec.Command(argv[0], argv[1:]...) //nolint:gosec,noctx // G204: the command is a row's, or what a folder its owner trusts declares. It ends with its session, not with a call.
 	s.cmd.Dir = s.dir
-	s.cmd.Env = append(os.Environ(), s.d.env.Vars(s.owner)...)
+	s.cmd.Env = append(os.Environ(), s.d.env.Vars(l.chat)...)
 	if len(s.bins) > 0 {
-		s.cmd.Env = append(s.cmd.Env, "PATH="+strings.Join(append(s.bins, s.d.path(s.owner)), string(os.PathListSeparator)))
+		s.cmd.Env = append(s.cmd.Env, "PATH="+strings.Join(append(s.bins, s.d.path(l.chat)), string(os.PathListSeparator)))
 	}
 	for name, value := range s.row.Env {
 		s.cmd.Env = append(s.cmd.Env, name+"="+value)
@@ -742,6 +764,10 @@ func (s *session) left(p *part) {
 func (s *session) wake() {
 	close(s.changed)
 	s.changed = make(chan struct{})
+	if s.listed.status != s.status || s.listed.stop != s.stop {
+		s.listed.status, s.listed.stop = s.status, s.stop
+		s.d.stir()
+	}
 }
 
 // receive takes an event, or a request, of the adapter's. It runs where the
@@ -1112,11 +1138,7 @@ func (s *session) lacks(at *breakpoint) string {
 // place sets a breakpoint, in place of one already at its line. It says why
 // when nothing was set: the adapter lacks what the breakpoint asks for, or
 // did not bind it and never will.
-func (s *session) place(ctx context.Context, asked breakParams) (unset string, err error) {
-	at, err := s.breakpointAt(asked)
-	if err != nil {
-		return "", err
-	}
+func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err error) {
 	s.mu.Lock()
 	// One set while the program is still being launched goes with the rest.
 	taking := s.taking
@@ -1131,6 +1153,9 @@ func (s *session) place(ctx context.Context, asked breakParams) (unset string, e
 	was := slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })
 	switch {
 	case was >= 0:
+		if at.passing {
+			at.before = s.breaks[was]
+		}
 		s.breaks[was] = at
 	case len(s.breaks) >= breakLimit:
 		s.mu.Unlock()
@@ -1151,8 +1176,37 @@ func (s *session) place(ctx context.Context, asked breakParams) (unset string, e
 	if bound || s.row.Lazy {
 		return "", nil
 	}
-	s.unplace(asked)
+	s.displace(at)
 	return fmt.Sprintf("%s:%d did not bind (%s)", at.Path, at.Line, said), nil
+}
+
+// displace takes out a breakpoint, and puts back the one it took the line
+// from.
+func (s *session) displace(at *breakpoint) {
+	s.mu.Lock()
+	was := slices.Index(s.breaks, at)
+	switch {
+	case was < 0:
+	case at.before != nil:
+		s.breaks[was] = at.before
+	default:
+		s.breaks = slices.Delete(s.breaks, was, was+1)
+	}
+	live := s.taking && s.status != Ended
+	s.mu.Unlock()
+	if was >= 0 && live {
+		_ = s.sync(s.life, at.file)
+	}
+}
+
+// arrive takes out the breakpoints that were put there to run to.
+func (s *session) arrive() {
+	s.mu.Lock()
+	passing := slices.DeleteFunc(slices.Clone(s.breaks), func(b *breakpoint) bool { return !b.passing })
+	s.mu.Unlock()
+	for _, at := range passing {
+		s.displace(at)
+	}
 }
 
 // unplace removes the breakpoint at a place, and says whether one was there.
@@ -1162,15 +1216,21 @@ func (s *session) unplace(asked breakParams) bool {
 		return false
 	}
 	s.mu.Lock()
-	before := len(s.breaks)
-	s.breaks = slices.DeleteFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })
-	removed := len(s.breaks) < before
-	live := s.taking && s.status != Ended
-	s.mu.Unlock()
-	if removed && live {
-		_ = s.sync(s.life, at.file)
+	was := slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })
+	if was >= 0 && s.breaks[was].passing {
+		defer s.mu.Unlock()
+		had := s.breaks[was].before != nil
+		s.breaks[was].before = nil
+		return had
 	}
-	return removed
+	if was >= 0 {
+		at = s.breaks[was]
+	}
+	s.mu.Unlock()
+	if was >= 0 {
+		s.displace(at)
+	}
+	return was >= 0
 }
 
 // stopped takes a thread that stopped. It runs where the adapter is read, so
@@ -1237,6 +1297,7 @@ func (s *session) surface() {
 		s.queue = slices.Delete(s.queue, next, next+1)
 		s.mu.Unlock()
 		if s.capture(h) {
+			s.arrive()
 			return
 		}
 	}
@@ -1333,6 +1394,8 @@ func (s *session) capture(h halt) bool {
 		go s.release(t)
 	}
 	s.asked = nil
+	s.halts++
+	stop.Number = s.halts
 	s.status, s.stop = Stopped, stop.waiting(len(s.queue))
 	s.had, s.hadHits = s.reached()
 	s.wake()
@@ -1501,6 +1564,59 @@ func (s *session) atStop(on *int) (thread, error) {
 		return t, nil
 	}
 	return thread{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("the program has no thread %d; debug.threads has the ones there are", *on)}
+}
+
+// about says why a call is not about the program as it is now: it names
+// another stop than the one the program is at, or the owner did something
+// with a chat's program that the chat has not been told. The chat is told by
+// that, and its next call is taken.
+func (s *session) about(stop *int, chat *id.Chat) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := "it is running now"
+	if s.status == Stopped {
+		now = "it is stopped now"
+		if s.stop.Path != "" {
+			now += fmt.Sprintf(" at %s:%d in %s", s.stop.Path, s.stop.Line, s.stop.Function)
+		}
+		now += " on " + s.stop.Reason
+	}
+	if chat != nil && s.unseen != "" {
+		did := s.unseen
+		s.unseen = ""
+		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the owner %s since this chat's last call for it: %s. Nothing was done; ask again to go on from there", did, now)}
+	}
+	if stop != nil && (s.status != Stopped || s.stop.Number != *stop) {
+		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the program is not at its stop %d any more: %s. Nothing was done", *stop, now)}
+	}
+	return nil
+}
+
+// touch notes what a call is about to do with the program, for a chat whose
+// program the owner does it with. undo takes that back when nothing was
+// done.
+func (s *session) touch(chat *id.Chat, did string) (undo func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.unseen
+	if chat == nil && s.chat != "" {
+		s.unseen = did
+	}
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.unseen = was
+	}
+}
+
+// seen notes that an answer had the chat's program as it is.
+func (s *session) seen(chat *id.Chat) {
+	if chat == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unseen = ""
 }
 
 // halted says whether a thread is stopped, in a session that is. mu is held.
@@ -1761,15 +1877,17 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	if err != nil {
 		return "", err
 	}
+	s.arrive()
 	if to != nil {
-		unset, err := s.place(ctx, *to)
+		at, err := s.breakpointAt(*to)
+		if err != nil {
+			return "", err
+		}
+		at.passing = true
+		unset, err := s.place(ctx, at)
 		if err != nil || unset != "" {
 			return unset, err
 		}
-		at, _ := s.breakpointAt(*to)
-		s.mu.Lock()
-		s.breaks[slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })].passing = true
-		s.mu.Unlock()
 	}
 
 	// The session runs from before the adapter is told, so that the stop
@@ -1820,6 +1938,8 @@ func (s *session) attend() {
 // pause asks the thread that is named, or one of every part, to stop. The
 // first that does is the stop. When one waits at a stop already, that is it.
 func (s *session) pause(ctx context.Context, on *int) error {
+	s.pausing.Lock()
+	defer s.pausing.Unlock()
 	s.attend()
 	s.mu.Lock()
 	status, last := s.status, s.last
@@ -1914,7 +2034,7 @@ func (s *session) hold() (release func()) {
 		}
 		go func() {
 			select {
-			case <-s.d.after(idleFor):
+			case <-s.d.after(s.idle):
 			case <-s.gone:
 				return
 			}
@@ -1944,7 +2064,10 @@ func (s *session) now() Session {
 		now.End = s.ended
 	}
 	for _, at := range s.breaks {
-		if !at.passing {
+		if at.passing {
+			at = at.before
+		}
+		if at != nil {
 			now.Breakpoints = append(now.Breakpoints, at.Breakpoint)
 		}
 	}
@@ -1998,7 +2121,7 @@ func (s *session) lost(err error) error {
 		return err
 	}
 	<-s.gone
-	_, ended := s.d.find(s.id, s.owner)
+	_, ended := s.d.find(s.id, nil)
 	return ended
 }
 
@@ -2130,11 +2253,11 @@ func (s *session) end(why End) {
 		case Asked:
 			said = "the call that started it answered"
 		case StoppedByOwner:
-			said = "it was stopped"
+			said = cmp.Or(s.ender, "it was stopped")
 		case TimedOut:
 			said = "the wait of the call that started it was over"
 		case Idle:
-			said = fmt.Sprintf("nothing asked it anything for %d minutes", int(idleFor.Minutes()))
+			said = fmt.Sprintf("nothing asked it anything for %d minutes", int(s.idle.Minutes()))
 		case RunEnded:
 			said = "its chat's run ended"
 		case ServerStopped:
@@ -2144,10 +2267,7 @@ func (s *session) end(why End) {
 		}
 		s.d.mu.Lock()
 		delete(s.d.sessions, s.id)
-		s.d.gone = append(s.d.gone, gone{id: s.id, chat: s.chat, why: said})
-		if over := len(s.d.gone) - goneKept; over > 0 {
-			s.d.gone = slices.Delete(s.d.gone, 0, over)
-		}
+		s.d.went(gone{id: s.id, chat: s.chat, why: said})
 		s.d.mu.Unlock()
 
 		s.mu.Lock()
