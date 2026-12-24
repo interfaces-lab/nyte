@@ -9,14 +9,20 @@ import {
   SYMBOL_KINDS,
   toFileUri,
 } from "./lsp.ts";
-import type { DefinitionTarget, LspFileRequest, LspPositionRequest, WorkspaceEdit } from "./lsp.ts";
+import type {
+  CodeActionItem,
+  DefinitionTarget,
+  LspFileRequest,
+  LspPositionRequest,
+  WorkspaceEdit,
+} from "./lsp.ts";
 import type { DocumentSymbol, WorkspaceSymbolItem } from "./symbols.ts";
 
 /**
- * What the editor asks a server that has no `code.*` (an API revision before 14), through
+ * What the editor asks a server that has no `code.*` (an API revision before 16), through
  * `language.request`, shaped here as it was before the code engine. `engine.ts` is the only caller.
  * It answers for the packages the file's language server has loaded and says nothing of what it
- * did not check. Delete this file once `oldest_server` in `server/api/revision.json` is 14 or more.
+ * did not check. Delete this file once `oldest_server` in `server/api/revision.json` is 16 or more.
  */
 
 export async function lookupDefinitions(
@@ -148,4 +154,32 @@ export async function requestRename(
   );
 
   return objectRecord(edit) ? edit : null;
+}
+
+/**
+ * Leaves out the actions that ask a question before they run, as `code.actions` marks them with
+ * `inputs`: an action with a command whose provider answers `command/resolve` for it with
+ * `formFields`, as gopls does for moving a declaration. A provider that refuses the request has
+ * none.
+ */
+export async function actionsWithoutQuestions(
+  input: LspFileRequest,
+  actions: readonly CodeActionItem[],
+): Promise<readonly CodeActionItem[]> {
+  const asking = await Promise.all(
+    actions.map(async (action) => {
+      if (action.command === null) return false;
+      const resolved = await languageCall(input, "command/resolve", { ...action.command }).catch(
+        () => undefined,
+      );
+
+      return (
+        objectRecord(resolved) &&
+        Array.isArray(resolved["formFields"]) &&
+        resolved["formFields"].length > 0
+      );
+    }),
+  );
+
+  return actions.filter((_, index) => !asking[index]);
 }

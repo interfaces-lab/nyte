@@ -5,6 +5,7 @@ import {
   findDefinitions,
   findReferences,
   findUsages,
+  listCodeActions,
   outlineRows,
   readOutline,
   renameSymbol,
@@ -78,7 +79,7 @@ function server(input: {
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
 
-      return Promise.resolve(input.answer(method, params));
+      return Promise.resolve().then(() => input.answer(method, params));
     },
   } as unknown as Connection;
 
@@ -663,5 +664,122 @@ describe("rename", () => {
       kind: "nothing",
     });
     expect(empty.calls.map((call) => call.method)).toEqual(["language.request"]);
+  });
+});
+
+describe("code actions", () => {
+  const range = span(6, 5, 5);
+  const extract = {
+    title: "Extract function",
+    kind: "refactor.extract.function",
+    edit: { changes: {} },
+  };
+  const move = {
+    title: "Move declaration File",
+    kind: "refactor.move.moveDeclaration",
+    command: { title: "Move declaration File", command: "gopls.move_declaration", arguments: [{}] },
+  };
+  const addTest = {
+    title: "Add test for Sum",
+    kind: "source.addTest",
+    command: { title: "Add test for Sum", command: "gopls.add_test", arguments: [{}] },
+  };
+
+  test("the actions are asked for as before, and one code.actions says asks a question is left out", async () => {
+    const { connection, calls } = server({
+      engine: true,
+      answer: (method) =>
+        method === "language.request"
+          ? { result: [extract, move, addTest] }
+          : {
+              actions: [
+                { kind: extract.kind, title: extract.title },
+                {
+                  kind: move.kind,
+                  title: move.title,
+                  inputs: [{ name: "to", kind: "file", required: true }],
+                },
+                { kind: addTest.kind, title: addTest.title },
+              ],
+              answer: { state: "complete", provider: "gopls", checked: "3 actions" },
+            },
+    });
+    const actions = await listCodeActions({
+      connection,
+      folder: FOLDER,
+      path: "lib/lib.go",
+      range: span(6, 5, 9),
+    });
+
+    expect(actions.map((action) => action.title)).toEqual(["Extract function", "Add test for Sum"]);
+    expect(calls.map((call) => call.method).toSorted()).toEqual([
+      "code.actions",
+      "language.request",
+    ]);
+    expect(calls.find((call) => call.method === "code.actions")?.params).toEqual({
+      folder: FOLDER,
+      path: "lib/lib.go",
+      line: 7,
+      column: 6,
+      end_line: 7,
+      end_column: 10,
+    });
+  });
+
+  test("a server without code.actions is asked command/resolve for each action with a command, and one that answers with formFields is left out", async () => {
+    const { connection, calls } = server({
+      engine: false,
+      answer: (_method, params) => {
+        if (params["method"] === "textDocument/codeAction") {
+          return { result: [extract, move, addTest] };
+        }
+        if (params["params"] === undefined) return {};
+        const command = JSON.stringify(params["params"]);
+
+        if (command.includes("gopls.add_test")) throw new Error("command/resolve is not supported");
+
+        return {
+          result: {
+            ...move.command,
+            formFields: [{ id: "file", type: { kind: "file" }, required: true }],
+          },
+        };
+      },
+    });
+    const actions = await listCodeActions({
+      connection,
+      folder: FOLDER,
+      path: "lib/lib.go",
+      range,
+    });
+
+    expect(actions.map((action) => action.title)).toEqual(["Extract function", "Add test for Sum"]);
+    expect(
+      calls.map((call) =>
+        typeof call.params === "object" && call.params !== null && "method" in call.params
+          ? call.params.method
+          : call.method,
+      ),
+    ).toEqual(["textDocument/codeAction", "command/resolve", "command/resolve"]);
+  });
+
+  test("when code.actions fails, the actions are checked as against a server without it", async () => {
+    const { connection } = server({
+      engine: true,
+      answer: (method, params) => {
+        if (method === "code.actions") throw new Error("lib/lib.go has 3 lines");
+        if (params["method"] === "textDocument/codeAction") return { result: [extract, move] };
+
+        return { result: { ...move.command, formFields: [{ id: "file" }] } };
+      },
+    });
+    const actions = await listCodeActions({
+      connection,
+      folder: FOLDER,
+      path: "lib/lib.go",
+      range,
+    });
+
+    expect(actions.map((action) => action.title)).toEqual(["Extract function"]);
   });
 });

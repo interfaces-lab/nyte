@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import { testRenderer } from "../../../test/renderer.ts";
 
-test("the editor marks the symbol's uses, follows a JSX tag, walks a snippet, shows parameter hints and runs a refactor's command", async () => {
+test("the editor marks the symbol's uses, follows a JSX tag, walks a snippet, shows parameter hints, leaves out a refactor that asks a question and runs a refactor's command", async () => {
   const output = await testRenderer(
     new URL("./language-features.browser-test.tsx", import.meta.url),
   );
 
   expect(output).toEqual({
+    offered: ["Extract to function"],
     refactor: ["textDocument/codeAction", "codeAction/resolve", "workspace/executeCommand"],
     commands: [{ command: "_typescript.applyRefactoring", arguments: [1] }],
     writes: ["count", "count"],

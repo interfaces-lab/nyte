@@ -2,14 +2,27 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { CodeAnswer, CodeSymbol } from "@nyte-ai/sdk/server";
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
 import {
+  actionsWithoutQuestions,
   lookupDefinitions,
   lookupReferences,
   requestDocumentSymbols,
   requestRename,
   requestWorkspaceSymbols,
 } from "./lsp-fallback.ts";
-import { applyWorkspaceEdit, SYMBOL_KINDS, workspaceEditChanges } from "./lsp.ts";
-import type { DefinitionTarget, LspFileRequest, LspPositionRequest } from "./lsp.ts";
+import {
+  applyWorkspaceEdit,
+  requestCodeActions,
+  SYMBOL_KINDS,
+  workspaceEditChanges,
+} from "./lsp.ts";
+import type {
+  CodeActionItem,
+  DefinitionTarget,
+  DiagnosticItem,
+  LspFileRequest,
+  LspPositionRequest,
+  LspRange,
+} from "./lsp.ts";
 import type { DocumentSymbol, WorkspaceSymbolItem } from "./symbols.ts";
 
 /**
@@ -305,4 +318,55 @@ export async function renameSymbol(
     files: renamed.changes.length,
     answer: renamed.answer,
   };
+}
+
+/**
+ * The code actions the editor can run at a range. A provider may offer one that asks a question
+ * first, as gopls offers to move a declaration to a file it asks for. The editor has no form for
+ * the answer, so those are left out: the ones `code.actions` lists with `inputs`. The actions
+ * themselves are asked for as before, with the findings at the range, since `code.actions` tells
+ * the provider of no finding and its rows are not what runs an action.
+ */
+export async function listCodeActions(
+  input: LspFileRequest & {
+    readonly range: LspRange;
+    readonly diagnostics?: readonly DiagnosticItem[];
+    readonly only?: readonly string[];
+  },
+): Promise<readonly CodeActionItem[]> {
+  if (!input.connection.supports("code.actions")) {
+    return actionsWithoutQuestions(input, await requestCodeActions(input));
+  }
+  await input.flushed?.();
+  const { start, end } = input.range;
+  const [actions, listed] = await Promise.all([
+    requestCodeActions(input),
+    input.connection
+      .call(
+        "code.actions",
+        {
+          folder: input.folder,
+          path: input.path,
+          line: start.line + 1,
+          column: start.character + 1,
+          ...(start.line === end.line && start.character === end.character
+            ? {}
+            : { end_line: end.line + 1, end_column: end.character + 1 }),
+          ...(input.only === undefined || input.only.length === 0
+            ? {}
+            : { kinds: [...input.only] }),
+        },
+        callOptions(input),
+      )
+      .catch(() => undefined),
+  ]);
+
+  if (listed === undefined) return actionsWithoutQuestions(input, actions);
+  const asking = new Set(
+    listed.actions
+      .filter((action) => (action.inputs?.length ?? 0) > 0)
+      .map((action) => `${action.kind ?? ""}\0${action.title}`),
+  );
+
+  return actions.filter((action) => !asking.has(`${action.kind}\0${action.title}`));
 }
