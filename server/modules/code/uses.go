@@ -11,7 +11,10 @@ import (
 // query's gaps.
 type used struct {
 	places, declared []place
-	checked          string
+	// apart is the uses the provider's answer for the symbol left out, in
+	// path order: it knows them from another view of the code.
+	apart   []place
+	checked string
 }
 
 // uses finds every use of a symbol. A use can only be in a file that has the
@@ -146,6 +149,7 @@ func (q *query) uses(t *target) (used, error) {
 		return used{}, err
 	}
 	var (
+		apart   []place
 		reached = map[string]bool{}
 		unasked = map[string][]string{}
 	)
@@ -156,7 +160,7 @@ func (q *query) uses(t *target) (used, error) {
 		if !hits[i] {
 			continue
 		}
-		uses = append(uses, here)
+		uses, apart = append(uses, here), append(apart, here)
 		if reached[here.file] {
 			continue
 		}
@@ -190,5 +194,5 @@ func (q *query) uses(t *target) (used, error) {
 	if len(places) > 0 {
 		checked += fmt.Sprintf("; asked about %s it did not list", count(len(places), "mention"))
 	}
-	return used{places: slices.Compact(uses), declared: declared, checked: checked}, nil
+	return used{places: slices.Compact(uses), declared: declared, apart: apart, checked: checked}, nil
 }
