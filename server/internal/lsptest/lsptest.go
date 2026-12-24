@@ -69,6 +69,7 @@ package lsptest
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -179,10 +180,14 @@ func frame(reader *bufio.Reader) ([]byte, error) {
 
 func (f *fake) serve(in io.Reader, out io.Writer) {
 	reader := bufio.NewReader(in)
-	write := func(message map[string]any) {
-		message["jsonrpc"] = "2.0"
-		body, _ := json.Marshal(message)
-		_, _ = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	write := func(messages ...map[string]any) {
+		var buf bytes.Buffer
+		for _, message := range messages {
+			message["jsonrpc"] = "2.0"
+			body, _ := json.Marshal(message)
+			_, _ = fmt.Fprintf(&buf, "Content-Length: %d\r\n\r\n%s", len(body), body)
+		}
+		_, _ = out.Write(buf.Bytes())
 	}
 	for {
 		body, err := frame(reader)

@@ -468,22 +468,7 @@ func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 		switch {
 		case m.Method == "":
 			in.answered(m)
-		case m.ID != nil && m.Method == "workspace/applyEdit":
-			// Decide collection in receive order so a following command
-			// response cannot let Collect clear in.collected first.
-			in.mu.Lock()
-			collected := in.collected
-			if collected != nil {
-				*collected = append(*collected, m.Params)
-			}
-			in.mu.Unlock()
-			if collected != nil {
-				go func() {
-					_ = in.send(outMessage{ID: m.ID, Result: applied{FailureReason: planning}})
-				}()
-			} else {
-				go in.answer(ctx, m)
-			}
+		case m.ID != nil && m.Method == "workspace/applyEdit" && in.collectEdit(m):
 		case m.ID != nil:
 			go in.answer(ctx, m)
 		case m.Method == "textDocument/publishDiagnostics":
@@ -534,6 +519,24 @@ func (in *instance) answered(m message) {
 	if ok {
 		waiting <- m
 	}
+}
+
+// collectEdit records a workspace/applyEdit in receive order so a following
+// command response cannot let Collect clear in.collected first.
+func (in *instance) collectEdit(m message) bool {
+	in.mu.Lock()
+	collected := in.collected
+	if collected != nil {
+		*collected = append(*collected, m.Params)
+	}
+	in.mu.Unlock()
+	if collected == nil {
+		return false
+	}
+	go func() {
+		_ = in.send(outMessage{ID: m.ID, Result: applied{FailureReason: planning}})
+	}()
+	return true
 }
 
 // A request the server sends while it works on one of the client's,
