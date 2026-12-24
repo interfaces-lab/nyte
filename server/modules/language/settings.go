@@ -73,7 +73,7 @@ const typescriptSettings = `{
 			"importModuleSpecifier": "shortest",
 			"importModuleSpecifierEnding": "auto",
 			"jsxAttributeCompletionStyle": "auto",
-			"useAliasesForRenames": true,
+			"useAliasesForRenames": false,
 			"organizeImports": {"caseSensitivity": "auto", "typeOrder": "auto", "unicodeCollation": "ordinal"}
 		},
 		"inlayHints": {
