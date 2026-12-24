@@ -328,11 +328,10 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 
 func (q *query) pullFile(c *fileCheck) error {
 	items, refusal, err := q.pulled(c.server, c.file)
+	c.findings, c.refusal = nil, refusal
 	if err != nil || refusal != "" {
-		c.findings, c.refusal = nil, refusal
 		return err
 	}
-	c.findings, c.refusal = nil, ""
 	c.findings, err = q.parseDiagnostics(c.server, c.file, items, nil)
 	return err
 }

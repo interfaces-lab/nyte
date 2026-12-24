@@ -36,11 +36,11 @@ func (q *query) ours(file string) (bool, error) {
 	return !ignored, err
 }
 
-func (q *query) targetByUse(name string, want []string) (*target, error) {
+func (q *query) targetByUse(name string, want []string) (*target, unresolved, error) {
 	last, reader := want[len(want)-1], q.reader()
 	files, err := q.mentioning(name)
 	if err != nil {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	var asked []use
 	for _, rel := range files {
@@ -50,19 +50,19 @@ func (q *query) targetByUse(name string, want []string) (*target, error) {
 		file := filepath.Join(q.folder, rel)
 		server, err := reader(file)
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
 		if server == nil || !defines.offeredBy(server) {
 			continue
 		}
 		lines, err := q.lines(server, file)
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
 		at := occurrences(lines, name)
 		if len(at) > 0 && !server.LoadsRoot() {
 			if err := server.Show(file); err != nil {
-				return nil, err
+				return nil, unresolved{}, err
 			}
 		}
 		if len(at) > 0 {
@@ -72,19 +72,16 @@ func (q *query) targetByUse(name string, want []string) (*target, error) {
 	}
 	found, several, err := q.meant(last, asked)
 	if err != nil || found != nil {
-		return found, err
+		return found, unresolved{}, err
 	}
-	if len(several) > 0 {
-		return nil, &unresolvedNameError{several: several}
-	}
-	return nil, nil
+	return nil, unresolved{several: several}, nil
 }
 
-func (q *query) targetBySearch(name string, want []string) (*target, error) {
+func (q *query) targetBySearch(name string, want []string) (*target, unresolved, error) {
 	last, reader := want[len(want)-1], q.reader()
 	files, err := q.mentioning(want[0])
 	if err != nil {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	type known struct {
 		place
@@ -101,7 +98,7 @@ func (q *query) targetBySearch(name string, want []string) (*target, error) {
 		rows[language.Named(rel)] = true
 		server, err := reader(filepath.Join(q.folder, rel))
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
 		if server == nil || !finds.offeredBy(server) {
 			continue
@@ -111,7 +108,7 @@ func (q *query) targetBySearch(name string, want []string) (*target, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
 		var listed []struct {
 			Name          string `json:"name"`
@@ -124,7 +121,7 @@ func (q *query) targetBySearch(name string, want []string) (*target, error) {
 			} `json:"location"`
 		}
 		if err := json.Unmarshal(answer, &listed); err != nil {
-			return nil, fmt.Errorf("%s answered %s with what isn't a list of symbols: %w", server.Name(), finds.method, err)
+			return nil, unresolved{}, fmt.Errorf("%s answered %s with what isn't a list of symbols: %w", server.Name(), finds.method, err)
 		}
 		for _, each := range listed {
 			file, ok := q.file(each.Location.URI)
@@ -141,16 +138,16 @@ func (q *query) targetBySearch(name string, want []string) (*target, error) {
 	})
 	candidates = slices.CompactFunc(candidates, func(a, b known) bool { return a.place == b.place })
 	if len(candidates) == 1 {
-		return &target{place: candidates[0].place, server: candidates[0].server, name: last, declared: true}, nil
+		return &target{place: candidates[0].place, server: candidates[0].server, name: last, declared: true}, unresolved{}, nil
 	}
 	if len(candidates) > 1 {
 		several := make([]string, len(candidates))
 		for i, each := range candidates {
 			several[i] = fmt.Sprintf("%s:%d:%d", q.rel(each.file), each.at.Line+1, each.at.Character+1)
 		}
-		return nil, &unresolvedNameError{several: several}
+		return nil, unresolved{several: several}, nil
 	}
-	return nil, nil
+	return nil, unresolved{}, nil
 }
 
 func hasSuffix(a, b []string) bool {
@@ -248,29 +245,28 @@ func (q *query) meant(name string, asked []use) (found *target, several []string
 }
 
 type receiverCall struct {
-	receiver      place
-	member        place
-	server        *language.Server
-	receiverTypes []place
+	receiver place
+	member   place
+	server   *language.Server
 }
 
-func (q *query) member(want []string) (*target, error) {
+func (q *query) member(want []string) (*target, unresolved, error) {
 	last := want[len(want)-1]
 	// Fork so failures resolving the receiver type do not leak into the member's gaps.
 	sub := q.fork()
 	of, err := sub.target(symbolParams{Symbol: strings.Join(want[:len(want)-1], ".")})
 	if _, ok := unavailableAnswer(err); ok {
-		return nil, nil
+		return nil, unresolved{}, nil
 	}
 	if said, ok := errors.AsType[*api.Error](err); ok && (said.Code == api.CodeNotFound || said.Code == api.CodeBadRequest) {
-		return nil, nil
+		return nil, unresolved{}, nil
 	}
 	if err != nil || !defines.offeredBy(of.server) {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	types := []use{{place: of.place, server: of.server}}
 	if err := q.leading(defines.method, types); err != nil {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	declared := types[0].leads
 	if of.declared {
@@ -279,11 +275,11 @@ func (q *query) member(want []string) (*target, error) {
 
 	files, err := q.mentioning(last)
 	if err != nil {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	near, err := q.mentioning(want[len(want)-2])
 	if err != nil {
-		return nil, err
+		return nil, unresolved{}, err
 	}
 	slices.SortStableFunc(files, func(a, b string) int {
 		_, first := slices.BinarySearch(near, a)
@@ -311,61 +307,53 @@ func (q *query) member(want []string) (*target, error) {
 		file := filepath.Join(q.folder, rel)
 		server, err := reader(file)
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
 		if server == nil || !typing.offeredBy(server) || !defines.offeredBy(server) {
 			continue
 		}
 		lines, err := q.lines(server, file)
 		if err != nil {
-			return nil, err
+			return nil, unresolved{}, err
 		}
-		inFile, more := receiversIn(lines, file, server, dotted, last, receiversAsked)
+		inFile, more := receiversIn(lines, file, dotted, last)
 		if more {
 			passed = true
 		}
 		if len(inFile) == 0 {
 			continue
 		}
+		for i := range inFile {
+			inFile[i].server = server
+		}
 		calls = append(calls, inFile...)
 		if entered++; !server.LoadsRoot() {
 			if err := server.Show(file); err != nil {
-				return nil, err
+				return nil, unresolved{}, err
 			}
 		}
 	}
-	err = each(len(calls), func(i int) error {
-		err := q.askShowingOnRefusal(calls[i].server, calls[i].receiver.file, func() (err error) {
-			calls[i].receiverTypes, err = q.places(calls[i].server, typing.method, calls[i].receiver, nil)
-			return err
-		})
-		if refused(err) {
-			return nil
-		}
-		slices.SortFunc(calls[i].receiverTypes, comparePlaces)
-		calls[i].receiverTypes = slices.Compact(calls[i].receiverTypes)
-		return err
-	})
-	if err != nil {
-		return nil, err
+	receivers := make([]use, len(calls))
+	for i, c := range calls {
+		receivers[i] = use{place: c.receiver, server: c.server}
+	}
+	if err := q.leading(typing.method, receivers); err != nil {
+		return nil, unresolved{}, err
 	}
 	var uses []use
-	for _, c := range calls {
-		if slices.ContainsFunc(c.receiverTypes, func(to place) bool { return slices.Contains(declared, to) }) {
+	for i, c := range calls {
+		if slices.ContainsFunc(receivers[i].leads, func(to place) bool { return slices.Contains(declared, to) }) {
 			uses = append(uses, use{place: c.member, server: c.server})
 		}
 	}
 	found, several, err := q.meant(last, uses)
 	if err != nil || found != nil {
-		return found, err
+		return found, unresolved{}, err
 	}
-	if len(several) > 0 || passed {
-		return nil, &unresolvedNameError{several: several, passed: passed}
-	}
-	return nil, nil
+	return nil, unresolved{several: several, passed: passed}, nil
 }
 
-func receiversIn(lines []string, file string, server *language.Server, dotted *regexp.Regexp, last string, limit int) (found []receiverCall, more bool) {
+func receiversIn(lines []string, file string, dotted *regexp.Regexp, last string) (found []receiverCall, more bool) {
 	seen := map[string]bool{}
 	for n, line := range lines {
 		for _, at := range dotted.FindAllStringSubmatchIndex(line, -1) {
@@ -373,7 +361,7 @@ func receiversIn(lines []string, file string, server *language.Server, dotted *r
 			if next, _ := utf8.DecodeRuneInString(line[at[1]:]); at[1] < len(line) && isNameRune(next) {
 				continue
 			}
-			if seen[name] || len(seen) == limit {
+			if seen[name] || len(seen) == receiversAsked {
 				more = true
 				continue
 			}
@@ -381,7 +369,6 @@ func receiversIn(lines []string, file string, server *language.Server, dotted *r
 			found = append(found, receiverCall{
 				receiver: place{file: file, at: position{Line: n, Character: units(line[:at[2]])}},
 				member:   place{file: file, at: position{Line: n, Character: units(line[:at[1]-len(last)])}},
-				server:   server,
 			})
 		}
 	}
