@@ -125,6 +125,7 @@ export const ICON_NAMES = [
   "phone",
   "pin",
   "plan",
+  "play",
   "plus",
   "provider-acp",
   "provider-claude-code",
