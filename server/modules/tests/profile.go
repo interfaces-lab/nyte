@@ -615,7 +615,12 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	} else if evicted, err = t.save(&v.capture, files); err != nil {
 		return topResult{}, err
 	}
-	if d.run.Exit != 0 && len(d.got.failures) == 0 {
+	switch {
+	case d.run.Stopped:
+		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("%s timed out after %d s", u.row.Name, int(within.Seconds()))})
+	case d.unread != nil:
+		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("the report of %s can't be read: %s; it exited %d", u.row.Name, brief(d.unread.Error()), d.run.Exit)})
+	case d.run.Exit != 0 && len(d.got.failures) == 0:
 		v.gaps = append(v.gaps, code.Unchecked{What: where, Why: fmt.Sprintf("%s exited %d, and its report names no failure", u.row.Name, d.run.Exit)})
 	}
 	r, err := v.top(p.Sample, p.Cum, p.All)
