@@ -43,10 +43,23 @@ const (
 type operation struct{ name, method, capability string }
 
 var (
-	outlines   = operation{"symbols", "textDocument/documentSymbol", "documentSymbolProvider"}
-	defines    = operation{"definition", "textDocument/definition", "definitionProvider"}
-	refers     = operation{"references", "textDocument/references", "referencesProvider"}
-	operations = []operation{defines, refers, outlines, checks, renames}
+	outlines = operation{"symbols", "textDocument/documentSymbol", "documentSymbolProvider"}
+	defines  = operation{"definition", "textDocument/definition", "definitionProvider"}
+	refers   = operation{"references", "textDocument/references", "referencesProvider"}
+	// operations is everything the engine asks a provider for, in the order
+	// code.status lists it: a line for each.
+	operations = []operation{
+		defines,
+		refers,
+		outlines,
+		checks,
+		renames,
+		implements,
+		calledBy,
+		calls,
+		above,
+		below,
+	}
 )
 
 // query is one call's work: the servers it holds, the text it read, and what
