@@ -26,16 +26,20 @@ type Upgrade struct {
 
 // Vulnerability is a known weakness in a version of a dependency.
 type Vulnerability struct {
-	ID      string    `json:"id" jsonschema:"the advisory's name in the provider's database, such as GO-2021-0113"`
-	Aliases []string  `json:"aliases,omitzero" jsonschema:"its names elsewhere, such as a CVE"`
-	Summary string    `json:"summary,omitzero"`
-	Module  string    `json:"module"`
-	Version string    `json:"version" jsonschema:"the version in use"`
-	Fixed   string    `json:"fixed,omitzero" jsonschema:"the first version without it; absent when none is"`
-	Reach   string    `json:"reach" jsonschema:"called: the code calls what is weak, by the path the provider found. imported: it imports the package that has it, and calls nothing weak. required: it only requires the module"`
-	Calls   string    `json:"calls,omitzero" jsonschema:"for called, the weak function that is reached"`
-	At      *Location `json:"at,omitzero" jsonschema:"for called, where this code makes the call that leads there"`
+	ID      string   `json:"id" jsonschema:"the advisory's name in the provider's database, such as GO-2021-0113"`
+	Aliases []string `json:"aliases,omitzero" jsonschema:"its names elsewhere, such as a CVE"`
+	Summary string   `json:"summary,omitzero"`
+	Module  string   `json:"module"`
+	Version string   `json:"version" jsonschema:"the version in use"`
+	Fixed   string   `json:"fixed,omitzero" jsonschema:"the first version without it; absent when none is"`
+	Reach   string   `json:"reach" jsonschema:"called: the code calls what is weak, by the path the provider found. imported: it imports the package that has it, and calls nothing weak. required: it only requires the module"`
+	Calls   string   `json:"calls,omitzero" jsonschema:"for called, the weak function that is reached"`
+	At      *Site    `json:"at,omitzero" jsonschema:"for called, where this code makes the call that leads there"`
 }
+
+// Site is a place in the code a row is about, beside what the row itself is
+// at.
+type Site struct{ Location }
 
 type (
 	manifestParams struct {
@@ -158,7 +162,7 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 			}
 			found[at].Calls = weak.Package + "." + strings.TrimPrefix(weak.Receiver+"."+weak.Function, ".")
 			if last := finding.Trace[len(finding.Trace)-1]; last.Module != weak.Module && last.Position != nil {
-				found[at].At = &Location{Path: last.Position.Filename, Line: last.Position.Line, Column: last.Position.Column}
+				found[at].At = &Site{Location{Path: last.Position.Filename, Line: last.Position.Line, Column: last.Position.Column}}
 			}
 		}
 		slices.SortFunc(found, func(a, b Vulnerability) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Module, b.Module)) })
@@ -270,8 +274,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 			}
 			for i := range found {
 				if found[i].At != nil {
-					at := q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})
-					found[i].At = &at
+					found[i].At = &Site{q.location(server, place{file: filepath.Join(filepath.Dir(manifest), found[i].At.Path), at: position{Line: found[i].At.Line - 1, Character: found[i].At.Column - 1}})}
 				}
 			}
 			result.Vulnerabilities = found

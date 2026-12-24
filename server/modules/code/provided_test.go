@@ -356,7 +356,7 @@ func offlineModules(t *testing.T, environment ...string) string {
 		"main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"golang.org/x/text/language\"\n)\n\nfunc main() {\n\ttags, _, err := language.ParseAcceptLanguage(os.Args[1])\n\tfmt.Println(tags, err)\n}\n",
 	})
 	fakeServer(t, dir, "gopls")
-	env := append([]string{"GOPROXY=file://" + cache, "GOSUMDB=off", "GOFLAGS=-mod=mod", "GOVULNDB=file://" + database}, environment...)
+	env := append([]string{"GOPROXY=file://" + cache, "GOSUMDB=off", "GOVULNDB=file://" + database}, environment...)
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "gopls"), []byte("#!/bin/sh\n"+strings.Join(env, " ")+" exec '"+gopls+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 	if len(listed.Upgrades) != 2 || listed.Upgrades[0].Module != "golang.org/x/sync" || listed.Upgrades[0].Version != "v0.1.0" || listed.Upgrades[0].Latest == "" || listed.Upgrades[0].Line != 6 || listed.Upgrades[1].Module != "golang.org/x/text" || listed.Upgrades[1].Version != "v0.3.0" || listed.Upgrades[1].Text != "golang.org/x/text v0.3.0" {
 		t.Errorf("the upgrades are %+v, want one for each of the two modules, with the newest version the proxy has", listed.Upgrades)
 	}
-	if len(listed.Vulnerabilities) != 2 || listed.Vulnerabilities[0].ID != "GO-2021-0113" || listed.Vulnerabilities[0].Reach != "called" || listed.Vulnerabilities[0].Fixed != "v0.3.7" || listed.Vulnerabilities[0].Calls != "golang.org/x/text/language.ParseAcceptLanguage" || listed.Vulnerabilities[0].At == nil || *listed.Vulnerabilities[0].At != (code.Location{Path: "main.go", Line: 11, Column: 46, Text: "tags, _, err := language.ParseAcceptLanguage(os.Args[1])"}) {
+	if len(listed.Vulnerabilities) != 2 || listed.Vulnerabilities[0].ID != "GO-2021-0113" || listed.Vulnerabilities[0].Reach != "called" || listed.Vulnerabilities[0].Fixed != "v0.3.7" || listed.Vulnerabilities[0].Calls != "golang.org/x/text/language.ParseAcceptLanguage" || listed.Vulnerabilities[0].At == nil || listed.Vulnerabilities[0].At.Location != (code.Location{Path: "main.go", Line: 11, Column: 46, Text: "tags, _, err := language.ParseAcceptLanguage(os.Args[1])"}) {
 		t.Errorf("the vulnerabilities are %+v, want the two the database has for the version, each with the call that reaches it", listed.Vulnerabilities)
 	}
 	if !same(listed.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "2 upgrades, 2 vulnerabilities"}) {
@@ -411,9 +411,22 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 		t.Errorf("the upgrade answers %+v and leaves %q", done, after["go.mod"])
 	}
 	build := exec.CommandContext(t.Context(), "go", "build", "./...")
-	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOSUMDB=off")
+	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=readonly", "GOPROXY=off", "GOSUMDB=off")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Errorf("the module does not build after the upgrade: %v\n%s", err, out)
+	}
+	// With go.sum gone, gopls would write it itself: nothing is run.
+	if err := os.Rename(filepath.Join(dir, "go.sum"), filepath.Join(dir, "go.sum.kept")); err != nil {
+		t.Fatal(err)
+	}
+	if bare := owner.Call("code.tidy", params{"folder": dir, "plan": true}).Decode[acted](""); bare.Answer.State != code.Unavailable || !strings.HasPrefix(bare.Answer.Reason, "go.sum is not there, and gopls writes it itself") {
+		t.Errorf("tidying with no go.sum answers %+v, want nothing run", bare)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.sum")); err == nil {
+		t.Error("go.sum was written behind a plan")
+	}
+	if err := os.Rename(filepath.Join(dir, "go.sum.kept"), filepath.Join(dir, "go.sum")); err != nil {
+		t.Fatal(err)
 	}
 	// The upgrade is past the weaknesses.
 	if fixed := owner.Call("code.deps", params{"folder": dir, "what": []string{"vulnerabilities"}}).Decode[depended](""); len(fixed.Vulnerabilities) != 0 || fixed.Answer.State != code.Complete || fixed.Answer.Checked != "0 vulnerabilities" {
