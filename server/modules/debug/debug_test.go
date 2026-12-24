@@ -254,6 +254,15 @@ func TestAProgramThatEndsBeforeAnyBreakpointAnswersWithItsExitCodeAndABreakpoint
 	differ(t, "what is not in the answer", unchecked(some.Answer), []string{"cart.fake:7 (did not bind: no code at line 7)"})
 	differ(t, "its breakpoints", some.Session.Breakpoints, []debug.Breakpoint{{Path: "cart.fake", Line: 7, Message: "no code at line 7"}, {Path: "cart.fake", Line: 9, Bound: true}})
 
+	// A later answer does not say it again.
+	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 7}, {"path": "cart.fake", "line": 9}}}).Decode[outcome]("")
+	differ(t, "what is not in the first answer", unchecked(kept.Answer), []string{"cart.fake:7 (did not bind: no code at line 7)"})
+	after := owner.Call("debug.next", params{"session": kept.Session.ID}).Decode[outcome]("")
+	if after.Answer.State != code.Complete || len(after.Session.Breakpoints) != 2 {
+		t.Errorf("the next answer is %+v with the breakpoints %+v, want complete", after.Answer, after.Session.Breakpoints)
+	}
+	owner.Call("debug.stop", params{"session": kept.Session.ID}).AssertOK()
+
 	// An empty line is moved to the code under it.
 	moved := owner.Call("debug.launch", params{"folder": tree(t, map[string]string{"gap.fake": "set a 1\n\nset a 2\n"}), "kind": "program", "path": "gap.fake", "breakpoints": []params{{"path": "gap.fake", "line": 2}}}).Decode[outcome]("")
 	differ(t, "the stop", place(moved.Session.Stop), "gap.fake:3 in main on breakpoint")
@@ -368,10 +377,14 @@ func TestASessionThatIsKeptIsMovedAskedListedAndStopped(t *testing.T) {
 	differ(t, "after running to a place", place(to.Session.Stop), "cart.fake:9 in add on breakpoint")
 	differ(t, "the breakpoints left", to.Session.Breakpoints, []debug.Breakpoint{{Path: "cart.fake", Line: 2, Bound: true}})
 
-	set9 := owner.Call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 11}).Decode[[]debug.Breakpoint]("breakpoints")
+	set9 := call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 11}).Session.Breakpoints
 	differ(t, "the breakpoints after one more", set9, []debug.Breakpoint{{Path: "cart.fake", Line: 2, Bound: true}, {Path: "cart.fake", Line: 11, Bound: true}})
 	differ(t, "after continuing", place(call("debug.continue", params{"session": id}).Session.Stop), "cart.fake:11 in main on breakpoint")
 	owner.Call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 4, "remove": true}).AssertCode(api.CodeNotFound)
+	unset := call("debug.breakpoint", params{"session": id, "path": "cart.fake", "line": 7})
+	if unset.Answer.State != code.Unavailable || unset.Answer.Reason != "cart.fake:7 did not bind (no code at line 7); nothing was set" || len(unset.Session.Breakpoints) != 2 {
+		t.Errorf("a breakpoint on a line with no code is answered %+v with the breakpoints %+v; want unavailable, and nothing set", unset.Answer, unset.Session.Breakpoints)
+	}
 
 	end := call("debug.continue", params{"session": id})
 	if s := end.Session; s.Status != debug.Ended || s.Stop != nil || s.End.Why != debug.Exited || *s.End.Code != 0 {

@@ -109,9 +109,10 @@ type (
 		file string
 		// id is the adapter's, by which it says later that it bound it.
 		id int
-		// passing is set on one a call put there to run to and removes, and
-		// told once the adapter was told of it.
-		passing, told bool
+		// passing is set on one a call put there to run to and removes,
+		// told once the adapter was told of it, and said once an answer
+		// said that it did not bind.
+		passing, told, said bool
 	}
 	offers struct {
 		ConfigurationDone bool `json:"supportsConfigurationDoneRequest"`
@@ -654,9 +655,10 @@ func (s *session) lacks(at *breakpoint) string {
 	return ""
 }
 
-// place sets a breakpoint, in place of one already at its line, and says
-// what the adapter lacks for it.
-func (s *session) place(ctx context.Context, asked breakParams) (lacks string, err error) {
+// place sets a breakpoint, in place of one already at its line. It says why
+// when nothing was set: the adapter lacks what the breakpoint asks for, or
+// did not bind it and never will.
+func (s *session) place(ctx context.Context, asked breakParams) (unset string, err error) {
 	at, err := s.breakpointAt(asked)
 	if err != nil {
 		return "", err
@@ -680,7 +682,17 @@ func (s *session) place(ctx context.Context, asked breakParams) (lacks string, e
 		s.breaks = append(s.breaks, at)
 	}
 	s.mu.Unlock()
-	return "", s.sync(ctx, at.file)
+	if err := s.sync(ctx, at.file); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	bound, said := at.Bound, at.Message
+	s.mu.Unlock()
+	if bound || s.row.Lazy {
+		return "", nil
+	}
+	s.unplace(asked)
+	return fmt.Sprintf("%s:%d did not bind (%s)", at.Path, at.Line, said), nil
 }
 
 // unplace removes the breakpoint at a place, and says whether one was there.
@@ -731,12 +743,14 @@ func (s *session) stopped(body jsontext.Value) {
 
 	stop := &Stop{Reason: e.Reason, Thread: e.Thread, Frames: []Frame{}, Locals: []Variable{}}
 	place := 0
-	if e.Reason == "exception" {
-		// The frames on top are the runtime's: the place is the first in
-		// the folder's own code.
+	// At an exception and at a pause the frames on top are the runtime's:
+	// the place is the first in the folder's own code.
+	if e.Reason == "exception" || e.Reason == "pause" {
 		if own := slices.IndexFunc(frames, func(f held) bool { return f.file != "" && !filepath.IsAbs(f.Path) }); own > 0 {
 			place = own
 		}
+	}
+	if e.Reason == "exception" {
 		stop.Message = strings.TrimSpace(e.Description + ": " + e.Text)
 		var info struct {
 			ID          string `json:"exceptionId"`
@@ -1000,20 +1014,14 @@ func (s *session) resume(ctx context.Context, command string, to *breakParams) (
 		return "", &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the program is %s, not stopped; debug.pause stops it where it is", status)}
 	}
 	if to != nil {
-		lacks, err := s.place(ctx, *to)
-		if err != nil || lacks != "" {
-			return lacks, err
+		unset, err := s.place(ctx, *to)
+		if err != nil || unset != "" {
+			return unset, err
 		}
 		at, _ := s.breakpointAt(*to)
 		s.mu.Lock()
-		set := s.breaks[slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })]
-		set.passing = true
-		bound, said := set.Bound, set.Message
+		s.breaks[slices.IndexFunc(s.breaks, func(b *breakpoint) bool { return b.file == at.file && b.Line == at.Line })].passing = true
 		s.mu.Unlock()
-		if !bound && !s.row.Lazy {
-			s.unplace(*to)
-			return fmt.Sprintf("%s:%d did not bind (%s)", at.Path, at.Line, said), nil
-		}
 	}
 
 	// The session runs from before the adapter is told, so that the stop
@@ -1116,13 +1124,15 @@ func (s *session) snapshot() Session {
 	return now
 }
 
-// unbound are the breakpoints the adapter was told of and did not bind.
+// unbound are the breakpoints the adapter was told of and did not bind,
+// each named by the first answer after it was set and by none after that.
 func (s *session) unbound() []code.Unchecked {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var gaps []code.Unchecked
 	for _, at := range s.breaks {
-		if at.told && !at.Bound && !at.passing {
+		if at.told && !at.Bound && !at.passing && !at.said {
+			at.said = true
 			gaps = append(gaps, code.Unchecked{What: fmt.Sprintf("%s:%d", at.Path, at.Line), Why: strings.TrimSuffix("did not bind: "+at.Message, ": ")})
 		}
 	}
