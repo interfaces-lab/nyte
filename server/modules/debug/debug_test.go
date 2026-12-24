@@ -603,6 +603,13 @@ func TestWhatNoAdapterCanDoIsAnsweredUnavailableWithWhatIsMissing(t *testing.T) 
 		t.Errorf("a TypeScript file is answered %+v, want what js-debug needs", ts.Answer)
 	}
 	differ(t, "a file no row debugs", strings.SplitN(launch(params{"kind": "program", "path": "notes.txt"}).Answer.Reason, ":", 2)[0], "no debug adapter debugs notes.txt")
+	if err := os.MkdirAll(filepath.Join(dir, "above", "shop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "above", "shop", "cart.fake"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	differ(t, "a folder with files to debug only under it", strings.SplitN(launch(params{"kind": "test", "path": "above"}).Answer.Reason, ":", 2)[0], "no debug adapter debugs a file in above itself, and the folders under it are not looked in")
 	differ(t, "an adapter that is not installed", launch(params{"kind": "program", "path": "cart.absent"}).Answer.Reason,
 		"absent is not installed: nyte-test-no-such-adapter is not on the PATH of the Nyte server; install the adapter of the test")
 	differ(t, "a kind the row does not launch", launch(params{"kind": "binary", "path": "cart.fake"}).Answer.Reason, "fake launches no binary: it launches program, test")
