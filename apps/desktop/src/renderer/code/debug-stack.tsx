@@ -5,6 +5,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import { knownFrames } from "./debug-program.ts";
 import type { DebugProgramState } from "./debug-program.ts";
 import { placeLabel } from "./debug-text.ts";
 import type { Debugger, ShownProgram } from "./debugger.ts";
@@ -53,7 +54,7 @@ export function CallStack({
   const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
 
   if (stop === undefined) return null;
-  const frames = state.frames ?? stop.frames;
+  const frames = knownFrames(state);
   const choose = (frame: DebugFrame): void => {
     const path = debug.pathHere(session, frame.path);
 

@@ -58,7 +58,7 @@ export interface DebugProgramState {
   readonly runningTo?: { readonly path: string; readonly line: number };
   readonly lines: readonly DebugLine[];
   readonly chosen: FrameChoice;
-  /** All of the chosen thread's frames, once they were asked for or another thread was chosen. */
+  /** All of the chosen thread's frames, once they were asked for. */
   readonly frames?: readonly DebugFrame[];
   readonly framesMore: number;
   readonly threads?: readonly DebugThread[];
@@ -98,6 +98,19 @@ export function underDebugger(state: DebugProgramState): boolean {
 
 export function takesQuestions(state: DebugProgramState): boolean {
   return state.session.status === "stopped" && underDebugger(state) && !state.away && !state.moving;
+}
+
+/** The frames there are of the chosen thread: all of them once they were asked for, or the first. */
+export function knownFrames({
+  frames,
+  stop,
+  chosen,
+  threads,
+}: DebugProgramState): readonly DebugFrame[] {
+  if (frames !== undefined) return frames;
+  if (chosen.thread === undefined || chosen.thread === stop?.thread) return stop?.frames ?? [];
+
+  return threads?.find((row) => row.id === chosen.thread)?.frames ?? [];
 }
 
 const STILL: Pick<DebugProgramState, "chosen" | "framesMore" | "threadsMore" | "variables"> = {
@@ -281,7 +294,7 @@ export class DebugProgram {
       chosen: { thread, frame },
       variables: { kind: "loading" },
       watched: new Map(),
-      ...(other ? { frames: held?.frames, framesMore: held?.more ?? 0 } : {}),
+      ...(other ? { frames: undefined, framesMore: held?.more ?? 0 } : {}),
     });
     await Promise.all([this.readVariables(), this.readWatched()]);
   }

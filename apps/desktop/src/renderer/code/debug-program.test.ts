@@ -2,9 +2,9 @@ import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
 import type { DebugSession, DebugStop } from "@nyte-ai/sdk/server";
 import { expect, test, vi } from "vitest";
 import { listenerSet } from "../lib/listener-set.ts";
-import { DebugProgram } from "./debug-program.ts";
+import { DebugProgram, knownFrames } from "./debug-program.ts";
 import type { DebugProgramState } from "./debug-program.ts";
-import { endLook, programLabelNow, programNotes } from "./debug-text.ts";
+import { endLook, programLabelNow, programNotes, stopMessage } from "./debug-text.ts";
 
 const SESSION: DebugSession = {
   id: "abc",
@@ -189,6 +189,43 @@ test("the variables that were listed stay through an event that repeats the stop
   await send(stopped("2"));
   await again.promise;
   expect(program.get().variables).toEqual(all);
+  program.leave();
+});
+
+test("the first frames of another thread are not taken for all of them", async () => {
+  const frames = Array.from({ length: 12 }, (_, index) => ({
+    index,
+    function: `f${String(index)}`,
+  }));
+  const { program, send } = followed([], {
+    "debug.threads": () => ({
+      threads: [{ id: 2, name: "worker", status: "stopped", frames: frames.slice(0, 8), more: 4 }],
+      answer: { state: "complete" },
+    }),
+    "debug.variables": () => ({ variables: [], answer: { state: "complete" } }),
+    "debug.stack": () => ({ frames, answer: { state: "complete" } }),
+  });
+
+  await send({ status: "stopped", stop: STOP });
+  program.openThreads(true);
+  await new Promise<void>((resolve) => {
+    program.subscribe(() => {
+      if (program.get().threads !== undefined) resolve();
+    });
+  });
+  await program.choose({ thread: 2, frame: 0 });
+  const preview = program.get();
+
+  expect([preview.frames, preview.framesMore, knownFrames(preview).length]).toEqual([
+    undefined,
+    4,
+    8,
+  ]);
+  const said = stopMessage({ state: preview, stop: STOP, target: undefined, changed: [] });
+
+  expect(said).toContain("Stack of thread 2, worker:\n  f0\n");
+  await program.readFrames();
+  expect([knownFrames(program.get()).length, program.get().framesMore]).toEqual([12, 0]);
   program.leave();
 });
 
