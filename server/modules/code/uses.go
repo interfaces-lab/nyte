@@ -35,8 +35,6 @@ type mentionAnswer struct {
 	refusal string
 }
 
-var includeDeclaration = map[string]any{"context": map[string]bool{"includeDeclaration": true}}
-
 // uses finds every use of a symbol. A use can only be in a file that has the
 // symbol's name in its text, so each of those files is one the provider's
 // answer has a row in, or one the provider had loaded when it answered, or
@@ -47,9 +45,18 @@ func (q *query) uses(t *target) (used, error) {
 	if err != nil {
 		return used{}, err
 	}
-	listed, declared, err := q.referencesWithDeclaration(t)
+	listed, err := q.referencesAt(server, t.place)
 	if err != nil {
 		return used{}, err
+	}
+	var declared []place
+	if server.Offers(defines.method, defines.capability) {
+		if declared, err = q.definitionAt(server, t.place); err != nil {
+			return used{}, err
+		}
+	}
+	if t.declared && len(declared) == 0 {
+		declared = []place{t.place}
 	}
 	// A root-loading server answers every question from its startup load
 	// while its views stay the ones it started with, whatever files it is shown.
@@ -58,84 +65,58 @@ func (q *query) uses(t *target) (used, error) {
 		return used{}, err
 	}
 
-	unlistedFiles := filesWithoutRows(found.files, listed)
-	if !server.Offers(defines.method, defines.capability) {
-		if len(unlistedFiles) > 0 {
-			q.leave("mentions in ", unlistedFiles, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
-			unlistedFiles = nil
-		}
+	unlisted := filesWithoutRows(found.files, listed)
+	if !server.Offers(defines.method, defines.capability) && len(unlisted) > 0 {
+		q.leave("mentions in ", unlisted, fmt.Sprintf("%s has no %s", server.Name(), defines.capability))
+		unlisted = nil
 	}
 
 	loaded := 0
-	if whole && len(unlistedFiles) > 0 {
-		listed, unlistedFiles, loaded, err = q.proveLoaded(t, found, unlistedFiles, declared, listed, told)
+	if whole && len(unlisted) > 0 {
+		unproven, err := q.unprovenLoaded(server, found, unlisted, declared)
 		if err != nil {
 			return used{}, err
 		}
+		still, since, err := server.Whole(q.ctx)
+		if err != nil {
+			return used{}, err
+		}
+		if still && since == told {
+			if listed, err = q.referencesAt(server, t.place); err != nil {
+				return used{}, err
+			}
+			stillUnlisted := filesWithoutRows(found.files, listed)
+			unlisted = slices.DeleteFunc(slices.Clone(stillUnlisted), func(file string) bool { return !slices.Contains(unproven, file) })
+			loaded = len(stillUnlisted) - len(unlisted)
+		}
 	}
 
-	asked, err := q.askEachMention(server, found, unlistedFiles, declared)
+	asked, err := q.askEachMention(server, found, unlisted, declared)
 	if err != nil {
 		return used{}, err
 	}
-	alternateUses, more, otherDefinitions, err := q.followApart(t, asked, declared)
+	q.leaveRefusedMentions(server, asked)
+	apart, fromOtherViews, otherDefinitions, err := q.usesFromOtherViews(server, asked, declared)
 	if err != nil {
 		return used{}, err
 	}
-	seenUses := slices.Concat(listed, alternateUses, more)
-	twinDeclarations, twinUses, err := q.findTwins(t, found, otherDefinitions, declared, seenUses, whole)
+	seenUses := slices.Concat(listed, apart, fromOtherViews)
+	twins, twinUses, err := q.findTwins(server, found, otherDefinitions, declared, seenUses, whole)
 	if err != nil {
 		return used{}, err
 	}
-
-	allUses := slices.Concat(seenUses, twinUses, declared)
-	slices.SortFunc(allUses, comparePlaces)
-	allUses = slices.Compact(allUses)
-
-	apart := slices.Concat(alternateUses, twinUses)
-	slices.SortFunc(apart, comparePlaces)
-	apart = slices.Compact(apart)
+	allUses := sortedUnique(seenUses, twinUses, declared)
+	apart = sortedUnique(apart, twinUses)
 
 	outside, err := q.declaredOutside(declared, found)
 	if err != nil {
 		return used{}, err
 	}
-	checked := q.describeUses(server.Name(), t.name, len(found.files), loaded, len(asked), twinDeclarations)
+	checked := q.describeUses(server.Name(), t.name, len(found.files), loaded, len(asked), twins)
 	if outside != "" {
 		checked += fmt.Sprintf("; %s here of what is declared outside the folder's own files, which are not searched", count(len(allUses)-len(declared), "use"))
 	}
-	return used{
-		places:   allUses,
-		declared: declared,
-		apart:    apart,
-		twins:    twinDeclarations,
-		outside:  outside,
-		checked:  checked,
-	}, nil
-}
-
-func (q *query) referencesWithDeclaration(t *target) (listed, declared []place, err error) {
-	server := t.server
-	err = q.asked(server, t.file, func() (err error) {
-		listed, err = q.places(server, refers.method, t.place, includeDeclaration)
-		return err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if server.Offers(defines.method, defines.capability) {
-		err = q.asked(server, t.file, func() (err error) {
-			declared, err = q.places(server, defines.method, t.place, nil)
-			return err
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	if t.declared && len(declared) == 0 {
-		declared = []place{t.place}
-	}
-	return listed, declared, nil
+	return used{places: allUses, declared: declared, apart: apart, twins: twins, outside: outside, checked: checked}, nil
 }
 
 func filesWithoutRows(files []string, listed []place) []string {
@@ -146,18 +127,25 @@ func filesWithoutRows(files []string, listed []place) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(file string) bool { return hasRow[file] })
 }
 
+func sortedUnique(lists ...[]place) []place {
+	out := slices.Concat(lists...)
+	slices.SortFunc(out, comparePlaces)
+	return slices.Compact(out)
+}
+
 func leadsTo(leads, declared []place) bool {
 	return slices.ContainsFunc(leads, func(to place) bool { return slices.Contains(declared, to) })
 }
 
-// proveLoaded checks which quiet files a root-loading server already has
-// loaded by probing from each uncovered file's first mention, then re-asks
-// references if the server's views stayed unchanged.
-func (q *query) proveLoaded(t *target, found mentioned, quiet []string, declared, initial []place, told uint64) (listed []place, remaining []string, loaded int, err error) {
-	server := t.server
+// unprovenLoaded asks a root-loading server for the references at the first
+// mention in each unlisted file, skipping files an earlier answer covered. It
+// returns the files the server did not prove it had loaded: those it refused,
+// and those where the mention leads to the symbol although the answer for the
+// symbol had no row there, so it answers for them from another view.
+func (q *query) unprovenLoaded(server *language.Server, found mentioned, unlisted []string, declared []place) ([]string, error) {
 	covered := map[string]bool{}
-	var refuses []string
-	for _, file := range quiet {
+	var unproven []string
+	for _, file := range unlisted {
 		if covered[file] {
 			continue
 		}
@@ -169,9 +157,9 @@ func (q *query) proveLoaded(t *target, found mentioned, quiet []string, declared
 		}
 		switch {
 		case refused(err), err == nil && leadsTo(rows, declared):
-			refuses = append(refuses, file)
+			unproven = append(unproven, file)
 		case err != nil:
-			return nil, nil, 0, err
+			return nil, err
 		default:
 			covered[file] = true
 			for _, row := range rows {
@@ -179,64 +167,66 @@ func (q *query) proveLoaded(t *target, found mentioned, quiet []string, declared
 			}
 		}
 	}
-	still, since, err := server.Whole(q.ctx)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	if !still || since != told {
-		return initial, quiet, 0, nil
-	}
-	err = q.asked(server, t.file, func() (err error) {
-		listed, err = q.places(server, refers.method, t.place, includeDeclaration)
-		return err
-	})
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	rest := filesWithoutRows(found.files, listed)
-	remaining = slices.DeleteFunc(slices.Clone(rest), func(file string) bool { return !slices.Contains(refuses, file) })
-	loaded = len(rest) - len(remaining)
-	q.markShownOnRefusal(remaining...)
-	if err := server.Show(remaining...); err != nil {
-		return nil, nil, 0, err
-	}
-	return listed, remaining, loaded, nil
+	return unproven, nil
 }
 
-func (q *query) askEachMention(server *language.Server, found mentioned, quiet []string, declared []place) ([]mentionAnswer, error) {
+func (q *query) askEachMention(server *language.Server, found mentioned, unlisted []string, declared []place) ([]mentionAnswer, error) {
 	var asked []mentionAnswer
-	for _, file := range quiet {
+	for _, file := range unlisted {
 		for _, at := range found.at[file] {
-			here := place{file: file, at: at}
-			if !slices.Contains(declared, here) {
+			if here := (place{file: file, at: at}); !slices.Contains(declared, here) {
 				asked = append(asked, mentionAnswer{at: here})
 			}
 		}
 	}
 	err := each(len(asked), func(i int) error {
-		err := q.asked(server, asked[i].at.file, func() (err error) {
-			asked[i].leads, err = q.places(server, defines.method, asked[i].at, nil)
-			return err
-		})
+		var err error
+		asked[i].leads, err = q.definitionAt(server, asked[i].at)
 		if refused(err) {
 			asked[i].refusal, err = brief(err.Error()), nil
 		}
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return asked, nil
+	return asked, err
 }
 
-func (q *query) followApart(t *target, asked []mentionAnswer, declared []place) (apart, more, others []place, err error) {
-	server := t.server
-	reached := map[string]bool{}
+// leaveRefusedMentions records a gap for each file where the server refused a
+// mention: in its row's words when it says the file is in no project, else in
+// what it said.
+func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAnswer) {
 	unasked := map[string][]string{}
 	for _, item := range asked {
 		if item.refusal != "" && !slices.Contains(unasked[item.refusal], item.at.file) {
 			unasked[item.refusal] = append(unasked[item.refusal], item.at.file)
 		}
+	}
+	outside := server.Places()
+	for why, files := range unasked {
+		var unplaced, refused []string
+		for _, file := range files {
+			if outside != "" {
+				if placed, err := server.Placed(q.ctx, file); err == nil && !placed {
+					unplaced = append(unplaced, file)
+					continue
+				}
+			}
+			refused = append(refused, file)
+		}
+		if len(unplaced) > 0 {
+			q.leave("mentions in ", unplaced, outside)
+		}
+		if len(refused) > 0 {
+			q.leave("mentions in ", refused, why)
+		}
+	}
+}
+
+// usesFromOtherViews returns the mentions that lead to the symbol although
+// the references answer had no row for them, the references asked from the
+// first such mention in each file, and where the other mentions lead.
+func (q *query) usesFromOtherViews(server *language.Server, asked []mentionAnswer, declared []place) (apart, fromThere, others []place, err error) {
+	reached := map[string]bool{}
+	for _, item := range asked {
 		if !leadsTo(item.leads, declared) {
 			others = append(others, item.leads...)
 			continue
@@ -247,48 +237,29 @@ func (q *query) followApart(t *target, asked []mentionAnswer, declared []place) 
 		}
 		// The server answers for this file from another view; pull its references too.
 		reached[item.at.file] = true
-		var found []place
-		err := q.asked(server, item.at.file, func() (err error) {
-			found, err = q.places(server, refers.method, item.at, includeDeclaration)
-			return err
-		})
+		found, err := q.referencesAt(server, item.at)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		more = append(more, found...)
+		fromThere = append(fromThere, found...)
 	}
-	for why, files := range unasked {
-		if outside := server.Places(); outside != "" {
-			var unplaced []string
-			for _, file := range files {
-				if placed, err := server.Placed(q.ctx, file); err == nil && !placed {
-					unplaced = append(unplaced, file)
-				}
-			}
-			if len(unplaced) > 0 {
-				files = slices.DeleteFunc(files, func(file string) bool { return slices.Contains(unplaced, file) })
-				q.leave("mentions in ", unplaced, outside)
-			}
-		}
-		if len(files) > 0 {
-			q.leave("mentions in ", files, why)
-		}
-	}
-	return apart, more, others, nil
+	return apart, fromThere, others, nil
 }
 
-// findTwins identifies declarations of the same name path in another build
-// that share at least one use with the symbol.
-func (q *query) findTwins(t *target, found mentioned, others, declared, seenUses []place, whole bool) (twins, twinUses []place, err error) {
-	slices.SortFunc(others, comparePlaces)
-	others = slices.DeleteFunc(slices.Compact(others), func(other place) bool {
-		_, mentioned := found.at[other.file]
-		return !mentioned || whole && !q.wasShownOnRefusal(other.file)
+// findTwins returns the declarations of the symbol's name path in another
+// build of the code that share a use with it, and the uses they add. A
+// candidate is a place another mention leads to, in a mentioned file. When the
+// server is whole, only files it had not loaded are candidates: it answers
+// for a loaded file from the same view as the symbol, so another declaration
+// there is another symbol, not a twin.
+func (q *query) findTwins(server *language.Server, found mentioned, others, declared, known []place, whole bool) (twins, twinUses []place, err error) {
+	others = slices.DeleteFunc(sortedUnique(others), func(other place) bool {
+		return len(found.at[other.file]) == 0 || whole && !q.wasUnloaded(server, other.file)
 	})
 	if len(others) == 0 || len(declared) == 0 {
 		return nil, nil, nil
 	}
-	server := t.server
+	known = slices.Clone(known)
 	outlined := map[string][]symbol{}
 	want, err := q.symbolPath(server, declared[0], outlined)
 	if err != nil || len(want) == 0 {
@@ -302,11 +273,7 @@ func (q *query) findTwins(t *target, found mentioned, others, declared, seenUses
 		if !slices.Equal(path, want) {
 			continue
 		}
-		var theirs []place
-		err = q.asked(server, other.file, func() (err error) {
-			theirs, err = q.places(server, refers.method, other, includeDeclaration)
-			return err
-		})
+		theirs, err := q.referencesAt(server, other)
 		if refused(err) {
 			continue
 		}
@@ -314,14 +281,14 @@ func (q *query) findTwins(t *target, found mentioned, others, declared, seenUses
 			return nil, nil, err
 		}
 		if !slices.ContainsFunc(theirs, func(use place) bool {
-			return use != other && !slices.Contains(declared, use) && slices.Contains(seenUses, use)
+			return use != other && !slices.Contains(declared, use) && slices.Contains(known, use)
 		}) {
 			continue
 		}
 		twins = append(twins, other)
 		for _, use := range append(theirs, other) {
-			if !slices.Contains(seenUses, use) {
-				seenUses = append(seenUses, use)
+			if !slices.Contains(known, use) {
+				known = append(known, use)
 				twinUses = append(twinUses, use)
 			}
 		}
@@ -334,11 +301,7 @@ func (q *query) symbolPath(server *language.Server, at place, outlined map[strin
 		return nil, nil
 	}
 	if _, read := outlined[at.file]; !read {
-		var outline []symbol
-		err := q.asked(server, at.file, func() (err error) {
-			outline, err = q.outline(server, at.file)
-			return err
-		})
+		outline, err := q.outlineAt(server, at.file)
 		if err != nil && !refused(err) {
 			return nil, err
 		}
@@ -378,15 +341,12 @@ func (q *query) declaredOutside(declared []place, found mentioned) (string, erro
 		return "", nil
 	}
 	for _, at := range declared {
-		if _, mentioned := found.at[at.file]; mentioned {
+		// A mentioned file is one of the folder's own, since mentions are read only there.
+		if len(found.at[at.file]) > 0 {
 			return "", nil
 		}
-		own, err := q.ours(at.file)
-		if err != nil {
+		if own, err := q.ours(at.file); err != nil || own {
 			return "", err
-		}
-		if own {
-			return "", nil
 		}
 	}
 	return declared[0].file, nil
