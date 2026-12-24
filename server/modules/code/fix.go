@@ -51,21 +51,24 @@ func (q *query) settled(server *language.Server, files []string) error {
 	return err
 }
 
-// finds is what a provider finds at a place of a file it is shown, as it
-// wrote the findings, with where the first of them is and what a row of
-// code.check names it by. The findings are those that start at the place, or
-// else those the place is in, and with a code only those that have it.
-// because is why the provider was not asked, or what it said when it
-// refused; there are none, and no because, where it finds nothing there.
-func (q *query) finds(server *language.Server, file string, at position, code string) (picked []jsontext.Value, where span, about, because string, err error) {
+type matchedFindings struct {
+	raw   []jsontext.Value
+	where span
+	about string
+}
+
+func (q *query) findingsAt(server *language.Server, file string, at position, code string) (matchedFindings, string, error) {
 	if !server.Pulls(file) {
-		return nil, span{}, "", server.Name() + " is not asked what it finds in a file of this kind", nil
+		return matchedFindings{}, server.Name() + " is not asked what it finds in a file of this kind", nil
 	}
 	if err := server.Show(file); err != nil {
-		return nil, span{}, "", "", err
+		return matchedFindings{}, "", err
 	}
-	err = q.settled(server, []string{file})
-	var items []jsontext.Value
+	err := q.settled(server, []string{file})
+	var (
+		items   []jsontext.Value
+		because string
+	)
 	if err == nil {
 		items, because, err = q.pulled(server, file)
 	}
@@ -73,26 +76,22 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 		because, err = refusalText(err), nil
 	}
 	if err != nil || because != "" {
-		return nil, span{}, "", because, err
+		return matchedFindings{}, because, err
 	}
-	var around []jsontext.Value
+	type candidate struct {
+		raw  jsontext.Value
+		rng  span
+		name string
+	}
+	var containing, exact []candidate
 	for _, raw := range items {
-		var item struct {
-			Range   span           `json:"range"`
-			Code    jsontext.Value `json:"code"`
-			Source  string         `json:"source"`
-			Message string         `json:"message"`
-		}
+		var item rawDiagnostic
 		if err := json.Unmarshal(raw, &item); err != nil {
-			return nil, span{}, "", "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
+			return matchedFindings{}, "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
 		}
-		named := string(item.Code)
-		if item.Code.Kind() == '"' {
-			_ = json.Unmarshal(item.Code, &named)
-		}
+		named := item.codeString()
 		from, here, to := place{at: item.Range.Start}, place{at: at}, place{at: item.Range.End}
-		// A provider names what found a thing as its code, or as its source
-		// with a code all its findings share, as gopls names an analyzer.
+		// Match by code or by source (gopls names analyzers as source with a shared code).
 		if code != "" && named != code && item.Source != code || comparePlaces(from, here) > 0 || comparePlaces(here, to) > 0 {
 			continue
 		}
@@ -104,20 +103,24 @@ func (q *query) finds(server *language.Server, file string, at position, code st
 		default:
 			name += "(" + named + ")"
 		}
-		if len(around) == 0 {
-			where, about = item.Range, name
-		}
-		if around = append(around, raw); from == here {
-			if len(picked) == 0 {
-				where, about = item.Range, name
-			}
-			picked = append(picked, raw)
+		c := candidate{raw: raw, rng: item.Range, name: name}
+		containing = append(containing, c)
+		if from == here {
+			exact = append(exact, c)
 		}
 	}
-	if picked == nil {
-		picked = around
+	chosen := exact
+	if len(chosen) == 0 {
+		chosen = containing
 	}
-	return picked, where, about, "", nil
+	if len(chosen) == 0 {
+		return matchedFindings{}, "", nil
+	}
+	raws := make([]jsontext.Value, len(chosen))
+	for i, c := range chosen {
+		raws[i] = c.raw
+	}
+	return matchedFindings{raw: raws, where: chosen[0].rng, about: chosen[0].name}, "", nil
 }
 
 // whole is the range of all of a file's text, as its provider is shown it.
@@ -142,84 +145,71 @@ type sweep struct {
 	each  func(*language.Server, string) (*language.Edit, string, error)
 }
 
-// across does a sweep over the files a call names: each file goes to the
-// provider that serves it, the edits are joined, planned as one and answered
-// or applied. A file whose provider does not offer the operation is outside
-// every scope but one that names it. What was not done is in the query's
-// gaps.
+type serverFiles struct {
+	server *language.Server
+	files  []string
+}
+
+func groupByServer(asks []routed) []serverFiles {
+	var groups []serverFiles
+	index := map[*language.Server]int{}
+	for _, ask := range asks {
+		i, ok := index[ask.server]
+		if !ok {
+			i = len(groups)
+			index[ask.server] = i
+			groups = append(groups, serverFiles{server: ask.server})
+		}
+		groups[i].files = append(groups[i].files, ask.file)
+	}
+	return groups
+}
+
 func (q *query) across(paths []string, wanted planParams, s sweep) (changed, error) {
 	files, given, err := q.scope(paths)
 	if err != nil {
 		return changed{}, err
 	}
-	type asked struct {
-		file   string
-		server *language.Server
-	}
-	var (
-		order    []*language.Server
-		readers  = map[language.ProviderKey]*language.Server{}
-		asks     []asked
-		by       = map[*language.Server][]string{}
-		unserved = map[language.ProviderKey]Answer{}
-		unread   = map[string][]string{}
-	)
+	var toRoute, unservedFiles []string
 	for _, file := range files {
 		if language.Named(file) == "" {
 			if given[file] {
-				unread["no language server serves it"] = append(unread["no language server serves it"], file)
+				unservedFiles = append(unservedFiles, file)
 			}
 			continue
 		}
-		key, err := q.providerKey(file)
-		if err != nil {
-			return changed{}, err
-		}
-		// What a provider doesn't do it for is outside every scope but one
-		// that names it.
-		if because, ok := unserved[key]; ok {
-			if given[file] {
-				unread[because.Reason] = append(unread[because.Reason], file)
+		toRoute = append(toRoute, file)
+	}
+	asks, unread, unserved, err := q.route(toRoute, routePolicy{
+		supports: func(server *language.Server) *Answer {
+			if !s.able(server) {
+				return new(q.unoffered(server, s.name))
 			}
-			continue
-		}
-		server, ok := readers[key]
-		if !ok {
-			server, err = q.serve(file)
-			because, missing := unavailableAnswer(err)
-			if err != nil && !missing {
-				return changed{}, err
-			}
-			if !missing && !s.able(server) {
-				because, missing = q.unoffered(server, s.name), true
-			}
-			if missing {
-				if unserved[key] = because; given[file] {
-					unread[because.Reason] = append(unread[because.Reason], file)
+			return nil
+		},
+		skipFile: func(server *language.Server, file string) (string, bool) {
+			if s.fits != nil && !s.fits(server, file) {
+				if given[file] {
+					return fmt.Sprintf("%s has no %s for a file of this kind", server.Name(), s.name), true
 				}
-				continue
+				return "", true
 			}
-			readers[key], order = server, append(order, server)
-		}
-		switch {
-		case s.fits != nil && !s.fits(server, file):
-			if given[file] {
-				why := fmt.Sprintf("%s has no %s for a file of this kind", server.Name(), s.name)
-				unread[why] = append(unread[why], file)
-			}
-		case len(by[server]) >= limit(server):
-			why := fmt.Sprintf("over the %d files a call takes up with %s", limit(server), server.Name())
-			unread[why] = append(unread[why], file)
-		default:
-			asks, by[server] = append(asks, asked{file, server}), append(by[server], file)
-		}
+			return "", false
+		},
+		limit:          limit,
+		limitVerb:      "takes up",
+		recordUnserved: func(file string) bool { return given[file] },
+	})
+	if err != nil {
+		return changed{}, err
 	}
-	// With no file to do it to, for one provider's reason, the provider is
-	// what the answer is about.
-	for why, files := range unread {
-		q.skipFiles("", files, why)
+	if len(unservedFiles) > 0 {
+		unread["no language server serves it"] = unservedFiles
 	}
-	result := changed{Changes: []Change{}}
+	for why, skipped := range unread {
+		q.skipFiles("", skipped, why)
+	}
+	var result changed
 	if len(asks) == 0 {
 		result.Answer = q.unavailable("", fmt.Sprintf("no file in the paths is one a language server has %s for", s.name))
 		if because, ok := singleUnserved(unserved); ok {
@@ -230,16 +220,17 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		return result, nil
 	}
 
-	for _, server := range order {
-		if err := server.Show(by[server]...); err != nil {
+	byServer := groupByServer(asks)
+	for _, group := range byServer {
+		if err := group.server.Show(group.files...); err != nil {
 			return changed{}, err
 		}
 		if s.ready == nil {
 			continue
 		}
-		if err := s.ready(server, by[server]); refused(err) {
-			q.skipFiles("", by[server], refusalText(err))
-			asks = slices.DeleteFunc(asks, func(ask asked) bool { return ask.server == server })
+		if err := s.ready(group.server, group.files); refused(err) {
+			q.skipFiles("", group.files, refusalText(err))
+			asks = slices.DeleteFunc(asks, func(ask routed) bool { return ask.server == group.server })
 		} else if err != nil {
 			return changed{}, err
 		}
@@ -261,17 +252,16 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		}
 		done++
 	}
-	for why, files := range refusals {
-		q.skipFiles("", files, why)
+	for why, skipped := range refusals {
+		q.skipFiles("", skipped, why)
 	}
 	if len(asks) == 0 {
 		result.Answer = q.answer("", "no file")
 		return result, nil
 	}
-	// One provider's handle plans and applies the edit for all: an edit is
-	// applied to the files and the documents, whoever serves them.
+	// Any serving handle can plan and apply the combined edit to files and documents.
 	server, provider := asks[0].server, asks[0].server.Name()
-	if len(readers) > 1 {
+	if len(byServer) > 1 {
 		provider = ""
 	}
 	made, err := q.plan(server, joined)
@@ -314,39 +304,35 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 				if err != nil {
 					return nil, "", err
 				}
-				return q.one(doing{server: server, file: file, at: all, row: server.Operation("fix.all"), findings: findings})
+				return q.sweepEdit(doing{server: server, file: file, at: all, row: server.Operation("fix.all"), findings: findings})
 			},
 		})
 	}
 	s, err := q.spot(placeParams{Folder: p.Folder, Path: p.Path, Line: p.Line, Column: p.Column})
 	if because, ok := unavailableAnswer(err); ok {
-		return changed{Changes: []Change{}, Answer: because}, nil
+		return changed{Answer: because}, nil
 	}
 	if err != nil {
 		return changed{}, err
 	}
 	file, server, at := s.file, s.server, s.at
 	if server.Operation("fix").Kinds == nil {
-		return changed{Changes: []Change{}, Answer: q.unoffered(server, "fix")}, nil
+		return changed{Answer: q.unoffered(server, "fix")}, nil
 	}
-	findings, where, about, none, err := q.finds(server, file, at.Start, p.Code)
+	found, none, err := q.findingsAt(server, file, at.Start, p.Code)
 	switch {
 	case err != nil:
 		return changed{}, err
 	case none != "":
-		return changed{Changes: []Change{}, Answer: q.unavailable(server.Name(), none)}, nil
-	case findings == nil && p.Code != "":
+		return changed{Answer: q.unavailable(server.Name(), none)}, nil
+	case found.raw == nil && p.Code != "":
 		return q.none(server, fmt.Sprintf("%s finds nothing with the code %s at %s; code.check lists what it finds", server.Name(), p.Code, q.where(file, span{at.Start, at.Start}))), nil
-	case findings == nil:
+	case found.raw == nil:
 		return q.none(server, fmt.Sprintf("%s finds nothing at %s; code.check lists what it finds", server.Name(), q.where(file, span{at.Start, at.Start}))), nil
 	}
-	return q.perform(doing{server: server, file: file, at: where, row: server.Operation("fix"), chosen: p.chosen, findings: findings, about: about}, p.planParams)
+	return q.perform(doing{server: server, file: file, at: found.where, row: server.Operation("fix"), chosen: p.chosen, findings: found.raw, about: found.about}, p.planParams)
 }
 
-// unparsed is what a provider finds in the way of parsing a file, where its
-// row says how it names that. When items is non-nil it reuses those diagnostics
-// instead of pulling them again. It is empty for a file it parses, and for one
-// it says nothing about.
 func (q *query) unparsed(server *language.Server, file string, items []jsontext.Value) (string, error) {
 	if server.Unparsed() == "" || !server.Pulls(file) {
 		return "", nil
@@ -361,11 +347,7 @@ func (q *query) unparsed(server *language.Server, file string, items []jsontext.
 		}
 	}
 	for _, raw := range items {
-		var item struct {
-			Range   span   `json:"range"`
-			Source  string `json:"source"`
-			Message string `json:"message"`
-		}
+		var item rawDiagnostic
 		if err := json.Unmarshal(raw, &item); err != nil {
 			return "", fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", server.Name(), q.rel(file), err)
 		}
@@ -376,10 +358,7 @@ func (q *query) unparsed(server *language.Server, file string, items []jsontext.
 	return "", nil
 }
 
-// one is the edit a provider makes for one file of a sweep: none where it
-// offers no action there and the file is as it should be, and otherwise the
-// edit or why there is none.
-func (q *query) one(d doing) (*language.Edit, string, error) {
+func (q *query) sweepEdit(d doing) (*language.Edit, string, error) {
 	m, stopped, err := q.made(d)
 	switch {
 	case err != nil || stopped == nil:
@@ -432,7 +411,7 @@ func (c *Code) imports(ctx context.Context, _ api.Owner, p filesParams) (changed
 			if err != nil {
 				return nil, "", err
 			}
-			return q.one(doing{server: server, file: file, at: all, row: server.Operation("imports")})
+			return q.sweepEdit(doing{server: server, file: file, at: all, row: server.Operation("imports")})
 		},
 	})
 }

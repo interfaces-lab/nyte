@@ -368,44 +368,14 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	own := q.checking(declared)
 	q.noteUnreadableDeclared(declared)
 
-	provider := func(file string) (Provider, error) {
-		server, err := q.serve(file)
-		if unavail, ok := errors.AsType[*unavailableError](err); ok {
-			state := language.StateMissing
-			if unavail.state == language.StateFailed {
-				state = language.StateFailed
-			}
-			return Provider{Name: unavail.answer.Provider, State: state, Message: unavail.answer.Reason}, nil
-		}
-		if err != nil {
-			return Provider{}, err
-		}
-		found := Provider{Name: server.Name(), State: language.StateReady, Root: server.Root()}
-		for _, op := range operations {
-			if server.Offers(op.method, op.capability) || op == checks && server.Checks() {
-				found.Offers = append(found.Offers, op.name)
-			} else {
-				found.Lacks = append(found.Lacks, op.name)
-			}
-		}
-		for _, name := range changing {
-			if able(server, name) {
-				found.Offers = append(found.Offers, name)
-			} else {
-				found.Lacks = append(found.Lacks, name)
-			}
-		}
-		return found, nil
-	}
-
-	result := statusResult{Providers: []Provider{}}
+	var result statusResult
 	if info, err := os.Stat(asked); p.Path != "" && (err != nil || !info.IsDir()) {
 		result.Checkers = own.covering([]string{asked})
 		if language.Named(asked) == "" {
 			result.Answer = q.answer("", "")
 			return result, nil
 		}
-		found, err := provider(asked)
+		found, err := q.providerStatus(asked)
 		if err != nil {
 			return statusResult{}, err
 		}
@@ -422,7 +392,6 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		names  []string
 		first  = map[string]string{}
 		serves = map[string]int{}
-		files  int
 		all    []string
 	)
 	for _, rel := range listed {
@@ -430,7 +399,6 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 		if strings.HasSuffix(rel, "/") {
 			continue
 		}
-		files++
 		all = append(all, filepath.Join(asked, rel))
 		if name == "" {
 			continue
@@ -441,7 +409,7 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		found, err := provider(first[name])
+		found, err := q.providerStatus(first[name])
 		if err != nil {
 			return statusResult{}, err
 		}
@@ -452,6 +420,36 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}
-	result.Answer = q.answer("", count(files, "file"))
+	result.Answer = q.answer("", count(len(all), "file"))
 	return result, nil
+}
+
+func (q *query) providerStatus(file string) (Provider, error) {
+	server, err := q.serve(file)
+	if unavail, ok := errors.AsType[*unavailableError](err); ok {
+		state := language.StateMissing
+		if unavail.state == language.StateFailed {
+			state = language.StateFailed
+		}
+		return Provider{Name: unavail.answer.Provider, State: state, Message: unavail.answer.Reason}, nil
+	}
+	if err != nil {
+		return Provider{}, err
+	}
+	found := Provider{Name: server.Name(), State: language.StateReady, Root: server.Root()}
+	for _, op := range operations {
+		if server.Offers(op.method, op.capability) || op == checks && server.Checks() {
+			found.Offers = append(found.Offers, op.name)
+		} else {
+			found.Lacks = append(found.Lacks, op.name)
+		}
+	}
+	for _, name := range changing {
+		if able(server, name) {
+			found.Offers = append(found.Offers, name)
+		} else {
+			found.Lacks = append(found.Lacks, name)
+		}
+	}
+	return found, nil
 }
