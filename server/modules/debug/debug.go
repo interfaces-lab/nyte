@@ -751,7 +751,8 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		s.end(End{Why: Asked})
 		return outcome{}, err
 	}
-	values, late := s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes), ""
+	values := s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes)
+	late := s.wentOn()
 	if timedOut {
 		late = s.late(wait)
 	}
@@ -879,7 +880,8 @@ func (d *Debug) move(command string) func(context.Context, api.Owner, moveParams
 			}
 		}
 		s.seen(p.Chat)
-		return s.moved(s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes), late), nil
+		values := s.evaluated(ctx, p.Evaluate, nil, nil, askedBytes)
+		return s.moved(values, cmp.Or(late, s.wentOn())), nil
 	}
 }
 

@@ -116,8 +116,8 @@ type session struct {
 	idle time.Duration
 	// parts are the connections to the adapter, the first one first. queue
 	// has the threads that are stopped and are not the session's stop.
-	// current is the halt it is at, last the thread it was last at, and
-	// stepping the one a step is of.
+	// current is the halt it is at, or the one that is read to be that, last
+	// the thread it was last at, and stepping the one a step is of.
 	parts          []*part
 	queue          []halt
 	current        halt
@@ -211,6 +211,8 @@ type (
 		reason, said string
 		// all says every thread of the part stopped with it.
 		all bool
+		// on are the IDs of those that went on from it since.
+		on []int
 		// hits are the adapter's IDs of the breakpoints it is at.
 		hits []int
 	}
@@ -831,11 +833,30 @@ func (s *session) receive(p *part, m message) {
 			Thread int    `json:"threadId"`
 		}
 		_ = json.Unmarshal(m.Body, &e)
-		if e.Reason == "started" {
+		t := thread{part: p, id: e.Thread}
+		switch e.Reason {
+		case "started":
 			s.mu.Lock()
-			s.number(thread{part: p, id: e.Thread})
+			s.number(t)
 			s.mu.Unlock()
+		case "exited":
+			s.mu.Lock()
+			if s.stepping == t {
+				s.stepping = thread{}
+			}
+			if s.last == t {
+				s.last = thread{}
+			}
+			s.mu.Unlock()
+			s.passed(halt{thread: t})
 		}
+	case "continued":
+		var e struct {
+			Thread int   `json:"threadId"`
+			All    *bool `json:"allThreadsContinued"`
+		}
+		_ = json.Unmarshal(m.Body, &e)
+		s.passed(halt{part: p, id: e.Thread, all: e.All == nil || *e.All})
 	case "stopped":
 		s.stopped(p, m.Body)
 	case "exited":
@@ -1269,6 +1290,11 @@ func (s *session) stopped(p *part, body jsontext.Value) {
 		go s.release(h.thread)
 	case s.status == Stopped && s.current.stops(h.thread):
 	default:
+		// A thread that stops again has gone on, said or not.
+		s.queue = slices.DeleteFunc(s.queue, func(q halt) bool { return q.thread == h.thread })
+		if s.status == Running && s.current.thread == h.thread {
+			s.current = halt{}
+		}
 		s.queue = append(s.queue, h)
 		if s.status == Stopped {
 			s.stop = s.stop.waiting(len(s.queue))
@@ -1280,7 +1306,50 @@ func (s *session) stopped(p *part, body jsontext.Value) {
 
 // stops says whether a thread is stopped by the halt: it is the one that
 // did, or one of the same part when all of that stopped with it.
-func (h halt) stops(t thread) bool { return h.thread == t || h.all && h.part == t.part }
+func (h halt) stops(t thread) bool {
+	return h.thread == t || h.all && h.part == t.part && !slices.Contains(h.on, t.id)
+}
+
+// passed takes the threads a halt names as ones that run again though nobody
+// asked, or are gone. The others that a stop of all stopped with one of them
+// are still stopped.
+func (s *session) passed(from halt) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended != nil {
+		return
+	}
+	left := func(h halt) halt {
+		switch {
+		case h.part != from.part:
+			return h
+		case from.all, h.thread == from.thread && !h.all:
+			return halt{}
+		case h.thread == from.thread:
+			h = halt{part: h.part, id: -1, reason: "pause", all: true, on: h.on}
+		}
+		h.on = append(slices.Clip(h.on), from.id)
+		return h
+	}
+	at := s.current
+	s.current = left(at)
+	for i, h := range s.queue {
+		s.queue[i] = left(h)
+	}
+	if s.current.thread != at.thread {
+		s.queue = slices.Insert(s.queue, 0, s.current)
+		s.current = halt{}
+	}
+	s.queue = slices.DeleteFunc(s.queue, func(h halt) bool { return h.part == nil })
+	if s.status == Stopped {
+		s.stop = s.stop.waiting(len(s.queue))
+		if s.current.part == nil {
+			s.status, s.stop, s.held, s.assigned = Running, nil, nil, nil
+		}
+		s.wake()
+	}
+	go s.surface()
+}
 
 // release lets a thread go on that a pause stopped after another had
 // answered it.
@@ -1306,6 +1375,7 @@ func (s *session) surface() {
 		}
 		h := s.queue[next]
 		s.queue = slices.Delete(s.queue, next, next+1)
+		s.current = h
 		s.mu.Unlock()
 		if s.capture(h) {
 			return
@@ -1316,13 +1386,22 @@ func (s *session) surface() {
 // capture reads where a thread stopped and what it holds there, and then
 // says the session is stopped: what waits for a stop sees all of it at once.
 // It says whether that is so, which it is not when the thread's part of the
-// program is over. What the adapter would not answer is left out of the stop,
+// program is over or the thread has gone on. What the adapter would not answer is left out of the stop,
 // and the next answer says so.
 func (s *session) capture(h halt) bool {
 	if h.id < 0 {
-		if listed, err := s.threadsOf(h.part); err == nil && len(listed) > 0 {
-			h.id = listed[0].ID
+		threads, err := s.threadsOf(h.part)
+		s.mu.Lock()
+		at := slices.IndexFunc(threads, func(t listed) bool { return !slices.Contains(s.current.on, t.ID) })
+		if s.current.thread != h.thread || err == nil && len(threads) > 0 && at < 0 {
+			s.mu.Unlock()
+			return false
 		}
+		if at >= 0 {
+			h.id = threads[at].ID
+			s.current.id = h.id
+		}
+		s.mu.Unlock()
 	}
 	var gaps []code.Unchecked
 	frames, total, err := s.stackOf(h.thread, seekFrames)
@@ -1369,11 +1448,11 @@ func (s *session) capture(h halt) bool {
 	}
 
 	s.mu.Lock()
-	if s.status != Running || h.part.over {
+	if s.status != Running || h.part.over || s.current.thread != h.thread {
 		s.mu.Unlock()
 		return false
 	}
-	s.held, s.total, s.placed, s.current, s.last = frames, total, place, h, h.thread
+	s.held, s.total, s.placed, s.last = frames, total, place, h.thread
 	stop.Thread = s.number(h.thread)
 	s.mu.Unlock()
 	if len(frames) > 0 && !stop.Unwound {
@@ -1391,7 +1470,7 @@ func (s *session) capture(h halt) bool {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.status != Running || h.part.over {
+	if s.status != Running || h.part.over || s.current.thread != h.thread {
 		return false
 	}
 	// The adapter may say that it bound a breakpoint after it says that the
@@ -1893,7 +1972,7 @@ func (s *session) assign(ctx context.Context, p assignParams) (Value, error) {
 // then.
 func (s *session) resume(ctx context.Context, command string, on *int, to *breakParams) (unbound string, err error) {
 	s.mu.Lock()
-	status := s.status
+	status, number := s.status, s.halts
 	s.mu.Unlock()
 	switch {
 	case status == Ended:
@@ -1929,10 +2008,18 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	// wait.
 	s.sending.Lock()
 	s.mu.Lock()
+	if s.status != Stopped || s.halts != number {
+		s.mu.Unlock()
+		s.sending.Unlock()
+		s.arrive()
+		return "", &api.Error{Code: api.CodeConflict, Message: "the program went on by itself from the stop this was asked at. Nothing was done"}
+	}
 	was, at, queue := s.stop, s.current, slices.Clone(s.queue)
 	if !at.stops(t) {
 		s.queue = slices.Insert(slices.DeleteFunc(s.queue, func(h halt) bool { return h.stops(t) }), 0, at)
 	}
+	// What stopped with the one at the stop is let go with it.
+	s.current.all = false
 	s.last, s.stepping = t, thread{}
 	if command != "continue" {
 		s.stepping = t
@@ -1951,7 +2038,8 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	s.sending.Unlock()
 	if _, refused := errors.AsType[*refusedError](err); refused {
 		s.mu.Lock()
-		if s.status == Running {
+		// It refuses to move a thread that went on by itself.
+		if s.status == Running && s.current.thread == at.thread {
 			s.status, s.stop, s.current, s.queue, s.stepping = Stopped, was, at, queue, thread{}
 			s.wake()
 		}
@@ -2181,6 +2269,15 @@ func (s *session) late(waited time.Duration) string {
 		return fmt.Sprintf("%s was still launching it after %d s", s.row.Name, int(waited.Seconds()))
 	}
 	return fmt.Sprintf("still running after %d s", int(waited.Seconds()))
+}
+
+// wentOn says that the program has left the stop a call waited for, when it
+// has.
+func (s *session) wentOn() string {
+	if s.snapshot().Status == Running {
+		return "went on by itself from where it stopped"
+	}
+	return ""
 }
 
 // moved is the outcome of a call that started the program or moved it: what
