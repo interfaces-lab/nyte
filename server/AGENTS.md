@@ -1,6 +1,6 @@
 # Server guidelines
 
-- **Three-layer layout.** Root packages hold the core (`cmd/nyte`, `cli`, `app`, `api`, `connections`, `client`, `broker`, `chats`, `store`, `workspace`). `modules/` holds feature packages registered by `app`, one package per feature. `internal/` holds shared utilities and test helpers (`nytetest`, `gittest`, `lsptest`) and must never import `modules/`. Put new features in `modules/`; add to `internal/` only for feature-agnostic code shared by multiple packages.
+- **Three-layer layout.** Root packages hold the core (`cmd/nyte`, `cli`, `app`, `api`, `connections`, `client`, `broker`, `chats`, `store`, `workspace`). `modules/` holds feature packages registered by `app`, one package per feature. `internal/` holds shared utilities and test helpers (`nytetest`, `gittest`, `lsptest`, `pproftest`) and must never import `modules/`. Put new features in `modules/`; add to `internal/` only for feature-agnostic code shared by multiple packages.
 - **libghostty-vt linking.** Run Go commands via `sh scripts/vt.sh` from `server/`: `sh scripts/vt.sh go test -race -tags ts_omit_peerapiserver ./<package>/` and `sh scripts/vt.sh golangci-lint run`. Import layering and CLI output rules are enforced in `.golangci.yml`.
 - **Isolation.** Never touch `~/.nyte`. Always run self-built binaries with an isolated `--home`, never the `nyte` binary on `PATH`. Stop every server you start.
 - **Process cleanup.** Never kill processes by name pattern. Resolve the exact PID first.

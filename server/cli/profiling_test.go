@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/pproftest"
 )
 
 // spinner is a repository with a Go module in go whose time is in one
@@ -23,6 +24,11 @@ var spinner = map[string]string{
 	"web/package.json":    `{"scripts": {"test": "vitest --run"}}`,
 }
 
+// What a capture samples depends on how much of a processor the benchmark
+// got: on a loaded machine a second of it is under 50 samples, and the last
+// line then says so and prints no rows. So this holds a capture to what
+// holds either way, and the next test prints a profile that is always the
+// same.
 func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAgain(t *testing.T) {
 	t.Parallel()
 
@@ -31,37 +37,41 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 	home, module := serve(t), filepath.Join(repo, "go")
 	row := `spin\.go:4 example\.com/spin\.Spin flat \S+ \S+%, cum \S+ \S+%`
 	measured := `: \S+ of cpu in (?:\d+|no) samples? over \S+`
+	ran := `; ran BenchmarkSpin \d+ times at \S+ ns/op`
+	few := `; not checked: \. \(the profile was measured from (?:\d+|no) samples?, and under 50 can't say where it went: profile a benchmark, or one for longer with benchtime\)`
 
 	stdout, stderr, code := runIn(t, module, home, "profile", "test", "--bench", "Spin")
-	captured := regexp.MustCompile(`^` + row + `\n(?:.+\n)*complete: cpu profile ([0-9a-f]{8}) of go \. --bench Spin in \.` + measured +
-		`; ran BenchmarkSpin \d+ times at \S+ ns/op; the first \d+ of \d+ functions by flat, --all prints every one; saved as (\S+/profiles/[0-9a-f]{8}/profile\.pprof)\n$`).FindStringSubmatch(stdout)
-	if code != 0 || stderr != "" || captured == nil {
-		t.Fatalf("nyte profile test --bench Spin = exit %d, stderr %q, stdout\n%s\nwant exit 0, Spin where it begins as the first row, and a last line with what ran, how much was sampled, the profile's ID and where it is", code, stderr, stdout)
+	captured := regexp.MustCompile(`^` + row + `\n(?:.+\n)*complete: cpu profile ([0-9a-f]{8}) of go \. --bench Spin in \.` + measured + ran +
+		`; the first \d+ of \d+ functions by flat, --all prints every one; saved as (\S+/profiles/[0-9a-f]{8}/profile\.pprof)\n$`).FindStringSubmatch(stdout)
+	exit := 0
+	if captured == nil {
+		// The documented answer of a profile too thin to print rows from.
+		captured = regexp.MustCompile(`^partial: cpu profile ([0-9a-f]{8}) of go \. --bench Spin in \.` + measured + ran +
+			`(?:; none of its \d+ functions printed, --all prints them)?; saved as (\S+/profiles/[0-9a-f]{8}/profile\.pprof)` + few + `\n$`).FindStringSubmatch(stdout)
+		exit = 4
+	}
+	if code != exit || stderr != "" || captured == nil {
+		t.Fatalf("nyte profile test --bench Spin = exit %d, stderr %q, stdout\n%s\nwant exit 0, Spin where it begins as the first row, and a last line with what ran, how much was sampled, the profile's ID and where it is; or exit 4 and that line alone, saying the profile has too few samples", code, stderr, stdout)
 	}
 	id := captured[1]
 	if _, err := os.Stat(captured[2]); err != nil {
 		t.Errorf("the profile is not where the last line says: %v", err)
 	}
-	of := `complete: cpu profile ` + id + ` of go \. --bench Spin in go` + measured
 
-	// From the repository, the same profile is answered with paths from
-	// there, and the same bytes each time.
+	// From the repository, the saved profile is answered as the capture
+	// was, with paths from there, and the same bytes each time.
 	for _, tc := range []struct {
 		args []string
 		want string
+		code int
 	}{
-		{[]string{"profile", "top", id}, `^go/` + row + `\n(?:.+\n)*` + of + `; (?:the first \d+ of )?\d+ functions by flat.*\n$`},
-		{[]string{"profile", "top", id, "--cum", "--all"}, `(?m)^go/spin_test\.go:11 example\.com/spin\.BenchmarkSpin flat 0 0%, cum \S+ \S+%$(?s:.*)^` + of + `; \d+ functions by cum\n\z`},
-		{[]string{"profile", "peek", id, "example.com/spin.Spin"}, `^go/` + row + `\n  called by go/spin_test\.go:11 example\.com/spin\.BenchmarkSpin \S+ 100%\n(?:  calls .+\n)*` + of + `; 1 function that example\.com/spin\.Spin names\n$`},
-		{[]string{"profile", "lines", id, "[.]Spin$"}, `^go/` + row + `\n(?:  \d+ flat .+\n)*  7 flat \S+, cum \S+: total \+= i % 7\n(?:  \d+ flat .+\n)*` + of + `; 1 function that \[\.\]Spin\$ names\n$`},
-		{[]string{"profile", "peek", id, "Spin", "--all"}, `(?m)^go/spin_test\.go:11 example\.com/spin\.BenchmarkSpin flat 0 0%, cum \S+ \S+%\n  called by .+\n  calls go/spin\.go:4 example\.com/spin\.Spin \S+ \S+%$(?s:.*); 2 functions that Spin names\n\z`},
-		{[]string{"profile", "saved"}, `^cpu profile ` + id + ` of go \. --bench Spin in go, \S+\ncomplete: 1 profile, \S+\n$`},
-		{[]string{"profile", "top", id, "--json"}, `^\{"functions":\[\{"name":"example\.com/spin\.Spin","path":"go/spin\.go","line":4,`},
+		{[]string{"profile", "top", id}, `^(?:go/` + row + `\n(?:.+\n)*complete|partial): cpu profile ` + id + ` of go \. --bench Spin in go` + measured + `; .*\n$`, exit},
+		{[]string{"profile", "saved"}, `^cpu profile ` + id + ` of go \. --bench Spin in go, \S+\ncomplete: 1 profile, \S+\n$`, 0},
 	} {
 		first, stderr, code := runIn(t, repo, home, tc.args...)
 		again, _, _ := runIn(t, repo, home, tc.args...)
-		if code != 0 || stderr != "" || !regexp.MustCompile(tc.want).MatchString(first) || again != first {
-			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nand then\n%s\nwant exit 0, both times the same, matching\n%s", tc.args, code, stderr, first, again, tc.want)
+		if code != tc.code || stderr != "" || !regexp.MustCompile(tc.want).MatchString(first) || again != first {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nand then\n%s\nwant exit %d, both times the same, matching\n%s", tc.args, code, stderr, first, again, tc.code, tc.want)
 		}
 	}
 
@@ -72,8 +82,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 		out  string
 		told string
 	}{
-		{repo, []string{"profile", "top", "00000000"}, 1, "", "Can't find the profile 00000000"},
-		{repo, []string{"profile", "peek", id, "NothingHasThis"}, 1, "", "nyte profile top " + id + " --all"},
 		// Several packages is a command that can't run as given, and lists them.
 		{module, []string{"profile", "test", "deep"}, 2, "", "Can't profile deep: a profile is captured of one package, and it has 2\n  It has          deep/a\n                  deep/b\n"},
 		{repo, []string{"profile", "test"}, 2, "", "  It has          go go\n                  web vitest\n"},
@@ -103,6 +111,63 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 	}
 	if held, _ := os.ReadDir(filepath.Join(home, "server", "profiles")); len(held) != 0 {
 		t.Errorf("the server's folder of profiles holds %v after all were removed", held)
+	}
+}
+
+// The numbers are those go tool pprof prints for the same profile with
+// -top, -peek and -list.
+func TestProfilePrintsASavedProfileWithPathsFromTheWorkingDirectory(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	module := filepath.Join(repo, "go")
+	writeTree(t, module, pproftest.Sources)
+	home := serve(t)
+	pproftest.Save(t, filepath.Join(home, "server", "profiles"), module)
+	id := pproftest.ID
+
+	const (
+		spin    = "go/spin.go:4 example.com/spin.Spin flat 1.03s 94.5%, cum 1.08s 99.1%\n"
+		bench   = "go/spin_test.go:11 example.com/spin.BenchmarkSpin flat 0 0%, cum 1.08s 99.1%\n"
+		preempt = "runtime/preempt_arm64.s runtime.asyncPreempt flat 50ms 4.6%, cum 50ms 4.6%\n"
+		kevent  = "runtime/sys_darwin.go runtime.kevent flat 10ms 0.9%, cum 10ms 0.9%\n"
+		of      = "complete: cpu profile " + pproftest.ID + " of go . --bench Spin in go: 1.09s of cpu in 109 samples over 1.42s; "
+	)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"profile", "top", id}, spin + preempt + kevent + of + "the first 3 of 10 functions by flat, --all prints every one\n"},
+		{[]string{"profile", "top", id, "--cum", "--all"}, spin + bench + "testing/benchmark.go testing.(*B).launch flat 0 0%, cum 1.08s 99.1%\ntesting/benchmark.go testing.(*B).runN flat 0 0%, cum 1.08s 99.1%\n" + preempt + kevent +
+			"runtime/netpoll_kqueue.go runtime.netpoll flat 0 0%, cum 10ms 0.9%\nruntime/proc.go runtime.startTheWorld.func1 flat 0 0%, cum 10ms 0.9%\nruntime/proc.go runtime.startTheWorldWithSema flat 0 0%, cum 10ms 0.9%\nruntime/asm_arm64.s runtime.systemstack flat 0 0%, cum 10ms 0.9%\n" + of + "10 functions by cum\n"},
+		{[]string{"profile", "peek", id, "example.com/spin.Spin"}, spin + "  called by go/spin_test.go:11 example.com/spin.BenchmarkSpin 1.08s 100%\n  calls runtime/preempt_arm64.s runtime.asyncPreempt 50ms 4.6%\n" + of + "1 function that example.com/spin.Spin names\n"},
+		{[]string{"profile", "lines", id, "[.]Spin$"}, spin + "  6 flat 90ms, cum 110ms: for i := range n {\n  7 flat 940ms, cum 970ms: total += i % 7\n" + of + "1 function that [.]Spin$ names\n"},
+		{[]string{"profile", "peek", id, "Spin", "--all"}, bench + "  called by testing/benchmark.go testing.(*B).runN 1.08s 100%\n  calls go/spin.go:4 example.com/spin.Spin 1.08s 100%\n" +
+			spin + "  called by go/spin_test.go:11 example.com/spin.BenchmarkSpin 1.08s 100%\n  calls runtime/preempt_arm64.s runtime.asyncPreempt 50ms 4.6%\n" + of + "2 functions that Spin names\n"},
+	} {
+		first, stderr, code := runIn(t, repo, home, tc.args...)
+		again, _, _ := runIn(t, repo, home, tc.args...)
+		if code != 0 || stderr != "" || first != tc.want || again != first {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nand then\n%s\nwant exit 0 and, both times,\n%s", tc.args, code, stderr, first, again, tc.want)
+		}
+	}
+	// From the module's folder the paths are from there.
+	if stdout, stderr, code := runIn(t, module, home, "profile", "top", id); !strings.HasPrefix(stdout, "spin.go:4 example.com/spin.Spin flat 1.03s 94.5%, cum 1.08s 99.1%\n") || !strings.Contains(stdout, " of go . --bench Spin in .: ") || stderr != "" || code != 0 {
+		t.Errorf("nyte profile top in the module's folder = exit %d, stderr %q, stdout\n%s\nwant Spin in spin.go, and the profile as one of the folder itself", code, stderr, stdout)
+	}
+	if stdout, stderr, code := runIn(t, repo, home, "profile", "top", id, "--json"); !strings.HasPrefix(stdout, `{"functions":[{"name":"example.com/spin.Spin","path":"go/spin.go","line":4,"flat":1030000000,"cum":1080000000},`) || stderr != "" || code != 0 {
+		t.Errorf("nyte profile top --json = exit %d, stderr %q, stdout\n%s\nwant the server's result, Spin first", code, stderr, stdout)
+	}
+	for _, tc := range []struct {
+		args []string
+		told string
+	}{
+		{[]string{"profile", "top", "00000000"}, "Can't find the profile 00000000"},
+		{[]string{"profile", "peek", id, "NothingHasThis"}, "nyte profile top " + id + " --all"},
+	} {
+		if stdout, stderr, code := runIn(t, repo, home, tc.args...); code != 1 || stdout != "" || !strings.Contains(stderr, tc.told) {
+			t.Errorf("nyte %v = exit %d, stdout %q, stderr\n%s\nwant exit 1 and %q", tc.args, code, stdout, stderr, tc.told)
+		}
 	}
 }
 

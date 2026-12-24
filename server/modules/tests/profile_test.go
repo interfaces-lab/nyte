@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
+	"github.com/interfaces-lab/nyte/server/internal/pproftest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 	"github.com/interfaces-lab/nyte/server/modules/tests"
 )
@@ -47,22 +49,31 @@ func named(functions []tests.Function, name string) *tests.Function {
 	return nil
 }
 
-func TestAProfileOfABenchmarkListsItsHotFunctionFirstAndIsAnsweredAgainFromWhatWasSaved(t *testing.T) {
+// What a capture samples depends on how much of a processor the benchmark
+// got: on a loaded machine a second of it is under 50 samples, and the answer
+// is then partial without rows, as it says. So this holds a capture to what
+// holds either way, and the next test reads a profile that is always the
+// same.
+func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, spinning)
 	app := nytetest.New(t)
 	owner := app.Owner()
 
 	got := owner.Call("profile.capture", params{"folder": dir, "bench": "Spin"}).Decode[topped]("")
-	if got.Answer.State != code.Complete || got.Answer.Provider != "go" || len(got.Functions) == 0 {
-		t.Fatalf("the capture answered %+v with %d rows, want it complete with the functions of the profile", got.Answer, len(got.Functions))
-	}
-	hot := got.Functions[0]
-	if hot.Name != "example.com/spin.Spin" || hot.Path != "spin.go" || hot.Line != 4 || hot.Flat*2 < got.Measure.Total || hot.Cum < hot.Flat {
-		t.Errorf("the first row is %+v of %d, want Spin where it begins, spin.go:4, with most of the time flat in it", hot, got.Measure.Total)
-	}
-	if m := got.Measure; m.Type != "cpu" || m.Unit != "nanoseconds" || !m.Sampled || m.Samples < 50 || m.Duration == 0 || !slices.Equal(m.Types, []string{"samples", "cpu"}) {
+	if m := got.Measure; m.Type != "cpu" || m.Unit != "nanoseconds" || !m.Sampled || m.Duration == 0 || !slices.Equal(m.Types, []string{"samples", "cpu"}) {
 		t.Errorf("the measure is %+v, want cpu time in nanoseconds from the samples of a second of benchmark", m)
+	}
+	if got.Answer.Provider != "go" {
+		t.Errorf("the capture answered %+v, want go named as what ran", got.Answer)
+	}
+	if few := fmt.Sprintf(". (the profile was measured from %d sample", got.Measure.Samples); got.Measure.Samples < 50 {
+		// The documented answer of a profile too thin to list rows from.
+		if why := unchecked(got.Answer); got.Answer.State != code.Partial || len(got.Functions) != 0 || len(why) != 1 || !strings.HasPrefix(why[0], few) || !strings.Contains(why[0], "under 50 can't say where it went") {
+			t.Errorf("a capture of %d samples answered %+v with %d rows; want partial, no rows, and how few samples there are", got.Measure.Samples, got.Answer, len(got.Functions))
+		}
+	} else if hot := got.Functions; got.Answer.State != code.Complete || len(hot) == 0 || hot[0].Name != "example.com/spin.Spin" || hot[0].Path != "spin.go" || hot[0].Line != 4 || hot[0].Flat*2 < got.Measure.Total {
+		t.Errorf("a capture of %d samples answered %+v with the rows %+v of %d; want it complete, with Spin where it begins, spin.go:4, first and most of the time flat in it", got.Measure.Samples, got.Answer, hot, got.Measure.Total)
 	}
 	c := got.Profile
 	if !regexp.MustCompile(`^[0-9a-f]{8}$`).MatchString(c.ID) || c.Kind != "cpu" || c.Folder != "." || c.Paths != "." || c.Bench != "Spin" ||
@@ -82,62 +93,17 @@ func TestAProfileOfABenchmarkListsItsHotFunctionFirstAndIsAnsweredAgainFromWhatW
 		t.Errorf("go test left %v in the package's folder", left)
 	}
 
-	// The saved profile answers the same rows, and the same bytes each time.
+	// The saved profile answers what the capture answered, and the same
+	// bytes each time.
 	first := owner.Call("profile.top", params{"folder": dir, "id": c.ID})
 	again := owner.Call("profile.top", params{"folder": dir, "id": c.ID})
 	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
 		t.Errorf("the same profile answered\n%s\nand then\n%s", a, b)
 	}
 	top := first.Decode[topped]("")
-	if !slices.Equal(top.Functions, got.Functions) || top.Of != got.Of || top.Measure.Total != got.Measure.Total || top.Profile.ID != c.ID || top.Profile.Command != c.Command {
-		t.Errorf("the saved profile's top is %+v of %d, want the rows the capture answered, and the same capture named", top.Functions, top.Of)
+	if !slices.Equal(top.Functions, got.Functions) || top.Of != got.Of || top.Measure.Total != got.Measure.Total || top.Answer.State != got.Answer.State || top.Profile.ID != c.ID || top.Profile.Command != c.Command {
+		t.Errorf("the saved profile's top is %+v of %d, %+v; want the rows the capture answered, and the same capture named", top.Functions, top.Of, top.Answer)
 	}
-	byCum := owner.Call("profile.top", params{"folder": dir, "id": c.ID, "cum": true, "all": true}).Decode[topped]("")
-	if len(byCum.Functions) != byCum.Of || byCum.Functions[0].Cum < hot.Cum || named(byCum.Functions, "example.com/spin.BenchmarkSpin") == nil {
-		t.Errorf("all the rows by cum are %d of %d, starting %+v; want every function, the benchmark that calls Spin among them", len(byCum.Functions), byCum.Of, byCum.Functions[0])
-	}
-	counted := owner.Call("profile.top", params{"folder": dir, "id": c.ID, "sample": "samples"}).Decode[topped]("")
-	if counted.Measure.Unit != "count" || counted.Measure.Total != got.Measure.Samples {
-		t.Errorf("the samples measure is %+v, want a count that adds up to the %d samples", counted.Measure, got.Measure.Samples)
-	}
-	owner.Call("profile.top", params{"folder": dir, "id": c.ID, "sample": "alloc_space"}).AssertCode(api.CodeBadRequest)
-	owner.Call("profile.top", params{"folder": dir, "id": "00000000"}).AssertCode(api.CodeNotFound)
-	owner.Call("profile.top", params{"folder": dir, "id": "../" + c.ID}).AssertCode(api.CodeNotFound)
-
-	type peeked struct {
-		Functions []tests.Peek `json:"functions"`
-		Answer    code.Answer  `json:"answer"`
-	}
-	around := owner.Call("profile.peek", params{"folder": dir, "id": c.ID, "function": "example.com/spin.Spin"}).Decode[peeked]("")
-	if len(around.Functions) != 1 || len(around.Functions[0].Callers) != 1 || around.Functions[0].Callers[0].Name != "example.com/spin.BenchmarkSpin" || around.Functions[0].Callers[0].Path != "spin_test.go" || around.Functions[0].Callers[0].Value != hot.Cum {
-		t.Errorf("Spin's callers are %+v, want the benchmark alone, with all of Spin's cum through it", around.Functions)
-	}
-	owner.Call("profile.peek", params{"folder": dir, "id": c.ID, "function": "NothingHasThis"}).AssertCode(api.CodeNotFound)
-
-	type listed struct {
-		Functions []tests.Source `json:"functions"`
-		Answer    code.Answer    `json:"answer"`
-	}
-	// A pattern names the functions it matches in part.
-	lines := owner.Call("profile.lines", params{"folder": dir, "id": c.ID, "function": `spin\.Sp.n$`}).Decode[listed]("")
-	if len(lines.Functions) != 1 || lines.Answer.State != code.Complete {
-		t.Fatalf("the lines of Spin are %+v, %+v; want one function, complete", lines.Functions, lines.Answer)
-	}
-	var flat int64
-	texts := map[int]string{}
-	for _, line := range lines.Functions[0].Lines {
-		flat, texts[line.Line] = flat+line.Flat, line.Text
-	}
-	if flat != hot.Flat || texts[7] != "total += i % 7" || len(texts) > 4 {
-		t.Errorf("Spin's lines are %v with %d flat, want its %d flat on the lines of its loop, each with its text", texts, flat, hot.Flat)
-	}
-
-	// The file is read as it is now, which the answer says when it changed.
-	if err := os.WriteFile(filepath.Join(dir, "spin.go"), []byte("// moved down a line\n"+spinning["spin.go"]), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	moved := owner.Call("profile.lines", params{"folder": dir, "id": c.ID, "function": "example.com/spin.Spin"}).Decode[listed]("")
-	differ(t, "what was not checked once the file changed", unchecked(moved.Answer), []string{"spin.go (it changed after the profile was captured, so its lines may not be the ones measured)"})
 
 	type removed struct {
 		Removed []string `json:"removed"`
@@ -146,6 +112,84 @@ func TestAProfileOfABenchmarkListsItsHotFunctionFirstAndIsAnsweredAgainFromWhatW
 		t.Errorf("removing the profile and one that is not there removed %v", gone.Removed)
 	}
 	owner.Call("profile.top", params{"folder": dir, "id": c.ID}).AssertCode(api.CodeNotFound)
+}
+
+// The numbers are those go tool pprof prints for the same profile with
+// -top, -peek and -list.
+func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, pproftest.Sources)
+	app := nytetest.New(t)
+	owner := app.Owner()
+	pproftest.Save(t, filepath.Join(app.Home(), "profiles"), dir)
+	id := pproftest.ID
+
+	const ms = int64(1_000_000)
+	got := owner.Call("profile.top", params{"folder": dir, "id": id}).Decode[topped]("")
+	if got.Answer.State != code.Complete || got.Answer.Provider != "go" || got.Of != 10 {
+		t.Fatalf("the profile answered %+v with %d of %d rows, want it complete with the functions that have something flat, of 10", got.Answer, len(got.Functions), got.Of)
+	}
+	rows := []tests.Function{
+		{Name: "example.com/spin.Spin", Path: "spin.go", Line: 4, Flat: 1030 * ms, Cum: 1080 * ms},
+		{Name: "runtime.asyncPreempt", Path: "runtime/preempt_arm64.s", Line: 6, Flat: 50 * ms, Cum: 50 * ms},
+		{Name: "runtime.kevent", Path: "runtime/sys_darwin.go", Line: 420, Flat: 10 * ms, Cum: 10 * ms},
+	}
+	if !slices.Equal(got.Functions, rows) {
+		t.Errorf("the rows are %+v, want %+v: Spin where it begins, relative to the folder, then what else has something flat", got.Functions, rows)
+	}
+	if m := got.Measure; m.Type != "cpu" || m.Unit != "nanoseconds" || m.Total != 1090*ms || !m.Sampled || m.Samples != 109 || m.Duration == 0 || !slices.Equal(m.Types, []string{"samples", "cpu"}) {
+		t.Errorf("the measure is %+v, want 1.09 s of cpu from 109 samples", m)
+	}
+	if c := got.Profile; c.ID != id || c.Kind != "cpu" || c.Folder != "." || c.Bench != "Spin" || c.File != filepath.Join(app.Home(), "profiles", id, "profile.pprof") {
+		t.Errorf("the capture is %+v, want the saved one, of the folder itself", c)
+	}
+	hot := got.Functions[0]
+
+	byCum := owner.Call("profile.top", params{"folder": dir, "id": id, "cum": true, "all": true}).Decode[topped]("")
+	bench := named(byCum.Functions, "example.com/spin.BenchmarkSpin")
+	if len(byCum.Functions) != byCum.Of || byCum.Functions[0].Cum != 1080*ms || bench == nil || *bench != (tests.Function{Name: "example.com/spin.BenchmarkSpin", Path: "spin_test.go", Line: 11, Cum: 1080 * ms}) {
+		t.Errorf("all the rows by cum are %d of %d, starting %+v, with the benchmark as %+v; want every function, and the benchmark that calls Spin with Spin's time under it", len(byCum.Functions), byCum.Of, byCum.Functions[0], bench)
+	}
+	counted := owner.Call("profile.top", params{"folder": dir, "id": id, "sample": "samples"}).Decode[topped]("")
+	if counted.Measure.Unit != "count" || counted.Measure.Total != 109 || counted.Functions[0].Flat != 103 {
+		t.Errorf("the samples measure is %+v with %+v first, want a count that adds up to the 109 samples, 103 of them flat in Spin", counted.Measure, counted.Functions[0])
+	}
+	owner.Call("profile.top", params{"folder": dir, "id": id, "sample": "alloc_space"}).AssertCode(api.CodeBadRequest)
+	owner.Call("profile.top", params{"folder": dir, "id": "00000000"}).AssertCode(api.CodeNotFound)
+	owner.Call("profile.top", params{"folder": dir, "id": "../" + id}).AssertCode(api.CodeNotFound)
+
+	type peeked struct {
+		Functions []tests.Peek `json:"functions"`
+		Answer    code.Answer  `json:"answer"`
+	}
+	around := owner.Call("profile.peek", params{"folder": dir, "id": id, "function": "example.com/spin.Spin"}).Decode[peeked]("")
+	if len(around.Functions) != 1 || !slices.Equal(around.Functions[0].Callers, []tests.Edge{{Name: "example.com/spin.BenchmarkSpin", Path: "spin_test.go", Line: 11, Value: hot.Cum}}) || !slices.Equal(around.Functions[0].Callees, []tests.Edge{{Name: "runtime.asyncPreempt", Path: "runtime/preempt_arm64.s", Line: 6, Value: 50 * ms}}) {
+		t.Errorf("around Spin are %+v, want the benchmark alone as its caller, with all of Spin's cum through it, and what it was preempted in as its callee", around.Functions)
+	}
+	owner.Call("profile.peek", params{"folder": dir, "id": id, "function": "NothingHasThis"}).AssertCode(api.CodeNotFound)
+
+	type listed struct {
+		Functions []tests.Source `json:"functions"`
+		Answer    code.Answer    `json:"answer"`
+	}
+	// A pattern names the functions it matches in part.
+	lines := owner.Call("profile.lines", params{"folder": dir, "id": id, "function": `spin\.Sp.n$`}).Decode[listed]("")
+	if len(lines.Functions) != 1 || lines.Answer.State != code.Complete {
+		t.Fatalf("the lines of Spin are %+v, %+v; want one function, complete", lines.Functions, lines.Answer)
+	}
+	if want := []tests.SourceLine{{Line: 6, Flat: 90 * ms, Cum: 110 * ms, Text: "for i := range n {"}, {Line: 7, Flat: 940 * ms, Cum: 970 * ms, Text: "total += i % 7"}}; !slices.Equal(lines.Functions[0].Lines, want) {
+		t.Errorf("Spin's lines are %+v, want %+v: its flat on the lines of its loop, each with its text", lines.Functions[0].Lines, want)
+	}
+
+	// The file is read as it is now, which the answer says when it changed.
+	if err := os.WriteFile(filepath.Join(dir, "spin.go"), []byte("// moved down a line\n"+pproftest.Sources["spin.go"]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "spin.go"), time.Time{}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	moved := owner.Call("profile.lines", params{"folder": dir, "id": id, "function": "example.com/spin.Spin"}).Decode[listed]("")
+	differ(t, "what was not checked once the file changed", unchecked(moved.Answer), []string{"spin.go (it changed after the profile was captured, so its lines may not be the ones measured)"})
 }
 
 func TestAHeapProfileSaysWhereMemoryWasAllocated(t *testing.T) {
