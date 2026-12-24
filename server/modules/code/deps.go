@@ -173,7 +173,8 @@ var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerabili
 // manifest finds the manifest a call is about and its provider: the file at
 // the path when it is one, and else the nearest one above the path, up to
 // the folder, that has the name the provider of a file there gives its
-// manifest. It answers with an Answer when no provider reads one there.
+// manifest. It answers with an Answer when no provider reads one there. The
+// answer for a folder with manifests under it names them, and none is taken.
 func (q *query) manifest(path, operation string) (string, *language.Server, *Answer, error) {
 	if path = cmp.Or(path, "."); !filepath.IsLocal(path) {
 		return "", nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside the folder", path)}
@@ -189,7 +190,17 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 		if err != nil {
 			return "", nil, nil, err
 		}
-		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
+		at := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.ManifestOf(entry.Name()) != "" })
+		if at < 0 {
+			under, err := q.manifests(from)
+			if err != nil {
+				return "", nil, nil, err
+			}
+			if under != "" {
+				return "", nil, new(q.unavailable("", fmt.Sprintf("no file in %s is of a project with a manifest a language server reads; under it are %s: give the path of one", q.shown(from), under))), nil
+			}
+			at = slices.IndexFunc(entries, func(entry os.DirEntry) bool { return !entry.IsDir() && language.Named(entry.Name()) != "" })
+		}
 		if at < 0 {
 			return "", nil, new(q.unavailable("", "no language server serves a file in "+q.shown(from))), nil
 		}
@@ -220,6 +231,28 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 			return "", nil, new(q.unavailable(server.Name(), fmt.Sprintf("no %s is at or above %s", name, q.shown(from)))), nil
 		}
 	}
+}
+
+// manifests lists the manifests under a folder, among the files git doesn't
+// ignore, in path order.
+func (q *query) manifests(under string) (string, error) {
+	listed, truncated, err := q.code.files.Listed(q.ctx, under)
+	if err != nil {
+		return "", err
+	}
+	var found []string
+	for _, rel := range listed {
+		if name := filepath.Base(rel); name == language.ManifestOf(name) {
+			found = append(found, q.shown(filepath.Join(under, rel)))
+		}
+	}
+	if more := len(found) - listLimit; more > 0 {
+		found = append(found[:listLimit], fmt.Sprintf("%d more", more))
+	}
+	if truncated && len(found) > 0 {
+		found = append(found, fmt.Sprintf("and any past the first %d paths, which were not looked through", len(listed)))
+	}
+	return strings.Join(found, ", "), nil
 }
 
 func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult, error) {

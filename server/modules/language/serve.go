@@ -266,6 +266,18 @@ func Marked(folder, file string) string {
 	return folder
 }
 
+// ManifestOf is the name of the file that says what the project a file is in
+// depends on, as the row of the server Named names has it. It is empty when
+// the row has none, and when no server serves the file.
+func ManifestOf(file string) string {
+	for i := range servers {
+		if servers[i].language(file) != "" {
+			return servers[i].manifest
+		}
+	}
+	return ""
+}
+
 // Named is the name of the first server in the table that serves a file, by
 // its name. It is empty when none does.
 func Named(file string) string {
