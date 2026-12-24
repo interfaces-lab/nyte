@@ -314,6 +314,27 @@ func TestAStopAtAFrameTheAdapterHasNoLineForHasNone(t *testing.T) {
 	differ(t, "where a call for another stop says it is", stale.Message, "the program is not at its stop 9 any more: it is stopped now at cart.fake, with no line, in eval on breakpoint. Nothing was done")
 }
 
+func TestAStopSaysWhatOfItTheAdapterDidNotAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		arranged, at string
+		gaps         []string
+	}{
+		{"refuse stackTrace", ":0 in  on breakpoint", []string{"the stack (not read: fake refused stackTrace: not now)", "a (not evaluated: fake refused stackTrace: not now)"}},
+		{`answer stackTrace {"stackFrames": []}`, ":0 in  on breakpoint", []string{"a (not evaluated: the thread has no frames)"}},
+		{"refuse scopes", "cart.fake:3 in main on breakpoint", []string{"the local variables (not read: fake refused scopes: not now)"}},
+	} {
+		t.Run(tc.arranged, func(t *testing.T) {
+			t.Parallel()
+			dir := tree(t, map[string]string{"cart.fake": "set a 1\n" + tc.arranged + "\nset a 2\n"})
+			owner := nytetest.New(t).Owner()
+			got := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "breakpoints": []params{{"path": "cart.fake", "line": 3}}, "evaluate": []string{"a"}}).Decode[outcome]("")
+			differ(t, "the stop", place(got.Session.Stop), tc.at)
+			differ(t, "what is not in the answer", unchecked(got.Answer), tc.gaps)
+		})
+	}
+}
+
 func TestLogpointsAnswerWithEveryHitOverTheWholeRunAndNeverStopIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"cart.fake": cart})

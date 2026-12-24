@@ -1311,18 +1311,21 @@ func (s *session) surface() {
 // capture reads where a thread stopped and what it holds there, and then
 // says the session is stopped: what waits for a stop sees all of it at once.
 // It says whether that is so, which it is not when the thread's part of the
-// program is over.
+// program is over. What the adapter would not answer is left out of the stop,
+// and the next answer says so.
 func (s *session) capture(h halt) bool {
 	if h.id < 0 {
-		listed, err := s.threadsOf(h.part)
-		if err != nil || len(listed) == 0 {
-			return false
+		if listed, err := s.threadsOf(h.part); err == nil && len(listed) > 0 {
+			h.id = listed[0].ID
 		}
-		h.id = listed[0].ID
 	}
+	var gaps []code.Unchecked
 	frames, total, err := s.stackOf(h.thread, seekFrames)
-	if err != nil {
+	if errors.Is(err, errGone) || s.life.Err() != nil {
 		return false
+	}
+	if err != nil {
+		gaps = append(gaps, code.Unchecked{What: "the stack", Why: "not read: " + err.Error()})
 	}
 
 	stop := &Stop{Reason: h.reason, Child: h.part.name, Frames: []Frame{}, Locals: []Variable{}}
@@ -1369,7 +1372,13 @@ func (s *session) capture(h halt) bool {
 	stop.Thread = s.number(h.thread)
 	s.mu.Unlock()
 	if len(frames) > 0 && !stop.Unwound {
-		stop.Locals, stop.LocalsCut, _ = s.locals(s.life, h.thread, nil, localLimit, valueBytes)
+		stop.Locals, stop.LocalsCut, err = s.locals(s.life, h.thread, nil, localLimit, valueBytes)
+		if errors.Is(err, errGone) || s.life.Err() != nil {
+			return false
+		}
+		if err != nil {
+			gaps = append(gaps, code.Unchecked{What: "the local variables", Why: "not read: " + err.Error()})
+		}
 	}
 
 	s.mu.Lock()
@@ -1399,6 +1408,7 @@ func (s *session) capture(h halt) bool {
 		go s.release(t)
 	}
 	s.asked = nil
+	s.gaps = append(s.gaps, gaps...)
 	s.halts++
 	stop.Number = s.halts
 	s.status, s.stop = Stopped, stop.waiting(len(s.queue))
@@ -1519,7 +1529,7 @@ func (s *session) frames(t thread, limit int) (frames []held, total, place int, 
 	current := t == s.current.thread
 	frames, total, place = s.held, s.total, s.placed
 	s.mu.Unlock()
-	if current && len(frames) >= min(limit, total) {
+	if current && len(frames) > 0 && len(frames) >= min(limit, total) {
 		return frames, total, place, nil
 	}
 	if frames, total, err = s.stackOf(t, max(limit, seekFrames)); err != nil {
@@ -1646,6 +1656,9 @@ func (s *session) frameID(t thread, frame *int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if len(frames) == 0 {
+		return 0, &api.Error{Code: api.CodeConflict, Message: "the thread has no frames"}
+	}
 	if frame != nil {
 		index = *frame
 	}
@@ -1771,10 +1784,7 @@ func (s *session) evaluated(ctx context.Context, expressions []string, on, frame
 	if err != nil {
 		return nil
 	}
-	frameID, err := s.frameID(t, frame)
-	if err != nil {
-		return nil
-	}
+	frameID, frameErr := s.frameID(t, frame)
 	values := make([]Value, len(expressions))
 	for i, expression := range expressions {
 		var answer struct {
@@ -1783,6 +1793,10 @@ func (s *session) evaluated(ctx context.Context, expressions []string, on, frame
 			Ref    int    `json:"variablesReference"`
 		}
 		values[i].Expression = expression
+		if frameErr != nil {
+			values[i].Error = frameErr.Error()
+			continue
+		}
 		err := t.part.request(ctx, "evaluate", map[string]any{"expression": expression, "frameId": frameID, "context": cmp.Or(s.row.Context, "repl")}, &answer)
 		if refused, ok := errors.AsType[*refusedError](err); ok {
 			values[i].Error = refused.said

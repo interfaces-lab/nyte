@@ -903,7 +903,7 @@ func (d *Debug) evaluate(ctx context.Context, _ api.Owner, p evaluateParams) (ou
 		return outcome{}, err
 	}
 	if _, err := s.frameID(t, p.Frame); err != nil {
-		return outcome{}, s.lost(err)
+		return outcome{}, s.gave(s.lost(err))
 	}
 	length := askedBytes
 	if p.Length > 0 {
@@ -930,7 +930,7 @@ func (d *Debug) stack(ctx context.Context, _ api.Owner, p stackParams) (stackRes
 	}
 	frames, total, _, err := s.frames(t, stackLimit)
 	if err != nil {
-		return stackResult{}, s.lost(err)
+		return stackResult{}, s.gave(s.lost(err))
 	}
 	result := stackResult{Folder: s.folder, Frames: make([]Frame, len(frames)), More: total - len(frames), Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
 	for i, held := range frames {
