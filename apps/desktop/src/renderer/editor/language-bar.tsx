@@ -5,7 +5,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { servedLanguage } from "../language/languages.ts";
-import { requestDocumentSymbols } from "../language/lsp.ts";
+import { readOutline } from "../language/engine.ts";
 
 const STARTING_POLL_MS = 1500;
 
@@ -64,7 +64,7 @@ export function LanguageBar(input: {
             size="sm"
             variant="outline"
             onClick={() =>
-              void requestDocumentSymbols({ connection, folder, path })
+              void readOutline({ connection, folder, path })
                 .catch(() => undefined)
                 .finally(() => setAttempt((count) => count + 1))
             }

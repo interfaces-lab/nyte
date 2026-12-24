@@ -62,6 +62,7 @@ import {
 import { useDocumentHandle } from "./document-handle.ts";
 import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { takePrimed } from "./document-prime.ts";
+import { outlineUnavailable } from "./outline-unavailable.ts";
 import { useDocumentSession } from "../editing/document-session.ts";
 import type { DocumentState } from "../editing/document-session.ts";
 import { errorMessage } from "../../shared/error-message.ts";
@@ -152,7 +153,10 @@ function DocumentSession(
     container: () => container.current,
     diagnostics: diagnosticItems,
     onNavigate: (target, inSplit) => latestCallbacks.get().onNavigate?.(target, inSplit),
-    onSymbols: (symbols) => latestCallbacks.get().onSymbols?.(symbols),
+    onSymbols: (symbols, unavailable) => {
+      outlineUnavailable.set(path, unavailable);
+      latestCallbacks.get().onSymbols?.(symbols);
+    },
   });
 
   const [latestIntellisense] = useState(() => latestValue(intellisense));

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { testRenderer } from "../../../test/renderer.ts";
 
-test("typing `>` closes a JSX tag, and a rename language.apply carries out lands in the editor as one undo step", async () => {
+test("typing `>` closes a JSX tag, and against a server without code.rename a rename language.apply carries out lands in the editor as one undo step", async () => {
   const output = await testRenderer(new URL("./language-edits.browser-test.tsx", import.meta.url));
 
   expect(output).toEqual({

@@ -14,6 +14,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
 import { baseName } from "./format.ts";
+import { useOutlineUnavailable } from "./outline-unavailable.ts";
 
 interface OutlineEntry {
   readonly name: string;
@@ -80,6 +81,7 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
   const terms = trimmed === "" ? [] : trimmed.split(/\s+/u);
   const activeIndex = useEnclosingSymbol(cursorSlot, symbols);
   const activeSymbol = activeIndex === undefined ? undefined : symbols[activeIndex];
+  const unavailable = useOutlineUnavailable(path);
   const filtered =
     terms.length === 0 ? symbols : symbols.filter((symbol) => matchesFilter(symbol, terms));
   const fileName = path === undefined ? undefined : baseName(path);
@@ -122,7 +124,11 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
         </div>
       )}
       {filtered.length === 0 ? (
-        <p {...props(text.sm, styles.empty)}>No symbols found.</p>
+        <p {...props(text.sm, styles.empty)}>
+          {symbols.length === 0 && unavailable !== undefined
+            ? `Unavailable: ${unavailable}`
+            : "No symbols found."}
+        </p>
       ) : (
         <VirtualList
           aria-label="File structure"

@@ -12,6 +12,8 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { requestAutoInsert } from "./auto-close-tag.ts";
 import { EditingAssists } from "./editing-assists.ts";
+import { readOutline, unavailableReason } from "./engine.ts";
+import type { Outlined } from "./engine.ts";
 import {
   caretFromSelection,
   codeActionContextFor,
@@ -25,6 +27,7 @@ import {
 import { editorKeyCommand } from "./intellisense-keys.ts";
 import type { EditorKeyCommand, KeyChord } from "./intellisense-keys.ts";
 import { createNavigation } from "./intellisense-navigation.ts";
+import { createRename } from "./intellisense-rename.ts";
 import type { LookupMode } from "./intellisense-navigation.ts";
 import {
   executeCommand,
@@ -39,11 +42,8 @@ import {
   rankCompletionCandidates,
   requestCodeActions,
   requestCompletions,
-  requestDocumentSymbols,
   requestFormat,
   requestHover,
-  requestPrepareRename,
-  requestRename,
   resolveCodeAction,
   resolveCompletionItem,
   workspaceEditChanges,
@@ -109,7 +109,8 @@ interface UseIntellisenseOptions {
   readonly container?: () => HTMLElement | null;
   readonly diagnostics?: readonly DiagnosticItem[];
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
-  readonly onSymbols?: (symbols: readonly DocumentSymbol[]) => void;
+  /** `unavailable` is why the file has no outline, when its language server can't give one. */
+  readonly onSymbols?: (symbols: readonly DocumentSymbol[], unavailable?: string) => void;
   readonly flushed: () => Promise<void>;
   /** The window's own keys, taken before {@linkcode editorKeyCommand}'s. */
   readonly keys?: (event: KeyChord, mac: boolean) => EditorKeyCommand | undefined;
@@ -546,35 +547,27 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       else if (!input.pinned) closeUnpinnedHover();
     });
   };
-  const startRenameAt = (explicitPosition?: LspPosition, explicitAnchor?: DOMRect): void => {
-    const editor = options.editor();
-    const targetPos = explicitPosition ?? currentCaret();
-    if (editor === undefined || targetPos === undefined) return;
-    const { word, place } = anchorForPosition(targetPos, explicitAnchor);
-    runPopupTask(place, "Preparing rename…", "Cannot rename here", async (signal, mine) => {
-      const prepared = await requestPrepareRename(posReq(targetPos, signal)).catch(() => undefined);
-      if (refs.current.popupTicket !== mine) return;
-      const name =
-        prepared !== undefined && prepared.placeholder !== ""
-          ? prepared.placeholder
-          : prepared !== undefined
-            ? (lineText(editor, prepared.range.start.line) ?? "").slice(
-                prepared.range.start.character,
-                prepared.range.end.character,
-              )
-            : word?.name;
-      if (name === undefined || name === "") {
-        return showMessage(place, "This symbol cannot be renamed");
-      }
-      setPopup({
-        kind: "rename",
-        anchor: (prepared === undefined ? undefined : rangeRect(prepared.range)) ?? place,
-        position: targetPos,
-        name,
-        busy: false,
-      });
+  const renaming = () =>
+    createRename({
+      editor: options.editor,
+      posReq,
+      anchorForPosition,
+      rangeRect,
+      currentCaret,
+      runPopupTask,
+      showMessage,
+      setPopup,
+      dismissToEditor,
+      popupTicket: () => refs.current.popupTicket,
+      takePopupTicket: () => {
+        refs.current.popupTicket += 1;
+
+        return refs.current.popupTicket;
+      },
+      setApplyingEdit: (applying) => {
+        refs.current.applyingEdit = applying;
+      },
     });
-  };
   const openCodeActionsAt = (explicitPosition?: LspPosition, explicitAnchor?: DOMRect): void => {
     const editor = options.editor();
     const sel = editor?.getViewState().selections?.at(-1);
@@ -703,13 +696,13 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       const caret = currentCaret();
       if (caret !== undefined) navigation().showCallHierarchyAt(caret);
     },
-    startRename: () => startRenameAt(),
+    startRename: () => renaming().startAt(),
     openCodeActions: () => openCodeActionsAt(),
     formatDocument,
     loadSymbols: async () => {
-      const symbols = await requestDocumentSymbols(fileReq()).catch(() => []);
-      options.onSymbols?.(symbols);
-      return symbols;
+      const outline = await readOutline(fileReq()).catch((): Outlined => ({ symbols: [] }));
+      options.onSymbols?.(outline.symbols, unavailableReason(outline.answer));
+      return outline.symbols;
     },
   };
   const keyActions: Readonly<Record<EditorKeyCommand, () => unknown>> = {
@@ -862,15 +855,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         });
       },
       onSubmitRename: (nextName) => {
-        if (popup?.kind !== "rename") return;
-        const trimmed = nextName.trim();
-        if (trimmed === "" || trimmed === popup.name) return dismissToEditor();
-        const target = popup;
-        setPopup({ ...target, busy: true });
-        runEditAction(target.anchor, `Cannot rename ${target.name}`, async () => ({
-          edit: await requestRename({ ...posReq(target.position), newName: trimmed }),
-          command: null,
-        }));
+        if (popup?.kind === "rename") renaming().submit(popup, nextName);
       },
       onCancelRename: dismissToEditor,
       onHoverEnter: keepHoverOpen,

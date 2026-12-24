@@ -1,7 +1,13 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { errorMessage } from "../../shared/error-message.ts";
-import { requestWorkspaceSymbols } from "../language/lsp-features.ts";
-import type { WorkspaceSymbolItem } from "../language/lsp-features.ts";
+import {
+  searchSymbols,
+  SYMBOLS_NEED_FILE,
+  unavailableReason,
+  uncheckedNote,
+} from "../language/engine.ts";
+import type { SymbolsFound } from "../language/engine.ts";
+import type { WorkspaceSymbolItem } from "../language/symbols.ts";
 
 export const WORKSPACE_SYMBOL_PREFIX = "#";
 
@@ -12,9 +18,27 @@ export interface WorkspaceSymbolResults {
   readonly items: readonly WorkspaceSymbolItem[];
   readonly loading: boolean;
   readonly error: string | undefined;
+  /** What the list leaves out: matches past the first, and what a partial search did not read. */
+  readonly note: string | undefined;
 }
 
-const IDLE: WorkspaceSymbolResults = { needle: "", items: [], loading: false, error: undefined };
+const IDLE: WorkspaceSymbolResults = {
+  needle: "",
+  items: [],
+  loading: false,
+  error: undefined,
+  note: undefined,
+};
+
+function listNote(found: SymbolsFound): string | undefined {
+  const cut =
+    found.total > found.items.length
+      ? `First ${String(found.items.length)} of ${String(found.total)}.`
+      : undefined;
+  const parts = [cut, uncheckedNote(found.answer)].filter((part) => part !== undefined);
+
+  return parts.length === 0 ? undefined : parts.join(" ");
+}
 
 export class WorkspaceSymbolSearch {
   private readonly connection: Connection;
@@ -53,33 +77,35 @@ export class WorkspaceSymbolSearch {
     if (needle === this.state.needle && this.state.error === undefined) return;
     this.stop();
     if (needle === "") return this.publish(IDLE);
-    if (path === undefined) {
-      return this.publish({
-        ...IDLE,
-        needle,
-        error: "Open a source file to search its project's symbols",
-      });
+    if (path === undefined && !this.connection.supports("code.symbols")) {
+      return this.publish({ ...IDLE, needle, error: SYMBOLS_NEED_FILE });
     }
     this.publish({ ...this.state, needle, loading: true, error: undefined });
     this.timer = setTimeout(() => {
       const controller = new AbortController();
 
       this.abort = controller;
-      void requestWorkspaceSymbols({
+      void searchSymbols({
         connection: this.connection,
         folder: this.folder,
         path,
         query: needle,
         signal: controller.signal,
       }).then(
-        (items) => {
+        (found) => {
           if (!controller.signal.aborted) {
-            this.publish({ needle, items, loading: false, error: undefined });
+            this.publish({
+              needle,
+              items: found.items,
+              loading: false,
+              error: unavailableReason(found.answer),
+              note: listNote(found),
+            });
           }
         },
         (cause: unknown) => {
           if (!controller.signal.aborted) {
-            this.publish({ needle, items: [], loading: false, error: errorMessage(cause) });
+            this.publish({ ...IDLE, needle, error: errorMessage(cause) });
           }
         },
       );
