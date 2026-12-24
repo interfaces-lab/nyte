@@ -170,6 +170,37 @@ func TestAPartThatBreaksOffIsNamedAndTheRestOfTheProgramIsStillDebugged(t *testi
 	differ(t, "the sessions left", sessions(t, owner, nil), []string{})
 }
 
+func TestAPartThatWillNotListItsThreadsIsNamed(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"app.parts": "part shy.parts\nuntil shy\npart one.parts\nuntil done\n",
+		"shy.parts": "refuse threads\nprint shy\nuntil done\n", "one.parts": "set a 1\n",
+	})
+	owner := nytetest.New(t).Owner()
+	zero := 0
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.parts", "wait": zero, "breakpoints": []params{{"path": "one.parts", "line": 1}}}).Decode[outcome]("").Session.ID
+	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "shy\n" })
+	touch(t, dir, "shy")
+	stops(owner, id)
+
+	answer := owner.Call("debug.threads", params{"session": id}).Decode[code.Answer]("answer")
+	differ(t, "the answer", []any{answer.State, unchecked(answer)}, []any{code.Partial, []string{"shy.parts (its threads were not listed: parts refused threads: not now)"}})
+}
+
+func TestACallToAPartThatBreaksOffIsAnsweredWhileTheProgramRunsOn(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"app.parts": "part drops.parts\nuntil done\nexit 0\n", "drops.parts": "drop setVariable\nset a 1\nset a 2\n",
+	})
+	owner := nytetest.New(t).Owner()
+	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app.parts", "keep": true, "breakpoints": []params{{"path": "drops.parts", "line": 3}}}).Decode[outcome]("").Session.ID
+
+	owner.Call("debug.set", params{"session": id, "name": "a", "value": "5"}).AssertCode(api.CodeConflict)
+	if at := owner.Call("debug.list", nil).Decode[[]debug.Session]("sessions"); len(at) != 1 || at[0].ID != id {
+		t.Errorf("the sessions are %+v, want the one whose other part runs on", at)
+	}
+}
+
 func TestAChoiceOfExceptionsTheAdapterWasGoneForIsNotAnsweredAsMade(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"cart.fake": "drop setExceptionBreakpoints\nset a 1\n"})

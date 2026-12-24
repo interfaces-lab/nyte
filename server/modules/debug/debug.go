@@ -963,11 +963,16 @@ func (d *Debug) threads(_ context.Context, _ api.Owner, p threadsParams) (thread
 		thread
 		Thread
 	}
+	result := threadsResult{Folder: s.folder, Threads: []Thread{}, Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
 	var all []found
 	for _, p := range parts {
 		listed, err := s.threadsOf(p)
 		if err != nil && p.number == 0 {
-			return threadsResult{}, s.lost(err)
+			return threadsResult{}, s.gave(s.lost(err))
+		}
+		// A part that ended meanwhile has no threads.
+		if err != nil && !errors.Is(err, errGone) {
+			result.Answer.Unchecked = append(result.Answer.Unchecked, code.Unchecked{What: p.name, Why: "its threads were not listed: " + err.Error()})
 		}
 		for _, l := range listed {
 			all = append(all, found{thread{part: p, id: l.ID}, Thread{Name: l.Name}})
@@ -980,7 +985,7 @@ func (d *Debug) threads(_ context.Context, _ api.Owner, p threadsParams) (thread
 		return len(halts)
 	}
 	slices.SortStableFunc(all, func(a, b found) int { return cmp.Compare(order(a), order(b)) })
-	result := threadsResult{Folder: s.folder, Threads: []Thread{}, More: max(0, len(all)-threadLimit), Answer: code.Answer{State: code.Complete, Provider: s.row.Name}}
+	result.More = max(0, len(all)-threadLimit)
 	for _, f := range all[:min(len(all), threadLimit)] {
 		t := f.Thread
 		s.mu.Lock()
