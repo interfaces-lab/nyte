@@ -767,6 +767,9 @@ export function App({
               <div {...props(cardSurface, styles.problemsDock)}>
                 <ProblemsPanel
                   diagnostics={allDiagnostics}
+                  connection={connection}
+                  folder={folder}
+                  paths={[...diagnosticsByPath.keys()].filter((path) => openFilePaths.has(path))}
                   onSelect={(path, line) => openFile(path, { line })}
                   onClose={() => setProblemsOpen(false)}
                 />
