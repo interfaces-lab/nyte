@@ -89,32 +89,27 @@ type finding struct {
 	code, source, message string
 }
 
-func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResult, error) {
-	least := max(slices.Index(severities, p.Severity), 0)
-	q := c.ask(ctx, string(p.Folder))
-	defer q.done()
-
-	// The scope is the files given, and under a folder given every file git
-	// doesn't ignore and every open document. A file is named when it was
-	// given itself.
-	listed, truncated, err := c.files.Listed(ctx, q.folder)
+// scope is the files a call is about: the files given, and under a folder
+// given every file git doesn't ignore and every open document that a language
+// server serves, or all of the folder for no path. given says a file was
+// named itself. A folder with no such file is left in the query's gaps.
+func (q *query) scope(paths []string) (files []string, given map[string]bool, err error) {
+	listed, truncated, err := q.code.files.Listed(q.ctx, q.folder)
 	if err != nil {
-		return checkResult{}, err
+		return nil, nil, err
 	}
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}
-	listed = append(listed, c.files.Open(q.folder)...)
+	listed = append(listed, q.code.files.Open(q.folder)...)
 	slices.Sort(listed)
-	given := map[string]bool{}
-	var files []string
-	paths := p.Paths
+	given = map[string]bool{}
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}
 	for _, path := range paths {
 		if !filepath.IsLocal(path) {
-			return checkResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give paths inside the folder", path)}
+			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give paths inside the folder", path)}
 		}
 		path = filepath.Clean(path)
 		info, err := os.Stat(filepath.Join(q.folder, path))
@@ -134,11 +129,42 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			file := filepath.Join(q.folder, path)
 			files, given[file] = append(files, file), true
 		default:
-			return checkResult{}, &api.Error{Code: api.CodeNotFound, Message: path + " is not there"}
+			return nil, nil, &api.Error{Code: api.CodeNotFound, Message: path + " is not there"}
 		}
 	}
 	slices.Sort(files)
 	files = slices.Compact(files)
+	return files, given, nil
+}
+
+// pulled asks a server what it finds in a file, and answers with its
+// findings as LSP writes diagnostics, or with what it said when it refused.
+func (q *query) pulled(server *language.Server, file string) (items []jsontext.Value, refusal string, err error) {
+	answer, err := server.Request(q.ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
+	if refused(err) {
+		return nil, brief(err.Error()), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	var report struct {
+		Items []jsontext.Value `json:"items"`
+	}
+	if err := json.Unmarshal(answer, &report); err != nil {
+		return nil, "", fmt.Errorf("%s answered %s with what isn't a report: %w", server.Name(), checks.method, err)
+	}
+	return report.Items, "", nil
+}
+
+func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResult, error) {
+	least := max(slices.Index(severities, p.Severity), 0)
+	q := c.ask(ctx, string(p.Folder))
+	defer q.done()
+
+	files, given, err := q.scope(p.Paths)
+	if err != nil {
+		return checkResult{}, err
+	}
 
 	// Each file goes to the server for it, in path order, and the servers
 	// are then asked together. A repository's own checkers would be asked
@@ -228,21 +254,12 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		return nil
 	}
 	pull := func(i int) error {
-		answer, err := asks[i].server.Request(ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(asks[i].file)}})
-		if refused(err) {
-			refusals[i] = brief(err.Error())
-			return nil
-		}
-		if err != nil {
+		items, refusal, err := q.pulled(asks[i].server, asks[i].file)
+		if err != nil || refusal != "" {
+			refusals[i] = refusal
 			return err
 		}
-		var report struct {
-			Items []jsontext.Value `json:"items"`
-		}
-		if err := json.Unmarshal(answer, &report); err != nil {
-			return fmt.Errorf("%s answered %s with what isn't a report: %w", asks[i].server.Name(), checks.method, err)
-		}
-		return read(i, report.Items)
+		return read(i, items)
 	}
 	over := func(pick func(asked) bool) []int {
 		var picked []int
