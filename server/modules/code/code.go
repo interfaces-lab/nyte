@@ -212,12 +212,13 @@ func (c *Code) Methods() []api.Method {
 func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (definitionResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, err := q.target(p)
+	if because, ok := unavailableAnswer(err); ok {
+		return definitionResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return definitionResult{}, err
-	case because != nil:
-		return definitionResult{Answer: *because}, nil
 	case !t.server.Offers(defines.method, defines.capability):
 		return definitionResult{Answer: q.lacks(t.server, defines)}, nil
 	}
@@ -245,12 +246,13 @@ func (c *Code) definition(ctx context.Context, _ api.Owner, p symbolParams) (def
 func (c *Code) references(ctx context.Context, _ api.Owner, p symbolParams) (referencesResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p)
+	t, err := q.target(p)
+	if because, ok := unavailableAnswer(err); ok {
+		return referencesResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return referencesResult{}, err
-	case because != nil:
-		return referencesResult{Answer: *because}, nil
 	case !t.server.Offers(refers.method, refers.capability):
 		return referencesResult{Answer: q.lacks(t.server, refers)}, nil
 	}
@@ -289,7 +291,7 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 	if p.Path != "" {
 		file := filepath.Join(q.folder, p.Path)
 		server, err := q.serve(file)
-		if because, ok := q.unserved(err); ok {
+		if because, ok := unavailableAnswer(err); ok {
 			return symbolsResult{Answer: because}, nil
 		}
 		if err != nil {
@@ -389,12 +391,12 @@ func (c *Code) status(ctx context.Context, _ api.Owner, p statusParams) (statusR
 
 	provider := func(file string) (Provider, error) {
 		server, err := q.serve(file)
-		if because, ok := q.unserved(err); ok {
+		if unavail, ok := errors.AsType[*unavailableError](err); ok {
 			state := language.StateMissing
-			if unserved, _ := errors.AsType[*language.UnservedError](err); unserved.State == language.StateFailed {
+			if unavail.state == language.StateFailed {
 				state = language.StateFailed
 			}
-			return Provider{Name: because.Provider, State: state, Message: because.Reason}, nil
+			return Provider{Name: unavail.answer.Provider, State: state, Message: unavail.answer.Reason}, nil
 		}
 		if err != nil {
 			return Provider{}, err

@@ -169,6 +169,20 @@ func singleUnserved(unserved map[language.ProviderKey]Answer) (Answer, bool) {
 	return first, set
 }
 
+type unavailableError struct {
+	answer Answer
+	state  language.State
+}
+
+func (e *unavailableError) Error() string { return e.answer.Reason }
+
+func unavailableAnswer(err error) (Answer, bool) {
+	if unavail, ok := errors.AsType[*unavailableError](err); ok {
+		return unavail.answer, true
+	}
+	return Answer{}, false
+}
+
 func (q *query) serve(file string) (*language.Server, error) {
 	rel, err := filepath.Rel(q.folder, file)
 	if err != nil {
@@ -177,8 +191,13 @@ func (q *query) serve(file string) (*language.Server, error) {
 	server, err := q.code.language.Serve(q.ctx, q.folder, rel)
 	// A provider that failed was started, without what the folder declares
 	// for it where that is not used.
-	if failed, ok := errors.AsType[*language.UnservedError](err); ok && failed.State == language.StateFailed {
-		return nil, cmp.Or(q.undeclared(failed.Server), err)
+	if unserved, ok := errors.AsType[*language.UnservedError](err); ok {
+		if unserved.State == language.StateFailed {
+			if err := q.undeclared(unserved.Server); err != nil {
+				return nil, err
+			}
+		}
+		return nil, &unavailableError{answer: q.unservedAnswer(unserved), state: unserved.State}
 	}
 	if err != nil {
 		return nil, err
@@ -216,18 +235,15 @@ func (q *query) local(reason string) string {
 	return reason
 }
 
-// unserved is the answer for a file no server answers for.
-func (q *query) unserved(err error) (Answer, bool) {
-	unserved, ok := errors.AsType[*language.UnservedError](err)
+// unservedAnswer is the answer for a file no server answers for.
+func (q *query) unservedAnswer(unserved *language.UnservedError) Answer {
 	switch {
-	case !ok:
-		return Answer{}, false
 	case unserved.Server == "":
-		return q.unavailable("", unserved.Error()), true
+		return q.unavailable("", unserved.Error())
 	case unserved.State == language.StateMissing:
-		return q.unavailable(unserved.Server, fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why)), true
+		return q.unavailable(unserved.Server, fmt.Sprintf("%s is not installed: install %s", unserved.Server, unserved.Why))
 	}
-	return q.unavailable(unserved.Server, brief(unserved.Why)), true
+	return q.unavailable(unserved.Server, brief(unserved.Why))
 }
 
 // lacks is the answer for an operation a file's server doesn't offer.
@@ -662,7 +678,7 @@ func (q *query) scan(looked []workspace.Mention, keep func(symbol) bool) (scanne
 		server, ok := readers[key]
 		if !ok {
 			server, err = q.serve(file)
-			if because, ok := q.unserved(err); ok {
+			if because, ok := unavailableAnswer(err); ok {
 				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
@@ -750,40 +766,37 @@ func (q *query) unread() string {
 	return "\nNot read: " + strings.Join(notes, "; ")
 }
 
-// target finds the one symbol a call addresses. It answers with an Answer in
-// place of a target when no provider can find it.
-func (q *query) target(p symbolParams) (*target, *Answer, error) {
+// target finds the one symbol a call addresses. When no provider can find
+// it, it returns an *unavailableError.
+func (q *query) target(p symbolParams) (*target, error) {
 	cursor := p.Path != "" || p.Line != 0 || p.Column != 0
 	switch {
 	case p.Symbol == "" && !cursor, p.Symbol != "" && cursor:
-		return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: "address the symbol by symbol, a name path, or by path, line and column, and not by both"}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: "address the symbol by symbol, a name path, or by path, line and column, and not by both"}
 	case cursor && (!filepath.IsLocal(p.Path) || p.Line < 1 || p.Column < 1):
-		return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, and a line and a column counted from 1"}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, and a line and a column counted from 1"}
 	case cursor:
 		file, at := filepath.Join(q.folder, p.Path), position{Line: p.Line - 1, Character: p.Column - 1}
 		server, err := q.serve(file)
-		if because, ok := q.unserved(err); ok {
-			return nil, &because, nil
-		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := q.present(file); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		lines, err := q.lines(server, file)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		where := fmt.Sprintf("%s:%d:%d", q.shown(file), p.Line, p.Column)
 		if at.Line >= len(lines) {
-			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, so nothing is at %s", q.shown(file), count(len(lines), "line"), where)}
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, so nothing is at %s", q.shown(file), count(len(lines), "line"), where)}
 		}
 		name := wordAt(lines[at.Line], at.Character)
 		if name == "" {
-			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: "no name is at " + where}
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: "no name is at " + where}
 		}
-		return &target{file: file, at: at, server: server, name: name}, nil, nil
+		return &target{file: file, at: at, server: server, name: name}, nil
 	}
 
 	path, name := "", p.Symbol
@@ -792,7 +805,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	}
 	want := strings.Split(name, ".")
 	if slices.Contains(want, "") || path != "" && !filepath.IsLocal(path) || path == "" && strings.Contains(p.Symbol, ":") {
-		return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not a name path: write [path:]Name.Name, with a path inside the folder", p.Symbol)}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not a name path: write [path:]Name.Name, with a path inside the folder", p.Symbol)}
 	}
 	last := want[len(want)-1]
 	matches := func(s symbol) bool { return slices.Equal(s.path, want) }
@@ -806,19 +819,16 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	if path != "" {
 		file := filepath.Join(q.folder, path)
 		server, err := q.serve(file)
-		if because, ok := q.unserved(err); ok {
-			return nil, &because, nil
-		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if !server.Offers(outlines.method, outlines.capability) {
 			because := q.lacks(server, outlines)
 			because.Reason += "; address the symbol by path, line and column"
-			return nil, &because, nil
+			return nil, &unavailableError{answer: because}
 		}
 		if found, err = q.outlineAt(server, file); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		by[file], within = server, filepath.ToSlash(path)
 	} else {
@@ -828,10 +838,10 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 		}
 		read, err := q.scan(looked, near)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if read.none != nil {
-			return nil, read.none, nil
+			return nil, &unavailableError{answer: *read.none}
 		}
 		found, by = read.symbols, read.by
 		within = "the " + count(read.files, "file") + " that mention it"
@@ -841,7 +851,7 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	if len(exact) > 1 {
 		var err error
 		if exact, err = q.distinct(exact, by); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	// A name path no outline has may name what is declared outside the
@@ -856,14 +866,14 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			t, written, passed, err = q.member(want)
 		}
 		if t != nil || err != nil {
-			return t, nil, err
+			return t, err
 		}
 		several = written
 	}
 	switch len(exact) {
 	case 0:
 		if len(several) > 0 {
-			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(several), strings.Join(several, "\n"), q.unread())}
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(several), strings.Join(several, "\n"), q.unread())}
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
 		if passed {
@@ -872,10 +882,10 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 		if inside := slices.DeleteFunc(found, func(s symbol) bool { return !near(s) }); len(inside) > 0 {
 			message += fmt.Sprintf(". Named %s inside something else:\n%s", last, q.describe(inside))
 		}
-		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: message + q.unread()}
+		return nil, &api.Error{Code: api.CodeNotFound, Message: message + q.unread()}
 	case 1:
 	default:
-		return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one with its file before the name, as path:%s, or by path, line and column:\n%s%s", name, len(exact), name, q.describe(exact), q.unread())}
+		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s names %d symbols; address one with its file before the name, as path:%s, or by path, line and column:\n%s%s", name, len(exact), name, q.describe(exact), q.unread())}
 	}
 
 	one := exact[0]
@@ -885,10 +895,10 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	if path == "" {
 		var err error
 		if server, err = q.serve(one.file); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return &target{place: one.place, server: server, name: last, declared: true}, nil, nil
+	return &target{place: one.place, server: server, name: last, declared: true}, nil
 }
 
 // distinct drops, from symbols with one name path, those their provider says

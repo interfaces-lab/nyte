@@ -95,13 +95,14 @@ func (q *query) unoffered(server *language.Server, name string) Answer {
 func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	file, server, at, because, err := q.spot(p.placeParams)
-	switch {
-	case err != nil:
-		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
+	s, err := q.spot(p.placeParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
 	}
+	if err != nil {
+		return changed{}, err
+	}
+	file, server, at := s.file, s.server, s.at
 	names := server.Operations("extract")
 	if len(names) == 0 {
 		return changed{Changes: []Change{}, Answer: q.unoffered(server, "extract")}, nil
@@ -130,13 +131,14 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
-	switch {
-	case err != nil:
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
+	if err != nil {
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
-	case len(t.server.Operations("inline")) == 0:
+	}
+	if len(t.server.Operations("inline")) == 0 {
 		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "inline")}, nil
 	}
 	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: t.server.Operation("inline"), chosen: p.chosen}, p.planParams)
@@ -145,12 +147,13 @@ func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed
 func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations("move")) == 0:
 		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "move")}, nil
 	case !t.server.Offers(refers.method, refers.capability):
@@ -184,7 +187,10 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
 	name := "signature"
 	if p.Unused {
 		name = "signature.unused"
@@ -192,8 +198,6 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	switch {
 	case err != nil:
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations(name)) == 0:
 		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "signature")}, nil
 	case !t.server.Offers(refers.method, refers.capability):

@@ -238,36 +238,39 @@ const (
 	toSome
 )
 
+type spot struct {
+	file   string
+	server *language.Server
+	at     span
+}
+
 // spot is the file and the range a call names by path, line and column.
-func (q *query) spot(p placeParams) (string, *language.Server, span, *Answer, error) {
+func (q *query) spot(p placeParams) (spot, error) {
 	if p.EndLine == 0 && p.EndColumn == 0 {
 		p.EndLine, p.EndColumn = p.Line, p.Column
 	}
 	if !filepath.IsLocal(p.Path) || p.Line < 1 || p.Column < 1 || p.EndLine < p.Line || p.EndColumn < 1 || p.EndLine == p.Line && p.EndColumn < p.Column {
-		return "", nil, span{}, nil, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, a line and a column counted from 1, and an end, when there is one, at or after them"}
+		return spot{}, &api.Error{Code: api.CodeBadRequest, Message: "give a path inside the folder, a line and a column counted from 1, and an end, when there is one, at or after them"}
 	}
 	file := filepath.Join(q.folder, p.Path)
 	server, err := q.serve(file)
-	if because, ok := q.unserved(err); ok {
-		return "", nil, span{}, &because, nil
-	}
 	if err != nil {
-		return "", nil, span{}, nil, err
+		return spot{}, err
 	}
 	if err := q.present(file); err != nil {
-		return "", nil, span{}, nil, err
+		return spot{}, err
 	}
 	lines, err := q.lines(server, file)
 	if err != nil {
-		return "", nil, span{}, nil, err
+		return spot{}, err
 	}
 	at := span{Start: position{Line: p.Line - 1, Character: p.Column - 1}, End: position{Line: p.EndLine - 1, Character: p.EndColumn - 1}}
 	for _, end := range []position{at.Start, at.End} {
 		if end.Line >= len(lines) || end.Character > units(lines[end.Line]) {
-			return "", nil, span{}, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.shown(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
+			return spot{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has %s, and nothing at %d:%d", q.shown(file), count(len(lines), "line"), end.Line+1, end.Character+1)}
 		}
 	}
-	return file, server, at, nil, nil
+	return spot{file: file, server: server, at: at}, nil
 }
 
 // where writes a range as a call gives one.
@@ -1155,13 +1158,15 @@ func rewritten(before, after string) []lineEdit {
 func (c *Code) actions(ctx context.Context, _ api.Owner, p actionsParams) (actionsResult, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	file, server, at, because, err := q.spot(p.placeParams)
-	switch {
-	case err != nil:
+	s, err := q.spot(p.placeParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return actionsResult{Actions: []Action{}, Answer: because}, nil
+	}
+	if err != nil {
 		return actionsResult{}, err
-	case because != nil:
-		return actionsResult{Actions: []Action{}, Answer: *because}, nil
-	case !server.Offers(acts.method, acts.capability):
+	}
+	file, server, at := s.file, s.server, s.at
+	if !server.Offers(acts.method, acts.capability) {
 		return actionsResult{Actions: []Action{}, Answer: q.lacks(server, acts)}, nil
 	}
 	// It is asked as it is asked to act: about a file it is shown.
@@ -1193,13 +1198,14 @@ func (c *Code) act(ctx context.Context, _ api.Owner, p actParams) (changed, erro
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	file, server, at, because, err := q.spot(p.placeParams)
-	switch {
-	case err != nil:
-		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
+	s, err := q.spot(p.placeParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
 	}
+	if err != nil {
+		return changed{}, err
+	}
+	file, server, at := s.file, s.server, s.at
 	// What follows the action is what the row says follows the operation
 	// that has its kind.
 	rows := []language.Operation{}

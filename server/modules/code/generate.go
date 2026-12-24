@@ -28,12 +28,13 @@ type (
 func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (changed, error) {
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
 	case len(t.server.Operations("implement")) == 0:
 		return changed{Changes: []Change{}, Answer: q.unoffered(t.server, "implement")}, nil
 	}
@@ -68,12 +69,12 @@ func (c *Code) generate(ctx context.Context, _ api.Owner, p generateParams) (cha
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
-	switch {
-	case err != nil:
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return changed{Changes: []Change{}, Answer: because}, nil
+	}
+	if err != nil {
 		return changed{}, err
-	case because != nil:
-		return changed{Changes: []Change{}, Answer: *because}, nil
 	}
 	names := t.server.Operations("generate")
 	row := t.server.Operation("generate." + p.What)

@@ -33,12 +33,13 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	}
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
-	t, because, err := q.target(p.symbolParams)
+	t, err := q.target(p.symbolParams)
+	if because, ok := unavailableAnswer(err); ok {
+		return renameResult{Answer: because}, nil
+	}
 	switch {
 	case err != nil:
 		return renameResult{}, err
-	case because != nil:
-		return renameResult{Answer: *because}, nil
 	case !t.server.Offers(renames.method, renames.capability):
 		return renameResult{Answer: q.lacks(t.server, renames)}, nil
 	case !t.server.Offers(refers.method, refers.capability):

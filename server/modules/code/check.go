@@ -210,7 +210,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		server, ok := readers[key]
 		if !ok {
 			server, err = q.serve(file)
-			if because, ok := q.unserved(err); ok {
+			if because, ok := unavailableAnswer(err); ok {
 				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
