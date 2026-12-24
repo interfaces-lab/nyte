@@ -195,18 +195,21 @@ func (q *query) mentioning(text string) ([]string, error) {
 // reader answers with the server at hand for a file's kind, started for the
 // first file of the kind it is asked for. It is nil when none serves it.
 func (q *query) reader() func(file string) (*language.Server, error) {
-	var readers []*language.Server
+	readers := map[language.ProviderKey]*language.Server{}
 	return func(file string) (*language.Server, error) {
-		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
-		if at >= 0 {
-			return readers[at], nil
+		key, err := q.providerKey(file)
+		if err != nil {
+			return nil, err
+		}
+		if server, ok := readers[key]; ok {
+			return server, nil
 		}
 		server, err := q.serve(file)
 		if _, ok := q.unserved(err); ok {
 			return nil, nil
 		}
 		if err == nil {
-			readers = append(readers, server)
+			readers[key] = server
 		}
 		return server, err
 	}

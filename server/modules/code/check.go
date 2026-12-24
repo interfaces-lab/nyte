@@ -186,41 +186,43 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		server *language.Server
 	}
 	var (
-		readers  []*language.Server
-		taken    []int
+		readers  = map[language.ProviderKey]*language.Server{}
+		taken    = map[language.ProviderKey]int{}
 		asks     []asked
-		unserved = map[string]Answer{}
+		unserved = map[language.ProviderKey]Answer{}
 		unread   = map[string][]string{}
 	)
 	for _, file := range files {
-		row := language.Named(file)
-		if row == "" {
+		if language.Named(file) == "" {
 			if !q.own.covers(file) {
 				unread["no language server serves it"] = append(unread["no language server serves it"], file)
 			}
 			continue
 		}
-		if because, ok := unserved[row]; ok {
+		key, err := q.providerKey(file)
+		if err != nil {
+			return checkResult{}, err
+		}
+		if because, ok := unserved[key]; ok {
 			unread[because.Reason] = append(unread[because.Reason], file)
 			continue
 		}
-		at := slices.IndexFunc(readers, func(s *language.Server) bool { return s.Language(file) != "" && s.Within(file) })
-		if at < 0 {
-			server, err := q.serve(file)
+		server, ok := readers[key]
+		if !ok {
+			server, err = q.serve(file)
 			if because, ok := q.unserved(err); ok {
-				unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+				unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 				continue
 			}
 			if err != nil {
 				return checkResult{}, err
 			}
-			at, readers, taken = len(readers), append(readers, server), append(taken, 0)
+			readers[key] = server
 		}
-		server := readers[at]
 		switch {
 		case !server.Checks():
 			because := q.lacks(server, checks)
-			unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
+			unserved[key], unread[because.Reason] = because, append(unread[because.Reason], file)
 		case !server.Pulls(file) && !server.Tells():
 			// What a server doesn't check is outside every scope but one
 			// that names it.
@@ -228,11 +230,11 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 				why := server.Name() + " doesn't check a file of this kind"
 				unread[why] = append(unread[why], file)
 			}
-		case taken[at] >= checkLimit:
+		case taken[key] >= checkLimit:
 			why := fmt.Sprintf("over the %d files a call checks with %s", checkLimit, server.Name())
 			unread[why] = append(unread[why], file)
 		default:
-			taken[at]++
+			taken[key]++
 			asks = append(asks, asked{file, server})
 		}
 	}
@@ -455,11 +457,11 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 	// With nothing checked for one reason a provider gave, the provider is
 	// what the answer is about.
-	if len(asks) == 0 && len(unserved) == 1 && len(q.gaps) == 1 && len(result.Checkers) == 0 {
-		for _, because := range unserved {
+	if len(asks) == 0 && len(q.gaps) == 1 && len(result.Checkers) == 0 {
+		if because, ok := singleUnserved(unserved); ok {
 			result.Answer = q.unavailable(because.Provider, because.Reason)
+			return result, nil
 		}
-		return result, nil
 	}
 	provider := ""
 	if len(result.Checkers) == 1 {

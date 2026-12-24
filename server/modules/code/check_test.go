@@ -441,3 +441,31 @@ func TestAnAnswerListsEveryFileThatWhatItLeftUncheckedOnlyCounts(t *testing.T) {
 		t.Error("the same check listed what it left otherwise the second time")
 	}
 }
+
+func TestProviderFailureInOnePackageDoesNotSkipSiblingPackage(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"a/package.json":        "{}\n",
+		"a/a.ts":                "const a = 1\n",
+		"b/package.json":        "{}\n",
+		"b/b.ts":                "use gone\n",
+		"py/pyproject.toml":     "",
+		"py/a.py":               "def ok\n",
+		"py/sub/pyproject.toml": "",
+		"py/sub/b.py":           "use gone\n",
+	})
+	lsptest.Install(t, filepath.Join(dir, "a"), "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
+	lsptest.Install(t, filepath.Join(dir, "b"), "typescript-language-server")
+	lsptest.Install(t, filepath.Join(dir, "py"), "basedpyright-langserver", "NYTE_TEST_LACKS=diagnosticProvider")
+	lsptest.Install(t, filepath.Join(dir, "py", "sub"), "basedpyright-langserver")
+	owner := nytetest.New(t).Owner()
+
+	ts := owner.Call("code.check", params{"folder": dir, "paths": []string{"a", "b"}}).Decode[checked]("")
+	if !slices.Equal(ts.found(), []string{"b/b.ts:1:5 error fake undefined: undefined: gone | use gone"}) || !slices.Equal(ts.Checkers, []code.Checker{{Name: "typescript", Files: 1}}) || ts.Answer.State != code.Partial {
+		t.Fatalf("checking sibling ts packages answered %+v, want b/b.ts checked with error and a/a.ts unchecked", ts)
+	}
+	py := owner.Call("code.check", params{"folder": dir, "paths": []string{"py"}}).Decode[checked]("")
+	if !slices.Equal(py.found(), []string{"py/sub/b.py:1:5 error fake undefined: undefined: gone | use gone"}) || !slices.Equal(py.Checkers, []code.Checker{{Name: "pyright", Files: 1}}) || py.Answer.State != code.Partial {
+		t.Fatalf("checking nested py packages answered %+v, want py/sub/b.py checked with error and py/a.py unchecked", py)
+	}
+}

@@ -157,31 +157,35 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		server *language.Server
 	}
 	var (
-		readers  []*language.Server
+		order    []*language.Server
+		readers  = map[language.ProviderKey]*language.Server{}
 		asks     []asked
 		by       = map[*language.Server][]string{}
-		unserved = map[string]Answer{}
+		unserved = map[language.ProviderKey]Answer{}
 		unread   = map[string][]string{}
 	)
 	for _, file := range files {
-		row := language.Named(file)
-		if row == "" {
+		if language.Named(file) == "" {
 			if given[file] {
 				unread["no language server serves it"] = append(unread["no language server serves it"], file)
 			}
 			continue
 		}
+		key, err := q.providerKey(file)
+		if err != nil {
+			return changed{}, err
+		}
 		// What a provider doesn't do it for is outside every scope but one
 		// that names it.
-		if because, ok := unserved[row]; ok {
+		if because, ok := unserved[key]; ok {
 			if given[file] {
 				unread[because.Reason] = append(unread[because.Reason], file)
 			}
 			continue
 		}
-		at := slices.IndexFunc(readers, func(server *language.Server) bool { return server.Language(file) != "" && server.Within(file) })
-		if at < 0 {
-			server, err := q.serve(file)
+		server, ok := readers[key]
+		if !ok {
+			server, err = q.serve(file)
 			because, missing := q.unserved(err)
 			if err != nil && !missing {
 				return changed{}, err
@@ -190,14 +194,13 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 				because, missing = q.unoffered(server, s.name), true
 			}
 			if missing {
-				if unserved[row] = because; given[file] {
+				if unserved[key] = because; given[file] {
 					unread[because.Reason] = append(unread[because.Reason], file)
 				}
 				continue
 			}
-			at, readers = len(readers), append(readers, server)
+			readers[key], order = server, append(order, server)
 		}
-		server := readers[at]
 		switch {
 		case s.fits != nil && !s.fits(server, file):
 			if given[file] {
@@ -219,17 +222,15 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 	result := changed{Changes: []Change{}}
 	if len(asks) == 0 {
 		result.Answer = q.unavailable("", fmt.Sprintf("no file in the paths is one a language server has %s for", s.name))
-		if len(unserved) == 1 {
-			for _, because := range unserved {
-				result.Answer = q.unavailable(because.Provider, because.Reason)
-			}
+		if because, ok := singleUnserved(unserved); ok {
+			result.Answer = q.unavailable(because.Provider, because.Reason)
 		} else if len(q.gaps) > 0 {
 			result.Answer = q.answer("", "no file")
 		}
 		return result, nil
 	}
 
-	for _, server := range readers {
+	for _, server := range order {
 		if err := server.Show(by[server]...); err != nil {
 			return changed{}, err
 		}

@@ -674,23 +674,22 @@ func (l *Language) status(ctx context.Context, _ api.Owner, p fileParams) (statu
 	return answer, nil
 }
 
-func (l *Language) serving(ctx context.Context, t target) (in *instance, release func(), err error) {
-	var (
-		s            *server
-		argv, wanted []string
-		root, first  string
-	)
+func resolve(t target) (s *server, root string, argv []string, first string, wanted []string) {
 	for each := range t.servers() {
 		if first == "" {
 			first = each.name
 		}
 		root = t.root(each)
 		if found, ok := each.find(t, root); ok {
-			s, argv = each, found
-			break
+			return each, root, found, first, wanted
 		}
 		wanted = append(wanted, each.wanted())
 	}
+	return nil, "", nil, first, wanted
+}
+
+func (l *Language) serving(ctx context.Context, t target) (in *instance, release func(), err error) {
+	s, root, argv, first, wanted := resolve(t)
 	switch {
 	case s == nil && wanted == nil:
 		return nil, nil, &UnservedError{State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}}
