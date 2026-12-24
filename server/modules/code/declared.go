@@ -548,8 +548,18 @@ func (k *checking) command(p *part, paths string) error {
 	ending := func() string {
 		text := strings.TrimSpace(exit.Output)
 		if row.Reader == "" || row.Reader == "lines" {
-			all, _ := os.ReadFile(printed) //nolint:gosec // G304: the file the command's output was kept in.
-			text = strings.TrimSpace(string(all))
+			f, err := os.Open(printed) //nolint:gosec // G304: the file the command's output was kept in.
+			if err == nil {
+				defer func() { _ = f.Close() }()
+				const tailLimit = 64 << 10
+				if info, err := f.Stat(); err == nil && info.Size() > tailLimit {
+					_, _ = f.Seek(info.Size()-tailLimit, io.SeekStart)
+				}
+				all, _ := io.ReadAll(io.LimitReader(f, tailLimit))
+				text = strings.TrimSpace(string(all))
+			} else {
+				text = ""
+			}
 		}
 		lines := strings.Split(strings.ReplaceAll(text, tmp, "{tmp}"), "\n")
 		return lines[len(lines)-1]
@@ -584,9 +594,25 @@ func (k *checking) command(p *part, paths string) error {
 		p.failure = fmt.Sprintf("wrote no report; it exited %d", exit.Code)
 		return nil
 	}
-	read, err := reportReaders[row.Reader](io.LimitReader(report, reportLimit), row)
+	if info, err := report.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > reportLimit {
+		_ = report.Close()
+		p.failure = fmt.Sprintf("its report is over %d MiB", reportLimit>>20)
+		return nil
+	}
+	limited := &io.LimitedReader{R: report, N: reportLimit}
+	read, err := reportReaders[row.Reader](limited, row)
+	var truncated bool
+	if err == nil && limited.N == 0 {
+		var extra [1]byte
+		if n, _ := report.Read(extra[:]); n > 0 {
+			truncated = true
+		}
+	}
 	_ = report.Close()
 	switch {
+	case truncated:
+		p.failure = fmt.Sprintf("its report is over %d MiB", reportLimit>>20)
+		return nil
 	case err != nil:
 		p.failure = fmt.Sprintf("its output can't be read as %s: %s; it exited %d", row.Reader, brief(strings.TrimPrefix(err.Error(), "jsontext: ")), exit.Code)
 		if last := ending(); row.Reader != "lines" && last != "" {

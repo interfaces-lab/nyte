@@ -1,6 +1,9 @@
 package code_test
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -105,4 +108,51 @@ func TestDeclaredCheckDoesNotDropIneligibleOrUntrustedUnsavedFiles(t *testing.T)
 			t.Fatalf("checking unsaved x.txt in untrusted folder answered %+v, want partial with %+v", got.Answer, want)
 		}
 	})
+}
+
+func TestTruncatedLinesReportIsNotComplete(t *testing.T) {
+	t.Parallel()
+	reportDir := t.TempDir()
+	reportPath := filepath.Join(reportDir, "big.out")
+	f, err := os.Create(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := bytes.Repeat([]byte("a\n"), 32<<10) // 64 KiB
+	for range 1024 {
+		if _, err := f.Write(chunk); err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.WriteString("x.txt:1: missed\n"); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := tree(t, map[string]string{
+		"x.txt": "hello\n",
+		".nyte/code.json": `{
+			"version": 1,
+			"checkers": [
+				{
+					"name": "huge",
+					"files": ["*.txt"],
+					"command": "cat '` + reportPath + `'",
+					"reader": "lines"
+				}
+			]
+		}`,
+	})
+	owner := nytetest.New(t).Owner()
+	owner.Call("workspace.trust", params{"folder": dir, "trusted": true}).AssertOK()
+
+	got := owner.Call("code.check", params{"folder": dir, "paths": []string{"x.txt"}}).Decode[checked]("")
+	want := []code.Unchecked{{What: "huge", Why: "its report is over 64 MiB", Files: []string{"x.txt"}}}
+	if got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, want, code.Unchecked.Same) {
+		t.Fatalf("checking x.txt with >64 MiB lines report answered %+v, want partial with %+v", got.Answer, want)
+	}
 }
