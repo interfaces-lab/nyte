@@ -124,7 +124,7 @@ cd ~/nyte-scratch/codebench
 bin/codebench -selfcheck -repo ~/Developer/nyte
 ```
 
-The agent's build goes beside `nyte`, where the server looks for it, and nothing is written into the checkout. The selfcheck of all 27 tasks takes about three minutes. From a terminal, run both arms on both models and read the comparison. One variant label pairs the arms:
+The agent's build goes beside `nyte`, where the server looks for it, and nothing is written into the checkout. The selfcheck of all 27 tasks takes two to three minutes. From a terminal, run both arms on both models and read the comparison. One variant label pairs the arms:
 
 ```sh
 bin/codebench -nyte bin/nyte -repo ~/Developer/nyte -variant <label> -out ~/nyte-scratch/codebench.jsonl
