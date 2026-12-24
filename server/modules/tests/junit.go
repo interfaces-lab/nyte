@@ -2,6 +2,7 @@ package tests
 
 import (
 	"encoding/xml"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -51,6 +52,9 @@ func readJUnit(in io.Reader, src source) (report, error) {
 			return report{}, err
 		}
 		if start, ok := token.(xml.StartElement); ok {
+			if start.Name.Local != "testsuites" && start.Name.Local != "testsuite" {
+				return report{}, fmt.Errorf("it is not JUnit: it begins with %s, not testsuites or testsuite", start.Name.Local)
+			}
 			if err := doc.DecodeElement(&top, &start); err != nil {
 				return report{}, err
 			}
@@ -89,7 +93,7 @@ func readJUnit(in io.Reader, src source) (report, error) {
 			switch {
 			case failed != nil:
 				f := failure{kind: Test, suite: in, name: name, file: in, line: c.Line, message: lines(failed.Text)}
-				if f.message == nil {
+				if len(f.message) == 0 {
 					f.message = lines(failed.Message)
 				}
 				if file, line, column, ok := src.place(failed.Text + "\n" + failed.Message); ok {
