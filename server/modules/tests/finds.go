@@ -56,9 +56,10 @@ var (
 
 // scriptCall matches the call of one of names up to its bracket, with the
 // modifiers given and tables that make tests of rows, as test.only(,
-// test.skipIf( and test.each` are.
+// test.skipIf( and test.each` are, or up to the types it is given, as
+// test.each<Row>([ has them.
 func scriptCall(names, modifiers string) string {
-	return `(?:^|[^\w$.])(?:` + names + `)(?:\.(?:` + modifiers + `|(?P<table>each|for)))*` + "[(`]"
+	return `(?:^|[^\w$.])(?:` + names + `)(?:\.(?:` + modifiers + `|(?P<table>each|for)))*` + "[(<`]"
 }
 
 // finds is how the row's tests are found. A row a repository declares under
@@ -250,9 +251,23 @@ func (b *blanked) after(at int) int {
 	return at
 }
 
-// closed is the offset after the bracket that closes the one at open.
+// closed is the offset after the bracket that closes the one at open. An
+// angle bracket closes at the one that matches it, past the arrows of types.
 func (b *blanked) closed(open int) int {
 	depth := 0
+	if b.code[open] == '<' {
+		for at := open; at < len(b.code); at++ {
+			switch c := b.code[at]; {
+			case c == '<':
+				depth++
+			case c == '>' && b.code[at-1] != '=':
+				if depth--; depth == 0 {
+					return at + 1
+				}
+			}
+		}
+		return len(b.code)
+	}
 	for at := open; at < len(b.code); at++ {
 		switch b.code[at] {
 		case '(', '[', '{':

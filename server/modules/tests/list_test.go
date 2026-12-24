@@ -99,7 +99,7 @@ func TestTheTestsOfAGoFileAreItsFunctionsThatGoTestRunsWithTheirLines(t *testing
 
 	// A file with no tests by its name runs all the same, as its package.
 	other := owner.Call("tests.list", params{"folder": dir, "path": "shop/price.go"}).Decode[listed]("")
-	if other.Runner != "go" || len(other.Tests) != 0 || other.Run != "" || other.Answer.State != code.Complete {
+	if other.Runner != "go" || len(other.Tests) != 0 || other.Run != "" || other.Answer.State != code.Complete || other.Answer.Checked != "" {
 		t.Errorf("a file that holds no tests answers %+v, want none, complete", other)
 	}
 	owner.Call("tests.list", params{"folder": dir, "path": "shop"}).AssertCode(api.CodeBadRequest)
@@ -152,6 +152,8 @@ describe(name, () => {
 test.each([1, 2])("each %i", (n) => {});
 test.skipIf(process.env.CI && /["(]/.test("x"))("skipped if", () => {});
 test.todo("later");
+test.each<[string, () => void]>([["a", run]])("typed %s", () => {});
+test<{ go: () => void }>("typed", () => {});
 // test("commented", () => {});
 const text = ` + "`test(\"in a string\", () => {});`" + `;
 /x/.test("not a test");
@@ -178,8 +180,9 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 		gaps := []string{
 			file + " lines 24, 25, 26 (its name is computed when the file runs)",
 			file + ":28 (a group it is in has a name that is computed when the file runs)",
-			file + ":30 (its tests are named from a table when the file runs)",
+			file + " lines 30, 33 (its tests are named from a table when the file runs)",
 		}
+		slices.Sort(gaps)
 		// vitest has another text between the names.
 		if runner == "vitest" {
 			for i := range want {
@@ -195,7 +198,7 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 		if runner != "node" {
 			want = append(want, "31-31 skipped if ^skipped if$")
 		}
-		differ(t, "the tests of "+file, declares(got.Tests), append(want, "32-32 later ^later$"))
+		differ(t, "the tests of "+file, declares(got.Tests), append(want, "32-32 later ^later$", "34-34 typed ^typed$"))
 		left := unchecked(got.Answer)
 		slices.Sort(left)
 		differ(t, "what is not listed of "+file, left, gaps)
@@ -301,10 +304,10 @@ func TestCancelingARunThatIsFollowedEndsEverythingItStarted(t *testing.T) {
 	dir, fifo := waiting(t)
 	app := nytetest.New(t)
 	running := app.Owner().Watch("tests.follow", params{"folder": dir})
+	pids := started(t, fifo)
 	if first := running.Next().Decode[tests.Progress](""); first.Runner != "script" || first.Each {
 		t.Errorf("the first event is %+v, want the script, which says nothing until it ends", first)
 	}
-	pids := started(t, fifo)
 	running.Cancel()
 	running.End().AssertCode(api.CodeCanceled)
 	gone(t, app, "tests.follow", pids)
