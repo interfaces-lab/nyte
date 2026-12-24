@@ -1,10 +1,14 @@
 package code_test
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -53,5 +57,44 @@ func TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt(t *testing.T) {
 	search := owner.Call("code.symbols", params{"folder": dir, "query": "file.read"}).Decode[listed]("")
 	if len(search.Symbols) != 1 || search.Symbols[0] != outline.Symbols[2] {
 		t.Errorf("the symbols with file.read in their name are %+v, want %+v alone", search.Symbols, outline.Symbols[2])
+	}
+}
+
+func TestScanBatchesShownFiles(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"tsconfig.json": "{}\n"}
+	for i := range 105 {
+		files[fmt.Sprintf("f%03d.ts", i)] = fmt.Sprintf("def Target%03d\n", i)
+	}
+	dir := tree(t, files)
+	asked := filepath.Join(t.TempDir(), "asked")
+	lsptest.Install(t, dir, "tsc", "NYTE_TEST_ASKED="+asked)
+	owner := nytetest.New(t).Owner()
+
+	got := owner.Call("code.symbols", params{"folder": dir, "query": "Target"}).Decode[listed]("")
+	if got.Answer.State != code.Complete || len(got.Symbols) != 105 {
+		t.Fatalf("symbols Target answered %+v with %d rows, want complete with 105", got.Answer, len(got.Symbols))
+	}
+	log, err := os.ReadFile(asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]bool{}
+	peak := 0
+	for line := range strings.Lines(string(log)) {
+		method, file, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		switch method {
+		case "textDocument/didOpen":
+			open[file] = true
+			peak = max(peak, len(open))
+		case "textDocument/didClose":
+			delete(open, file)
+		}
+	}
+	if peak == 0 || peak > 100 {
+		t.Fatalf("peak simultaneously open files during scan = %d, want 1..100", peak)
 	}
 }
