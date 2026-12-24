@@ -31,10 +31,10 @@ export interface CodeReport {
     readonly eachFile: Readonly<Record<string, number>>;
     readonly once: Readonly<Record<string, number>>;
   };
-  readonly footprintMB?: {
+  readonly footprintMB: {
     readonly before: number;
-    readonly stopped: number;
-    readonly ended: number;
+    readonly stopped?: number;
+    readonly ended?: number;
   };
 }
 
@@ -292,18 +292,18 @@ export async function codeSession(
     );
     await read(`codeBench.named("Clear Coverage").click()`);
 
-    if (
-      !(await read<boolean>(
-        `codeBench.texts("footer button").some((one) => one.startsWith("Debug"))`,
-      ))
-    ) {
-      return { seen, open };
-    }
     const pid = await rendererPid(app, page);
     const megabytes = async (): Promise<number> =>
       Math.round(((await footprint(pid)) ?? 0) / 104_857.6) / 10;
     const before = await megabytes();
 
+    if (
+      !(await read<boolean>(
+        `codeBench.texts("footer button").some((one) => one.startsWith("Debug"))`,
+      ))
+    ) {
+      return { seen, open, footprintMB: { before } };
+    }
     await showFile("shop/price.go", "func Total");
     await read(
       `codeBench.cell(17).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true }))`,
@@ -437,10 +437,10 @@ export function codeLines({ seen, open, footprintMB }: CodeReport): readonly str
     "tests and the debugger in Nyte Code:",
     ...seen.slice(1).map(({ step, shows }) => `  ${step}: ${shows}`),
     `  opening a file: ${JSON.stringify(open.ms)}; for each ${JSON.stringify(open.eachFile)}; once ${JSON.stringify(open.once)}`,
-    ...(footprintMB === undefined
-      ? []
-      : [
-          `  window's footprint: ${String(footprintMB.before)} MB before, ${String(footprintMB.stopped)} MB with a program stopped, ${String(footprintMB.ended)} MB once it ended`,
-        ]),
+    `  window's footprint: ${String(footprintMB.before)} MB${
+      footprintMB.stopped === undefined
+        ? ""
+        : `, ${String(footprintMB.stopped)} MB with a program stopped, ${String(footprintMB.ended)} MB once it ended`
+    }`,
   ];
 }
