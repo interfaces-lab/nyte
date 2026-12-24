@@ -122,7 +122,7 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 			{Name: "speed", Kind: "enum", Options: []string{"slow", "fast"}, Error: "not given"},
 		}}), "unavailable: gopls refuses --input interface: Reader names 2 things, one of: io.Reader, bufio.Reader; gopls needs --input speed=slow|fast; nothing changed\n"},
 	} {
-		if got := tc.edit.declined(tc.result); got != tc.want {
+		if got := tc.edit.declined(tc.result, ""); got != tc.want {
 			t.Errorf("an unavailable %s prints\n%s\nwant\n%s", tc.edit.cmd.Name(), got, tc.want)
 		}
 	}
@@ -138,17 +138,111 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 3 actions at a.go:1:1 that match; name one by kind, and by title where several have the kind"},
 	}
 	want := "refactor.extract.variable: Extract variable\nrefactor.extract.variable-all: Extract 2 occurrences of x\nrefactor.move: Move it (disabled: it stays); needs --input to=<FILE>; takes --input depth=<VALUE> (how deep)\nunavailable: gopls offers 3 actions at a.go:1:1 that match; --kind <KIND> takes one of the rows above; nothing changed\n"
-	if got := act.declined(several); got != want {
+	if got := act.declined(several, ""); got != want {
 		t.Errorf("an edit with several actions to take prints\n%s\nwant\n%s", got, want)
 	}
 	several.Actions[1].Kind = "refactor.extract.variable"
-	if got, want := act.declined(several), "; --kind <KIND> takes one of the rows above, with --title <TITLE> where several have the kind; nothing changed\n"; !strings.HasSuffix(got, want) {
+	if got, want := act.declined(several, ""), "; --kind <KIND> takes one of the rows above, with --title <TITLE> where several have the kind; nothing changed\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("an edit with two actions of one kind prints\n%s\nwant it to end\n%s", got, want)
 	}
 
 	// What the provider or the engine says is printed as it is.
 	refused := codeResult{Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls: adding new parameters is currently unsupported"}}
-	if got, want := move.declined(refused), "unavailable: gopls: adding new parameters is currently unsupported; nothing changed\n"; got != want {
+	if got, want := move.declined(refused, ""), "unavailable: gopls: adding new parameters is currently unsupported; nothing changed\n"; got != want {
 		t.Errorf("a refusal prints %q, want %q", got, want)
+	}
+}
+
+func TestSeveralFixesAreToldApartByTitleAndAnOptionOfAnotherNameIsNamed(t *testing.T) {
+	t.Parallel()
+
+	e := &env{}
+	fix, implement := &codeEdit{cmd: e.fixCommand()}, &codeEdit{cmd: e.implementCommand()}
+
+	// Fixes have one kind, so a title takes one. What each fixes is said
+	// only where they are for different findings.
+	several := codeResult{
+		Actions: []codeRow{
+			{Kind: "quickfix", Title: "Convert single rune to string", Fixes: "conversion from int to string yields a string of one rune"},
+			{Kind: "quickfix", Title: "Format number as decimal", Fixes: "conversion from int to string yields a string of one rune"},
+		},
+		Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls offers 2 actions at a.go:31:9, for stringintconv: conversion; from int that match; name one by kind, and by title where several have the kind"},
+	}
+	want := "quickfix: Convert single rune to string\nquickfix: Format number as decimal\nunavailable: gopls offers 2 actions at a.go:31:9, for stringintconv: conversion; from int that match; --title <TITLE> takes one of the rows above; nothing changed\n"
+	if got := fix.declined(several, ""); got != want {
+		t.Errorf("two fixes for one finding print\n%s\nwant\n%s", got, want)
+	}
+	several.Actions[0].Fixes = "unneeded: len(xs)\nand more"
+	want = "quickfix: Convert single rune to string; fixes: unneeded: len(xs)\nquickfix: Format number as decimal; fixes: conversion from int to string yields a string of one rune\n"
+	if got := fix.declined(several, "; .nyte/code.json declares how gopls starts, not used: the folder is not trusted"); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "; nothing changed; .nyte/code.json declares how gopls starts, not used: the folder is not trusted\n") {
+		t.Errorf("two fixes for two findings in a folder whose declaration was not used print\n%s\nwant rows that start\n%s", got, want)
+	}
+
+	asked := codeResult{
+		Inputs: []codeInput{
+			{Name: "interface", Kind: "lazyEnum", Required: true, Error: "not given"},
+			{Name: "type_arguments", Description: "a type for each type parameter", Required: true, Error: "not given"},
+		},
+		Answer: codeAnswer{State: "unavailable", Provider: "gopls"},
+	}
+	want = "unavailable: gopls needs --interface <INTERFACE>; gopls needs --type-argument <TYPE> (a type for each type parameter); nothing changed\n"
+	if got := implement.declined(asked, ""); got != want {
+		t.Errorf("an implement that lacks its interface and its type arguments prints\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestDependenciesAreRowsAtThePlaceEachIsToBeChangedOrIsReached(t *testing.T) {
+	t.Parallel()
+
+	s := codeScope{folder: "/repo", cwd: "/repo/cmd"}
+	r := codeResult{
+		raw: []byte(`{"manifest":"go.mod","upgrades":[{"path":"go.mod","line":6,"column":2,"text":"golang.org/x/sync v0.1.0","module":"golang.org/x/sync","version":"v0.1.0","latest":"v0.25.0"}],"vulnerabilities":[
+			{"id":"GO-2021-0113","aliases":["CVE-2021-38561"],"summary":"Out-of-bounds read","module":"golang.org/x/text","version":"v0.3.0","fixed":"v0.3.7","reach":"called","calls":"golang.org/x/text/language.ParseAcceptLanguage","at":{"path":"cmd/main.go","line":11,"column":46,"text":"tags := language.ParseAcceptLanguage(a)"}},
+			{"id":"GO-2022-1059","summary":"Denial of service","module":"golang.org/x/text","version":"v0.3.0","fixed":"v0.3.8","reach":"imported"},
+			{"id":"GO-2023-0001","summary":"No fix yet","module":"example.com/old","version":"v1.0.0","reach":"required"}]}`),
+		Answer: codeAnswer{State: "partial", Unchecked: []codeUnchecked{{What: "upgrades", Why: "gopls said nothing of some"}}},
+	}
+	q, err := s.dependencies(&r, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `../go.mod:6:2 upgrade golang.org/x/sync v0.1.0 to v0.25.0
+main.go:11:46 vulnerability GO-2021-0113 golang.org/x/text v0.3.0, fixed in v0.3.7, reaches golang.org/x/text/language.ParseAcceptLanguage: Out-of-bounds read
+../go.mod vulnerability GO-2022-1059 golang.org/x/text v0.3.0, fixed in v0.3.8, imported and not called: Denial of service
+../go.mod vulnerability GO-2023-0001 example.com/old v1.0.0, no version fixes it, required and not imported: No fix yet
+partial: 1 upgrade, 3 vulnerabilities in ../go.mod; not checked: upgrades (gopls said nothing of some)
+`
+	if got := q.text(r, rowLimit); got != want {
+		t.Errorf("dependencies print\n%s\nwant\n%s", got, want)
+	}
+
+	// Only the kind asked for is counted, and one row is not counted in the plural.
+	r = codeResult{raw: []byte(`{"manifest":"go.mod","upgrades":[],"vulnerabilities":[{"id":"GO-1","summary":"Weak","module":"m","version":"v1","reach":"required"}]}`), Answer: codeAnswer{State: "complete"}}
+	if q, err = s.dependencies(&r, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := q.text(r, rowLimit), "../go.mod vulnerability GO-1 m v1, no version fixes it, required and not imported: Weak\ncomplete: 1 vulnerability in ../go.mod\n"; got != want {
+		t.Errorf("the vulnerabilities alone print\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAFindingIsNamedByItsCheckerWhereItHasNoSource(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		row  codeRow
+		want string
+	}{
+		{codeRow{Source: "ts", Code: "2554", Checkers: []string{"typescript"}}, "ts(2554)"},
+		{codeRow{Source: "oxlint", Code: "no-unused-vars", Checkers: []string{"oxlint"}}, "oxlint(no-unused-vars)"},
+		{codeRow{Source: "printf", Code: "printf", Checkers: []string{"gopls"}}, "printf"},
+		{codeRow{Checkers: []string{"gate"}}, "gate"},
+		{codeRow{Code: "E1", Checkers: []string{"gate", "notes"}}, "gate+notes(E1)"},
+		{codeRow{Code: "E1"}, "E1"},
+		{codeRow{}, ""},
+	} {
+		if got := checkerName(tc.row); got != tc.want {
+			t.Errorf("checkerName(%+v) = %q, want %q", tc.row, got, tc.want)
+		}
 	}
 }

@@ -37,7 +37,9 @@ Runners: go test for a folder with go.mod; vitest, bun test and node --test
 for a package.json whose test script starts them. Any other test script runs
 as it is written, and its results are not read: the answer is partial, with
 its exit code and the end of its output. Commands get the environment a
-chat's shell command gets.
+chat's shell command gets. A folder's .nyte/code.json may declare runners of
+its own and the packages that have no tests, which the last line names as
+no tests in <PATH>. It is used once the folder is trusted.
 
 A row is printed for each test that failed, <PATH>:<LINE> <NAME>: <MESSAGE>,
 for each build error, <PATH>:<LINE>:<COLUMN> build: <MESSAGE>, and for each
@@ -95,6 +97,7 @@ type testResult struct {
 		Cut    int    `json:"cut"`
 	} `json:"runs"`
 	Unserved []string `json:"unserved"`
+	Untested []string `json:"untested"`
 	Coverage []struct {
 		Path    string `json:"path"`
 		Covered int    `json:"covered"`
@@ -454,6 +457,12 @@ func (r testResult) text(s codeScope, asked testAsked) string {
 		out.WriteString("; no runner for " + s.shown(r.Unserved[0]))
 		if len(r.Unserved) > 1 {
 			out.WriteString(" and " + strconv.Itoa(len(r.Unserved)-1) + " more")
+		}
+	}
+	if len(r.Untested) > 0 {
+		out.WriteString("; no tests in " + s.shown(r.Untested[0]))
+		if len(r.Untested) > 1 {
+			out.WriteString(" and " + strconv.Itoa(len(r.Untested)-1) + " more")
 		}
 	}
 	if len(rows) > asked.limit {
