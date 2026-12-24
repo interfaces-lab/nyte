@@ -1,0 +1,151 @@
+What nyte code answers for each task, asked without a model by `codebench -ask`
+on the build bea9a5e7616e of nyte, in a trusted copy with the declaration e261c4179ab8.
+An exit code is 0 complete, 3 errors found, 4 partial, 5 unavailable, 2 misused, 1 failed.
+
+go-refs: base go question, expected: helps
+  $ nyte code refs server/internal/tree/tree.go:Tree.End --all
+    exit 0: complete: 12 references in 10 files under .
+  the rows name 12 of the truth's 12 places, and 0 other places in the copy
+
+go-impls: base go question, expected: helps
+  $ nyte code impls server/store/store.go:Reader --all
+    exit 4: partial: 4 implementations in 2 files under .; not checked: server/cli/dup_linux.go and 7 more (not loaded by gopls)
+  the rows name 4 of the truth's 4 places, and 0 other places in the copy
+
+go-rename: base go change, expected: helps
+  $ nyte code rename server/store/store.go:Store.Read View
+    exit 0: complete: 36 edits in 29 files made
+  the task's check passes on what the commands left
+
+go-param: base go change, expected: helps
+  $ nyte code signature server/internal/tree/ledger.go:OpenLedger --remove grace
+    exit 0: complete: 7 edits in 5 files made
+  the task's check passes on what the commands left
+
+go-local: base go change, expected: nothing
+  nothing is asked
+
+ts-refs: base ts question, expected: even
+  $ nyte code refs packages/sdk/src/server/extensions.ts:extensionHost --all
+    exit 0: complete: 21 references in 8 files under .
+  the rows name 21 of the truth's 21 places, and 0 other places in the copy
+
+ts-callers: base ts question, expected: helps
+  $ nyte code calls packages/sdk/src/server/client.ts:connect --all
+    exit 0: complete: 35 calls in 9 files under .
+  the rows name 35 of the truth's 35 places, and 0 other places in the copy
+
+ts-rename: base ts change, expected: helps
+  $ nyte code rename packages/sdk/src/server/client.ts:first firstEvent
+    exit 0: complete: 19 edits in 7 files made
+  the task's check passes on what the commands left
+
+ts-move: base ts change, expected: cannot
+  $ nyte code move packages/agent/src/read.ts:toolInput --to packages/agent/src/extensions/input.ts
+    exit 5: unavailable: typescript has no move: it declares 5 kinds of code action (quickfix, source.organizeImports.ts, source.removeUnusedImports.ts, source.sortImports.ts, source.fixAll.ts), and none is known to do it; nothing changed
+  the task's check fails on what the commands left: packages/agent/src/extensions/input.ts exports no function toolInput
+
+ts-key: base ts question, expected: nothing
+  nothing is asked
+
+go-callers: hard go question, expected: helps
+  $ nyte code calls server/api/api.go:Registry.Call --all
+    exit 0: complete: 12 calls in 5 files under .
+  the rows name 12 of the truth's 12 places, and 0 other places in the copy
+
+go-closers: hard go question, expected: helps
+  $ nyte code impls io.Closer --all
+    exit 4: partial: 24 implementations in 20 files under .; 316 more outside it, which --outside lists; not checked: server/cli/dup_linux.go and 7 more (not loaded by gopls)
+  the rows name 15 of the truth's 15 places, and 9 other places in the copy
+
+go-chain: hard go question, expected: helps
+  $ nyte code calls server/store/inbox.go:Dequeue --all
+    exit 0: complete: 4 calls in 3 files under .
+  $ nyte code calls server/chats/inbox.go:land --all
+    exit 0: complete: 4 calls in 2 files under .
+  $ nyte code calls server/chats/subagents.go:Chats.AwaitSubagent --all
+    exit 0: complete: 1 call under .
+  $ nyte code calls server/store/inbox.go:Withdraw --all
+    exit 0: complete: 3 calls in 3 files under .
+  $ nyte code calls server/store/inbox.go:TakeBack --all
+    exit 0: complete: 3 calls in 2 files under .
+  the rows name 0 of the truth's 11 places, and 15 other places in the copy
+
+go-rename-shared: hard go change, expected: helps
+  $ nyte code rename server/store/store.go:Store.Close Shutdown
+    exit 0: complete: 69 edits in 17 files made
+  the task's check passes on what the commands left
+
+go-tagged: hard go change, expected: helps
+  $ nyte code calls server/client/client.go:Dial --all
+    exit 0: complete: 18 calls in 14 files under .
+  $ nyte code signature server/client/client.go:Dial --remove ctx
+    exit 0: complete: 25 edits in 15 files made
+  the task's check passes on what the commands left
+
+go-signature: hard go change, expected: cannot
+  $ nyte code signature server/internal/data/messages.go:Messages.Close --add 'reason string'
+    exit 5: unavailable: gopls: adding new parameters is currently unsupported; nothing changed
+  $ nyte code refs server/internal/data/messages.go:Messages.Close --all
+    exit 0: complete: 6 references in 4 files under .
+  the task's check fails on what the commands left: Messages.Close doesn't take one string
+
+go-extract: hard go change, expected: helps
+  $ nyte code extract server/api/patch.go:106-115 --to function --name dropped
+    exit 0: complete: 2 edits in 1 file made
+  the task's check passes on what the commands left
+
+go-move: hard go change, expected: helps
+  $ nyte code move server/internal/supervisor/supervisor.go:Clip --to server/internal/supervisor/clip.go
+    exit 0: complete: 3 edits in 2 files made; gopls moves a declaration without its doc comment, which stays in the file it leaves
+  $ nyte code move server/internal/supervisor/supervisor.go:Clip.Write --to server/internal/supervisor/clip.go
+    exit 0: complete: 2 edits in 2 files made; gopls moves a declaration without its doc comment, which stays in the file it leaves
+  $ nyte code move server/internal/supervisor/supervisor.go:Clip.String --to server/internal/supervisor/clip.go
+    exit 0: complete: 7 edits in 2 files made; gopls moves a declaration without its doc comment, which stays in the file it leaves
+  the task's check passes on what the commands left
+
+go-implement: hard go change, expected: helps
+  written by hand first: printf '\ntype Offline struct{}\n' >> server/modules/tailscale/tailnet/tailnet.go
+  $ nyte code implement server/modules/tailscale/tailnet/tailnet.go:Offline --interface Node
+    exit 5: unavailable: gopls refuses --interface: Node names 2 things; give one in full, one of: github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet.Node, text/template/parse.Node; nothing changed
+  $ nyte code implement server/modules/tailscale/tailnet/tailnet.go:Offline --interface github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet.Node
+    exit 0: complete: 1 edit in 1 file made
+  the task's check fails on what the commands left: sh scripts/vt.sh go test -tags ts_omit_peerapiserver -count=1 -run ^TestCodebench ./modules/tailscale/tailnet/: exit status 1
+
+go-platform: hard go change, expected: even
+  $ nyte code refs server/internal/power/online_darwin.go:Online --all
+    exit 0: complete: 4 references in 4 files under .
+  $ nyte code signature server/internal/power/online_darwin.go:Online --results bool
+    exit 5: unavailable: gopls: cannot inline: found non-call function reference {file://./server/cli/server.go 279:37-279:43}; nothing changed
+  the task's check fails on what the commands left: on darwin: sh scripts/vt.sh go vet ./internal/power/: exit status 1
+
+go-env: hard go question, expected: nothing
+  nothing is asked
+
+ts-reexport: hard ts question, expected: helps
+  $ nyte code refs packages/sdk/src/server/client.ts:Events --all
+    exit 0: complete: 21 references in 8 files under .
+  the rows name 21 of the truth's 21 places, and 0 other places in the copy
+
+ts-callees: hard ts question, expected: helps
+  $ nyte code calls --callees packages/sdk/src/view/transcript-turns.ts:buildTurnView --all
+    exit 0: complete: 14 callees, 6 outside .
+  the rows name 8 of the truth's 8 places, and 0 other places in the copy
+
+ts-rename-strings: hard ts change, expected: helps
+  $ nyte code rename packages/sdk/src/server/node.ts:dial dialUnix
+    exit 0: complete: 46 edits in 14 files made
+  the task's check passes on what the commands left
+
+ts-subtypes: hard ts question, expected: cannot
+  $ nyte code types packages/sdk/src/server/client.ts:ServerError
+    exit 5: unavailable: typescript has no typeHierarchyProvider
+  $ nyte code impls packages/sdk/src/server/client.ts:ServerError --all
+    exit 4: partial: 1 implementation under .; not checked: what fits the type without naming it (typescript does not list it)
+  the rows name 1 of the truth's 4 places, and 0 other places in the copy
+
+ts-local: hard ts change, expected: nothing
+  nothing is asked
+
+ts-text: hard ts change, expected: nothing
+  nothing is asked
