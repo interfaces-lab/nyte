@@ -44,6 +44,22 @@ func (s *Server) Operation(name string) Operation { return s.in.server.operation
 // action it declares. It is empty for a kind it is asked for.
 func (s *Server) Withholds(kind string) string { return s.in.server.withholds[kind] }
 
+// Manifest is the name of the file that says what a project of the
+// server's depends on, as its row has it. It is empty when the row has none.
+func (s *Server) Manifest() string { return s.in.server.manifest }
+
+// Published is what the server last published about a file it is shown, as
+// LSP writes diagnostics. A server publishes in its own time: what says it
+// has published is the caller's to know.
+func (s *Server) Published(file string) []jsontext.Value {
+	found, _, _ := s.in.published(fileURI(file))
+	published := make([]jsontext.Value, len(found))
+	for i, each := range found {
+		published[i] = jsontext.Value(each)
+	}
+	return published
+}
+
 // Formatting is the options the server's row has textDocument/formatting
 // asked with. It is nil when the row has none.
 func (s *Server) Formatting() jsontext.Value { return s.in.server.formatting }
@@ -54,8 +70,8 @@ func (s *Server) Formatting() jsontext.Value { return s.in.server.formatting }
 // applied: the server is told so, and that the caller plans the edit. A
 // server may then fail the request for that reason, as gopls does, which is
 // no error here. No other workspace/executeCommand runs meanwhile, so the
-// edits are this request's. When ctx ends first, the request is left to end
-// by itself, and what the server sends until then is still not applied.
+// edits are this request's. When ctx ends first, the server is told to stop,
+// and what it sends until it has answered is still not applied.
 func (s *Server) Collect(ctx context.Context, method string, params any) (result jsontext.Value, sent []*Edit, err error) {
 	in := s.in
 	var got struct {
@@ -71,10 +87,30 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 		in.mu.Lock()
 		in.collected = &got.edits
 		in.mu.Unlock()
-		got.result, got.err = in.call(context.WithoutCancel(ctx), method, params)
-		in.mu.Lock()
-		in.collected = nil
-		in.mu.Unlock()
+		defer func() {
+			in.mu.Lock()
+			in.collected = nil
+			in.mu.Unlock()
+		}()
+		id, answer, err := in.ask(ctx, method, params)
+		if got.err = err; err != nil {
+			return
+		}
+		defer in.forget(id)
+		select {
+		case m := <-answer:
+			got.result, got.err = in.answerOf(m)
+		case <-in.done:
+			_, msg := in.status()
+			got.err = fmt.Errorf("%s failed: %s", in.server.name, msg)
+		case <-ctx.Done():
+			in.cancel(id)
+			select {
+			case <-answer:
+			case <-in.done:
+			}
+			got.err = ctx.Err()
+		}
 	}()
 	select {
 	case <-answered:
