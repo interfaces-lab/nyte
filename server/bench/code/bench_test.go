@@ -156,6 +156,9 @@ func TestTheEnginesCommandsAreCountedByTheirWordAndExitCodeFromWhatTheShimSaw(t 
 		"code":                                      {"help", ""},
 		"code --help":                               {"help", ""},
 		"test ./store --run TestOpen":               {"test", "./store"},
+		"profile ./store --run BenchmarkAppend":     {"profile", "./store"},
+		"code move --to b.go a.go:Clip":             {"move", "a.go:Clip"},
+		"code signature a.go:Dial --remove ctx":     {"signature", "a.go:Dial"},
 		"test":                                      {"test", ""},
 		"server status":                             {"", ""},
 		"api call code.references {}":               {"", ""},
@@ -371,6 +374,82 @@ func TestWhatATrialsCommandsLeftInTmpByNameIsFoundAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestACopyHasTheDeclarationOutOfGitsSightAndWithoutThisBenchmark(t *testing.T) {
+	t.Parallel()
+
+	b := checkout(t)
+	blob, err := output(t.Context(), b.repo, "git", "rev-parse", "--verify", "--quiet", "HEAD:"+declarationPath)
+	if err != nil {
+		t.Skip("the repository's HEAD has no " + declarationPath)
+	}
+	blob = strings.TrimSpace(blob)
+	// go-tagged has a setup commit, which must stay the last one and hold no declaration.
+	if err := makeCopy(t.Context(), b.repo, named(t, "go-tagged"), blob, b.copyDir()); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(filepath.Join(b.copyDir(), declarationPath))
+	if err != nil || !strings.Contains(string(written), `"providers"`) || !strings.Contains(string(written), "scripts/vt.sh") {
+		t.Errorf("the copy's declaration reads %.80q (%v), want the repository's, which starts gopls under scripts/vt.sh", written, err)
+	}
+	for _, needs := range []string{"server/scripts/vt.sh", "ghostty-vt.json", "node_modules/.bin"} {
+		if _, err := os.Stat(filepath.Join(b.copyDir(), needs)); err != nil {
+			t.Errorf("the copy lacks %s, which the declaration refers to: %v", needs, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(b.copyDir(), "server", "bench", "code")); err == nil {
+		t.Error("the copy holds this benchmark, whose source says what the arms are")
+	}
+	if seen, err := benchGit(t.Context(), b.copyDir(), "status", "--porcelain"); err != nil || seen != "" {
+		t.Errorf("git sees %q in a new copy (%v), want nothing", seen, err)
+	}
+	if patch, err := patchOf(t.Context(), b.copyDir()); err != nil || patch != "" {
+		t.Errorf("an untouched copy's patch is %q (%v), want none", patch, err)
+	}
+	if subject, err := benchGit(t.Context(), b.copyDir(), "log", "-1", "--format=%s"); err != nil || strings.TrimSpace(subject) != named(t, "go-tagged").message {
+		t.Errorf("the copy's last commit is %q (%v), want the task's setup", subject, err)
+	}
+}
+
+func TestARunIsWholeRepetitionsWithTheFirstArmTurningAndTakesUpWhereItStopped(t *testing.T) {
+	t.Parallel()
+
+	picked := []task{named(t, "go-refs"), named(t, "ts-key"), named(t, "go-local")}
+	slots := plan(picked, []string{"large", "small"}, []string{armNone, armEngine}, 3)
+	if len(slots) != 36 {
+		t.Fatalf("the plan has %d trials, want 3 tasks, 2 models, 2 arms and 3 repetitions", len(slots))
+	}
+	first := map[string]int{}
+	for i, s := range slots {
+		if s.rep != i/12 {
+			t.Fatalf("trial %d is of repetition %d: a repetition must be whole before the next", i, s.rep)
+		}
+		if i%2 == 0 {
+			first[s.arm]++
+			if next := slots[i+1]; next.task != s.task || next.agent != s.agent || next.rep != s.rep || next.arm == s.arm {
+				t.Errorf("trial %d %+v is followed by %+v, want the same task and model in the other arm", i, s, next)
+			}
+		}
+	}
+	if first[armNone] != 9 || first[armEngine] != 9 {
+		t.Errorf("the arms go first %v times, want each as often as the other", first)
+	}
+
+	ran := func(s slot, variant, build, problem string) record {
+		return record{Variant: variant, Build: build, Declared: "d1", Rep: s.rep, Task: s.task, Agent: s.agent, Arm: s.arm, Error: problem}
+	}
+	earlier := []record{ran(slots[0], "final", "b1", ""), ran(slots[1], "final", "b1", "the provider refused the run"), ran(slots[2], "other", "b0", "")}
+	have, err := recorded(earlier, "final", "b1", "d1")
+	if err != nil || len(have) != 1 || !have[slots[0]] {
+		t.Errorf("the variant has %v recorded (%v), want its one trial that ran: not the one that failed as a trial, not another variant's", have, err)
+	}
+	if _, err := recorded(earlier, "final", "b2", "d1"); err == nil {
+		t.Error("a variant recorded with another build of nyte is taken up")
+	}
+	if _, err := recorded(earlier, "final", "b1", "d2"); err == nil {
+		t.Error("a variant recorded with another declaration is taken up")
+	}
+}
+
 func TestANoneTrialThatRanNyteCodeIsFlagged(t *testing.T) {
 	t.Parallel()
 
@@ -430,7 +509,7 @@ func TestARecordIsJudgedAgainFromWhatItHolds(t *testing.T) {
 	twin := named(t, "go-platform")
 	r = record{Arm: armEngine, Task: twin.name, Kind: change, Pin: twin.pin, Ended: "completed", Patch: string(fixture(twin.decoy))}
 	r.Expect = helps
-	if got, err := b.rescore(t.Context(), r); err != nil || got.OK || !got.Broken || !strings.Contains(got.Detail, "on linux") || got.Expect != cannot || got.Tier != tierHard {
+	if got, err := b.rescore(t.Context(), r); err != nil || got.OK || !got.Broken || !strings.Contains(got.Detail, "on linux") || got.Expect != twin.expect || got.Tier != tierHard {
 		t.Errorf("the decoy rescored as %+v (%v), want a build broken on linux, with the task's tier and what it expects now", got, err)
 	}
 	r.Pin = named(t, "go-refs").pin

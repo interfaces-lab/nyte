@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// ran is one command of the code engine a trial ran, nyte code or nyte test,
-// as the shim saw it.
+// ran is one command of the code engine a trial ran, nyte code, nyte test or
+// nyte profile, as the shim saw it.
 type ran struct {
 	// Args are the command's arguments after nyte.
 	Args    []string `json:"args"`
@@ -25,9 +25,14 @@ type ran struct {
 	Seconds float64  `json:"seconds"`
 }
 
-// valued are the options of nyte, nyte code and nyte test that take a value
-// as their next argument.
-var valued = []string{"--home", "--folder", "--expect", "--severity", "--run", "--uncovered", "--list", "--timeout"}
+// valued are the options of nyte, nyte code, nyte test and nyte profile that
+// take a value as their next argument. One that is missing here costs a
+// command its subject only when it is written before the subject.
+var valued = []string{
+	"--home", "--folder", "--expect", "--severity", "--run", "--uncovered", "--list", "--timeout",
+	"--to", "--name", "--add", "--remove", "--order", "--results", "--kind", "--kinds", "--title", "--input",
+	"--interface", "--type-argument", "--code",
+}
 
 // words drops a command's options and their values from its arguments.
 func words(args []string) []string {
@@ -45,12 +50,13 @@ func words(args []string) []string {
 
 // engineCommand says which command of the code engine a nyte command line
 // is, and what it was asked about: the word after nyte code, whatever it is,
-// and help when there is none, or test for nyte test, then the first argument
-// after it. It is false for any other nyte command.
+// and help when there is none, or test or profile for nyte test and nyte
+// profile, then the first argument after it. It is false for any other nyte
+// command.
 func engineCommand(args []string) (command, subject string, ok bool) {
 	kept := words(args)
 	switch {
-	case len(kept) == 0, kept[0] != "code" && kept[0] != "test":
+	case len(kept) == 0, !slices.Contains([]string{"code", "test", "profile"}, kept[0]):
 		return "", "", false
 	case kept[0] == "code" && len(kept) == 1:
 		return "help", "", true

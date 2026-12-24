@@ -22,16 +22,19 @@ import (
 var (
 	nyte     = flag.String("nyte", "", "the nyte binary whose server runs the trials: a build of your own, never the nyte on PATH")
 	repo     = flag.String("repo", ".", "the repository the trials' copies borrow from, which holds the pinned commit; it is read, never written")
-	scratch  = flag.String("scratch", "~/nyte-scratch/codebench", "the folder for a trial's copy and its server's home, each removed when the trial ends")
+	scratch  = flag.String("scratch", "~/nyte-scratch/codebench", "the folder for a trial's copy and its server's home, each removed when the trial ends, and for the build caches, removed when the bench is done")
 	agents   = flag.String("agent", "claude-code/sonnet,claude-code/haiku", "the models that each do every task in every arm, comma separated, each as provider/id or provider/id@thinking")
 	arms     = flag.String("arms", armNone+","+armEngine, "the arms to run, comma separated: none, which sets code.skill off, and engine, which leaves it on")
 	only     = flag.String("tasks", "", "the tasks to run, comma separated; every task of the tier when empty")
 	tier     = flag.String("tier", "", "the tier to run: base, the first ten tasks, or hard; both when empty")
 	reps     = flag.Int("reps", 3, "how many times each model runs each task in each arm; under 3 a summary has no spread worth reading")
 	halt     = flag.Bool("halt", false, "stop at the first trial that fails as a trial, as when the server doesn't start, before more quota is spent")
+	ask      = flag.Bool("ask", false, "run each task's commands of nyte code with no model, in a copy set up as the engine arm's, and print how each ended and whether the task's check passes on what they left")
+	held     = flag.String("hold", "", "make this task's copy and start its server as a trial of the engine arm would, with no chat, and wait for an interrupt: for asking nyte code by hand what it answers")
 	list     = flag.Bool("list", false, "print every task with its prompt, what the engine is expected to do for it and why, then exit")
 	variant  = flag.String("variant", "", "a label for the server build, written on every record; summaries pair the arms within one")
-	out      = flag.String("out", "", "a file to append one JSON record per trial to")
+	out      = flag.String("out", "", "a file to append one JSON record per trial to; the trials it already holds for the variant are not run again")
+	declares = flag.String("declared", "HEAD:"+declarationPath, "the .nyte/code.json every trial's copy gets, as git names it in the repository; none when empty")
 	again    = flag.String("rescore", "", "files of records, comma separated, to judge again from what they hold instead of running trials")
 	summary  = flag.String("summary", "", "files of records, comma separated, to summarize as they are")
 	self     = flag.Bool("selfcheck", false, "check every task's check without a model: it must fail on the untouched tree and pass on the reference solution")
@@ -93,8 +96,36 @@ func run(ctx context.Context) error {
 	if err := os.MkdirAll(b.scratch, 0o700); err != nil {
 		return err
 	}
-	// The scratch folder goes too when the bench was all it held.
-	defer func() { _ = os.Remove(b.scratch) }()
+	if *declares != "" {
+		if b.declared, err = output(ctx, b.repo, "git", "rev-parse", "--verify", "--quiet", *declares); err != nil {
+			return fmt.Errorf("the repository has no %s: %w", *declares, err)
+		}
+		b.declared = strings.TrimSpace(b.declared)
+	}
+	// Everything the bench and its trials build goes to caches of the bench's
+	// own, so the owner's don't grow. They are removed when the bench is done,
+	// and kept for the next start when a run of trials was cut short. The
+	// scratch folder goes too when the bench was all it held.
+	for name, folder := range map[string]string{"GOCACHE": "go-build", "GOPLSCACHE": "gopls", "GOLANGCI_LINT_CACHE": "golangci-lint"} {
+		if err := os.Setenv(name, filepath.Join(b.cacheDir(), folder)); err != nil {
+			return err
+		}
+	}
+	if b.nyte != "" {
+		if b.nyte, err = filepath.Abs(b.nyte); err != nil {
+			return err
+		}
+		if b.build, err = buildOf(b.nyte); err != nil {
+			return err
+		}
+	}
+	cut := false
+	defer func() {
+		if !cut {
+			_ = os.RemoveAll(b.cacheDir())
+		}
+		_ = os.Remove(b.scratch)
+	}()
 
 	var records []record
 	done := func(r record) error {
@@ -108,6 +139,14 @@ func run(ctx context.Context) error {
 	switch {
 	case *self:
 		return b.selfcheck(ctx, picked)
+	case *ask && b.nyte != "":
+		return b.asked(ctx, os.Stdout, picked)
+	case *held != "" && b.nyte != "":
+		at := slices.IndexFunc(tasks, func(t task) bool { return t.name == *held })
+		if at < 0 {
+			return errors.New("-hold takes a task's name")
+		}
+		return b.hold(ctx, tasks[at])
 	case *again != "":
 		old, err := readRecords(*again)
 		if err != nil {
@@ -125,39 +164,50 @@ func run(ctx context.Context) error {
 		if b.nyte == "" {
 			return errors.New("name your build of nyte with -nyte")
 		}
-		if b.nyte, err = filepath.Abs(b.nyte); err != nil {
-			return err
-		}
 		order := strings.Split(*arms, ",")
 		for _, arm := range order {
 			if arm != armNone && arm != armEngine {
 				return errors.New("-arms takes none, engine or both")
 			}
 		}
-		// A repetition is whole before the next begins, so a run cut short
-		// still pairs what it finished.
-		for rep := range *reps {
-			for _, t := range picked {
-				for agent := range strings.SplitSeq(*agents, ",") {
-					for _, arm := range order {
-						r := b.trial(ctx, t, agent, arm, rep)
-						if ctx.Err() != nil {
-							summarize(os.Stdout, records)
-							return ctx.Err()
-						}
-						if err := done(r); err != nil {
-							return err
-						}
-						if *halt && r.Error != "" {
-							summarize(os.Stdout, records)
-							return errors.New("stopped at the first trial that failed as a trial")
-						}
-					}
+		have := map[slot]bool{}
+		if *out != "" {
+			earlier, err := readRecords(*out)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if have, err = recorded(earlier, b.variant, b.build, b.declared); err != nil {
+				return err
+			}
+			for _, r := range earlier {
+				if r.Variant == b.variant {
+					records = append(records, r)
 				}
 			}
-			// The arm that goes first finds the build cache colder, so the next repetition starts with the other.
-			slices.Reverse(order)
 		}
+		todo := slices.DeleteFunc(plan(picked, strings.Split(*agents, ","), order, *reps), func(s slot) bool { return have[s] })
+		fmt.Printf("%d trials to run with the build %s and the declaration %.12s; %d more are recorded already\n", len(todo), b.build, b.declared, len(have))
+		cut = true
+		if len(todo) > 0 {
+			if err := b.warm(ctx, picked); err != nil {
+				return err
+			}
+		}
+		for _, s := range todo {
+			r := b.trial(ctx, picked[slices.IndexFunc(picked, func(t task) bool { return t.name == s.task })], s.agent, s.arm, s.rep)
+			if ctx.Err() != nil {
+				summarize(os.Stdout, records)
+				return ctx.Err()
+			}
+			if err := done(r); err != nil {
+				return err
+			}
+			if *halt && r.Error != "" {
+				summarize(os.Stdout, records)
+				return errors.New("stopped at the first trial that failed as a trial")
+			}
+		}
+		cut = false
 	}
 	summarize(os.Stdout, records)
 	return nil
@@ -182,7 +232,8 @@ func (b bench) rescore(ctx context.Context, r record) (record, error) {
 			return r, err
 		}
 		defer func() { _ = b.clear() }()
-		if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
+		// The copy is as the trial's was: with the declaration it recorded.
+		if err := makeCopy(ctx, b.repo, t, r.Declared, b.copyDir()); err != nil {
 			return r, err
 		}
 		if r.Patch != "" {
@@ -211,12 +262,15 @@ func (b bench) selfcheck(ctx context.Context, picked []task) error {
 			return err
 		}
 		began := time.Now()
-		if err := makeCopy(ctx, b.repo, t, b.copyDir()); err != nil {
+		if err := makeCopy(ctx, b.repo, t, b.declared, b.copyDir()); err != nil {
 			return errors.Join(err, b.clear())
 		}
 		took := time.Since(began)
 		bytes, files := size(b.copyDir())
-		problem := b.proves(ctx, t)
+		problem := b.whole(ctx, t)
+		if problem == "" {
+			problem = b.proves(ctx, t)
+		}
 		if problem == "" {
 			problem = "ok"
 		} else {
@@ -228,6 +282,27 @@ func (b bench) selfcheck(ctx context.Context, picked []task) error {
 		}
 	}
 	return failed
+}
+
+// whole says what a new copy lacks of what a trial needs before any check:
+// the declaration, nothing git sees as changed, and for a Go task a
+// scripts/vt.sh that builds nothing.
+func (b bench) whole(ctx context.Context, t task) string {
+	dir := b.copyDir()
+	if b.declared != "" {
+		if _, err := os.Stat(filepath.Join(dir, declarationPath)); err != nil {
+			return err.Error()
+		}
+	}
+	if seen, err := benchGit(ctx, dir, "status", "--porcelain"); err != nil || strings.TrimSpace(seen) != "" {
+		return fmt.Sprintf("git sees changes in a new copy: %s %v", seen, err)
+	}
+	if t.lang == "go" {
+		if err := vtReady(ctx, dir); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
 }
 
 func (b bench) proves(ctx context.Context, t task) string {

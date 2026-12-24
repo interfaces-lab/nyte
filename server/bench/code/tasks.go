@@ -57,9 +57,16 @@ type task struct {
 	kind string
 	// tier and pin are set from the list the task is in.
 	tier, pin string
-	// expect is helps, nothing or cannot, and why says what text search and
-	// the engine are each expected to meet.
+	// expect is helps, even, nothing or cannot, and why says what text search
+	// is expected to meet and why the engine is expected to do as expect says.
 	expect, why string
+	// ask is the commands of nyte code that answer the task or make its
+	// change, as written after nyte code. -ask runs them in the task's copy
+	// and prints how each ended, so what the engine answers today is asked
+	// again, not remembered. A task with none has nothing to ask. One that
+	// begins with "sh: " is a shell line instead: what must be written by
+	// hand before the engine has something to act on.
+	ask []string
 	// prompt is sent as it is in every arm. It never names the engine.
 	prompt string
 	// sparse are the folders of the copy, beside the files at the root.
@@ -101,6 +108,7 @@ var baseTasks = []task{
 		name: "go-refs", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
 		why:    "A search for `.End(` misses the three places that take the method as a value, and 168 other lines call some End.",
+		ask:    []string{`refs server/internal/tree/tree.go:Tree.End --all`},
 		prompt: "I am about to change what the method `End` of `Tree` in `server/internal/tree/tree.go` does. Which lines of Go code under `server/` refer to that method? Count its declaration, its calls and the places that take it as a value, in test files too. Leave out comments, and other methods named `End`." + listed,
 		mark:   "End",
 		truth: []string{
@@ -119,6 +127,7 @@ var baseTasks = []task{
 		name: "go-impls", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
 		why:    "Reader's methods are unexported and one implementer has them only by embedding, in a test file.",
+		ask:    []string{`impls server/store/store.go:Reader --all`},
 		prompt: "Which named types under `server/` satisfy the interface `Reader` declared in `server/store/store.go`, as a value or as a pointer? Count types declared in test files, and types that get its methods from an embedded field. Give the line each type is declared on." + listed,
 		mark:   "type ",
 		truth:  []string{"server/store/bench_test.go:40", "server/store/store.go:59", "server/store/store.go:118", "server/store/store.go:145"},
@@ -130,6 +139,7 @@ var baseTasks = []task{
 		name: "go-rename", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
 		why:      "98 lines call some Read, and 35 of them are this one.",
+		ask:      []string{`rename server/store/store.go:Store.Read View`},
 		prompt:   "Rename the method `Read` of `*Store` in `server/store/store.go` to `View`, and update every caller under `server/`, tests included. Leave every other method named `Read` alone." + goBuilt,
 		check:    renamedStoreRead,
 		solution: "go-rename.solution.patch",
@@ -142,6 +152,7 @@ var baseTasks = []task{
 		name: "go-param", lang: "go", kind: change, sparse: goTree,
 		expect: helps,
 		why:    "Five of the six callers are in tests, which go build does not compile.",
+		ask:    []string{`signature server/internal/tree/ledger.go:OpenLedger --remove grace`},
 		setup:  "go-param.setup.patch", message: "tree: the trees a server left behind get a fixed grace",
 		prompt:   "`OpenLedger` in `server/internal/tree/ledger.go` no longer uses its `grace` parameter: since the last commit, the trees a server left behind get the fixed `leftGrace`. Remove the parameter and fix every caller, tests included." + goBuilt,
 		check:    removedLedgerGrace,
@@ -167,6 +178,7 @@ var baseTasks = []task{
 		name: "ts-refs", lang: "ts", kind: question, sparse: tsTree,
 		expect: even,
 		why:    "The name is written one way and means one thing: a text search finds every use, and two test names besides. It was written as a task for the engine, and the first run showed text search does as well.",
+		ask:    []string{`refs packages/sdk/src/server/extensions.ts:extensionHost --all`},
 		prompt: "I want to rename `extensionHost`, exported from `packages/sdk/src/server/extensions.ts`. Which lines under `packages/` and `apps/tui/` refer to it in code? Count its declaration, its imports, its re-exports and its calls, in test files too. Leave out comments and strings that only mention the name." + listed,
 		mark:   "extensionHost",
 		truth: []string{
@@ -192,6 +204,7 @@ var baseTasks = []task{
 		name: "ts-callers", lang: "ts", kind: question, sparse: tsTree,
 		expect: helps,
 		why:    "15 other lines hold some `connect(`: methods, node:net's, and local functions of the name.",
+		ask:    []string{`calls packages/sdk/src/server/client.ts:connect --all`},
 		prompt: "Which lines under `packages/` and `apps/tui/` call the function `connect` exported from `packages/sdk/src/server/client.ts`? Count only calls, in test files too: not its declaration, its imports, its re-exports or its uses as a type, and not other functions or methods named `connect`." + listed,
 		mark:   `connect\(`,
 		truth: []string{
@@ -218,6 +231,7 @@ var baseTasks = []task{
 		name: "ts-rename", lang: "ts", kind: change, sparse: tsTree,
 		expect:   helps,
 		why:      "359 lines hold the word first, and 19 are this function.",
+		ask:      []string{`rename packages/sdk/src/server/client.ts:first firstEvent`},
 		prompt:   "Rename the function `first`, exported from `packages/sdk/src/server/client.ts`, to `firstEvent`. Update every import and call under `packages/` and `apps/tui/`, tests included, and leave no alias under the old name. When you are done, `pnpm typecheck` must pass in `packages/sdk`, `packages/agent` and `apps/tui`.",
 		check:    renamedFirst,
 		solution: "ts-rename.solution.patch",
@@ -229,7 +243,8 @@ var baseTasks = []task{
 		// of the same name, which must stay.
 		name: "ts-move", lang: "ts", kind: change, sparse: tsTree,
 		expect:   cannot,
-		why:      "tsc --lsp offers no move, so the engine has no way to make this change.",
+		why:      "tsc --lsp offers no move, so the engine's move is unavailable and the change is made by hand.",
+		ask:      []string{`move packages/agent/src/read.ts:toolInput --to packages/agent/src/extensions/input.ts`},
 		prompt:   "Move the function `toolInput` out of `packages/agent/src/read.ts` into a new file, `packages/agent/src/extensions/input.ts`, and update every import of it. Leave no re-export behind in `read.ts`. When you are done, `pnpm typecheck` must pass in `packages/agent`.",
 		check:    movedToolInput,
 		solution: "ts-move.solution.patch",
