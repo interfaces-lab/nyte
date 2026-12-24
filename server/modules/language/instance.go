@@ -260,6 +260,26 @@ func (in *instance) initialize(ctx context.Context) {
 	defer close(in.ready)
 
 	uri := fileURI(in.root)
+	// What the row adds to the capabilities goes into them object by object.
+	told := capabilities
+	if in.server.capabilities != nil {
+		var merge func(into, from map[string]any)
+		merge = func(into, from map[string]any) {
+			for name, value := range from {
+				inside, object := value.(map[string]any)
+				if had, ok := into[name].(map[string]any); ok && object {
+					merge(had, inside)
+					continue
+				}
+				into[name] = value
+			}
+		}
+		var every, more map[string]any
+		_ = json.Unmarshal(capabilities, &every)
+		_ = json.Unmarshal(in.server.capabilities, &more)
+		merge(every, more)
+		told, _ = json.Marshal(every, json.Deterministic(true))
+	}
 	result, err := in.call(ctx, "initialize", struct {
 		ProcessID  int `json:"processId"`
 		ClientInfo struct {
@@ -276,7 +296,7 @@ func (in *instance) initialize(ctx context.Context) {
 		}{Name: "nyte"},
 		RootURI:               uri,
 		WorkspaceFolders:      []folder{{URI: uri, Name: filepath.Base(in.root)}},
-		Capabilities:          capabilities,
+		Capabilities:          told,
 		InitializationOptions: in.server.options,
 	})
 	var answer struct {

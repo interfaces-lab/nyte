@@ -62,6 +62,52 @@ type server struct {
 	// markers above it that the server finds errors in. Without a marker
 	// the server builds a file by guess, and the errors may be the guess's.
 	guesses string
+	// capabilities is what the client is said to handle for this server
+	// beside what it handles for every server, as LSP writes capabilities.
+	capabilities jsontext.Value
+	// operations is how the server carries out each operation that changes
+	// code, by the operation's name. One that is not here is one the server
+	// does not offer.
+	operations map[string]Operation
+	// formatting is the options textDocument/formatting is asked with.
+	formatting jsontext.Value
+	// withholds is the kinds of code action the server declares that it is
+	// not asked for, each with why, which the answer to a caller that names
+	// the kind says.
+	withholds map[string]string
+}
+
+// An Operation is how a server carries out an operation that changes code,
+// as its row says. The server is asked for the code actions of Kinds where
+// the operation is addressed, or is run Command.
+type Operation struct {
+	// Kinds are the code action kinds asked for. Every action offered of
+	// one of them is one the operation could be.
+	Kinds []string
+	// Command is a workspace/executeCommand command run in place of a code
+	// action, and Arguments its arguments, as JSON. A string in them that
+	// is ${name} stands for a value the caller has under that name, and
+	// what holds it is left out when the caller has none.
+	Command, Arguments string
+	// Answers names, for a question the server asks before it runs a
+	// command, by the question's id, the input of the caller that answers
+	// it. A question that is not here is answered by the input named as
+	// its id is.
+	Answers map[string]string
+	// Placeholder matches the name the server gives to what the operation
+	// makes, such as an extracted function. With it the caller can have
+	// that renamed.
+	Placeholder string
+	// Then is what is done to the text the edit leaves, in order, before
+	// the edit is planned: rename, which renames what Placeholder matches
+	// to the caller's name, and format, which formats each file changed.
+	Then []string
+	// Leaves is what the server is known to leave undone, which every
+	// answer says.
+	Leaves string
+	// Parameter matches a parameter's name in the label the server's
+	// signature help gives the parameter.
+	Parameter string
 }
 
 // placing is a command that answers which projects files are in.
@@ -110,6 +156,35 @@ var servers = []server{
 		places:    placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
 		options:   jsontext.Value(goplsSettings),
 		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
+		// gopls offers an action that asks a question only to a client that
+		// reads every kind of answer the action may ask for. It asks for a
+		// file to move a declaration to, and for an interface to implement.
+		// It is not told the client reads a string: it would then ask which
+		// tags Add struct tags adds, which an editor that shows no question
+		// could no longer run.
+		capabilities: jsontext.Value(`{"experimental": {"interactiveResolve": {"inputTypes": ["file", "lazyEnum"]}}}`),
+		formatting:   jsontext.Value(`{"tabSize": 8, "insertSpaces": false}`),
+		operations: map[string]Operation{
+			"extract.function": {Kinds: []string{"refactor.extract.function"}, Placeholder: `^newFunction\d*$`, Then: []string{"rename"}},
+			"extract.method":   {Kinds: []string{"refactor.extract.method"}, Placeholder: `^newMethod\d*$`, Then: []string{"rename"}},
+			"extract.variable": {Kinds: []string{"refactor.extract.variable", "refactor.extract.variable-all"}, Placeholder: `^newVar\d*$`, Then: []string{"rename"}},
+			"extract.constant": {Kinds: []string{"refactor.extract.constant", "refactor.extract.constant-all"}, Placeholder: `^newConst\d*$`, Then: []string{"rename"}},
+			"extract.file":     {Kinds: []string{"refactor.extract.toNewFile"}, Then: []string{"format"}},
+			"inline":           {Kinds: []string{"refactor.inline.call", "refactor.inline.variable"}, Then: []string{"format"}},
+			"move": {
+				Kinds: []string{"refactor.move.moveDeclaration"}, Answers: map[string]string{"file": "to"}, Then: []string{"format"},
+				Leaves: "gopls moves a declaration without its doc comment, which stays in the file it leaves",
+			},
+			"signature": {
+				Command:   "gopls.change_signature",
+				Arguments: `[{"Location": "${location}", "NewParams": "${parameters}", "NewResults": "${results}", "ResolveEdits": true}]`,
+				Parameter: `^[\pL_][\pL\pN_]*`,
+			},
+			"signature.unused": {Kinds: []string{"refactor.rewrite.removeUnusedParam"}},
+		},
+		withholds: map[string]string{
+			"refactor.move.moveType": "gopls moves a type on its own only to otherpkg/destfile.go beside the type's file, whatever destination it is given, so it is not asked to; code.move moves a type as a declaration, with its methods",
+		},
 	},
 	{
 		name:     "typescript",

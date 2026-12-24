@@ -6,7 +6,9 @@ import (
 	"strings"
 )
 
+// moveDeclaration has gopls offer to move a declaration to another file.
 const goplsSettings = `{
+	"moveDeclaration": true,
 	"semanticTokens": true,
 	"semanticTokenTypes": {"keyword": false, "comment": false, "string": false, "number": false, "operator": false},
 	"hints": {
