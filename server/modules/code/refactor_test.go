@@ -183,9 +183,9 @@ func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 		{
 			name: "a declaration moved to a new file", method: "code.move",
 			with:   params{"symbol": "Describe", "to": "describe.go"},
-			rows:   []code.Change{{Path: "describe.go", Edits: 1, Operation: "create"}, {Path: "shapes.go", Edits: 3}},
+			rows:   []code.Change{{Path: "describe.go", Edits: 1, Operation: "create"}, {Path: "shapes.go", Edits: 2}},
 			leaves: leaves,
-			after:  map[string]string{"describe.go": "package goods\n\nimport (\n\t\"fmt\"\n)\n\ntype Shape interface {\n\tArea() float64\n\tPerimeter() float64\n}\n\nfunc Describe(s Shape) string {\n\treturn fmt.Sprintf(\"%.1f\", s.Area())\n}\n"},
+			after:  map[string]string{"describe.go": "package goods\n\nimport (\n\t\"fmt\"\n)\n\nfunc Describe(s Shape) string {\n\treturn fmt.Sprintf(\"%.1f\", s.Area())\n}\n"},
 		},
 		{
 			name: "a parameter removed by name", method: "code.signature",
@@ -252,6 +252,24 @@ func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 				t.Errorf("go vet finds the result broken: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+func TestGoplsMovesADeclarationAlikeWhateverItWorkedOutBefore(t *testing.T) {
+	t.Parallel()
+	needsGopls(t)
+	owner := nytetest.New(t).Owner()
+	// Not shown the file, gopls takes what a declaration needs along when it
+	// has not yet checked the package, and leaves it once it has. It is
+	// shown the file, and then answers one way.
+	fresh, checked := repository(t, goods), repository(t, goods)
+	owner.Call("code.check", params{"folder": checked}).AssertOK()
+	plans := map[string]acted{}
+	for _, dir := range []string{fresh, checked} {
+		plans[dir] = owner.Call("code.move", params{"folder": dir, "symbol": "Describe", "to": "describe.go", "plan": true}).Decode[acted]("")
+	}
+	if a, b := plans[fresh], plans[checked]; a.ID == "" || a.ID != b.ID || diffs(a) != diffs(b) || strings.Contains(diffs(a), "+type Shape interface") {
+		t.Errorf("the move is planned as\n%s\nin a module gopls has not checked and as\n%s\nin one it has, want the same plan", diffs(a), diffs(b))
 	}
 }
 

@@ -536,6 +536,13 @@ func (q *query) perform(d doing, wanted planParams) (changed, error) {
 	server, row := d.server, d.row
 	run := command{Command: row.Command}
 	var edit *language.Edit
+	// A provider is asked to change a file it is shown, as an editor that
+	// has the file open asks it. gopls answers for a file it is not shown
+	// by what it happens to have worked out before, and so not always
+	// alike: it takes what a declaration needs along on a move, or not.
+	if err := server.Show(d.file); err != nil {
+		return changed{}, err
+	}
 	if row.Command != "" {
 		if !server.Offers(commands.method, commands.capability) {
 			return changed{Changes: []Change{}, Answer: lacks(server, commands)}, nil
@@ -905,6 +912,10 @@ func (c *Code) actions(ctx context.Context, _ api.Owner, p actionsParams) (actio
 		return actionsResult{Actions: []Action{}, Answer: *because}, nil
 	case !server.Offers(acts.method, acts.capability):
 		return actionsResult{Actions: []Action{}, Answer: lacks(server, acts)}, nil
+	}
+	// It is asked as it is asked to act: about a file it is shown.
+	if err := server.Show(file); err != nil {
+		return actionsResult{}, err
 	}
 	there, err := q.offered(server, file, at, p.Kinds)
 	if err != nil {
