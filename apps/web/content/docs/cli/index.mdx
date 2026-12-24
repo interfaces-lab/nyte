@@ -218,7 +218,7 @@ complete: 1 definition under .; .nyte/code.json declares how gopls starts, not u
 
 At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
-Agents learn `nyte code`, `nyte test`, and `nyte profile` from one section of their prompt, with a line for each command that stands in for a search or a hand edit, the symbol address, and what the last line means. The other commands, from `fix` to `tidy`, are named there and described in the skill. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
+Agents learn `nyte code`, `nyte test`, `nyte profile`, and `nyte debug` from one section of their prompt, with a line for each command that stands in for a search or a hand edit, the symbol address, and what the last line means. The other commands, from `fix` to `tidy`, are named there and described in the skill. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
 
 ## Check code [#code-check]
 
