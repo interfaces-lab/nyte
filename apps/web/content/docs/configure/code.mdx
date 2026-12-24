@@ -53,6 +53,7 @@ When a run that changed files ends, the server checks what it changed and keeps 
 - **What is checked.** For each changed file a language server serves, the package it is in: the nearest folder with one of that server's markers, such as `go.mod` or `tsconfig.json`, so a caller in the same package is checked too. A package with more than 600 such files is checked by the changed file's own folder. One check covers at most 8 of these, lists errors only, and is ended after 1 minute.
 - **What is new.** An error the last check of the same folder did not have. The first check of a folder has nothing to compare with, so the row says its errors are present after the run, not new.
 - **Declared checkers.** They run only in a trusted folder, and only for a chat that may run commands. Otherwise the row names them as not run.
+- **Declared language servers.** A server is started as `providers` declares only in a trusted folder, and only for a chat that may run commands. Otherwise the check asks the server as it starts without the declaration, and the row says so.
 
 Runs of a subagent the agent waits on are covered by the run that started them. Turn the checks off with **Check code after runs** in Settings, under Server.
 

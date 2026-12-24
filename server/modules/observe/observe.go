@@ -184,17 +184,31 @@ func (o *Observer) Ended(ended chats.Ended) {
 type gated struct{}
 
 // Declares is what answers with a folder's declarations for code.check,
-// which leaves out the folder's own checkers when the observer asks on
-// behalf of a run that was not allowed to run commands: a declared checker
-// runs the repository's code, the scripts the run just edited among it.
-// Such a check names each as not run.
+// which uses none of them when the observer asks on behalf of a run that was
+// not allowed to run commands: a declared checker runs the repository's
+// code, the scripts the run just edited among it, and so does the script a
+// declared provider is started under. Such a check names each checker as
+// not run, and says of a provider that it was started without what the
+// folder declares for it.
 func Declares(declares func(ctx context.Context, folder string) (code.Declared, error)) func(ctx context.Context, folder string) (code.Declared, error) {
 	return func(ctx context.Context, folder string) (code.Declared, error) {
 		declared, err := declares(ctx, folder)
-		if why, ok := ctx.Value(gated{}).(string); ok && err == nil && declared.Unused == "" && len(declared.Checkers) > 0 {
-			// The providers it declares are started as its owner's trust
-			// says, so nothing is said of them here.
-			declared.Unused, declared.Providers = why, nil
+		if why, ok := ctx.Value(gated{}).(string); ok && err == nil && declared.Unused == "" && len(declared.Checkers)+len(declared.Providers) > 0 {
+			declared.Unused = why
+		}
+		return declared, err
+	}
+}
+
+// Starts is what answers with how a folder has its language servers
+// started, for the language servers, which start each as its row has it,
+// without what the folder declares, when the observer asks on behalf of a
+// run that was not allowed to run commands.
+func Starts(declares func(ctx context.Context, folder string) (language.Declared, error)) func(ctx context.Context, folder string) (language.Declared, error) {
+	return func(ctx context.Context, folder string) (language.Declared, error) {
+		declared, err := declares(ctx, folder)
+		if why, ok := ctx.Value(gated{}).(string); ok && err == nil && declared.Unused == "" && len(declared.Providers) > 0 {
+			declared.Unused = why
 		}
 		return declared, err
 	}

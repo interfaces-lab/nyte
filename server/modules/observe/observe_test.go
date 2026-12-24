@@ -188,6 +188,7 @@ type (
 			State     string      `json:"state"`
 			Checked   string      `json:"checked"`
 			Unchecked []unchecked `json:"unchecked"`
+			Declared  string      `json:"declared"`
 		} `json:"answer"`
 		Sent string `json:"sent"`
 	}
@@ -630,6 +631,58 @@ func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err != nil {
 		t.Errorf("the declared checker did not run for a run that may run commands in a trusted folder: %v", err)
+	}
+}
+
+func TestADeclaredProviderStartsAsDeclaredOnlyWhereTheRunMayRunCommands(t *testing.T) {
+	t.Parallel()
+	ran := filepath.Join(t.TempDir(), "ran")
+	with := map[string]string{
+		".nyte/code.json": `{"version": 1, "providers": {"typescript": {"wrap": ["sh", "{folder}/wrap.sh"]}}}`,
+		"wrap.sh":         fmt.Sprintf("echo started >> '%s'\nexec \"$@\"\n", ran),
+	}
+	maps.Copy(with, packages)
+	trusted := repository(t, with)
+	starts := func() string {
+		data, _ := os.ReadFile(ran)
+		return string(data)
+	}
+	const unused = ".nyte/code.json declares how typescript starts, not used: the run was not allowed to run commands"
+	want := []string{"app/main.ts:2:5 undefined: greet | present in app"}
+
+	// In a trusted folder, a run that may not run commands has the server
+	// started as its row has it: the script it is declared to start under
+	// is the repository's code, which the run may have edited.
+	reads := in(t, trusted, params{"tools": []string{"read", "list", "search", "edit"}})
+	reads.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
+	got := reads.observed(reads.run(edits("app/lib.ts", "def greet\n", "def hello\n")))
+	if got == nil || got.Answer == nil || got.Answer.State != "complete" || got.Answer.Declared != unused || !slices.Equal(got.found(), want) {
+		t.Fatalf("a run that may not run commands was observed as %+v (answer %+v), want the language server's error, complete, and declared %q", got, got.Answer, unused)
+	}
+	if started := starts(); started != "" {
+		t.Errorf("the script the server is declared to start under ran for a run that may not run commands: %q", started)
+	}
+
+	// The owner's own check of the same folder starts it as declared, and
+	// a later run that may not run commands is still not answered by it.
+	reads.owner.Call("code.check", params{"folder": trusted, "paths": []string{"app"}}).JSON().Equals("answer.state", "complete").Missing("answer.declared")
+	if started := starts(); started != "started\n" {
+		t.Errorf("the owner's code.check of the trusted folder left %q, want the server started once under the declared script", started)
+	}
+	again := reads.observed(reads.run(edits("app/lib.ts", "def hello\n", "def hallo\n")))
+	if again == nil || again.Answer == nil || again.Answer.Declared != unused || starts() != "started\n" {
+		t.Errorf("with the declared server running, a run that may not run commands was observed as %+v (answer %+v) after the starts %q, want declared %q and no start more", again, again.Answer, starts(), unused)
+	}
+
+	// A run that may run commands has it started as declared.
+	open := in(t, trusted, nil)
+	open.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
+	got = open.observed(open.run(edits("app/lib.ts", "def hallo\n", "def hullo\n")))
+	if got == nil || got.Answer == nil || got.Answer.State != "complete" || got.Answer.Declared != "" || !slices.Equal(got.found(), want) {
+		t.Errorf("a run that may run commands was observed as %+v (answer %+v), want the language server's error, complete, with nothing declared left unused", got, got.Answer)
+	}
+	if started := starts(); started != "started\nstarted\n" {
+		t.Errorf("after a run that may run commands the declared script had left %q, want it run once more", started)
 	}
 }
 
