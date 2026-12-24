@@ -84,18 +84,6 @@ func (l *Language) Serve(ctx context.Context, folder, path string) (*Server, err
 // one it can't load until it is shown it.
 func (s *Server) LoadsRoot() bool { return s.in.server.loads == loadsRoot }
 
-// Shown says how many files the server is shown now, and how many it has
-// been shown since it started. A caller that finds none shown, and the same
-// count when it looks again, knows none was shown in between. A server that
-// loads its root answers every question from that one load for as long as it
-// is shown no file: a file it is shown may make it load the code another way,
-// and answer some questions from there.
-func (s *Server) Shown() (now int, ever uint64) {
-	s.in.syncing.Lock()
-	defer s.in.syncing.Unlock()
-	return len(s.in.shown), s.in.opened
-}
-
 // Name is the server's name in the table, such as gopls or typescript.
 func (s *Server) Name() string { return s.in.server.name }
 

@@ -51,12 +51,24 @@ import (
 //
 // With NYTE_TEST_ACTS it offers to change code, as acts says.
 //
+// The files with foreign in their name are the server's other build of the
+// code, which it takes a second view for while it is shown one of them, and
+// lists as gopls.views does. In that view every one of them is loaded, and a
+// file imported as x.go is x_foreign.go where there is one: what x.go
+// declares is declared there again for the other build.
+//
+// With NYTE_TEST_KNOWS, the path of a file, it answers workspace/symbol with
+// what that file declares, named as a use writes it.
+//
 // With NYTE_TEST_PUBLISHES it publishes what it finds in a file once each
 // time the file is opened, with the version, as clangd does, but for a file
 // with silent in its name.
 type fake struct {
 	open map[string]string
 	late map[string]bool
+	// other says the request being answered is about a file of the other
+	// build, which is answered from that build's view.
+	other bool
 }
 
 type (
@@ -176,6 +188,8 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
+		_, shown := f.open[file]
+		f.other = shown && unloaded(file)
 		if answer, failure, handled := f.acts(body, reader, write); handled {
 			switch {
 			case len(m.ID) == 0 || answer == any(held):
@@ -204,7 +218,10 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"!"}},
 			}
 			if os.Getenv("NYTE_TEST_LOADS") != "" {
-				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"gopls.packages"}}
+				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"gopls.packages", "gopls.views"}}
+			}
+			if os.Getenv("NYTE_TEST_KNOWS") != "" {
+				capabilities["workspaceSymbolProvider"] = true
 			}
 			if os.Getenv("NYTE_TEST_ACTS") != "" {
 				capabilities["codeActionProvider"] = map[string]any{"resolveProvider": true, "codeActionKinds": []string{"refactor.extract.function", "refactor.extract.variable", "refactor.inline.call", "refactor.move.moveDeclaration", "refactor.rewrite.implementInterface"}}
@@ -224,7 +241,13 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 					return
 				}
 			}
+		case "workspace/symbol":
+			result = f.known(body)
 		case "workspace/executeCommand":
+			if m.Params.Command == "gopls.views" {
+				result = f.views()
+				break
+			}
 			asked, _ := url.Parse(m.Params.Arguments[0].Files[0])
 			if packages := []any{map[string]any{"Path": "example.com/fake"}}; f.placed(asked.Path) {
 				result = map[string]any{"Packages": packages}
@@ -427,7 +450,7 @@ func (f *fake) resolve(file string, w word) (string, word, bool) {
 		if each.verb != "import" {
 			continue
 		}
-		imported := filepath.Join(filepath.Dir(file), each.name)
+		imported := f.built(filepath.Join(filepath.Dir(file), each.name))
 		for _, other := range f.words(imported) {
 			if (other.verb == "def" || other.verb == "class") && other.name == w.name && other.class == w.class {
 				return imported, other, true
@@ -482,7 +505,7 @@ func (f *fake) loaded(file string) []string {
 		root, _ := os.Getwd()
 		projects = nil
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, _ error) error {
-			if !entry.IsDir() && filepath.Ext(path) == filepath.Ext(file) && (path == file || !unloaded(path)) && (f.late[path] || !strings.Contains(filepath.Base(path), "late")) {
+			if !entry.IsDir() && filepath.Ext(path) == filepath.Ext(file) && (path == file || !unloaded(path) || f.other && strings.Contains(filepath.Base(path), "foreign")) && (f.late[path] || !strings.Contains(filepath.Base(path), "late")) {
 				files = append(files, path)
 			}
 			return nil

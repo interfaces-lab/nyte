@@ -1,6 +1,7 @@
 package code
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -53,6 +54,13 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if err != nil {
 		return renameResult{}, err
 	}
+	// What is declared in a file that isn't the folder's own is not the
+	// caller's to rename.
+	if found.outside != "" {
+		return renameResult{Answer: Answer{State: Unavailable, Provider: server.Name(), Reason: cmp.Or(p.Symbol, t.name) + " is declared outside the folder's own files, in " + q.shown(found.outside)}}, nil
+	}
+	// A twin is declared for another build and renamed with the symbol.
+	declared := slices.Concat(found.declared, found.twins)
 
 	// A provider that says no, to the place or to the name, is answered as
 	// it said it.
@@ -96,9 +104,9 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	}
 
 	// A use the edit leaves as it was is one the provider answers for from
-	// another view of the code, when the name there is this symbol. Asked to
-	// rename it from that place, it answers the edit for that view, which is
-	// joined to the first.
+	// another view of the code, when the name there is this symbol or its
+	// twin. Asked to rename it from that place, it answers the edit for that
+	// view, which is joined to the first.
 	left := func() []place {
 		spans := map[string][]workspace.Span{}
 		for _, file := range made.planned {
@@ -112,7 +120,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	}
 	mine := map[place]bool{}
 	for _, use := range left() {
-		if mine[use] = slices.Contains(found.declared, use); mine[use] || !server.Offers(defines.method, defines.capability) {
+		if mine[use] = slices.Contains(declared, use); mine[use] || !server.Offers(defines.method, defines.capability) {
 			continue
 		}
 		var leads []place
@@ -123,7 +131,7 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 		if err != nil {
 			return renameResult{}, err
 		}
-		mine[use] = slices.ContainsFunc(leads, func(to place) bool { return slices.Contains(found.declared, to) })
+		mine[use] = slices.ContainsFunc(leads, func(to place) bool { return slices.Contains(declared, to) })
 	}
 	from := map[string]bool{}
 	for _, use := range found.places {
@@ -154,8 +162,12 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	if len(kept) > 0 {
 		q.gap("uses in "+q.some(kept), "the edit "+server.Name()+" answers leaves them as they are")
 	}
+	checked := found.checked
+	if len(found.twins) > 0 && !slices.ContainsFunc(found.twins, func(twin place) bool { return slices.Contains(kept, twin.file) }) {
+		checked += ", and renamed there"
+	}
 
-	result := renameResult{ID: made.id, Answer: q.answer(server.Name(), found.checked)}
+	result := renameResult{ID: made.id, Answer: q.answer(server.Name(), checked)}
 	result.Changes, result.Applied, err = q.carry(server, made, p.planParams, result.Answer)
 	return result, err
 }

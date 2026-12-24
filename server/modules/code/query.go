@@ -196,10 +196,11 @@ func each(n int, do func(i int) error) error {
 
 // asked runs a request about a file that the server may not have been
 // shown. When it refuses, it is shown the file and asked again: a server that
-// loads its root refuses a file it didn't load.
+// loads its root refuses a file it didn't load. A file outside its root can't
+// be shown to it, and its refusal stands.
 func (q *query) asked(server *language.Server, file string, ask func() error) error {
 	err := ask()
-	if !refused(err) {
+	if !refused(err) || !server.Within(file) {
 		return err
 	}
 	if err := server.Show(file); err != nil {
@@ -665,8 +666,21 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			return nil, nil, err
 		}
 	}
+	// A name path no outline has may name what is declared outside the
+	// folder, or name a symbol with more than its outline does.
+	var several []string
+	if len(exact) == 0 && path == "" {
+		t, written, err := q.written(name, want)
+		if t != nil || err != nil {
+			return t, nil, err
+		}
+		several = written
+	}
 	switch len(exact) {
 	case 0:
+		if len(several) > 0 {
+			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(several), strings.Join(several, "\n"), q.unread())}
+		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
 		if inside := slices.DeleteFunc(found, func(s symbol) bool { return !near(s) }); len(inside) > 0 {
 			message += fmt.Sprintf(". Named %s inside something else:\n%s", last, q.describe(inside))
