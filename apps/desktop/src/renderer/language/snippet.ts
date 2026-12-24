@@ -20,6 +20,12 @@ export interface OffsetChange {
   readonly text: string;
 }
 
+const STOP = /^\$(?:(\d+)|\{(\d+)([:}]))/u;
+
+const CHOICE = /^\$\{(\d+)\|((?:\\.|[^\\,|])+)(?:,(?:\\.|[^\\,|])+)*\|\}/su;
+
+const VARIABLE = /^\$(?:[a-z_]\w*|\{[a-z_]\w*([:}]))/iu;
+
 type SnippetNode = string | { readonly index: number; readonly children: readonly SnippetNode[] };
 
 function readNodes(source: string, cursor: { at: number }, nested: boolean): SnippetNode[] {
@@ -28,11 +34,27 @@ function readNodes(source: string, cursor: { at: number }, nested: boolean): Sni
   while (cursor.at < source.length) {
     const ch = source.charAt(cursor.at);
     const next = source.charAt(cursor.at + 1);
-    const stop = ch === "$" ? /^\$(?:(\d+)|\{(\d+)([:}]))/u.exec(source.slice(cursor.at)) : null;
+    const rest = ch === "$" ? source.slice(cursor.at) : "";
+    const stop = STOP.exec(rest);
+    const choice = CHOICE.exec(rest);
+    const variable = VARIABLE.exec(rest);
 
     if (ch === "}" && nested) {
       cursor.at += 1;
       break;
+    }
+    if (choice !== null) {
+      cursor.at += choice[0].length;
+      nodes.push({
+        index: Number(choice[1]),
+        children: [(choice[2] ?? "").replaceAll(/\\([\\,|])/gu, "$1")],
+      });
+      continue;
+    }
+    if (variable !== null) {
+      cursor.at += variable[0].length;
+      if (variable[1] === ":") nodes.push(...readNodes(source, cursor, true));
+      continue;
     }
     if (stop === null) {
       const escaped = ch === "\\" && /[$}\\]/u.test(next);

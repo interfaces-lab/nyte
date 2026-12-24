@@ -1,36 +1,30 @@
 import { describe, expect, test } from "vitest";
 import { parseSnippet, shiftRange, SnippetSession } from "./snippet.ts";
 
-describe("parseSnippet", () => {
-  test("expands tab stops, placeholders and escapes into text and stops", () => {
-    expect(parseSnippet("greet(${1:name}, ${2:age})$0")).toEqual({
-      text: "greet(name, age)",
-      stops: [
-        { index: 1, start: 6, end: 10 },
-        { index: 2, start: 12, end: 15 },
-        { index: 0, start: 16, end: 16 },
-      ],
-    });
-    expect(parseSnippet("${1:alpha} \\$1 \\}")).toEqual({
-      text: "alpha $1 }",
-      stops: [{ index: 1, start: 0, end: 5 }],
-    });
-  });
+test.each([
+  ["greet(${1:name}, ${2:age})$0", "greet(name, age)", "1:name 2:age 0:"],
+  [String.raw`${"$"}{1:alpha} \$1 \}`, "alpha $1 }", "1:alpha"],
+  [
+    "for (${1:item} of ${2:${1:item}s}) {$0} $ cost",
+    "for (item of items) {} $ cost",
+    "1:item 1:item 2:items 0:",
+  ],
+  ["console.log($1); // $1", "console.log(); // ", "1: 1:"],
+  ["${1}-abc-${1:foo}", "foo-abc-foo", "1:foo 1:foo"],
+  ["${1|one,two,three|}($1)", "one(one)", "1:one 1:one"],
+  [String.raw`${"$"}{1|a\,b\|c\\d\e,two|}`, String.raw`a,b|c\d\e`, String.raw`1:a,b|c\d\e`],
+  ["${1||}", "${1||}", ""],
+  ["$TM_FILENAME-${TM_SELECTED_TEXT}-${name:value}", "--value", ""],
+  ["${name:a ${1:b}}$0", "a b", "1:b 0:"],
+])("the snippet %s is the text %s", (source, text, stops) => {
+  const parsed = parseSnippet(source);
 
-  test("nests placeholders, mirrors a repeated stop's text and keeps unknown dollars", () => {
-    const parsed = parseSnippet("for (const ${1:item} of ${2:${1:item}s}) {\n\t$0\n} $ cost");
-
-    expect(parsed.text).toBe("for (const item of items) {\n\t\n} $ cost");
-    expect(parsed.stops).toEqual([
-      { index: 1, start: 11, end: 15 },
-      { index: 1, start: 19, end: 23 },
-      { index: 2, start: 19, end: 24 },
-      { index: 0, start: 29, end: 29 },
-    ]);
-    expect(parseSnippet("console.log($1); // $1")).toMatchObject({
-      text: "console.log(); // ",
-    });
-  });
+  expect(parsed.text).toBe(text);
+  expect(
+    parsed.stops
+      .map(({ index, start, end }) => `${String(index)}:${text.slice(start, end)}`)
+      .join(" "),
+  ).toBe(stops);
 });
 
 describe("shiftRange", () => {
