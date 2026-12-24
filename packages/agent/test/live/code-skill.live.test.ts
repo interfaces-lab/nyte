@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -20,13 +20,15 @@ const CHEAP = [
 
 describe.runIf(live)("the code skill against the agents installed here", () => {
   const stopping = new AbortController();
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "nyte-code-skill-live-")));
-  const skill = join(scratch, "skills", "nyte-code", "SKILL.md");
+  let scratch: string;
+  let skill: string;
   let rig: Rig;
   let hosted: Promise<unknown>;
   let providers: ModelsProvider[];
 
   beforeAll(async () => {
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), "nyte-code-skill-live-")));
+    skill = join(scratch, "skills", "nyte-code", "SKILL.md");
     rig = await startRig((link) => [
       harnessEngine({ link, sections: [CODE_SKILL_SECTION], idleMs: 4000 }),
     ]);
@@ -51,6 +53,7 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
     stopping.abort();
     await hosted;
     await rig?.stop();
+    rmSync(scratch, { recursive: true, force: true });
   });
 
   test.each(CHEAP)(
@@ -63,7 +66,7 @@ describe.runIf(live)("the code skill against the agents installed here", () => {
       const { chat, events } = await rig.newChat({
         model: { provider: cheap.provider, id: model ?? "" },
         thinking: "low",
-        folder: realpathSync(mkdtempSync(join(tmpdir(), "nyte-live-"))),
+        folder: mkdtempSync(join(scratch, "chat-")),
       });
 
       const first = await rig.ask(
