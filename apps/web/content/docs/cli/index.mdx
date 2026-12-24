@@ -1,9 +1,9 @@
 ---
 title: Terminal client
-description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, test runs, profiles, and port forwarding via the nyte CLI.
+description: Interactive TUI chat, scripted print mode, server management, API calls, code questions, test runs, profiles, debugging, and port forwarding via the nyte CLI.
 ---
 
-Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, run and profile tests, and forward ports.
+Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and forwards its options. Subcommands manage the local server, call the server API, ask language servers about code, run, profile, and debug tests, and forward ports.
 
 | Command                        | Behavior                                              |
 | ------------------------------ | ----------------------------------------------------- |
@@ -14,6 +14,7 @@ Running `nyte` with no subcommand launches the terminal client (`nyte-tui`) and 
 | `nyte code <command>`          | Ask language servers where code is defined and used   |
 | `nyte test [<PATH>...]`        | Run tests and print the ones that failed              |
 | `nyte profile <command>`       | Capture profiles of tests and say where time went     |
+| `nyte debug <command>`         | Run a program to a breakpoint and print what it holds |
 | `nyte forward [<HOST>:]<PORT>` | Forward a local port to a TCP port on the server host |
 | `nyte version`                 | Print the CLI version                                 |
 
@@ -494,6 +495,87 @@ The server keeps 20 profiles, 64 MiB of them, for 7 days. A capture past a bound
 | `5`       | Unavailable: the runner captures no such profile, or the run wrote none                          |
 | `2`       | A command that can't run as given: several packages at a path, no server running                 |
 | `1`       | Any other failure, such as a profile or a function that is not there                             |
+
+## Debug a program [#debug]
+
+`nyte debug` has the Nyte server run a program under the debug adapter for its language, run it to a stop, and print what the program holds there. One command is one answer: where it stopped, how it got there, its local variables, each expression asked for, and what it printed. Only a program the command starts is debugged; nothing attaches to a process or a port. It needs a running server and never starts one.
+
+| Command                                       | Behavior                                                     |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `nyte debug test [<PATH>]`                    | Run a package's tests to a breakpoint and print the stop     |
+| `nyte debug run <PROGRAM> [-- <ARGUMENT>...]` | Run a main package, or with `--exec` a built file, to a stop |
+| `nyte debug continue <ID>`                    | Run a kept program to its next stop, or `--to <PATH>:<LINE>` |
+| `nyte debug next\|step\|out <ID>`             | Run to the next line, into a call, or back to the caller     |
+| `nyte debug pause <ID>`                       | Stop a kept program that is running, where it is             |
+| `nyte debug eval <ID> <EXPRESSION>...`        | Evaluate expressions where it is stopped, or in `--frame`    |
+| `nyte debug stack <ID>`                       | List its frames, each with the index `--frame` takes         |
+| `nyte debug vars <ID> [<FRAME>]`              | List the variables of a frame                                |
+| `nyte debug break <ID> <PATH>:<LINE>`         | Set a breakpoint, or `--remove` it                           |
+| `nyte debug stop <ID>`, `nyte debug list`     | End a kept program; list the ones there are                  |
+| `nyte debug adapters [<PATH>]`                | List the debug adapters, or the one for a file               |
+
+An adapter is a row of data: its command, how the Debug Adapter Protocol reaches it, the files it debugs, and the launch request it takes for each kind of target. `dlv` debugs Go: a test (`dlv`'s `test` mode, with `-test.run` for `--run`), a main package (`debug`), and a built binary (`exec`, with `--exec dlv`). It is started so that it dials a socket only the server can reach, and it builds the program without optimizations into a folder that is removed with the program. A TypeScript or JavaScript file answers unavailable: `js-debug`, the DAP server of vscode-js-debug, starts the program in a second session, which the server does not open yet. The adapter runs in the target's folder with the environment a chat's shell command gets, and with what the folder's [`.nyte/code.json`](/docs/configure/code#providers) declares under `adapters` once the folder is trusted: words before its command, variables, and launch arguments such as `buildFlags`.
+
+```sh
+$ nyte debug test --run '^TestTotal$' --break price.go:24 --eval item.Name --eval 'len(items) * 2'
+at price.go:24 in shop.Total: sum += line
+from price_test.go:10 in shop.TestTotal
+from 3 frames outside the folder
+local items = []example.com/shop.Item len: 3, cap: 3, [{Name: "tea", Cents: 450, Tags: []string len: 1, cap: 1, ["hot"]},{Name: "cup",… +114 bytes
+local discount int = 10
+local sum int = 0
+local item = example.com/shop.Item {Name: "tea", Cents: 450, Tags: []string len: 1, cap: 1, ["hot"]}
+local i int = 0
+local line int = 450
+eval item.Name string = "tea"
+eval len(items) * 2 int = 6
+complete: stopped at price.go:24 on breakpoint; the program was ended
+$ nyte debug test --run '^TestTotal$' --log 'price.go:24=i={i} line={line}'
+log price.go:24 i=0 line=450
+log price.go:24 i=1 line=1080
+log price.go:24 i=2 line=270
+out total 1800
+out PASS
+complete: the program exited with 0; 3 hits
+$ nyte debug test --run '^TestMust$'
+at price.go:32 in shop.Must: panic(fmt.Sprintf("negative total %d", n))
+from price_test.go:16 in shop.TestMust
+from 3 frames outside the folder
+local n int = -5
+out --- FAIL: TestMust (0.00s)
+complete: stopped at price.go:32 on exception, panic: "negative total -5"; the program was ended
+```
+
+Each row begins with what it is. `at` is where the program stopped, with that line's text; for a panic and for `pause` it is the first frame in the folder, since the frames above it are the runtime's. `from` is a frame that called it, and frames outside the folder are counted. `local` is an argument or a local variable of that frame, `eval` an expression of `--eval`, `log` a hit of a `--log`, and `out` a line the program printed since it last stopped. Paths in rows are relative to the working directory, and the last line names places relative to the folder, as `nyte code` does. With no `--break` the program stops only where the adapter stops it by itself, as `dlv` does at a panic nothing recovers, and otherwise runs to its end.
+
+| Option                          | Behavior                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--break <PATH>:<LINE>`         | Stop there; may be given again, and the program stops at the first it gets to                             |
+| `--when <EXPRESSION>`           | Stop at a `--break` only when the expression is true there                                                |
+| `--hits <N>`                    | Stop at a `--break` the `<N>`th time it is reached                                                        |
+| `--log <PATH>:<LINE>=<MESSAGE>` | Print the message each time the line runs, with each `{expression}` evaluated, and run on                 |
+| `--eval <EXPRESSION>`           | Evaluate at the stop, in the frame it stopped in; may be given again                                      |
+| `--run <PATTERN>`               | `test`: run the tests whose name matches, as `go test -run` takes it                                      |
+| `--exec <ADAPTER>`              | `run`: `<PROGRAM>` is a file already built, run under that adapter                                        |
+| `--keep`                        | Leave the program as it is, and print its ID for the other commands                                       |
+| `--timeout <DURATION>`          | Wait this long for the stop (default `2m`, building included; `30s` for the commands that take an `<ID>`) |
+| `--all`, `--json`               | Print every row past the first 100; print the server's result as it is, with paths relative to the folder |
+
+Without `--keep` the program is ended before the command prints, with its adapter and everything it started. With `--keep` the last line ends with `kept as <ID>`, and the commands that take an `<ID>` move the program and print the next stop in the same form. A kept program belongs to the chat whose shell started it, or to the owner, and is listed and reached only there. It ends with `nyte debug stop`, when its chat's run ends, when the server stops, or after 10 minutes with no command for it. A chat may keep 4.
+
+Everything is bounded, and says what it cut: 8 frames from the stop outward (`stack` lists 50), 20 variables (`vars` lists 100), a value at 120 bytes, or 400 for `--eval`, `eval`, and `vars` (`--bytes` raises it to 16384), a source line at 200 bytes, the output since the last stop at its first 512 bytes and its last 1536, and 200 hits of 200 bytes each.
+
+An `--eval`, a `--when`, and the expressions of a `--log` run code in the program. One that assigns or calls a function can change what the program does next.
+
+| Last line                               | Exit code | Meaning                                                                                                                 |
+| --------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `complete: stopped at ...`              | `0`       | The program is stopped at a breakpoint, a step, or a panic                                                              |
+| `complete: the program exited with <N>` | `0`       | No `--break` was given, and the program ran to its end; a `--log` printed each hit                                      |
+| `... and stopped nowhere`               | `3`       | The program ended where a stop was asked for: a `--break` was never reached, or a kept program ran to its end           |
+| `partial: ...`                          | `4`       | The line names what is missing: a breakpoint that did not bind, an expression not evaluated, a program still running    |
+| `unavailable: ...`                      | `5`       | Nothing was debugged: no adapter for the file, what to install, a program that does not build, no breakpoint that bound |
+
+A breakpoint on a line with no code does not bind, and the last line says so in the adapter's words. When none of the `--break` and `--log` places bind, the program is not run. When the wait is over with the program still running, the program is ended, or with `--keep` runs on: `nyte debug pause <ID>` stops it where it is. A program that does not build answers unavailable, with the compiler's errors as `out` rows. `Ctrl+C` ends a program `test` or `run` started. Exit code `2` is a command that can't run as given, such as no server running, and `1` any other failure, such as an `<ID>` no kept program has.
 
 ## Forward a port [#forward]
 
