@@ -6,6 +6,7 @@ import type { Server } from "./client.ts";
 import { dial } from "./node.ts";
 
 export const SERVER_START_MS = 180_000;
+const SERVER_STOP_MS = 5000;
 
 export interface TestServer {
   readonly server: Server;
@@ -50,7 +51,13 @@ export async function startServer(): Promise<TestServer> {
   const socket = join(dir, "home", "server", "nyte.sock");
 
   const run = async () => {
-    const child = spawn(binary, ["server", "run", "--engine=false"], { env, stdio: "inherit" });
+    // WARNING: Never "inherit" output here; a server left running then hangs vitest and turbo.
+    const child = spawn(binary, ["server", "run", "--engine=false"], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.pipe(process.stdout, { end: false });
+    child.stderr.pipe(process.stderr, { end: false });
     const exited = new Promise<void>((done) => child.once("exit", () => done()));
     for (; child.exitCode === null; await new Promise((r) => setTimeout(r, 10))) {
       if (!existsSync(socket)) continue;
@@ -62,7 +69,18 @@ export async function startServer(): Promise<TestServer> {
           end: async () => {
             server.close();
             child.kill("SIGTERM");
+            let ignored = false;
+            const late = setTimeout(() => {
+              ignored = true;
+              child.kill("SIGKILL");
+            }, SERVER_STOP_MS);
             await exited;
+            clearTimeout(late);
+            if (ignored) {
+              throw new Error(
+                `nyte server run was still going ${SERVER_STOP_MS} ms after SIGTERM, so it was killed`,
+              );
+            }
           },
         };
       } catch {
@@ -84,8 +102,11 @@ export async function startServer(): Promise<TestServer> {
       current = await run();
     },
     async stop() {
-      await current.end();
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        await current.end();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
   };
 }
