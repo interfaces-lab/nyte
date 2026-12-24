@@ -323,27 +323,17 @@ func (q *query) referencesAt(server *language.Server, at place) ([]place, error)
 }
 
 func (q *query) definitionAt(server *language.Server, at place) ([]place, error) {
-	raw, refusal, gen, ok := server.RefusedDefinition(at.file, at.at.Line, at.at.Character)
-	if ok {
-		q.markUnloaded(server, at.file)
-		if refusal != "" {
-			return nil, &api.Error{Code: api.CodeBadRequest, Message: refusal}
-		}
-		return q.decodePlaces(server, defines.method, raw)
-	}
 	params := map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at}
-	var answer jsontext.Value
-	err := q.asked(server, at.file, func() (err error) {
-		answer, err = server.Request(q.ctx, defines.method, params)
-		return err
+	answer, hit, err := server.RememberedDefinition(at.file, at.at.Line, at.at.Character, func() (jsontext.Value, bool, error) {
+		var raw jsontext.Value
+		err := q.asked(server, at.file, func() (err error) {
+			raw, err = server.Request(q.ctx, defines.method, params)
+			return err
+		})
+		return raw, q.wasUnloaded(server, at.file) && (err == nil || refused(err)), err
 	})
-	if q.wasUnloaded(server, at.file) {
-		switch {
-		case err == nil:
-			server.RememberRefusedDefinition(at.file, at.at.Line, at.at.Character, gen, answer, "")
-		case refused(err):
-			server.RememberRefusedDefinition(at.file, at.at.Line, at.at.Character, gen, nil, err.Error())
-		}
+	if hit {
+		q.markUnloaded(server, at.file)
 	}
 	if err != nil {
 		return nil, err

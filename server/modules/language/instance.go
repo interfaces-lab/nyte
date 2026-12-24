@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,8 +195,8 @@ type (
 		char int
 	}
 	refusedDef struct {
-		result  jsontext.Value
-		refusal string
+		result jsontext.Value
+		err    error
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
@@ -668,33 +669,18 @@ func (in *instance) clearRefusedDefs() {
 // follow shows the server the files editors have open under its root, as
 // they share them, and closes the rest as tidy does.
 func (in *instance) follow() error {
-	open := in.files.Open(in.root)
-	seen := make(map[string]bool, len(open))
-	changed := false
-	for _, path := range open {
+	now := map[string]string{}
+	for _, path := range in.files.Open(in.root) {
 		if in.server.language(path) == "" {
 			continue
 		}
-		seen[path] = true
 		if _, err := in.show(path); err != nil {
 			return err
 		}
-		ver := in.shown[path].version
-		if in.editorShown == nil {
-			in.editorShown = map[string]string{}
-		}
-		if was, ok := in.editorShown[path]; !ok || was != ver {
-			in.editorShown[path] = ver
-			changed = true
-		}
+		now[path] = in.shown[path].version
 	}
-	for path := range in.editorShown {
-		if !seen[path] {
-			delete(in.editorShown, path)
-			changed = true
-		}
-	}
-	if changed {
+	if !maps.Equal(in.editorShown, now) {
+		in.editorShown = now
 		in.clearRefusedDefs()
 	}
 	return in.tidy()
