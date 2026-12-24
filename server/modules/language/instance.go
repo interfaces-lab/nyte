@@ -119,8 +119,9 @@ type instance struct {
 	writing sync.Mutex
 	stdin   io.WriteCloser
 
-	syncing sync.Mutex
-	shown   map[string]shown
+	syncing     sync.Mutex
+	shown       map[string]shown
+	editorShown map[string]string
 	// closed is the version each file that was shown and closed had last,
 	// so that a file opened again counts on from it: what the server
 	// publishes for the file is then known from what it published before.
@@ -167,10 +168,15 @@ type instance struct {
 	// loaded is the files, by their paths under the root, that the server
 	// answered a question about since they, and the files that mark a
 	// project, last changed on disk.
-	loaded    map[string]bool
-	dynamic   map[string]string
-	watch     *workspace.DiskWatch
-	unwatched bool
+	loaded map[string]bool
+	// refusedDefs remembers the server's textDocument/definition reply for a
+	// place in a file it had refused until shown, cleared on any disk or
+	// editor document change.
+	refusedDefs map[refusedDefKey]refusedDef
+	refusedGen  uint64
+	dynamic     map[string]string
+	watch       *workspace.DiskWatch
+	unwatched   bool
 }
 
 type (
@@ -181,6 +187,15 @@ type (
 	shown struct {
 		version string
 		number  int
+	}
+	refusedDefKey struct {
+		rel  string
+		line int
+		char int
+	}
+	refusedDef struct {
+		result  jsontext.Value
+		refusal string
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
@@ -643,16 +658,44 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 	return changed, in.follow()
 }
 
+func (in *instance) clearRefusedDefs() {
+	in.mu.Lock()
+	in.refusedDefs = nil
+	in.refusedGen++
+	in.mu.Unlock()
+}
+
 // follow shows the server the files editors have open under its root, as
 // they share them, and closes the rest as tidy does.
 func (in *instance) follow() error {
-	for _, path := range in.files.Open(in.root) {
+	open := in.files.Open(in.root)
+	seen := make(map[string]bool, len(open))
+	changed := false
+	for _, path := range open {
 		if in.server.language(path) == "" {
 			continue
 		}
+		seen[path] = true
 		if _, err := in.show(path); err != nil {
 			return err
 		}
+		ver := in.shown[path].version
+		if in.editorShown == nil {
+			in.editorShown = map[string]string{}
+		}
+		if was, ok := in.editorShown[path]; !ok || was != ver {
+			in.editorShown[path] = ver
+			changed = true
+		}
+	}
+	for path := range in.editorShown {
+		if !seen[path] {
+			delete(in.editorShown, path)
+			changed = true
+		}
+	}
+	if changed {
+		in.clearRefusedDefs()
 	}
 	return in.tidy()
 }

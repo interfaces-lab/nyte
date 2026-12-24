@@ -215,6 +215,44 @@ func (s *Server) Answered(file string) {
 	s.in.loaded[rel] = true
 }
 
+// RefusedDefinition returns a remembered textDocument/definition reply for
+// a place in a file the server refused until shown, along with the cache
+// generation. ok is false when nothing is remembered or the folder is not watched.
+func (s *Server) RefusedDefinition(file string, line, character int) (result jsontext.Value, refusal string, gen uint64, ok bool) {
+	rel, within := s.in.within(file)
+	if !within {
+		return nil, "", 0, false
+	}
+	in := s.in
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.watch == nil || in.unwatched {
+		return nil, "", 0, false
+	}
+	entry, found := in.refusedDefs[refusedDefKey{rel: rel, line: line, char: character}]
+	return entry.result, entry.refusal, in.refusedGen, found
+}
+
+// RememberRefusedDefinition stores a textDocument/definition reply for a
+// place in a file the server refused until shown, unless a disk or editor
+// document change happened since gen or the folder is not watched.
+func (s *Server) RememberRefusedDefinition(file string, line, character int, gen uint64, result jsontext.Value, refusal string) {
+	rel, within := s.in.within(file)
+	if !within {
+		return
+	}
+	in := s.in
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.watch == nil || in.unwatched || in.refusedGen != gen {
+		return
+	}
+	if in.refusedDefs == nil {
+		in.refusedDefs = map[refusedDefKey]refusedDef{}
+	}
+	in.refusedDefs[refusedDefKey{rel: rel, line: line, char: character}] = refusedDef{result: result, refusal: refusal}
+}
+
 // Show shows the server more files, as their editors share them, and keeps
 // them shown until Release. A server that loads a project only once it has
 // seen one of its files answers for that project from then on.

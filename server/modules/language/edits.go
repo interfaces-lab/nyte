@@ -272,4 +272,7 @@ func (in *instance) reshow(touched map[string]bool) {
 		}
 		_, _ = in.show(rel)
 	}
+	if len(touched) > 0 {
+		in.clearRefusedDefs()
+	}
 }

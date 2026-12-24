@@ -286,10 +286,10 @@ func (q *query) asked(server *language.Server, file string, ask func() error) er
 	if !refused(err) || !server.Within(file) {
 		return err
 	}
+	q.markUnloaded(server, file)
 	if err := server.Show(file); err != nil {
 		return err
 	}
-	q.markUnloaded(server, file)
 	return ask()
 }
 
@@ -323,12 +323,32 @@ func (q *query) referencesAt(server *language.Server, at place) ([]place, error)
 }
 
 func (q *query) definitionAt(server *language.Server, at place) ([]place, error) {
-	var found []place
+	raw, refusal, gen, ok := server.RefusedDefinition(at.file, at.at.Line, at.at.Character)
+	if ok {
+		q.markUnloaded(server, at.file)
+		if refusal != "" {
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: refusal}
+		}
+		return q.decodePlaces(server, defines.method, raw)
+	}
+	params := map[string]any{"textDocument": map[string]string{"uri": language.URI(at.file)}, "position": at.at}
+	var answer jsontext.Value
 	err := q.asked(server, at.file, func() (err error) {
-		found, err = q.places(server, defines.method, at, nil)
+		answer, err = server.Request(q.ctx, defines.method, params)
 		return err
 	})
-	return found, err
+	if q.wasUnloaded(server, at.file) {
+		switch {
+		case err == nil:
+			server.RememberRefusedDefinition(at.file, at.at.Line, at.at.Character, gen, answer, "")
+		case refused(err):
+			server.RememberRefusedDefinition(at.file, at.at.Line, at.at.Character, gen, nil, err.Error())
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return q.decodePlaces(server, defines.method, answer)
 }
 
 func (q *query) outlineAt(server *language.Server, file string) ([]symbol, error) {
@@ -449,6 +469,10 @@ func (q *query) places(server *language.Server, method string, at place, more ma
 	if err != nil {
 		return nil, err
 	}
+	return q.decodePlaces(server, method, answer)
+}
+
+func (q *query) decodePlaces(server *language.Server, method string, answer jsontext.Value) ([]place, error) {
 	type span struct {
 		Start position `json:"start"`
 	}
@@ -459,7 +483,10 @@ func (q *query) places(server *language.Server, method string, at place, more ma
 		TargetRange          *span  `json:"targetRange"`
 		TargetSelectionRange *span  `json:"targetSelectionRange"`
 	}
-	var found []location
+	var (
+		found []location
+		err   error
+	)
 	switch answer.Kind() {
 	case 'n', 0:
 	case '[':

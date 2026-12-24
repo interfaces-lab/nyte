@@ -130,6 +130,10 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 		roots = append(roots, resolved)
 	}
 	in.mu.Lock()
+	if len(events) > 0 {
+		in.refusedDefs = nil
+		in.refusedGen++
+	}
 	for _, event := range events {
 		if event.Rescan || slices.Contains(in.server.markers, filepath.Base(event.Path)) {
 			in.loaded = nil
