@@ -1,9 +1,11 @@
 // Package tests runs the tests of a folder for agents, the CLI and the editor
 // alike, and reads what their runners report: which tests failed, where and
-// with what, how many did not, and which lines no test ran. It has no code
-// for any one runner. A runner is a row of data, a Runner, and what it writes
-// is read by the reader for its format. Every answer ends by saying how much
-// of what was asked ran and was read.
+// with what, how many did not, and which lines no test ran. It profiles them
+// too: it runs the tests or the benchmarks of one package under the runner's
+// profiler, keeps the profile, and says from it which functions the time or
+// the memory went to. It has no code for any one runner. A runner is a row of
+// data, a Runner, and what it writes is read by the reader for its format.
+// Every answer ends by saying how much of what was asked ran and was read.
 package tests
 
 import (
@@ -18,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -53,16 +56,23 @@ type Tests struct {
 	trees *tree.Ledger
 	env   agentenv.Env
 	after func(time.Duration) <-chan time.Time
+
+	// profiles is the folder the profiles captured are saved in, kept what
+	// it may hold, and saving guards it.
+	profiles string
+	kept     kept
+	saving   sync.Mutex
 }
 
 // New makes the runner of tests. A command it starts is in trees, so that it
 // ends with the call and with the server, and gets env, as a chat's shell
-// command does. after is how it waits; time.After when nil.
-func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time) *Tests {
+// command does. after is how it waits; time.After when nil. profiles is the
+// folder it keeps the profiles it captures in.
+func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time, profiles string) *Tests {
 	if after == nil {
 		after = time.After
 	}
-	return &Tests{files: files, trees: trees, env: env, after: after}
+	return &Tests{files: files, trees: trees, env: env, after: after, profiles: profiles, kept: kept{count: 20, bytes: 64 << 20, age: 7 * 24 * time.Hour}}
 }
 
 type Outcome string
@@ -180,7 +190,7 @@ type (
 )
 
 func (t *Tests) Methods() []api.Method {
-	return []api.Method{
+	return append(t.profileMethods(),
 		api.Define("tests.run", "Run the tests of files and folders, and read what their runners report. Nothing runs unless this is called, and nothing runs that paths does not name. folder is an absolute path, and paths are files and folders relative to it: the whole folder when there are none, and one that is not there is not_found."+
 			" A runner is a row of data: the file that marks a package, such as go.mod or package.json, what that file must say, the command to run, how a path is written for it, and the format its results are read in. The rows are go, for a folder with go.mod, which runs go test -json; vitest, bun and node, for a folder whose package.json has a test script that is vitest --run, bun test or node --test with its files, each run with a reporter added that writes JUnit XML or TAP to a file; and script, for any other test script, which runs it as it is written and has no reader."+
 			" A folder asked for runs every package at or under it, among the files git doesn't ignore, each by the first row that serves it, and, when it is inside a package, that package for the folder alone. A file runs the nearest package at or above it. What is written for the runner is in the run's paths: for go a folder is ./folder/... and a file is the package in its folder, since go test runs no less, which wider says. A runner with no way to write a folder or a file runs its whole package, and wider says so. run selects tests by name, passed as the runner takes it: go -run, vitest and bun -t, node --test-name-pattern. fresh takes no result from a cache: go test gets -count=1, and the other runners keep none."+
@@ -190,7 +200,7 @@ func (t *Tests) Methods() []api.Method {
 			" With cover each runner is asked to measure coverage, and coverage has a row for each file it measured, sorted by path: how many of its statements, or of its lines where the runner counts those, the tests ran. go test writes a profile of statements; bun and node write lcov, which counts lines. A package whose runner has no coverage, or lacks what it needs for it, as vitest does without @vitest/coverage-v8 or @vitest/coverage-istanbul installed, is not run, and unchecked says why. uncovered names a file: its lines that no test ran are listed in uncovered, as ranges in order, and coverage is measured as with cover. When no paths are given with it, the tests of the file's folder run."+
 			" answer ends the result. It is complete when every package the paths name ran to its end and its results were read; partial when unchecked lists what did not run or was not read; and unavailable, with no rows, when nothing ran, for the reason given. unchecked names each by a path relative to folder, a path asked for or the folder of a package, with why, and has them for an unavailable answer too. A test that failed does not make an answer partial: failures has it. provider is the runner, when one row ran everything, and checked counts the tests read. The same call on the same files gives the same result, apart from elapsed_ms and from a runner's cache, which answers the second call.",
 			t.run),
-	}
+	)
 }
 
 // asking is one call: what was asked and what is answered so far.
@@ -224,6 +234,25 @@ func count(n int, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
+// environment is what a unit's command gets beyond the server's own: what a
+// chat's shell command gets, with its row's programs before the PATH of
+// that. installed says the program the row needs is among them.
+func (a *asking) environment(u *unit) (env []string, installed bool) {
+	env = a.tests.env.Vars(nil)
+	base := os.Getenv("PATH")
+	for _, v := range env {
+		if inherited, ok := strings.CutPrefix(v, "PATH="); ok {
+			base = inherited
+		}
+	}
+	programs := u.path(a.folder, base)
+	installed = u.row.Needs == "" || slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
+		info, err := os.Stat(filepath.Join(dir, u.row.Needs))
+		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+	})
+	return append(slices.Clip(env), "PATH="+programs), installed
+}
+
 func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, error) {
 	a := &asking{tests: t, folder: string(p.Folder), p: p}
 	if p.Uncovered != "" {
@@ -243,37 +272,13 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 		return runResult{}, err
 	}
 
-	within := runWithin
-	if p.Timeout > 0 {
-		within = time.Duration(p.Timeout) * time.Second
-	}
-	ctx, end := context.WithCancelCause(ctx)
-	defer end(nil)
-	go func() {
-		select {
-		case <-t.after(within):
-			end(errTimedOut)
-		case <-ctx.Done():
-		}
-	}()
+	ctx, end, within := t.within(ctx, p.Timeout)
+	defer end()
 
-	// A command gets what a chat's shell command gets, with its row's
-	// programs before the PATH of that.
-	vars := t.env.Vars(nil)
-	base := os.Getenv("PATH")
-	for _, v := range vars {
-		if inherited, ok := strings.CutPrefix(v, "PATH="); ok {
-			base = inherited
-		}
-	}
 	var late []string
 	for _, u := range units {
 		where := a.shown(u.dir)
-		programs := u.path(a.folder, base)
-		installed := u.row.Needs == "" || slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
-			info, err := os.Stat(filepath.Join(dir, u.row.Needs))
-			return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
-		})
+		env, installed := a.environment(u)
 		switch {
 		case errors.Is(context.Cause(ctx), errTimedOut):
 			late = append(late, where)
@@ -288,7 +293,7 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 		case !installed:
 			a.gap(where, u.row.Needs+" is not installed: it is not on the PATH of the Nyte server")
 		default:
-			if err := a.execute(ctx, u, append(slices.Clip(vars), "PATH="+programs), within); err != nil {
+			if err := a.execute(ctx, u, env, within); err != nil {
 				return runResult{}, err
 			}
 		}
@@ -493,38 +498,40 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	return ran, nil
 }
 
-// execute runs one unit and adds what its reader read to the result.
-func (a *asking) execute(ctx context.Context, u *unit, env []string, within time.Duration) error {
-	tmp, err := os.MkdirTemp("", "nyte-test-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	made := func(file string) string { return strings.ReplaceAll(file, "{tmp}", tmp) }
+// done is a command that ended: its row for an answer, what its reader read
+// of its results and why it could not, and all it printed.
+type done struct {
+	run    Run
+	reads  bool
+	got    report
+	unread error
+	output string
+}
 
-	w := u.write(a.p, a.shown)
-	run := Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}
+// command runs a unit's command, with tmp for the files it writes, and reads
+// its results.
+func (a *asking) command(ctx context.Context, u *unit, w written, env []string, tmp string) (done, error) {
+	d := done{run: Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}}
 	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
 	read := readers[u.row.Reader]
+	d.reads = read != nil
 
 	// A runner that prints its results is read while it runs, so that a run
 	// the timeout ends has what was printed until then.
 	var (
-		got     report
-		unread  error
 		printed io.Writer
-		done    = make(chan struct{})
+		ended   = make(chan struct{})
 	)
 	from, to := io.Pipe()
-	if read != nil && u.row.Report == "" {
+	if d.reads && u.row.Report == "" {
 		printed = to
 		go func() {
-			defer close(done)
-			got, unread = read(from, src)
+			defer close(ended)
+			d.got, d.unread = read(from, src)
 			_, _ = io.Copy(io.Discard, from)
 		}()
 	} else {
-		close(done)
+		close(ended)
 	}
 	began := time.Now()
 	exit, err := supervisor.Run(ctx, supervisor.Command{
@@ -532,27 +539,56 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 		Dir: u.dir, Env: env, Output: printed, Ledger: a.tests.trees,
 	})
 	_ = to.Close()
-	<-done
+	<-ended
 	if err != nil {
-		return err
+		return done{}, err
 	}
 	if exit.Killed && !errors.Is(context.Cause(ctx), errTimedOut) {
-		return ctx.Err()
+		return done{}, ctx.Err()
 	}
-	if read != nil && u.row.Report != "" {
-		unread = errors.New("it wrote none")
-		if report, err := os.Open(made(u.row.Report)); err == nil {
-			got, unread = read(report, src)
+	if d.reads && u.row.Report != "" {
+		d.unread = errors.New("it wrote none")
+		if report, err := os.Open(strings.ReplaceAll(u.row.Report, "{tmp}", tmp)); err == nil {
+			d.got, d.unread = read(report, src)
 			_ = report.Close()
 		}
 	}
-	run.Exit, run.Stopped, run.Elapsed = exit.Code, exit.Killed, int(time.Since(began).Milliseconds())
+	d.run.Exit, d.run.Stopped, d.run.Elapsed = exit.Code, exit.Killed, int(time.Since(began).Milliseconds())
+	// The folder made for the run has another name each time.
+	d.output = strings.ReplaceAll(exit.Output, tmp, "{tmp}")
+	for _, t := range d.got.tests {
+		switch t.outcome {
+		case Passed:
+			d.run.Counts.Passed++
+		case Failed:
+			d.run.Counts.Failed++
+		case Skipped:
+			d.run.Counts.Skipped++
+		}
+	}
+	return d, nil
+}
+
+// execute runs one unit and adds what its reader read to the result.
+func (a *asking) execute(ctx context.Context, u *unit, env []string, within time.Duration) error {
+	tmp, err := os.MkdirTemp("", "nyte-test-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	d, err := a.command(ctx, u, u.write(wants{run: a.p.Run, fresh: a.p.Fresh, cover: a.p.Cover}, a.shown), env, tmp)
+	if err != nil {
+		return err
+	}
+	run, got, unread := d.run, d.got, d.unread
+	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
 
 	// What is not checked is named by the run's folder, and why begins with
 	// the runner.
 	explained := false
 	switch {
-	case exit.Killed:
+	case run.Stopped:
 		why := fmt.Sprintf("%s timed out after %d s", run.Runner, int(within.Seconds()))
 		if len(got.running) > 0 {
 			slices.Sort(got.running)
@@ -563,21 +599,20 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 			why += " ran"
 		}
 		a.gap(run.Folder, why)
-		explained = read != nil && unread == nil
-	case read == nil:
-		a.gap(run.Folder, fmt.Sprintf("no reader for what %s prints; it exited %d", run.Runner, exit.Code))
+		explained = d.reads && unread == nil
+	case !d.reads:
+		a.gap(run.Folder, fmt.Sprintf("no reader for what %s prints; it exited %d", run.Runner, run.Exit))
 	case unread != nil:
-		a.gap(run.Folder, fmt.Sprintf("the report of %s can't be read: %s; it exited %d", run.Runner, brief(unread.Error()), exit.Code))
-	case exit.Code != 0 && len(got.tests) == 0 && len(got.failures) == 0:
-		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report has no test: none is where it was asked to run, or it failed before any ran", run.Runner, exit.Code))
-	case exit.Code != 0 && len(got.failures) == 0:
-		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report names no failure", run.Runner, exit.Code))
+		a.gap(run.Folder, fmt.Sprintf("the report of %s can't be read: %s; it exited %d", run.Runner, brief(unread.Error()), run.Exit))
+	case run.Exit != 0 && len(got.tests) == 0 && len(got.failures) == 0:
+		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report has no test: none is where it was asked to run, or it failed before any ran", run.Runner, run.Exit))
+	case run.Exit != 0 && len(got.failures) == 0:
+		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report names no failure", run.Runner, run.Exit))
 	default:
 		explained = true
 	}
 	if !explained {
-		// The folder made for the run has another name each time.
-		printed := lines(strings.ReplaceAll(exit.Output, tmp, "{tmp}"))
+		printed := lines(d.output)
 		if kept := max(0, len(printed)-outputLines); !a.p.Full {
 			run.Cut, printed = kept, printed[kept:]
 		}
@@ -601,7 +636,7 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 		if suites[name] == nil {
 			suites[name] = &Suite{Name: name, Cached: slices.Contains(got.cached, t.suite)}
 		}
-		for _, counts := range []*Counts{&suites[name].Counts, &run.Counts, &a.result.Counts} {
+		for _, counts := range []*Counts{&suites[name].Counts, &a.result.Counts} {
 			switch t.outcome {
 			case Passed:
 				counts.Passed++
@@ -628,12 +663,12 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 		})
 	}
 
-	if a.p.Cover && !exit.Killed {
-		profile, err := os.Open(made(u.row.Cover.Profile))
+	if a.p.Cover && !run.Stopped {
+		profile, err := os.Open(strings.ReplaceAll(u.row.Cover.Profile, "{tmp}", tmp))
 		if err != nil {
 			a.gap(run.Folder, run.Runner+" wrote no coverage profile")
 		} else {
-			files, err := profiles[u.row.Cover.Reader](profile, src)
+			files, err := covers[u.row.Cover.Reader](profile, src)
 			_ = profile.Close()
 			if err != nil {
 				a.gap(run.Folder, "the coverage profile of "+run.Runner+" can't be read: "+brief(err.Error()))

@@ -146,6 +146,21 @@ func TestGoTestEventsSayWhichPackagesCameFromTheCache(t *testing.T) {
 	differ(t, "the failures", r.rows(), nil)
 }
 
+func TestGoTestEventsOfABenchmarkAreReadAsHowOftenItRanAndNotAsATest(t *testing.T) {
+	t.Parallel()
+	r, err := readGoTest(captured(t, "go-bench.jsonl"), in("/scratch/hot", "go.mod=module example.com/hot\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// go test ends a benchmark with a line of its result and no event, so in
+	// a package that passed it is neither running nor failed.
+	differ(t, "the tests that passed", r.ended(Passed), []string{". TestSum"})
+	differ(t, "the failures", r.rows(), nil)
+	if len(r.benchmarks) != 1 || r.benchmarks[0].name != "BenchmarkSum" || r.benchmarks[0].suite != "." || r.benchmarks[0].runs < 1 || !strings.HasSuffix(r.benchmarks[0].each, " ns/op") {
+		t.Errorf("the benchmarks are %+v, want BenchmarkSum with how often it ran and what a run cost", r.benchmarks)
+	}
+}
+
 func TestJUnitIsReadAsEachRunnerNestsIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

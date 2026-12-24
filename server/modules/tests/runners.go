@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -29,10 +30,10 @@ type Runner struct {
 	Bin   string `json:"bin,omitzero" jsonschema:"a folder of programs, such as node_modules/.bin, put on the PATH from the package and from each folder above it"`
 
 	// Command is run by /bin/sh in the package's folder. {paths}, {run},
-	// {fresh} and {cover} stand for what was asked, written as the fields
-	// below say, and a word left empty is dropped. {tmp} is a folder made
-	// for the run and removed after it.
-	Command string `json:"command" jsonschema:"shell text with the placeholders {paths}, {run}, {fresh}, {cover} and {tmp}"`
+	// {fresh}, {cover} and {profile} stand for what was asked, written as
+	// the fields below say, and a word left empty is dropped. {tmp} is a
+	// folder made for the run and removed after it.
+	Command string `json:"command" jsonschema:"shell text with the placeholders {paths}, {run}, {fresh}, {cover}, {profile} and {tmp}"`
 
 	All      string `json:"all,omitzero" jsonschema:"what {paths} is for the whole package"`
 	Folder   string `json:"folder,omitzero" jsonschema:"what {paths} is for a folder in the package, with {path} relative to the package; the whole package runs when absent"`
@@ -44,7 +45,11 @@ type Runner struct {
 	Reader string `json:"reader,omitzero" jsonschema:"the format of the results: go-test-json, junit or tap; the run is answered with its exit code and the end of its output when absent"`
 	Report string `json:"report,omitzero" jsonschema:"the file the command writes its results to; what it prints when absent"`
 
-	Cover *Cover `json:"cover,omitzero" jsonschema:"how coverage is asked for; the runner has none when absent"`
+	Cover   *Cover   `json:"cover,omitzero" jsonschema:"how coverage is asked for; the runner has none when absent"`
+	Profile *Profile `json:"profile,omitzero" jsonschema:"how a profile of the tests is captured; the runner captures none when absent"`
+	// Unprofiled says why, for a runner that could be made to write a
+	// profile and whose profile would mislead.
+	Unprofiled string `json:"unprofiled,omitzero" jsonschema:"why the row captures no profile, where that is a choice"`
 }
 
 // Cover is how a runner measures what its tests ran.
@@ -55,17 +60,51 @@ type Cover struct {
 	Profile string   `json:"profile" jsonschema:"the file the command writes the profile to"`
 }
 
+// Profile is how a runner captures where its tests spend time or memory.
+type Profile struct {
+	Kinds  []Captures `json:"kinds" jsonschema:"the kinds of profile the runner captures, the one captured when none is asked for first"`
+	Out    string     `json:"out" jsonschema:"the file the command writes the profile to, or a folder it writes one into for each of its processes"`
+	Reader string     `json:"reader" jsonschema:"the format of the profile: pprof or cpuprofile"`
+	Bench  string     `json:"bench,omitzero" jsonschema:"what is added to {profile} for benchmarks selected by name, with {pattern}; the runner has none when absent"`
+	Long   string     `json:"long,omitzero" jsonschema:"what is added to {profile} to run each benchmark for longer, with {seconds}"`
+	Alone  string     `json:"alone,omitzero" jsonschema:"what {run} is when benchmarks are asked for and no tests"`
+	// A runner that profiles one package at a time, as go test does, names
+	// the files that make a folder one, and how that folder is written.
+	Tests []string `json:"tests,omitzero" jsonschema:"the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"`
+	One   string   `json:"one,omitzero" jsonschema:"what {paths} is for that folder, with {path} relative to the package"`
+	Own   string   `json:"own,omitzero" jsonschema:"what {paths} is when that folder is the package's own"`
+}
+
+// Captures is one kind of profile and the option that captures it.
+type Captures struct {
+	Kind   string `json:"kind" jsonschema:"cpu, heap, block or mutex"`
+	Option string `json:"option" jsonschema:"what {profile} is for the kind"`
+}
+
 // Runners are the built-in rows, in the order they are tried: for a marker,
 // the first row that serves a package runs it. The last row for package.json
 // takes any test script as it is written, and has no reader.
 var Runners = []Runner{
 	{
 		Name: "go", Marker: "go.mod", Files: []string{"*.go"}, Needs: "go",
-		Command: "go test -json {fresh} {cover} {run} {paths}",
+		Command: "go test -json {fresh} {cover} {profile} {run} {paths}",
 		All:     "./...", Folder: "./{path}/...", File: "./{dir}", FileRuns: "the package in its folder",
 		Run: "-run {pattern}", Fresh: "-count=1",
 		Reader: "go-test-json",
 		Cover:  &Cover{Option: "-coverprofile={tmp}/cover.out", Reader: "go-cover", Profile: "{tmp}/cover.out"},
+		// go test keeps the test binary beside a profile, in the folder it
+		// runs in unless it is told where.
+		Profile: &Profile{
+			Kinds: []Captures{
+				{Kind: "cpu", Option: "-o {tmp}/test -cpuprofile={tmp}/profile.pprof"},
+				{Kind: "heap", Option: "-o {tmp}/test -memprofile={tmp}/profile.pprof"},
+				{Kind: "block", Option: "-o {tmp}/test -blockprofile={tmp}/profile.pprof"},
+				{Kind: "mutex", Option: "-o {tmp}/test -mutexprofile={tmp}/profile.pprof"},
+			},
+			Out: "{tmp}/profile.pprof", Reader: "pprof",
+			Bench: "-bench {pattern}", Long: "-benchtime={seconds}s", Alone: "-run '^$'",
+			Tests: []string{"*_test.go"}, One: "./{path}", Own: ".",
+		},
 	},
 	{
 		Name: "vitest", Marker: "package.json", Field: "/scripts/test", Matches: `vitest(?: --run| run)?`,
@@ -80,24 +119,35 @@ var Runners = []Runner{
 			Reader:  "lcov",
 			Profile: "{tmp}/coverage/lcov.info",
 		},
+		// vitest --execArgv=--cpu-prof writes a .cpuprofile, with the lines
+		// of the code vite made of each file.
+		Unprofiled: "it runs each file as vite rewrites it, so a profile's lines would not be the file's",
 	},
 	{
 		Name: "bun", Marker: "package.json", Field: "/scripts/test", Matches: `bun test(?P<files>(?: \.{0,2}/[\w./@*-]*)*)`,
 		Needs:   "bun",
-		Command: "bun test --reporter=junit --reporter-outfile={tmp}/junit.xml {cover} {run} {paths}",
+		Command: "bun test --reporter=junit --reporter-outfile={tmp}/junit.xml {cover} {profile} {run} {paths}",
 		All:     "{files}", Folder: "./{path}/", File: "./{path}",
 		Run:    "-t {pattern}",
 		Reader: "junit", Report: "{tmp}/junit.xml",
 		Cover: &Cover{Option: "--coverage --coverage-reporter=lcov --coverage-dir={tmp}/coverage", Reader: "lcov", Profile: "{tmp}/coverage/lcov.info"},
+		Profile: &Profile{
+			Kinds: []Captures{{Kind: "cpu", Option: "--cpu-prof --cpu-prof-dir={tmp}/profiles"}},
+			Out:   "{tmp}/profiles", Reader: "cpuprofile",
+		},
 	},
 	{
 		Name: "node", Marker: "package.json", Field: "/scripts/test", Matches: `node --test(?P<files>(?: (?:[\w./@*-]+|'[\w./@* -]+'))*)`,
 		Needs:   "node",
-		Command: "node --test --test-reporter=tap --test-reporter-destination={tmp}/report.tap {cover} {run} {paths}",
+		Command: "node --test --test-reporter=tap --test-reporter-destination={tmp}/report.tap {cover} {profile} {run} {paths}",
 		All:     "{files}", File: "{path}",
 		Run:    "--test-name-pattern={pattern}",
 		Reader: "tap", Report: "{tmp}/report.tap",
 		Cover: &Cover{Option: "--experimental-test-coverage --test-reporter=lcov --test-reporter-destination={tmp}/lcov.info", Reader: "lcov", Profile: "{tmp}/lcov.info"},
+		Profile: &Profile{
+			Kinds: []Captures{{Kind: "cpu", Option: "--cpu-prof --cpu-prof-dir={tmp}/profiles"}},
+			Out:   "{tmp}/profiles", Reader: "cpuprofile",
+		},
 	},
 	{
 		Name: "script", Marker: "package.json", Field: "/scripts/test", Matches: `(?s)(?P<script>.*\S.*)`,
@@ -172,6 +222,19 @@ type asked struct {
 	file bool
 }
 
+// wants is what a command is asked for beyond its paths.
+type wants struct {
+	run   string
+	fresh bool
+	cover bool
+	// profile is the option that captures a profile, when one is asked for,
+	// bench the benchmarks it is of, and seconds how long each runs for when
+	// that is asked. one is the folder that is profiled, for a row that
+	// profiles one at a time.
+	profile, bench, one string
+	seconds             int
+}
+
 // written is a unit's command as the row writes it for what was asked.
 type written struct {
 	// command keeps {tmp} as it is, so the same run reads the same each time.
@@ -192,7 +255,7 @@ func quote(text string) string {
 }
 
 // write writes the unit's command. shown names a path as the answer does.
-func (u *unit) write(p runParams, shown func(string) string) written {
+func (u *unit) write(asks wants, shown func(string) string) written {
 	var (
 		w     written
 		words []string
@@ -229,18 +292,32 @@ func (u *unit) write(p runParams, shown func(string) string) written {
 	if whole {
 		w.paths = strings.NewReplacer(read...).Replace(u.row.All)
 	}
+	if asks.one != "" {
+		rel, _ := filepath.Rel(u.dir, asks.one)
+		w.paths, w.wider = quote(strings.ReplaceAll(u.row.Profile.One, "{path}", filepath.ToSlash(rel))), nil
+		if asks.one == u.dir {
+			w.paths = u.row.Profile.Own
+		}
+	}
 
 	fill := slices.Concat(read, []string{"{paths}", w.paths})
-	if p.Run != "" {
-		fill = append(fill, "{run}", strings.ReplaceAll(u.row.Run, "{pattern}", quote(p.Run)))
+	if asks.run != "" {
+		fill = append(fill, "{run}", strings.ReplaceAll(u.row.Run, "{pattern}", quote(asks.run)))
 	}
-	if p.Fresh {
+	if asks.fresh {
 		fill = append(fill, "{fresh}", u.row.Fresh)
 	}
-	if p.Cover {
+	if asks.cover {
 		fill = append(fill, "{cover}", u.row.Cover.Option)
 	}
-	filled := strings.NewReplacer(append(fill, "{run}", "", "{fresh}", "", "{cover}", "")...)
+	if asks.bench != "" {
+		benched := asks.profile + " " + strings.ReplaceAll(u.row.Profile.Bench, "{pattern}", quote(asks.bench))
+		if asks.seconds > 0 {
+			benched += " " + strings.ReplaceAll(u.row.Profile.Long, "{seconds}", strconv.Itoa(asks.seconds))
+		}
+		fill = append(fill, "{profile}", benched, "{run}", u.row.Profile.Alone)
+	}
+	filled := strings.NewReplacer(append(fill, "{profile}", asks.profile, "{run}", "", "{fresh}", "", "{cover}", "")...)
 	var command []string
 	for word := range strings.SplitSeq(u.row.Command, " ") {
 		if word = filled.Replace(word); word != "" {

@@ -45,11 +45,12 @@ type goPackage struct {
 }
 
 var (
-	goFrame  = regexp.MustCompile(`^\s*(?:=== |--- |PASS\b|FAIL\b|ok  \t|\?   \t|coverage: )`)
-	goLogged = regexp.MustCompile(`^\s*([^\s:]+\.go):(\d+): `)
-	goBuilt  = regexp.MustCompile(`^([^\s:][^:]*):(\d+)(?::(\d+))?: (.*)$`)
-	goTrace  = regexp.MustCompile(`^goroutine \d+ \[`)
-	goCalled = regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$`)
+	goFrame   = regexp.MustCompile(`^\s*(?:=== |--- |PASS\b|FAIL\b|ok  \t|\?   \t|coverage: )`)
+	goLogged  = regexp.MustCompile(`^\s*([^\s:]+\.go):(\d+): `)
+	goBuilt   = regexp.MustCompile(`^([^\s:][^:]*):(\d+)(?::(\d+))?: (.*)$`)
+	goTrace   = regexp.MustCompile(`^goroutine \d+ \[`)
+	goCalled  = regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$`)
+	goBenched = regexp.MustCompile(`^Benchmark\S*\s+(\d+)\s+(\d.*/op.*)$`)
 )
 
 // readGoTest reads the events of go test -json. A test's message is what it
@@ -106,11 +107,25 @@ func readGoTest(in io.Reader, src source) (report, error) {
 			// own is what the test wrote itself, without go's frames around it.
 			own := slices.DeleteFunc(slices.Clone(t.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
 			outcome := map[string]Outcome{"pass": Passed, "skip": Skipped, "fail": Failed, "": Failed}[t.ended]
+			// go test ends a benchmark with a line of its result, and with
+			// no event.
+			var result []string
+			for _, said := range own {
+				if found := goBenched.FindStringSubmatch(strings.TrimSpace(said.text)); found != nil && t.ended == "" {
+					result = found
+				}
+			}
 			switch {
 			case t.ended == "" && p.ended == "":
 				if !t.groups {
 					r.running = append(r.running, t.name)
 				}
+				continue
+			case result != nil:
+				runs, _ := strconv.ParseInt(result[1], 10, 64)
+				r.benchmarks = append(r.benchmarks, benched{suite: suite, name: t.name, runs: runs, each: strings.Join(strings.Fields(result[2]), " ")})
+				continue
+			case t.ended == "" && p.ended != "fail":
 				continue
 			case t.groups && (outcome != Failed || t.broke && len(own) == 0):
 				continue

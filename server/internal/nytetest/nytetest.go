@@ -136,6 +136,7 @@ func (a *App) start() {
 			Name:        "Test Mac",
 			Tailscale:   filepath.Join(a.home, "tailscale"),
 			Trees:       filepath.Join(a.home, "trees"),
+			Profiles:    filepath.Join(a.home, "profiles"),
 			Agents:      agentenv.Env{Home: a.home, Bin: filepath.Join(a.home, "bin")},
 			After:       a.clock.after,
 			Stop:        func() {},
