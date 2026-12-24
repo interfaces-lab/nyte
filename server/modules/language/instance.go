@@ -468,6 +468,22 @@ func (in *instance) receive(ctx context.Context, r *bufio.Reader) error {
 		switch {
 		case m.Method == "":
 			in.answered(m)
+		case m.ID != nil && m.Method == "workspace/applyEdit":
+			// Decide collection in receive order so a following command
+			// response cannot let Collect clear in.collected first.
+			in.mu.Lock()
+			collected := in.collected
+			if collected != nil {
+				*collected = append(*collected, m.Params)
+			}
+			in.mu.Unlock()
+			if collected != nil {
+				go func() {
+					_ = in.send(outMessage{ID: m.ID, Result: applied{FailureReason: planning}})
+				}()
+			} else {
+				go in.answer(ctx, m)
+			}
 		case m.ID != nil:
 			go in.answer(ctx, m)
 		case m.Method == "textDocument/publishDiagnostics":
@@ -541,17 +557,7 @@ func (in *instance) answer(ctx context.Context, request message) {
 	case "workspace/workspaceFolders":
 		reply.Result = []folder{{URI: fileURI(in.root), Name: filepath.Base(in.root)}}
 	case "workspace/applyEdit":
-		in.mu.Lock()
-		collected := in.collected
-		if collected != nil {
-			*collected = append(*collected, request.Params)
-		}
-		in.mu.Unlock()
-		if collected != nil {
-			reply.Result = applied{FailureReason: planning}
-		} else {
-			reply.Result = in.applyEdit(ctx, request.Params)
-		}
+		reply.Result = in.applyEdit(ctx, request.Params)
 	case "client/registerCapability":
 		in.register(request.Params)
 	case "client/unregisterCapability":
