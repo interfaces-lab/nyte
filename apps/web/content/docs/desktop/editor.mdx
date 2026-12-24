@@ -73,6 +73,43 @@ The gutter shows how each test went, and a failure's message is under the line i
 
 A test whose name is computed or comes from a table, as with `test.each`, has no control. It runs with the file. Lines that no test ran are marked in the files a run with coverage measured, until **Clear Coverage**. vitest measures coverage only with `@vitest/coverage-v8` or `@vitest/coverage-istanbul` installed.
 
+## Debugger [#debug]
+
+Nyte Code runs a Go test or program under `dlv`, and a JavaScript or TypeScript script or a test of vitest or `node --test` under `js-debug`, with the same engine as [`nyte debug`](/docs/cli#debug). Nothing starts or downloads until you ask. Only a program Nyte started is debugged. bun's tests can't be, since `js-debug` does not speak to bun's engine.
+
+| Shortcut        | Action                                                       |
+| --------------- | ------------------------------------------------------------ |
+| `F5`            | Debug the test at the cursor, else the file; continue a stop |
+| `⇧F5`           | End the program                                              |
+| `F9`            | Set or clear a breakpoint at the cursor                      |
+| `⇧F9`           | Edit its condition, hit count, and log message               |
+| `F10`           | Step over                                                    |
+| `F11` or `⌘;`   | Step into                                                    |
+| `⇧F11` or `⇧⌘;` | Step out                                                     |
+
+macOS shows the desktop on `F11` unless that is turned off in Keyboard settings, so stepping has a second key. A terminal with the focus keeps the function keys for its program.
+
+**Breakpoints.** Click the lane left of the line numbers, beside the control of a test. Right-click it to add a condition, a hit count, or a log message, to disable the breakpoint, or to run a stopped program to that line. A condition, and each `{expression}` in a log message, runs in the program. Breakpoints are kept for each folder and move with edits. In a file that changed while it was closed, each is put at the nearest line with the same text.
+
+| Mark               | Meaning                                                     |
+| ------------------ | ----------------------------------------------------------- |
+| Red dot            | Set, or bound in the program that runs                      |
+| Red diamond        | Logs a message and does not stop                            |
+| Dot with a bar     | Has a condition or a hit count                              |
+| Ring with an arrow | No code on the line: it stops at the line its tooltip names |
+| Ring               | Not bound, with why in its tooltip and in the panel         |
+| Grey dot           | Disabled                                                    |
+
+**Starting.** Press `F5`, choose **Debug Test** in the right-click menu of a test's control, or click the bug above the text to debug the file. The file, and every file with a breakpoint in it, is saved first. A missing `js-debug` is offered as a download of 1.3 MB from GitHub. A missing `dlv` shows the command that installs it.
+
+**At a stop.** The line is marked in the editor, and the Debug panel has the call stack with library frames folded, the variables of the chosen frame, watch expressions, the threads or goroutines, and the program's output. The pencil on a variable sets its value. The field under the output evaluates an expression. Watch expressions, evaluated expressions, and new values run code in the program and can change it. Open **Breakpoints** and **Choose Exceptions** to pick the exceptions to stop at.
+
+The panel says how a program ended, and that nothing stopped it when nothing did. When a file has changed since the program started, the panel says so, and a breakpoint set in it waits for **Restart**.
+
+**A chat's program.** A program an agent left stopped with `nyte debug ... --keep` is listed in the panel with its chat and its place. Open it to look, step, and end it. It keeps the chat's breakpoints. After you move it, the chat's next command for it does nothing and is answered with where the program is. **Send to Agent** sends the place, the stack, and the values shown to the docked chat as your message. Nothing else is sent.
+
+**Ending.** Hiding the panel leaves the program running, and **Debug** in the status bar says where it is. Closing or reloading the window, or opening another folder in it, ends the program the window started. A window that crashed leaves it for 2 minutes at most. A chat's program stays the chat's and ends with the chat's run, unless you have it open then: it becomes yours.
+
 ## Sending code to chat [#add-to-chat]
 
 Select lines and click **Add to Chat** in the selection popover (or press `⇧⌘L`) to insert a line-range reference (such as `date.ts:12-18`) into the composer. Right-click the editor or a tab for **Add File to Chat**.
