@@ -41,23 +41,30 @@ export function results() {
 
 function* boards(folder) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entry.isSymbolicLink() || entry.name === "out") continue;
+    // Folders called shipped hold generated boards. Their scenes make the claims.
+    if (entry.isSymbolicLink() || entry.name === "out" || entry.name === "shipped") continue;
     const path = join(folder, entry.name);
     if (entry.isDirectory()) yield* boards(path);
     else if (entry.name.endsWith(".elyx")) yield path;
   }
 }
 
-export function claims() {
+/** What each board and desktop scene says it draws. A board's first surface goes for every claim that names none. */
+export async function claims() {
   const found = [];
   for (const path of boards(design)) {
-    for (const [, body] of readFileSync(path, "utf8").matchAll(/\bmeta:\s*\{([^}]*)\}/gu)) {
-      const surface = /\bsurface:\s*"([^"]+)"/u.exec(body)?.[1];
-      const actions = /\bactions:\s*"([^"]*)"/u.exec(body)?.[1];
-      if (surface === undefined && actions === undefined) continue;
-      found.push({ path: relative(design, path), surface, actions: actions?.split(/\s+/u).filter(Boolean) ?? [] });
-    }
+    const metas = [...readFileSync(path, "utf8").matchAll(/\bmeta:\s*\{([^}]*)\}/gu)].map(([, body]) => ({
+      surface: /\bsurface:\s*"([^"]+)"/u.exec(body)?.[1],
+      actions: /\bactions:\s*"([^"]*)"/u.exec(body)?.[1]?.split(/\s+/u).filter(Boolean) ?? [],
+    }));
+    const own = metas.find(({ surface }) => surface !== undefined)?.surface;
+    for (const { surface = own, actions } of metas)
+      if (surface !== undefined) found.push({ path: relative(design, path), surface, actions });
   }
+  const scenes = join(design, "shipped/desktop/kit/scenes");
+  for (const file of readdirSync(scenes))
+    for (const { name, surface, actions = {} } of (await import(join(scenes, file))).default)
+      if (surface !== undefined) found.push({ path: `${file}, ${name}`, surface, actions: Object.keys(actions) });
   return found;
 }
 
@@ -68,11 +75,11 @@ if (process.argv[1] === import.meta.filename) {
   const drawn = new Set();
   const claimed = new Set();
   const wrong = [];
-  for (const { path, surface, actions } of claims()) {
-    if (surface !== undefined && !surfaces.has(surface)) wrong.push(`${path}: no surface "${surface}"`);
-    if (surface !== undefined) drawn.add(surface);
+  for (const { path, surface, actions } of await claims()) {
+    if (!surfaces.has(surface)) wrong.push(`${path}: no surface "${surface}"`);
+    drawn.add(surface);
     for (const id of actions) {
-      const key = `${surface?.split("/")[0]}/${id}`;
+      const key = `${surface.split("/")[0]}/${id}`;
       if (known.has(key)) claimed.add(key);
       else wrong.push(`${path}: no action "${id}" beside surface "${surface}"`);
     }

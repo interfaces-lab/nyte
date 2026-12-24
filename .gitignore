@@ -60,6 +60,14 @@ __pycache__/
 /design/shipped/*/kit/node_modules
 /design/shipped/*/kit/app/
 
+# Boards the kits write
+/design/nds/boards/
+/design/nds/examples/
+/design/nds/foundations/
+/design/nds/guidelines/
+/design/shipped/*/components/
+/design/shipped/*/screens/
+
 .zig-cache/
 
 /apps/ios/modules/nyte-tailscale/go/go

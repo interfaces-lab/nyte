@@ -1,27 +1,9 @@
 {
-  "code": {
-    "include": [
-      "components",
-      "examples"
-    ]
-  },
+  "code": { "include": ["components", "examples"] },
   "files": {
-    "include": [
-      ".",
-      "kit/out/nds.js",
-      "kit/out/nds.css"
-    ],
-    "exclude": [
-      "kit/node_modules",
-      "kit/gen"
-    ]
+    "include": [".", "boards", "examples", "foundations", "guidelines", "kit/out"],
+    "exclude": ["kit/node_modules", "kit/gen"]
   },
-  "exports": {
-    "./tokens/*": "./tokens/*",
-    "./components/*": "./components/*"
-  },
-  "canvasColor": {
-    "file": "tokens/color.elyx",
-    "token": "role.bg-chrome"
-  }
+  "exports": { "./tokens/*": "./tokens/*", "./components/*": "./components/*" },
+  "canvasColor": { "file": "tokens/color.elyx", "token": "role.bg-chrome" }
 }
