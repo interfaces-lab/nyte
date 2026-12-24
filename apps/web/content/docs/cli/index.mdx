@@ -131,20 +131,28 @@ nyte api call chats.send - < params.json
 
 `nyte code` asks the language servers the Nyte server runs: gopls, a TypeScript server, rust-analyzer, clangd, sourcekit-lsp, or pyright, whichever serves the file. It needs a running server and never starts one.
 
-| Command                                | Behavior                                                     |
-| -------------------------------------- | ------------------------------------------------------------ |
-| `nyte code refs <SYMBOL>`              | List every place a symbol is used, and its declaration       |
-| `nyte code calls <SYMBOL>`             | List every call of a function, or with `--callees` its calls |
-| `nyte code impls <SYMBOL>`             | List what implements an interface or a method of one         |
-| `nyte code types <SYMBOL>`             | List the types a type is a kind of, and the kinds of it      |
-| `nyte code def <SYMBOL>`               | Print where a symbol is defined                              |
-| `nyte code outline <FILE>`             | List the symbols a file declares                             |
-| `nyte code symbols <QUERY>`            | Find symbols by part of their name path                      |
-| `nyte code check [<PATH>...]`          | Say what is wrong in files, as their language servers find   |
-| `nyte code rename <SYMBOL> <NEW_NAME>` | Rename a symbol everywhere it is used                        |
-| `nyte code status [<PATH>]`            | List the language servers for a file or a folder             |
+| Command                                | Behavior                                                       |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `nyte code refs <SYMBOL>`              | List every place a symbol is used, and its declaration         |
+| `nyte code calls <SYMBOL>`             | List every call of a function, or with `--callees` its calls   |
+| `nyte code impls <SYMBOL>`             | List what implements an interface or a method of one           |
+| `nyte code types <SYMBOL>`             | List the types a type is a kind of, and the kinds of it        |
+| `nyte code def <SYMBOL>`               | Print where a symbol is defined                                |
+| `nyte code outline <FILE>`             | List the symbols a file declares                               |
+| `nyte code symbols <QUERY>`            | Find symbols by part of their name path                        |
+| `nyte code check [<PATH>...]`          | Say what is wrong in files, as their language servers find     |
+| `nyte code rename <SYMBOL> <NEW_NAME>` | Rename a symbol everywhere it is used                          |
+| `nyte code extract <RANGE>`            | Extract code to a function, method, variable, constant or file |
+| `nyte code inline <SYMBOL>`            | Replace a call by the function's body, or a use by its value   |
+| `nyte code move <SYMBOL> --to <FILE>`  | Move a declaration to another file, and fix what uses it       |
+| `nyte code signature <SYMBOL>`         | Remove or reorder a function's parameters, in every call too   |
+| `nyte code actions <RANGE>`            | List what the language server offers to do at a place          |
+| `nyte code act <RANGE>`                | Do one thing the language server offers at a place             |
+| `nyte code status [<PATH>]`            | List the language servers for a file or a folder               |
 
 `<SYMBOL>` is a name path, `[<PATH>:]<NAME>[.<NAME>...]`, such as `Language.Request` or `server/cli/cli.go:env.report`, or a place the name is written, `<PATH>:<LINE>:<COLUMN>`, counted from 1. An argument that ends in two numbers is a place. A name path that several symbols share exits with code `2` and lists each on its own line on stderr: add the path, or give a place.
+
+`<RANGE>` is `<PATH>:<LINE>-<LINE>`, those lines whole, or `<PATH>:<LINE>:<COLUMN>-<LINE>:<COLUMN>`, from a place to the place just after the last character, or `<PATH>:<LINE>:<COLUMN>`, a place alone. Columns count UTF-16 units, so a tab is one column.
 
 Answers cover one folder: `--folder <DIR>`, else the nearest folder at or above the working directory that holds `.git`, else the working directory. Paths you give and paths in rows are relative to the working directory. What the last line says was not checked is named by paths relative to the folder.
 
@@ -159,7 +167,7 @@ consumer.ts:3:18 in consumer.ts: export const a = area(2, 3);
 complete: 1 call under .
 ```
 
-Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, and in `rename`:
+Every row starts with `<PATH>:<LINE>:<COLUMN>`, except in `outline`, which leaves the path out, in `status`, in `actions`, and in the commands that change code:
 
 | Command            | The rest of a row                                                       |
 | ------------------ | ----------------------------------------------------------------------- |
@@ -182,7 +190,7 @@ Other failures exit with code `1`, such as a name no symbol has, and commands th
 
 At most 100 rows are printed: the first 100, or for `outline` the outermost levels of nesting that fit. The last line then says what was printed, and `--all` prints every row. `--json` prints the server's result as it is, with paths relative to the folder; for `types` it prints the two results, under `supertypes` and `subtypes`. A command waits up to five minutes for a language server that starts cold.
 
-Agents learn the commands from one section of their prompt, with a line for each command, the symbol address, and what the last line means. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
+Agents learn `nyte code`, `nyte test`, and `nyte profile` from one section of their prompt, with a line for each command, the symbol address, and what the last line means. Nyte's own agent, Claude Code, and Codex are each given it. A skill, `nyte-code`, is the reference it points at. The Code skill setting (`code.skill`) takes both away.
 
 ## Check code [#code-check]
 
@@ -212,6 +220,58 @@ complete: 3 edits in 2 files made
 `--plan` changes nothing and prints the edit as a diff. Its last line names the plan, and `--expect <ID>` makes the edit only if it is still that one. The diff's paths are relative to the folder, and `git apply` passes over the last line, so `nyte code rename ... --plan | git apply` works at the top of a repository. Below it, `git apply` skips the files outside the working directory without saying so; the last line there names `git -C <DIR> apply`, which applies all of it.
 
 A rename that is interrupted, or whose answer is lost, may still have been made: the command says so and points at `git diff`.
+
+## Refactor [#code-refactor]
+
+`extract`, `inline`, `move`, `signature`, and `act` change code as `rename` does: they make the edit and print one row for each file, take `--plan`, `--expect <ID>`, and `--partial`, and check nothing afterwards. What can be done is the language server's to say. gopls does all of them. The TypeScript servers do none, so the answer there is `unavailable` and nothing changes.
+
+```sh
+$ nyte code extract price.go:11-13 --to function --name clamp
+price.go: 2 edits
+complete: 2 edits in 1 file made
+$ nyte code move shapes.go:Describe --to describe.go
+describe.go: created
+shapes.go: 2 edits
+complete: 3 edits in 2 files made; gopls moves a declaration without its doc comment, which stays in the file it leaves
+$ nyte code signature price.go:Total --remove label
+cmd/app/main.go: 1 edit
+price.go: 2 edits
+price_test.go: 1 edit
+complete: 4 edits in 3 files made
+```
+
+| Command     | Options                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| `extract`   | `--to function`, `method`, `variable`, `constant`, or `file`; `--name <NAME>` for what is made      |
+| `inline`    | None. gopls inlines the call or the use at a place, so give `<PATH>:<LINE>:<COLUMN>`                |
+| `move`      | `--to <FILE>`, which is made when it is not there                                                   |
+| `signature` | `--remove` and `--order` take parameters by name or number; `--unused` removes the one at a place   |
+| `act`       | `--kind <KIND>` as `actions` lists it; `--title <TITLE>`; `--input <NAME>=<VALUE>` for what it asks |
+
+An edit that is `unavailable` says what would change the answer. When the language server needs an option, the line names it. When a range offers several actions, as statements in a method can be extracted to a function or to a method, each is a row and `--kind` takes one. A refusal is printed in the language server's words.
+
+```sh
+$ nyte code move shapes.go:Describe
+unavailable: gopls needs --to <FILE>; nothing changed
+$ nyte code extract shapes.go:19-21
+refactor.extract.function: Extract function
+refactor.extract.method: Extract method
+unavailable: gopls offers 2 actions at shapes.go:19:1-21:14 that match; --kind <KIND> takes one of the rows above; nothing changed
+$ nyte code signature price.go:Total --add "v bool"
+unavailable: gopls: adding new parameters is currently unsupported; nothing changed
+```
+
+`actions` lists everything else the language server offers at a place, each as its kind, a colon, and its title, with the `--input` an action needs. `act` takes one by its kind. An action that answers with something that is not an edit prints that, and changes nothing.
+
+```sh
+$ nyte code actions shapes.go:40:9 --kinds refactor
+refactor.move.moveDeclaration: Move declaration NewConfig; needs --input to=<FILE>
+refactor.rewrite.fillStruct: Fill Config
+complete: 2 actions at shapes.go:40:9
+$ nyte code act shapes.go:40:9 --kind refactor.rewrite.fillStruct
+shapes.go: 1 edit
+complete: 1 edit in 1 file made
+```
 
 ## Run tests [#test]
 
