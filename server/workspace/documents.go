@@ -609,6 +609,17 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	return Shared{Text: text, Version: ver, Changed: changed}, err
 }
 
+// Disk names the text a file holds on disk, as documents.open does in disk.
+func (w *Workspace) Disk(folder, path string) (string, error) {
+	root, err := rooted(folder)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	_, name, _, err := onDisk(root, path)
+	return name, err
+}
+
 func (w *Workspace) ReadText(folder, path string) (string, error) {
 	root, err := rooted(folder)
 	if err != nil {

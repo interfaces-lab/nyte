@@ -220,6 +220,78 @@
             "type": "string",
             "description": "the file the command writes its results to; what it prints when absent"
           },
+          "finds": {
+            "type": ["null", "object"],
+            "properties": {
+              "files": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the names of the files that hold tests, as globs"
+              },
+              "spans": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "string"
+                    },
+                    "close": {
+                      "type": "string",
+                      "description": "what ends it; a comment that ends with its line has a newline here"
+                    },
+                    "escape": {
+                      "type": "string",
+                      "description": "what makes the character after it part of the string"
+                    },
+                    "comment": {
+                      "type": "boolean"
+                    },
+                    "lines": {
+                      "type": "boolean",
+                      "description": "it can go over several lines; without it, one its line does not close is not one"
+                    },
+                    "fill": {
+                      "type": "string",
+                      "description": "what in a string stands for a value, as ${ in a template: a name with it is not known"
+                    },
+                    "after": {
+                      "type": "string",
+                      "description": "the characters it can come after, for one whose opening means something else elsewhere, as / does"
+                    }
+                  },
+                  "required": ["open", "close"],
+                  "additionalProperties": false
+                },
+                "description": "how comments and strings are written, tried in this order at each place"
+              },
+              "test": {
+                "type": "string",
+                "description": "a regular expression for where a test is declared, matched in the text with comments and the insides of strings blanked. Its group name is the test's name. Without that group it ends at the opening bracket of a call whose first argument, a string, is the name, and when the call is called again, as test.skipIf(slow)(\"name\") is, the last one's. A match with a group table, as test.each has, declares tests named from a table"
+              },
+              "group": {
+                "type": "string",
+                "description": "the same for what tests are grouped in, whose name is part of theirs; the runner has no groups when absent"
+              },
+              "one": {
+                "type": "string",
+                "description": "what {pattern} is to run one test and no other, with {name}: its name after its groups', written so that a regular expression matches only that"
+              },
+              "between": {
+                "type": "string",
+                "description": "what the runner has between the names in {name}, as a regular expression; a space when absent"
+              },
+              "own": {
+                "type": "boolean",
+                "description": "the runner matches a pattern with the name of a test or a group alone too, without those before it"
+              }
+            },
+            "description": "how the tests of a file are found without running it; when absent, as the built-in row of the same name finds them, and there is no other way",
+            "required": ["files", "spans", "test", "one"],
+            "additionalProperties": false
+          },
           "cover": {
             "type": ["null", "object"],
             "properties": {

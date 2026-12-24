@@ -34,7 +34,15 @@ type source struct {
 	// whole says to keep all a runner wrote about a failure, where a reader
 	// would leave out what it takes for noise.
 	whole bool
+	// tell is told of each test as it begins and as it ends, by a reader of
+	// results that are written as the tests run. A reader of a report that
+	// is written at the end has nothing to tell. outcome is empty for one
+	// that begins.
+	tell func(suite, name string, outcome Outcome)
 }
+
+// tells are the formats that say how the tests go while they run.
+var tells = []string{"go-test-json"}
 
 // report is what a reader read.
 type report struct {

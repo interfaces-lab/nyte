@@ -157,10 +157,11 @@ type Run struct {
 }
 
 type Covered struct {
-	Path    string `json:"path" jsonschema:"a file, relative to folder"`
-	Covered int    `json:"covered"`
-	Total   int    `json:"total"`
-	Unit    string `json:"unit" jsonschema:"what is counted: statements or lines"`
+	Path    string  `json:"path" jsonschema:"a file, relative to folder"`
+	Covered int     `json:"covered"`
+	Total   int     `json:"total"`
+	Unit    string  `json:"unit" jsonschema:"what is counted: statements or lines"`
+	Missed  []Range `json:"missed,omitzero" jsonschema:"with missed: its lines no test ran, as ranges in order"`
 }
 
 type Range struct {
@@ -176,6 +177,7 @@ type (
 		Run       string    `json:"run,omitzero" jsonschema:"run the tests whose name matches, written as the runner takes it"`
 		Cover     bool      `json:"cover,omitzero" jsonschema:"measure which statements or lines the tests ran"`
 		Uncovered string    `json:"uncovered,omitzero" jsonschema:"a file relative to folder: list the lines of it no test ran"`
+		Missed    bool      `json:"missed,omitzero" jsonschema:"measure coverage, and list the lines no test ran of every file it measured, in the file's row"`
 		Fresh     bool      `json:"fresh,omitzero" jsonschema:"take no result from a runner's cache"`
 		Full      bool      `json:"full,omitzero" jsonschema:"give all a runner wrote about each failure"`
 		List      []Outcome `json:"list,omitzero" jsonschema:"list the tests that ended so in tests"`
@@ -183,15 +185,16 @@ type (
 	}
 	runResult struct {
 		api.Object
-		Failures  []Failure   `json:"failures"`
-		Tests     []Listed    `json:"tests,omitzero"`
-		Counts    Counts      `json:"counts"`
-		Runs      []Run       `json:"runs"`
-		Unserved  []string    `json:"unserved,omitzero"`
-		Untested  []string    `json:"untested,omitzero" jsonschema:"the packages under the paths that the folder's .nyte/code.json says have no tests, where nothing ran"`
-		Coverage  []Covered   `json:"coverage,omitzero"`
-		Uncovered []Range     `json:"uncovered,omitzero"`
-		Answer    code.Answer `json:"answer"`
+		Failures  []Failure         `json:"failures"`
+		Tests     []Listed          `json:"tests,omitzero"`
+		Counts    Counts            `json:"counts"`
+		Runs      []Run             `json:"runs"`
+		Unserved  []string          `json:"unserved,omitzero"`
+		Untested  []string          `json:"untested,omitzero" jsonschema:"the packages under the paths that the folder's .nyte/code.json says have no tests, where nothing ran"`
+		Coverage  []Covered         `json:"coverage,omitzero"`
+		Uncovered []Range           `json:"uncovered,omitzero"`
+		Versions  map[string]string `json:"versions,omitzero" jsonschema:"from tests.follow: for each file asked for, with a failure or in coverage, by its path relative to folder, what documents.open calls disk for the text that was run. A file written since the run began is left out"`
+		Answer    code.Answer       `json:"answer"`
 	}
 )
 
@@ -207,6 +210,14 @@ func (t *Tests) Methods() []api.Method {
 			" A folder's own file, .nyte/code.json, may declare rows of this kind under runners, which are tried before the built-in rows for the same marker, and name under untested the packages that have no tests: nothing runs in one, and untested lists it. What it declares is used only where the owner trusts the folder, as workspace.trust says. Elsewhere the built-in rows run as they do without the file, and unchecked names each package a declaration is for, with why it was not used: the folder is not trusted, or the file can't be read."+
 			" answer ends the result. It is complete when every package the paths name ran to its end and its results were read; partial when unchecked lists what did not run or was not read; and unavailable, with no rows, when nothing ran, for the reason given. unchecked names each by a path relative to folder, a path asked for or the folder of a package, with why, and has them for an unavailable answer too. A test that failed does not make an answer partial: failures has it. provider is the runner, when one row ran everything, and checked counts the tests read. The same call on the same files gives the same result, apart from elapsed_ms and from a runner's cache, which answers the second call.",
 			t.run),
+		api.Define("tests.list", "List the tests a file declares, without running anything: each with its name, the lines of its declaration, and what tests.run takes as run to run it and no other. Nothing is started, neither a runner nor a language server. The row is the one tests.run runs the file with, and its finds says how its tests are found: which files hold tests by their name, what the declaration of one looks like, and how comments and strings are written, which are passed over. The file's text is read as its editors share it, unsaved changes included, while a run reads what is saved. A file the row holds no tests in by its name has none, and the answer is complete."+
+			" For go a test is a function of a file named *_test.go that is named as go test wants, Test, Fuzz or Example, with its parameter: benchmarks are left out, as go test leaves them out. For vitest, bun and node it is a call of test or it, with modifiers such as .only or .skipIf(slow), whose first argument is a string, in the calls of describe around it, whose names go before its own."+
+			" Not listed is what only a run can name. A test, or a group with tests in it, whose name is computed, from a variable or a template with a value in it, and one named from a table, as test.each has, is in unchecked with its lines and why, and the answer is partial: running the file runs them. A test made by a test, as t.Run and node's t.test make one, is part of the test that makes it, and runs with it. A test declared by a function with another name, as a suite library or a helper of the file's own does it, is not seen, and nothing says so. "+
+			" run writes the name so that a regular expression matches nothing else: ^TestA$ does not run TestAB. also names the tests of the file that run all the same because the runner can't tell them apart: two with one name, and for node, which matches a name without its groups too, the test adds of a group with a test adds outside it. The file goes with it as the one path. vitest takes a path as a part of one, so a file whose path has that of the asked one in it, as a.test.tsx has a.test.ts, runs too. For a runner that runs more than a file, as go test runs a package, run beside tests selects the file's tests and no others."+
+			" answer is unavailable when no row runs the file, with why, and when the row does not say how its tests are found, as script does not. A row the folder declares finds tests as the built-in row of its name does, unless it has finds of its own.",
+			t.list, api.Repeatable),
+		api.Stream("tests.follow", "Run tests as tests.run does, with the same params and the same result, and say how the run goes. The first event of each command says that it started. A runner that writes its results as its tests run, as go test does, then sends the tests that began and ended since the last event, by the names the result has for them. One that writes a report when it is done, as vitest, bun and node do here, sends nothing more: that it runs is all that is known, and each says so. What a test said and the counts are in the result alone, once every command ended. versions in it names the text of each file it has something about, as documents.open does in disk, so that an editor can tell a file that changed since. Cancel the call to stop: everything it started is ended, and nothing is answered.",
+			t.follow),
 	)
 }
 
@@ -221,6 +232,8 @@ type asking struct {
 	measured bool
 	// selected says a test that has a name to select it by ran.
 	selected bool
+	// told is where a run that is followed says how it goes.
+	told *telling
 	// rows are the rows tried, those the folder declares first, and
 	// untested the packages it says have no tests.
 	rows     []Runner
@@ -240,6 +253,18 @@ func (a *asking) shown(file string) string {
 		return filepath.ToSlash(rel)
 	}
 	return file
+}
+
+// inFolder names what a reader of a unit's results read as the answer does: a
+// path relative to the folder asked about.
+func (a *asking) inFolder(u *unit, file string) string {
+	switch {
+	case file == "":
+		return ""
+	case filepath.IsAbs(file):
+		return a.shown(file)
+	}
+	return a.shown(filepath.Join(u.dir, filepath.FromSlash(file)))
 }
 
 func count(n int, thing string) string {
@@ -269,7 +294,13 @@ func (a *asking) environment(u *unit) (env []string, installed bool) {
 }
 
 func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, error) {
-	a := &asking{tests: t, folder: string(p.Folder), p: p}
+	return t.answer(ctx, p, nil)
+}
+
+// answer runs what is asked. told, when it is not nil, is told how it goes.
+func (t *Tests) answer(ctx context.Context, p runParams, told *telling) (runResult, error) {
+	a := &asking{tests: t, folder: string(p.Folder), p: p, told: told}
+	a.p.Cover = p.Cover || p.Missed
 	if p.Uncovered != "" {
 		if !filepath.IsLocal(p.Uncovered) {
 			return runResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("uncovered is %q; give a file inside the folder", p.Uncovered)}
@@ -600,6 +631,9 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
 	read := readers[u.row.Reader]
 	d.reads = read != nil
+	if a.told != nil {
+		src.tell = a.told.began(d.run, u.row, func(suite string) string { return a.inFolder(u, suite) })
+	}
 
 	// A runner that prints its results is read while it runs, so that a run
 	// the timeout ends has what was printed until then.
@@ -704,17 +738,7 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 		run.Output = strings.Join(printed, "\n")
 	}
 
-	// inFolder names what a reader read as the answer does: a path relative
-	// to the folder asked about.
-	inFolder := func(file string) string {
-		switch {
-		case file == "":
-			return ""
-		case filepath.IsAbs(file):
-			return a.shown(file)
-		}
-		return a.shown(filepath.Join(u.dir, filepath.FromSlash(file)))
-	}
+	inFolder := func(file string) string { return a.inFolder(u, file) }
 	suites := map[string]*Suite{}
 	for _, t := range got.tests {
 		a.selected = a.selected || t.outcome != Skipped && !t.file
@@ -764,14 +788,18 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 			}
 			for _, m := range files {
 				file := inFolder(m.file)
-				a.result.Coverage = append(a.result.Coverage, Covered{Path: file, Covered: m.covered, Total: m.total, Unit: m.unit})
-				if file != a.p.Uncovered {
-					continue
+				row := Covered{Path: file, Covered: m.covered, Total: m.total, Unit: m.unit}
+				var missed []Range
+				for _, r := range m.missed {
+					missed = append(missed, Range{Line: r[0], End: r[1]})
 				}
-				a.measured = true
-				for _, missed := range m.missed {
-					a.result.Uncovered = append(a.result.Uncovered, Range{Line: missed[0], End: missed[1]})
+				if a.p.Missed {
+					row.Missed = missed
 				}
+				if file == a.p.Uncovered {
+					a.measured, a.result.Uncovered = true, append(a.result.Uncovered, missed...)
+				}
+				a.result.Coverage = append(a.result.Coverage, row)
 			}
 		}
 	}
