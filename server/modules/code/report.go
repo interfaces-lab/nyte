@@ -160,14 +160,14 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 				continue
 			}
 			level := result.Level
-			if level == "" && result.RuleIndex != nil && *result.RuleIndex < len(run.Tool.Driver.Rules) {
+			if level == "" && result.RuleIndex != nil && *result.RuleIndex >= 0 && *result.RuleIndex < len(run.Tool.Driver.Rules) {
 				level = run.Tool.Driver.Rules[*result.RuleIndex].DefaultConfiguration.Level
 			}
 			found := noted{severity: severityNamed(cmp.Or(level, "warning")), code: result.RuleID, source: run.Tool.Driver.Name, message: result.Message.Text}
 			if len(result.Locations) > 0 {
 				at := result.Locations[0].PhysicalLocation
 				where := at.ArtifactLocation
-				if where.URI == "" && where.Index != nil && *where.Index < len(run.Artifacts) {
+				if where.URI == "" && where.Index != nil && *where.Index >= 0 && *where.Index < len(run.Artifacts) {
 					where = run.Artifacts[*where.Index].Location
 				}
 				path, err := uriFile(where.URI)
