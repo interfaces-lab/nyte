@@ -219,6 +219,27 @@ test("a run asked for while another goes stops it", async () => {
   expect(runs.get().run?.phase).toBe("stopped");
 });
 
+test("a test that ended before its run was stopped is of the text that ran, not of one saved since", async () => {
+  const { connection, asked } = server({
+    steps: [
+      { runner: "node", folder: ".", each: true, ended: [{ name: "adds", outcome: "passed" }] },
+    ],
+  });
+  const runs = new TestRuns(connection, FOLDER);
+
+  runs.text(PATH, { dirty: false, disk: "ran" });
+  void runs.start({ path: PATH, cover: false });
+  await asked[0];
+  await new Promise<void>((resolve) => {
+    runs.subscribe(() => {
+      if (runs.get().run?.live.get("adds") === "passed") resolve();
+    });
+  });
+  runs.text(PATH, { dirty: false, disk: "saved since" });
+  runs.stop();
+  expect(marksIn(runs.get(), PATH).get("adds")?.version).toBe("ran");
+});
+
 test("an older server is asked nothing", async () => {
   const { connection, calls } = server({ older: true });
   const runs = new TestRuns(connection, FOLDER);

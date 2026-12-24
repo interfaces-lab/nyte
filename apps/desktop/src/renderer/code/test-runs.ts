@@ -57,6 +57,8 @@ export interface TestRun {
   readonly error?: string;
   /** The open files with unsaved text, which the run did not read. */
   readonly unsaved: readonly string[];
+  /** Names the text its file had when it began. */
+  readonly version: string | undefined;
 }
 
 export interface TestCoverage {
@@ -432,11 +434,7 @@ export class TestRuns {
 
     for (const [name, state] of run.live) {
       if (state === "running" || !run.names.has(name)) continue;
-      marks.set(name, {
-        state,
-        failures: [],
-        version: this.state.documents.get(run.asked.path)?.disk,
-      });
+      marks.set(name, { state, failures: [], version: run.version });
     }
     this.publish({
       run: { ...run, phase: "stopped" },
@@ -481,7 +479,15 @@ export class TestRuns {
     for (const name of names) marks.delete(name);
     this.publish({
       marks: new Map(this.state.marks).set(path, marks),
-      run: { asked, phase: "running", names, each: false, live: new Map(), unsaved },
+      run: {
+        asked,
+        phase: "running",
+        names,
+        each: false,
+        live: new Map(),
+        unsaved,
+        version: this.state.documents.get(path)?.disk,
+      },
     });
   }
 
