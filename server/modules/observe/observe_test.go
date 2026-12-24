@@ -352,8 +352,8 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 		t.Fatalf("the run that broke main.ts was observed as %+v, want one new error", got)
 	}
 	// What only the observation says: the file the error is in, which the
-	// run never read or named, and the error.
-	secret := []string{"main.ts", "undefined", "observation", "findings"}
+	// run never read or named, the error, and how many there are.
+	secret := []string{"main.ts", "undefined", "observation", "findings", "new error"}
 
 	// Nyte's own loop: the next run's claim, with its history and its
 	// instructions, the tools it is offered, the result of a tool the server
