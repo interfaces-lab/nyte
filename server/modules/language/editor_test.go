@@ -99,6 +99,11 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 			Equals("4", nil)
 	})
 	started.Equals("result.pushed.completions.completeFunctionCalls", true)
+	// Neither TypeScript server fetches types by itself: one is started
+	// with that off, the other reads it from the settings it asks for.
+	started.Equals("result.initialize.initializationOptions.disableAutomaticTypingAcquisition", true).
+		Equals("result.asked.0.tsserver.automaticTypeAcquisition.enabled", false).
+		Equals("result.pushed.js/ts.tsserver.automaticTypeAcquisition.enabled", false)
 
 	gopls := command(owner, golang, "main.go", "started")
 	gopls.Equals("result.asked.0.semanticTokens", true).

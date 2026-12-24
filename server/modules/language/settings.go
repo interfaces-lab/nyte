@@ -23,7 +23,12 @@ const goplsSettings = `{
 	}
 }`
 
+// Neither TypeScript server is let fetch types for the packages a project
+// has none for: tsserver, and tsc --lsp after it, would run npm install into
+// a cache of its own by itself. typescript-language-server is started with
+// that off, and tsc --lsp and tsgo read it from the js/ts settings.
 const typescriptOptions = `{
+	"disableAutomaticTypingAcquisition": true,
 	"preferences": {
 		"includeCompletionsForModuleExports": true,
 		"includeCompletionsForImportStatements": true,
@@ -86,7 +91,8 @@ const typescriptSettings = `{
 			"functionLikeReturnTypes": {"enabled": true},
 			"enumMemberValues": {"enabled": true}
 		},
-		"autoClosingTags": {"enabled": true}
+		"autoClosingTags": {"enabled": true},
+		"tsserver": {"automaticTypeAcquisition": {"enabled": false}}
 	}
 }`
 
