@@ -64,6 +64,8 @@ type server struct {
 	// markers above it that the server finds errors in. Without a marker
 	// the server builds a file by guess, and the errors may be the guess's.
 	guesses string
+	// views is how the server lists the views it has of the code.
+	views viewing
 	// capabilities is what the client is said to handle for this server
 	// beside what it handles for every server, as LSP writes capabilities.
 	capabilities jsontext.Value
@@ -180,6 +182,7 @@ var servers = []server{
 		loads:     loadsRoot,
 		diagnoses: []string{"go"},
 		places:    placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
+		views:     viewing{command: "gopls.views", id: "ID"},
 		options:   jsontext.Value(goplsSettings),
 		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 		// gopls offers an action that asks a question only to a client that

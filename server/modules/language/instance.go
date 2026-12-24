@@ -125,8 +125,12 @@ type instance struct {
 	// so that a file opened again counts on from it: what the server
 	// publishes for the file is then known from what it published before.
 	closed map[string]int
-	// opened counts the files shown since the server started.
+	// opened counts each time the server was shown a file, or a change to
+	// one, since it started.
 	opened uint64
+	// views is the server's views of the code when it was last shown no
+	// file, as viewed reads them.
+	views string
 
 	said tail
 
@@ -372,8 +376,11 @@ func (in *instance) initialize(ctx context.Context) {
 		_ = json.Unmarshal(offered.TextDocumentSync, &sync)
 	}
 	in.incremental = sync.Change == incrementalSync
+	// It is shown no file yet, so the views it has now are its root's.
+	views, _ := in.viewed(ctx)
 
 	in.mu.Lock()
+	in.views = views
 	if in.state == StateStarting {
 		in.state = StateReady
 	}
@@ -710,6 +717,7 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 		if in.incremental && shared.Edits != nil {
 			changes = shared.Edits
 		}
+		in.opened++
 		err = in.notify("textDocument/didChange", struct {
 			TextDocument   doc              `json:"textDocument"`
 			ContentChanges []workspace.Edit `json:"contentChanges"`
