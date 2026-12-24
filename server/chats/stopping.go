@@ -487,22 +487,24 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, fir
 			s.taken = nil
 		}
 		c.mu.Unlock()
+		if s.err == nil && work != nil && !later {
+			c.tellEnded(work)
+		}
 		close(s.done)
 
 		if s.err != nil || !later {
 			return
 		}
-		after := c.folders.Snapshot(ctx, work.folder)
-		if after == "" {
-			return
+		if after := c.folders.Snapshot(ctx, work.folder); after != "" {
+			_ = c.store.Write(ctx, func(tx *store.Tx) error {
+				saved, err := requireRun(ctx, tx, run)
+				if err != nil {
+					return err
+				}
+				return store.SetRunAfter(ctx, tx, saved, after)
+			})
 		}
-		_ = c.store.Write(ctx, func(tx *store.Tx) error {
-			saved, err := requireRun(ctx, tx, run)
-			if err != nil {
-				return err
-			}
-			return store.SetRunAfter(ctx, tx, saved, after)
-		})
+		c.tellEnded(work)
 	}()
 	return s
 }

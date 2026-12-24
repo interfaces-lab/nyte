@@ -285,6 +285,12 @@ UPDATE runs SET changes = sqlc.arg(changes), sequence = sqlc.arg(sequence) WHERE
 -- name: SetRunUsage :exec
 UPDATE runs SET usage = sqlc.arg(usage), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
 
+-- name: SetRunObservation :exec
+UPDATE runs SET observation = sqlc.arg(observation), sequence = sqlc.arg(sequence) WHERE id = sqlc.arg(id);
+
+-- name: KeepRunObservation :exec
+UPDATE runs SET observation = sqlc.arg(observation) WHERE id = sqlc.arg(id);
+
 -- name: SetRunModel :exec
 UPDATE runs SET provider = sqlc.arg(provider), model = sqlc.arg(model) WHERE id = sqlc.arg(id);
 

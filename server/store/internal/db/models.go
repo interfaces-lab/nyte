@@ -140,26 +140,27 @@ type ReviewFile struct {
 }
 
 type Run struct {
-	ID        id.Run
-	Chat      id.Chat
-	Input     id.Entry
-	Status    string
-	Error     string
-	CreatedAt string
-	EndedAt   string
-	Before    string
-	After     string
-	Changes   string
-	Sequence  int64
-	Usage     string
-	Compact   string
-	External  bool
-	Provider  string
-	Model     string
-	Copied    bool
-	Failure   string
-	ResetsAt  string
-	InnerRun  bool
+	ID          id.Run
+	Chat        id.Chat
+	Input       id.Entry
+	Status      string
+	Error       string
+	CreatedAt   string
+	EndedAt     string
+	Before      string
+	After       string
+	Changes     string
+	Sequence    int64
+	Usage       string
+	Compact     string
+	External    bool
+	Provider    string
+	Model       string
+	Copied      bool
+	Failure     string
+	ResetsAt    string
+	InnerRun    bool
+	Observation string
 }
 
 type Server struct {

@@ -28,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/modules/models"
+	"github.com/interfaces-lab/nyte/server/modules/observe"
 	"github.com/interfaces-lab/nyte/server/modules/ports"
 	"github.com/interfaces-lab/nyte/server/modules/resources"
 	"github.com/interfaces-lab/nyte/server/modules/review"
@@ -90,9 +91,10 @@ type App struct {
 
 	Trees *tree.Ledger
 
-	store   *store.Store
-	uploads *attachments.Attachments
-	data    *data.Server
+	store    *store.Store
+	uploads  *attachments.Attachments
+	data     *data.Server
+	observer *observe.Observer
 
 	maintaining sync.Mutex
 }
@@ -238,6 +240,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		Optional: chats.Optional{
 			After:   opts.After,
 			StopJob: func(ctx context.Context, job id.Terminal) error { return a.terminals.Stop(ctx, job) },
+			Ended:   func(ended chats.Ended) { a.observer.Ended(ended) },
 		},
 	}); err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -260,7 +263,22 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	// which is also where the owner's trust of the folder is checked.
 	declares := declared.New(st, opts.Home)
 	a.language = language.New(a.files, a.Trees, declares.Language)
-	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, declares.Code)
+	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, observe.Declares(declares.Code))
+	// What a run left in its folder is checked once it has ended, through
+	// code.check as a client calls it, and kept with the run for the owner.
+	checks := a.code.Methods()
+	a.observer = observe.New(observe.Options{
+		Store:   st,
+		Folders: a.files,
+		Check:   checks[slices.IndexFunc(checks, func(m api.Method) bool { return m.Name() == "code.check" })],
+		Enabled: func(ctx context.Context) bool {
+			values, _, err := a.settings.Values(ctx, settings.Server)
+			return err == nil && string(values[observe.Setting]) == "true"
+		},
+		Save:  a.chats.Observed,
+		After: opts.After,
+		Log:   opts.Log,
+	})
 	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After, opts.Profiles, declares.Tests)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
@@ -416,9 +434,14 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
+// Observing counts the runs whose folders wait to be checked or are being,
+// and answers with what closes when the count changes.
+func (a *App) Observing() (int, <-chan struct{}) { return a.observer.Busy() }
+
 func (a *App) Close() error {
 	a.data.Close()
 	a.secrets.Close()
+	a.observer.Close()
 
 	a.pausing.Lock()
 	a.chats.Close()
@@ -512,6 +535,7 @@ var builtIn = []settings.Declaration{
 	{ID: "chats.settle_after", Title: "Settle stopped chats after", Description: "Failed chats and chats you stopped move to Settled once nothing new happens in them for this long.", Page: settings.PageGeneral, Section: "Chats", Type: settings.TypeChoice, Default: []byte(`"7"`), Choices: []settings.Choice{{Value: "1", Title: "1 day"}, {Value: "3", Title: "3 days"}, {Value: "7", Title: "7 days"}, {Value: "14", Title: "14 days"}, {Value: "never", Title: "Never"}}},
 	{ID: "agents.sleep", Title: "Keep the Mac awake", Description: "When the Nyte server keeps the Mac from going to sleep on its own, whatever app is open. While agents work, it does so while a run is working or a paired device is connected, and for 10 minutes after. Always on power adapter, it also does so whenever the Mac is plugged in. Never lets the Mac sleep, which pauses the agents. The display can turn off in every case. Closing the lid or choosing Sleep sleeps it either way: the runs working then pause, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeChoice, Default: []byte(`"keep_awake"`), Choices: []settings.Choice{{Value: "keep_awake", Title: "While agents work"}, {Value: "power_adapter", Title: "Always on power adapter"}, {Value: "pause", Title: "Never"}}},
 	{ID: inlineUISetting, Title: "Inline UI in replies", Description: "Agents may write small interactive views, such as a few numbers side by side, a short table or a control, straight into a reply as a ui code block, which the reply draws in place. Clients that can't draw one show its source.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("false")},
+	{ID: observe.Setting, Title: "Check code after runs", Description: "When a run that changed files ends, the server checks the folders it changed, with their language servers and with the checkers a trusted folder declares, and shows you the errors that are new under the turn. The agent is told nothing unless you send it the findings.", Page: settings.PageServer, Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Page: settings.PageServer, Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
 	{ID: "notifications.when", Title: "Notify me when a chat", Description: "Clients notify the owner when a chat needs them, when its run fails, or when it finishes, as chosen here. Choosing none turns notifications off.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeMultiple, Default: []byte(`["waiting","failed"]`), Choices: []settings.Choice{{Value: "waiting", Title: "Needs you"}, {Value: "failed", Title: "Fails"}, {Value: "done", Title: "Finishes"}}},
 	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Page: settings.PageNotifications, Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
