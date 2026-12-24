@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,6 +17,10 @@ import (
 // planning is why a server is told an edit it sent was not applied, when the
 // edit is collected: the caller plans it, and applies it or not.
 const planning = "nyte plans the edit and applies it itself"
+
+// supposing is the key a context carries, while a server is shown texts no
+// file has, to say its requests are about them.
+type supposing struct{}
 
 // Operations lists the operations that change code that the server's row
 // says how to carry out: the one named and those named after it and a dot,
@@ -94,4 +100,84 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 		err = nil
 	}
 	return result, sent, err
+}
+
+// Suppose shows the server texts in place of what files hold, by their
+// absolute paths, runs ask, and then shows the server the files as they are
+// again. A file that is not there is one the server is shown until ask
+// returns. Nothing changes on disk or in a document. ask's requests go to the
+// server with the context it is given; every other request to the server
+// waits until ask returns, so that none is answered from a text no file has.
+// ask must not show the server a file.
+func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(context.Context) error) error {
+	in := s.in
+	in.syncing.Lock()
+	defer in.syncing.Unlock()
+	over := make(chan struct{})
+	in.mu.Lock()
+	in.supposed = over
+	in.mu.Unlock()
+	defer func() {
+		in.mu.Lock()
+		in.supposed = nil
+		in.mu.Unlock()
+		close(over)
+	}()
+	ctx = context.WithValue(ctx, supposing{}, over)
+
+	type document struct {
+		URI        string `json:"uri"`
+		LanguageID string `json:"languageId,omitzero"`
+		Version    int    `json:"version"`
+	}
+	type opening struct {
+		document
+		Text string `json:"text"`
+	}
+	type content struct {
+		Text string `json:"text"`
+	}
+	change := func(rel, text string, now shown) error {
+		in.shown[rel] = now
+		return in.notify("textDocument/didChange", struct {
+			TextDocument   document  `json:"textDocument"`
+			ContentChanges []content `json:"contentChanges"`
+		}{TextDocument: document{URI: fileURI(filepath.Join(in.root, rel)), Version: now.number}, ContentChanges: []content{{Text: text}}})
+	}
+
+	var opened, changing []string
+	defer func() {
+		for _, rel := range opened {
+			_ = in.hide(rel)
+		}
+		for _, rel := range changing {
+			if shared, err := in.files.Text(in.root, rel, ""); err == nil {
+				_ = change(rel, shared.Text, shown{version: shared.Version, number: in.shown[rel].number + 1})
+			}
+		}
+	}()
+	for _, file := range slices.Sorted(maps.Keys(texts)) {
+		rel, ok := in.within(file)
+		if !ok {
+			return fmt.Errorf("%s is outside %s, the root %s runs for", file, in.root, in.server.name)
+		}
+		if was, had := in.shown[rel]; had {
+			changing = append(changing, rel)
+			if err := change(rel, texts[file], shown{version: was.version, number: was.number + 1}); err != nil {
+				return err
+			}
+			continue
+		}
+		now := shown{number: in.closed[rel] + 1}
+		opened = append(opened, rel)
+		in.opened++
+		in.shown[rel] = now
+		err := in.notify("textDocument/didOpen", struct {
+			TextDocument opening `json:"textDocument"`
+		}{TextDocument: opening{document: document{URI: fileURI(file), LanguageID: in.server.language(rel), Version: now.number}, Text: texts[file]}})
+		if err != nil {
+			return err
+		}
+	}
+	return ask(ctx)
 }

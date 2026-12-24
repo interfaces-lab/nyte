@@ -139,6 +139,9 @@ type instance struct {
 	// collected is the edits the server sent while a request that collects
 	// them runs, and nil while none does.
 	collected *[]jsontext.Value
+	// supposed is open while the server is shown texts no file has. Only
+	// requests about those texts go to the server until it is closed.
+	supposed  chan struct{}
 	state     State
 	message   string
 	next      int64
@@ -718,6 +721,18 @@ func (in *instance) show(path string) (<-chan struct{}, error) {
 
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	in.mu.Lock()
+	// While the server is shown texts no file has, a request that is not
+	// about them waits, so that it is answered from the files.
+	for in.supposed != nil && ctx.Value(supposing{}) != in.supposed {
+		over := in.supposed
+		in.mu.Unlock()
+		select {
+		case <-over:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		in.mu.Lock()
+	}
 	in.next++
 	id := in.next
 	answer := make(chan message, 1)
