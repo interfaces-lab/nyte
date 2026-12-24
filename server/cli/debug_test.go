@@ -150,7 +150,7 @@ local discount int = 10
 		t.Errorf("nyte debug adapters --remove js-debug = exit %d, stdout %q, stderr %q; want exit 1, since none was fetched", code, stdout, stderr)
 	}
 	stdout, stderr, code = runIn(t, module, home, "debug", "test", "--run", "^TestTotal$", "--break", "price.go:12", "--json")
-	if code != 0 || stderr != "" || !regexp.MustCompile(`^\{"session":\{"id":"[a-z0-9]{6}","status":"ended","adapter":"dlv","kind":"test","target":"go","folder":"[^"]+","stop":\{"reason":"breakpoint","path":"go/price.go","line":12,"function":"shop.Total","text":"sum \+= price",`).MatchString(stdout) {
+	if code != 0 || stderr != "" || !regexp.MustCompile(`^\{"session":\{"id":"[a-z0-9]{6}","status":"ended","adapter":"dlv","kind":"test","target":"go","folder":"[^"]+","stop":\{"number":1,"reason":"breakpoint","path":"go/price.go","line":12,"function":"shop.Total","text":"sum \+= price",`).MatchString(stdout) {
 		t.Errorf("nyte debug test --json = exit %d, stderr %q, stdout %s; want the server's result, with paths relative to the folder", code, stderr, stdout)
 	}
 
