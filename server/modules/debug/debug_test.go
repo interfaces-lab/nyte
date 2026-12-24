@@ -571,6 +571,24 @@ func TestCancelingTheCallAndStoppingTheServerEndEverythingASessionStarted(t *tes
 	gone(t, local(t, kept.Session.Stop, "adapter"), local(t, kept.Session.Stop, "child"))
 }
 
+func TestASessionThatIsStoppedWhileItStartsLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{"cart.marks": cart})
+	app := nytetest.New(t)
+	owner := app.Owner()
+
+	zero := 0
+	for range 10 {
+		id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.marks", "wait": zero}).Decode[outcome]("").Session.ID
+		owner.Call("debug.stop", params{"session": id}).AssertOK()
+	}
+	// The server lists each process it has started and not seen the end of.
+	left, err := os.ReadDir(filepath.Join(app.Home(), "trees"))
+	if err != nil || len(left) > 0 {
+		t.Errorf("%d of 10 adapters outlasted the stop of their session (%v)", len(left), err)
+	}
+}
+
 func TestAnAdapterThatExitsEndsItsSessionAndWhatItLeftRunning(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"crash.fake": "fork\nset a 1\ncrash\n"})
