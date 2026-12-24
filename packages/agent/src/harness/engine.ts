@@ -55,6 +55,11 @@ export interface HarnessEngineOptions {
   readonly harnesses?: readonly Harness[];
   /** Where to show what an agent does between its chat's runs. Without it that waits for the next run. */
   readonly link?: Link;
+  /**
+   * The IDs of the sections of a run's instructions to add to the agent's own system prompt. An
+   * agent reads the folder's context files and skills its own way, so it is given none by default.
+   */
+  readonly sections?: readonly string[];
   readonly env?: NodeJS.ProcessEnv;
   readonly log?: (line: string) => void;
   readonly idleMs?: number;
@@ -250,6 +255,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
 
         return undefined;
       });
+    const added = (turn.instructions?.sections ?? [])
+      .filter((section) => options.sections?.includes(section.id) === true)
+      .map((section) => section.text);
+    const instructions = added.length === 0 ? undefined : added.join("\n\n");
     const open = async (resumeId: string | undefined): Promise<Opened> => {
       const { id: chat } = turn.chat;
       const stop = async (id: string): Promise<void> => session.stopTask?.(id);
@@ -263,6 +272,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         resume: resumeId,
         model: sessionModel(turn, model),
         tools,
+        instructions,
         signal,
         events:
           records === undefined || subagent === undefined

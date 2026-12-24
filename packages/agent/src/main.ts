@@ -7,6 +7,7 @@ import { acpHarness } from "./acp/harness.ts";
 import { apiEngine } from "./api/engine.ts";
 import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
+import { CODE_SKILL_SECTION, codeExtension } from "./extensions/code.ts";
 import { codemodeExtension } from "./extensions/codemode.ts";
 import type { Namespaces } from "./extensions/codemode.ts";
 import { followMcp, mcpControl } from "./extensions/mcp.ts";
@@ -44,7 +45,7 @@ async function main(): Promise<void> {
   const externalEngines: ProviderEngine[] = isTestMode
     ? []
     : [
-        harnessEngine({ link }),
+        harnessEngine({ link, sections: [CODE_SKILL_SECTION] }),
         harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
       ];
   const providers = createProviders({
@@ -71,6 +72,9 @@ async function main(): Promise<void> {
     codemodeExtension(namespaces),
     browserExtension(),
     canvasExtension(path.join(nyteHomeDir, "agent", "skills", "canvas")),
+    codeExtension(path.join(nyteHomeDir, "agent", "skills", "nyte-code"), (next) => {
+      extensions.add(next);
+    }),
     secretsExtension(),
     questionExtension(),
     webExtension(),
