@@ -213,7 +213,8 @@ func (q *query) manifest(path, operation string) (string, *language.Server, *Ans
 			if server, err = q.serve(file); err != nil {
 				return "", nil, nil, err
 			}
-			return file, server, nil, server.Show(file)
+			err = server.Show(file)
+			return file, server, nil, err
 		}
 		if rel, err := filepath.Rel(q.folder, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
 			return "", nil, &Answer{State: Unavailable, Provider: server.Name(), Reason: fmt.Sprintf("no %s is at or above %s", name, q.shown(from))}, nil
@@ -250,7 +251,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 	for _, each := range what {
 		row := server.Operation("deps." + each)
 		if row.Command == "" {
-			q.gap(each, fmt.Sprintf("%s has no command known to list them", server.Name()))
+			q.gap(each, server.Name()+" has no command known to list them")
 			continue
 		}
 		arguments, err := filled(row.Arguments, map[string]any{"manifest": language.URI(manifest)})
@@ -293,7 +294,7 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 		}
 		at := slices.IndexFunc(files, func(file string) bool { return server.Pulls(file) && server.Within(file) })
 		if at < 0 || server.Operation("settle").Command == "" {
-			q.gap(each, fmt.Sprintf("%s publishes them when it likes, and nothing says when it has", server.Name()))
+			q.gap(each, server.Name()+" publishes them when it likes, and nothing says when it has")
 			continue
 		}
 		if err := q.settled(server, files[at:at+1]); refused(err) {
