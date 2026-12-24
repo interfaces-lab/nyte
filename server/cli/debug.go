@@ -26,11 +26,14 @@ const (
 	// how long the commands that move a kept program do.
 	debugWithin = 2 * time.Minute
 	moveWithin  = 30 * time.Second
+	// fetchWithin is a little more than the server gives a download.
+	fetchWithin = 6 * time.Minute
 
 	debugHelp = `The Nyte server runs the program under the debug adapter for its language,
-dlv for Go, runs it to a stop, and prints what the program holds there. One
-command is one answer: where it stopped, how it got there, its local
-variables, each expression asked for with --eval, and what it printed.
+dlv for Go and js-debug for the JavaScript and TypeScript node runs, runs it
+to a stop, and prints what the program holds there. One command is one
+answer: where it stopped, how it got there, its local variables, each
+expression asked for with --eval, and what it printed.
 Only a program the command starts is debugged; nothing attaches to one that
 is already running. Paths you give and paths in rows are relative to the
 working directory, and the last line names places by paths relative to the
@@ -45,8 +48,8 @@ Each row has a word that says what it is:
   eval <EXPRESSION> <TYPE> = <VALUE>       what --eval asked for
   log <PATH>:<LINE> <MESSAGE>              a hit of a --log
   out <TEXT>                               a line the program printed
-Frames outside the folder are counted, not listed. A value is cut at 120
-bytes, or 400 for an --eval, and says how many bytes it lost.
+Frames outside the folder or in a library are counted, not listed. A value is
+cut at 120 bytes, or 400 for an --eval, and says how many bytes it lost.
 
 Then one last line says how the command ended:
   complete: stopped at ...       at a breakpoint, a step or a panic
@@ -61,9 +64,17 @@ Then one last line says how the command ended:
 Without --keep the program is ended before the command prints, with the
 adapter and everything the program started. With --keep it stays as it is,
 the last line names its ID, and continue, next, step, out, pause, eval,
-stack, vars and break take that ID. A kept program ends with nyte debug
-stop, when its chat's run ends, or after 10 minutes with no command for it.
-A chat may keep 4.
+stack, threads, vars, set and break take that ID. A kept program ends with
+nyte debug stop, when its chat's run ends, or after 10 minutes with no
+command for it. A chat may keep 4.
+
+A program with worker threads or child processes, as tests under vitest have,
+is one program: a --break is set in each. The stop is of the first thread to
+stop, and the last line counts those that stopped after it, which wait:
+continue goes on to the next. threads lists them all.
+
+js-debug is fetched once, by nyte debug adapters --install js-debug, and
+never by another command.
 
 An --eval, a --when and the expressions of a --log run code in the program,
 and can change what it does next.
@@ -87,6 +98,7 @@ type (
 		Function string `json:"function"`
 		Path     string `json:"path"`
 		Line     int    `json:"line"`
+		Library  bool   `json:"library"`
 	}
 	debugVariable struct {
 		Name       string `json:"name"`
@@ -110,6 +122,10 @@ type (
 			Text      string          `json:"text"`
 			Frames    []debugFrame    `json:"frames"`
 			More      int             `json:"more"`
+			Thread    int             `json:"thread"`
+			Child     string          `json:"child"`
+			Waiting   int             `json:"waiting"`
+			Unwound   bool            `json:"unwound"`
 			Locals    []debugVariable `json:"locals"`
 			LocalsCut int             `json:"locals_cut"`
 		} `json:"stop"`
@@ -152,7 +168,20 @@ type (
 			State    string   `json:"state"`
 			Message  string   `json:"message"`
 			Launches []string `json:"launches"`
+			Program  string   `json:"program"`
+			Build    *struct {
+				Version string `json:"version"`
+			} `json:"build"`
 		} `json:"adapters"`
+		Fetched bool `json:"fetched"`
+		Threads []struct {
+			ID      int          `json:"id"`
+			Name    string       `json:"name"`
+			Status  string       `json:"status"`
+			Current bool         `json:"current"`
+			Reason  string       `json:"reason"`
+			Frames  []debugFrame `json:"frames"`
+		} `json:"threads"`
 		Answer codeAnswer `json:"answer"`
 	}
 	// debugAsked is one call of the debugger and how its answer reads.
@@ -193,7 +222,21 @@ func debugCommand(e *env) *cobra.Command {
 		logs     string
 		remove   bool
 		moveWait time.Duration
+		thread   int
+		// install and uninstall name an adapter to fetch and one to remove.
+		install, uninstall string
 	)
+	// on adds the thread a command asks about or moves.
+	on := func(cmd *cobra.Command, does string) *cobra.Command {
+		cmd.Flags().IntVar(&thread, "thread", 0, does+" the thread with this `<ID>` (default the one at the stop)")
+		return cmd
+	}
+	of := func(cmd *cobra.Command, params map[string]any) map[string]any {
+		if cmd.Flags().Changed("thread") {
+			params["thread"] = thread
+		}
+		return params
+	}
 	// moves is a command that sends a kept program on its way and prints
 	// where it stops.
 	moves := func(use, short, long, example, method string) *cobra.Command {
@@ -201,7 +244,7 @@ func debugCommand(e *env) *cobra.Command {
 			if moveWait < time.Second {
 				return debugAsked{}, usageFor(cmd, "--timeout is "+moveWait.String()+"; give at least 1s")
 			}
-			params := map[string]any{"session": args[0], "wait": int(math.Ceil(moveWait.Seconds()))}
+			params := of(cmd, map[string]any{"session": args[0], "wait": int(math.Ceil(moveWait.Seconds()))})
 			if len(evals) > 0 {
 				params["evaluate"] = evals
 			}
@@ -219,7 +262,7 @@ func debugCommand(e *env) *cobra.Command {
 		})
 		cmd.Flags().StringArrayVar(&evals, "eval", nil, "evaluate `<EXPRESSION>` at the stop; may be given again")
 		cmd.Flags().DurationVar(&moveWait, "timeout", moveWithin, "wait `<DURATION>` for the stop; the program runs on after it")
-		return cmd
+		return on(cmd, "move")
 	}
 	next := moves("next <ID>", "Run a kept program to the next line",
 		"Runs to the next line of the function the program is in, stepping over\ncalls, and prints the stop. --count repeats it, and prints the last stop.",
@@ -240,10 +283,10 @@ func debugCommand(e *env) *cobra.Command {
 
 	debug := group("debug", "Run a program under a debugger and print what it holds",
 		e.debugLaunch("test [<PATH>]", "Run tests to a breakpoint and print what they hold there",
-			"<PATH> is a folder or a file of the package whose tests run; the working\ndirectory when absent. --run selects tests by name. The tests stop at the\nfirst --break they get to, or at a panic, and the command prints the stop.\nWith only --log they run to their end, and every hit is printed.",
-			"  See what a function holds when a test calls it:\n    nyte debug test shop --run TestTotal --break shop/price.go:23 --eval sum\n\n  See a value every time a line runs, over the whole test:\n    nyte debug test shop --run TestTotal --log 'shop/price.go:23=sum={sum}'\n\n  Stop the third time a condition holds there, and keep the program:\n    nyte debug test --break price.go:23 --when 'i > 0' --hits 3 --keep", "test"),
+			"<PATH> is a folder or a file of the package whose tests run; the working\ndirectory when absent. For Go the whole package runs, and for vitest and\nnode --test what is at the path. bun's tests can't be debugged. --run\nselects tests by name. The tests stop at the first --break they get to, or\nat a panic, and the command prints the stop. With only --log they run to\ntheir end, and every hit is printed.",
+			"  See what a function holds when a test calls it:\n    nyte debug test shop --run TestTotal --break shop/price.go:23 --eval sum\n\n  The same for a test of vitest or node:\n    nyte debug test cart.test.ts --run 'adds up' --break src/cart.ts:12\n\n  See a value every time a line runs, over the whole test:\n    nyte debug test shop --run TestTotal --log 'shop/price.go:23=sum={sum}'\n\n  Stop the third time a condition holds there, and keep the program:\n    nyte debug test --break price.go:23 --when 'i > 0' --hits 3 --keep", "test"),
 		e.debugLaunch("run <PROGRAM> [-- <ARGUMENT>...]", "Run a program to a breakpoint and print what it holds there",
-			"<PROGRAM> is a folder or a file of the main package to build and run, or\nwith --exec a file already built. What follows -- is the program's\narguments.",
+			"<PROGRAM> is a folder or a file of the main package to build and run, a\nJavaScript or TypeScript file that node runs, or with --exec a file already\nbuilt. What follows -- is the program's arguments.",
 			"  Run a command to a line and print a value there:\n    nyte debug run cmd/shop --break cmd/shop/main.go:10 --eval os.Args -- a b", "program"),
 		resume, next, step, out,
 		moves("pause <ID>", "Stop a kept program that is running, where it is",
@@ -260,7 +303,7 @@ func debugCommand(e *env) *cobra.Command {
 					return nil
 				},
 				func(cmd *cobra.Command, args []string) (debugAsked, error) {
-					params := map[string]any{"session": args[0], "expressions": args[1:]}
+					params := of(cmd, map[string]any{"session": args[0], "expressions": args[1:]})
 					if cmd.Flags().Changed("frame") {
 						params["frame"] = frame
 					}
@@ -271,13 +314,19 @@ func debugCommand(e *env) *cobra.Command {
 				})
 			cmd.Flags().IntVar(&frame, "frame", 0, "evaluate in the frame with this `<INDEX>` (default where it stopped)")
 			cmd.Flags().IntVar(&length, "bytes", 0, "cut a value at `<N>` bytes, up to 16384 (default 400)")
-			return cmd
+			return on(cmd, "evaluate in")
 		}(),
-		e.debugAction("stack <ID>", "List the frames of a kept program",
+		on(e.debugAction("stack <ID>", "List the frames of a kept program",
 			"Each row is a frame: its index, <PATH>:<LINE> and its function, from the\ntop, up to 50. The index is what --frame and nyte debug vars take.",
 			"  See how the program got where it is:\n    nyte debug stack k3f9x2",
+			id(), func(cmd *cobra.Command, args []string) (debugAsked, error) {
+				return debugAsked{method: "debug.stack", params: of(cmd, map[string]any{"session": args[0]}), within: answerWithin, prints: "frames", id: args[0]}, nil
+			}), "list the frames of"),
+		e.debugAction("threads <ID>", "List the threads of a kept program",
+			"Each row is a thread: its ID, whether it is stopped or running, where it\nis, and its name: goroutines for Go, and for JavaScript each Node process\nand worker thread. The first is the one at the stop. The ID is what\n--thread takes.",
+			"  See what every goroutine waits for:\n    nyte debug threads k3f9x2 --all",
 			id(), func(_ *cobra.Command, args []string) (debugAsked, error) {
-				return debugAsked{method: "debug.stack", params: map[string]any{"session": args[0]}, within: answerWithin, prints: "frames", id: args[0]}, nil
+				return debugAsked{method: "debug.threads", params: map[string]any{"session": args[0]}, within: answerWithin, prints: "threads", id: args[0]}, nil
 			}),
 		func() *cobra.Command {
 			cmd := e.debugAction("vars <ID> [<FRAME>]", "List the variables of a frame of a kept program",
@@ -290,7 +339,7 @@ func debugCommand(e *env) *cobra.Command {
 					return nil
 				},
 				func(cmd *cobra.Command, args []string) (debugAsked, error) {
-					q := debugAsked{method: "debug.variables", params: map[string]any{"session": args[0]}, within: answerWithin, prints: "variables", id: args[0], frame: -1}
+					q := debugAsked{method: "debug.variables", params: of(cmd, map[string]any{"session": args[0]}), within: answerWithin, prints: "variables", id: args[0], frame: -1}
 					if len(args) == 2 {
 						index, err := strconv.Atoi(args[1])
 						if err != nil || index < 0 {
@@ -304,7 +353,21 @@ func debugCommand(e *env) *cobra.Command {
 					return q, nil
 				})
 			cmd.Flags().IntVar(&length, "bytes", 0, "cut a value at `<N>` bytes, up to 16384 (default 400)")
-			return cmd
+			return on(cmd, "list the variables of")
+		}(),
+		func() *cobra.Command {
+			cmd := e.debugAction("set <ID> <NAME> <VALUE>", "Give a variable of a kept program another value",
+				"<NAME> is an argument or a local variable where the program is stopped, or\nin the frame --frame names, and <VALUE> an expression in the program's\nlanguage. The program goes on with the new value.",
+				"  Run on as if the discount were 50:\n    nyte debug set k3f9x2 discount 50",
+				id("a variable's name", "a value"), func(cmd *cobra.Command, args []string) (debugAsked, error) {
+					params := of(cmd, map[string]any{"session": args[0], "name": args[1], "value": args[2]})
+					if cmd.Flags().Changed("frame") {
+						params["frame"] = frame
+					}
+					return debugAsked{method: "debug.set", params: params, within: answerWithin, prints: "values", id: args[0]}, nil
+				})
+			cmd.Flags().IntVar(&frame, "frame", 0, "a variable of the frame with this `<INDEX>` (default where it stopped)")
+			return on(cmd, "a variable of")
 		}(),
 		func() *cobra.Command {
 			cmd := e.debugAction("break <ID> <PATH>:<LINE>", "Set or remove a breakpoint in a kept program",
@@ -347,30 +410,44 @@ func debugCommand(e *env) *cobra.Command {
 			noArgs, func(*cobra.Command, []string) (debugAsked, error) {
 				return debugAsked{method: "debug.list", params: map[string]any{}, within: answerWithin, prints: "programs"}, nil
 			}),
-		e.debugAction("adapters [<PATH>]", "List the debug adapters, or the one for a file",
-			"Each row is an adapter: whether it is ready, the files it debugs and the\nkinds of target it launches. One that is missing says what to install.",
-			"  See what debugs a file:\n    nyte debug adapters server/cli/cli.go",
-			func(cmd *cobra.Command, args []string) error {
-				if len(args) > 1 {
-					return usageFor(cmd, cmd.CommandPath()+" takes at most one path")
-				}
-				return nil
-			},
-			func(cmd *cobra.Command, args []string) (debugAsked, error) {
-				s, err := newCodeScope("")
-				if err != nil {
-					return debugAsked{}, err
-				}
-				q := debugAsked{method: "debug.adapters", params: map[string]any{"folder": s.folder}, within: answerWithin, prints: "adapters"}
-				if len(args) == 1 {
-					file, err := filepath.Abs(args[0])
-					if err != nil {
-						return q, err
+		func() *cobra.Command {
+			cmd := e.debugAction("adapters [<PATH>]", "List the debug adapters, or the one for a file",
+				"Each row is an adapter: whether it is ready, the files it debugs and the\nkinds of target it launches. One that is missing says what to install.\n--install fetches the one build of an adapter Nyte has the address and the\nhash of, and keeps it in the Nyte home. One that is on the PATH is used\nfirst. --remove deletes what --install fetched.",
+				"  See what debugs a file:\n    nyte debug adapters server/cli/cli.go\n\n  Debug JavaScript and TypeScript from now on:\n    nyte debug adapters --install js-debug",
+				func(cmd *cobra.Command, args []string) error {
+					switch {
+					case len(args) > 1:
+						return usageFor(cmd, cmd.CommandPath()+" takes at most one path")
+					case install != "" && uninstall != "" || install+uninstall != "" && len(args) > 0:
+						return usageFor(cmd, cmd.CommandPath()+" takes one of a path, --install and --remove")
 					}
-					q.params["folder"], q.params["path"] = filepath.Dir(file), filepath.Base(file)
-				}
-				return q, nil
-			}),
+					return nil
+				},
+				func(cmd *cobra.Command, args []string) (debugAsked, error) {
+					switch {
+					case install != "":
+						return debugAsked{method: "debug.install", params: map[string]any{"adapter": install}, within: fetchWithin, prints: "installed"}, nil
+					case uninstall != "":
+						return debugAsked{method: "debug.uninstall", params: map[string]any{"adapter": uninstall}, within: answerWithin, prints: "removed"}, nil
+					}
+					s, err := newCodeScope("")
+					if err != nil {
+						return debugAsked{}, err
+					}
+					q := debugAsked{method: "debug.adapters", params: map[string]any{"folder": s.folder}, within: answerWithin, prints: "adapters"}
+					if len(args) == 1 {
+						file, err := filepath.Abs(args[0])
+						if err != nil {
+							return q, err
+						}
+						q.params["folder"], q.params["path"] = filepath.Dir(file), filepath.Base(file)
+					}
+					return q, nil
+				})
+			cmd.Flags().StringVar(&install, "install", "", "fetch the build of `<ADAPTER>`, such as js-debug")
+			cmd.Flags().StringVar(&uninstall, "remove", "", "remove the build of `<ADAPTER>` that was fetched")
+			return cmd
+		}(),
 	)
 	debug.Long = debugHelp
 	return debug
@@ -498,7 +575,7 @@ func (e *env) debugLaunch(use, short, long, example, kind string) *cobra.Command
 		},
 	}
 	if kind == "test" {
-		cmd.Flags().StringVar(&run, "run", "", "run the tests whose name matches `<PATTERN>`, as go test -run takes it")
+		cmd.Flags().StringVar(&run, "run", "", "run the tests whose name matches `<PATTERN>`, as their runner takes it")
 	} else {
 		cmd.Flags().StringVar(&adapter, "exec", "", "<PROGRAM> is built already: run it under `<ADAPTER>`, such as dlv")
 	}
@@ -654,18 +731,28 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 				row += ": " + printable(strings.ReplaceAll(stop.Text, "\t", " "))
 			}
 			rows = append(rows, row)
-			outside := 0
+			outside, library := 0, 0
 			for _, frame := range stop.Frames[min(1, len(stop.Frames)):] {
+				if frame.Library {
+					library++
+					continue
+				}
 				if frame.Path == "" || filepath.IsAbs(frame.Path) {
 					outside++
 					continue
 				}
 				rows = append(rows, "from "+at(s, frame))
 			}
+			if stop.Unwound {
+				rows = append(rows, "from frames that were gone when it stopped, with their variables")
+			}
+			if library > 0 {
+				rows = append(rows, "from "+counted(library, "frame")+" in libraries")
+			}
 			if outside > 0 {
 				rows = append(rows, "from "+counted(outside, "frame")+" outside the folder")
 			}
-			if stop.More > 0 {
+			if stop.More > 0 && !stop.Unwound {
 				rows = append(rows, "from "+counted(stop.More, "more frame"))
 			}
 			for _, v := range stop.Locals {
@@ -758,6 +845,35 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 			rows = append(rows, row+": "+printable(p.Adapter+" "+p.Kind)+" "+in(p.Folder).shown(p.Target))
 		}
 		said = counted(len(rows), "kept program")
+	case "threads":
+		for _, t := range r.Threads {
+			row := fmt.Sprintf("%d %s", t.ID, t.Status)
+			if t.Current {
+				row += " here"
+			}
+			if len(t.Frames) > 0 {
+				row += " at " + at(s, t.Frames[0])
+			}
+			if t.Reason != "" {
+				row += " on " + printable(t.Reason)
+			}
+			rows = append(rows, row+": "+printable(t.Name))
+		}
+		said = counted(len(rows), "thread")
+		if r.More > 0 {
+			said += fmt.Sprintf(", and %d more not listed", r.More)
+		}
+	case "installed", "removed":
+		for _, a := range r.Adapters {
+			switch {
+			case q.prints == "removed":
+				said = "removed the build of " + printable(a.Name)
+			case r.Fetched:
+				said = fmt.Sprintf("fetched %s %s, in %s", printable(a.Name), printable(a.Build.Version), printable(a.Program))
+			default:
+				said = fmt.Sprintf("fetched nothing, since %s is there: %s", printable(a.Name), printable(a.Program))
+			}
+		}
 	case "adapters":
 		for _, a := range r.Adapters {
 			row := printable(a.Name) + ": " + a.State + ", debugs " + printable(strings.Join(a.Files, " ")) + ", launches " + printable(strings.Join(a.Launches, " "))
@@ -822,6 +938,9 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 				said += kept
 			} else {
 				said += "; the program was ended"
+			}
+			if stop.Waiting > 0 {
+				said += fmt.Sprintf("; it is in %s, and %s stopped too", printable(stop.Child), counted(stop.Waiting, "other thread"))
 			}
 		case end != nil:
 			said = "stopped nowhere"
