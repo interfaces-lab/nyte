@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 3,
+  "mode": "full",
+  "reactDetected": true,
+  "version": "0.0.0-sample",
+  "ok": true,
+  "directory": ".",
+  "diff": null,
+  "projects": [
+    {
+      "directory": ".",
+      "packageRoot": ".",
+      "framework": "vite",
+      "diagnostics": [
+        {
+          "id": "src/list.tsx::4:12::react-doctor/no-array-index-key::5f1c",
+          "filePath": "src/list.tsx",
+          "normalizedFilePath": "src/list.tsx",
+          "plugin": "react-doctor",
+          "rule": "no-array-index-key",
+          "category": "Correctness",
+          "tags": [],
+          "severity": "warning",
+          "title": "Array index used as a key",
+          "message": "Array index used as a key: rows keep the wrong state when the list changes order.",
+          "help": "Use a stable id from the item.",
+          "line": 4,
+          "column": 12
+        },
+        {
+          "id": "src/list.tsx::9:3::react-doctor/no-fetch-in-effect::a03e",
+          "filePath": "src/list.tsx",
+          "normalizedFilePath": "src/list.tsx",
+          "plugin": "react-doctor",
+          "rule": "no-fetch-in-effect",
+          "category": "Correctness",
+          "tags": [],
+          "severity": "error",
+          "message": "fetch() inside an effect races with unmount.",
+          "help": "Use a data library, or abort in the cleanup.",
+          "line": 9,
+          "column": 3
+        }
+      ],
+      "score": null,
+      "skippedChecks": [],
+      "analyzedFiles": ["src/list.tsx"],
+      "analyzedFileCount": 1,
+      "complete": true,
+      "elapsedMilliseconds": 12
+    }
+  ],
+  "diagnostics": [],
+  "summary": { "errorCount": 1, "warningCount": 1, "affectedFileCount": 1, "totalDiagnosticCount": 2, "score": null, "scoreLabel": null },
+  "elapsedMilliseconds": 12,
+  "error": null
+}

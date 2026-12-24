@@ -140,7 +140,8 @@ func (l *Language) renaming(ctx context.Context, t target, kind string) (asked [
 	var waiting []*instance
 	for k, in := range l.running {
 		rel, ok := in.within(t.file())
-		if !ok || slices.Contains(asked, in) {
+		// A server a folder declares for what it finds is asked nothing else.
+		if !ok || in.server.starts.diagnoser || slices.Contains(asked, in) {
 			continue
 		}
 		releases = append(releases, l.keep(k, in, rel))

@@ -1,0 +1,130 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "oxlint",
+          "version": "1.97.0",
+          "semanticVersion": "1.97.0",
+          "informationUri": "https://oxc.rs/docs/guide/usage/linter.html",
+          "rules": [
+            {
+              "id": "eslint(no-unused-vars)",
+              "name": "no-unused-vars",
+              "helpUri": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-unused-vars.html",
+              "properties": {
+                "category": "correctness",
+                "plugin": "eslint",
+                "fix": "conditional_dangerous_fix_or_suggestion"
+              }
+            },
+            {
+              "id": "eslint(no-debugger)",
+              "name": "no-debugger",
+              "helpUri": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-debugger.html",
+              "properties": {
+                "category": "correctness",
+                "plugin": "eslint",
+                "fix": "fixable_suggestion"
+              }
+            },
+            {
+              "id": "eslint(no-eval)",
+              "name": "no-eval",
+              "helpUri": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-eval.html",
+              "properties": {
+                "category": "correctness",
+                "plugin": "eslint",
+                "fix": "none"
+              }
+            }
+          ]
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": "src/b.ts"
+          }
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "eslint(no-unused-vars)",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Parameter 'a' is declared but never used. Unused parameters should start with a '_'."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/b.ts",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 3,
+                  "startColumn": 19,
+                  "endLine": 3,
+                  "endColumn": 20
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "eslint(no-debugger)",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "`debugger` statement is not allowed"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/b.ts",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 2,
+                  "startColumn": 19,
+                  "endLine": 2,
+                  "endColumn": 28
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "eslint(no-eval)",
+          "ruleIndex": 2,
+          "level": "error",
+          "message": {
+            "text": "eval can be harmful."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/b.ts",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 3,
+                  "startColumn": 39,
+                  "endLine": 3,
+                  "endColumn": 43
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "columnKind": "unicodeCodePoints"
+    }
+  ]
+}

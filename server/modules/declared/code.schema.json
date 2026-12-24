@@ -1,0 +1,394 @@
+{
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "where an editor finds this schema"
+    },
+    "version": {
+      "type": "integer",
+      "description": "the version of the file's format, which is 1",
+      "const": 1
+    },
+    "checkers": {
+      "type": ["null", "array"],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "how answers name the checker; not the name of a built-in language server"
+          },
+          "files": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            },
+            "description": "the files it covers, as globs over paths relative to the folder, with slashes: * and ? within a name, ** across folders, {a,b} for either. A glob without a slash is of a file's name, in any folder"
+          },
+          "marker": {
+            "type": "string",
+            "description": "a file whose folder the command runs in, such as go.mod: the nearest one at or above each file it covers, and a file with none above it is not covered. It runs in the folder when absent"
+          },
+          "needs": {
+            "type": "string",
+            "description": "the program the command starts, looked for on the PATH the command gets"
+          },
+          "bin": {
+            "type": "string",
+            "description": "a folder of programs, such as node_modules/.bin, put on the PATH from where the command runs and from each folder above it"
+          },
+          "command": {
+            "type": "string",
+            "description": "shell text with the placeholders {paths} and {tmp}. Give this or server"
+          },
+          "all": {
+            "type": "string",
+            "description": "what {paths} is for all of where the command runs"
+          },
+          "folder": {
+            "type": "string",
+            "description": "what {paths} is for a folder asked about, with {path} relative to where the command runs; everything is checked when absent"
+          },
+          "file": {
+            "type": "string",
+            "description": "what {paths} is for a file asked about, with {path} and {dir}, its folder; everything is checked when absent. Findings in files not asked about are left out"
+          },
+          "reader": {
+            "type": "string",
+            "description": "the format of the findings: sarif, for SARIF 2.1.0; react-doctor, for the JSON of react-doctor --json; or lines, for lines such as path:line:column: message. When absent the exit code is all that is read"
+          },
+          "report": {
+            "type": "string",
+            "description": "the file the command writes its findings to; what it prints when absent, without what it prints to stderr unless the reader is lines"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "for lines, a regular expression a line with a finding matches, with the named group path, and optionally line, column, severity, code and message: a finding without a line has line 0, and one without a message says the checker flags the file"
+          },
+          "severity": {
+            "type": "string",
+            "description": "the severity of a finding its report gives none for; error when absent",
+            "enum": ["error", "warning", "information", "hint"]
+          },
+          "columns": {
+            "type": "string",
+            "description": "what the columns of its findings count, where its report does not say or says it wrong: utf16 for UTF-16 units, as rows have them; points for code points; bytes for UTF-8 bytes, as oxlint's SARIF has them. When absent, what a SARIF report says, and else utf16"
+          },
+          "exit": {
+            "type": ["null", "object"],
+            "properties": {
+              "clean": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "integer"
+                },
+                "description": "the codes of a run that reached its end and found nothing its exit code tells of"
+              },
+              "findings": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "integer"
+                },
+                "description": "the codes of a run that reached its end and found something"
+              }
+            },
+            "description": "what the command's exit code says; 0 for nothing found and 1 for findings when absent",
+            "required": ["clean", "findings"],
+            "additionalProperties": false
+          },
+          "timeout": {
+            "type": "integer",
+            "description": "seconds one run of the command may take; 300 when absent"
+          },
+          "server": {
+            "type": ["null", "object"],
+            "properties": {
+              "command": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the server's command and its arguments, looked for in the folder's node_modules/.bin and then on the PATH"
+              },
+              "languages": {
+                "type": "object",
+                "description": "the LSP language ID it is told each file has, by the file's extension with its dot, or by its name",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "description": "variables added to the server's environment; {folder} in a value stands for the folder that holds the file",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "options": {
+                "type": "object",
+                "description": "what the server is started with, its initializationOptions"
+              },
+              "settings": {
+                "type": "object",
+                "description": "what workspace/configuration is answered with, by section"
+              },
+              "ready": {
+                "type": "string",
+                "description": "refresh for a server that answers with no findings until it has loaded its configuration and then asks to be asked again (workspace/diagnostic/refresh), as oxlint does: it is not asked before that"
+              }
+            },
+            "description": "a language server that is asked what it finds in each file, in place of a command, so that text an editor has not saved is checked",
+            "required": ["command", "languages"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["name", "files"],
+        "additionalProperties": false
+      },
+      "description": "the folder's own checkers, which code.check asks beside the language servers"
+    },
+    "runners": {
+      "type": ["null", "array"],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "how answers name the runner"
+          },
+          "marker": {
+            "type": "string",
+            "description": "the file whose folder is a package, such as go.mod or package.json"
+          },
+          "field": {
+            "type": "string",
+            "description": "a JSON pointer into the marker, such as /scripts/test, to the text that must match"
+          },
+          "matches": {
+            "type": "string",
+            "description": "a regular expression that the text at field matches in full, or without field a line of the marker, such as the module line of one go.mod; a named group is a placeholder of that name in command and all, written as it was read. The marker alone marks a package when both are absent"
+          },
+          "files": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            },
+            "description": "the names of the files the row runs the tests of, as globs; any file in the package when absent"
+          },
+          "needs": {
+            "type": "string",
+            "description": "the program the command starts, looked for on the PATH the command gets"
+          },
+          "bin": {
+            "type": "string",
+            "description": "a folder of programs, such as node_modules/.bin, put on the PATH from the package and from each folder above it"
+          },
+          "command": {
+            "type": "string",
+            "description": "shell text with the placeholders {paths}, {run}, {fresh}, {cover}, {profile} and {tmp}"
+          },
+          "all": {
+            "type": "string",
+            "description": "what {paths} is for the whole package"
+          },
+          "folder": {
+            "type": "string",
+            "description": "what {paths} is for a folder in the package, with {path} relative to the package; the whole package runs when absent"
+          },
+          "file": {
+            "type": "string",
+            "description": "what {paths} is for a file, with {path} and {dir}, its folder; the whole package runs when absent"
+          },
+          "file_runs": {
+            "type": "string",
+            "description": "what file selects, where that is more than the file's tests"
+          },
+          "run": {
+            "type": "string",
+            "description": "what {run} is for tests selected by name, with {pattern}; the runner can't select by name when absent"
+          },
+          "fresh": {
+            "type": "string",
+            "description": "what {fresh} is when results must not come from a cache; the runner keeps none when absent"
+          },
+          "reader": {
+            "type": "string",
+            "description": "the format of the results: go-test-json, junit or tap; the run is answered with its exit code and the end of its output when absent"
+          },
+          "report": {
+            "type": "string",
+            "description": "the file the command writes its results to; what it prints when absent"
+          },
+          "cover": {
+            "type": ["null", "object"],
+            "properties": {
+              "option": {
+                "type": "string",
+                "description": "what {cover} is when coverage is asked for"
+              },
+              "needs": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "string"
+                },
+                "description": "paths one of which must be there, in the package or a folder above it, for the runner to measure coverage"
+              },
+              "reader": {
+                "type": "string",
+                "description": "the format of the profile: go-cover or lcov"
+              },
+              "profile": {
+                "type": "string",
+                "description": "the file the command writes the profile to"
+              }
+            },
+            "description": "how coverage is asked for; the runner has none when absent",
+            "required": ["option", "reader", "profile"],
+            "additionalProperties": false
+          },
+          "profile": {
+            "type": ["null", "object"],
+            "properties": {
+              "kinds": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "cpu, heap, block or mutex"
+                    },
+                    "option": {
+                      "type": "string",
+                      "description": "what {profile} is for the kind"
+                    }
+                  },
+                  "required": ["kind", "option"],
+                  "additionalProperties": false
+                },
+                "description": "the kinds of profile the runner captures, the one captured when none is asked for first"
+              },
+              "out": {
+                "type": "string",
+                "description": "the file the command writes the profile to, or a folder it writes one into for each of its processes"
+              },
+              "reader": {
+                "type": "string",
+                "description": "the format of the profile: pprof or cpuprofile"
+              },
+              "bench": {
+                "type": "string",
+                "description": "what is added to {profile} for benchmarks selected by name, with {pattern}; the runner has none when absent"
+              },
+              "long": {
+                "type": "string",
+                "description": "what is added to {profile} to run each benchmark for longer, with {seconds}"
+              },
+              "alone": {
+                "type": "string",
+                "description": "what {run} is when benchmarks are asked for and no tests"
+              },
+              "tests": {
+                "type": ["null", "array"],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"
+              },
+              "one": {
+                "type": "string",
+                "description": "what {paths} is for that folder, with {path} relative to the package"
+              },
+              "own": {
+                "type": "string",
+                "description": "what {paths} is when that folder is the package's own"
+              }
+            },
+            "description": "how a profile of the tests is captured; the runner captures none when absent",
+            "required": ["kinds", "out", "reader"],
+            "additionalProperties": false
+          },
+          "unprofiled": {
+            "type": "string",
+            "description": "why the row captures no profile, where that is a choice"
+          }
+        },
+        "required": ["name", "marker", "command"],
+        "additionalProperties": false
+      },
+      "description": "rows for test runners, tried in this order before the built-in rows for the same marker"
+    },
+    "untested": {
+      "type": ["null", "array"],
+      "items": {
+        "type": "string"
+      },
+      "description": "the folders of packages that have no tests, relative to the folder, with slashes and . for the folder itself: nothing is run in one, and no answer counts it as left out"
+    },
+    "providers": {
+      "type": "object",
+      "description": "how a built-in language server is started in the folder, by its name: gopls, typescript, rust-analyzer, clangd, sourcekit-lsp or pyright",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "wrap": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            },
+            "description": "words put before the server's command, such as sh and a script that sets up the build's environment and then runs what follows it; {folder} stands for the folder that holds the file"
+          },
+          "env": {
+            "type": "object",
+            "description": "variables added to the server's environment; {folder} in a value stands for the folder that holds the file",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "options": {
+            "type": "object",
+            "description": "merged, object by object, over what the row starts the server with, its initializationOptions: for gopls its settings, such as buildFlags"
+          },
+          "settings": {
+            "type": "object",
+            "description": "merged the same way over what the row answers workspace/configuration with, by section"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "adapters": {
+      "type": "object",
+      "description": "how a built-in debug adapter is started in the folder, by its name",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "wrap": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            },
+            "description": "words put before the adapter's command, such as sh and a script that sets up the build's environment and then runs what follows it; {folder} stands for the folder that holds the file"
+          },
+          "env": {
+            "type": "object",
+            "description": "variables added to the adapter's environment, and so to the program it builds and runs; {folder} in a value stands for the folder that holds the file",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "launch": {
+            "type": "object",
+            "description": "merged, object by object, over the arguments the adapter's row launches a program with: for dlv its launch arguments, such as buildFlags"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a repository declares to Nyte's code engine, in .nyte/code.json",
+  "required": ["version"],
+  "additionalProperties": false
+}
