@@ -7,6 +7,7 @@ import {
   chatAsks,
   describeChildren,
   describeJobs,
+  describeSubagents,
   stopControl,
   stopParams,
   takenBack,
@@ -24,10 +25,11 @@ import { returnToDraft } from "../composer/drafts.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
+import type { AgentTask } from "./agent-status.ts";
 
 export interface ChatTasks {
   readonly chat: IdChat;
-  readonly agents: readonly ChildTask[];
+  readonly agents: readonly AgentTask[];
   readonly jobs: readonly JobTask[];
   readonly frozen: boolean;
 }
@@ -64,10 +66,12 @@ const Tasks = createContext<ChatTasks | undefined>(undefined);
 
 export function ChatTasksProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
   const connection = useConnection();
-  const { agents, frozen } = useChildTasks(chat);
+  const { agents: childTasks, frozen } = useChildTasks(chat);
+  const records = useRecords();
+  const agents = [...childTasks, ...describeSubagents(records, chat)];
   const terminals = useTerminalsFeed(connection, chat);
   const jobs = describeJobs(
-    useRecords(),
+    records,
     terminals.status === "ready" ? terminals.data.terminals : undefined,
     chat,
   );
@@ -88,6 +92,16 @@ export function tasksGoing(tasks: ChatTasks): boolean {
     tasks.jobs.some((job) => !taskEnded(job.state)) ||
     tasks.agents.some((agent) => !taskEnded(agent.state))
   );
+}
+
+export function useStopTask(): (task: string) => void {
+  const connection = useConnection();
+
+  return (task) => {
+    connection
+      .call("activity.act", { id: task, action: "stop" })
+      .catch((cause: unknown) => toast.error("Couldn't stop", describeError(cause)));
+  };
 }
 
 export interface RunStop {

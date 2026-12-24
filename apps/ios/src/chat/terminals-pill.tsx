@@ -3,21 +3,17 @@ import { router, useIsFocused } from "expo-router";
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
 import { disabled } from "@expo/ui/swift-ui/modifiers";
 import { formatWholeDuration, taskEnded } from "@nyte-ai/sdk/view";
-import type { JobTask } from "@nyte-ai/sdk/view";
-import { describeError } from "../computers/connection.ts";
-import { useConnection } from "../computers/host-context.tsx";
 import { useClockValue } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { toast } from "../ui/toast.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
 import { useChatStructure } from "./active-chat.tsx";
 import { spelledStatus } from "./agent-status.ts";
-import { useChatTasks } from "./chat-tasks.tsx";
+import { useChatTasks, useStopTask } from "./chat-tasks.tsx";
 
 const MINUTE = 60_000;
 
 export function TerminalsPill() {
-  const connection = useConnection();
+  const stop = useStopTask();
   const folder = useChatStructure().folder;
   const focused = useIsFocused();
   const tasks = useChatTasks();
@@ -27,13 +23,6 @@ export function TerminalsPill() {
 
   if (jobs.length === 0) return null;
   const count = `${String(jobs.length)} ${jobs.length === 1 ? "terminal" : "terminals"}`;
-  const stop = (stopped: readonly JobTask[]) => {
-    for (const job of stopped) {
-      connection
-        .call("activity.act", { id: job.id, action: "stop" })
-        .catch((cause: unknown) => toast.error("Couldn't stop", describeError(cause)));
-    }
-  };
 
   return (
     <GlassButton
@@ -62,7 +51,7 @@ export function TerminalsPill() {
                   key={job.id}
                   // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
                   role="destructive"
-                  onPress={() => stop([job])}
+                  onPress={() => stop(job.id)}
                 >
                   <Text>{job.title}</Text>
                   <Text>{spelledStatus({ word: "Running", rest: clock })}</Text>
@@ -77,7 +66,7 @@ export function TerminalsPill() {
               role="destructive"
               label="Stop All"
               systemImage="stop.fill"
-              onPress={() => stop(stoppable)}
+              onPress={() => stoppable.forEach((job) => stop(job.id))}
             />
           )}
           <Button

@@ -1,5 +1,5 @@
 import { formatWholeDuration, runTaskState, toolStatus, toolTaskState } from "@nyte-ai/sdk/view";
-import type { ChildTask, TaskCounts, TaskState, ToolPart } from "@nyte-ai/sdk/view";
+import type { ChildTask, SubagentTask, TaskCounts, TaskState, ToolPart } from "@nyte-ai/sdk/view";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runState } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
@@ -17,6 +17,8 @@ const AGENT_WORDS = {
   neutral: "Stopped",
   stale: "Last seen working",
 } as const satisfies Record<RunState, string>;
+
+export type AgentTask = ChildTask | SubagentTask;
 
 export interface Agent {
   readonly id: string;
@@ -36,23 +38,25 @@ function shownState(
   return frozen && running(state) ? "stale" : state;
 }
 
-export function childAgent(task: ChildTask, frozen: boolean): Agent {
+export function taskAgent(task: AgentTask, frozen: boolean): Agent {
+  const child = task.kind === "child" ? task : undefined;
+
   return {
     id: task.id,
-    child: task.id,
+    child: child?.id,
     title: task.title === "" ? SUBAGENT_TITLE : task.title,
     state: shownState(task, frozen),
-    startedAt: task.startedAt,
-    endedAt: task.endedAt,
+    startedAt: child?.startedAt,
+    endedAt: child?.endedAt,
   };
 }
 
-export function callAgent(call: ToolPart, tasks: readonly ChildTask[], frozen: boolean): Agent {
+export function callAgent(call: ToolPart, tasks: readonly AgentTask[], frozen: boolean): Agent {
   const toolClass = call.class;
   const child = toolClass.kind === "delegate" ? (toolClass.child ?? undefined) : undefined;
   const task = tasks.find((candidate) => candidate.id === child);
 
-  if (task !== undefined) return { ...childAgent(task, frozen), id: call.id };
+  if (task !== undefined) return { ...taskAgent(task, frozen), id: call.id };
   const status = toolStatus(call);
 
   return {

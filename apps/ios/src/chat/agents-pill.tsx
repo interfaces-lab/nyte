@@ -1,8 +1,9 @@
 import { Keyboard } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { Button, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
-import { tint } from "@expo/ui/swift-ui/modifiers";
+import { disabled, tint } from "@expo/ui/swift-ui/modifiers";
 import { taskCounts } from "@nyte-ai/sdk/view";
+import type { SubagentTask } from "@nyte-ai/sdk/view";
 import { useClockValue } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { runStateSymbols } from "../ui/run-state.ts";
@@ -10,14 +11,14 @@ import { useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
 import {
   agentStatus,
-  childAgent,
   countWords,
   finishedWords,
   settled,
   spelledStatus,
+  taskAgent,
 } from "./agent-status.ts";
 import type { Agent } from "./agent-status.ts";
-import { useChatTasks } from "./chat-tasks.tsx";
+import { useChatTasks, useStopTask } from "./chat-tasks.tsx";
 
 const AGENT_SYMBOL = "sparkles";
 
@@ -27,7 +28,8 @@ export function AgentsPill() {
   const theme = useTheme();
   const focused = useIsFocused();
   const tasks = useChatTasks().agents;
-  const agents = tasks.map((task) => ({ task, agent: childAgent(task, false) }));
+  const stop = useStopTask();
+  const agents = tasks.map((task) => ({ task, agent: taskAgent(task, false) }));
   const going = agents.filter(({ agent }) => !settled(agent.state) && agent.state !== "failed");
   const now = useClockValue(focused && going.length > 0, (time) => time - (time % MINUTE));
 
@@ -35,7 +37,13 @@ export function AgentsPill() {
   const counts = taskCounts(going.map(({ task }) => task));
   const words = countWords(counts);
   const shown = (keep: (agent: Agent) => boolean) =>
-    agents.flatMap(({ agent }) => (keep(agent) ? [agentItem(agent, now, theme)] : []));
+    agents.flatMap(({ task, agent }) => {
+      if (!keep(agent)) return [];
+
+      return task.kind === "child"
+        ? [agentItem(agent, now, theme)]
+        : [workflowItem(task, agent, now, stop)];
+    });
   const needsYou = shown((agent) => agent.state === "needsYou");
   const working = shown((agent) => agent.state === "working" || agent.state === "retrying");
   const failed = shown((agent) => agent.state === "failed");
@@ -82,6 +90,21 @@ function agentItem(agent: Agent, now: number, theme: Theme) {
       <Text>{agent.title}</Text>
       <Text>{spelledStatus(status)}</Text>
       <Image systemName={runStateSymbols[agent.state]} />
+    </Button>
+  );
+}
+
+function workflowItem(task: SubagentTask, agent: Agent, now: number, stop: (task: string) => void) {
+  return (
+    <Button
+      key={task.id}
+      role={task.live ? "destructive" : undefined}
+      modifiers={[disabled(!task.live)]}
+      onPress={() => stop(task.id)}
+    >
+      <Text>{agent.title}</Text>
+      <Text>{task.note ?? spelledStatus(agentStatus({ ...agent, now }))}</Text>
+      <Image systemName={task.live ? "stop.circle" : runStateSymbols[agent.state]} />
     </Button>
   );
 }
