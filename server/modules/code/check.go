@@ -101,7 +101,9 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}
-	listed = append(listed, q.code.files.Open(q.folder)...)
+	// The listing is the workspace's own, which is not to be sorted again
+	// in place with the documents among it.
+	listed = slices.Concat(listed, q.code.files.Open(q.folder))
 	slices.Sort(listed)
 	given = map[string]bool{}
 	if len(paths) == 0 {
