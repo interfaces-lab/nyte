@@ -156,6 +156,42 @@ test("a move names the stop it is about, and watch expressions are asked for as 
   program.leave();
 });
 
+test("the variables that were listed stay through an event that repeats the stop, and are listed again when one was set", async () => {
+  const locals = Array.from({ length: 21 }, (_, index) => ({
+    name: `v${String(index)}`,
+    value: "1",
+  }));
+  const again = Promise.withResolvers<void>();
+  let asked = 0;
+  const { program, send } = followed([], {
+    "debug.variables": () => {
+      asked += 1;
+      if (asked === 2) again.resolve();
+
+      return { variables: locals, answer: { state: "complete" } };
+    },
+  });
+  const stopped = (value: string): Partial<DebugSession> => ({
+    status: "stopped",
+    stop: {
+      ...STOP,
+      locals: locals.slice(0, 20).map((held) => ({ ...held, value })),
+      locals_cut: 1,
+    },
+  });
+  const all = { kind: "listed", variables: locals, cut: 0 };
+
+  await send(stopped("1"));
+  await program.readVariables();
+  expect(program.get().variables).toEqual(all);
+  await send(stopped("1"));
+  expect([program.get().variables, asked]).toEqual([all, 1]);
+  await send(stopped("2"));
+  await again.promise;
+  expect(program.get().variables).toEqual(all);
+  program.leave();
+});
+
 test("a wait for the variables ends when the program is left", async () => {
   const { program, send } = followed([], { "debug.variables": () => new Promise(() => {}) });
 

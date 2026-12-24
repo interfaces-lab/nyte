@@ -474,7 +474,12 @@ export class DebugProgram {
       clearTimeout(this.holding);
       if (same) {
         this.publish({ session: event, stop, away: false });
-        if (was.stop?.locals !== stop.locals && this.showsPlace()) this.show(stop);
+        if (!this.showsPlace()) return;
+        if (was.variables.kind !== "listed") this.show(stop);
+        else if (JSON.stringify(was.stop?.locals) !== JSON.stringify(stop.locals)) {
+          if (was.variables.variables.length > stop.locals.length) void this.readVariables();
+          else this.show(stop);
+        }
 
         return;
       }
