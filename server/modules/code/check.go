@@ -50,6 +50,7 @@ type Diagnostic struct {
 	Code     string   `json:"code,omitzero" jsonschema:"the checker's name or number for the finding, such as TS2554 without the TS, or UndeclaredName"`
 	Source   string   `json:"source,omitzero" jsonschema:"what within the checker found it, such as compiler or the name of an analyzer"`
 	Message  string   `json:"message"`
+	Checkers []string `json:"checkers" jsonschema:"the checkers that found it, by their names in checkers, sorted: one, or each of those that say the same of the same place"`
 }
 
 type Counts struct {
@@ -60,8 +61,8 @@ type Counts struct {
 }
 
 type Checker struct {
-	Name  string `json:"name" jsonschema:"the language server asked"`
-	Files int    `json:"files" jsonschema:"how many files it was asked about and answered for"`
+	Name  string `json:"name" jsonschema:"the language server asked, or the checker the folder declares"`
+	Files int    `json:"files" jsonschema:"how many files it was asked about and answered for, or for a command how many of the files asked about it covers and ran to its end over"`
 }
 
 type (
@@ -87,6 +88,9 @@ type finding struct {
 	server                *language.Server
 	severity              int
 	code, source, message string
+	// by names the checkers that found it, where no server did or several
+	// checkers did.
+	by []string
 }
 
 // scope is the files a call is about: the files given, and under a folder
@@ -120,7 +124,7 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 		case err == nil && info.IsDir():
 			served := false
 			for _, rel := range listed {
-				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && language.Named(rel) != "" {
+				if under, err := filepath.Rel(path, rel); err == nil && filepath.IsLocal(under) && !strings.HasSuffix(rel, "/") && (language.Named(rel) != "" || q.own.covers(rel)) {
 					files, served = append(files, filepath.Join(q.folder, rel)), true
 				}
 			}
@@ -162,6 +166,11 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	least := max(slices.Index(severities, p.Severity), 0)
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
+	declared, err := c.declares(ctx, q.folder)
+	if err != nil {
+		return checkResult{}, err
+	}
+	q.own = q.checking(declared)
 
 	files, given, err := q.scope(p.Paths)
 	if err != nil {
@@ -186,7 +195,9 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	for _, file := range files {
 		row := language.Named(file)
 		if row == "" {
-			unread["no language server serves it"] = append(unread["no language server serves it"], file)
+			if !q.own.covers(q.shown(file)) {
+				unread["no language server serves it"] = append(unread["no language server serves it"], file)
+			}
 			continue
 		}
 		if because, ok := unserved[row]; ok {
@@ -354,7 +365,8 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	var (
 		all     []finding
 		checked = map[string]int{}
-		total   int
+		// covered is the files some checker answered for.
+		covered = map[string]bool{}
 		// apart is the files left unchecked for a reason that holds for a
 		// folder's files together, by the reason and then the folder.
 		apart = map[string]map[string]int{}
@@ -383,9 +395,17 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			continue
 		}
 		checked[ask.server.Name()]++
-		total++
+		covered[ask.file] = true
 		all = append(all, found[i]...)
 	}
+	// The checkers the folder declares are asked beside the servers, each
+	// for the files it covers.
+	declaredFound, err := q.own.run(files, p.Paths, checked, covered)
+	if err != nil {
+		return checkResult{}, err
+	}
+	all = merged(append(all, declaredFound...))
+
 	for why, files := range unread {
 		q.gap(q.some(files), why)
 	}
@@ -410,12 +430,6 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		}
 		q.gap(fmt.Sprintf("%s under %s", count(total, "file"), q.shown(under)), why)
 	}
-	slices.SortFunc(all, func(a, b finding) int {
-		return cmp.Or(comparePlaces(a.place, b.place), cmp.Compare(a.severity, b.severity), cmp.Compare(a.code, b.code), cmp.Compare(a.source, b.source), cmp.Compare(a.message, b.message))
-	})
-	all = slices.CompactFunc(all, func(a, b finding) bool {
-		return a.place == b.place && a.severity == b.severity && a.code == b.code && a.source == b.source && a.message == b.message
-	})
 
 	result := checkResult{Diagnostics: []Diagnostic{}, Checkers: []Checker{}}
 	for _, f := range all {
@@ -430,7 +444,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			result.Counts.Hints++
 		}
 		if f.severity <= least {
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Location: q.location(f.server, f.place), Severity: severities[f.severity], Code: f.code, Source: f.source, Message: f.message})
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{Location: q.found(f), Severity: severities[f.severity], Code: f.code, Source: f.source, Message: f.message, Checkers: f.by})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(checked)) {
@@ -438,7 +452,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 	// With nothing checked for one reason a provider gave, the provider is
 	// what the answer is about.
-	if len(asks) == 0 && len(unserved) == 1 && len(q.gaps) == 1 {
+	if len(asks) == 0 && len(unserved) == 1 && len(q.gaps) == 1 && len(result.Checkers) == 0 {
 		for _, because := range unserved {
 			result.Answer = because
 		}
@@ -448,6 +462,6 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	if len(result.Checkers) == 1 {
 		provider = result.Checkers[0].Name
 	}
-	result.Answer = q.answer(provider, count(total, "file"))
+	result.Answer = q.answer(provider, count(len(covered), "file"))
 	return result, nil
 }

@@ -73,6 +73,11 @@ type query struct {
 	servers []*language.Server
 	texts   map[string][]string
 	gaps    []Unchecked
+	// unused is what the folder declares for a provider asked that the
+	// provider was started without, and why.
+	unused string
+	// own is the checkers the folder declares, for a check.
+	own *checking
 }
 
 type (
@@ -125,7 +130,7 @@ func (q *query) serve(file string) (*language.Server, error) {
 		return nil, err
 	}
 	q.servers = append(q.servers, server)
-	return server, nil
+	return server, q.undeclared(server.Name())
 }
 
 // unavailable is the answer for a file no server answers for.
@@ -214,10 +219,10 @@ func limit(server *language.Server) int {
 // answer ends a result: complete when nothing was left unchecked.
 func (q *query) answer(provider, checked string) Answer {
 	if len(q.gaps) == 0 {
-		return Answer{State: Complete, Provider: provider, Checked: checked}
+		return Answer{State: Complete, Provider: provider, Checked: checked, Declared: q.unused}
 	}
 	slices.SortFunc(q.gaps, func(a, b Unchecked) int { return cmp.Or(cmp.Compare(a.What, b.What), cmp.Compare(a.Why, b.Why)) })
-	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.Compact(q.gaps)}
+	return Answer{State: Partial, Provider: provider, Checked: checked, Unchecked: slices.Compact(q.gaps), Declared: q.unused}
 }
 
 func (q *query) gap(what, why string) { q.gaps = append(q.gaps, Unchecked{What: what, Why: why}) }

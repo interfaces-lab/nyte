@@ -151,6 +151,9 @@ type instance struct {
 	holds     map[string]int
 	idle      *time.Timer
 	refreshed chan struct{}
+	// refreshes counts the times the server asked to be asked again for
+	// what it finds.
+	refreshes int
 	working   []work
 	worked    *Progress
 	watchers  map[string][]watcher
@@ -232,7 +235,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
 	in.cmd.Dir = root
-	in.cmd.Env = append(os.Environ(), in.tree.Env())
+	in.cmd.Env = append(append(os.Environ(), s.starts.env...), in.tree.Env())
 	in.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in.cmd.Stderr = &in.said
 	// A child left running holds stderr open. Don't wait on it for long.
@@ -550,6 +553,7 @@ func (in *instance) answer(ctx context.Context, request message) {
 		in.mu.Lock()
 		close(in.refreshed)
 		in.refreshed = make(chan struct{})
+		in.refreshes++
 		in.mu.Unlock()
 	case "window/workDoneProgress/create", "window/showMessageRequest",
 		"workspace/inlayHint/refresh", "workspace/semanticTokens/refresh", "workspace/codeLens/refresh",

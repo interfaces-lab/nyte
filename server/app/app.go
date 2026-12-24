@@ -23,6 +23,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/canvas"
 	"github.com/interfaces-lab/nyte/server/modules/capabilities"
 	"github.com/interfaces-lab/nyte/server/modules/code"
+	"github.com/interfaces-lab/nyte/server/modules/declared"
 	"github.com/interfaces-lab/nyte/server/modules/desks"
 	"github.com/interfaces-lab/nyte/server/modules/extensions"
 	"github.com/interfaces-lab/nyte/server/modules/language"
@@ -255,9 +256,12 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.data = data.New(ctx, data.TicketTTL)
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
-	a.language = language.New(a.files, a.Trees)
-	a.code = code.New(a.files, a.language, opts.After)
-	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After, opts.Profiles)
+	// What a folder declares in its .nyte/code.json is read in one place,
+	// which is also where the owner's trust of the folder is checked.
+	declares := declared.New(st, opts.Home)
+	a.language = language.New(a.files, a.Trees, declares.Language)
+	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, declares.Code)
+	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After, opts.Profiles, declares.Tests)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -362,10 +366,10 @@ func Manifest() api.Manifest {
 		activity:   nil,
 		canvas:     canvas.New(nil),
 		chats:      nil,
-		code:       code.New(nil, nil, nil),
+		code:       code.New(nil, nil, nil, code.Commands{}, nil),
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
-		language:   language.New(nil, nil),
+		language:   language.New(nil, nil, nil),
 		models:     models.New(nil),
 		ports:      ports.New(nil),
 		resources:  resources.New(nil, "", nil),
@@ -374,7 +378,7 @@ func Manifest() api.Manifest {
 		settings:   settings.New(nil, builtIn, builtInSections),
 		tailscale:  tailscale.New(tailscale.Options{}),
 		terminals:  terminals.New(nil, nil, nil, "", agentenv.Env{}, nil),
-		tests:      tests.New(nil, nil, agentenv.Env{}, nil, ""),
+		tests:      tests.New(nil, nil, agentenv.Env{}, nil, "", nil),
 		workspaces: workspaces.New(nil, ""),
 	}
 	s.extensions = extensions.New(nil, s.settings, nil)

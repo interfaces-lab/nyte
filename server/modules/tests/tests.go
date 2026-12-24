@@ -47,6 +47,8 @@ const (
 	// outputLines is how much of the end of a command's output an answer
 	// has, for a run whose results it could not read.
 	outputLines = 20
+	// declaredIn is the file a folder declares its runners in.
+	declaredIn = ".nyte/code.json"
 )
 
 var errTimedOut = errors.New("the tests timed out")
@@ -56,6 +58,8 @@ type Tests struct {
 	trees *tree.Ledger
 	env   agentenv.Env
 	after func(time.Duration) <-chan time.Time
+	// declares answers with what a folder declares for its tests.
+	declares func(ctx context.Context, folder string) (Declared, error)
 
 	// profiles is the folder the profiles captured are saved in, kept what
 	// it may hold, and saving guards it.
@@ -67,12 +71,13 @@ type Tests struct {
 // New makes the runner of tests. A command it starts is in trees, so that it
 // ends with the call and with the server, and gets env, as a chat's shell
 // command does. after is how it waits; time.After when nil. profiles is the
-// folder it keeps the profiles it captures in.
-func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time, profiles string) *Tests {
+// folder it keeps the profiles it captures in. declares answers with what a
+// folder declares for its tests, as its owner lets it.
+func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time, profiles string, declares func(ctx context.Context, folder string) (Declared, error)) *Tests {
 	if after == nil {
 		after = time.After
 	}
-	return &Tests{files: files, trees: trees, env: env, after: after, profiles: profiles, kept: kept{count: 20, bytes: 64 << 20, age: 7 * 24 * time.Hour}}
+	return &Tests{files: files, trees: trees, env: env, after: after, declares: declares, profiles: profiles, kept: kept{count: 20, bytes: 64 << 20, age: 7 * 24 * time.Hour}}
 }
 
 type Outcome string
@@ -183,6 +188,7 @@ type (
 		Counts    Counts      `json:"counts"`
 		Runs      []Run       `json:"runs"`
 		Unserved  []string    `json:"unserved,omitzero"`
+		Untested  []string    `json:"untested,omitzero" jsonschema:"the packages under the paths that the folder's .nyte/code.json says have no tests, where nothing ran"`
 		Coverage  []Covered   `json:"coverage,omitzero"`
 		Uncovered []Range     `json:"uncovered,omitzero"`
 		Answer    code.Answer `json:"answer"`
@@ -198,6 +204,7 @@ func (t *Tests) Methods() []api.Method {
 			" failures has a row for each test that failed, sorted by path, line and name: its name, the suite it is in, its message, and its place, which is where the runner says the failure was reported, else where the test is, else its file or its suite's folder without a line. A package whose tests did not compile has rows of kind build, one for each error the compiler wrote, and a suite that failed outside any test, as a file that did not load does, has one of kind run. message is what the runner wrote about the failure, without its empty lines, up to 12 lines of up to 400 bytes, and cut counts the lines beyond it; with full it is all of it, up to 64 KiB. Of the trace of a Go panic, message keeps the panic and the calls in the folder unless full is given, and cut counts the rest. counts counts the tests that passed, failed and were skipped in every run, and each run and each of its suites has its own. A test that only groups other tests is not counted, unless it failed and none of them did. tests lists the tests that ended as list names, sorted by suite and name."+
 			" runs has one row for each command, sorted by folder: the runner, the package, the command, its exit code, its counts, its suites, and how many of those the runner answered from its cache, which go test does for a package nothing changed in. unserved names the packages under the paths that no row serves, such as a package.json with no test script. A row with no reader, and a run whose report can't be read or names no failure though the command failed, have the end of what the command printed in output, and make the answer partial. So does a path no runner serves, a runner that is not installed, a script that is left out because the packages under it ran, and a run the timeout ended, whose row has what was read until then."+
 			" With cover each runner is asked to measure coverage, and coverage has a row for each file it measured, sorted by path: how many of its statements, or of its lines where the runner counts those, the tests ran. go test writes a profile of statements; bun and node write lcov, which counts lines. A package whose runner has no coverage, or lacks what it needs for it, as vitest does without @vitest/coverage-v8 or @vitest/coverage-istanbul installed, is not run, and unchecked says why. uncovered names a file: its lines that no test ran are listed in uncovered, as ranges in order, and coverage is measured as with cover. When no paths are given with it, the tests of the file's folder run."+
+			" A folder's own file, .nyte/code.json, may declare rows of this kind under runners, which are tried before the built-in rows for the same marker, and name under untested the packages that have no tests: nothing runs in one, and untested lists it. What it declares is used only where the owner trusts the folder, as workspace.trust says. Elsewhere the built-in rows run as they do without the file, and unchecked names each package a declaration is for, with why it was not used: the folder is not trusted, or the file can't be read."+
 			" answer ends the result. It is complete when every package the paths name ran to its end and its results were read; partial when unchecked lists what did not run or was not read; and unavailable, with no rows, when nothing ran, for the reason given. unchecked names each by a path relative to folder, a path asked for or the folder of a package, with why, and has them for an unavailable answer too. A test that failed does not make an answer partial: failures has it. provider is the runner, when one row ran everything, and checked counts the tests read. The same call on the same files gives the same result, apart from elapsed_ms and from a runner's cache, which answers the second call.",
 			t.run),
 	)
@@ -212,6 +219,10 @@ type asking struct {
 	result runResult
 	// measured says the file whose missed lines were asked for was measured.
 	measured bool
+	// rows are the rows tried, those the folder declares first, and
+	// untested the packages it says have no tests.
+	rows     []Runner
+	untested []string
 }
 
 func (a *asking) gap(what, why string) {
@@ -319,6 +330,13 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 	slices.SortFunc(r.Coverage, func(x, y Covered) int { return cmp.Compare(x.Path, y.Path) })
 	slices.Sort(r.Unserved)
 	r.Unserved = slices.Compact(r.Unserved)
+	slices.Sort(r.Untested)
+	r.Untested = slices.Compact(r.Untested)
+	if len(r.Runs) == 0 && len(a.gaps) == 0 {
+		for _, where := range r.Untested {
+			a.gap(where, declaredIn+" says it has no tests")
+		}
+	}
 	if r.Failures == nil {
 		r.Failures = []Failure{}
 	}
@@ -330,7 +348,7 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 		for i, gap := range a.gaps {
 			why[i] = gap.What + ": " + gap.Why
 		}
-		return runResult{Failures: []Failure{}, Runs: []Run{}, Unserved: r.Unserved, Answer: code.Answer{State: code.Unavailable, Unchecked: a.gaps, Reason: strings.Join(why, "; ")}}, nil
+		return runResult{Failures: []Failure{}, Runs: []Run{}, Unserved: r.Unserved, Untested: r.Untested, Answer: code.Answer{State: code.Unavailable, Unchecked: a.gaps, Reason: strings.Join(why, "; ")}}, nil
 	}
 	r.Answer = code.Answer{State: code.Complete, Checked: count(r.Counts.Passed+r.Counts.Failed+r.Counts.Skipped, "test"), Unchecked: a.gaps}
 	if len(a.gaps) > 0 {
@@ -342,15 +360,52 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 	return *r, nil
 }
 
-// plan finds the runs the paths ask for, in the order they run: by folder,
-// then as the rows are tried.
+// plan finds the runs the paths ask for, with the rows the folder declares
+// tried first. Where what it declares is not used, the built-in rows run as
+// they do without it, and each package a declaration is for is named.
 func (a *asking) plan(ctx context.Context) ([]*unit, error) {
+	declared, err := a.tests.declares(ctx, a.folder)
+	if err != nil {
+		return nil, err
+	}
+	a.rows, a.untested = slices.Concat(declared.Runners, Runners), declared.Untested
+	units, err := a.planned(ctx)
+	switch {
+	case err != nil || declared.Unused == "":
+		return units, err
+	case len(declared.Runners) == 0 && len(declared.Untested) == 0:
+		// A file that can't be read declares nothing that is known.
+		a.gap(declaredIn, "not used: "+declared.Unused)
+		return units, nil
+	}
+	unused := map[string]string{}
+	for _, u := range units {
+		for i := range declared.Runners {
+			if u.row == &a.rows[i] {
+				unused[a.shown(u.dir)] = "runner " + u.row.Name
+			}
+		}
+	}
+	for _, where := range a.result.Untested {
+		unused[where] = "that it has no tests"
+	}
+	a.rows, a.untested, a.gaps, a.result.Unserved, a.result.Untested = Runners, nil, nil, nil, nil
+	units, err = a.planned(ctx)
+	for where, what := range unused {
+		a.gap(where, fmt.Sprintf("%s declares %s, not used: %s", declaredIn, what, declared.Unused))
+	}
+	return units, err
+}
+
+// planned finds the runs the paths ask for, in the order they run: by
+// folder, then as the rows are tried.
+func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 	var units []*unit
 	// row is the first row for a marker that serves the package in dir, for
 	// all of it or for a file in it.
 	row := func(dir, marker string, what *asked) (*Runner, map[string]string) {
-		for i := range Runners {
-			row := &Runners[i]
+		for i := range a.rows {
+			row := &a.rows[i]
 			if row.Marker != marker || what != nil && what.file && !row.takes(what.path) {
 				continue
 			}
@@ -362,6 +417,10 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	}
 	// serve adds the run of that row, and says whether there is one.
 	serve := func(dir, marker string, what *asked) bool {
+		if where := a.shown(dir); slices.Contains(a.untested, where) {
+			a.result.Untested = append(a.result.Untested, where)
+			return true
+		}
 		row, read := row(dir, marker, what)
 		if row == nil {
 			return false
@@ -379,9 +438,9 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	}
 	// marks are the files that mark a package for some row.
 	var marks []string
-	for i := range Runners {
-		if !slices.Contains(marks, Runners[i].Marker) {
-			marks = append(marks, Runners[i].Marker)
+	for i := range a.rows {
+		if !slices.Contains(marks, a.rows[i].Marker) {
+			marks = append(marks, a.rows[i].Marker)
 		}
 	}
 	// around runs the package a path is inside. For each marker, that is the
@@ -492,7 +551,7 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 		a.gap(a.shown(u.dir), fmt.Sprintf("its test script is not one a runner's row reads, and the %s under it ran instead", count(under, "package")))
 	}
 	order := func(u *unit) int {
-		return slices.IndexFunc(Runners, func(r Runner) bool { return r.Name == u.row.Name })
+		return slices.IndexFunc(a.rows, func(r Runner) bool { return r.Name == u.row.Name })
 	}
 	slices.SortStableFunc(ran, func(x, y *unit) int { return cmp.Or(cmp.Compare(x.dir, y.dir), cmp.Compare(order(x), order(y))) })
 	return ran, nil
