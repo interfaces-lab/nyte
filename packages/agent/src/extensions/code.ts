@@ -184,7 +184,7 @@ const COMMANDS: readonly Command[] = [
   {
     afterNyte: "debug test|run ... --keep",
     inSkill:
-      "leaves the program as it is, and the last line ends in `kept as <ID>`. `debug continue <ID> [--to <FILE>:<L>]`, `next <ID>`, `step <ID>`, `out <ID>` and `pause <ID>` then move it and print the next stop, with `--eval`. `debug eval <ID> <EXPR>...`, `stack <ID>`, `vars <ID> [<FRAME>]` and `threads <ID>` ask about where it is, `set <ID> <NAME> <VALUE>` sets a variable, `break <ID> <FILE>:<L>` sets a breakpoint, and `stop <ID>` ends it. Of several threads that stopped, `continue` goes to the next. It also ends with the chat's run or after 10 idle minutes, and a chat keeps 4. If the owner moved it, your next command only says where to. Keep it only when one stop is not enough. `--eval`, `--when` and `--log` run code in the program, and can change what it does.",
+      "leaves the program as it is, and the last line ends in `kept as <ID>`. `debug continue <ID> [--to <FILE>:<L>]`, `next <ID>`, `step <ID>`, `out <ID>` and `pause <ID>` then move it and print the next stop, with `--eval`. `debug eval <ID> <EXPR>...`, `stack <ID>`, `vars <ID> [<FRAME>]` and `threads <ID>` ask about where it is, `set <ID> <NAME> <VALUE>` sets a variable, `break <ID> <FILE>:<L>` sets a breakpoint, and `stop <ID>` ends it. Of several threads that stopped, `continue` goes to the next. It also ends with the chat's run or after 10 idle minutes, and a chat keeps 4. If the owner moved it, your next command only says where. Keep it only when one stop won't do. `--eval`, `--when` and `--log` run code in the program, and can change what it does.",
   },
 ];
 
