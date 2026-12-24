@@ -262,6 +262,29 @@ func TestACaptureOfARunWhoseReportCantBeReadIsPartial(t *testing.T) {
 	differ(t, "what was not checked", unchecked(got.Answer), []string{"pkg (the report of own can't be read: XML syntax error on line 2: unexpected EOF; it exited 0)"})
 }
 
+func TestTheFilesARowNamesAreFoundWhereItsCommandRan(t *testing.T) {
+	t.Parallel()
+	dir, owner := scripted(t, "[ -e quiet ] || echo '<testsuite><testcase name=\"adds\"/></testsuite>' > \"$1\"\n", "report.xml", "lcov.info", "a.cpuprofile")
+
+	run := owner.Call("tests.run", params{"folder": dir, "paths": []string{"pkg"}, "cover": true}).Decode[ran]("")
+	if run.Answer.State != code.Complete || run.Counts != (tests.Counts{Passed: 1}) || len(run.Coverage) != 1 || run.Coverage[0].Path != "pkg/a.js" {
+		t.Errorf("the run answered %+v with %+v and the coverage %+v, want the one test passed, and a.js covered", run.Answer, run.Counts, run.Coverage)
+	}
+	if got := owner.Call("profile.capture", params{"folder": dir, "path": "pkg"}).Decode[topped]("").Answer; got.State != code.Complete {
+		t.Errorf("the capture answered %+v, want it complete", got)
+	}
+
+	// A report that was there before the command ran is another run's.
+	if err := os.Chtimes(filepath.Join(dir, "pkg", "report.xml"), time.Time{}, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pkg", "quiet"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := owner.Call("tests.run", params{"folder": dir, "paths": []string{"pkg"}}).Decode[ran]("")
+	differ(t, "what was not checked of a run that wrote no report", unchecked(stale.Answer), []string{"pkg (the report of own can't be read: it wrote none; it exited 0)"})
+}
+
 func TestACaptureOfAPackageThatIsDeclaredWithoutTestsSaysSo(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{"go.mod": spinning["go.mod"], ".nyte/code.json": `{"version": 1, "untested": ["."]}`})

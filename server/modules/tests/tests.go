@@ -622,12 +622,40 @@ type done struct {
 	got    report
 	unread error
 	output string
+	// began is when it started, and tmp the folder made for it.
+	began time.Time
+	tmp   string
+}
+
+// wrote says whether the command wrote a file: one outside its own folder
+// that was there before is another run's. A file system may keep the time of
+// a file to the second.
+func (d done) wrote(file string) bool {
+	info, err := os.Stat(file)
+	return err == nil && (strings.HasPrefix(file, d.tmp) || !info.ModTime().Before(d.began.Truncate(time.Second)))
+}
+
+func (d done) open(file string) (*os.File, error) {
+	if !d.wrote(file) {
+		return nil, os.ErrNotExist
+	}
+	return os.Open(file) //nolint:gosec // G304: a file the row names for its command to write.
+}
+
+// out is the path of what a row names for its command to write, which is
+// relative to the folder the command runs in.
+func (u *unit) out(named, tmp string) string {
+	named = strings.ReplaceAll(named, "{tmp}", tmp)
+	if filepath.IsAbs(named) {
+		return named
+	}
+	return filepath.Join(u.dir, named)
 }
 
 // command runs a unit's command, with tmp for the files it writes, and reads
 // its results.
 func (a *asking) command(ctx context.Context, u *unit, w written, env []string, tmp string) (done, error) {
-	d := done{run: Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}}
+	d := done{tmp: tmp, run: Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}}
 	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
 	read := readers[u.row.Reader]
 	d.reads = read != nil
@@ -652,7 +680,7 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 	} else {
 		close(ended)
 	}
-	began := time.Now()
+	d.began = time.Now()
 	exit, err := supervisor.Run(ctx, supervisor.Command{
 		Path: "/bin/sh", Args: []string{"-c", strings.ReplaceAll(w.command, "{tmp}", quote(tmp))},
 		Dir: u.dir, Env: env, Output: printed, Ledger: a.tests.trees,
@@ -667,12 +695,12 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 	}
 	if d.reads && u.row.Report != "" {
 		d.unread = errors.New("it wrote none")
-		if report, err := os.Open(strings.ReplaceAll(u.row.Report, "{tmp}", tmp)); err == nil {
+		if report, err := d.open(u.out(u.row.Report, tmp)); err == nil {
 			d.got, d.unread = read(report, src)
 			_ = report.Close()
 		}
 	}
-	d.run.Exit, d.run.Stopped, d.run.Elapsed = exit.Code, exit.Killed, int(time.Since(began).Milliseconds())
+	d.run.Exit, d.run.Stopped, d.run.Elapsed = exit.Code, exit.Killed, int(time.Since(d.began).Milliseconds())
 	// The folder made for the run has another name each time.
 	d.output = strings.ReplaceAll(exit.Output, tmp, "{tmp}")
 	for _, t := range d.got.tests {
@@ -777,7 +805,7 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 		for _, suite := range got.unmeasured {
 			a.gap(cmp.Or(inFolder(suite), run.Folder), run.Runner+" wrote no coverage of its tests, which did not run to their end")
 		}
-		profile, err := os.Open(strings.ReplaceAll(u.row.Cover.Profile, "{tmp}", tmp))
+		profile, err := d.open(u.out(u.row.Cover.Profile, tmp))
 		if err != nil {
 			a.gap(run.Folder, run.Runner+" wrote no coverage profile")
 		} else {
