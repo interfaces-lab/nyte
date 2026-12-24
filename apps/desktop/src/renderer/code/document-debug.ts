@@ -2,7 +2,7 @@ import { adoptSheet } from "../editing/pierre-editor.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { AnnotationLines } from "./annotation-lines.ts";
 import type { Breakpoint } from "./breakpoints.ts";
-import { underDebugger } from "./debug-program.ts";
+import { knownFrames, underDebugger } from "./debug-program.ts";
 import type { BreakpointStatus, Debugger } from "./debugger.ts";
 import type { GutterSlots } from "./gutter-slots.ts";
 import type { LineChange } from "./line-shift.ts";
@@ -223,7 +223,7 @@ export class DocumentDebug {
       line === undefined || this.debug.pathHere(session, path) !== this.path
         ? undefined
         : this.debug.lineNow(this.path, line);
-    const frame = (state.frames ?? stop.frames).find((held) => held.index === chosen.frame);
+    const frame = knownFrames(state).find((held) => held.index === chosen.frame);
     const other = chosen.thread !== stop.thread || frame?.index !== stop.frames[0]?.index;
     const caller = other ? at(frame?.path, frame?.line) : undefined;
     const here = at(stop.path, stop.line);

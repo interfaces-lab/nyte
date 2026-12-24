@@ -1,7 +1,7 @@
 import type { DebugRow, DebugSession, DebugStop, DebugVariable, IdChat } from "@nyte-ai/sdk/server";
 import { breakpointDetail } from "./breakpoints.ts";
 import type { Breakpoint } from "./breakpoints.ts";
-import { VARIABLES, variableKey } from "./debug-program.ts";
+import { knownFrames, VARIABLES, variableKey } from "./debug-program.ts";
 import type { DebugProgramState, Inside } from "./debug-program.ts";
 import type { BreakpointStatus, DebugTarget } from "./debugger.ts";
 import { baseName, plural } from "./format.ts";
@@ -312,11 +312,15 @@ export function stopMessage(input: {
 
   if (stop.text !== undefined) lines.push(`  ${stop.text}`);
   if (stop.message !== undefined) lines.push(stop.message);
-  const frames = state.frames ?? stop.frames;
+  const frames = knownFrames(state);
+  const other =
+    chosen.thread === stop.thread
+      ? undefined
+      : state.threads?.find((thread) => thread.id === chosen.thread);
 
   lines.push(
     "",
-    "Stack:",
+    other === undefined ? "Stack:" : `Stack of thread ${String(other.id)}, ${other.name}:`,
     ...frames
       .slice(0, SENT_FRAMES)
       .map((frame) => `  ${frame.function}${at(frame.path, frame.line)}`),
@@ -325,7 +329,9 @@ export function stopMessage(input: {
 
   if (more > 0) lines.push(`  (${plural(more, "more frame")})`);
   const chosenFrame = frames.find((frame) => frame.index === chosen.frame);
-  const elsewhere = chosenFrame !== undefined && chosenFrame.index !== stop.frames[0]?.index;
+  const elsewhere =
+    chosenFrame !== undefined &&
+    (other !== undefined || chosenFrame.index !== stop.frames[0]?.index);
 
   lines.push(...listed(state.variables, state, elsewhere ? chosenFrame.function : undefined));
   if (state.watched.size > 0) {
