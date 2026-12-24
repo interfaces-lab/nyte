@@ -1,0 +1,332 @@
+package code_test
+
+import (
+	"bufio"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The fake server speaks LSP for a language made for these tests. A file is
+// lines, each one of:
+//
+//	import <path>     the file sees what the file at path, relative to its own, declares
+//	def <name>        declares a function
+//	class <name>      declares a class; the lines after it that start with two spaces and def declare its methods
+//	alias <name>      exports under the same name what an imported file declares
+//	use <name>        uses what the file or an imported file declares; a method is written Class.name
+//
+// and anything else is prose. A project is a folder's files. Like tsc --lsp,
+// the server answers references from the projects that have a file open, and
+// with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
+// about. With NYTE_TEST_FLAT it lists a method beside its class, named
+// (*Class).name as gopls names one. NYTE_TEST_LACKS names capabilities it
+// leaves out, and NYTE_TEST_REGISTERS a request it registers once started.
+type fake struct {
+	open map[string]string
+}
+
+type (
+	point struct {
+		Line      int `json:"line"`
+		Character int `json:"character"`
+	}
+	span struct {
+		Start point `json:"start"`
+		End   point `json:"end"`
+	}
+	spot struct {
+		URI   string `json:"uri"`
+		Range span   `json:"range"`
+	}
+	outlined struct {
+		Name           string     `json:"name"`
+		Kind           int        `json:"kind"`
+		Range          span       `json:"range"`
+		SelectionRange span       `json:"selectionRange"`
+		Children       []outlined `json:"children,omitzero"`
+	}
+	// word is a name written in a line: what the line does with it, the class
+	// it is a member of, and where it starts.
+	word struct {
+		verb, class, name string
+		line, column      int
+	}
+)
+
+func fakeServer(t *testing.T, dir, command string, env ...string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "node_modules", ".bin", command)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nNYTE_TEST_CODE_SERVER=1 %s exec '%s'\n", strings.Join(env, " "), self)
+	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv("NYTE_TEST_CODE_SERVER") != "" {
+		(&fake{open: map[string]string{}}).serve(os.Stdin, os.Stdout)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func frame(reader *bufio.Reader) ([]byte, error) {
+	length := 0
+	for {
+		header, err := reader.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		if header == "\r\n" {
+			break
+		}
+		if value, ok := strings.CutPrefix(header, "Content-Length: "); ok {
+			length, _ = strconv.Atoi(strings.TrimSpace(value))
+		}
+	}
+	body := make([]byte, length)
+	_, err := io.ReadFull(reader, body)
+	return body, err
+}
+
+func (f *fake) serve(in io.Reader, out io.Writer) {
+	reader := bufio.NewReader(in)
+	write := func(message map[string]any) {
+		message["jsonrpc"] = "2.0"
+		body, _ := json.Marshal(message)
+		_, _ = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+	for {
+		body, err := frame(reader)
+		if err != nil {
+			return
+		}
+		var m struct {
+			ID     jsontext.Value `json:"id,omitzero"`
+			Method string         `json:"method"`
+			Params struct {
+				TextDocument struct {
+					URI  string `json:"uri"`
+					Text string `json:"text"`
+				} `json:"textDocument"`
+				ContentChanges []struct {
+					Text string `json:"text"`
+				} `json:"contentChanges"`
+				Position point `json:"position"`
+				Context  struct {
+					IncludeDeclaration bool `json:"includeDeclaration"`
+				} `json:"context"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(body, &m) != nil {
+			return
+		}
+		file := m.Params.TextDocument.URI
+		if parsed, err := url.Parse(file); err == nil {
+			file = parsed.Path
+		}
+		var result any
+		switch m.Method {
+		case "exit":
+			return
+		case "initialize":
+			capabilities := map[string]any{"textDocumentSync": 1, "documentSymbolProvider": true, "definitionProvider": true, "referencesProvider": true}
+			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
+				delete(capabilities, lacked)
+			}
+			result = map[string]any{"capabilities": capabilities}
+			// What it registers is in place before it says it has started: it
+			// waits for the client's answer first.
+			if method := os.Getenv("NYTE_TEST_REGISTERS"); method != "" {
+				write(map[string]any{"id": "registers", "method": "client/registerCapability", "params": map[string]any{"registrations": []any{map[string]any{"id": "later", "method": method}}}})
+				if _, err := frame(reader); err != nil {
+					return
+				}
+			}
+		case "textDocument/didOpen":
+			f.open[file] = m.Params.TextDocument.Text
+		case "textDocument/didChange":
+			for _, change := range m.Params.ContentChanges {
+				f.open[file] = change.Text
+			}
+		case "textDocument/didClose":
+			delete(f.open, file)
+		case "textDocument/documentSymbol":
+			result = f.outline(file)
+		case "textDocument/definition":
+			result = []spot{}
+			if at, ok := f.at(file, m.Params.Position); ok {
+				if to, declared, ok := f.resolve(file, at); ok {
+					result = []spot{located(to, declared)}
+				}
+			}
+		case "textDocument/references":
+			result = f.references(file, m.Params.Position, m.Params.Context.IncludeDeclaration)
+		}
+		if len(m.ID) == 0 {
+			continue
+		}
+		write(map[string]any{"id": m.ID, "result": result})
+	}
+}
+
+func (f *fake) text(file string) string {
+	if text, ok := f.open[file]; ok {
+		return text
+	}
+	data, _ := os.ReadFile(file)
+	return string(data)
+}
+
+func (f *fake) words(file string) []word {
+	var (
+		found []word
+		class string
+	)
+	for n, line := range strings.Split(f.text(file), "\n") {
+		verb, name, ok := strings.Cut(strings.TrimPrefix(line, "  "), " ")
+		if !ok || !slices.Contains([]string{"import", "def", "class", "alias", "use"}, verb) {
+			class = ""
+			continue
+		}
+		w := word{verb: verb, name: name, line: n, column: len(line) - len(name)}
+		switch {
+		case verb == "class":
+			class = name
+		case verb == "def" && strings.HasPrefix(line, "  "):
+			w.class = class
+		case verb == "use" && strings.Contains(name, "."):
+			w.class, w.name, _ = strings.Cut(name, ".")
+			w.column += len(w.class) + 1
+		default:
+			class = ""
+		}
+		found = append(found, w)
+	}
+	return found
+}
+
+func (f *fake) at(file string, at point) (word, bool) {
+	for _, w := range f.words(file) {
+		if w.line == at.Line && at.Character >= w.column && at.Character <= w.column+len(w.name) {
+			return w, w.verb != "import"
+		}
+	}
+	return word{}, false
+}
+
+// resolve finds the declaration a word names: itself, one in its file, or
+// one in a file its file imports, through that file's aliases.
+func (f *fake) resolve(file string, w word) (string, word, bool) {
+	if w.verb == "def" || w.verb == "class" {
+		return file, w, true
+	}
+	words := f.words(file)
+	if w.verb == "use" {
+		for _, each := range words {
+			if (each.verb == "def" || each.verb == "class") && each.name == w.name && each.class == w.class {
+				return file, each, true
+			}
+		}
+	}
+	for _, each := range words {
+		if each.verb != "import" {
+			continue
+		}
+		imported := filepath.Join(filepath.Dir(file), each.name)
+		for _, other := range f.words(imported) {
+			if (other.verb == "def" || other.verb == "class") && other.name == w.name && other.class == w.class {
+				return imported, other, true
+			}
+			if other.verb == "alias" && other.name == w.name && w.class == "" {
+				return f.resolve(imported, other)
+			}
+		}
+	}
+	return "", word{}, false
+}
+
+func located(file string, w word) spot {
+	return spot{URI: (&url.URL{Scheme: "file", Path: file}).String(), Range: span{Start: point{w.line, w.column}, End: point{w.line, w.column + len(w.name)}}}
+}
+
+func (f *fake) references(file string, at point, declaration bool) []spot {
+	found := []spot{}
+	asked, ok := f.at(file, at)
+	if !ok {
+		return found
+	}
+	target, declared, ok := f.resolve(file, asked)
+	if !ok {
+		return found
+	}
+	projects := map[string]bool{filepath.Dir(file): true}
+	if os.Getenv("NYTE_TEST_VIEWS") == "" {
+		for open := range f.open {
+			projects[filepath.Dir(open)] = true
+		}
+	}
+	var files []string
+	for dir := range projects {
+		entries, _ := os.ReadDir(dir)
+		for _, entry := range entries {
+			if filepath.Ext(entry.Name()) == filepath.Ext(file) {
+				files = append(files, filepath.Join(dir, entry.Name()))
+			}
+		}
+	}
+	slices.Sort(files)
+	for _, each := range files {
+		for _, w := range f.words(each) {
+			to, what, ok := f.resolve(each, w)
+			if w.verb == "import" || !ok || to != target || what != declared {
+				continue
+			}
+			if each != target || w != declared || declaration {
+				found = append(found, located(each, w))
+			}
+		}
+	}
+	return found
+}
+
+func (f *fake) outline(file string) []outlined {
+	found := []outlined{}
+	for _, w := range f.words(file) {
+		at := located(file, w).Range
+		s := outlined{Name: w.name, Kind: 12, Range: at, SelectionRange: at}
+		switch {
+		case w.verb == "class":
+			s.Kind = 5
+		case w.verb == "alias":
+			s.Kind = 13
+		case w.verb != "def":
+			continue
+		case w.class != "" && os.Getenv("NYTE_TEST_FLAT") != "":
+			s.Name, s.Kind = "(*"+w.class+")."+w.name, 6
+		case w.class != "":
+			s.Kind = 6
+			parent := &found[len(found)-1]
+			parent.Children = append(parent.Children, s)
+			continue
+		}
+		found = append(found, s)
+	}
+	return found
+}
