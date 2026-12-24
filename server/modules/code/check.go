@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -19,10 +20,18 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
-// checkLimit is how many files one call checks with a server. A server that
-// answers for the projects it has loaded loads the project of each file it
-// is asked about.
-const checkLimit = 1500
+const (
+	// checkLimit is how many files one call checks with a server. A server
+	// that answers for the projects it has loaded loads the project of each
+	// file it is asked about.
+	checkLimit = 1500
+	// toldWithin is how long one call waits for what servers publish about
+	// the files it opened in them.
+	toldWithin = 30 * time.Second
+	// foldersNamed is how many folders an answer names for one reason their
+	// files were not checked. More are named by the folder they are under.
+	foldersNamed = 3
+)
 
 var checks = operation{"check", "textDocument/diagnostic", "diagnosticProvider"}
 
@@ -173,7 +182,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		case !server.Checks():
 			because := lacks(server, checks)
 			unserved[row], unread[because.Reason] = because, append(unread[because.Reason], file)
-		case !server.Diagnoses(file):
+		case !server.Pulls(file) && !server.Tells():
 			// What a server doesn't check is outside every scope but one
 			// that names it.
 			if given[file] {
@@ -189,10 +198,37 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		}
 	}
 
+	// A provider says what it finds in a file in one of two ways: asked, or
+	// by publishing it once the file is opened in it. Either way it is a
+	// list of what LSP calls diagnostics.
 	found, refusals := make([][]finding, len(asks)), make([]string, len(asks))
+	read := func(i int, items []jsontext.Value) error {
+		found[i], refusals[i] = nil, ""
+		for _, raw := range items {
+			var item struct {
+				Range struct {
+					Start position `json:"start"`
+				} `json:"range"`
+				Severity int            `json:"severity"`
+				Code     jsontext.Value `json:"code"`
+				Source   string         `json:"source"`
+				Message  string         `json:"message"`
+			}
+			if err := json.Unmarshal(raw, &item); err != nil {
+				return fmt.Errorf("%s answered for %s with what isn't a diagnostic: %w", asks[i].server.Name(), q.shown(asks[i].file), err)
+			}
+			code := string(item.Code)
+			if item.Code.Kind() == '"' {
+				_ = json.Unmarshal(item.Code, &code)
+			}
+			// A finding without a severity is the client's to rank.
+			severity := min(max(item.Severity, 1), len(severities)) - 1
+			found[i] = append(found[i], finding{file: asks[i].file, at: item.Range.Start, server: asks[i].server, severity: severity, code: code, source: item.Source, message: item.Message})
+		}
+		return nil
+	}
 	pull := func(i int) error {
-		file, server := asks[i].file, asks[i].server
-		answer, err := server.Request(ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(file)}})
+		answer, err := asks[i].server.Request(ctx, checks.method, map[string]any{"textDocument": map[string]string{"uri": language.URI(asks[i].file)}})
 		if refused(err) {
 			refusals[i] = brief(err.Error())
 			return nil
@@ -201,69 +237,130 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			return err
 		}
 		var report struct {
-			Items []struct {
-				Range struct {
-					Start position `json:"start"`
-				} `json:"range"`
-				Severity int            `json:"severity"`
-				Code     jsontext.Value `json:"code"`
-				Source   string         `json:"source"`
-				Message  string         `json:"message"`
-			} `json:"items"`
+			Items []jsontext.Value `json:"items"`
 		}
 		if err := json.Unmarshal(answer, &report); err != nil {
-			return fmt.Errorf("%s answered %s with what isn't a report: %w", server.Name(), checks.method, err)
+			return fmt.Errorf("%s answered %s with what isn't a report: %w", asks[i].server.Name(), checks.method, err)
 		}
-		found[i], refusals[i] = nil, ""
-		for _, item := range report.Items {
-			code := string(item.Code)
-			if item.Code.Kind() == '"' {
-				_ = json.Unmarshal(item.Code, &code)
-			}
-			// A finding without a severity is the client's to rank.
-			severity := min(max(item.Severity, 1), len(severities)) - 1
-			found[i] = append(found[i], finding{file: file, at: item.Range.Start, server: server, severity: severity, code: code, source: item.Source, message: item.Message})
-		}
-		return nil
+		return read(i, report.Items)
 	}
-	if err := each(len(asks), pull); err != nil {
+	over := func(pick func(asked) bool) []int {
+		var picked []int
+		for i, ask := range asks {
+			if pick(ask) {
+				picked = append(picked, i)
+			}
+		}
+		return picked
+	}
+	some := func(picked []int, do func(i int) error) error {
+		return each(len(picked), func(n int) error { return do(picked[n]) })
+	}
+
+	// A provider that loads its root answers about a file it has in none of
+	// the projects it loaded as if the file were all there is, and finds
+	// errors the file doesn't have where it is built. So it is first asked
+	// which files those are, and is not asked what is wrong in them.
+	outside := make([]bool, len(asks))
+	place := func(i int) error {
+		placed, err := asks[i].server.Placed(ctx, asks[i].file)
+		outside[i] = !placed
+		return err
+	}
+	if err := some(over(func(a asked) bool { return a.server.Pulls(a.file) && a.server.Places() != "" }), place); err != nil {
 		return checkResult{}, err
 	}
-	// A server is asked about a file as it is. One that refuses is shown the
-	// file. One that loads its root answers about a file it didn't load by
-	// loading the file alone, where it can, and then finds errors the file
-	// doesn't have beside the rest of its project: so a file it finds errors
-	// in is shown to it too. Being shown a file is what makes it load what
-	// the file belongs to, so every file of the same folder is asked about
-	// again while it is.
-	beside := map[string]bool{}
-	for i, ask := range asks {
-		if refusals[i] == "" && !(ask.server.LoadsRoot() && slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 })) {
-			continue
-		}
-		if err := ask.server.Show(ask.file); err != nil {
-			return checkResult{}, err
-		}
-		beside[ask.server.Root()+"\x00"+filepath.Dir(ask.file)] = true
+	if err := some(slices.DeleteFunc(over(func(a asked) bool { return a.server.Pulls(a.file) }), func(i int) bool { return outside[i] }), pull); err != nil {
+		return checkResult{}, err
 	}
-	var again []int
-	for i, ask := range asks {
-		if beside[ask.server.Root()+"\x00"+filepath.Dir(ask.file)] && (refusals[i] != "" || ask.server.LoadsRoot()) {
+	// It may load more once it is shown a file: the file, when it refused
+	// it, and a project for a folder, when it had a file of the folder in
+	// none. So each file it refused is shown to it, and the first of each
+	// folder's files it had in no project, and it is asked again. A file it
+	// still has in no project is not checked.
+	var (
+		unplaced = slices.DeleteFunc(over(func(asked) bool { return true }), func(i int) bool { return !outside[i] })
+		again    = slices.DeleteFunc(over(func(asked) bool { return true }), func(i int) bool { return refusals[i] == "" })
+		folders  = map[string]bool{}
+	)
+	for _, i := range unplaced {
+		if folder := asks[i].server.Root() + "\x00" + filepath.Dir(asks[i].file); !folders[folder] {
+			folders[folder] = true
 			again = append(again, i)
 		}
 	}
-	if err := each(len(again), func(i int) error { return pull(again[i]) }); err != nil {
+	for _, i := range again {
+		if err := asks[i].server.Show(asks[i].file); err != nil {
+			return checkResult{}, err
+		}
+	}
+	if err := some(unplaced, place); err != nil {
 		return checkResult{}, err
+	}
+	again = slices.DeleteFunc(slices.Concat(again, unplaced), func(i int) bool { return outside[i] })
+	slices.Sort(again)
+	if err := some(slices.Compact(again), pull); err != nil {
+		return checkResult{}, err
+	}
+
+	// A provider that publishes what it finds is told to open each file, and
+	// the wait for what it publishes ends with the call or after a while,
+	// whichever is first. A file it published nothing for is not checked.
+	telling := over(func(a asked) bool { return !a.server.Pulls(a.file) })
+	silent := make([]bool, len(asks))
+	if len(telling) > 0 {
+		waiting, stop := context.WithCancel(ctx)
+		late := c.after(toldWithin)
+		go func() {
+			select {
+			case <-late:
+				stop()
+			case <-waiting.Done():
+			}
+		}()
+		err := some(telling, func(i int) error {
+			told, ok, err := asks[i].server.Told(waiting, asks[i].file)
+			if err != nil || !ok {
+				silent[i] = true
+				return err
+			}
+			return read(i, told)
+		})
+		stop()
+		if err := cmp.Or(err, ctx.Err()); err != nil {
+			return checkResult{}, err
+		}
 	}
 
 	var (
 		all     []finding
 		checked = map[string]int{}
 		total   int
+		// apart is the files left unchecked for a reason that holds for a
+		// folder's files together, by the reason and then the folder.
+		apart = map[string]map[string]int{}
 	)
 	for i, ask := range asks {
-		if refusals[i] != "" {
+		errors := slices.ContainsFunc(found[i], func(f finding) bool { return f.severity == 0 })
+		why := ""
+		switch {
+		case outside[i]:
+			why = ask.server.Places()
+		case silent[i]:
+			why = fmt.Sprintf("nothing from %s in %s", ask.server.Name(), toldWithin)
+		case refusals[i] != "":
 			unread[refusals[i]] = append(unread[refusals[i]], ask.file)
+			continue
+		case errors:
+			// A provider that builds a file by guess is believed when it
+			// finds nothing wrong, and not when it finds errors.
+			why = ask.server.Guesses(ask.file)
+		}
+		if why != "" {
+			if apart[why] == nil {
+				apart[why] = map[string]int{}
+			}
+			apart[why][filepath.Dir(ask.file)]++
 			continue
 		}
 		checked[ask.server.Name()]++
@@ -272,6 +369,27 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 	for why, files := range unread {
 		q.gap(q.some(files), why)
+	}
+	for why, folders := range apart {
+		if len(folders) <= foldersNamed {
+			for folder, files := range folders {
+				q.gap(fmt.Sprintf("%s in %s", count(files, "file"), q.shown(folder)), why)
+			}
+			continue
+		}
+		// Many folders are named by the one they are all under.
+		var (
+			under string
+			total int
+			slash = string(filepath.Separator)
+		)
+		for folder, files := range folders {
+			total += files
+			for under = cmp.Or(under, folder); !strings.HasPrefix(folder+slash, strings.TrimSuffix(under, slash)+slash); {
+				under = filepath.Dir(under)
+			}
+		}
+		q.gap(fmt.Sprintf("%s under %s", count(total, "file"), q.shown(under)), why)
 	}
 	slices.SortFunc(all, func(a, b finding) int {
 		return cmp.Or(comparePlaces(a.place, b.place), cmp.Compare(a.severity, b.severity), cmp.Compare(a.code, b.code), cmp.Compare(a.source, b.source), cmp.Compare(a.message, b.message))

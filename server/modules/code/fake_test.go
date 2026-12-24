@@ -43,7 +43,15 @@ import (
 // file with foreign in its name, or as its first line on disk, until it is
 // shown the file, and then answers from a view that has the file too. A file with late in its name it loads
 // once it is asked about it. It writes the path of each file it is shown to
-// the file NYTE_TEST_OPENED names.
+// the file NYTE_TEST_OPENED names. Asked which package a file is in, as
+// gopls.packages asks, it names none for a file with tagged in its name, and
+// none for a file with module in its name unless it is shown one of those:
+// until then it answers for such a file alone, with an error it doesn't
+// have.
+//
+// With NYTE_TEST_PUBLISHES it publishes what it finds in a file once each
+// time the file is opened, with the version, as clangd does, but for a file
+// with silent in its name.
 type fake struct {
 	open map[string]string
 	late map[string]bool
@@ -139,9 +147,14 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			Method string         `json:"method"`
 			Params struct {
 				TextDocument struct {
-					URI  string `json:"uri"`
-					Text string `json:"text"`
+					URI     string `json:"uri"`
+					Text    string `json:"text"`
+					Version int    `json:"version"`
 				} `json:"textDocument"`
+				Command   string `json:"command"`
+				Arguments []struct {
+					Files []string
+				} `json:"arguments"`
 				ContentChanges []struct {
 					Text string `json:"text"`
 				} `json:"contentChanges"`
@@ -161,7 +174,7 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
-		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/implementation", "textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy"}, m.Method) {
+		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/implementation", "textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy", "textDocument/diagnostic"}, m.Method) {
 			if _, shown := f.open[file]; !shown && unloaded(file) {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + file}})
 				continue
@@ -178,6 +191,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				"implementationProvider": true, "callHierarchyProvider": true, "typeHierarchyProvider": true,
 				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"!"}},
 			}
+			if os.Getenv("NYTE_TEST_LOADS") != "" {
+				capabilities["executeCommandProvider"] = map[string]any{"commands": []string{"gopls.packages"}}
+			}
 			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
 				delete(capabilities, lacked)
 			}
@@ -190,8 +206,18 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 					return
 				}
 			}
+		case "workspace/executeCommand":
+			asked, _ := url.Parse(m.Params.Arguments[0].Files[0])
+			if packages := []any{map[string]any{"Path": "example.com/fake"}}; f.placed(asked.Path) {
+				result = map[string]any{"Packages": packages}
+			} else {
+				result = map[string]any{"Packages": nil}
+			}
 		case "textDocument/didOpen":
 			f.open[file] = m.Params.TextDocument.Text
+			if os.Getenv("NYTE_TEST_PUBLISHES") != "" && !strings.Contains(filepath.Base(file), "silent") {
+				write(map[string]any{"method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": m.Params.TextDocument.URI, "version": m.Params.TextDocument.Version, "diagnostics": f.diagnose(file)}})
+			}
 			if log := os.Getenv("NYTE_TEST_OPENED"); log != "" {
 				opened, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 				_, _ = fmt.Fprintln(opened, file)
@@ -203,6 +229,9 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 		case "textDocument/didClose":
 			delete(f.open, file)
+			if os.Getenv("NYTE_TEST_PUBLISHES") != "" {
+				write(map[string]any{"method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": m.Params.TextDocument.URI, "diagnostics": []any{}}})
+			}
 		case "textDocument/documentSymbol":
 			result = f.outline(file)
 		case "textDocument/definition":
@@ -260,6 +289,9 @@ func (f *fake) diagnose(file string) []any {
 	finding := func(line, from, to, severity int, code, message string) {
 		found = append(found, map[string]any{"range": span{Start: point{line, from}, End: point{line, to}}, "severity": severity, "code": code, "source": "fake", "message": message})
 	}
+	if !f.placed(file) {
+		finding(0, 0, 1, 1, "alone", "an error the file has only when it is loaded alone")
+	}
 	for n, line := range strings.Split(f.text(file), "\n") {
 		if text, ok := strings.CutPrefix(line, "warn "); ok {
 			finding(n, 0, len(line), 2, "warned", text)
@@ -274,6 +306,20 @@ func (f *fake) diagnose(file string) []any {
 		}
 	}
 	return found
+}
+
+// placed says the file is in a package the server loaded.
+func (f *fake) placed(file string) bool {
+	base := filepath.Base(file)
+	if os.Getenv("NYTE_TEST_LOADS") == "" || !strings.Contains(base, "module") {
+		return os.Getenv("NYTE_TEST_LOADS") == "" || !strings.Contains(base, "tagged")
+	}
+	for open := range f.open {
+		if strings.Contains(filepath.Base(open), "module") {
+			return true
+		}
+	}
+	return false
 }
 
 func unloaded(file string) bool {

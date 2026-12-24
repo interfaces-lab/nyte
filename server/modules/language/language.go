@@ -48,6 +48,30 @@ type server struct {
 	// textDocument/diagnostic for though it names no diagnosticProvider. Its
 	// answer for a file is then all it has to say about the file.
 	diagnoses []string
+	// tells says the server publishes all it has to say about a file once
+	// each time the file is opened in it, with the version it was opened
+	// at. A server that publishes in stages, or without the version, is not
+	// one: nothing says which of its sets is the last.
+	tells bool
+	// places is how the server says which of the projects it loaded a file is
+	// in. It answers a file it loaded by itself, in none of them, as if the
+	// file were all there is, and finds errors there that the file doesn't
+	// have where it is built.
+	places placing
+	// guesses is what an answer says of a file with none of the server's
+	// markers above it that the server finds errors in. Without a marker
+	// the server builds a file by guess, and the errors may be the guess's.
+	guesses string
+}
+
+// placing is a command that answers which projects files are in.
+type placing struct {
+	// command is the workspace/executeCommand command, files the name its
+	// one argument lists the files' URIs under, and found the name its
+	// answer lists the projects under: none, for a file in none.
+	command, files, found string
+	// outside is what an answer says of a file in none.
+	outside string
 }
 
 // scope says how much one process of a server is run for: the package a
@@ -83,6 +107,7 @@ var servers = []server{
 		scope:     perWorkspace,
 		loads:     loadsRoot,
 		diagnoses: []string{"go"},
+		places:    placing{command: "gopls.packages", files: "Files", found: "Packages", outside: "in no package gopls builds here"},
 		options:   jsontext.Value(goplsSettings),
 		settings:  jsontext.Value(`{"gopls": ` + goplsSettings + `}`),
 	},
@@ -114,6 +139,8 @@ var servers = []server{
 			".m": "objective-c", ".mm": "objective-cpp",
 		},
 		markers: []string{"compile_commands.json", "compile_flags.txt"},
+		tells:   true,
+		guesses: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt",
 	},
 	{
 		name:      "sourcekit-lsp",

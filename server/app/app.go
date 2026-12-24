@@ -251,7 +251,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
 	a.language = language.New(a.files, a.Trees)
-	a.code = code.New(a.files, a.language)
+	a.code = code.New(a.files, a.language, opts.After)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -356,7 +356,7 @@ func Manifest() api.Manifest {
 		activity:   nil,
 		canvas:     canvas.New(nil),
 		chats:      nil,
-		code:       code.New(nil, nil),
+		code:       code.New(nil, nil, nil),
 		desks:      desks.New(nil),
 		files:      workspace.New("", nil),
 		language:   language.New(nil, nil),
