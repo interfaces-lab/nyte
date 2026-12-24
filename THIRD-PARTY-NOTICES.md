@@ -523,8 +523,9 @@ SOFTWARE.
   adapt portions of VS Code's shell integration scripts at tag `1.105.1`; the
   folder's `UPSTREAM.md` lists them. Cases of
   `TestAThreadThatGoesOnUnaskedOrIsGoneIsNoLongerAtAStop` in
-  `server/modules/debug/parts_test.go` are adapted from `debugSession.test.ts`
-  at commit `318fc67206`.
+  `server/modules/debug/parts_test.go` are adapted from `debugSession.test.ts`,
+  and cases of `apps/desktop/src/renderer/language/snippet.test.ts` from
+  `snippetParser.test.ts`, at commit `318fc67206`.
 
 License: MIT, with the following notice:
 
