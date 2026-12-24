@@ -384,7 +384,11 @@ async function startSession(
       effort: thinkingToEffort(model.thinking),
       resume: session.resume,
       persistSession: session.ephemeral !== true,
-      systemPrompt: { type: "preset", preset: "claude_code" },
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        ...(session.instructions === undefined ? {} : { append: session.instructions }),
+      },
       tools: { type: "preset", preset: "claude_code" },
       settingSources: ["user", "project", "local"],
       permissionMode: "bypassPermissions",
