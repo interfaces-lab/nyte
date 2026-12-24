@@ -80,6 +80,7 @@ interface Opened {
   readonly tree: string;
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
+  readonly instructions: string | undefined;
   readonly handoffFolder: string;
   readonly ownRuns: readonly IdRun[];
   readonly model: ChosenModel;
@@ -229,6 +230,14 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     throw new Error(found.unavailableReason);
   };
 
+  const addedInstructions = (turn: Turn): string | undefined => {
+    const added = (turn.instructions?.sections ?? [])
+      .filter((section) => options.sections?.includes(section.id) === true)
+      .map((section) => section.text);
+
+    return added.length === 0 ? undefined : added.join("\n\n");
+  };
+
   const openSession = async (
     turn: Turn,
     harness: Harness,
@@ -255,10 +264,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
 
         return undefined;
       });
-    const added = (turn.instructions?.sections ?? [])
-      .filter((section) => options.sections?.includes(section.id) === true)
-      .map((section) => section.text);
-    const instructions = added.length === 0 ? undefined : added.join("\n\n");
+    const instructions = addedInstructions(turn);
     const open = async (resumeId: string | undefined): Promise<Opened> => {
       const { id: chat } = turn.chat;
       const stop = async (id: string): Promise<void> => session.stopTask?.(id);
@@ -307,6 +313,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         tree,
         cwd,
         lastEntry: resumeId === undefined ? undefined : checkpoint?.lastEntry,
+        instructions,
         handoffFolder,
         ownRuns: [],
         model,
@@ -364,7 +371,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     const key = `${harness.id}/${turn.chat.id}`;
     const tree = warmPool.peek(key)?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
     const ran = await underHold(turn, tree, async () => {
-      const warm = following ? warmPool.take(key) : await warmPool.takeIfValid(key, turn, cwd);
+      const warm = following
+        ? warmPool.take(key)
+        : await warmPool.takeIfValid(key, turn, { cwd, instructions: addedInstructions(turn) });
       const opened =
         warm ??
         (following ? undefined : await openSession(turn, harness, model, cwd, tree, signal));
