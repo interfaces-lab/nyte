@@ -1,4 +1,4 @@
-package code_test
+package lsptest
 
 import (
 	"encoding/json/v2"

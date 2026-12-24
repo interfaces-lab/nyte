@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 func TestCheckListsErrorsCountsTheRestAndNamesWhoChecked(t *testing.T) {
@@ -19,10 +20,10 @@ func TestCheckListsErrorsCountsTheRestAndNamesWhoChecked(t *testing.T) {
 		"app/many.ts":  strings.Repeat("use gone\n", 150),
 		"README.md":    "No language server reads this.\n",
 	})
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	blind := gittest.New(t).Dir
 	writeTree(t, blind, map[string]string{"main.ts": "use gone\n"})
-	languageServer(t, blind, "NYTE_TEST_LACKS=diagnosticProvider")
+	lsptest.Install(t, blind, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	for _, tc := range []struct {

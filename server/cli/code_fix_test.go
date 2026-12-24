@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 // mended is a Go module with things for gopls to fix, format, put in order,
@@ -146,7 +147,7 @@ func TestFixAndTheCommandsForFilesCheckTheirArgumentsAndSayWhatALanguageServerLa
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	// A language server that lacks an operation is not asked: for one

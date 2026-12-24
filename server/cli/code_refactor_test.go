@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 // goods is a Go module with something for gopls to extract, inline, move,
@@ -181,12 +182,103 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 	}
 }
 
+// wares is a folder in the language lsptest's server speaks, with something
+// for it to extract, inline and move.
+var wares = map[string]string{
+	"go.mod":       "module example.com/fake\n",
+	"lib/price.go": "def total\nuse total\nuse total\ncall total\ncall stubborn\ndef stubborn\ndef disabled\nclass Rect\n",
+	"lib/notes.go": "def note\n",
+	"app/main.go":  "import ../lib/price.go\ncall total\n",
+}
+
+// The refactorings run end to end without gopls too: against lsptest's
+// server, started as gopls, which hands an edit over in each of the ways
+// gopls does.
+func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) {
+	t.Parallel()
+
+	planned, changed := gittest.New(t).Dir, gittest.New(t).Dir
+	for _, repo := range []string{planned, changed} {
+		writeTree(t, repo, wares)
+		lsptest.Install(t, repo, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	}
+	home := serve(t)
+	in := func(repo string) string { return filepath.Join(repo, "app") }
+
+	// What can't be done changes nothing, and its one last line says what
+	// would change that.
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"code", "extract", "../lib/price.go:2:5", "--to", "variable"}, "refactor.extract.variable: Extract variable\nrefactor.extract.variable-all: Extract 2 occurrences of total\nunavailable: gopls offers 2 actions that match at lib/price.go:2:5; --kind <KIND> takes one of the rows above; nothing changed\n"},
+		{[]string{"code", "extract", "../lib/price.go:2:5", "--to", "function"}, "refactor.extract.variable: Extract variable\nrefactor.extract.variable-all: Extract 2 occurrences of total\nunavailable: gopls offers no action of kind refactor.extract.function at lib/price.go:2:5; --kind <KIND> takes one of the rows above; nothing changed\n"},
+		{[]string{"code", "move", "../lib/notes.go:note"}, "unavailable: gopls needs --to <FILE>; nothing changed\n"},
+		{[]string{"code", "move", "../lib/notes.go:note", "--to", "../lib/notes.txt"}, "unavailable: gopls refuses --to: destination file must be a go file; nothing changed\n"},
+		{[]string{"code", "act", "../lib/price.go:1:5", "--kind", "refactor"}, "unavailable: gopls needs --input to=<FILE>; nothing changed\n"},
+		{[]string{"code", "inline", "../lib/price.go:5:6"}, "unavailable: gopls: cannot inline call to stubborn because its body is not at hand; nothing changed\n"},
+		{[]string{"code", "inline", "../lib/notes.go:note"}, "unavailable: gopls offers no action of kind refactor.inline.call or refactor.inline.variable at lib/notes.go:1:5; nothing changed\n"},
+	} {
+		if stdout, stderr, code := runIn(t, in(planned), home, tc.args...); stdout != tc.want || stderr != "" || code != 5 {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit 5 and\n%s", tc.args, code, stderr, stdout, tc.want)
+		}
+	}
+	if got := read(t, planned, wares); !maps.Equal(got, wares) {
+		t.Fatalf("after edits that were unavailable the files are %q, want them as they were", got)
+	}
+
+	want := "refactor.move.moveDeclaration: Move declaration total; needs --input to=<FILE>\nsource.addTest: Add test for total\ncomplete: 2 actions at ../lib/price.go:1:5\n"
+	if stdout, stderr, code := runIn(t, in(planned), home, "code", "actions", "../lib/price.go:1:5"); stdout != want || stderr != "" || code != 0 {
+		t.Errorf("nyte code actions = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", code, stderr, stdout, want)
+	}
+
+	// A plan is a diff git applies, and the same edit made gives the same
+	// tree.
+	extract := []string{"code", "extract", "../lib/price.go:2:1-4:1", "--to", "function", "--name", "sum"}
+	stdout, stderr, code := runIn(t, in(planned), home, append(extract, "--plan")...)
+	if last := regexp.MustCompile(`\ncomplete: 2 edits in 1 file planned as [0-9a-f]{16}; nothing changed; git -C \.\. apply takes the diff\n$`); code != 0 || stderr != "" || !strings.HasPrefix(stdout, "diff --git a/lib/price.go b/lib/price.go\n") || !strings.Contains(stdout, "\n-use total\n-use total\n+call sum\n") || !last.MatchString(stdout) {
+		t.Fatalf("nyte %v --plan = exit %d, stderr %q, stdout\n%s\nwant exit 0, a diff of lib/price.go, then the plan's ID and that nothing changed", extract, code, stderr, stdout)
+	}
+	apply := exec.CommandContext(t.Context(), "git", "-C", "..", "apply")
+	apply.Dir, apply.Stdin = in(planned), strings.NewReader(stdout)
+	if out, err := apply.CombinedOutput(); err != nil {
+		t.Fatalf("git -C .. apply of the plan: %v\n%s", err, out)
+	}
+	if stdout, stderr, code := runIn(t, in(changed), home, extract...); stdout != "../lib/price.go: 2 edits\ncomplete: 2 edits in 1 file made\n" || stderr != "" || code != 0 {
+		t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit 0 and the file's row", extract, code, stderr, stdout)
+	}
+	if a, b := read(t, planned, wares), read(t, changed, wares); !maps.Equal(a, b) || !strings.HasSuffix(b["lib/price.go"], "class Rect\ndef sum\nuse total\nuse total\n") {
+		t.Fatalf("the plan git applied gives %q and the extract %q, want the same, with sum declared at the end", a, b)
+	}
+
+	// An edit the provider resolves, one its command sends while it runs,
+	// and a file an action asks for, which is a path from the working
+	// directory as --to is.
+	leaves := "; gopls moves a declaration without its doc comment, which stays in the file it leaves\n"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"code", "inline", "../lib/price.go:3:6"}, "../lib/price.go: 1 edit\ncomplete: 1 edit in 1 file made\n"},
+		{[]string{"code", "act", "../lib/price.go:5:5", "--kind", "refactor.move", "--input", "to=../lib/made.go"}, "../lib/made.go: created\n../lib/price.go: 1 edit\ncomplete: 2 edits in 2 files made" + leaves},
+		{[]string{"code", "move", "../lib/notes.go:note", "--to", "../lib/made.go"}, "../lib/made.go: 1 edit\n../lib/notes.go: 1 edit\ncomplete: 2 edits in 2 files made" + leaves},
+	} {
+		if stdout, stderr, code := runIn(t, in(changed), home, tc.args...); stdout != tc.want || stderr != "" || code != 0 {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", tc.args, code, stderr, stdout, tc.want)
+		}
+	}
+	after := map[string]string{"lib/price.go": "def total\ncall sum\nuse total\ncall stubborn\ndef disabled\nclass Rect\ndef sum\nuse total\nuse total\n", "lib/made.go": "def stubborn\ndef note\n", "lib/notes.go": ""}
+	if got := read(t, changed, after); !maps.Equal(got, after) {
+		t.Errorf("after the edits the files are %q, want %q", got, after)
+	}
+}
+
 func TestARefactoringALanguageServerLacksIsUnavailableAndArgumentsAreCheckedFirst(t *testing.T) {
 	t.Parallel()
 
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, hosts)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	for _, args := range [][]string{

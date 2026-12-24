@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -27,7 +28,7 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_VULNS="+captured)
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_VULNS="+captured)
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {
 		t.Helper()
@@ -92,7 +93,7 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	tree := map[string]string{"go.mod": "module example.com/fake\nrequire text v1\nrequire hang v1\n", "lib/list.go": "def list\n"}
 	dir := repository(t, tree)
 	hung := filepath.Join(t.TempDir(), "hung")
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_NET=offline", "NYTE_TEST_HUNG="+hung)
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_NET=offline", "NYTE_TEST_HUNG="+hung)
 	app := nytetest.New(t)
 	owner := app.Owner()
 	before := files(t, dir)

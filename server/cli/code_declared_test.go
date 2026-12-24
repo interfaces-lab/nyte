@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
 func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
@@ -37,7 +38,7 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 	}
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, files)
-	languageServer(t, repo)
+	lsptest.Install(t, repo, "typescript-language-server")
 	home, app := serve(t), filepath.Join(repo, "app")
 
 	const unused = "; .nyte/code.json declares how typescript starts, not used: the folder is not trusted\n"

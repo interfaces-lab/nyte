@@ -10,11 +10,21 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
 type params = nytetest.Params
+
+// The language server of these tests is lsptest's, which the test binary
+// serves as when it is started as one.
+func TestMain(m *testing.M) {
+	if lsptest.Served() {
+		return
+	}
+	os.Exit(m.Run())
+}
 
 type (
 	referenced struct {
@@ -90,7 +100,7 @@ func rows(references []code.Reference) []string {
 func TestReferencesListEveryUseInEveryPackageThatHasTheName(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 
 	want := []string{
@@ -139,7 +149,7 @@ func TestReferencesListEveryUseInEveryPackageThatHasTheName(t *testing.T) {
 func TestAUseTheServerLeftOutIsFoundByAskingWhereTheNameLeads(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
 	owner := nytetest.New(t).Owner()
 
 	got := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[referenced]("")
@@ -167,7 +177,7 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 			if style == "flat" {
 				env = []string{"NYTE_TEST_FLAT=1"}
 			}
-			fakeServer(t, dir, "typescript-language-server", env...)
+			lsptest.Install(t, dir, "typescript-language-server", env...)
 			owner := nytetest.New(t).Owner()
 
 			several := owner.Call("code.definition", params{"folder": dir, "symbol": "host"}).AssertCode(api.CodeBadRequest).Err()
@@ -219,7 +229,7 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 func TestUnsavedTextCounts(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 
 	opened := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.ts"})
@@ -246,8 +256,8 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 		"lib/host.ts":        "def host\nuse host\n",
 		"notes.nope":         "host\n",
 	})
-	fakeServer(t, dir, "basedpyright-langserver")
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
+	lsptest.Install(t, dir, "basedpyright-langserver")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
 	owner := nytetest.New(t).Owner()
 
 	// Python's server runs for a package, so it can't be shown another one.
@@ -307,7 +317,7 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, workspace)
 	log := filepath.Join(t.TempDir(), "opened")
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
 	owner := nytetest.New(t).Owner()
 	opened := func() string {
 		t.Helper()
@@ -387,7 +397,7 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 func TestAnOperationAServerRegistersLaterIsOffered(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, packages)
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider", "NYTE_TEST_REGISTERS=textDocument/references")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider", "NYTE_TEST_REGISTERS=textDocument/references")
 	owner := nytetest.New(t).Owner()
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
@@ -427,7 +437,7 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 		"app/scripts/tool.ts": "import { makeHost } from \"../../lib/src/host.ts\";\n\nmakeHost();\n",
 		"app/src/notes.ts":    "// makeHost is only written about here.\nexport const note = \"makeHost\";\n",
 	})
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

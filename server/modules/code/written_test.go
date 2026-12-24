@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -36,7 +37,7 @@ func TestASymbolDeclaredAgainForAnotherBuildIsListedAndRenamedWithIt(t *testing.
 		"sys/sys_foreign.go": "def host\nuse host\n",
 	}
 	dir := repository(t, tree)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
 	owner := nytetest.New(t).Owner()
 
 	for symbol, want := range map[string][]string{
@@ -110,7 +111,7 @@ func TestANamePathIsReadWhereItIsWrittenWhenNoOutlineHasIt(t *testing.T) {
 	})
 	folder := filepath.Join(dir, "repo")
 	outside := filepath.Join(dir, "deps", "fmt.ts")
-	fakeServer(t, folder, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
+	lsptest.Install(t, folder, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
 	owner := nytetest.New(t).Owner()
 
 	// Declared outside the folder, and written inside it.
@@ -299,7 +300,7 @@ func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 		"node_modules/dep/package.json": "{\"name\": \"dep\", \"version\": \"1.0.0\", \"types\": \"index.d.ts\"}\n",
 		"node_modules/dep/index.d.ts":   "export declare function glue(a: string, b: string): string;\n",
 	})
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,155 +1,38 @@
 package observe_test
 
 import (
-	"bufio"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
-	"io"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
 type params = nytetest.Params
 
-// The language server of these tests speaks LSP for a language made for
-// them, and is started as the TypeScript server. A file is lines:
-//
-//	import <path>   the file sees what the file at path, relative to its own, declares
-//	def <name>      declares a name
-//	use <name>      uses one; a use of what nothing the file sees declares is an error
-//
-// A file with the line refuse is one it refuses to say what is wrong in.
-// It reads a file from the disk unless it is shown the file, and writes each
-// request it gets to the file NYTE_TEST_ASKED names. While the file
-// NYTE_TEST_HANGS names is there, it never answers what is wrong in a file.
+// The language server of these tests is lsptest's, started as the
+// TypeScript server: a file's lines import a path, def a name or use one, and
+// a use of what nothing the file sees declares is an error. A file with the
+// line refuse is one it refuses to say what is wrong in. It reads a file
+// from the disk unless it is shown the file, and writes each request it gets
+// to the file a world has as asked. While the file a world has as hangs is
+// there, it never answers what is wrong in a file.
 func TestMain(m *testing.M) {
-	if os.Getenv("NYTE_TEST_OBSERVE_SERVER") != "" {
-		serve(os.Stdin, os.Stdout)
+	if lsptest.Served() {
 		return
 	}
 	os.Exit(m.Run())
-}
-
-func serve(in io.Reader, out io.Writer) {
-	open := map[string]string{}
-	text := func(file string) string {
-		if shown, ok := open[file]; ok {
-			return shown
-		}
-		data, _ := os.ReadFile(file)
-		return string(data)
-	}
-	reader := bufio.NewReader(in)
-	for {
-		length := 0
-		for {
-			header, err := reader.ReadString('\n')
-			if err != nil {
-				return
-			}
-			if header == "\r\n" {
-				break
-			}
-			if value, ok := strings.CutPrefix(header, "Content-Length: "); ok {
-				length, _ = strconv.Atoi(strings.TrimSpace(value))
-			}
-		}
-		body := make([]byte, length)
-		if _, err := io.ReadFull(reader, body); err != nil {
-			return
-		}
-		var m struct {
-			ID     jsontext.Value `json:"id,omitzero"`
-			Method string         `json:"method"`
-			Params struct {
-				TextDocument struct {
-					URI  string `json:"uri"`
-					Text string `json:"text"`
-				} `json:"textDocument"`
-				ContentChanges []struct {
-					Text string `json:"text"`
-				} `json:"contentChanges"`
-			} `json:"params"`
-		}
-		if json.Unmarshal(body, &m) != nil {
-			return
-		}
-		file := m.Params.TextDocument.URI
-		if parsed, err := url.Parse(file); err == nil {
-			file = parsed.Path
-		}
-		if log := os.Getenv("NYTE_TEST_ASKED"); log != "" && m.Method != "" {
-			asked, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-			_, _ = fmt.Fprintln(asked, m.Method, file)
-			_ = asked.Close()
-		}
-		var result any
-		switch m.Method {
-		case "exit":
-			return
-		case "initialize":
-			result = map[string]any{"capabilities": map[string]any{"textDocumentSync": 1, "diagnosticProvider": map[string]any{"interFileDependencies": true}}}
-		case "textDocument/didOpen":
-			open[file] = m.Params.TextDocument.Text
-		case "textDocument/didChange":
-			for _, change := range m.Params.ContentChanges {
-				open[file] = change.Text
-			}
-		case "textDocument/didClose":
-			delete(open, file)
-		case "textDocument/diagnostic":
-			if _, err := os.Stat(os.Getenv("NYTE_TEST_HANGS")); err == nil {
-				continue
-			}
-			declared, found := []string{}, []any{}
-			lines := strings.Split(text(file), "\n")
-			if slices.Contains(lines, "refuse") {
-				answer, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": 0, "message": "this file is not to be read"}})
-				_, _ = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(answer), answer)
-				continue
-			}
-			for _, line := range lines {
-				if name, ok := strings.CutPrefix(line, "def "); ok {
-					declared = append(declared, name)
-				}
-				if from, ok := strings.CutPrefix(line, "import "); ok {
-					for line := range strings.SplitSeq(text(filepath.Join(filepath.Dir(file), from)), "\n") {
-						if name, ok := strings.CutPrefix(line, "def "); ok {
-							declared = append(declared, name)
-						}
-					}
-				}
-			}
-			for n, line := range lines {
-				if name, ok := strings.CutPrefix(line, "use "); ok && !slices.Contains(declared, name) {
-					found = append(found, map[string]any{
-						"range":    map[string]any{"start": map[string]int{"line": n, "character": 4}, "end": map[string]int{"line": n, "character": len(line)}},
-						"severity": 1, "code": "undefined", "source": "fake", "message": "undefined: " + name,
-					})
-				}
-			}
-			result = map[string]any{"kind": "full", "items": found}
-		}
-		if len(m.ID) == 0 || m.Method == "" {
-			continue
-		}
-		answer, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
-		_, _ = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(answer), answer)
-	}
 }
 
 type (
@@ -252,15 +135,8 @@ func files(t *testing.T, dir string, files map[string]string) {
 // tracks, committed.
 func in(t *testing.T, dir string, create params) *world {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	asked, hangs := filepath.Join(t.TempDir(), "asked"), filepath.Join(t.TempDir(), "hangs")
-	files(t, dir, map[string]string{"node_modules/.bin/typescript-language-server": fmt.Sprintf("#!/bin/sh\nNYTE_TEST_OBSERVE_SERVER=1 NYTE_TEST_ASKED='%s' NYTE_TEST_HANGS='%s' exec '%s'\n", asked, hangs, self)})
-	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "typescript-language-server"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ASKED='"+asked+"'", "NYTE_TEST_HANGS=textDocument/diagnostic", "NYTE_TEST_WHILE='"+hangs+"'")
 	app := nytetest.New(t)
 	w := &world{t: t, app: app, owner: app.Owner(), engine: enginetest.New(app), folder: dir, asked: asked, hangs: hangs, chat: nytetest.NewID("chat")}
 	made := params{"id": w.chat, "folder": dir}

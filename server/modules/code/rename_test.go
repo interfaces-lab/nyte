@@ -10,6 +10,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -79,7 +80,7 @@ func sameFiles(t *testing.T, what string, got, want map[string]string) {
 func TestARenameChangesEveryUseOrNothing(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	rename := func(with params) renamed {
 		t.Helper()
@@ -145,7 +146,7 @@ func TestARenameChangesEveryUseOrNothing(t *testing.T) {
 func TestARenameChangesADocumentInPlace(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	before := files(t, dir)
 
@@ -184,7 +185,7 @@ func TestARenameThatCannotReachEveryUseIsNotAppliedUnlessAsked(t *testing.T) {
 		"two/pyproject.toml": "",
 		"two/uses.py":        "import ../one/thing.py\nuse thing\n",
 	})
-	fakeServer(t, dir, "basedpyright-langserver")
+	lsptest.Install(t, dir, "basedpyright-langserver")
 	owner := nytetest.New(t).Owner()
 	before := files(t, dir)
 
@@ -204,7 +205,7 @@ func TestARenameThatCannotReachEveryUseIsNotAppliedUnlessAsked(t *testing.T) {
 func TestARenameReachesTheFilesAServerAnswersForApart(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, workspace)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
 	owner := nytetest.New(t).Owner()
 
 	plan := owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.go:host", "new_name": "guest", "plan": true}).Decode[renamed]("")
@@ -254,7 +255,7 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 		"goapp/notes.go":     "package main\n\nvar notes = 0\n",
 	}
 	dir := repository(t, tree)
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

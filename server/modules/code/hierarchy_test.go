@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -76,7 +77,7 @@ var calls = map[string]string{
 func TestCallersAreEveryCallWithTheFunctionItIsIn(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, calls)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 
 	want := []string{
@@ -110,7 +111,7 @@ func TestCallersAreEveryCallWithTheFunctionItIsIn(t *testing.T) {
 func TestACallInAnotherViewIsFoundFromTheFunctionAroundIt(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, calls)
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_VIEWS=1")
 	owner := nytetest.New(t).Owner()
 
 	got := owner.Call("code.callers", params{"folder": dir, "symbol": "lib/host.ts:host"}).Decode[called]("")
@@ -128,9 +129,9 @@ func TestACallInAnotherViewIsFoundFromTheFunctionAroundIt(t *testing.T) {
 func TestCalleesAreNeverNoneForAFunctionThatCalls(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, calls)
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	blind := tree(t, calls)
-	fakeServer(t, blind, "typescript-language-server", "NYTE_TEST_LACKS=signatureHelpProvider")
+	lsptest.Install(t, blind, "typescript-language-server", "NYTE_TEST_LACKS=signatureHelpProvider")
 	owner := nytetest.New(t).Owner()
 
 	host := []string{"lib/host.ts:1:5 function host"}
@@ -173,7 +174,7 @@ func TestImplementationsAndTheTypesAboveAndBelow(t *testing.T) {
 	files := kinds(".py")
 	files["pyproject.toml"] = ""
 	dir := tree(t, files)
-	fakeServer(t, dir, "basedpyright-langserver")
+	lsptest.Install(t, dir, "basedpyright-langserver")
 	owner := nytetest.New(t).Owner()
 
 	under := []string{"round.py:2:7 class Circle", "shape.py:3:7 class Square"}
@@ -204,7 +205,7 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 	files := kinds(".ts")
 	files["package.json"] = "{}\n"
 	dir := tree(t, files)
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
 	owner := nytetest.New(t).Owner()
 
 	// The row of the TypeScript servers says what their answer leaves out.
@@ -245,7 +246,7 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 	log := filepath.Join(t.TempDir(), "opened")
 	// The server asks to hear of changes on disk, so what it has loaded
 	// stays known between calls.
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log, "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log, "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles")
 	owner := nytetest.New(t).Owner()
 
 	// The server lists a kind in a file it loads only once asked about it,
@@ -295,7 +296,7 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 func TestAFileAnEditorShowsIsNotTakenForOneTheServerLoadedAtTheStart(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, spread)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
 	owner := nytetest.New(t).Owner()
 
 	owner.Watch("documents.open", params{"folder": dir, "path": "app/box.go"}).Next()
@@ -322,7 +323,7 @@ func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *te
 		"deps/shape.ts":         "class Shape\n  def area\ndef host\nclass Round\n  is Shape\ndef far\n  call host\n",
 	})
 	folder, deps := filepath.Join(dir, "repo"), filepath.Join(dir, "deps", "shape.ts")
-	fakeServer(t, folder, "typescript-language-server")
+	lsptest.Install(t, folder, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	type counted struct {
 		Outside int `json:"outside"`
@@ -392,7 +393,7 @@ func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
 		// In the other build, a call in a function and one in none.
 		"app/only_foreign.go": "import ../lib/host.go\ndef far\n  call host\n\ncall host\n",
 	})
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
 	owner := nytetest.New(t).Owner()
 
 	for symbol, twin := range map[string]string{"lib/host.go:host": "lib/host_foreign.go:1", "lib/host_foreign.go:host": "lib/host.go:1"} {
@@ -610,7 +611,7 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 		// No project includes this file.
 		"app/scripts/tool.ts": "import { measure } from \"../../lib/src/shape.ts\";\n\nfunction work() {\n  return measure(7);\n}\n\nmeasure(8);\n",
 	})
-	fakeServer(t, dir, "tsc")
+	lsptest.Install(t, dir, "tsc")
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", ".bin", "tsc"), []byte("#!/bin/sh\nexec '"+tsc+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

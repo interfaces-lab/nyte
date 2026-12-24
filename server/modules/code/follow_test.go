@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -30,7 +31,7 @@ func TestWhatAnEditorFollowsForAFileIsWhatACheckOfTheFileFinds(t *testing.T) {
 				"app/compile_flags.txt": "",
 				provider.path:           "note tidy this\nuse gone\nwarn slow\n  use lost\ndef kept\nuse kept\n",
 			})
-			fakeServer(t, dir, provider.command, provider.env...)
+			lsptest.Install(t, dir, provider.command, provider.env...)
 			owner := nytetest.New(t).Owner()
 
 			type finding struct {

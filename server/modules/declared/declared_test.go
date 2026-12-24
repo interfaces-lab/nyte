@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 	"github.com/interfaces-lab/nyte/server/modules/tests"
@@ -79,7 +80,7 @@ func TestADeclaredCheckersFindingsAreListedBesideALanguageServers(t *testing.T) 
 		// columns in bytes.
 		".nyte/code.json": `{"version": 1, "checkers": [{"name": "oxlint", "files": ["*.ts"], "command": "cat .reports/oxlint.sarif; exit 1", "reader": "sarif", "columns": "bytes"}]}`,
 	})
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
 
@@ -117,7 +118,7 @@ func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) {
 		"src/a.ts":        "bad type\n",
 		".nyte/code.json": `{"version": 1, "checkers": [{"name": "lint", "files": ["*.ts"], "command": "touch ran; echo 'src/a.ts:1:5: lint says no'", "reader": "lines"}]}`,
 	})
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	ran := func() bool {
 		_, err := os.Stat(filepath.Join(dir, "ran"))
@@ -179,7 +180,7 @@ func TestEachFormatOfFindingsIsReadByItsReader(t *testing.T) {
 			{"name": "spell", "files": ["*.md"], "command": "true"}
 		]}`,
 	})
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
 
@@ -380,7 +381,7 @@ func TestUnsavedTextIsCheckedByADeclaredServerAndNamedAsNotCheckedByACommand(t *
 		]}`,
 	})
 	// It finds nothing until it has loaded, and then asks to be asked again.
-	fakeServer(t, dir, "fake-lint", "NYTE_TEST_LOADS=1")
+	lsptest.Install(t, dir, "fake-lint", "NYTE_TEST_CONFIGURES=1")
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
 
@@ -423,7 +424,7 @@ func TestTwoCheckersThatSayTheSameOfAPlaceMakeOneFindingThatNamesBoth(t *testing
 			{"name": "second", "files": ["*.txt"], "server": {"command": ["fake-lint"], "languages": {".txt": "plaintext"}}}
 		]}`,
 	})
-	fakeServer(t, dir, "fake-lint")
+	lsptest.Install(t, dir, "fake-lint")
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
 
@@ -466,7 +467,7 @@ func TestAFileThatCantBeUsedIsNamedByEveryCallAndTheBuiltInRowsWork(t *testing.T
 				"src/a.ts":        "bad type\n",
 				".nyte/code.json": file.text,
 			})
-			fakeServer(t, dir, "typescript-language-server")
+			lsptest.Install(t, dir, "typescript-language-server")
 			owner := nytetest.New(t).Owner()
 			trust(owner, dir)
 
@@ -570,7 +571,7 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 			"options": {"preferences": {"quotePreference": "single"}, "extra": true}}}}`,
 	})
 	log := filepath.Join(dir, "started.log")
-	fakeServer(t, filepath.Join(dir, "pkg"), "typescript-language-server", "NYTE_TEST_STARTED='"+log+"'")
+	lsptest.Install(t, filepath.Join(dir, "pkg"), "typescript-language-server", "NYTE_TEST_NAME=typescript-language-server", "NYTE_TEST_STARTED='"+log+"'")
 	owner := nytetest.New(t).Owner()
 	starts := func() []string {
 		t.Helper()
@@ -634,7 +635,7 @@ func TestAnUnavailableAnswerSaysWhatTheFolderDeclaresThatWasNotUsed(t *testing.T
 	if err := os.Chmod(filepath.Join(dir, "node_modules", ".bin", "gopls"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
 	owner := nytetest.New(t).Owner()
 	defined := func(path string) code.Answer {
 		return owner.Call("code.definition", params{"folder": dir, "path": path, "line": 1, "column": 1}).Decode[code.Answer]("answer")
@@ -679,7 +680,7 @@ func TestStatusListsTheCheckersAFolderDeclaresForTheFilesAsked(t *testing.T) {
 			{"name": "prose", "files": ["*.txt"], "command": "touch ran"}
 		]}`,
 	})
-	fakeServer(t, dir, "typescript-language-server")
+	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
 	declares := func(path string) []string {
 		t.Helper()

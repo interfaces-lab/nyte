@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
@@ -13,7 +14,7 @@ import (
 func TestAnInterfaceIsImplementedAsTheProviderOffersIt(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, stock)
-	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {
 		t.Helper()
@@ -67,7 +68,7 @@ func TestAnInterfaceIsImplementedByTheFixForTheFindingThatSaysItIsNot(t *testing
 		"lib/shape.ts":  "class Circle\n  def area\n  lacks Shape\nclass Square\n  def area\n",
 		"lib/shapes.ts": "class Shape\n",
 	})
-	fakeServer(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
 	owner := nytetest.New(t).Owner()
 	call := func(method string, with params) acted {
 		t.Helper()
