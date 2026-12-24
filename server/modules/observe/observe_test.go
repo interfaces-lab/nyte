@@ -671,6 +671,36 @@ func TestWhatIsGoneCountsAsFixedOnlyWhereItsFileWasChecked(t *testing.T) {
 	}
 }
 
+func TestAFindingIsNotFixedUntilWhatFoundItReadsItsFileAgainWithoutIt(t *testing.T) {
+	t.Parallel()
+	// The checker finds the same in app/lib.ts always, but not when it is
+	// asked about the folder and there is a file quiet.
+	declares := func(covers string) string {
+		return `{"version": 1, "checkers": [{"name": "lint", "files": ["` + covers + `"], "folder": "{path}", "file": "{path}", "reader": "lines", "command": "[ {paths} = app ] && [ -e quiet ] && exit 0; echo app/lib.ts:1:1: odd; exit 1"}]}`
+	}
+	for name, tc := range map[string]struct {
+		then string
+		want counts
+	}{
+		"the checker covers its file no more": {"printf '%s' '" + declares("main.ts") + "' > .nyte/code.json", counts{}},
+		"the checker finds it by name":        {"touch quiet", counts{Unchanged: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			with := maps.Clone(packages)
+			with[".nyte/code.json"] = declares("*.ts")
+			w := in(t, repository(t, with), nil)
+			w.owner.Call("workspace.trust", params{"folder": w.folder, "trusted": true}).AssertOK()
+			if got := w.observed(w.run(shell("echo 'def more' >> app/main.ts"))); got == nil || !slices.Equal(got.found(), []string{"app/lib.ts:1:1 odd | present in app"}) {
+				t.Fatalf("the first run was observed as %+v, want what the checker finds", got)
+			}
+			if got := w.observed(w.run(shell("echo 'def again' >> app/main.ts; " + tc.then))); got == nil || got.Counts != tc.want {
+				t.Errorf("a run that left app/lib.ts as it was was observed as %+v, want the counts %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 // A change to a function's parameters leaves the edited file clean and
 // breaks its caller in another package of the module, which gopls finds
 // when the module is checked.

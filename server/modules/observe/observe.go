@@ -230,6 +230,10 @@ type known struct {
 	Checkers []string `json:"checkers,omitzero"`
 }
 
+func knownFrom(d code.Diagnostic) known {
+	return known{Path: d.Path, Source: d.Source, Code: d.Code, Message: d.Message, Checkers: d.Checkers}
+}
+
 func (k known) key() string { return k.Path + "\x00" + k.Source + "\x00" + k.Code + "\x00" + k.Message }
 
 // baseline is the errors a check found in one scope of a folder, kept for
@@ -447,7 +451,7 @@ func (o *Observer) observe(work *job) error {
 			if !inScope(scope, d.Path) {
 				continue
 			}
-			k := known{Path: d.Path, Source: d.Source, Code: d.Code, Message: d.Message, Checkers: d.Checkers}
+			k := knownFrom(d)
 			kept[i].Findings = append(kept[i].Findings, k)
 			status := chats.FindingPresent
 			switch {
@@ -479,47 +483,53 @@ func (o *Observer) observe(work *job) error {
 		}
 	}
 
-	// A finding the check before had that is gone was fixed only if what
-	// found it ran again over the file. An answer that left nothing out
-	// says so of every file. One that left files out does not say which, so
-	// the files of what is gone are then checked by name, where an answer
-	// that leaves nothing out is about them. A checker the folder declares
-	// that was left out whole says nothing of what the others found.
-	whole := func(answer code.Answer) bool {
-		return !slices.ContainsFunc(answer.Unchecked, func(left code.Unchecked) bool { return !strings.HasPrefix(left.Why, notRun) })
-	}
-	names := func(checkers []code.Checker) (names []string) {
-		for _, checker := range checkers {
-			names = append(names, checker.Name)
-		}
-		return names
-	}
-	sure, ran := whole(found.Answer), names(found.Checkers)
+	// A finding the check before had that is gone was fixed only if each
+	// checker that found it ran again over its file. The answer for a folder
+	// does not say which files a checker covered, so each is asked by name
+	// about the files of what it found, and its count says whether it covered
+	// them all. A checker the folder declares that was left out whole says
+	// nothing of what the others found.
 	there := func(k known) bool {
 		_, err := os.Stat(filepath.Join(folder, filepath.FromSlash(k.Path)))
 		return err == nil
 	}
-	if !sure {
-		var again []string
-		for _, lost := range gone {
-			for _, k := range lost {
-				if there(k) && !slices.Contains(again, k.Path) {
-					again = append(again, k.Path)
-				}
-			}
+	again := map[string][]string{}
+	for _, k := range slices.Concat(gone...) {
+		if !there(k) {
+			continue
 		}
-		if len(again) > 0 {
-			slices.Sort(again)
-			named, over, err := ask(again)
-			if over || err != nil {
-				return err
-			}
-			sure, ran = whole(named.Answer), names(named.Checkers)
+		for _, checker := range k.Checkers {
+			again[checker] = append(again[checker], k.Path)
+		}
+	}
+	tally := func(diagnostics []code.Diagnostic) map[string]int {
+		counts := map[string]int{}
+		for _, d := range diagnostics {
+			counts[knownFrom(d).key()]++
+		}
+		return counts
+	}
+	// missed counts the findings the check of the folder did not have and the
+	// one by name did.
+	covered, missed, had := map[string]bool{}, map[string]int{}, tally(found.Diagnostics)
+	for _, checker := range slices.Sorted(maps.Keys(again)) {
+		files := slices.Compact(slices.Sorted(slices.Values(again[checker])))
+		named, over, err := ask(files)
+		if over || err != nil {
+			return err
+		}
+		covered[checker] = slices.Contains(named.Checkers, code.Checker{Name: checker, Files: len(files)}) &&
+			!slices.ContainsFunc(named.Answer.Unchecked, func(left code.Unchecked) bool { return !strings.HasPrefix(left.Why, notRun) })
+		for key, n := range tally(named.Diagnostics) {
+			missed[key] = max(missed[key], n-had[key])
 		}
 	}
 	for i, lost := range gone {
 		for _, k := range lost {
-			if !there(k) || sure && !slices.ContainsFunc(k.Checkers, func(name string) bool { return !slices.Contains(ran, name) }) {
+			if missed[k.key()] > 0 {
+				missed[k.key()]--
+				observed.Counts.Unchanged++
+			} else if !there(k) || !slices.ContainsFunc(k.Checkers, func(checker string) bool { return !covered[checker] }) {
 				observed.Counts.Fixed++
 				continue
 			}
