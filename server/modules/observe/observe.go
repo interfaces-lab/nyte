@@ -614,14 +614,22 @@ func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended
 
 // scopesOf picks each file's marker folder, falling back to its dir or itself.
 func scopesOf(folder string, listed, changed []string) (scopes []string, more int) {
-	serves := func(scope string) int {
+	tooBig := map[string]bool{}
+	overLimit := func(scope string) bool {
+		if big, ok := tooBig[scope]; ok {
+			return big
+		}
 		n := 0
 		for _, rel := range listed {
 			if !strings.HasSuffix(rel, "/") && inScope(scope, rel) && language.Named(rel) != "" {
-				n++
+				if n++; n > scopeFiles {
+					tooBig[scope] = true
+					return true
+				}
 			}
 		}
-		return n
+		tooBig[scope] = false
+		return false
 	}
 	for _, rel := range changed {
 		file := filepath.Join(folder, filepath.FromSlash(rel))
@@ -631,7 +639,7 @@ func scopesOf(folder string, listed, changed []string) (scopes []string, more in
 		}
 		within, _ := filepath.Rel(folder, marked)
 		scope := filepath.ToSlash(within)
-		if serves(scope) > scopeFiles {
+		if overLimit(scope) {
 			scope = path.Dir(rel)
 			for scope != "." {
 				if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(scope))); err == nil {
@@ -639,7 +647,7 @@ func scopesOf(folder string, listed, changed []string) (scopes []string, more in
 				}
 				scope = path.Dir(scope)
 			}
-			if serves(scope) > scopeFiles {
+			if overLimit(scope) {
 				if _, err := os.Stat(file); err != nil {
 					continue
 				}
