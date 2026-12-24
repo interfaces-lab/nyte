@@ -31,7 +31,14 @@ const styles = create({
   },
 });
 
-const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+const TRUSTED_FILES = [
+  "AGENTS.override.md",
+  "AGENTS.md",
+  "AGENTS.MD",
+  "CLAUDE.md",
+  "CLAUDE.MD",
+  ".nyte/code.json",
+];
 
 interface TrustPrompt {
   readonly connection: Connection;
@@ -82,7 +89,7 @@ export function TrustOffer({
     const withheld = catalog.skills.some((skill) => skill.scope === "project")
       ? Promise.resolve(true)
       : Promise.all(
-          CONTEXT_FILES.map((name) => connection.call("files.stat", { path: `${top}/${name}` })),
+          TRUSTED_FILES.map((name) => connection.call("files.stat", { path: `${top}/${name}` })),
         ).then((found) => found.some((stat) => stat.exists && stat.folder !== true));
 
     withheld.then(
@@ -120,8 +127,9 @@ export function TrustDialogHost(): ReactElement | null {
         <Dialog.Title xstyle={styles.title}>Trust Folder</Dialog.Title>
         <div {...props(styles.path)}>{asked.path}</div>
         <Dialog.Description>
-          This folder has its own AGENTS.md or skills. Trusting it gives them to every chat that
-          works here.
+          This folder has its own AGENTS.md, skills, or .nyte/code.json. Trusting it gives its
+          instructions to every chat that works here, and lets Nyte run the checkers, test runners,
+          and language server commands the folder declares.
         </Dialog.Description>
         <Dialog.Footer>
           <Button onClick={() => setPrompt(undefined)}>Not Now</Button>
