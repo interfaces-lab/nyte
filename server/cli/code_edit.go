@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 const (
@@ -53,6 +55,9 @@ type codeInput struct {
 	Options     []string `json:"options"`
 	Error       string   `json:"error"`
 }
+
+// answersInput annotates an option with the input of another name it answers.
+const answersInput = "nyte_input"
 
 // chosenAction names one action among several a provider offers.
 type chosenAction struct{ kind, title string }
@@ -128,29 +133,47 @@ func answered(result jsontext.Value) string {
 // name, or --input where the command takes any. Another command has no way
 // to answer it, and act has.
 func (edit *codeEdit) option(in codeInput) (name, usage string) {
-	name = "--" + printable(in.Name)
-	switch {
-	case edit.cmd.Flags().Lookup("input") != nil:
+	if edit.cmd.Flags().Lookup("input") != nil {
 		return "--input " + printable(in.Name), "--input " + printable(in.Name) + "=" + in.value()
-	case edit.cmd.Flags().Lookup(in.Name) != nil:
-		return name, name + " " + in.value()
 	}
-	return printable(in.Name), printable(in.Name) + ", which nyte code act takes as --input " + printable(in.Name) + "=" + in.value()
+	// An option answers the input of its own name, or the one it is
+	// annotated with where an option for a list is named for one of them.
+	var option, value string
+	edit.cmd.Flags().VisitAll(func(flag *pflag.Flag) {
+		if flag.Name == in.Name || slices.Contains(flag.Annotations[answersInput], in.Name) {
+			option = "--" + flag.Name
+			value, _ = pflag.UnquoteUsage(flag)
+		}
+	})
+	if option == "" {
+		return printable(in.Name), printable(in.Name) + ", which nyte code act takes as --input " + printable(in.Name) + "=" + in.value()
+	}
+	return option, option + " " + value
 }
 
 // declined is the answer of an edit that was neither planned nor made: the
 // actions there were, when the provider had not one to take, then the one
 // line that says why, by the options that would change the answer.
-func (edit *codeEdit) declined(r codeResult) string {
+func (edit *codeEdit) declined(r codeResult, declared string) string {
+	// A fix is named with what it fixes where the fixes there are for
+	// different findings. Actions are told apart by kind, or by title where
+	// several have a kind.
 	var (
 		out    strings.Builder
 		kinds  = map[string]bool{}
 		shared bool
+		fixes  = map[string]bool{}
 	)
 	for _, action := range r.Actions {
-		out.WriteString(actionLine(action) + "\n")
 		shared = shared || kinds[action.Kind]
-		kinds[action.Kind] = true
+		kinds[action.Kind], fixes[action.Fixes] = true, true
+	}
+	for _, action := range r.Actions {
+		row := actionLine(action)
+		if said, _, _ := strings.Cut(action.Fixes, "\n"); len(fixes) > 1 && said != "" {
+			row += "; fixes: " + printable(said)
+		}
+		out.WriteString(row + "\n")
 	}
 	why := printable(r.Answer.Reason)
 	switch {
@@ -168,13 +191,19 @@ func (edit *codeEdit) declined(r codeResult) string {
 		why = strings.Join(lacks, "; ")
 	case len(r.Actions) > 0:
 		// The reason ends in what a caller of the method does next.
-		why, _, _ = strings.Cut(why, ";")
-		why += "; --kind <KIND> takes one of the rows above"
-		if shared {
-			why += ", with --title <TITLE> where several have the kind"
+		if at := strings.LastIndex(why, "; "); at >= 0 {
+			why = why[:at]
+		}
+		switch {
+		case len(kinds) == 1 && len(r.Actions) > 1:
+			why += "; --title <TITLE> takes one of the rows above"
+		case shared:
+			why += "; --kind <KIND> takes one of the rows above, with --title <TITLE> where several have the kind"
+		default:
+			why += "; --kind <KIND> takes one of the rows above"
 		}
 	}
-	return out.String() + "unavailable: " + why + "; nothing changed\n"
+	return out.String() + "unavailable: " + why + "; nothing changed" + declared + "\n"
 }
 
 // span reads a range argument: whole lines, a range between two places, or
@@ -254,19 +283,26 @@ func (e *env) editAction(use, short, long, example string, takes cobra.Positiona
 				edits += row.Edits
 			}
 			what := counted(edits, "edit") + " in " + counted(len(r.rows), "file")
+			// An edit of several files says how many it leaves alone.
+			rest := ""
+			if r.Unchanged > 0 {
+				rest = ", " + counted(r.Unchanged, "file") + " left as they are"
+			}
 			switch {
 			case len(r.rows) == 0 && len(r.Result) > 0:
 				return "nothing changed; the line above is what " + printable(r.Answer.Provider) + " answered"
+			case len(r.rows) == 0 && r.Unchanged > 0:
+				return "nothing to change in " + counted(r.Unchanged, "file")
 			case len(r.rows) == 0:
 				return "nothing to change"
 			case r.Applied:
-				what += " made"
+				what += " made" + rest
 			case !edit.plan:
 				return "nothing changed; --partial makes the " + what
 			case s.cwd != s.folder:
-				what += " planned as " + r.ID + "; nothing changed; git -C " + s.shown("") + " apply takes the diff"
+				what += " planned as " + r.ID + rest + "; nothing changed; git -C " + s.shown("") + " apply takes the diff"
 			default:
-				what += " planned as " + r.ID + "; nothing changed"
+				what += " planned as " + r.ID + rest + "; nothing changed"
 			}
 			if r.Leaves != "" {
 				what += "; " + printable(r.Leaves)

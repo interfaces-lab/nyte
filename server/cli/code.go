@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -52,11 +53,15 @@ the question was checked:
   partial: ...      all but what the line names, with why
   unavailable: ...  none of it, with why, such as what to install
 
-rename, extract, inline, move, signature and act change code: they make the
-edit and print <PATH>: <N> edits for each file, and with --plan print it as a
-diff and change nothing. Where the language server lacks the operation, as
-the TypeScript ones lack all but rename, the answer is unavailable and
-nothing changes: the edit is then made by hand.
+The commands that change files, as rename, extract, fix, format and tidy do,
+make the edit and print <PATH>: <N> edits for each file, and with --plan
+print it as a diff and change nothing. Where the language server lacks the
+operation, as the TypeScript ones lack most refactorings, the answer is
+unavailable and nothing changes: the edit is then made by hand.
+
+A folder's .nyte/code.json may declare checkers of its own and how its
+language servers start. It is used once the folder is trusted, and until
+then the last line of an answer says what was left out.
 
 At most 100 rows are printed. The last line says when rows were left out, and
 --all prints every row. --json prints the server's result as it is, with
@@ -88,6 +93,7 @@ type codeAnswer struct {
 	Provider  string          `json:"provider"`
 	Unchecked []codeUnchecked `json:"unchecked"`
 	Reason    string          `json:"reason"`
+	Declared  string          `json:"declared"`
 }
 
 type codeUnchecked struct {
@@ -103,6 +109,7 @@ type codeRow struct {
 	Column      int         `json:"column"`
 	Text        string      `json:"text"`
 	Declaration bool        `json:"declaration"`
+	Twin        bool        `json:"twin"`
 	Name        string      `json:"name"`
 	Kind        string      `json:"kind"`
 	Container   string      `json:"container"`
@@ -114,13 +121,15 @@ type codeRow struct {
 	Severity    string      `json:"severity"`
 	Code        string      `json:"code"`
 	Source      string      `json:"source"`
+	Checkers    []string    `json:"checkers"`
 	Edits       int         `json:"edits"`
 	Operation   string      `json:"operation"`
 	Diff        string      `json:"diff"`
 	Title       string      `json:"title"`
 	Disabled    string      `json:"disabled"`
+	Fixes       string      `json:"fixes"`
 	Inputs      []codeInput `json:"inputs"`
-	// label says which question a row answers, where a command asks several.
+	// label says what a row is, where a command lists rows of several kinds.
 	label string
 }
 
@@ -142,6 +151,12 @@ type codeResult struct {
 	} `json:"checkers"`
 	Applied bool   `json:"applied"`
 	ID      string `json:"id"`
+	// Unchanged counts the files an edit of several was asked about and
+	// leaves as they are.
+	Unchanged int `json:"unchanged"`
+	// Outside counts the rows of a hierarchy in files that are not the
+	// folder's own.
+	Outside int `json:"outside"`
 	// Actions and Inputs say why an edit is unavailable: the actions there
 	// were to take when it was not one, and what the provider asked for.
 	Actions []codeRow      `json:"actions"`
@@ -165,6 +180,8 @@ type codeQuestion struct {
 	nested bool
 	// asked is the symbol the question is about, as it was given.
 	asked string
+	// outside asks for the rows in files that are not the folder's own too.
+	outside bool
 	// edit says how a question that ends in an edit was asked.
 	edit *codeEdit
 }
@@ -176,7 +193,7 @@ var (
 )
 
 func codeCommand(e *env) *cobra.Command {
-	code := group("code", "Ask language servers about code, check it and refactor it",
+	code := group("code", "Ask language servers about code, check it and change it",
 		e.codeAction("status [<PATH>]", "List the language servers for a file or a folder",
 			"Each row is a language server: its state, the files it serves, the root it\nruns for and the operations it lacks. A missing one says what to install.\nThe command starts the ones that aren't running and waits for them.",
 			"  See what serves this folder:\n    nyte code status\n\n  See what serves one file:\n    nyte code status server/cli/cli.go",
@@ -207,17 +224,12 @@ func codeCommand(e *env) *cobra.Command {
 				return codeQuestion{method: "code.definition", rows: "definitions", line: s.place, found: s.found("definition", "under "+s.shown(""))}
 			}),
 		e.symbolAction("refs", "List every place a symbol is used, and its declaration",
-			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared. complete means every file under the\nfolder that has the symbol's name in its text was checked. A use written\nunder another name, as after an import that renames it, can be missing.",
+			"Each row is <PATH>:<LINE>:<COLUMN> and that line's text, with declaration:\nbefore it where the symbol is declared, and twin declaration: where it is\ndeclared again for another build, as in a file for another system. complete\nmeans every file under the folder that has the symbol's name in its text was\nchecked. A use written under another name, as after an import that renames\nit, can be missing.",
 			"  List the uses of a method:\n    nyte code refs Language.Request\n\n  List the uses of one of several symbols with a name:\n    nyte code refs server/cli/cli.go:failure",
 			func(s codeScope) codeQuestion {
 				return codeQuestion{method: "code.references", rows: "references", line: s.place, found: s.found("reference", "under "+s.shown(""))}
 			}),
-		e.symbolAction("impls", "List what implements an interface or a method of one",
-			"Each row is <PATH>:<LINE>:<COLUMN>, the kind and the name path of a type that\nimplements the interface, or of a method that implements the method. A row\nfor a value written where the type is expected names what it is inside.\nTypeScript lets a value fit a type without naming it, so its answers are\npartial: they list what names the type.",
-			"  List the types that implement an interface:\n    nyte code impls server/store/store.go:Reader",
-			func(s codeScope) codeQuestion {
-				return codeQuestion{method: "code.implementations", rows: "implementations", line: s.symbol, found: s.found("implementation", "under "+s.shown(""))}
-			}),
+		e.implsCommand(),
 		e.callsCommand(),
 		e.typesCommand(),
 		e.checkCommand(),
@@ -244,6 +256,18 @@ func codeCommand(e *env) *cobra.Command {
 		e.signatureCommand(),
 		e.actionsCommand(),
 		e.actCommand(),
+		e.fixCommand(),
+		e.sweepCommand("format", "Format files as their language servers format them",
+			"Each file is formatted whole, by the language server that serves it: gopls\nformats as gofmt does, and the TypeScript servers with the file's own\nindentation. No formatter configuration of the repository is read, so where\nanother tool formats the code, run that tool: this may undo it.",
+			"  Format the files you changed:\n    nyte code format server/cli/code.go server/cli/cli.go\n\n  See what formatting a folder would change:\n    nyte code format server/cli --plan"),
+		e.sweepCommand("imports", "Add, remove and sort the imports of files",
+			"Each file's imports are put in order by its language server: gopls adds the\nimports the code needs and it can find, removes those nothing uses, and\nsorts them. The TypeScript servers remove those nothing uses and sort the\nrest, and add none: nyte code fix adds a missing one there.",
+			"  Put the imports of a file in order:\n    nyte code imports server/cli/code.go\n\n  See what it would change in a folder:\n    nyte code imports server/cli --plan"),
+		e.implementCommand(),
+		e.generateCommand(),
+		e.depsCommand(),
+		e.upgradeCommand(),
+		e.tidyCommand(),
 		e.codeAction("outline <FILE>", "List the symbols a file declares",
 			"Each row is <LINE>:<COLUMN>, the symbol's kind and its name path. Of more than\n100 symbols, the outer levels that fit are printed.\n\n"+answerHelp,
 			"  See what a file declares:\n    nyte code outline server/cli/cli.go",
@@ -279,26 +303,75 @@ func (e *env) symbolAction(name, short, long, example string, ask func(codeScope
 		})
 }
 
+const outsideHelp = `Rows are listed for the folder's own files. The ones in other files, outside
+the folder as in a library, or ignored by git in it as under node_modules,
+are counted in the last line, and --outside lists them too, last.`
+
+// outside adds the option that lists the rows of a hierarchy in files that
+// are not the folder's own, which a question asks for only when it is given.
+func outside(cmd *cobra.Command, wanted *bool) *cobra.Command {
+	cmd.Flags().BoolVar(wanted, "outside", false, "list the rows in files that are not the folder's own too")
+	return cmd
+}
+
+// reach is the last line's words for rows of a hierarchy: how many there
+// are, and how many are in files that are not the folder's own, which are
+// among the rows when they were asked for.
+func (s codeScope) reach(noun string, listed *bool) func(codeResult) string {
+	return func(r codeResult) string {
+		switch {
+		case r.Outside == 0:
+			return s.found(noun, "under "+s.shown(""))(r)
+		case *listed:
+			return fmt.Sprintf("%s, %d of them outside %s", strings.TrimSuffix(s.found(noun, "")(r), " "), r.Outside, s.shown(""))
+		}
+		return s.found(noun, fmt.Sprintf("under %s; %d more outside it, which --outside lists", s.shown(""), r.Outside))(r)
+	}
+}
+
+func (e *env) implsCommand() *cobra.Command {
+	var wanted bool
+	return outside(e.symbolAction("impls", "List what implements an interface or a method of one",
+		"Each row is <PATH>:<LINE>:<COLUMN>, the kind and the name path of a type that\nimplements the interface, or of a method that implements the method. A row\nfor a value written where the type is expected names what it is inside.\nTypeScript lets a value fit a type without naming it, so its answers are\npartial: they list what names the type.\n\n"+outsideHelp,
+		"  List the types that implement an interface:\n    nyte code impls server/store/store.go:Reader",
+		func(s codeScope) codeQuestion {
+			return codeQuestion{method: "code.implementations", rows: "implementations", line: s.symbol, found: s.reach("implementation", &wanted), outside: wanted}
+		}), &wanted)
+}
+
 func (e *env) callsCommand() *cobra.Command {
-	var callees bool
-	cmd := e.symbolAction("calls", "List every call of a function, or what it calls",
-		"Each row is a call: <PATH>:<LINE>:<COLUMN>, in and the name path of the\nfunction the call is in, then that line's text. A call outside any function\nnames what the language server names instead, such as the file. complete\nmeans every file with the function's name in its text was checked.\n\nWith --callees each row is a function the symbol's body calls, once: where\nit is declared, its kind and its name path. A call through a value, such as\na parameter that holds a function, is in no row.",
+	var callees, wanted bool
+	cmd := outside(e.symbolAction("calls", "List every call of a function, or what it calls",
+		"Each row is a call: <PATH>:<LINE>:<COLUMN>, in and the name path of the\nfunction the call is in, then that line's text. A call outside any function\nnames what the language server names instead, such as the file. complete\nmeans every file with the function's name in its text was checked.\n\n"+outsideHelp+"\n\nWith --callees each row is a function the symbol's body calls, once: where\nit is declared, wherever that is, its kind and its name path. A call\nthrough a value, such as a parameter that holds a function, is in no row.",
 		"  List the calls of a function, each with the function it is in:\n    nyte code calls packages/sdk/src/server/client.ts:connect\n\n  List what a function calls:\n    nyte code calls server/cli/code.go:newCodeScope --callees",
 		func(s codeScope) codeQuestion {
 			if callees {
-				return codeQuestion{method: "code.callees", rows: "callees", line: s.symbol, found: func(r codeResult) string { return counted(len(r.rows), "callee") }}
+				return codeQuestion{method: "code.callees", rows: "callees", line: s.symbol, found: func(r codeResult) string {
+					if r.Outside == 0 {
+						return counted(len(r.rows), "callee")
+					}
+					return fmt.Sprintf("%s, %d outside %s", counted(len(r.rows), "callee"), r.Outside, s.shown(""))
+				}}
 			}
-			return codeQuestion{method: "code.callers", rows: "callers", line: s.call, found: s.found("call", "under "+s.shown(""))}
-		})
+			return codeQuestion{method: "code.callers", rows: "callers", line: s.call, found: s.reach("call", &wanted), outside: wanted}
+		}), &wanted)
 	cmd.Flags().BoolVar(&callees, "callees", false, "list what the symbol calls, not the calls of it")
+	takes := cmd.Args
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if callees && wanted {
+			return usageFor(cmd, "--callees lists every callee, wherever it is declared; leave --outside out")
+		}
+		return takes(cmd, args)
+	}
 	return cmd
 }
 
 // typesCommand asks for the types above a type and for those below it, and
 // answers both as one: each row says which it is.
 func (e *env) typesCommand() *cobra.Command {
-	return e.codeCommand("types <SYMBOL>", "List the types a type is a kind of, and the kinds of it",
-		"Each row is <PATH>:<LINE>:<COLUMN>, supertype or subtype, the kind and the name\npath: a supertype is a type directly above the symbol, such as an interface\nit satisfies or the class it extends, and a subtype one directly below. A\nlanguage server without a type hierarchy, as the TypeScript ones are,\nanswers unavailable: nyte code impls lists what implements a type there.\n--json prints the server's two results, under supertypes and subtypes.\n\n"+symbolHelp+"\n\n"+answerHelp,
+	var wanted bool
+	return outside(e.codeCommand("types <SYMBOL>", "List the types a type is a kind of, and the kinds of it",
+		"Each row is <PATH>:<LINE>:<COLUMN>, supertype or subtype, the kind and the name\npath: a supertype is a type directly above the symbol, such as an interface\nit satisfies or the class it extends, and a subtype one directly below. A\nlanguage server without a type hierarchy, as the TypeScript ones are,\nanswers unavailable: nyte code impls lists what implements a type there.\n--json prints the server's two results, under supertypes and subtypes.\n\nSupertypes are listed wherever they are declared. Subtypes are listed for\nthe folder's own files: the ones in other files, outside the folder or\nignored by git in it, are counted in the last line, and --outside lists\nthem too.\n\n"+symbolHelp+"\n\n"+answerHelp,
 		"  List what a type satisfies and what satisfies it:\n    nyte code types server/store/store.go:Reader",
 		one("a symbol"),
 		func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
@@ -307,19 +380,28 @@ func (e *env) typesCommand() *cobra.Command {
 				return err
 			}
 			var (
-				both   codeResult
-				raw    = map[string]jsontext.Value{}
-				counts []string
-				none   []string
+				both     codeResult
+				raw      = map[string]jsontext.Value{}
+				counts   []string
+				none     []string
+				beyond   []string
+				declared string
 			)
 			for _, label := range []string{"supertype", "subtype"} {
-				q := codeQuestion{method: "code." + label + "s", params: params, rows: label + "s", asked: args[0]}
+				q := codeQuestion{method: "code." + label + "s", params: params, rows: label + "s", asked: args[0], outside: wanted && label == "subtype"}
 				r, err := e.ask(cmd, s, q)
 				if err != nil {
 					return err
 				}
 				raw[q.rows] = r.raw
 				counts = append(counts, counted(len(r.rows), label))
+				switch {
+				case r.Outside == 0:
+				case label == "supertype" || wanted:
+					beyond = append(beyond, fmt.Sprintf("%d of the %ss outside it", r.Outside, label))
+				default:
+					beyond = append(beyond, fmt.Sprintf("%d more %ss outside it, which --outside lists", r.Outside, label))
+				}
 				for _, row := range r.rows {
 					row.label = label
 					both.rows = append(both.rows, row)
@@ -333,6 +415,7 @@ func (e *env) typesCommand() *cobra.Command {
 						both.Answer.Unchecked = append(both.Answer.Unchecked, gap)
 					}
 				}
+				declared = cmp.Or(declared, r.Answer.Declared)
 			}
 			// The answer is as complete as the less complete of the two, and
 			// unavailable only when neither has anything.
@@ -344,20 +427,23 @@ func (e *env) typesCommand() *cobra.Command {
 			default:
 				both.Answer.State = "complete"
 			}
+			both.Answer.Declared = declared
 			if both.raw, err = json.Marshal(raw, json.Deterministic(true)); err != nil {
 				return err
 			}
 			return e.show(codeQuestion{
-				line:  func(r codeRow) string { return s.at(r) + " " + r.label + " " + r.Kind + " " + namePath(r) },
-				found: func(codeResult) string { return strings.Join(counts, ", ") + " under " + s.shown("") },
+				line: func(r codeRow) string { return s.at(r) + " " + r.label + " " + r.Kind + " " + namePath(r) },
+				found: func(codeResult) string {
+					return strings.Join(append([]string{strings.Join(counts, ", ") + " under " + s.shown("")}, beyond...), "; ")
+				},
 			}, both, limit)
-		})
+		}), &wanted)
 }
 
 func (e *env) checkCommand() *cobra.Command {
 	var severity string
 	cmd := e.codeAction("check [<PATH>...]", "Say what is wrong in files, as their language servers find it",
-		"Each <PATH> is a file or a folder, and the whole folder is checked when\nthere are none. An error that an edit to one file causes in another is found\nwhen both are checked. Nothing is checked unless this is run.\n\nEach row is an error: <PATH>:<LINE>:<COLUMN>, error, the checker's name for\nit as <SOURCE>(<CODE>), and the first line of its message. The one last line\nsays how much was checked, counts the findings that are not listed, and\nnames each language server that checked with its files. So a clean check\nprints one line. --severity lists findings down to a lower severity.\n\nExit codes: 0 complete with no errors, 3 errors were found, however much\nwas checked, 4 partial with none found, 5 unavailable.",
+		"Each <PATH> is a file or a folder, and the whole folder is checked when\nthere are none. An error that an edit to one file causes in another is found\nwhen both are checked. Nothing is checked unless this is run. Language\nservers check, and so does each checker the folder's .nyte/code.json\ndeclares for the files, such as a linter, once the folder is trusted.\n\nEach row is an error: <PATH>:<LINE>:<COLUMN>, error, the checker's name for\nit as <SOURCE>(<CODE>), and the first line of its message. A declared\nchecker that names no source is named itself, and what one says of a whole\nfolder is a row with the path alone. The one last line says how much was\nchecked, counts the findings that are not listed, and names each checker\nthat ran with its files. So a clean check prints one line. --severity lists\nfindings down to a lower severity. nyte code fix takes a row's place.\n\nExit codes: 0 complete with no errors, 3 errors were found, however much\nwas checked, 4 partial with none found, 5 unavailable.",
 		"  Check the files you changed:\n    nyte code check server/cli/code.go server/cli/cli.go\n\n  Check the whole folder, and list warnings too:\n    nyte code check --severity warning",
 		func(cmd *cobra.Command, _ []string) error {
 			if !slices.Contains(severities, severity) {
@@ -377,8 +463,14 @@ func (e *env) checkCommand() *cobra.Command {
 			return codeQuestion{
 				method: "code.check", params: map[string]any{"paths": paths, "severity": severity}, rows: "diagnostics",
 				line: func(r codeRow) string {
+					// What a checker says of a folder, as one that only
+					// exits with a code does, has no line.
+					at := s.shown(r.Path)
+					if r.Line > 0 {
+						at = s.at(r)
+					}
 					said, _, _ := strings.Cut(r.Message, "\n")
-					return s.at(r) + " " + strings.TrimSuffix(r.Severity+" "+checkerName(r), " ") + ": " + printable(said)
+					return at + " " + strings.TrimSuffix(r.Severity+" "+checkerName(r), " ") + ": " + printable(said)
 				},
 				found: func(r codeResult) string { return r.checked(slices.Index(severities, severity)) },
 			}, nil
@@ -546,7 +638,10 @@ func (s codeScope) at(r codeRow) string {
 
 func (s codeScope) place(r codeRow) string {
 	text := printable(strings.ReplaceAll(r.Text, "\t", " "))
-	if r.Declaration {
+	switch {
+	case r.Twin:
+		text = "twin declaration: " + text
+	case r.Declaration:
 		text = "declaration: " + text
 	}
 	return s.at(r) + " " + text
@@ -595,15 +690,18 @@ func namePath(r codeRow) string {
 }
 
 // checkerName is what a checker calls a finding, as editors write it: the
-// part of the checker that found it, and its code there.
+// part of the checker that found it, and its code there. A finding with no
+// such part, as one of a checker a folder declares that only prints lines or
+// exits with a code, is named by the checkers that found it.
 func checkerName(r codeRow) string {
+	source := cmp.Or(r.Source, strings.Join(r.Checkers, "+"))
 	switch {
-	case r.Code == "" || r.Code == r.Source:
-		return printable(r.Source)
-	case r.Source == "":
+	case r.Code == "" || r.Code == source:
+		return printable(source)
+	case source == "":
 		return printable(r.Code)
 	}
-	return printable(r.Source + "(" + r.Code + ")")
+	return printable(source + "(" + r.Code + ")")
 }
 
 func counted(n int, thing string) string {
@@ -656,6 +754,9 @@ func (e *env) ask(cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, 
 	}
 	params := maps.Clone(q.params)
 	params["folder"] = s.folder
+	if q.outside {
+		params["outside"] = true
+	}
 	editing := q.edit != nil && !q.edit.plan
 
 	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -705,12 +806,18 @@ func (e *env) show(q codeQuestion, r codeResult, limit int) (err error) {
 // text is an answer as a command prints it: its rows, up to the limit, then
 // the one line that says how much was checked.
 func (q codeQuestion) text(r codeResult, limit int) string {
+	// What the folder declares and was not used for the answer ends the
+	// line, whatever the answer is.
+	declared := ""
+	if r.Answer.Declared != "" {
+		declared = "; " + printable(r.Answer.Declared)
+	}
 	switch {
 	case r.Answer.State != "unavailable":
 	case q.edit != nil:
-		return q.edit.declined(r)
+		return q.edit.declined(r, declared)
 	default:
-		return "unavailable: " + printable(r.Answer.Reason) + "\n"
+		return "unavailable: " + printable(r.Answer.Reason) + declared + "\n"
 	}
 
 	rows := r.rows
@@ -766,7 +873,7 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 		}
 		out.WriteString(lead + printable(gap.What) + " (" + printable(gap.Why) + ")")
 	}
-	out.WriteByte('\n')
+	out.WriteString(declared + "\n")
 	return out.String()
 }
 
