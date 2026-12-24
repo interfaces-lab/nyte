@@ -105,3 +105,15 @@ test("a terminal whose name can't be read is counted", () => {
     "This stops 1 terminal.",
   );
 });
+
+test("programs under the debugger end with the server, and count as lost work", () => {
+  const debugging = [
+    { session: "abc", target: "shop", folder: "/repo" },
+    { session: "def", target: "cart.ts", folder: "/repo", chat: "chat_1" as const },
+  ];
+
+  expect(losesWork({ ...work([]), debugging })).toBe(true);
+  expect(workSentence({ ...work([], [{ name: "vite", resumes: false }]), debugging }, name)).toBe(
+    "This stops the vite terminal and 2 programs under the debugger.",
+  );
+});
