@@ -133,6 +133,7 @@ type bench struct {
 func (b bench) copyDir() string { return filepath.Join(b.scratch, "copy") }
 func (b bench) homeDir() string { return filepath.Join(b.scratch, "home") }
 func (b bench) ranLog() string  { return filepath.Join(b.scratch, "ran.jsonl") }
+func (b bench) tmpDir() string  { return filepath.Join(b.scratch, "tmp") }
 
 var unsafeInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
 
@@ -158,7 +159,7 @@ func (b bench) clear() error {
 		cancel()
 	}
 	var failed error
-	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
+	for _, dir := range append(b.leftovers(), b.copyDir(), b.homeDir(), b.tmpDir(), b.ranLog(), filepath.Join(b.scratch, "server.log")) {
 		failed = errors.Join(failed, os.RemoveAll(dir))
 	}
 	return failed
@@ -167,7 +168,7 @@ func (b bench) clear() error {
 // serve starts the bench's own server on a new home and returns a client and
 // what stops it. The server is this process's child, stopped by its PID.
 func (b bench) serve(ctx context.Context) (*client.Client, func(), error) {
-	if err := os.MkdirAll(b.homeDir(), 0o700); err != nil {
+	if err := errors.Join(os.MkdirAll(b.homeDir(), 0o700), os.MkdirAll(b.tmpDir(), 0o700)); err != nil {
 		return nil, nil, err
 	}
 	log, err := os.Create(filepath.Join(b.scratch, "server.log"))
@@ -177,7 +178,8 @@ func (b bench) serve(ctx context.Context) (*client.Client, func(), error) {
 	cmd := exec.Command(b.nyte, "server", "run", "--home", b.homeDir()) //nolint:gosec,noctx // The owner names the binary, and stop ends it with SIGTERM, which a context can't send.
 	cmd.Stdout, cmd.Stderr = log, log
 	// WARNING: without this, pnpm 12 installs the workspace into the copy before any script an agent runs there.
-	cmd.Env = append(os.Environ(), "pnpm_config_verify_deps_before_run=false")
+	// TMPDIR is the trial's own, so what an agent leaves in a folder from mktemp goes with the trial.
+	cmd.Env = append(os.Environ(), "pnpm_config_verify_deps_before_run=false", "TMPDIR="+b.tmpDir())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, nil, errors.Join(err, log.Close())

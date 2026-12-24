@@ -113,6 +113,16 @@ func TestMeasuresAreCountedFromTheToolCalls(t *testing.T) {
 			measures{Steps: 2, Reads: 1, SkillRead: true},
 		},
 		{
+			"a language server reached without nyte code: gopls behind vt.sh and in a loop, and Claude Code's LSP tool",
+			[]call{
+				{Name: "shell", Command: `which gopls; sh scripts/vt.sh gopls rename -w store/store.go:639:17 View; echo "exit $?"`},
+				{Name: "shell", Command: `for os in darwin linux; do echo "== $os"; GOOS=$os gopls references -d internal/tree/tree.go:39:15; done`},
+				{Name: "LSP"},
+				{Name: "shell", Command: "pnpm exec tsc --noEmit"},
+			},
+			measures{Steps: 4, Direct: 3},
+		},
+		{
 			"the skill read with cat",
 			[]call{{Name: "shell", Command: "cat /scratch/home/agent/skills/nyte-code/SKILL.md"}},
 			measures{Steps: 1, Reads: 1, SkillRead: true},
