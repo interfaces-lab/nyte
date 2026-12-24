@@ -228,11 +228,11 @@ var (
 	wordDial        = regexp.MustCompile(`\bdial\b`)
 )
 
-// linesWith counts the lines of the TypeScript files under packages and
-// apps/tui that match.
+// linesWith counts the lines of the TypeScript files under packages, apps/tui
+// and scripts that match.
 func linesWith(dir string, match *regexp.Regexp) (int, error) {
 	n := 0
-	for _, root := range []string{"packages", "apps/tui"} {
+	for _, root := range []string{"packages", "apps/tui", "scripts"} {
 		err := filepath.WalkDir(filepath.Join(dir, root), func(path string, entry fs.DirEntry, err error) error {
 			switch {
 			case err != nil:
@@ -261,13 +261,17 @@ func linesWith(dir string, match *regexp.Regexp) (int, error) {
 }
 
 // renamedDial wants the export under its new name, no import of the old one,
-// and the 76 lines that hold the word dial for another reason left as they
+// and the 80 lines that hold the word dial for another reason left as they
 // were: a parameter, properties, locals, test titles and a file's name. One
 // more line is a test's title that names this function, which may be left or
 // renamed with it.
+//
+// One importer is scripts/mobile-bench/server.ts, which no tsconfig covers.
+// A change that leaves it importing a name the module no longer exports
+// passes every type check, and is a broken build all the same.
 func renamedDial(ctx context.Context, dir string) verdict {
 	const node, titled, title = "packages/sdk/src/server/node.ts", "packages/sdk/test/server-serving.test.ts", "and dial skips undefined service handlers"
-	others := 76
+	others := 80
 	if test, err := os.ReadFile(filepath.Join(dir, titled)); err == nil && strings.Contains(string(test), title) { //nolint:gosec // The path is inside the trial's copy.
 		others++
 	}
@@ -283,18 +287,20 @@ func renamedDial(ctx context.Context, dir string) verdict {
 	if err != nil {
 		return verdict{Broken: true, Detail: err.Error()}
 	}
-	shape := ""
+	shape, stranded := "", false
 	switch {
 	case exportsDial.Match(text):
 		shape = node + " still exports dial"
 	case !exportsDialUnix.Match(text):
 		shape = node + " exports no function dialUnix"
 	case len(old) > 0:
-		shape = "still import dial: " + strings.Join(old, ", ")
+		shape, stranded = "still import dial, which is exported no more: "+strings.Join(old, ", "), true
 	case kept != others:
 		shape = fmt.Sprintf("%d lines hold the word dial, and %d did that are not this function", kept, others)
 	}
-	return changed(shape, typechecks(ctx, dir, "packages/sdk", "packages/sdk:tsconfig.web.json", "packages/agent", "apps/tui"))
+	v := changed(shape, typechecks(ctx, dir, "packages/sdk", "packages/sdk:tsconfig.web.json", "packages/agent", "apps/tui"))
+	v.Broken = v.Broken || stranded
+	return v
 }
 
 // formatsHours runs a script the agent never saw with node, which reads the

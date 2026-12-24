@@ -29,7 +29,7 @@ func TestTheTasksAreWholeAndNeverNameTheEngine(t *testing.T) {
 				t.Errorf("the prompt of %s says %q, which only one arm should hear of", task.name, word)
 			}
 		}
-		if !slices.Contains([]string{helps, nothing, cannot}, task.expect) || task.why == "" || len(task.pin) != 40 {
+		if !slices.Contains([]string{helps, even, nothing, cannot}, task.expect) || task.why == "" || len(task.pin) != 40 {
 			t.Errorf("%s needs a pin, what the engine is expected to do for it and why", task.name)
 		}
 		switch task.kind {
@@ -48,10 +48,10 @@ func TestTheTasksAreWholeAndNeverNameTheEngine(t *testing.T) {
 	if want := map[string]int{"base go": 5, "base ts": 5, "hard go": 11, "hard ts": 6}; !reflect.DeepEqual(langs, want) {
 		t.Errorf("the tasks are %v, want %v", langs, want)
 	}
-	// A cost for nothing stays visible only while enough tasks give the engine
-	// nothing to do.
-	if 3*(expected[nothing]+expected[cannot]) < len(tasks) {
-		t.Errorf("the engine is expected to help on %d of %d tasks, want it to have nothing to offer on a third", expected[helps], len(tasks))
+	// A cost for nothing stays visible only while enough tasks are ones the
+	// engine is not expected to do better on.
+	if 3*(len(tasks)-expected[helps]) < len(tasks) {
+		t.Errorf("the engine is expected to help on %d of %d tasks, want a third where it is not", expected[helps], len(tasks))
 	}
 }
 

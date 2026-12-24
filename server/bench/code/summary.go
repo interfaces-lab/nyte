@@ -73,7 +73,7 @@ func scopes() []scope {
 	for _, tier := range []string{tierBase, tierHard} {
 		all = append(all, scope{tier, func(r record) bool { return r.Tier == tier }})
 	}
-	for _, expect := range []string{helps, nothing, cannot} {
+	for _, expect := range []string{helps, even, nothing, cannot} {
 		all = append(all, scope{expect, func(r record) bool { return r.Expect == expect }})
 	}
 	return append(all, scope{"all", func(record) bool { return true }})

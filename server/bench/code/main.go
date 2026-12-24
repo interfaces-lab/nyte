@@ -264,7 +264,7 @@ func (b bench) proves(ctx context.Context, t task) string {
 		if v := t.check(ctx, dir); v.OK || !v.Broken {
 			return fmt.Sprintf("the check doesn't call the decoy a broken build: %+v", v)
 		}
-		if _, err := benchGit(ctx, dir, "checkout", "--quiet", "."); err != nil {
+		if _, err := benchGit(ctx, dir, "reset", "--quiet", "--hard"); err != nil {
 			return err.Error()
 		}
 	}

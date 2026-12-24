@@ -408,3 +408,36 @@ index 4143be2098..4b3846e1bb 100644
    const stopMixed = new AbortController();
    const running = toolHost.register(mixed, stopMixed.signal);
    try {
+diff --git a/scripts/mobile-bench/server.ts b/scripts/mobile-bench/server.ts
+index 5f0c645420..f3470fd492 100644
+--- a/scripts/mobile-bench/server.ts
++++ b/scripts/mobile-bench/server.ts
+@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
+ // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Standalone benchmark script run directly under Node outside workspace packages.
+ import type { IdChat, IdEntry, IdRun, Server } from "../../packages/sdk/src/server/client.ts";
+ // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Standalone benchmark script run directly under Node outside workspace packages.
+-import { dial } from "../../packages/sdk/src/server/node.ts";
++import { dialUnix } from "../../packages/sdk/src/server/node.ts";
+ import { newEntryId, sleep } from "./phone.ts";
+ 
+ export interface SeededChat {
+@@ -48,7 +48,7 @@ export async function startServer(dir: string): Promise<BenchServer> {
+   const seeded: Record<string, IdChat> = JSON.parse(await line());
+   const nyteSocket = join(home, "server", "nyte.sock");
+   for (;;) {
+-    const probe = dial(nyteSocket);
++    const probe = dialUnix(nyteSocket);
+     try {
+       await probe.call("server.version", {});
+       break;
+@@ -83,8 +83,8 @@ export async function claimLiveRun(
+   readonly turnId: IdEntry;
+   release(): Promise<void>;
+ }> {
+-  const owner = dial(server.nyteSocket);
+-  const engine = dial(server.engineSocket);
++  const owner = dialUnix(server.nyteSocket);
++  const engine = dialUnix(server.engineSocket);
+   const claimAbort = new AbortController();
+   const claims = engine
+     .watch("runs.claim", { wait: true }, { signal: claimAbort.signal })
