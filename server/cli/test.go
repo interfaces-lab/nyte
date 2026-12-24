@@ -57,6 +57,10 @@ No duration is printed, so the same tests print the same bytes.
 At most 100 rows are printed. The last line says when rows were left out, and
 --all prints every row, then a line for each thing left out:
   not checked: <PATH> (<WHY>)
+  no runner for <PATH>          a package that declares no tests
+  no tests in <PATH>            one .nyte/code.json says has none
+A package that declares tests no runner here takes is not checked, and the
+answer partial.
 --json prints the server's result as it is, with paths relative to the
 folder.
 
@@ -282,7 +286,7 @@ func testCommand(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&full, "full", false, "print all a runner wrote about each failure")
 	cmd.Flags().StringSliceVar(&list, "list", nil, "also print `<WHAT>`: passed or skipped tests, suites with their counts, or files with their coverage")
 	cmd.Flags().DurationVar(&timeout, "timeout", testsWithin, "end the tests after `<DURATION>` and answer partial with what finished")
-	cmd.Flags().BoolVar(&all, "all", false, "print every row, and name everything not checked")
+	cmd.Flags().BoolVar(&all, "all", false, "print every row, and name everything not checked and each package with no runner")
 	cmd.Flags().BoolVar(&e.json, "json", false, "print the server's result as JSON")
 	return cmd
 }
@@ -415,6 +419,14 @@ func (r testResult) text(s codeScope, asked testAsked) string {
 	}
 	if kinds["run"] > 0 {
 		more = append(more, counted(kinds["run"], "suite")+" failed outside a test")
+	}
+	if asked.limit == math.MaxInt {
+		for _, path := range r.Unserved {
+			out.WriteString("no runner for " + s.shown(path) + "\n")
+		}
+		for _, path := range r.Untested {
+			out.WriteString("no tests in " + s.shown(path) + "\n")
+		}
 	}
 	out.WriteString(r.Answer.left(asked.limit, s.shown))
 	counts := r.Counts.said(more...)

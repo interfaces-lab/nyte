@@ -159,27 +159,9 @@ var Runners = []Runner{
 // serves says whether the row serves the package in dir, and what the groups
 // of Matches read from its marker.
 func (r *Runner) serves(dir string) (read map[string]string, ok bool) {
-	marker, err := os.ReadFile(filepath.Join(dir, r.Marker)) //nolint:gosec // G304: the marker is a file of a folder the caller asked about.
-	if err != nil {
+	texts, unread := r.says(dir)
+	if unread != "" || r.Field != "" && texts == nil {
 		return nil, false
-	}
-	// What must match is the text at Field, or any line of a marker that is
-	// not read as JSON.
-	texts := lines(string(marker))
-	if r.Field != "" {
-		var at any
-		if json.Unmarshal(marker, &at) != nil {
-			return nil, false
-		}
-		for name := range strings.SplitSeq(strings.TrimPrefix(r.Field, "/"), "/") {
-			inside, _ := at.(map[string]any)
-			at = inside[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
-		}
-		text, isText := at.(string)
-		if !isText {
-			return nil, false
-		}
-		texts = []string{text}
 	}
 	matches := regexp.MustCompile(`^(?:` + r.Matches + `)$`)
 	for _, text := range texts {
@@ -196,6 +178,46 @@ func (r *Runner) serves(dir string) (read map[string]string, ok bool) {
 		return read, true
 	}
 	return nil, r.Field == "" && r.Matches == ""
+}
+
+// says is what the marker in dir has for the row's Matches to match: the
+// text at Field, none when nothing is there, or each line of a marker that is
+// not read as JSON. unread is why it can't be known.
+func (r *Runner) says(dir string) (texts []string, unread string) {
+	marker, err := os.ReadFile(filepath.Join(dir, r.Marker)) //nolint:gosec // G304: the marker is a file of a folder the caller asked about.
+	if err != nil {
+		return nil, "its " + r.Marker + " can't be read"
+	}
+	if r.Field == "" {
+		return lines(string(marker)), ""
+	}
+	var at any
+	if json.Unmarshal(marker, &at) != nil {
+		return nil, "its " + r.Marker + " can't be read as JSON"
+	}
+	for name := range strings.SplitSeq(strings.TrimPrefix(r.Field, "/"), "/") {
+		inside, _ := at.(map[string]any)
+		at = inside[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
+	}
+	switch text, isText := at.(string); {
+	case at == nil:
+		return nil, ""
+	case !isText:
+		return nil, "its " + r.Marker + " has tests at " + r.Field + " that are not written as text, and no runner's row reads them"
+	default:
+		return []string{text}, ""
+	}
+}
+
+// passes is why a package the row does not serve may have tests all the
+// same: its marker can't be read, or has something at Field. It is empty for
+// one that declares none there.
+func (r *Runner) passes(dir string) string {
+	texts, unread := r.says(dir)
+	if unread == "" && r.Field != "" && len(texts) > 0 && strings.TrimSpace(texts[0]) != "" {
+		return "its " + r.Marker + " has tests at " + r.Field + " that no runner's row matches"
+	}
+	return unread
 }
 
 // takes says whether the row runs the tests of a file with this name.

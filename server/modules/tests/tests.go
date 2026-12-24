@@ -202,7 +202,7 @@ func (t *Tests) Methods() []api.Method {
 			" A folder asked for runs every package at or under it, among the files git doesn't ignore, each by the first row that serves it, and, when it is inside a package, that package for the folder alone. A file runs the nearest package at or above it. What is written for the runner is in the run's paths: for go a folder is ./folder/... and a file is the package in its folder, since go test runs no less, which wider says. A runner with no way to write a folder or a file runs its whole package, and wider says so. run selects tests by name, passed as the runner takes it: go -run, vitest and bun -t, node --test-name-pattern. fresh takes no result from a cache: go test gets -count=1, and the other runners keep none."+
 			" Each command is run by /bin/sh in its package's folder, one after another in the order of their folders, with the environment a chat's shell command gets and the row's folder of programs, such as node_modules/.bin, before the PATH. It is a process tree of the server: when the call is canceled, or the commands together take longer than timeout, everything it started is ended."+
 			" failures has a row for each test that failed, sorted by path, line and name: its name, the suite it is in, its message, and its place, which is where the runner says the failure was reported, else where the test is, else its file or its suite's folder without a line. A package whose tests did not compile has rows of kind build, one for each error the compiler wrote, and a suite that failed outside any test, as a file that did not load does, has one of kind run. message is what the runner wrote about the failure, without its empty lines, up to 12 lines of up to 400 bytes, and cut counts the lines beyond it; with full it is all of it, up to 64 KiB. Of the trace of a Go panic, message keeps the panic and the calls in the folder unless full is given, and cut counts the rest. counts counts the tests that passed, failed and were skipped in every run, and each run and each of its suites has its own. A test that only groups other tests is not counted, unless it failed and none of them did. tests lists the tests that ended as list names, sorted by suite and name."+
-			" runs has one row for each command, sorted by folder: the runner, the package, the command, its exit code, its counts, its suites, and how many of those the runner answered from its cache, which go test does for a package nothing changed in. unserved names the packages under the paths that no row serves, such as a package.json with no test script. A row with no reader, and a run whose report can't be read or names no failure though the command failed, have the end of what the command printed in output, and make the answer partial. So does a path no runner serves, a runner that is not installed, a script that is left out because the packages under it ran, and a run the timeout ended, whose row has what was read until then."+
+			" runs has one row for each command, sorted by folder: the runner, the package, the command, its exit code, its counts, its suites, and how many of those the runner answered from its cache, which go test does for a package nothing changed in. unserved names the packages under the paths that no row serves and that declare no tests, such as a package.json with no test script, and they leave the answer complete. A package whose marker has tests where a row looks for them that no row matches, or can't be read, is named in unchecked, and makes the answer partial. A row with no reader, and a run whose report can't be read or names no failure though the command failed, have the end of what the command printed in output, and make the answer partial. So does a path no runner serves, a runner that is not installed, a script that is left out because the packages under it ran, and a run the timeout ended, whose row has what was read until then."+
 			" With cover each runner is asked to measure coverage, and coverage has a row for each file it measured, sorted by path: how many of its statements, or of its lines where the runner counts those, the tests ran. go test writes a profile of statements; bun and node write lcov, which counts lines. A package whose runner has no coverage, or lacks what it needs for it, as vitest does without @vitest/coverage-v8 or @vitest/coverage-istanbul installed, is not run, and unchecked says why. uncovered names a file: its lines that no test ran are listed in uncovered, as ranges in order, and coverage is measured as with cover. When no paths are given with it, the tests of the file's folder run."+
 			" A folder's own file, .nyte/code.json, may declare rows of this kind under runners, which are tried before the built-in rows for the same marker, and name under untested the packages that have no tests: nothing runs in one, and untested lists it. What it declares is used only where the owner trusts the folder, as workspace.trust says. Elsewhere the built-in rows run as they do without the file, and unchecked names each package a declaration is for, with why it was not used: the folder is not trusted, or the file can't be read."+
 			" answer ends the result. It is complete when every package the paths name ran to its end and its results were read; partial when unchecked lists what did not run or was not read; and unavailable, with no rows, when nothing ran, for the reason given. unchecked names each by a path relative to folder, a path asked for or the folder of a package, with why, and has them for an unavailable answer too. A test that failed does not make an answer partial: failures has it. provider is the runner, when one row ran everything, and checked counts the tests read. The same call on the same files gives the same result, apart from elapsed_ms and from a runner's cache, which answers the second call.",
@@ -538,9 +538,22 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 		for dir := range marked {
 			if served[dir] {
 				ran = true
-			} else {
-				a.result.Unserved = append(a.result.Unserved, a.shown(dir))
+				continue
 			}
+			// A package that declares tests no row can run is not one
+			// without tests.
+			passed := ""
+			for i := range a.rows {
+				if _, err := os.Lstat(filepath.Join(dir, a.rows[i].Marker)); err == nil {
+					passed = cmp.Or(passed, a.rows[i].passes(dir))
+				}
+			}
+			if passed != "" {
+				a.gap(a.shown(dir), passed)
+				ran = true
+				continue
+			}
+			a.result.Unserved = append(a.result.Unserved, a.shown(dir))
 		}
 		if !ran {
 			a.gap(a.shown(at), unserved)
