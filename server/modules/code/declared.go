@@ -497,6 +497,13 @@ func commandPATH(base string, row *CheckerRow, dir, folder string) string {
 	return strings.Join(append(own, base), string(os.PathListSeparator))
 }
 
+func (r *CheckerRow) exits() Exits {
+	if r.Exit != nil {
+		return *r.Exit
+	}
+	return Exits{Clean: []int{0}, Findings: []int{1}}
+}
+
 func (k *checking) command(p *part, paths string) (partResult, error) {
 	q, row := k.q, p.row
 	env := q.code.env.Vars(nil)
@@ -553,10 +560,7 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 		return partResult{}, q.ctx.Err()
 	}
 
-	exits := Exits{Clean: []int{0}, Findings: []int{1}}
-	if row.Exit != nil {
-		exits = *row.Exit
-	}
+	exits := row.exits()
 	ending := func() string {
 		output := strings.TrimSpace(exit.Output)
 		if row.Reader == "" || row.Reader == "lines" {
@@ -601,10 +605,12 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 			from = filepath.Join(p.dir, from)
 		}
 	}
-	return q.readCheckerFindings(row, from, p.dir, p.files, exits, exit.Code, fallback, ending), nil
+	return q.readCheckerFindings(p, from, exit.Code, ending), nil
 }
 
-func (q *query) readCheckerFindings(row *CheckerRow, from, dir string, files []string, exits Exits, exitCode, fallback int, ending func() string) partResult {
+func (q *query) readCheckerFindings(p *part, from string, exitCode int, ending func() string) partResult {
+	row, exits := p.row, p.row.exits()
+	fallback := max(slices.Index(severities, row.Severity), 0)
 	report, err := os.Open(from) //nolint:gosec // G304: the file the row says the command writes, or the one its output was kept in.
 	if err != nil {
 		return partResult{failure: fmt.Sprintf("wrote no report; it exited %d", exitCode)}
@@ -639,14 +645,14 @@ func (q *query) readCheckerFindings(row *CheckerRow, from, dir string, files []s
 	}
 	var res partResult
 	for _, s := range read.findings {
-		f := finding{file: dir, at: position{Line: -1, Character: -1}, severity: s.severity, code: s.code, source: s.source, message: cmp.Or(s.message, row.Name+" flags it"), by: []string{row.Name}}
+		f := finding{file: p.dir, at: position{Line: -1, Character: -1}, severity: s.severity, code: s.code, source: s.source, message: cmp.Or(s.message, row.Name+" flags it"), by: []string{row.Name}}
 		if f.severity < 0 {
 			f.severity = fallback
 		}
 		if s.path != "" {
 			f.file = s.path
 			if !filepath.IsAbs(f.file) {
-				f.file = filepath.Join(dir, f.file)
+				f.file = filepath.Join(p.dir, f.file)
 			}
 			// A checker may name a file by where the folder's links lead.
 			for _, root := range q.roots[1:] {
@@ -654,7 +660,7 @@ func (q *query) readCheckerFindings(row *CheckerRow, from, dir string, files []s
 					f.file = filepath.Join(q.folder, rel)
 				}
 			}
-			if _, asked := slices.BinarySearch(files, f.file); !asked {
+			if _, asked := slices.BinarySearch(p.files, f.file); !asked {
 				continue
 			}
 			if s.line > 0 {

@@ -953,29 +953,14 @@ func (q *query) renameMade(server *language.Server, planned []language.Planned, 
 	if len(names) != 1 {
 		return nil, new(q.none(server, fmt.Sprintf("the edit %s answered brings %s that match %s, so what to name %s can't be told; leave name out", server.Name(), count(len(names), "new name"), placeholder, newName))), nil
 	}
-	var further jsontext.Value
-	err = server.Suppose(q.ctx, supposedTexts(server, planned), func(ctx context.Context) error {
-		where := textDocPos(at)
-		if string(server.Capability("renameProvider.prepareProvider")) == "true" {
-			able, err := server.Request(ctx, "textDocument/prepareRename", where)
-			if err != nil {
-				return err
-			}
-			if able.Kind() == 'n' {
-				return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s renames nothing where it wrote %s", server.Name(), names[0])}
-			}
-		}
-		where["newName"] = newName
-		further, err = server.Request(ctx, renames.method, where)
+	var more *language.Edit
+	err = server.Suppose(q.ctx, supposedTexts(server, planned), func(ctx context.Context) (err error) {
+		more, err = requestRename(ctx, server, at, newName, fmt.Sprintf("%s renames nothing where it wrote %s", server.Name(), names[0]))
 		return err
 	})
 	if refused(err) {
 		return nil, new(q.none(server, refusalText(err))), nil
 	}
-	if err != nil {
-		return nil, nil, err
-	}
-	more, err := language.ReadEdit(further)
 	return more, nil, err
 }
 

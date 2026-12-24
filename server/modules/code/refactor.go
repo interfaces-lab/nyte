@@ -239,11 +239,7 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	if err != nil {
 		return changed{}, err
 	}
-	names, err := parameterNames(row.Parameter, labels)
-	if err != nil {
-		return changed{}, err
-	}
-	parameters, already, err := arrangeParameters(p, labels, names, t.name)
+	parameters, already, err := arrangeParameters(p, labels, row.Parameter, t.name)
 	if errors.Is(err, errNoParameterLabels) {
 		return q.none(server, fmt.Sprintf("%s says which parameters a function has where a call of it is written, and says none for %s: give every parameter that stays in order, by number, and remove the others by number", server.Name(), t.name)), nil
 	}
@@ -251,7 +247,17 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 		return changed{}, err
 	}
 	d.already = already
-	d.values = signatureValues(t.file, d.at, parameters, p.Results)
+	d.values = map[string]any{"location": map[string]any{"uri": language.URI(t.file), "range": d.at}, "parameters": parameters}
+	if p.Results != nil {
+		mapped := make([]any, len(p.Results))
+		for i, written := range p.Results {
+			mapped[i] = written
+			if n, err := strconv.Atoi(written); err == nil {
+				mapped[i] = n - 1
+			}
+		}
+		d.values["results"] = mapped
+	}
 	return q.perform(d, p.planParams)
 }
 
@@ -341,17 +347,6 @@ func parameterNames(pattern string, labels []string) ([]string, error) {
 	return names, nil
 }
 
-func describeParameters(name string, labels []string) string {
-	if len(labels) == 0 {
-		return name + " has no parameter"
-	}
-	parts := make([]string, len(labels))
-	for i, label := range labels {
-		parts[i] = fmt.Sprintf("%d %s", i+1, label)
-	}
-	return name + " has the parameters " + strings.Join(parts, ", ")
-}
-
 func parameterIndex(written string, labels, names []string, has string) (int, error) {
 	at, err := strconv.Atoi(written)
 	if err != nil {
@@ -371,8 +366,19 @@ func parameterIndex(written string, labels, names []string, has string) (int, er
 	return at, nil
 }
 
-func arrangeParameters(p signatureParams, labels, names []string, symbolName string) ([]any, bool, error) {
-	has := describeParameters(symbolName, labels)
+func arrangeParameters(p signatureParams, labels []string, pattern, symbolName string) ([]any, bool, error) {
+	names, err := parameterNames(pattern, labels)
+	if err != nil {
+		return nil, false, err
+	}
+	has := symbolName + " has no parameter"
+	if len(labels) > 0 {
+		parts := make([]string, len(labels))
+		for i, label := range labels {
+			parts[i] = fmt.Sprintf("%d %s", i+1, label)
+		}
+		has = symbolName + " has the parameters " + strings.Join(parts, ", ")
+	}
 	var (
 		removed, kept []int
 		parameters    = []any{}
@@ -430,19 +436,4 @@ func arrangeParameters(p signatureParams, labels, names []string, symbolName str
 	// Every parameter where it is, with nothing else asked, is how the function already is.
 	already := len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
 	return parameters, already, nil
-}
-
-func signatureValues(file string, at span, parameters []any, results []string) map[string]any {
-	values := map[string]any{"location": map[string]any{"uri": language.URI(file), "range": at}, "parameters": parameters}
-	if results != nil {
-		mapped := make([]any, len(results))
-		for i, written := range results {
-			mapped[i] = written
-			if n, err := strconv.Atoi(written); err == nil {
-				mapped[i] = n - 1
-			}
-		}
-		values["results"] = mapped
-	}
-	return values
 }
