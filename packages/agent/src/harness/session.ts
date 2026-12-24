@@ -130,13 +130,19 @@ export interface SteeringSession {
 export interface WarmEntry {
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
+  /** What was added to the agent's system prompt when its session opened, which is for as long as it is open. */
+  readonly instructions: string | undefined;
   readonly close: () => Promise<void>;
   readonly hasExited: () => boolean;
   readonly isBusy: () => boolean;
 }
 
 export interface WarmPool<Entry extends WarmEntry> {
-  takeIfValid(key: string, turn: Turn, cwd: string): Promise<Entry | undefined>;
+  takeIfValid(
+    key: string,
+    turn: Turn,
+    asked: Pick<Entry, "cwd" | "instructions">,
+  ): Promise<Entry | undefined>;
   /** The parked entry itself, for a run that goes on from where it stopped. */
   take(key: string): Entry | undefined;
   peek(key: string): Entry | undefined;
@@ -186,14 +192,15 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     take,
     peek: (key) => parked.get(key)?.entry,
 
-    async takeIfValid(key, turn, cwd) {
+    async takeIfValid(key, turn, asked) {
       const entry = take(key);
 
       if (entry === undefined) return undefined;
 
       if (
         entry.hasExited() ||
-        entry.cwd !== cwd ||
+        entry.cwd !== asked.cwd ||
+        (entry.instructions !== asked.instructions && !entry.isBusy()) ||
         (missedEntries(turn, entry.lastEntry) === undefined &&
           !(entry.isBusy() && turn.history.some(({ message }) => message.role === "compaction")))
       ) {

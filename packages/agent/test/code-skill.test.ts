@@ -126,14 +126,22 @@ async function listed(wanted: boolean): Promise<void> {
   throw new Error("catalog.watch ended before the skill's listing changed.");
 }
 
+type OpenChat = Awaited<ReturnType<Rig["newChat"]>>;
+
+const chats = new Map<string, OpenChat>();
+
 async function told(): Promise<{
   readonly own: string;
   readonly claude: unknown;
   readonly codex: Record<string, unknown>;
 }> {
   const said = async (model: StoreModel): Promise<void> => {
-    const { chat, events } = await rig.newChat({ model, folder: tempFolder(), title: "A chat" });
+    const open =
+      chats.get(model.provider) ??
+      (await rig.newChat({ model, folder: tempFolder(), title: "A chat" }));
+    const { chat, events } = open;
 
+    chats.set(model.provider, open);
     expect((await rig.ask(chat, events, "hello")).run.status).toBe("completed");
   };
 
@@ -146,7 +154,9 @@ async function told(): Promise<{
     own: acme.asked.at(-1)?.system ?? "",
     claude: fake.sessions.at(-1)?.options.systemPrompt,
     codex:
-      readLog(CODEX_LOG).findLast((message) => message.method === "thread/start")?.params ?? {},
+      readLog(CODEX_LOG).findLast(
+        ({ method }) => method === "thread/start" || method === "thread/resume",
+      )?.params ?? {},
   };
 }
 
@@ -171,6 +181,7 @@ test("Nyte's own loop, Claude Code and Codex are each taught the command, and th
   expect(untaught.own).not.toContain("nyte-code");
   expect(untaught.claude).toEqual({ type: "preset", preset: "claude_code" });
   expect(untaught.codex).not.toHaveProperty("developerInstructions");
+  expect(untaught.codex).toHaveProperty("threadId");
 
   await rig.server.call("settings.set", { id: CODE_SKILL_SETTING, value: true });
   await listed(true);
