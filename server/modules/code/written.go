@@ -28,6 +28,7 @@ var (
 
 func (q *query) inside(file string) bool { return q.rel(file) != file }
 
+// What is declared anywhere else is not the folder's to change.
 func (q *query) ours(file string) (bool, error) {
 	if !q.inside(file) {
 		return false, nil

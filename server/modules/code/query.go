@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	// Showing a file may load a project; asking a root-loading server costs it one package check.
 	showLimit = 400
 	askLimit  = 1000
 	asking    = 16
@@ -82,9 +83,10 @@ type queryResources struct {
 	dirKeys    map[dirRow]language.ProviderKey
 	texts      map[string][]string
 	unloadedMu sync.Mutex
-	unloaded   map[servedFile]bool
-	unused     string
-	without    []string
+	// unloaded is the files a server refused until shown in this query; findTwins trusts only these when the server is whole.
+	unloaded map[servedFile]bool
+	unused   string
+	without  []string
 }
 
 type (
@@ -328,7 +330,8 @@ func (q *query) wasUnloaded(server *language.Server, file string) bool {
 
 var includeDeclaration = map[string]any{"context": map[string]bool{"includeDeclaration": true}}
 
-// referencesAt, definitionAt and outlineAt ask through askShowingOnRefusal.
+// referencesAt, definitionAt and outlineAt ask through askShowingOnRefusal:
+// a refused file is shown, recorded as unloaded, and asked again.
 func (q *query) referencesAt(server *language.Server, at place) ([]place, error) {
 	var found []place
 	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
@@ -926,7 +929,7 @@ func (q *query) targetNamed(path, name string, want []string) (*target, error) {
 
 	one := exact[0]
 	server := by[one.file]
-	// Re-resolve through serve so scan's reader choice does not affect the caller's handle.
+	// The scan read the file with whichever server of its kind was at hand; ask it as if the file had been addressed.
 	if path == "" {
 		var err error
 		if server, err = q.serve(one.file); err != nil {
@@ -1041,6 +1044,8 @@ func (q *query) mentions(t *target) (mentioned, error) {
 		q.skipFiles("", found.files[most:], fmt.Sprintf("over the %d files a call takes up with %s", most, server.Name()))
 		found.files = found.files[:most]
 	}
+	// A server that loads the projects of the files it is shown is shown each,
+	// so it has loaded every project that could use the symbol.
 	if server.LoadsRoot() {
 		return found, nil
 	}

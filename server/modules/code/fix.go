@@ -129,6 +129,9 @@ func (q *query) whole(server *language.Server, file string) (span, error) {
 	return span{End: position{Line: len(lines) - 1, Character: units(lines[len(lines)-1])}}, nil
 }
 
+// able: the provider offers it; fits: it does it for this file; ready: called
+// once per provider with its shown files; each: the edit for one file, nil when
+// the file is as it should be, or why it was skipped.
 type sweep struct {
 	name  string
 	able  func(*language.Server) bool

@@ -132,7 +132,8 @@ type (
 		Result    api.JSON `json:"result,omitzero" jsonschema:"what the provider's command answered, when that is not an edit"`
 		Unchanged int      `json:"unchanged,omitzero" jsonschema:"for a call about several files: how many of them the provider was asked about and leaves as they are"`
 		Answer    Answer   `json:"answer"`
-		nothing   bool
+		// nothing: the provider offered no action there, or one that does nothing.
+		nothing bool
 	}
 )
 
@@ -180,6 +181,7 @@ type (
 		rows         []language.Operation
 		kinds, among []string
 		chosen
+		// findings are told with the question: a provider offers a fix for a finding only then.
 		findings []jsontext.Value
 		about    string
 		inputs   map[string]string
@@ -193,6 +195,7 @@ type (
 )
 
 const (
+	// toEvery: every use changes, as with a signature change. toSome: the uses change or none does, as with a move.
 	toEvery spread = iota
 	toSome
 )
@@ -330,7 +333,7 @@ func (q *query) asks(server *language.Server, run command) ([]formField, error) 
 	if !interactive(server) {
 		return nil, nil
 	}
-	// Collect and drop any edit the provider emits while validating answers.
+	// A provider may run the command to test the answers; an edit it sends then is collected and dropped.
 	answer, _, err := server.Collect(q.ctx, questions, run)
 	if err != nil {
 		return nil, err
@@ -579,6 +582,7 @@ func (q *query) none(server *language.Server, reason string) changed {
 	return changed{Answer: q.unavailable(server.Name(), reason)}
 }
 
+// Plans an empty edit: its id differs from any plan with changes, so a caller's expect conflicts.
 func (q *query) unchanged(server *language.Server, wanted planParams) (changed, error) {
 	made, err := q.plan(server, &language.Edit{})
 	if err != nil {
