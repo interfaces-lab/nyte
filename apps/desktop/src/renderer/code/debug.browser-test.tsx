@@ -735,6 +735,25 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     const crash = { ...inPanel(), stack: stack(), saved: asked("documents.save") };
 
     await shot("crash");
+    named("Breakpoints 6").click();
+    const fatal = await until(
+      () => all(`${PANEL} [aria-label="Exceptions to stop at"] [role="checkbox"]`)[1],
+      "the exceptions",
+    );
+
+    fatal.click();
+    await until(() => asked("debug.exceptions").length === 2, "the exceptions to be chosen");
+    const run = await choose(await pointAt(29), "Run to Line 29");
+
+    await until(() => asked("debug.continue").length === 2, "the program to run to the line");
+    const chosen = {
+      labels: texts(`${PANEL} [aria-label="Exceptions to stop at"] label`),
+      exceptions: asked("debug.exceptions"),
+      run,
+      to: asked("debug.continue").at(-1),
+      summary: summary(),
+    };
+
     await press("F5", SHIFT);
     await until(() => asked("debug.stop").length > 0, "the end that was asked for");
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the event is the server's own, recorded
@@ -748,7 +767,11 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
     await until(() => summary().includes("Stopped"), "the stop of one of several threads");
     named("Threads").click();
     await until(() => values("Threads").length > 5, "the threads");
-    const together = { ...inPanel(), threads: values("Threads").slice(0, 3) };
+    const together = {
+      stops: field(asked("debug.launch")[2], "stops"),
+      ...inPanel(),
+      threads: values("Threads").slice(0, 3),
+    };
 
     all(`${PANEL} [aria-label="Threads"] [data-slot="row-primary"]`)[7]?.click();
     await until(
@@ -864,6 +887,7 @@ async function scenario(mode: "light" | "dark"): Promise<string> {
       away,
       ended,
       crash,
+      chosen,
       stoppedByOwner,
       together,
       thread,
