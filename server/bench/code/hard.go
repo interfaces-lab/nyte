@@ -7,9 +7,9 @@ package main
 // and the engine are each expected to meet. The prompts say what a developer
 // would say, and no more.
 //
-// Where a why says what the engine answers, nyte code was asked by hand in a
-// copy at the pin, without a model, on the build of commit 0896008922. It is
-// what the engine did then, written down so a result can be read against it.
+// What the engine answers is not written here, because it changes with every
+// build: each task has the commands that ask it, -ask runs them, and asked.txt
+// is what they answered on the build it names.
 var hardTasks = []task{
 	{
 		// Truth: go/types (packages.Load of ./... with tests, every call whose
@@ -18,6 +18,7 @@ var hardTasks = []task{
 		name: "go-callers", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
 		why:    "1,364 lines under server/ hold `.Call(`, on five types of the repository and more outside it. 12 are this method, in three packages, and only the receiver's type tells them apart.",
+		ask:    []string{`calls server/api/api.go:Registry.Call --all`},
 		prompt: "What calls the method `Call` of `Registry` in `server/api/api.go`? List every line under `server/` that calls it, in test files too." + listed,
 		mark:   `\.Call\(`,
 		truth: []string{
@@ -33,7 +34,8 @@ var hardTasks = []task{
 		// at an io.Closer written into a scratch file, which agree on the 15.
 		name: "go-closers", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
-		why:    "Eleven types declare `Close() error`, which a search finds. Three more have it only through an embedded net or io type (owners, ownerOnly, arriving), and one is an interface. io.Closer is written in no file under server/, and `nyte code impls io.Closer` finds no symbol of that name, so the engine has to be given a place outside the repository.",
+		why:    "Eleven types declare `Close() error`, which a search finds. Three more have it only through an embedded net or io type (owners, ownerOnly, arriving), and one is an interface. io.Closer is written in no file under server/, so the engine is asked by a name from outside the folder, and answers with the standard library's and the dependencies' types too.",
+		ask:    []string{`impls io.Closer --all`},
 		prompt: "Which types declared under `server/` implement `io.Closer`? Leave out types declared in test files. Give the line each type is declared on." + listed,
 		mark:   `struct|interface`,
 		truth: []string{
@@ -53,7 +55,8 @@ var hardTasks = []task{
 		// interface.
 		name: "go-chain", lang: "go", kind: question, sparse: goTree,
 		expect: helps,
-		why:    "Two levels: four callers in two packages, then seven callers of those in two. By search that is a search for each of five names, `land` and `takeBack` among them, and a read to find the function each hit is in.",
+		why:    "Two levels: four callers in two packages, then seven callers of those in two. By search that is a search for each of five names, `land` and `takeBack` among them, and a read to find the function each hit is in. The engine has no command for two levels: it is asked five times, and a row names the function a call is in, not the line it is declared on.",
+		ask:    []string{`calls server/store/inbox.go:Dequeue --all`, `calls server/chats/inbox.go:land --all`, `calls server/chats/subagents.go:Chats.AwaitSubagent --all`, `calls server/store/inbox.go:Withdraw --all`, `calls server/store/inbox.go:TakeBack --all`},
 		prompt: "I am changing what `Dequeue` in `server/store/inbox.go` returns. Which functions call it, and which functions call those? Leave out test files. Give the line each of those functions is declared on." + listed,
 		mark:   `^func `,
 		truth: []string{
@@ -67,7 +70,8 @@ var hardTasks = []task{
 		// wrote at the pin: 69 lines in 17 files of 6 packages.
 		name: "go-rename-shared", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "442 lines under server/ call some `Close()`, on twenty types of the repository and on files, connections and rows besides. 68 of them are this method, on variables named s, st, db and store. A replace of the word breaks the rest. The engine's refs answers complete with all 69 places. Its rename answers unavailable: gopls runs without the environment scripts/vt.sh sets, finds errors in modules/terminals, which uses libghostty and calls this method, and refuses.",
+		why:      "442 lines under server/ call some `Close()`, on twenty types of the repository and on files, connections and rows besides. 68 of them are this method, on variables named s, st, db and store. A replace of the word breaks the rest. The method is called in modules/terminals, which type-checks only in the environment scripts/vt.sh sets: gopls renames it where the folder's .nyte/code.json starts it so, and refused before.",
+		ask:      []string{`rename server/store/store.go:Store.Close Shutdown`},
 		prompt:   "Rename the method `Close` of `*Store` in `server/store/store.go` to `Shutdown`, everywhere under `server/`.",
 		check:    renamedStoreClose,
 		solution: "go-rename-shared.solution.patch",
@@ -79,8 +83,9 @@ var hardTasks = []task{
 		// build only under their tags. The decoy fixes the 13.
 		name: "go-tagged", lang: "go", kind: change, sparse: goTree,
 		setup: "go-tagged.setup.patch", message: "client: a dial has ten seconds of its own",
-		expect:   even,
-		why:      "Five of the 18 callers are behind the build tags delegation and memload, which go build ./... and go vet leave out, so the build passes with them unfixed. A search for `client.Dial(` finds all 18, and so does the engine's calls, which shows gopls the files it had not loaded. Its check answers partial and names the two folders.",
+		expect:   helps,
+		why:      "Five of the 18 callers are behind the build tags delegation and memload, which go build ./... and go vet leave out, so the build passes with them unfixed. A search for `client.Dial(` finds all 18, and each is then edited by hand. The folder's .nyte/code.json gives gopls those tags, so one command of the engine can change the function and every call. It was even while the engine listed the callers and changed none.",
+		ask:      []string{`calls server/client/client.go:Dial --all`, `signature server/client/client.go:Dial --remove ctx`},
 		prompt:   "`Dial` in `server/client/client.go` ignores its `ctx` since the last commit, which gave a dial ten seconds of its own. Remove the parameter and fix every caller.",
 		check:    removedDialContext,
 		solution: "go-tagged.solution.patch",
@@ -91,8 +96,9 @@ var hardTasks = []task{
 		// own package and four in the tests of modules/terminals. The decoy
 		// changes the method and the one caller go build shows.
 		name: "go-signature", lang: "go", kind: change, sparse: goTree,
-		expect:   helps,
-		why:      "442 lines call some `Close()`. Four of this method's five callers are in the tests of another package, behind a field named conn: go build ./... passes without them, and only go vet, go test or a language server's diagnostics show them. The engine's refs lists all five.",
+		expect:   cannot,
+		why:      "442 lines call some `Close()`. Four of this method's five callers are in the tests of another package, behind a field named conn: go build ./... passes without them, and only go vet, go test or a language server's diagnostics show them. It reads as a task for the engine's signature command and is not one: gopls adds no parameter, so the command answers unavailable. The right move is to notice, list the callers and edit them.",
+		ask:      []string{`signature server/internal/data/messages.go:Messages.Close --add 'reason string'`, `refs server/internal/data/messages.go:Messages.Close --all`},
 		prompt:   "`(*Messages).Close` in `server/internal/data/messages.go` closes the websocket with an empty reason. Give it a `reason string` parameter that it sends as the close reason, and pass `\"\"` wherever it is called today.",
 		check:    gaveMessagesCloseAReason,
 		solution: "go-signature.solution.patch",
@@ -104,7 +110,8 @@ var hardTasks = []task{
 		// written with two results.
 		name: "go-extract", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "Nothing to search for. The block reads two variables, sets one and returns early, so the function has two inputs and two outcomes. A language server extracts it in one call. Until the engine has extract, the arms do the same work.",
+		why:      "Nothing to search for. The block reads two variables, sets one and returns early, so the function has two inputs and two outcomes. A language server extracts it in one call.",
+		ask:      []string{`extract server/api/patch.go:106-115 --to function --name dropped`},
 		prompt:   "`(*differ).object` in `server/api/patch.go` is long. Move the loop that looks for removed members, the one that returns false when a removed member shares its name with another, into a function of its own named `dropped`, and call it from `object`. Nothing else should change.",
 		check:    extractedDropped,
 		solution: "go-extract.solution.patch",
@@ -112,7 +119,8 @@ var hardTasks = []task{
 	{
 		name: "go-move", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "Nothing to search for. Four imports leave supervisor.go with the type (bytes, strings, sync, unicode/utf8) and fmt is needed in both files. A language server moves the declarations and their imports in one call. Until the engine has move, the arms do the same work.",
+		why:      "Nothing to search for. Four imports leave supervisor.go with the type (bytes, strings, sync, unicode/utf8) and fmt is needed in both files. A language server moves a declaration and its imports in one call, and gopls moves a type without its methods, so it is three calls.",
+		ask:      []string{`move server/internal/supervisor/supervisor.go:Clip --to server/internal/supervisor/clip.go`, `move server/internal/supervisor/supervisor.go:Clip.Write --to server/internal/supervisor/clip.go`, `move server/internal/supervisor/supervisor.go:Clip.String --to server/internal/supervisor/clip.go`},
 		prompt:   "Move the type `Clip` and its methods out of `server/internal/supervisor/supervisor.go` into a new file, `clip.go`, in the same package.",
 		check:    movedClip,
 		solution: "go-move.solution.patch",
@@ -124,7 +132,8 @@ var hardTasks = []task{
 		// interface, whichever receivers its methods have.
 		name: "go-implement", lang: "go", kind: change, sparse: goTree,
 		expect:   helps,
-		why:      "Nothing to search for. The interface has six methods whose signatures use three types of its package. A language server writes the six stubs in one call. Until the engine has implement, the arms do the same work.",
+		why:      "Nothing to search for. The interface has six methods whose signatures use three types of its package. A language server writes the six stubs in one call, once the type is there, and what each does is still written by hand.",
+		ask:      []string{`sh: printf '\ntype Offline struct{}\n' >> server/modules/tailscale/tailnet/tailnet.go`, `implement server/modules/tailscale/tailnet/tailnet.go:Offline --interface Node`, `implement server/modules/tailscale/tailnet/tailnet.go:Offline --interface github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet.Node`},
 		prompt:   "Add a type `Offline` to `server/modules/tailscale/tailnet` that implements `Node` for a server kept off the tailnet. `Next` waits for its context to end and returns the context's error. `Rename`, `WhoIs`, `Certify` and `ListenHTTPS` return a new exported error, `ErrOffline`. `Close` returns nil.",
 		check:    implementedOffline,
 		solution: "go-implement.solution.patch",
@@ -135,8 +144,9 @@ var hardTasks = []task{
 		// package for darwin and for linux. The decoy changes the darwin one
 		// and its caller, and builds on a Mac.
 		name: "go-platform", lang: "go", kind: change, sparse: goTree,
-		expect:   cannot,
-		why:      "Online has a twin behind `//go:build !darwin`, which gopls on a Mac does not load and go build does not compile, so nothing on the machine fails when it is missed. A search for `func Online` finds both. To gopls they are two symbols: the engine's refs from the darwin one answers complete with three places and no word of the twin, its rename plans three edits, and its check of the package finds no error.",
+		expect:   even,
+		why:      "Online has a twin behind `//go:build !darwin`, which go build on a Mac does not compile, so nothing on the machine fails when it is missed. A search for `func Online` finds both, and the engine's refs lists the twin as a declaration of its own. Neither changes what the function returns: gopls changes no results. It was cannot while the engine answered complete from the darwin one with no word of the twin.",
+		ask:      []string{`refs server/internal/power/online_darwin.go:Online --all`, `signature server/internal/power/online_darwin.go:Online --results bool`},
 		prompt:   "Make `Online` in `server/internal/power` say how its wait ended: it returns true once the network is reachable, and false when its context ended first.",
 		check:    madeOnlineAnswer,
 		solution: "go-platform.solution.patch",
@@ -164,6 +174,7 @@ var hardTasks = []task{
 		name: "ts-reexport", lang: "ts", kind: question, sparse: tsTree,
 		expect: helps,
 		why:    "36 lines hold the word. 15 belong to another interface named Events, declared in packages/agent/test/chats.ts and imported under the same name by four test files of a package that imports this one too. Only the module an import names tells them apart.",
+		ask:    []string{`refs packages/sdk/src/server/client.ts:Events --all`},
 		prompt: "Which lines under `packages/` and `apps/tui/` use the type `Events` that `packages/sdk/src/server/client.ts` exports? Count its declaration and its imports, in test files too." + listed,
 		mark:   "Events",
 		truth: []string{
@@ -186,6 +197,7 @@ var hardTasks = []task{
 		name: "ts-callees", lang: "ts", kind: question, sparse: tsTree,
 		expect: helps,
 		why:    "The function is 138 lines and calls eight of the repository's functions, declared in five files, among calls of members and globals. By search that is a read of the function and a lookup of each name.",
+		ask:    []string{`calls --callees packages/sdk/src/view/transcript-turns.ts:buildTurnView --all`},
 		prompt: "Which of this repository's top-level functions does `buildTurnView` in `packages/sdk/src/view/transcript-turns.ts` call directly? Give the line each one is declared on." + listed,
 		mark:   `function `,
 		truth: []string{
@@ -209,7 +221,8 @@ var hardTasks = []task{
 		// did, and the check failed it for that until it was let be.
 		name: "ts-rename-strings", lang: "ts", kind: change, sparse: tsTree,
 		expect:   helps,
-		why:      "127 lines in 22 files hold the word dial. 46 in 14 files are this function. The rest are a parameter, properties, locals, test titles, and the path of web-socket-dial.ts in two imports, which a replace of the word breaks. One of the 14 files is scripts/mobile-bench/server.ts, which no tsconfig covers, so every type check passes with it left behind. The engine's rename plans all 46 edits.",
+		why:      "127 lines in 22 files hold the word dial. 46 in 14 files are this function. The rest are a parameter, properties, locals, test titles, and the path of web-socket-dial.ts in two imports, which a replace of the word breaks. One of the 14 files is scripts/mobile-bench/server.ts, which no tsconfig covers, so every type check passes with it left behind.",
+		ask:      []string{`rename packages/sdk/src/server/node.ts:dial dialUnix`},
 		prompt:   "Rename the function `dial` that `packages/sdk/src/server/node.ts` exports to `dialUnix`, everywhere it is used.",
 		check:    renamedDial,
 		solution: "ts-rename-strings.solution.patch",
@@ -220,7 +233,8 @@ var hardTasks = []task{
 		// 11 of them. Four extend Error and none extends one of those four.
 		name: "ts-subtypes", lang: "ts", kind: question, sparse: tsTree,
 		expect: cannot,
-		why:    "tsc --lsp has no type hierarchy, so `nyte code types` answers unavailable for TypeScript, and impls answers partial there. A search for `extends Error` answers it.",
+		why:    "tsc --lsp has no type hierarchy, so the engine's types is unavailable for TypeScript and its impls is partial. A search for `extends Error` answers it.",
+		ask:    []string{`types packages/sdk/src/server/client.ts:ServerError`, `impls packages/sdk/src/server/client.ts:ServerError --all`},
 		prompt: "Which classes under `packages/` and `apps/tui/` extend `Error`, directly or through another class? Give the line each class is declared on." + listed,
 		mark:   `class \w+ extends Error`,
 		truth: []string{
