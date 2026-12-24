@@ -1,6 +1,5 @@
 import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
 import {
-  fileUriToRelative,
   languageCall,
   objectRecord,
   parseLocationTargets,
@@ -16,7 +15,7 @@ import type {
   LspPositionRequest,
   WorkspaceEdit,
 } from "./lsp.ts";
-import type { DocumentSymbol, WorkspaceSymbolItem } from "./symbols.ts";
+import type { DocumentSymbol } from "./symbols.ts";
 
 /**
  * What the editor asks a server that has no `code.*` (an API revision before 16), through
@@ -102,45 +101,6 @@ export async function requestDocumentSymbols(
     await languageCall(input, "textDocument/documentSymbol", {
       textDocument: { uri: toFileUri(input.folder, input.path) },
     }),
-  );
-}
-
-export function parseWorkspaceSymbols(
-  raw: unknown,
-  folder: string,
-): readonly WorkspaceSymbolItem[] {
-  if (!Array.isArray(raw)) return [];
-
-  return raw.flatMap((entry) => {
-    if (!objectRecord(entry) || typeof entry["name"] !== "string" || entry["name"] === "") {
-      return [];
-    }
-    const location = entry["location"];
-    if (!objectRecord(location) || typeof location["uri"] !== "string") return [];
-    const path = fileUriToRelative(location["uri"], folder);
-    if (path === undefined) return [];
-    const start = parseRange(location["range"])?.start ?? { line: 0, character: 0 };
-    const rawKind = entry["kind"];
-
-    return [
-      {
-        name: entry["name"],
-        kind: typeof rawKind === "number" ? (SYMBOL_KINDS[rawKind - 1] ?? "variable") : "variable",
-        container: typeof entry["containerName"] === "string" ? entry["containerName"] : "",
-        path,
-        line: start.line + 1,
-        column: start.character + 1,
-      },
-    ];
-  });
-}
-
-export async function requestWorkspaceSymbols(
-  input: LspFileRequest & { readonly query: string },
-): Promise<readonly WorkspaceSymbolItem[]> {
-  return parseWorkspaceSymbols(
-    await languageCall(input, "workspace/symbol", { query: input.query }),
-    input.folder,
   );
 }
 
