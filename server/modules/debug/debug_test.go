@@ -44,7 +44,11 @@ func TestMain(m *testing.M) {
 	}
 	// A row is data: these are all the engine is told of the fake adapter.
 	debug.Adapters = append(debug.Adapters, fakeRows(self)...)
-	os.Exit(m.Run())
+	builds, served := fetchedRows(self)
+	debug.Adapters = append(debug.Adapters, builds...)
+	code := m.Run()
+	served.Close()
+	os.Exit(code)
 }
 
 func tree(t *testing.T, files map[string]string) string {
@@ -438,6 +442,9 @@ func TestASessionNothingAsksAnythingOfEndsAndSoDoesAllItStarted(t *testing.T) {
 	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "fork.fake", "keep": true, "breakpoints": []params{{"path": "fork.fake", "line": 2}}}).Decode[outcome]("")
 	adapter, child := local(t, kept.Session.Stop, "adapter"), local(t, kept.Session.Stop, "child")
 	differ(t, "the sessions there are", sessions(t, owner, nil), []string{kept.Session.ID})
+	// A stop of the server would end it, and server.work says so.
+	debugging := owner.Call("server.work", nil).JSON().Count("debugging", 1)
+	debugging.Equals("debugging.0.session", kept.Session.ID).Equals("debugging.0.target", "fork.fake").Equals("debugging.0.folder", dir)
 
 	app.Clock().Pass(10 * time.Minute)
 	for deadline := time.Now().Add(nytetest.Patience); len(sessions(t, owner, nil)) > 0; runtime.Gosched() {
@@ -584,7 +591,7 @@ func TestAChatHasItsOwnSessionsUpToFourAndTheyEndWhenItsRunDoes(t *testing.T) {
 func TestWhatNoAdapterCanDoIsAnsweredUnavailableWithWhatIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
-		"cart.ts": "export const total = 1\n", "notes.txt": "words\n", "cart.absent": "set a 1\n", "cart.plain": "set a 1\nset a 2\n",
+		"notes.txt": "words\n", "cart.absent": "set a 1\n", "cart.plain": "set a 1\nset a 2\n",
 		"cart.asks": "set a 1\n", "cart.fake": cart, "broken.fake": "# broken: cart.fake:3: no such word\nset a 1\n",
 	})
 	owner := nytetest.New(t).Owner()
@@ -598,10 +605,6 @@ func TestWhatNoAdapterCanDoIsAnsweredUnavailableWithWhatIsMissing(t *testing.T) 
 		return got
 	}
 
-	ts := launch(params{"kind": "program", "path": "cart.ts", "breakpoints": []params{{"path": "cart.ts", "line": 1}}})
-	if ts.Answer.Provider != "js-debug" || !strings.Contains(ts.Answer.Reason, "it asks its client for startDebugging, which Nyte does not do yet") {
-		t.Errorf("a TypeScript file is answered %+v, want what js-debug needs", ts.Answer)
-	}
 	differ(t, "a file no row debugs", strings.SplitN(launch(params{"kind": "program", "path": "notes.txt"}).Answer.Reason, ":", 2)[0], "no debug adapter debugs notes.txt")
 	if err := os.MkdirAll(filepath.Join(dir, "above", "shop"), 0o755); err != nil {
 		t.Fatal(err)
@@ -628,8 +631,8 @@ func TestWhatNoAdapterCanDoIsAnsweredUnavailableWithWhatIsMissing(t *testing.T) 
 	listed := owner.Call("debug.adapters", params{"folder": dir, "path": "cart.absent"}).Decode[[]debug.Row]("adapters")
 	differ(t, "the row for a file", listed, []debug.Row{{Name: "absent", Files: []string{"*.absent"}, State: "missing", Message: "nyte-test-no-such-adapter is not on the PATH of the Nyte server; install the adapter of the test", Launches: []string{"program", "test"}}})
 	all := owner.Call("debug.adapters", params{"folder": dir}).Decode[[]debug.Row]("adapters")
-	if all[0].Name != "dlv" || all[1].Name != "js-debug" || all[1].State == "ready" {
-		t.Errorf("the rows begin %+v, want dlv and js-debug, which can't be used yet", all[:2])
+	if all[0].Name != "dlv" || all[0].Build != nil || all[1].Name != "js-debug" || all[1].Build == nil || all[1].Build.Installed {
+		t.Errorf("the rows begin %+v, want dlv, which Nyte fetches no build of, and js-debug, whose build it has not fetched", all[:2])
 	}
 }
 
