@@ -126,15 +126,15 @@ type pair struct {
 
 func pairs(records []record, in scope, m metric) []pair {
 	type key struct {
-		task string
-		rep  int
+		task, agent string
+		rep         int
 	}
 	arms := map[key]map[string]float64{}
 	for _, r := range records {
 		if !in.has(r) {
 			continue
 		}
-		k := key{r.Task, r.Rep}
+		k := key{r.Task, r.Agent, r.Rep}
 		if arms[k] == nil {
 			arms[k] = map[string]float64{}
 		}

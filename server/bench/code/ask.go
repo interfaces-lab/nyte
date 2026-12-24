@@ -40,7 +40,7 @@ func (b bench) engineArm(ctx context.Context, t task) (taught, func(), error) {
 		confirmed, err = teach(ctx, owner, armEngine, b.homeDir(), b.copyDir())
 	}
 	if err == nil {
-		err = b.installShim()
+		err = b.installShim(shimWhole)
 	}
 	if err != nil {
 		end()

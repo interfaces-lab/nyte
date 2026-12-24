@@ -2,6 +2,8 @@
 
 Compares a coding agent that has Nyte's code engine (`nyte code ...` and the skill that teaches it) with the same agent without it, on 27 tasks in this repository. Guarded behind `-tags codebench` and run manually because trials spend model quota.
 
+`-suite promax` runs the same comparison on 18 Go tasks of a public benchmark, SWE-Bench ProMax: see [PROMAX.md](PROMAX.md). What follows is the suite `nyte`, the default.
+
 ## Arms
 
 - `none`: the agent with the setting `code.skill` off, so nothing tells it of the engine.
@@ -16,7 +18,7 @@ Everything else is the same in both arms, and two things are set up for the engi
 - The copy has the repository's `.nyte/code.json` at its root (`-declared`, by default `HEAD`'s). The pins are older than the file, which starts gopls under `server/scripts/vt.sh` with the build tags that place every Go file, and declares the Go test runner, golangci-lint and oxlint. What it refers to is in the copy at both pins, unchanged since: `server/scripts/vt.sh`, `ghostty-vt.json` and the root's `node_modules/.bin/oxlint`. The file is out of git's sight (`.git/info/exclude`), so it is in no commit an agent reads and in no trial's patch.
 - The copy is a folder the owner trusts (`workspace.trust`), without which the server reads no declaration. A trial waits for `catalog.watch` to say so and records it as `trusted`.
 
-In the `none` arm the declaration does nothing unless the agent runs `nyte code` unasked. The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code`, `nyte test` or `nyte profile`.
+In the `none` arm the declaration does nothing unless the agent runs `nyte code` unasked. The summary prints `CONTAMINATED` for a `none` trial that had the skill listed, read it, or ran `nyte code`, `nyte test`, `nyte debug` or `nyte profile`.
 
 A record also holds `build`, the start of the SHA-256 of the `nyte` binary and the agent beside it, and `declared`, the declaration's blob. A variant holds one of each: a run refuses to add to a variant recorded with another.
 
@@ -77,9 +79,9 @@ A trial's copy never holds `server/bench/code`: its source says what the arms ar
 
 One JSON record per trial: success; `tokens` as the provider reported them through `usage.list` (`input`, `output`, `cache_read`, `cache_write`, `cost`), subagents included; tool `steps`; `seconds` from the prompt to the end of the run; `searches` (grep, rg, ag, ack, find, fd, git grep, and the agent's own search tools); `reads` (the agent's read tool, and cat, head, tail, sed -n and the like on a file); `edits` (the agent's edit tool only, so a change made with sed or a script counts as none); `direct`, the language servers the agent reached without `nyte code` (gopls or `tsc --lsp` in a command, and Claude Code's own LSP tool), which either arm can; `skill_read`, whether a call read the skill's `SKILL.md`; `model`, the name the provider gives the model, because an alias such as `sonnet` moves; and `broken`. A record also holds the answer, the patch and every tool call, so `-rescore` judges it again with no server.
 
-The engine's commands, `nyte code`, `nyte test` and `nyte profile`, are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each of those commands with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
+The engine's commands, `nyte code`, `nyte test`, `nyte debug` and `nyte profile`, are counted by a shim, not from the transcript. A server keeps a folder with one link, `nyte`, first on the `PATH` of everything a chat runs. In both arms the bench replaces that link with a script that runs the same `nyte` and logs each of those commands with its arguments, its exit code and how long it took. A transcript can't say how a command ended once it is piped into `head` or is one of several in a call. A record holds the log as `ran`, and from it:
 
-- `engine`: the commands by the word after `nyte code`, whatever it is, so a new command needs no change here, and `test` and `profile` for `nyte test` and `nyte profile`.
+- `engine`: the commands by the word after `nyte code`, whatever it is, so a new command needs no change here, and `test`, `debug` and `profile` for those commands of `nyte`.
 - `exits`: the same by that word and exit code, as `refs 0`.
 - `complete`, `partial`, `unavailable`: the answers, exit 0, 4 and 5.
 - `found_errors`: exit 3, a `check` that found errors or a test that failed.
@@ -147,7 +149,7 @@ rm -rf ~/nyte-scratch/codebench
 
 That is 27 tasks, 2 arms, 2 models and 3 repetitions: 324 trials, one at a time, in three to five hours. A repetition is whole before the next begins, with every task done by both models in both arms, so a run cut short still pairs what it finished and has every task as often as any other.
 
-`-out` takes a run up where another stopped: the trials the file already holds for the variant are not run again, and a trial that failed as a trial is. Start the same command again after an interrupt, a `-halt` or a provider's limit.
+`-out` takes a run up where another stopped: the trials the file already holds for the variant are not run again, and a trial that failed as a trial is. Start the same command again after an interrupt, a `-halt` or a provider's limit. A run ends at a limit or a lost sign-in by itself, because the next trial would meet it too.
 
 - `-tier base` or `-tier hard` runs one tier, and `-tasks go-refs,ts-key` picks tasks.
 - `-arms none` or `-arms engine` runs one arm. Arms run on different days pair too, when they share a variant and their files are given together: `-summary none.jsonl,engine.jsonl`.

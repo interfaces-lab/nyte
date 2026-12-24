@@ -48,6 +48,8 @@ type record struct {
 	// Error says the trial itself failed, as when the server didn't start or
 	// the provider refused the run. Such a trial is left out of the summaries.
 	Error string `json:"error,omitzero"`
+	// Failure is the kind of error Nyte says failed the run, as quota or auth.
+	Failure string `json:"failure,omitzero"`
 	// Ended is how the agent's run ended: completed, failed, stopped, timeout
 	// or asked, when it stopped to ask the owner something.
 	Ended   string  `json:"ended,omitzero"`
@@ -61,6 +63,10 @@ type record struct {
 	Ran    []ran  `json:"ran,omitzero"`
 	Answer string `json:"answer,omitzero"`
 	Patch  string `json:"patch,omitzero"`
+	// Swe is what a trial of the suite promax holds more.
+	Swe *sweRecord `json:"swe,omitzero"`
+	// windows is the plan's limits when the chat was made.
+	windows map[string]float64
 }
 
 // usage is what the provider reported through runs.append, added up over the
@@ -144,6 +150,11 @@ type bench struct {
 	// build and declared go on every record: the build of nyte the trials
 	// run, and the blob of the .nyte/code.json their copies get.
 	build, declared string
+	// env is what the server's environment has more, and wrap the command it
+	// is started by, as sandbox-exec. Both are for every arm alike.
+	env, wrap []string
+	// watch looks at a trial's run each second and ends it with an error.
+	watch func() error
 }
 
 func (b bench) copyDir() string { return filepath.Join(b.scratch, "copy") }
@@ -167,7 +178,10 @@ func (b bench) leftovers() []string {
 	if err != nil {
 		return nil
 	}
-	return []string{filepath.Join(home, ".claude", "projects", unsafeInSlug.ReplaceAllString(b.copyDir(), "-"))}
+	own := filepath.Join(home, ".claude", "projects", unsafeInSlug.ReplaceAllString(b.copyDir(), "-"))
+	// An agent that worked in a folder of the copy left one for that folder.
+	inside, _ := filepath.Glob(own + "-*")
+	return append(inside, own)
 }
 
 // clear removes everything a trial made. It runs before a trial too, so one
@@ -196,11 +210,13 @@ func (b bench) serve(ctx context.Context) (*client.Client, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd := exec.Command(b.nyte, "server", "run", "--home", b.homeDir()) //nolint:gosec,noctx // The owner names the binary, and stop ends it with SIGTERM, which a context can't send.
+	line := slices.Concat(b.wrap, []string{b.nyte, "server", "run", "--home", b.homeDir()})
+	cmd := exec.Command(line[0], line[1:]...) //nolint:gosec,noctx // The owner names the binary, and stop ends it with SIGTERM, which a context can't send.
 	cmd.Stdout, cmd.Stderr = log, log
 	// WARNING: without this, pnpm 12 installs the workspace into the copy before any script an agent runs there.
 	// TMPDIR is the trial's own, so what an agent leaves in a folder from mktemp goes with the trial.
 	cmd.Env = append(os.Environ(), "pnpm_config_verify_deps_before_run=false", "TMPDIR="+b.tmpDir())
+	cmd.Env = append(cmd.Env, b.env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, nil, errors.Join(err, log.Close())
@@ -269,18 +285,9 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 	if err := makeCopy(ctx, b.repo, t, b.declared, b.copyDir()); err != nil {
 		return failed(err)
 	}
-	there := map[string]bool{}
-	if entries, err := os.ReadDir("/tmp"); err == nil {
-		for _, entry := range entries {
-			there[entry.Name()] = true
-		}
-	}
+	there := inTmpNow()
 	// An agent writes logs and scripts to /tmp by name, whatever its TMPDIR.
-	defer func() {
-		for _, left := range strays(r.Calls, there) {
-			_ = os.RemoveAll(left)
-		}
-	}()
+	defer func() { sweep(r.Calls, there) }()
 	owner, stop, err := b.serve(ctx)
 	if err != nil {
 		return failed(err)
@@ -289,7 +296,7 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 	if r.taught, err = teach(ctx, owner, arm, b.homeDir(), b.copyDir()); err != nil {
 		return failed(err)
 	}
-	if err := b.installShim(); err != nil {
+	if err := b.installShim(shimWhole); err != nil {
 		return failed(err)
 	}
 
@@ -305,7 +312,7 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 	judging, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
 	if t.kind == change {
-		if r.Patch, err = patchOf(judging, b.copyDir()); err != nil {
+		if r.Patch, err = patchOf(judging, b.copyDir(), "HEAD"); err != nil {
 			return failed(err)
 		}
 	}
@@ -314,6 +321,22 @@ func (b bench) trial(ctx context.Context, t task, agent, arm string, rep int) re
 		r.OK = false
 	}
 	return r
+}
+
+func inTmpNow() map[string]bool {
+	there := map[string]bool{}
+	if entries, err := os.ReadDir("/tmp"); err == nil {
+		for _, entry := range entries {
+			there[entry.Name()] = true
+		}
+	}
+	return there
+}
+
+func sweep(calls []call, there map[string]bool) {
+	for _, left := range strays(calls, there) {
+		_ = os.RemoveAll(left)
+	}
 }
 
 var inTmp = regexp.MustCompile(`(?:^|[^\w.-])/(?:private/)?tmp/([\w.+-]+)`)
@@ -342,16 +365,20 @@ func judge(ctx context.Context, t task, dir, answer string) verdict {
 }
 
 // patchOf is everything the agent changed in the copy, new files included,
-// as a patch against the commit the trial began at.
-func patchOf(ctx context.Context, dir string) (string, error) {
+// as a patch against the commit given.
+func patchOf(ctx context.Context, dir, base string) (string, error) {
 	if _, err := benchGit(ctx, dir, "add", "--all"); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "git", "diff", "--cached", "--binary", "HEAD")
+	cmd := exec.CommandContext(ctx, "git", "diff", "--cached", "--binary", base) //nolint:gosec // The bench names the commit.
 	cmd.Dir = dir
 	patch, err := cmd.Output()
 	return string(patch), err
 }
+
+// otherModel is the failure of a trial another model answered than the one
+// asked for.
+const otherModel = "other_model"
 
 func live(status string) bool {
 	return status == "queued" || status == "running" || status == "stopping" || status == "unresponsive"
@@ -402,6 +429,7 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 		}
 	}
 
+	r.windows = limits(ctx, owner)
 	began := time.Now()
 	if err := owner.Call(ctx, "chats.send", map[string]any{"chat": chat, "id": sent, "text": prompt}, nil); err != nil {
 		return err
@@ -429,13 +457,21 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 		default:
 			idle = 0
 		}
-		if r.Ended == "" {
+		var refused error
+		if b.watch != nil {
+			refused = b.watch()
+		}
+		if r.Ended == "" && refused == nil {
 			continue
 		}
 		if going {
 			if err := owner.Call(context.WithoutCancel(ctx), "runs.stop", map[string]any{"chat": chat, "run": s.Runs[len(s.Runs)-1].ID}, nil); err != nil {
 				return err
 			}
+		}
+		if refused != nil {
+			r.Failure = otherModel
+			return refused
 		}
 		break
 	}
@@ -461,6 +497,7 @@ func (b bench) ask(ctx context.Context, owner *client.Client, prompt string, r *
 	// A task too large for the model's context is the agent's failure. Any
 	// other failure is the provider's or the runner's, and no trial at all.
 	if last.Status == "failed" && last.Failure != "context_window" {
+		r.Failure = last.Failure
 		return fmt.Errorf("the run failed (%s): %s", last.Failure, last.Error)
 	}
 
@@ -512,7 +549,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 			if st.Kind != "tool" {
 				continue
 			}
-			made := call{Name: st.Name, Outcome: st.Outcome}
+			made := call{ID: strings.TrimPrefix(st.Key, "call:"), Name: st.Name, Outcome: st.Outcome}
 			made.Command, _ = st.Input["command"].(string)
 			made.Path, _ = st.Input["path"].(string)
 			made.Pattern, _ = st.Input["pattern"].(string)
@@ -528,7 +565,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 					}
 				}
 			}
-			if (strings.Contains(made.Command, "nyte code") || strings.Contains(made.Command, "nyte test")) && st.Result != "" {
+			if slices.ContainsFunc(engineWords, func(word string) bool { return strings.Contains(made.Command, "nyte "+word) }) && st.Result != "" {
 				var result entry
 				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Result}, &result); err != nil {
 					return err
