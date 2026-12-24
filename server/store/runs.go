@@ -73,6 +73,10 @@ type Run struct {
 
 	Compact  *Compaction `json:"-"`
 	External bool        `json:"-"`
+	// Observation is what the server found in the folder after the run ended,
+	// as the JSON chats writes it; empty when it checked nothing. It is the
+	// owner's, and is in nothing an engine is sent.
+	Observation string `json:"-"`
 	// Inner marks the run of a subagent an external agent runs inside itself.
 	Inner bool   `json:"-"`
 	Model *Model `json:"-"`
@@ -238,6 +242,20 @@ func SetRunChanges(ctx context.Context, tx *Tx, run Run, changes Changes) error 
 	return tx.write.SetRunChanges(ctx, db.SetRunChangesParams{ID: run.ID, Changes: string(encoded), Sequence: sequence})
 }
 
+// SetRunObservation saves what was observed after a run as a change to the
+// run: the chat's watchers are sent it, and the chat reads unread.
+func SetRunObservation(ctx context.Context, tx *Tx, run Run, observation string) error {
+	sequence := tx.touch(run.Chat)
+	return tx.write.SetRunObservation(ctx, db.SetRunObservationParams{ID: run.ID, Observation: observation, Sequence: sequence})
+}
+
+// KeepRunObservation saves what was observed after a run without changing
+// the run for anyone who follows it: a read of the chat has it, the chat's
+// watchers are not sent it, and the chat stays read.
+func KeepRunObservation(ctx context.Context, tx *Tx, run id.Run, observation string) error {
+	return tx.write.KeepRunObservation(ctx, db.KeepRunObservationParams{ID: run, Observation: observation})
+}
+
 func runsFrom(rows []db.Run, err error) ([]Run, error) {
 	if err != nil {
 		return nil, err
@@ -262,6 +280,7 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	run := Run{
 		ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status),
 		Error: row.Error, Failure: Failure(row.Failure), Before: row.Before, After: row.After, External: row.External, Inner: row.InnerRun,
+		Observation: row.Observation,
 	}
 	if run.Status == RunStopping && run.Error != "" {
 		run.Status = RunUnresponsive

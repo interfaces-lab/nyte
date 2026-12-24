@@ -116,6 +116,8 @@ type RunView struct {
 	Partial   bool            `json:"partial,omitzero"`
 	Waiting   *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
 	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
+	// Observation is for the owner. No entry holds it, so no engine is sent it.
+	Observation *Observation `json:"observation,omitzero" jsonschema:"what the server found in the folders the run changed, checked once the run had ended; absent while that check is going, when the run changed no file a checker reads, and when observing is off. Send its findings to the agent with runs.send_observation"`
 }
 
 type WaitKind string
@@ -765,6 +767,9 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		view.EndedAt, view.Before, view.After, view.Usage = run.EndedAt, run.Before, run.After, run.Usage
 		if run.Failure == store.FailureQuota {
 			view.ResetsAt = run.ResetsAt
+		}
+		if view.Observation, err = observationOf(run); err != nil {
+			return nil, err
 		}
 
 		if run.Changes != nil {

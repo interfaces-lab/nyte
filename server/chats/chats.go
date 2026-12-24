@@ -58,6 +58,10 @@ type Optional struct {
 	After func(time.Duration) <-chan time.Time
 	// StopJob ends a command an agent left running in a terminal.
 	StopJob func(ctx context.Context, job id.Terminal) error
+	// Ended is told each run that ended after an engine held it, once the
+	// run is saved as ended and its folder's after snapshot is taken. It
+	// must not block: a run's end waits for it.
+	Ended func(Ended)
 }
 
 type Chats struct {
@@ -81,6 +85,7 @@ type Chats struct {
 	// each with its chat. One works on with no run once its run let go of it.
 	harnesses map[string]id.Chat
 	stopJob   func(ctx context.Context, job id.Terminal) error
+	ended     func(Ended)
 	// settling are the runs being saved as ended, which Close waits for: a
 	// stopped one is saved before the snapshot of what it left.
 	settling       sync.WaitGroup
@@ -152,6 +157,7 @@ func New(opts Options) (*Chats, error) {
 		working:        map[id.Run]*working{},
 		harnesses:      map[string]id.Chat{},
 		stopJob:        opts.Optional.StopJob,
+		ended:          opts.Optional.Ended,
 		views:          map[viewKey]*view{},
 		lists:          map[int]*listView{},
 		workingChanged: make(chan struct{}),
@@ -210,6 +216,7 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("runs.attachment", "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now. path is a file part's path, of any entry of the chat or of a message waiting in its inbox; any other path is refused. Only the connection holding the run's claim can read. A file larger than 20 MB is refused.", c.readAttachment),
 		api.Define("runs.take", "Between steps, take the messages steered into the run: they land after the chat's latest entry. While a tool call is open nothing lands, so a call and its result stay together. Returns the entries after the given one on the run's branch, so a retry misses nothing. With wait, waits until steered messages land or the run ends.", c.takeRun),
 		api.Define("runs.finish", "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.", c.finishRun),
+		api.Define("runs.send_observation", "Send what the server found after a run to the chat's agent, as the owner's message. When a run that changed files ends, the server checks the folders it changed, as code.check does, and keeps what it finds with the run as its observation, which turns.watch carries for the owner. Nothing of it reaches an agent by itself: it is in no entry, no tool result and no prompt. This call writes the observation's findings as a message, each on a line as path:line:column and its text, with what was checked and what was not, and sends it as chats.send does with the ID given: on an idle chat it lands and starts a run, and while a run is live it joins that run at its next step. The observation then names the message in sent, and a second call for the same run sends nothing. A run with no observation, or one with nothing new or present in it, is refused as a conflict."+ids, c.sendObservation, api.Repeatable, api.Ordered),
 		c.usageMethod(),
 	}
 }
