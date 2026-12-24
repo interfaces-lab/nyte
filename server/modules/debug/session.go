@@ -295,7 +295,7 @@ func (t *tail) String() string {
 func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 	s := &session{
 		d: d, id: name(), owner: l.chat, row: row, kind: l.kind, folder: l.folder, real: l.folder, at: l.at, dir: l.dir,
-		tree:   tree.Tree{Tag: uuid.NewV7().String()},
+		tree:  tree.Tree{Tag: uuid.NewV7().String()},
 		begun: make(chan struct{}), exited: make(chan struct{}), gone: make(chan struct{}),
 		status: Starting, output: &supervisor.Clip{Head: outputHead, Tail: outputTail}, changed: make(chan struct{}),
 		numbers: map[thread]int{}, partly: map[string]string{}, bins: l.ran.bins, stops: l.stops, anyway: l.anyway, idle: l.idle,
@@ -2322,11 +2322,19 @@ func (s *session) leave() {
 	if len(parts) == 0 || over && s.row.Reach == Serves {
 		return
 	}
+	// Writing to an adapter that has stopped reading goes on until the
+	// connection is closed.
+	late := make(chan struct{})
+	closing := time.AfterFunc(stopWithin, func() {
+		_ = parts[0].to.Close()
+		close(late)
+	})
+	defer closing.Stop()
 	answer, err := parts[0].ask("disconnect", map[string]any{"terminateDebuggee": true})
 	if err != nil {
 		return
 	}
-	for late := time.After(stopWithin); ; {
+	for {
 		s.mu.Lock()
 		changed := s.changed
 		done := len(s.parts) > 1 && !slices.ContainsFunc(s.parts[1:], func(p *part) bool { return !p.over })
