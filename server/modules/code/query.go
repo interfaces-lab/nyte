@@ -737,9 +737,15 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 	}
 	// A name path no outline has may name what is declared outside the
 	// folder, or name a symbol with more than its outline does.
-	var several []string
+	var (
+		several []string
+		passed  bool
+	)
 	if len(exact) == 0 && path == "" {
 		t, written, err := q.written(name, want)
+		if t == nil && written == nil && err == nil && len(want) > 1 {
+			t, written, passed, err = q.member(want)
+		}
 		if t != nil || err != nil {
 			return t, nil, err
 		}
@@ -751,6 +757,9 @@ func (q *query) target(p symbolParams) (*target, *Answer, error) {
 			return nil, nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s is written for %d symbols; address one by the path, line and column of a place it is written:\n%s%s", name, len(several), strings.Join(several, "\n"), q.unread())}
 		}
 		message := fmt.Sprintf("no symbol is named %s in %s", name, within)
+		if passed {
+			message += fmt.Sprintf(", and not every place .%s is written was asked about: address it by the path, line and column of one", last)
+		}
 		if inside := slices.DeleteFunc(found, func(s symbol) bool { return !near(s) }); len(inside) > 0 {
 			message += fmt.Sprintf(". Named %s inside something else:\n%s", last, q.describe(inside))
 		}
