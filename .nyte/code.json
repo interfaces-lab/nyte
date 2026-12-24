@@ -73,5 +73,11 @@
         "gofumpt": true
       }
     }
+  },
+  "adapters": {
+    "dlv": {
+      "wrap": ["sh", "{folder}/server/scripts/vt.sh"],
+      "launch": { "buildFlags": ["-tags=ts_omit_peerapiserver"] }
+    }
   }
 }
