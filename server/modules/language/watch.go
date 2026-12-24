@@ -66,6 +66,7 @@ func (in *instance) register(params jsontext.Value) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	for _, r := range p.Registrations {
+		in.dynamic[r.ID] = r.Method
 		if r.Method != "workspace/didChangeWatchedFiles" {
 			continue
 		}
@@ -103,6 +104,7 @@ func (in *instance) unregister(params jsontext.Value) {
 	defer in.mu.Unlock()
 	for _, r := range p.Unregisterations {
 		delete(in.watchers, r.ID)
+		delete(in.dynamic, r.ID)
 	}
 }
 

@@ -371,7 +371,7 @@ func (l *Language) hold(s *server, argv []string, root string, t target, policy 
 	}
 	if in == nil {
 		in = launch(l.ctx, s, argv, root, t.folder, l.files, l.trees)
-		l.running[k] = in
+		in.key, l.running[k] = k, in
 	}
 	return in, l.keep(k, in, path), nil
 }
@@ -447,9 +447,12 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	var (
 		s            *server
 		argv, wanted []string
-		root         string
+		root, first  string
 	)
 	for each := range t.servers() {
+		if first == "" {
+			first = each.name
+		}
 		root = t.root(each)
 		if found, ok := each.find(t, root); ok {
 			s, argv = each, found
@@ -459,9 +462,9 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	}
 	switch {
 	case s == nil && wanted == nil:
-		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}
+		return nil, nil, &UnservedError{State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}}
 	case s == nil:
-		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}
+		return nil, nil, &UnservedError{Server: first, State: StateMissing, err: &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}}
 	}
 	if in, release, err = l.hold(s, argv, root, t, restartFailed); err != nil {
 		return nil, nil, err
@@ -474,7 +477,7 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	}
 	if state, message := in.status(); state == StateFailed {
 		release()
-		return nil, nil, fmt.Errorf("%s failed: %s", s.name, message)
+		return nil, nil, &UnservedError{Server: s.name, State: StateFailed, err: fmt.Errorf("%s failed: %s", s.name, message)}
 	}
 	return in, release, nil
 }

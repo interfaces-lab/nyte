@@ -102,6 +102,7 @@ var capabilities = jsontext.Value(`{
 
 type instance struct {
 	server       *server
+	key          key
 	root, folder string
 	files        *workspace.Workspace
 	cmd          *exec.Cmd
@@ -109,6 +110,7 @@ type instance struct {
 	trees        *tree.Ledger
 
 	ready, done          chan struct{}
+	offered              jsontext.Value
 	pulling, incremental bool
 	legend               legend
 	renames              renames
@@ -134,6 +136,7 @@ type instance struct {
 	working   []work
 	worked    *Progress
 	watchers  map[string][]watcher
+	dynamic   map[string]string
 	unwatch   func()
 	unwatched bool
 }
@@ -199,6 +202,7 @@ func launch(ctx context.Context, s *server, argv []string, root, folder string, 
 		holds:     map[string]int{},
 		refreshed: make(chan struct{}),
 		watchers:  map[string][]watcher{},
+		dynamic:   map[string]string{},
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
 	in.cmd.Dir = root
@@ -261,26 +265,30 @@ func (in *instance) initialize(ctx context.Context) {
 		InitializationOptions: in.server.options,
 	})
 	var answer struct {
-		Capabilities struct {
-			TextDocumentSync       jsontext.Value `json:"textDocumentSync"`
-			DiagnosticProvider     jsontext.Value `json:"diagnosticProvider"`
-			SemanticTokensProvider struct {
-				Legend legend `json:"legend"`
-			} `json:"semanticTokensProvider"`
-			Workspace struct {
-				FileOperations struct {
-					WillRename struct {
-						Filters []fileFilter `json:"filters"`
-					} `json:"willRename"`
-					DidRename struct {
-						Filters []fileFilter `json:"filters"`
-					} `json:"didRename"`
-				} `json:"fileOperations"`
-			} `json:"workspace"`
-		} `json:"capabilities"`
+		Capabilities jsontext.Value `json:"capabilities"`
+	}
+	var offered struct {
+		TextDocumentSync       jsontext.Value `json:"textDocumentSync"`
+		DiagnosticProvider     jsontext.Value `json:"diagnosticProvider"`
+		SemanticTokensProvider struct {
+			Legend legend `json:"legend"`
+		} `json:"semanticTokensProvider"`
+		Workspace struct {
+			FileOperations struct {
+				WillRename struct {
+					Filters []fileFilter `json:"filters"`
+				} `json:"willRename"`
+				DidRename struct {
+					Filters []fileFilter `json:"filters"`
+				} `json:"didRename"`
+			} `json:"fileOperations"`
+		} `json:"workspace"`
 	}
 	if err == nil {
-		if err = json.Unmarshal(result, &answer); err != nil {
+		if err = json.Unmarshal(result, &answer); err == nil && len(answer.Capabilities) > 0 {
+			err = json.Unmarshal(answer.Capabilities, &offered)
+		}
+		if err != nil {
 			err = fmt.Errorf("initialize answered %w", err)
 		}
 	}
@@ -302,16 +310,17 @@ func (in *instance) initialize(ctx context.Context) {
 		return
 	}
 
-	in.pulling = len(answer.Capabilities.DiagnosticProvider) > 0 && !bytes.Equal(answer.Capabilities.DiagnosticProvider, []byte("null"))
-	in.legend = answer.Capabilities.SemanticTokensProvider.Legend
-	moves := answer.Capabilities.Workspace.FileOperations
+	in.offered = answer.Capabilities
+	in.pulling = len(offered.DiagnosticProvider) > 0 && !bytes.Equal(offered.DiagnosticProvider, []byte("null"))
+	in.legend = offered.SemanticTokensProvider.Legend
+	moves := offered.Workspace.FileOperations
 	in.renames = renames{will: compileFilters(moves.WillRename.Filters), did: compileFilters(moves.DidRename.Filters)}
 	// textDocumentSync is a TextDocumentSyncKind, or options whose change is one.
 	var sync struct {
 		Change int `json:"change"`
 	}
-	if json.Unmarshal(answer.Capabilities.TextDocumentSync, &sync.Change) != nil {
-		_ = json.Unmarshal(answer.Capabilities.TextDocumentSync, &sync)
+	if json.Unmarshal(offered.TextDocumentSync, &sync.Change) != nil {
+		_ = json.Unmarshal(offered.TextDocumentSync, &sync)
 	}
 	in.incremental = sync.Change == incrementalSync
 
@@ -558,20 +567,27 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 		}
 	}
 
+	return changed, in.tidy()
+}
+
+// tidy closes, in the server, the files it was shown that nothing holds any
+// more and no editor has open.
+func (in *instance) tidy() error {
+	open := in.files.Open(in.root)
 	in.mu.Lock()
 	var closing []string
 	for path := range in.shown {
-		if path != rel && in.holds[path] == 0 && !slices.Contains(open, path) {
+		if in.holds[path] == 0 && !slices.Contains(open, path) {
 			closing = append(closing, path)
 		}
 	}
 	in.mu.Unlock()
 	for _, path := range closing {
 		if err := in.hide(path); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return changed, nil
+	return nil
 }
 
 func (in *instance) hide(path string) error {
