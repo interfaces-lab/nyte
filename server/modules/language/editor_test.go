@@ -106,6 +106,15 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 		Equals("result.asked.0.hints.assignVariableTypes", true).
 		Equals("result.initialize.initializationOptions.hints.compositeLiteralFields", true).
 		Equals("result.pushed", nil)
+
+	// A server is told what its row adds beside what every server is told:
+	// gopls that the client answers a question that takes a file or a name
+	// it looks up, and no other kind, and to offer to move a declaration.
+	gopls.Equals("result.initialize.capabilities.experimental.interactiveResolve.inputTypes", []string{"file", "lazyEnum"}).
+		Equals("result.initialize.capabilities.textDocument.codeAction.dataSupport", true).
+		Equals("result.initialize.initializationOptions.moveDeclaration", true).
+		Equals("result.asked.0.moveDeclaration", true)
+	started.Missing("result.initialize.capabilities.experimental")
 }
 
 func TestAnEditAServerSendsLandsInTheTextEditorsShareAndOnDisk(t *testing.T) {
