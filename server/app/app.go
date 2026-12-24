@@ -35,6 +35,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/tailscale"
 	"github.com/interfaces-lab/nyte/server/modules/tailscale/tailnet"
 	"github.com/interfaces-lab/nyte/server/modules/terminals"
+	"github.com/interfaces-lab/nyte/server/modules/tests"
 	"github.com/interfaces-lab/nyte/server/modules/workspaces"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -111,6 +112,7 @@ type services struct {
 	settings   *settings.Settings
 	tailscale  *tailscale.Node
 	terminals  *terminals.Terminals
+	tests      *tests.Tests
 	workspaces *workspaces.Workspaces
 
 	readMemory func() Memory
@@ -252,6 +254,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
 	a.language = language.New(a.files, a.Trees)
 	a.code = code.New(a.files, a.language, opts.After)
+	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -368,6 +371,7 @@ func Manifest() api.Manifest {
 		settings:   settings.New(nil, builtIn, builtInSections),
 		tailscale:  tailscale.New(tailscale.Options{}),
 		terminals:  terminals.New(nil, nil, nil, "", agentenv.Env{}, nil),
+		tests:      tests.New(nil, nil, agentenv.Env{}, nil),
 		workspaces: workspaces.New(nil, ""),
 	}
 	s.extensions = extensions.New(nil, s.settings, nil)
@@ -486,6 +490,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		s.terminals.Methods(),
 		s.language.Methods(),
 		s.code.Methods(),
+		s.tests.Methods(),
 		s.tailscale.Methods(),
 		s.resources.Methods(),
 		s.workspaces.Methods(),

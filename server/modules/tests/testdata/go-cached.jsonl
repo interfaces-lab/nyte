@@ -1,0 +1,25 @@
+{"Time":"2026-12-24T05:17:45.574574-05:00","Action":"start","Package":"example.com/pass"}
+{"Time":"2026-12-24T05:17:45.5747-05:00","Action":"run","Package":"example.com/pass","Test":"TestAdd"}
+{"Time":"2026-12-24T05:17:45.574707-05:00","Action":"output","Package":"example.com/pass","Test":"TestAdd","Output":"=== RUN   TestAdd\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574722-05:00","Action":"output","Package":"example.com/pass","Test":"TestAdd","Output":"--- PASS: TestAdd (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574728-05:00","Action":"pass","Package":"example.com/pass","Test":"TestAdd","Elapsed":0}
+{"Time":"2026-12-24T05:17:45.574735-05:00","Action":"run","Package":"example.com/pass","Test":"TestSkipped"}
+{"Time":"2026-12-24T05:17:45.574739-05:00","Action":"output","Package":"example.com/pass","Test":"TestSkipped","Output":"=== RUN   TestSkipped\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574742-05:00","Action":"output","Package":"example.com/pass","Test":"TestSkipped","Output":"    a_test.go:12: not today\n"}
+{"Time":"2026-12-24T05:17:45.574746-05:00","Action":"output","Package":"example.com/pass","Test":"TestSkipped","Output":"--- SKIP: TestSkipped (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574749-05:00","Action":"skip","Package":"example.com/pass","Test":"TestSkipped","Elapsed":0}
+{"Time":"2026-12-24T05:17:45.574752-05:00","Action":"run","Package":"example.com/pass","Test":"TestSub"}
+{"Time":"2026-12-24T05:17:45.574754-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub","Output":"=== RUN   TestSub\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574758-05:00","Action":"run","Package":"example.com/pass","Test":"TestSub/one"}
+{"Time":"2026-12-24T05:17:45.574761-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub/one","Output":"=== RUN   TestSub/one\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574764-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub/one","Output":"--- PASS: TestSub/one (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574767-05:00","Action":"pass","Package":"example.com/pass","Test":"TestSub/one","Elapsed":0}
+{"Time":"2026-12-24T05:17:45.57477-05:00","Action":"run","Package":"example.com/pass","Test":"TestSub/two"}
+{"Time":"2026-12-24T05:17:45.574772-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub/two","Output":"=== RUN   TestSub/two\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574775-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub/two","Output":"--- PASS: TestSub/two (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574778-05:00","Action":"pass","Package":"example.com/pass","Test":"TestSub/two","Elapsed":0}
+{"Time":"2026-12-24T05:17:45.574781-05:00","Action":"output","Package":"example.com/pass","Test":"TestSub","Output":"--- PASS: TestSub (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574783-05:00","Action":"pass","Package":"example.com/pass","Test":"TestSub","Elapsed":0}
+{"Time":"2026-12-24T05:17:45.574786-05:00","Action":"output","Package":"example.com/pass","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-24T05:17:45.574789-05:00","Action":"output","Package":"example.com/pass","Output":"ok  \texample.com/pass\t(cached)\n"}
+{"Time":"2026-12-24T05:17:45.574793-05:00","Action":"pass","Package":"example.com/pass","Elapsed":0}

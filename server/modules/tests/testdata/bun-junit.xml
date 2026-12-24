@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="6" assertions="4" failures="2" skipped="1" time="0.052143">
+  <testsuite name="test/calc.test.ts" file="test/calc.test.ts" tests="5" assertions="3" failures="2" skipped="1" time="0.026248" hostname="host" timestamp="2026-12-24T10:08:19.649Z">
+    <testsuite name="calc" file="test/calc.test.ts" line="4" tests="4" assertions="2" failures="2" skipped="1" time="0.006" hostname="host" timestamp="2026-12-24T10:08:19.649Z">
+      <testcase name="adds" classname="calc" time="0.000033" file="test/calc.test.ts" line="5" assertions="1" />
+      <testcase name="compares wrongly" classname="calc" time="0.006499" file="test/calc.test.ts" line="8" assertions="1">
+        <failure type="AssertionError" message="expect(received).toEqual(expected)&#10;&#10;  {&#10;-   &quot;a&quot;: 2,&#10;+   &quot;a&quot;: 1,&#10;    &quot;b&quot;: [&#10;      1,&#10;      2,&#10;    ],&#10;  }&#10;&#10;- Expected  - 1&#10;+ Received  + 1&#10;">AssertionError: expect(received).toEqual(expected)&#10;&#10;  {&#10;-   &quot;a&quot;: 2,&#10;+   &quot;a&quot;: 1,&#10;    &quot;b&quot;: [&#10;      1,&#10;      2,&#10;    ],&#10;  }&#10;&#10;- Expected  - 1&#10;+ Received  + 1&#10;&#10;      at test/calc.test.ts:9:33&#10;</failure>
+      </testcase>
+      <testcase name="is skipped" classname="calc" time="0" file="test/calc.test.ts" line="11" assertions="0">
+        <skipped />
+      </testcase>
+      <testsuite name="nested &lt;deep&gt;" file="test/calc.test.ts" line="12" tests="1" assertions="0" failures="1" skipped="0" time="0" hostname="host" timestamp="2026-12-24T10:08:19.649Z">
+        <testcase name="throws &amp; fails" classname="nested &lt;deep&gt; &gt; calc" time="0.00028" file="test/calc.test.ts" line="13" assertions="0">
+          <failure type="Error" message="boom &quot;quoted&quot;">Error: boom &quot;quoted&quot;&#10;      at test/calc.test.ts:14:38&#10;</failure>
+        </testcase>
+      </testsuite>
+    </testsuite>
+    <testcase name="top level passes" classname="" time="0.00001" file="test/calc.test.ts" line="19" assertions="1" />
+  </testsuite>
+  <testsuite name="test/ok.test.ts" file="test/ok.test.ts" tests="1" assertions="1" failures="0" skipped="0" time="0.000137" hostname="host" timestamp="2026-12-24T10:08:19.675Z">
+    <testcase name="fine" classname="" time="0.000004" file="test/ok.test.ts" line="3" assertions="1" />
+  </testsuite>
+</testsuites>

@@ -1,0 +1,7 @@
+mode: set
+example.com/goref/price.go:7.2,8.18 2 1
+example.com/goref/price.go:9.3,10.1 1 1
+example.com/goref/price.go:11.2,11.15 1 1
+example.com/goref/price.go:12.3,13.1 1 0
+example.com/goref/price.go:14.2,14.33 1 1
+example.com/goref/price.go:17.21,17.58 1 0

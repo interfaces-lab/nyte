@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="6" failures="2" errors="0" time="0.005465875">
+    <testsuite name="test/calc.test.ts" timestamp="2026-12-24T10:07:35.391Z" hostname="host" tests="5" failures="2" errors="0" skipped="1" time="0.004353625">
+        <testcase classname="test/calc.test.ts" name="calc &gt; adds" time="0.000649625">
+        </testcase>
+        <testcase classname="test/calc.test.ts" name="calc &gt; subtracts wrongly" time="0.002776084">
+            <failure message="expected { a: 1, b: [ 1, 2 ] } to deeply equal { a: 2, b: [ 1, 2 ] }" type="AssertionError">
+AssertionError: expected { a: 1, b: [ 1, 2 ] } to deeply equal { a: 2, b: [ 1, 2 ] }
+
+- Expected
++ Received
+
+  {
+-   &quot;a&quot;: 2,
++   &quot;a&quot;: 1,
+    &quot;b&quot;: [
+      1,
+      2,
+    ],
+  }
+
+ ❯ test/calc.test.ts:8:33
+            </failure>
+        </testcase>
+        <testcase classname="test/calc.test.ts" name="calc &gt; is skipped" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="test/calc.test.ts" name="calc &gt; nested &lt;deep&gt; &gt; throws &amp; fails" time="0.00025925">
+            <failure message="boom &quot;quoted&quot;" type="Error">
+Error: boom &quot;quoted&quot;
+ ❯ test/calc.test.ts:13:13
+            </failure>
+        </testcase>
+        <testcase classname="test/calc.test.ts" name="top level passes" time="0.000069375">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/ok.test.ts" timestamp="2026-12-24T10:07:35.393Z" hostname="host" tests="1" failures="0" errors="0" skipped="0" time="0.00111225">
+        <testcase classname="test/ok.test.ts" name="fine" time="0.000648709">
+        </testcase>
+    </testsuite>
+</testsuites>

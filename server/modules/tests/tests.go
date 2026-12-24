@@ -1,0 +1,697 @@
+// Package tests runs the tests of a folder for agents, the CLI and the editor
+// alike, and reads what their runners report: which tests failed, where and
+// with what, how many did not, and which lines no test ran. It has no code
+// for any one runner. A runner is a row of data, a Runner, and what it writes
+// is read by the reader for its format. Every answer ends by saying how much
+// of what was asked ran and was read.
+package tests
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/internal/abs"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
+	"github.com/interfaces-lab/nyte/server/internal/supervisor"
+	"github.com/interfaces-lab/nyte/server/internal/tree"
+	"github.com/interfaces-lab/nyte/server/modules/code"
+	"github.com/interfaces-lab/nyte/server/workspace"
+)
+
+const (
+	// runWithin is how long a call's commands may take together when it
+	// names no timeout: as long as go test gives one package.
+	runWithin = 10 * time.Minute
+	// messageLines and lineBytes bound what a failure says unless all of it
+	// is asked for, and wholeBytes what it says then.
+	messageLines = 12
+	lineBytes    = 400
+	wholeBytes   = 64 << 10
+	// outputLines is how much of the end of a command's output an answer
+	// has, for a run whose results it could not read.
+	outputLines = 20
+)
+
+var errTimedOut = errors.New("the tests timed out")
+
+type Tests struct {
+	files *workspace.Workspace
+	trees *tree.Ledger
+	env   agentenv.Env
+	after func(time.Duration) <-chan time.Time
+}
+
+// New makes the runner of tests. A command it starts is in trees, so that it
+// ends with the call and with the server, and gets env, as a chat's shell
+// command does. after is how it waits; time.After when nil.
+func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time) *Tests {
+	if after == nil {
+		after = time.After
+	}
+	return &Tests{files: files, trees: trees, env: env, after: after}
+}
+
+type Outcome string
+
+const (
+	Passed  Outcome = "passed"
+	Failed  Outcome = "failed"
+	Skipped Outcome = "skipped"
+)
+
+func (Outcome) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{Passed, Failed, Skipped}}
+}
+
+type Kind string
+
+const (
+	// Test is a test that failed, Build a package whose tests did not
+	// compile, and Ran a suite that failed outside any test.
+	Test  Kind = "test"
+	Build Kind = "build"
+	Ran   Kind = "run"
+)
+
+func (Kind) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{Test, Build, Ran}}
+}
+
+type Failure struct {
+	Path    string `json:"path" jsonschema:"relative to folder, with slashes; the file of the place, else the test's file or its suite's folder"`
+	Line    int    `json:"line,omitzero" jsonschema:"counted from 1; absent when the runner gives no place"`
+	Column  int    `json:"column,omitzero" jsonschema:"counted from 1; absent when the runner gives none"`
+	Kind    Kind   `json:"kind" jsonschema:"test: a test failed. build: the tests of a package did not compile. run: a suite failed outside any test, as a file that did not load does"`
+	Name    string `json:"name,omitzero" jsonschema:"the test, as its runner names it; absent for build and run"`
+	Suite   string `json:"suite,omitzero" jsonschema:"what the runner groups the test in, as a path relative to folder: a Go package's folder, a test file"`
+	Message string `json:"message" jsonschema:"what the runner wrote about the failure, as its reader takes it"`
+	Cut     int    `json:"cut,omitzero" jsonschema:"how many lines the runner wrote beyond message; full gives them"`
+}
+
+type Counts struct {
+	Passed  int `json:"passed"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
+}
+
+type Listed struct {
+	Suite   string  `json:"suite,omitzero"`
+	Name    string  `json:"name"`
+	Outcome Outcome `json:"outcome"`
+}
+
+type Suite struct {
+	Name   string `json:"name" jsonschema:"a path relative to folder: a Go package's folder, a test file"`
+	Counts Counts `json:"counts"`
+	Cached bool   `json:"cached,omitzero" jsonschema:"the runner took the suite's results from its cache"`
+}
+
+type Wider struct {
+	Path string `json:"path" jsonschema:"a path asked for"`
+	Ran  string `json:"ran" jsonschema:"what ran for it, in a few words"`
+}
+
+type Run struct {
+	Runner  string  `json:"runner" jsonschema:"the name of the row that ran"`
+	Folder  string  `json:"folder" jsonschema:"the package it ran in, relative to folder"`
+	Command string  `json:"command" jsonschema:"the shell text that ran there; {tmp} stands for a folder made for the run and removed after it"`
+	Paths   string  `json:"paths,omitzero" jsonschema:"what of the package the command names; absent when the runner chooses"`
+	Wider   []Wider `json:"wider,omitzero" jsonschema:"the paths asked for that the runner ran more than"`
+	Reader  string  `json:"reader,omitzero" jsonschema:"the format its results were read as; absent when the row has no reader"`
+	Exit    int     `json:"exit" jsonschema:"the command's exit code, or 128 and the signal that ended it"`
+	Stopped bool    `json:"stopped,omitzero" jsonschema:"the command was ended when the time ran out"`
+	Counts  Counts  `json:"counts"`
+	Suites  []Suite `json:"suites,omitzero" jsonschema:"the suites that have a test, sorted by name"`
+	Output  string  `json:"output,omitzero" jsonschema:"the end of what the command printed, when its results could not be read or do not say why it failed"`
+	Cut     int     `json:"cut,omitzero" jsonschema:"how many lines it printed before output"`
+	Elapsed int     `json:"elapsed_ms" jsonschema:"how long the command took; the one thing that differs between two runs of the same tests"`
+}
+
+type Covered struct {
+	Path    string `json:"path" jsonschema:"a file, relative to folder"`
+	Covered int    `json:"covered"`
+	Total   int    `json:"total"`
+	Unit    string `json:"unit" jsonschema:"what is counted: statements or lines"`
+}
+
+type Range struct {
+	Line int `json:"line" jsonschema:"the first line, counted from 1"`
+	End  int `json:"end" jsonschema:"the last line"`
+}
+
+type (
+	runParams struct {
+		api.Object
+		Folder    abs.Path  `json:"folder"`
+		Paths     []string  `json:"paths,omitzero" jsonschema:"files and folders relative to folder; the whole folder when absent"`
+		Run       string    `json:"run,omitzero" jsonschema:"run the tests whose name matches, written as the runner takes it"`
+		Cover     bool      `json:"cover,omitzero" jsonschema:"measure which statements or lines the tests ran"`
+		Uncovered string    `json:"uncovered,omitzero" jsonschema:"a file relative to folder: list the lines of it no test ran"`
+		Fresh     bool      `json:"fresh,omitzero" jsonschema:"take no result from a runner's cache"`
+		Full      bool      `json:"full,omitzero" jsonschema:"give all a runner wrote about each failure"`
+		List      []Outcome `json:"list,omitzero" jsonschema:"list the tests that ended so in tests"`
+		Timeout   int       `json:"timeout,omitzero" jsonschema:"seconds the commands may take together; 600 when absent"`
+	}
+	runResult struct {
+		api.Object
+		Failures  []Failure   `json:"failures"`
+		Tests     []Listed    `json:"tests,omitzero"`
+		Counts    Counts      `json:"counts"`
+		Runs      []Run       `json:"runs"`
+		Unserved  []string    `json:"unserved,omitzero"`
+		Coverage  []Covered   `json:"coverage,omitzero"`
+		Uncovered []Range     `json:"uncovered,omitzero"`
+		Answer    code.Answer `json:"answer"`
+	}
+)
+
+func (t *Tests) Methods() []api.Method {
+	return []api.Method{
+		api.Define("tests.run", "Run the tests of files and folders, and read what their runners report. Nothing runs unless this is called, and nothing runs that paths does not name. folder is an absolute path, and paths are files and folders relative to it: the whole folder when there are none, and one that is not there is not_found."+
+			" A runner is a row of data: the file that marks a package, such as go.mod or package.json, what that file must say, the command to run, how a path is written for it, and the format its results are read in. The rows are go, for a folder with go.mod, which runs go test -json; vitest, bun and node, for a folder whose package.json has a test script that is vitest --run, bun test or node --test with its files, each run with a reporter added that writes JUnit XML or TAP to a file; and script, for any other test script, which runs it as it is written and has no reader."+
+			" A folder asked for runs every package at or under it, among the files git doesn't ignore, each by the first row that serves it, and, when it is inside a package, that package for the folder alone. A file runs the nearest package at or above it. What is written for the runner is in the run's paths: for go a folder is ./folder/... and a file is the package in its folder, since go test runs no less, which wider says. A runner with no way to write a folder or a file runs its whole package, and wider says so. run selects tests by name, passed as the runner takes it: go -run, vitest and bun -t, node --test-name-pattern. fresh takes no result from a cache: go test gets -count=1, and the other runners keep none."+
+			" Each command is run by /bin/sh in its package's folder, one after another in the order of their folders, with the environment a chat's shell command gets and the row's folder of programs, such as node_modules/.bin, before the PATH. It is a process tree of the server: when the call is canceled, or the commands together take longer than timeout, everything it started is ended."+
+			" failures has a row for each test that failed, sorted by path, line and name: its name, the suite it is in, its message, and its place, which is where the runner says the failure was reported, else where the test is, else its file or its suite's folder without a line. A package whose tests did not compile has rows of kind build, one for each error the compiler wrote, and a suite that failed outside any test, as a file that did not load does, has one of kind run. message is what the runner wrote about the failure, without its empty lines, up to 12 lines of up to 400 bytes, and cut counts the lines beyond it; with full it is all of it, up to 64 KiB. Of the trace of a Go panic, message keeps the panic and the calls in the folder unless full is given, and cut counts the rest. counts counts the tests that passed, failed and were skipped in every run, and each run and each of its suites has its own. A test that only groups other tests is not counted, unless it failed and none of them did. tests lists the tests that ended as list names, sorted by suite and name."+
+			" runs has one row for each command, sorted by folder: the runner, the package, the command, its exit code, its counts, its suites, and how many of those the runner answered from its cache, which go test does for a package nothing changed in. unserved names the packages under the paths that no row serves, such as a package.json with no test script. A row with no reader, and a run whose report can't be read or names no failure though the command failed, have the end of what the command printed in output, and make the answer partial. So does a path no runner serves, a runner that is not installed, a script that is left out because the packages under it ran, and a run the timeout ended, whose row has what was read until then."+
+			" With cover each runner is asked to measure coverage, and coverage has a row for each file it measured, sorted by path: how many of its statements, or of its lines where the runner counts those, the tests ran. go test writes a profile of statements; bun and node write lcov, which counts lines. A package whose runner has no coverage, or lacks what it needs for it, as vitest does without @vitest/coverage-v8 or @vitest/coverage-istanbul installed, is not run, and unchecked says why. uncovered names a file: its lines that no test ran are listed in uncovered, as ranges in order, and coverage is measured as with cover. When no paths are given with it, the tests of the file's folder run."+
+			" answer ends the result. It is complete when every package the paths name ran to its end and its results were read; partial when unchecked lists what did not run or was not read; and unavailable, with no rows, when nothing ran, for the reason given. unchecked names each by a path relative to folder, a path asked for or the folder of a package, with why, and has them for an unavailable answer too. A test that failed does not make an answer partial: failures has it. provider is the runner, when one row ran everything, and checked counts the tests read. The same call on the same files gives the same result, apart from elapsed_ms and from a runner's cache, which answers the second call.",
+			t.run),
+	}
+}
+
+// asking is one call: what was asked and what is answered so far.
+type asking struct {
+	tests  *Tests
+	folder string
+	p      runParams
+	gaps   []code.Unchecked
+	result runResult
+	// measured says the file whose missed lines were asked for was measured.
+	measured bool
+}
+
+func (a *asking) gap(what, why string) {
+	a.gaps = append(a.gaps, code.Unchecked{What: what, Why: why})
+}
+
+// shown is a path as an answer gives it: relative to the folder, with
+// slashes, or absolute when it is outside.
+func (a *asking) shown(file string) string {
+	if rel, err := filepath.Rel(a.folder, file); err == nil && filepath.IsLocal(rel) {
+		return filepath.ToSlash(rel)
+	}
+	return file
+}
+
+func count(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
+}
+
+func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, error) {
+	a := &asking{tests: t, folder: string(p.Folder), p: p}
+	if p.Uncovered != "" {
+		if !filepath.IsLocal(p.Uncovered) {
+			return runResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("uncovered is %q; give a file inside the folder", p.Uncovered)}
+		}
+		a.p.Cover, a.p.Uncovered = true, path.Clean(filepath.ToSlash(p.Uncovered))
+		if len(p.Paths) == 0 {
+			a.p.Paths = []string{path.Dir(a.p.Uncovered)}
+		}
+	}
+	if len(a.p.Paths) == 0 {
+		a.p.Paths = []string{"."}
+	}
+	units, err := a.plan(ctx)
+	if err != nil {
+		return runResult{}, err
+	}
+
+	within := runWithin
+	if p.Timeout > 0 {
+		within = time.Duration(p.Timeout) * time.Second
+	}
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	go func() {
+		select {
+		case <-t.after(within):
+			end(errTimedOut)
+		case <-ctx.Done():
+		}
+	}()
+
+	// A command gets what a chat's shell command gets, with its row's
+	// programs before the PATH of that.
+	vars := t.env.Vars(nil)
+	base := os.Getenv("PATH")
+	for _, v := range vars {
+		if inherited, ok := strings.CutPrefix(v, "PATH="); ok {
+			base = inherited
+		}
+	}
+	var late []string
+	for _, u := range units {
+		where := a.shown(u.dir)
+		programs := u.path(a.folder, base)
+		installed := u.row.Needs == "" || slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
+			info, err := os.Stat(filepath.Join(dir, u.row.Needs))
+			return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+		})
+		switch {
+		case errors.Is(context.Cause(ctx), errTimedOut):
+			late = append(late, where)
+		case ctx.Err() != nil:
+			return runResult{}, ctx.Err()
+		case p.Run != "" && u.row.Run == "":
+			a.gap(where, u.row.Name+" has no way to select tests by name")
+		case a.p.Cover && u.row.Cover == nil:
+			a.gap(where, u.row.Name+" measures no coverage")
+		case a.p.Cover && !u.measures(a.folder):
+			a.gap(where, fmt.Sprintf("%s measures coverage with %s, which is not there; without cover its tests run", u.row.Name, strings.Join(u.row.Cover.Needs, " or ")))
+		case !installed:
+			a.gap(where, u.row.Needs+" is not installed: it is not on the PATH of the Nyte server")
+		default:
+			if err := a.execute(ctx, u, append(slices.Clip(vars), "PATH="+programs), within); err != nil {
+				return runResult{}, err
+			}
+		}
+	}
+	if len(late) > 0 {
+		why := fmt.Sprintf("timed out after %d s before it ran", int(within.Seconds()))
+		if len(late) > 1 {
+			why += ", and before the " + count(len(late)-1, "package") + " after it"
+		}
+		a.gap(late[0], why)
+	}
+	if a.p.Uncovered != "" && !a.measured && len(a.result.Runs) > 0 {
+		a.gap(a.p.Uncovered, "no run measured its coverage")
+	}
+
+	r := &a.result
+	slices.SortFunc(r.Failures, func(x, y Failure) int {
+		return cmp.Or(cmp.Compare(x.Path, y.Path), cmp.Compare(x.Line, y.Line), cmp.Compare(x.Column, y.Column), cmp.Compare(x.Suite, y.Suite), cmp.Compare(x.Name, y.Name), cmp.Compare(x.Message, y.Message))
+	})
+	slices.SortFunc(r.Tests, func(x, y Listed) int {
+		return cmp.Or(cmp.Compare(x.Suite, y.Suite), cmp.Compare(x.Name, y.Name), cmp.Compare(x.Outcome, y.Outcome))
+	})
+	slices.SortFunc(r.Coverage, func(x, y Covered) int { return cmp.Compare(x.Path, y.Path) })
+	slices.Sort(r.Unserved)
+	r.Unserved = slices.Compact(r.Unserved)
+	if r.Failures == nil {
+		r.Failures = []Failure{}
+	}
+
+	slices.SortFunc(a.gaps, func(x, y code.Unchecked) int { return cmp.Or(cmp.Compare(x.What, y.What), cmp.Compare(x.Why, y.Why)) })
+	a.gaps = slices.Compact(a.gaps)
+	if len(r.Runs) == 0 {
+		why := make([]string, len(a.gaps))
+		for i, gap := range a.gaps {
+			why[i] = gap.What + ": " + gap.Why
+		}
+		return runResult{Failures: []Failure{}, Runs: []Run{}, Unserved: r.Unserved, Answer: code.Answer{State: code.Unavailable, Unchecked: a.gaps, Reason: strings.Join(why, "; ")}}, nil
+	}
+	r.Answer = code.Answer{State: code.Complete, Checked: count(r.Counts.Passed+r.Counts.Failed+r.Counts.Skipped, "test"), Unchecked: a.gaps}
+	if len(a.gaps) > 0 {
+		r.Answer.State = code.Partial
+	}
+	if !slices.ContainsFunc(r.Runs, func(run Run) bool { return run.Runner != r.Runs[0].Runner }) {
+		r.Answer.Provider = r.Runs[0].Runner
+	}
+	return *r, nil
+}
+
+// plan finds the runs the paths ask for, in the order they run: by folder,
+// then as the rows are tried.
+func (a *asking) plan(ctx context.Context) ([]*unit, error) {
+	var units []*unit
+	// row is the first row for a marker that serves the package in dir, for
+	// all of it or for a file in it.
+	row := func(dir, marker string, what *asked) (*Runner, map[string]string) {
+		for i := range Runners {
+			row := &Runners[i]
+			if row.Marker != marker || what != nil && what.file && !row.takes(what.path) {
+				continue
+			}
+			if read, ok := row.serves(dir); ok {
+				return row, read
+			}
+		}
+		return nil, nil
+	}
+	// serve adds the run of that row, and says whether there is one.
+	serve := func(dir, marker string, what *asked) bool {
+		row, read := row(dir, marker, what)
+		if row == nil {
+			return false
+		}
+		at := slices.IndexFunc(units, func(u *unit) bool { return u.row == row && u.dir == dir })
+		if at < 0 {
+			at, units = len(units), append(units, &unit{row: row, dir: dir, read: read})
+		}
+		if what == nil {
+			units[at].whole = true
+		} else {
+			units[at].asked = append(units[at].asked, *what)
+		}
+		return true
+	}
+	// marks are the files that mark a package for some row.
+	var marks []string
+	for i := range Runners {
+		if !slices.Contains(marks, Runners[i].Marker) {
+			marks = append(marks, Runners[i].Marker)
+		}
+	}
+	// around runs the package a path is inside. For each marker, that is the
+	// nearest folder above the path that has one, and a folder that has the
+	// marker itself is in none above it. Of those a row serves, the nearest
+	// runs: a folder of a Go module inside a JavaScript package is the
+	// module's.
+	around := func(what asked, here map[string]bool) bool {
+		in := map[string]string{}
+		for _, marker := range marks {
+			for dir := filepath.Dir(what.path); !here[marker] && what.path != a.folder; dir = filepath.Dir(dir) {
+				if _, err := os.Lstat(filepath.Join(dir, marker)); err == nil {
+					if found, _ := row(dir, marker, &what); found != nil {
+						in[marker] = dir
+					}
+					break
+				}
+				if dir == a.folder || dir == filepath.Dir(dir) {
+					break
+				}
+			}
+		}
+		nearest := ""
+		for _, dir := range in {
+			if len(dir) > len(nearest) {
+				nearest = dir
+			}
+		}
+		for marker, dir := range in {
+			if dir == nearest {
+				serve(dir, marker, &what)
+			}
+		}
+		return len(in) > 0
+	}
+
+	unserved := "no test runner serves it: no " + strings.Join(marks, " or ") + " a runner's row matches is at or above it in the folder"
+	for _, given := range a.p.Paths {
+		if !filepath.IsLocal(given) {
+			return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a path is %q; give paths inside the folder", given)}
+		}
+		at := filepath.Join(a.folder, given)
+		info, err := os.Stat(at)
+		if err != nil {
+			return nil, &api.Error{Code: api.CodeNotFound, Message: filepath.ToSlash(given) + " is not there"}
+		}
+		if !info.IsDir() {
+			if !around(asked{path: at, file: true}, nil) {
+				a.gap(a.shown(at), unserved)
+			}
+			continue
+		}
+
+		listed, truncated, err := a.tests.files.Listed(ctx, at)
+		if err != nil {
+			return nil, err
+		}
+		if truncated {
+			a.gap(a.shown(at), fmt.Sprintf("it holds more than one listing reads, and no package was looked for past its first %d paths", len(listed)))
+		}
+		// A folder that holds a marker is the package for it, and one that
+		// no row serves for any marker it holds is named.
+		here, marked, served := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		for _, rel := range listed {
+			marker := path.Base(rel)
+			if !slices.Contains(marks, marker) {
+				continue
+			}
+			if dir := filepath.Join(at, filepath.FromSlash(path.Dir(rel))); dir != at {
+				marked[dir] = true
+				served[dir] = serve(dir, marker, nil) || served[dir]
+			}
+		}
+		// The folder asked for is looked at itself, since git may ignore it.
+		for _, marker := range marks {
+			if _, err := os.Lstat(filepath.Join(at, marker)); err == nil {
+				here[marker], marked[at] = true, true
+				served[at] = serve(at, marker, nil) || served[at]
+			}
+		}
+		ran := !served[at] && around(asked{path: at}, here)
+		for dir := range marked {
+			if served[dir] {
+				ran = true
+			} else {
+				a.result.Unserved = append(a.result.Unserved, a.shown(dir))
+			}
+		}
+		if !ran {
+			a.gap(a.shown(at), unserved)
+		}
+	}
+
+	// A script that no row reads is run as it is written, and one in a folder
+	// above other packages is most often what runs theirs.
+	var ran []*unit
+	for _, u := range units {
+		under := 0
+		for _, other := range units {
+			if strings.HasPrefix(other.dir, u.dir+string(filepath.Separator)) {
+				under++
+			}
+		}
+		if u.row.Reader != "" || under == 0 {
+			ran = append(ran, u)
+			continue
+		}
+		a.gap(a.shown(u.dir), fmt.Sprintf("its test script is not one a runner's row reads, and the %s under it ran instead", count(under, "package")))
+	}
+	order := func(u *unit) int {
+		return slices.IndexFunc(Runners, func(r Runner) bool { return r.Name == u.row.Name })
+	}
+	slices.SortStableFunc(ran, func(x, y *unit) int { return cmp.Or(cmp.Compare(x.dir, y.dir), cmp.Compare(order(x), order(y))) })
+	return ran, nil
+}
+
+// execute runs one unit and adds what its reader read to the result.
+func (a *asking) execute(ctx context.Context, u *unit, env []string, within time.Duration) error {
+	tmp, err := os.MkdirTemp("", "nyte-test-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	made := func(file string) string { return strings.ReplaceAll(file, "{tmp}", tmp) }
+
+	w := u.write(a.p, a.shown)
+	run := Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}
+	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
+	read := readers[u.row.Reader]
+
+	// A runner that prints its results is read while it runs, so that a run
+	// the timeout ends has what was printed until then.
+	var (
+		got     report
+		unread  error
+		printed io.Writer
+		done    = make(chan struct{})
+	)
+	from, to := io.Pipe()
+	if read != nil && u.row.Report == "" {
+		printed = to
+		go func() {
+			defer close(done)
+			got, unread = read(from, src)
+			_, _ = io.Copy(io.Discard, from)
+		}()
+	} else {
+		close(done)
+	}
+	began := time.Now()
+	exit, err := supervisor.Run(ctx, supervisor.Command{
+		Path: "/bin/sh", Args: []string{"-c", strings.ReplaceAll(w.command, "{tmp}", quote(tmp))},
+		Dir: u.dir, Env: env, Output: printed, Ledger: a.tests.trees,
+	})
+	_ = to.Close()
+	<-done
+	if err != nil {
+		return err
+	}
+	if exit.Killed && !errors.Is(context.Cause(ctx), errTimedOut) {
+		return ctx.Err()
+	}
+	if read != nil && u.row.Report != "" {
+		unread = errors.New("it wrote none")
+		if report, err := os.Open(made(u.row.Report)); err == nil {
+			got, unread = read(report, src)
+			_ = report.Close()
+		}
+	}
+	run.Exit, run.Stopped, run.Elapsed = exit.Code, exit.Killed, int(time.Since(began).Milliseconds())
+
+	// What is not checked is named by the run's folder, and why begins with
+	// the runner.
+	explained := false
+	switch {
+	case exit.Killed:
+		why := fmt.Sprintf("%s timed out after %d s", run.Runner, int(within.Seconds()))
+		if len(got.running) > 0 {
+			slices.Sort(got.running)
+			why += " while " + got.running[0]
+			if len(got.running) > 1 {
+				why += " and " + count(len(got.running)-1, "test") + " more"
+			}
+			why += " ran"
+		}
+		a.gap(run.Folder, why)
+		explained = read != nil && unread == nil
+	case read == nil:
+		a.gap(run.Folder, fmt.Sprintf("no reader for what %s prints; it exited %d", run.Runner, exit.Code))
+	case unread != nil:
+		a.gap(run.Folder, fmt.Sprintf("the report of %s can't be read: %s; it exited %d", run.Runner, brief(unread.Error()), exit.Code))
+	case exit.Code != 0 && len(got.tests) == 0 && len(got.failures) == 0:
+		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report has no test: none is where it was asked to run, or it failed before any ran", run.Runner, exit.Code))
+	case exit.Code != 0 && len(got.failures) == 0:
+		a.gap(run.Folder, fmt.Sprintf("%s exited %d, and its report names no failure", run.Runner, exit.Code))
+	default:
+		explained = true
+	}
+	if !explained {
+		// The folder made for the run has another name each time.
+		printed := lines(strings.ReplaceAll(exit.Output, tmp, "{tmp}"))
+		if kept := max(0, len(printed)-outputLines); !a.p.Full {
+			run.Cut, printed = kept, printed[kept:]
+		}
+		run.Output = strings.Join(printed, "\n")
+	}
+
+	// inFolder names what a reader read as the answer does: a path relative
+	// to the folder asked about.
+	inFolder := func(file string) string {
+		switch {
+		case file == "":
+			return ""
+		case filepath.IsAbs(file):
+			return a.shown(file)
+		}
+		return a.shown(filepath.Join(u.dir, filepath.FromSlash(file)))
+	}
+	suites := map[string]*Suite{}
+	for _, t := range got.tests {
+		name := inFolder(t.suite)
+		if suites[name] == nil {
+			suites[name] = &Suite{Name: name, Cached: slices.Contains(got.cached, t.suite)}
+		}
+		for _, counts := range []*Counts{&suites[name].Counts, &run.Counts, &a.result.Counts} {
+			switch t.outcome {
+			case Passed:
+				counts.Passed++
+			case Failed:
+				counts.Failed++
+			case Skipped:
+				counts.Skipped++
+			}
+		}
+		if slices.Contains(a.p.List, t.outcome) {
+			a.result.Tests = append(a.result.Tests, Listed{Suite: name, Name: t.name, Outcome: t.outcome})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(suites)) {
+		if name != "" {
+			run.Suites = append(run.Suites, *suites[name])
+		}
+	}
+	for _, f := range got.failures {
+		message, cut := bounded(f.message, a.p.Full)
+		a.result.Failures = append(a.result.Failures, Failure{
+			Path: cmp.Or(inFolder(f.file), run.Folder), Line: f.line, Column: f.column,
+			Kind: f.kind, Name: f.name, Suite: inFolder(f.suite), Message: message, Cut: cut + f.left,
+		})
+	}
+
+	if a.p.Cover && !exit.Killed {
+		profile, err := os.Open(made(u.row.Cover.Profile))
+		if err != nil {
+			a.gap(run.Folder, run.Runner+" wrote no coverage profile")
+		} else {
+			files, err := profiles[u.row.Cover.Reader](profile, src)
+			_ = profile.Close()
+			if err != nil {
+				a.gap(run.Folder, "the coverage profile of "+run.Runner+" can't be read: "+brief(err.Error()))
+			}
+			for _, m := range files {
+				file := inFolder(m.file)
+				a.result.Coverage = append(a.result.Coverage, Covered{Path: file, Covered: m.covered, Total: m.total, Unit: m.unit})
+				if file != a.p.Uncovered {
+					continue
+				}
+				a.measured = true
+				for _, missed := range m.missed {
+					a.result.Uncovered = append(a.result.Uncovered, Range{Line: missed[0], End: missed[1]})
+				}
+			}
+		}
+	}
+	a.result.Runs = append(a.result.Runs, run)
+	return nil
+}
+
+// bounded is a failure's message as an answer has it, and how many of its
+// lines were left out.
+func bounded(said []string, whole bool) (message string, cut int) {
+	if whole {
+		message = strings.Join(said, "\n")
+		if len(message) > wholeBytes {
+			clip := supervisor.Clip{Head: wholeBytes / 4, Tail: wholeBytes * 3 / 4}
+			_, _ = clip.Write([]byte(message))
+			message = clip.String()
+		}
+		return message, 0
+	}
+	said = slices.DeleteFunc(slices.Clone(said), func(line string) bool { return strings.TrimSpace(line) == "" })
+	if len(said) > messageLines {
+		said, cut = said[:messageLines], len(said)-messageLines
+	}
+	short := make([]string, len(said))
+	for i, line := range said {
+		short[i] = line
+		if end := lineBytes; len(line) > end {
+			for end > 0 && !utf8.RuneStart(line[end]) {
+				end--
+			}
+			short[i] = fmt.Sprintf("%s… %d more bytes", line[:end], len(line)-end)
+		}
+	}
+	return strings.Join(short, "\n"), cut
+}
+
+// brief is the first line of what went wrong, cut short.
+func brief(said string) string {
+	said, _, _ = strings.Cut(strings.TrimSpace(said), "\n")
+	if end := 160; len(said) > end {
+		for end > 0 && !utf8.RuneStart(said[end]) {
+			end--
+		}
+		said = said[:end] + "…"
+	}
+	return said
+}
