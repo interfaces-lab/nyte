@@ -181,8 +181,8 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 	owner := nytetest.New(t).Owner()
 
 	status := owner.Call("code.status", params{"folder": dir, "path": "lib/host.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "rename") || !slices.Equal(status.Providers[0].Lacks, []string{"extract", "inline", "move", "signature"}) {
-		t.Errorf("the status is %+v, want actions offered, and extract, inline, move and signature lacked", status.Providers)
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "actions", "rename", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
+		t.Errorf("the status is %+v, want actions and the fixes offered, and the refactorings, generate and the dependencies lacked", status.Providers)
 	}
 	why := "it declares 5 kinds of code action (refactor.extract.function, refactor.extract.variable, refactor.inline.call, refactor.move.moveDeclaration, refactor.rewrite.implementInterface) and 4 commands, and none is known to do it"
 	for method, with := range map[string]params{
@@ -190,6 +190,10 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 		"code.inline":    {"symbol": "lib/host.ts:host"},
 		"code.move":      {"symbol": "lib/host.ts:host", "to": "lib/other.ts"},
 		"code.signature": {"symbol": "lib/host.ts:host", "remove": []string{"1"}},
+		"code.generate":  {"symbol": "lib/host.ts:host", "what": "test"},
+		"code.deps":      {"path": "lib/host.ts"},
+		"code.upgrade":   {"path": "lib", "module": "left-pad", "version": "1.3.0"},
+		"code.tidy":      {"path": "lib/host.ts"},
 	} {
 		with["folder"] = dir
 		got := owner.Call(method, with).Decode[acted]("")
@@ -197,6 +201,10 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 		if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no " + name + ": " + why}); !same(got.Answer, want) || got.Applied || len(got.Changes) != 0 {
 			t.Errorf("%s answers %+v, want %+v", method, got, want)
 		}
+	}
+	// A manifest no language server reads has no provider to name.
+	if got := owner.Call("code.deps", params{"folder": dir, "path": "package.json"}).Decode[acted](""); got.Answer.State != code.Unavailable || got.Answer.Provider != "" || got.Answer.Reason != "no language server serves package.json" {
+		t.Errorf("the dependencies of package.json answer %+v, want it unavailable for want of a server", got)
 	}
 	// What it offers is still reached by its kind.
 	if got := owner.Call("code.act", params{"folder": dir, "path": "lib/host.ts", "line": 5, "column": 5, "kind": "refactor.extract.variable", "plan": true}).Decode[acted](""); !strings.Contains(diffs(got), "+def newVar\n") || got.Answer.Provider != "typescript" {

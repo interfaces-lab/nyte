@@ -222,7 +222,7 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 		t.Errorf("the subtypes of Shape answer %+v, want %+v", sub, lacking)
 	}
 	status := owner.Call("code.status", params{"folder": dir, "path": "shape.ts"}).Decode[served]("")
-	if len(status.Providers) != 1 || !offers(status.Providers[0], "implementations", "callers", "callees") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "actions", "extract", "inline", "move", "signature"}) {
+	if len(status.Providers) != 1 || !offers(status.Providers[0], "implementations", "callers", "callees") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "actions", "extract", "inline", "move", "signature", "fix", "format", "imports", "implement", "generate", "deps", "upgrade", "tidy"}) {
 		t.Errorf("the provider is %+v, want it to offer implementations, callers and callees, and to lack supertypes, subtypes and what changes code", status.Providers)
 	}
 }
@@ -463,8 +463,8 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 	if len(status.Providers) != 1 || status.Providers[0].State != "ready" {
 		t.Skipf("the TypeScript server here doesn't start: %+v", status.Providers)
 	}
-	if !offers(status.Providers[0], "implementations", "callers", "callees", "actions") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "extract", "inline", "move", "signature"}) {
-		t.Errorf("the provider of lib/src/shape.ts is %+v, want it to offer implementations, callers, callees and actions, and to lack supertypes, subtypes and the refactorings", status.Providers[0])
+	if !offers(status.Providers[0], "implementations", "callers", "callees", "actions", "fix", "format", "imports", "implement") || !slices.Equal(status.Providers[0].Lacks, []string{"supertypes", "subtypes", "extract", "inline", "move", "signature", "generate", "deps", "upgrade", "tidy"}) {
+		t.Errorf("the provider of lib/src/shape.ts is %+v, want it to offer implementations, callers, callees, actions and what the engine knows its actions for, and to lack supertypes, subtypes and the rest", status.Providers[0])
 	}
 
 	// Every call in each package, and in the file no project includes, with

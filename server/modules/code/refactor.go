@@ -17,7 +17,24 @@ import (
 
 // changing is the operations that change code through what a provider's row
 // says carries them out, in the order code.status lists them.
-var changing = []string{"extract", "inline", "move", "signature"}
+var changing = []string{"extract", "inline", "move", "signature", "fix", "format", "imports", "implement", "generate", "deps", "upgrade", "tidy"}
+
+// able says a provider offers one of those operations: its row names an
+// action or a command for it, or for one named after it and a dot, and it
+// lists actions or runs commands. It formats when it says so and its row
+// has the options it takes.
+func able(server *language.Server, name string) bool {
+	if name == "format" {
+		return server.Formatting() != nil && server.Offers(formats, "documentFormattingProvider")
+	}
+	for _, each := range server.Operations(name) {
+		row := server.Operation(each)
+		if row.Command != "" && server.Offers(commands.method, commands.capability) || row.Kinds != nil && server.Offers(acts.method, acts.capability) {
+			return true
+		}
+	}
+	return false
+}
 
 type (
 	extractParams struct {
@@ -91,11 +108,11 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 	// Without what to extract to, every kind the row has is asked for, and
 	// the row's operation for the kind of the action taken says the rest.
 	var (
-		row   language.Operation
+		rows  []language.Operation
 		among []string
 	)
 	for _, name := range names {
-		row.Kinds = append(row.Kinds, server.Operation(name).Kinds...)
+		rows = append(rows, server.Operation(name))
 		if name == "extract."+p.To {
 			among = server.Operation(name).Kinds
 		}
@@ -106,7 +123,7 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 		}
 		return none(server, fmt.Sprintf("%s extracts to %s, and not to %s", server.Name(), strings.Join(names, ", "), p.To)), nil
 	}
-	return q.perform(doing{server: server, file: file, at: at, row: row, among: among, chosen: p.chosen, name: p.Name}, p.planParams)
+	return q.perform(doing{server: server, file: file, at: at, rows: rows, among: among, chosen: p.chosen, name: p.Name}, p.planParams)
 }
 
 func (c *Code) inline(ctx context.Context, _ api.Owner, p inlineParams) (changed, error) {
