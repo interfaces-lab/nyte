@@ -322,13 +322,16 @@ type proof struct {
 	BaseVet    []string `json:"base_vet,omitzero"`
 	PatchBuild []string `json:"patch_build,omitzero"`
 	PatchVet   []string `json:"patch_vet,omitzero"`
-	CopyMB     float64  `json:"copy_mb"`
-	Files      int      `json:"files"`
-	CacheMB    float64  `json:"cache_mb"`
-	Seconds    float64  `json:"seconds"`
-	GradeSecs  float64  `json:"grade_seconds"`
-	When       string   `json:"when"`
-	Go         string   `json:"go"`
+	// Untidy is the modules whose go mod tidy fails with the proxy off, on the
+	// base or with the official patch: what an agent there can't do either.
+	Untidy    []string `json:"untidy,omitzero"`
+	CopyMB    float64  `json:"copy_mb"`
+	Files     int      `json:"files"`
+	CacheMB   float64  `json:"cache_mb"`
+	Seconds   float64  `json:"seconds"`
+	GradeSecs float64  `json:"grade_seconds"`
+	When      string   `json:"when"`
+	Go        string   `json:"go"`
 }
 
 // share is the part of the packages the official patch passes that g passes.
@@ -395,9 +398,11 @@ func (b bench) prove(ctx context.Context, in instance) (proof, error) {
 		p.Problem = "the untouched tree is graded two ways"
 	}
 
+	p.Untidy = b.untidy(ctx, in, "base")
 	if err := applyPatch(ctx, b.copyDir(), []byte(in.Patch)); err != nil {
 		return p, err
 	}
+	p.Untidy = append(p.Untidy, b.untidy(ctx, in, "patch")...)
 	build, vet, err := b.failing(ctx, in)
 	if err != nil {
 		return p, err
@@ -431,6 +436,28 @@ func (b bench) prove(ctx context.Context, in instance) (proof, error) {
 	return p, ctx.Err()
 }
 
+// untidy runs go mod tidy offline in the modules the task's module works with,
+// looks at nothing but whether it could, and puts back what it changed.
+func (b bench) untidy(ctx context.Context, in instance, when string) []string {
+	var failed []string
+	for _, module := range tidied(b.copyDir(), in) {
+		var kept [2][]byte
+		for i, name := range []string{"go.mod", "go.sum"} {
+			kept[i], _ = os.ReadFile(filepath.Join(module, name)) //nolint:gosec // The walk found the folder in the bench's copy.
+		}
+		if said, err := offline(ctx, module, b.goEnv(b.cacheDir()), "go", "mod", "tidy"); err != nil {
+			own, _ := filepath.Rel(b.copyDir(), module)
+			failed = append(failed, fmt.Sprintf("%s %s: %s", when, own, ending(string(said))))
+		}
+		for i, name := range []string{"go.mod", "go.sum"} {
+			if kept[i] != nil {
+				_ = os.WriteFile(filepath.Join(module, name), kept[i], 0o600) //nolint:gosec // As above.
+			}
+		}
+	}
+	return failed
+}
+
 // proveAll runs the selfcheck and keeps what it found, task by task.
 func (b bench) proveAll(ctx context.Context, picked []instance) error {
 	proven, err := b.readProofs()
@@ -460,8 +487,8 @@ func (b bench) proveAll(ctx context.Context, picked []instance) error {
 			said = p.Problem
 			failed = errors.Join(failed, fmt.Errorf("%s: %s", in.id, p.Problem))
 		}
-		fmt.Printf("%-46s %5d files %4.0f MB  cache %5.0f MB  packages %d of %d, untouched %d  base fails build %d vet %d, patch adds %d %d  graded in %3.0f s, all in %3.0f s  %s\n",
-			in.id, p.Files, p.CopyMB, p.CacheMB, len(p.Official.Passed), of, had, len(p.BaseBuild), len(p.BaseVet), len(p.PatchBuild), len(p.PatchVet), p.GradeSecs, p.Seconds, said)
+		fmt.Printf("%-46s %5d files %4.0f MB  cache %5.0f MB  packages %d of %d, untouched %d  base fails build %d vet %d, patch adds %d %d  untidy %d  graded in %3.0f s, all in %3.0f s  %s\n",
+			in.id, p.Files, p.CopyMB, p.CacheMB, len(p.Official.Passed), of, had, len(p.BaseBuild), len(p.BaseVet), len(p.PatchBuild), len(p.PatchVet), len(p.Untidy), p.GradeSecs, p.Seconds, said)
 	}
 	return failed
 }

@@ -536,7 +536,7 @@ func TestTheGateLetsOnlyTheModelsHostsThrough(t *testing.T) {
 			}
 		}
 	}
-	if got := g.taken(); got["github.com"] != 1 || got["proxy.golang.org"] != 1 {
+	if got := g.taken(); got["github.com Go-http-client/1.1"] != 1 || got["proxy.golang.org Go-http-client/1.1"] != 1 {
 		t.Errorf("the gate refused %v, want both hosts", got)
 	}
 }
