@@ -129,7 +129,7 @@ func textEdit(fromLine, fromCharacter, toLine, toCharacter int, text string) map
 
 // acts answers the requests that change code. It reads the client's answer
 // to an edit it sends from reader.
-func (f *fake) acts(body []byte, reader *bufio.Reader, write func(map[string]any)) (result any, failure string, handled bool) {
+func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]any)) (result any, failure string, handled bool) {
 	var m acting
 	if os.Getenv("NYTE_TEST_ACTS") == "" || json.Unmarshal(body, &m) != nil {
 		return nil, "", false
@@ -141,9 +141,16 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(map[string]any
 	}
 	file := fileOf(uri)
 	lines := strings.Split(f.text(file), "\n")
+	sentWithResult := false
 	// send has the client apply an edit, and answers with why it did not.
 	send := func(changes ...any) string {
-		write(map[string]any{"id": "edit", "method": "workspace/applyEdit", "params": map[string]any{"edit": map[string]any{"documentChanges": changes}}})
+		apply := map[string]any{"id": "edit", "method": "workspace/applyEdit", "params": map[string]any{"edit": map[string]any{"documentChanges": changes}}}
+		if os.Getenv("NYTE_TEST_RUSH_EDIT") != "" {
+			write(apply, map[string]any{"id": m.ID, "result": nil})
+			sentWithResult = true
+			return ""
+		}
+		write(apply)
 		for {
 			answer, err := frame(reader)
 			if err != nil {
@@ -341,7 +348,11 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(map[string]any
 			} else {
 				_ = os.WriteFile(fileOf(sums), []byte(sum), 0o644)
 			}
-			return nil, send(changes...), true
+			refusal := send(changes...)
+			if sentWithResult {
+				return held, "", true
+			}
+			return nil, refusal, true
 		}
 		if slices.Contains([]string{"gopls.diagnose_files", "gopls.check_upgrades", "gopls.vulncheck", "gopls.upgrade_dependency", "gopls.tidy"}, p.Command) && !running {
 			return asked, "", true

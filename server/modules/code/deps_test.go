@@ -194,3 +194,19 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	}
 	sameFiles(t, "after commands that were told to stop", files(t, dir), before)
 }
+
+func TestPlannedCommandCollectsEditSentWithResponse(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, stock)
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_RUSH_EDIT=1")
+	owner := nytetest.New(t).Owner()
+	before := files(t, dir)
+
+	for range 5 {
+		plan := owner.Call("code.upgrade", params{"folder": dir, "module": "text", "version": "v2", "plan": true}).Decode[acted]("")
+		if plan.Applied || plan.Answer.State != code.Complete || len(plan.Changes) != 2 {
+			t.Fatalf("planned upgrade answered %+v, want complete plan with 2 changes and applied=false", plan)
+		}
+		sameFiles(t, "after planned upgrade with rushed edit", files(t, dir), before)
+	}
+}
