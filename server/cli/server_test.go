@@ -27,6 +27,10 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "nyte" {
 		os.Exit(cli.Main("dev", os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if os.Getenv(servingLanguage) != "" {
+		(&fakeLanguage{open: map[string]string{}}).serve(os.Stdin, os.Stdout)
+		return
+	}
 	if os.Getenv(stopping) != "" {
 		ctx, stop := cli.StopOnSignal()
 		fmt.Println("running")

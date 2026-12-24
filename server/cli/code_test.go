@@ -1,0 +1,249 @@
+package cli_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/interfaces-lab/nyte/server/internal/gittest"
+)
+
+// hosts is a repository of two folders: lib declares host and a class, app
+// uses both, and declares a host of its own in another file.
+var hosts = map[string]string{
+	"lib/host.ts":  "def host\nclass Box\n  def open\nuse host\n",
+	"app/main.ts":  "import ../lib/host.ts\nuse host\nuse Box.open\n",
+	"app/other.ts": "def host\nuse host\n",
+}
+
+func writeTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+
+	for name, text := range files {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// runIn runs nyte with a working directory, as an agent's shell does.
+func runIn(t *testing.T, dir, home string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, append(args, "--home", home)...)
+	cmd.Dir = dir
+	var out, told strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &told
+	err := cmd.Run()
+	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
+		return out.String(), told.String(), exited.ExitCode()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.String(), told.String(), 0
+}
+
+func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSaysComplete(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, hosts)
+	languageServer(t, repo)
+	home, app := serve(t), filepath.Join(repo, "app")
+
+	for _, tc := range []struct {
+		dir  string
+		args []string
+		want string
+	}{
+		{app, []string{"code", "refs", "../lib/host.ts:host"}, "main.ts:2:5 use host\n../lib/host.ts:1:5 declaration: def host\n../lib/host.ts:4:5 use host\ncomplete: 3 references in 2 files under ..\n"},
+		{repo, []string{"code", "refs", "Box.open"}, "app/main.ts:3:9 use Box.open\nlib/host.ts:3:7 declaration: def open\ncomplete: 2 references in 2 files under .\n"},
+		{app, []string{"code", "refs", "main.ts:3:9"}, "main.ts:3:9 use Box.open\n../lib/host.ts:3:7 declaration: def open\ncomplete: 2 references in 2 files under ..\n"},
+		{app, []string{"code", "def", "Box.open"}, "../lib/host.ts:3:7 def open\ncomplete: 1 definition under ..\n"},
+		{app, []string{"code", "def", "main.ts:2:5"}, "../lib/host.ts:1:5 def host\ncomplete: 1 definition under ..\n"},
+		{app, []string{"code", "outline", "../lib/host.ts"}, "1:5 function host\n2:7 class Box\n3:7 method Box.open\ncomplete: 3 symbols in ../lib/host.ts\n"},
+		{app, []string{"code", "symbols", "box.O"}, "../lib/host.ts:3:7 method Box.open\ncomplete: 1 symbol under ..\n"},
+		{app, []string{"code", "symbols", "nothingHasThis"}, "complete: no symbols under ..\n"},
+		{app, []string{"code", "status"}, "typescript: ready for 3 files, root .., offers definition references symbols\ncomplete: 1 language server under ..\n"},
+		{app, []string{"code", "status", "main.ts"}, "typescript: ready, root .., offers definition references symbols\ncomplete: 1 language server for main.ts\n"},
+		{app, []string{"code", "status", "../notes.txt"}, "complete: no language servers for ../notes.txt\n"},
+	} {
+		stdout, stderr, code := runIn(t, tc.dir, home, tc.args...)
+		if stdout != tc.want || stderr != "" || code != 0 {
+			t.Errorf("nyte %v in %s = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", tc.args, tc.dir, code, stderr, stdout, tc.want)
+		}
+	}
+
+	// From outside, the folder is the one --folder names, and paths are still
+	// from the working directory.
+	outside := t.TempDir()
+	rel, err := filepath.Rel(outside, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rel + "/app/main.ts:3:9 use Box.open\n" + rel + "/lib/host.ts:3:7 declaration: def open\ncomplete: 2 references in 2 files under " + rel + "\n"
+	if stdout, stderr, code := runIn(t, outside, home, "code", "refs", "Box.open", "--folder", repo); stdout != want || stderr != "" || code != 0 {
+		t.Errorf("nyte code refs Box.open --folder %s = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", repo, code, stderr, stdout, want)
+	}
+
+	stdout, stderr, code := runIn(t, app, home, "code", "refs", "../lib/host.ts:host", "--json")
+	var result struct {
+		References []struct {
+			Path string `json:"path"`
+		} `json:"references"`
+		Answer struct {
+			State   string `json:"state"`
+			Checked string `json:"checked"`
+		} `json:"answer"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil || code != 0 || stderr != "" || len(result.References) != 3 || result.References[0].Path != "app/main.ts" || result.Answer.State != "complete" || result.Answer.Checked == "" {
+		t.Errorf("nyte code refs --json = exit %d, stderr %q, stdout %q (%v); want the server's result, with paths from the folder", code, stderr, stdout, err)
+	}
+}
+
+func TestANameSeveralSymbolsShareIsRefusedWithEachOnItsOwnLine(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, hosts)
+	languageServer(t, repo)
+	home, app := serve(t), filepath.Join(repo, "app")
+
+	stdout, stderr, code := runIn(t, app, home, "code", "refs", "host")
+	want := "Error: Can't choose a symbol: host names 2 symbols\n  Matches         other.ts:1:5 function host\n                  ../lib/host.ts:1:5 function host\n\n  Address one of them:\n    nyte code refs <PATH>:host\n"
+	if code != 2 || stdout != "" || stderr != want {
+		t.Errorf("nyte code refs host = exit %d, stdout %q, stderr\n%s\nwant exit 2 and\n%s", code, stdout, stderr, want)
+	}
+
+	_, stderr, code = runIn(t, app, home, "code", "def", "host", "--json")
+	var failed struct {
+		Reason string `json:"reason"`
+		Data   struct {
+			Matches []string `json:"matches"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stderr), &failed); err != nil || code != 2 || failed.Reason != "bad_request" || len(failed.Data.Matches) != 2 || failed.Data.Matches[0] != "other.ts:1:5 function host" {
+		t.Errorf("nyte code def host --json = exit %d, stderr %q (%v); want exit 2 and the matches as data", code, stderr, err)
+	}
+
+	stdout, stderr, code = runIn(t, app, home, "code", "refs", "../lib/host.ts:open")
+	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "Error: Can't find the symbol ../lib/host.ts:open\n") || !strings.Contains(stderr, "\n                  ../lib/host.ts:3:7 method Box.open\n") || !strings.Contains(stderr, "    nyte code symbols open\n") {
+		t.Errorf("nyte code refs ../lib/host.ts:open = exit %d, stdout %q, stderr\n%s\nwant exit 1, the method that has the name, and where to look", code, stdout, stderr)
+	}
+
+	if _, stderr, code = runIn(t, app, home, "code", "def", "main.ts:9:1"); code != 2 || !strings.Contains(stderr, "so nothing is at app/main.ts:9:1") || !strings.Contains(stderr, "nyte code def --help") {
+		t.Errorf("nyte code def at a place with no name = exit %d, stderr\n%s\nwant exit 2 with what the server said", code, stderr)
+	}
+}
+
+func TestAnAnswerThatIsNotCompleteSaysWhyAndExitsWithItsOwnCode(t *testing.T) {
+	t.Parallel()
+
+	partial := gittest.New(t).Dir
+	writeTree(t, partial, map[string]string{"host.ts": "def host\nuse host\n", "notes.ts": "the host is only written about here\n"})
+	languageServer(t, partial, "NYTE_TEST_LACKS=definitionProvider")
+	lacking := gittest.New(t).Dir
+	writeTree(t, lacking, hosts)
+	languageServer(t, lacking, "NYTE_TEST_LACKS=referencesProvider")
+	home := serve(t)
+
+	stdout, stderr, code := runIn(t, partial, home, "code", "refs", "host")
+	rows, last, _ := strings.Cut(stdout, "partial: ")
+	if code != 4 || stderr != "" || rows != "host.ts:1:5 declaration: def host\nhost.ts:2:5 use host\n" || !strings.HasPrefix(last, "2 references in 1 file under .; not checked: ") || !strings.Contains(last, "notes.ts") || !strings.Contains(last, "definitionProvider") || strings.Count(last, "\n") != 1 {
+		t.Errorf("nyte code refs host where the server can't confirm a file = exit %d, stderr %q, stdout\n%s\nwant exit 4, both rows, and one last line that says what was not checked", code, stderr, stdout)
+	}
+	if stdout, _, code = runIn(t, partial, home, "code", "refs", "host", "--json"); code != 4 || !strings.Contains(stdout, `"state":"partial"`) {
+		t.Errorf("nyte code refs host --json = exit %d, stdout %q; want exit 4 with the partial result", code, stdout)
+	}
+
+	if stdout, stderr, code = runIn(t, lacking, home, "code", "refs", "Box.open"); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: typescript ") || !strings.Contains(stdout, "referencesProvider") || strings.Count(stdout, "\n") != 1 {
+		t.Errorf("nyte code refs from a server without references = exit %d, stderr %q, stdout %q; want exit 5 and one line that says typescript has no referencesProvider", code, stderr, stdout)
+	}
+	if stdout, _, code = runIn(t, lacking, home, "code", "status", "lib/host.ts"); code != 0 || !strings.HasPrefix(stdout, "typescript: ready, root ., offers definition symbols, lacks references\n") {
+		t.Errorf("nyte code status = exit %d, stdout %q; want the server with what it lacks", code, stdout)
+	}
+}
+
+func TestAFileWhoseLanguageServerIsNotInstalledIsUnavailableWithWhatToInstall(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"thing.py": "def thing\n"})
+	// The guard keeps the server from asking a login shell for a longer PATH.
+	home := serve(t, "PATH="+t.TempDir(), "NYTE_SHELL_ENV=1")
+
+	const install = "install basedpyright-langserver or pyright-langserver\n"
+	for _, args := range [][]string{{"code", "outline", "thing.py"}, {"code", "refs", "thing.py:1:5"}, {"code", "def", "thing.py:thing"}} {
+		if stdout, stderr, code := runIn(t, dir, home, args...); code != 5 || stderr != "" || !strings.HasPrefix(stdout, "unavailable: ") || !strings.HasSuffix(stdout, install) || strings.Count(stdout, "\n") != 1 {
+			t.Errorf("nyte %v = exit %d, stderr %q, stdout %q; want exit 5 and one line, unavailable: ... %s", args, code, stderr, stdout, install)
+		}
+	}
+	if stdout, _, code := runIn(t, dir, home, "code", "status", "thing.py"); code != 0 || !strings.HasPrefix(stdout, "pyright: missing: ") || !strings.HasSuffix(stdout, install+"complete: 1 language server for thing.py\n") {
+		t.Errorf("nyte code status thing.py = exit %d, stdout %q; want exit 0, pyright missing with what to install, and complete", code, stdout)
+	}
+}
+
+func TestMoreThanAHundredRowsAreCutAndTheLastLineSaysSo(t *testing.T) {
+	t.Parallel()
+
+	repo := gittest.New(t).Dir
+	writeTree(t, repo, map[string]string{
+		"many.ts": "def host\n" + strings.Repeat("use host\n", 150),
+		"deep.ts": strings.Repeat("class Box\n"+strings.Repeat("  def open\n", 60), 3),
+	})
+	languageServer(t, repo)
+	home := serve(t)
+
+	for _, tc := range []struct {
+		args []string
+		rows int
+		last string
+	}{
+		{[]string{"code", "refs", "many.ts:host"}, 100, "complete: 151 references in 1 file under .; printed the first 100, --all prints every row"},
+		{[]string{"code", "refs", "many.ts:host", "--all"}, 151, "complete: 151 references in 1 file under ."},
+		{[]string{"code", "outline", "deep.ts"}, 3, "complete: 183 symbols in deep.ts; printed the 3 at the top level, --all prints every row"},
+		{[]string{"code", "outline", "deep.ts", "--all"}, 183, "complete: 183 symbols in deep.ts"},
+	} {
+		stdout, stderr, code := runIn(t, repo, home, tc.args...)
+		lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+		if code != 0 || stderr != "" || len(lines) != tc.rows+1 || lines[len(lines)-1] != tc.last {
+			t.Errorf("nyte %v = exit %d, stderr %q, %d lines ending %q; want exit 0, %d rows, then %q", tc.args, code, stderr, len(lines), lines[len(lines)-1], tc.rows, tc.last)
+		}
+	}
+}
+
+func TestACodeCommandChecksItsArgumentsThenFailsWithoutAServerAndNeverStartsOne(t *testing.T) {
+	t.Parallel()
+
+	dir, home := t.TempDir(), shortHome(t, "nk-")
+	for _, tc := range []struct {
+		args []string
+		told string
+	}{
+		{[]string{"code", "refs", "main.ts:3"}, "main.ts:3 has a line and no column; a place is <PATH>:<LINE>:<COLUMN>"},
+		{[]string{"code", "refs", "/etc/hosts:name"}, "/etc/hosts is outside the folder"},
+		{[]string{"code", "refs"}, "nyte code refs takes a symbol"},
+		{[]string{"code", "outline", "a.ts", "b.ts"}, "nyte code outline takes a file"},
+		{[]string{"code", "def", "name", "--folder", filepath.Join(dir, "missing")}, "which isn't a folder"},
+		{[]string{"code", "refs", "name"}, "Can't reach the Nyte server: it isn't running"},
+		{[]string{"code", "status"}, "nyte server start"},
+	} {
+		stdout, stderr, code := runIn(t, dir, home, tc.args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, tc.told) {
+			t.Errorf("nyte %v = exit %d, stdout %q, stderr\n%s\nwant exit 2 and %q", tc.args, code, stdout, stderr, tc.told)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "server")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("after the commands, the home has a server folder (%v), want none started", err)
+	}
+}

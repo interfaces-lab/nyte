@@ -189,6 +189,7 @@ func refusal(method string, refused *api.Error) *failure {
 		reason:   string(refused.Code),
 		headline: "The Nyte server refused " + method,
 		rows:     []row{{"Server reported", printable(refused.Message)}},
+		refused:  refused,
 	}
 	switch refused.Code {
 	case api.CodeBadRequest:
