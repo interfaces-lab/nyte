@@ -88,6 +88,36 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	}
 }
 
+func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		"one/app.config.ts": "def config\n",
+		"one/go.mod":        "module example.com/one\nrequire text v1\n",
+		"two/deep/go.mod":   "module example.com/two\n",
+		"web/main.ts":       "def main\n",
+		"index.ts":          "def index\n",
+	})
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_ACTS=1")
+	owner := nytetest.New(t).Owner()
+	list := func(path string) depended {
+		t.Helper()
+		return owner.Call("code.deps", params{"folder": dir, "path": path, "what": []string{"upgrades"}}).Decode[depended]("")
+	}
+
+	// A file of another language beside the manifest does not hide it.
+	if got := list("one"); got.Manifest != "one/go.mod" || len(got.Upgrades) != 1 || got.Answer.State != code.Complete {
+		t.Errorf("the dependencies of a folder with a manifest and a TypeScript file are %+v, want the manifest's one upgrade", got)
+	}
+	want := code.Answer{State: code.Unavailable, Reason: "no file in . is of a project with a manifest a language server reads; under it are one/go.mod, two/deep/go.mod: give the path of one"}
+	if got := list(""); !same(got.Answer, want) || got.Manifest != "" {
+		t.Errorf("the dependencies of a folder with two manifests under it are %+v, want both named and neither taken", got)
+	}
+	if got := list("web"); got.Answer.State != code.Unavailable || got.Answer.Provider != "typescript" {
+		t.Errorf("the dependencies of a folder of a language with no manifest are %+v, want it said of its provider", got)
+	}
+}
+
 func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	t.Parallel()
 	tree := map[string]string{"go.mod": "module example.com/fake\nrequire text v1\nrequire hang v1\n", "lib/list.go": "def list\n"}
