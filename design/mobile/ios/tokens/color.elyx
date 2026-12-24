@@ -1,0 +1,86 @@
+// Light values of the roles in apps/ios/src/ui/theme.ts. Dark values go in a
+// derived group under @context(appearance=dark).
+export role = tokens {
+  paper: .white,
+  grouped-sheet: #fbfbfa,
+  grouped-card: .white,
+  grouped-page: #f1f1ef,
+  card-edge: #1b12000d,
+  link-ink: .white,
+  label: #2c2c2b,
+  secondary-label: #494846,
+  tertiary-label: #66635e,
+  link: #1a6ab6,
+  accent: #3884d2,
+  needs-you: #1a6ab6,
+  error-ink: #a63536,
+  success-ink: #116d3e,
+  warning-ink: #955a14,
+  divider: #2b1c0012,
+  quiet-rule: #1b12001c,
+  glass-tint: #f5f5f794,
+  glass-button-tint: #ffffff8c,
+  glass-prominent-tint: #3884d226,
+  scrim: #09090b24,
+  glass-shadow: #0000000a,
+  glass-rim: #0000001f,
+  glass-highlight: #ffffffe6,
+  glass-lens: #0000000d,
+  tile-edge: #1b120014,
+  badge-fill: #1b12000f,
+  menu-glass: #ffffffe0,
+  menu-shadow: #0000002e,
+  menu-divider: #1b12001a
+}
+
+// The app icon plate and moons, which keep one look in both appearances.
+export mark = tokens {
+  plate-top: #232a44,
+  plate-bottom: #0c1020,
+  plate-edge: #ffffff24,
+  plate-shadow: #0c10203d
+}
+
+// iOS system chrome drawn around a screen.
+export system = tokens {
+  ink: .black,
+  island: .black,
+  home-indicator: .black
+}
+
+// Agent tiles in the grouped chat list, after each provider's mark.
+export agent = tokens {
+  claude-plate: #d97757,
+  claude-ink: .white,
+  codex-plate: .white,
+  codex-ink: .black
+}
+
+// Settings tiles: the iOS system colors `tileTints` in apps/ios/src/ui/theme.ts uses.
+export tile = tokens {
+  blue: #007aff,
+  purple: #af52de,
+  teal: #30b0c7,
+  indigo: #5856d6,
+  orange: #ff9500,
+  gray: #8e8e93,
+  green: #34c759,
+  red: #ff3b30,
+  black: .black
+}
+
+// Form controls drawn by the system.
+export control = tokens {
+  switch-on: #34c759,
+  switch-off: #e9e9ea,
+  knob: .white,
+  knob-shadow: #00000026,
+  meter-track: #1b120014,
+  sheet-scrim: #00000033,
+  field-fill: #7676801f,
+  keyboard: #d1d3d9e6,
+  key: .white,
+  key-dark: #abb0bc,
+  key-shadow: #0000004d,
+  grabber: #3c3c4352
+}

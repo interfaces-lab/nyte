@@ -1,0 +1,185 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/form.elyx" as form
+import "components/grouped-list.elyx" as grouped
+import "icons/sf/field-search.png" as searchGlyph
+import "icons/sf/field-mic.png" as micGlyph
+import "icons/sf/tile-compose.png" as composeGlyph
+
+// The command panel's search field.
+export paletteField = frame {
+  left: 0px,
+  top: 0px,
+  width: 370px,
+  height: 40px,
+  layout: {
+    grid: {
+      columns: [20px, 1fr, 17px],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  fill: color.control.field-fill,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.slot],
+  children: [glyph, placeholder, mic],
+
+  glyph = asset {
+    width: 20px,
+    height: 19px,
+    contents: searchGlyph
+  }
+
+  placeholder = text : txt.body {
+    contents: "Search chats and commands",
+    fill[0].color: color.role.tertiary-label
+  }
+
+  mic = asset {
+    width: 17px,
+    height: 20px,
+    contents: micGlyph
+  }
+}
+
+// A group's title in the results.
+export paletteHeader = frame {
+  left: 0px,
+  top: 60px,
+  width: 354px,
+  layout: {stack: {}},
+  padding: [geo.space.slot, geo.space.control, geo.space.tight],
+  children: title,
+
+  title = text : txt.meta {
+    contents: "Quick actions",
+    font-style: "Semibold",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+// A command: tile, label, and an optional detail at the trailing end.
+@variants(paletteChat)
+export paletteRow = frame {
+  left: 0px,
+  top: 120px,
+  width: 354px,
+  height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [29px, 1fr, .auto],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  corner-radius: geo.radii.code,
+  padding: [0px, geo.space.control],
+  children: [tile, label, detail],
+
+  tile = frame : form.settingsTile {
+    fill[0].color: color.tile.blue,
+
+    glyph {
+      width: 19px,
+      height: 19px,
+      contents: composeGlyph
+    }
+  }
+
+  label = text : txt.body {
+    contents: "New Agent"
+  }
+
+  detail = text : txt.meta {
+    contents: "",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+// A chat: its agent, title, and state.
+paletteChat = frame : paletteRow {
+  left: 0px,
+  top: 180px,
+  overrides: [insert(agent, after = .nil), remove(paletteRow.tile)],
+
+  detail {
+    fill[0].color: color.role.link,
+    contents: "Needs you"
+  }
+
+  label {
+    contents: "Add a fulfilled_at column"
+  }
+
+  agent = frame : grouped.agentTile {
+    width: geo.sizes.settings-tile,
+    height: geo.sizes.settings-tile,
+
+    mark {
+      width: 18px,
+      height: 18px
+    }
+  }
+}
+
+// The panel: Liquid Glass (`GlassSurface`) dropped from the top, with a
+// grabber to fling it away.
+export palettePanel = frame {
+  left: 400px,
+  top: 0px,
+  width: geo.sizes.form-width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.menu-glass,
+  border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.menu-shadow,
+        offset: point(0px, 16px),
+        blur-radius: 48px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.8},
+  corner-radius: geo.radii.palette,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [6px, geo.space.control, geo.space.control],
+  children: [grabberRow, fieldRow],
+
+  grabberRow = frame {
+    width: 100%,
+    height: 14px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: grabber,
+
+    grabber = frame {
+      width: 36px,
+      height: 5px,
+      fill: color.control.grabber,
+      corner-radius: geo.radii.capsule
+    }
+  }
+
+  fieldRow = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [geo.space.tight, geo.space.tight, geo.space.control],
+    children: field,
+
+    field = frame : paletteField {
+      width: 100%
+    }
+  }
+}

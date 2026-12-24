@@ -1,0 +1,617 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/device.elyx" as device
+import "components/form.elyx" as form
+import "components/sheet.elyx" as sheet
+import "icons/sf/folder-link.png" as folderGlyph
+import "icons/sf/folder-add.png" as folderAddGlyph
+
+// A page pushed inside the Settings sheet.
+export settingsPage = frame {
+  doc: "Template for pages pushed inside the Settings sheet.",
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: [color.role.grouped-page, color.control.sheet-scrim],
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 0px],
+  children: [panel, statusBar, homeIndicator],
+
+  panel = frame : sheet.sheetPanel {
+    @with-variant(sheet.sheetBarPushed)
+    bar {}
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+// Settings › Models: each signed-in provider's models. Star one to list it
+// first; switch one off to leave it out of the model menu.
+export modelsPage = frame : settingsPage {
+  doc: "Settings › Models.",
+  meta: {code: "apps/ios/src/settings/models-page.tsx#ModelsPage"},
+  left: 702px,
+  top: 0px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "Models"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [anthropic, openai],
+
+    anthropic = frame {
+      layout: {stack: {direction: .column}},
+      children: [anthropicTitle, anthropicCard, anthropicFooter],
+
+      anthropicTitle = frame : form.formTitle {
+        title {
+          contents: "Anthropic"
+        }
+      }
+
+      anthropicCard = frame : form.formCard {
+        overrides: [
+          insert(opus, after = form.formCard.first),
+          insert(sonnet, after = opus),
+          insert(haiku, after = sonnet)
+        ],
+
+        @with-variant(form.formRowPlain)
+        first {
+          body {
+            border[0].visible: .true,
+
+            trail {
+              chevron {
+                display: .none
+              }
+
+              value {
+                contents: "Claude Max"
+              }
+            }
+
+            texts {
+              label {
+                contents: "Account"
+              }
+            }
+          }
+        }
+
+        opus = frame : form.formRowModel {}
+
+        sonnet = frame : form.formRowModel {
+          body {
+            trail {
+              star {
+                contents: form.starOffGlyph
+              }
+            }
+
+            texts {
+              label {
+                contents: "Claude Sonnet 4.5"
+              }
+            }
+          }
+        }
+
+        haiku = frame : form.formRowModel {
+          body {
+            texts {
+              label {
+                fill[0].color: color.role.secondary-label,
+                contents: "Claude Haiku 4.5"
+              }
+            }
+
+            trail {
+              toggle {
+                fill[0].color: color.control.switch-off,
+                layout.stack.justify-content: .start
+              }
+
+              star {
+                opacity: 0.4,
+                contents: form.starOffGlyph
+              }
+            }
+
+            border[0].visible: .false
+          }
+        }
+      }
+
+      anthropicFooter = frame : form.formFooter {
+        footer {
+          contents: "3 models, 2 shown."
+        }
+      }
+    }
+
+    openai = frame {
+      layout: {stack: {direction: .column}},
+      children: [openaiTitle, openaiCard, openaiFooter],
+
+      openaiTitle = frame : form.formTitle {
+        title {
+          contents: "OpenAI"
+        }
+      }
+
+      openaiCard = frame : form.formCard {
+        overrides: [
+          insert(codex, after = form.formCard.first),
+          insert(mini, after = codex)
+        ],
+
+        @with-variant(form.formRowPlain)
+        first {
+          body {
+            border[0].visible: .true,
+
+            trail {
+              chevron {
+                display: .none
+              }
+
+              value {
+                contents: "ChatGPT Pro"
+              }
+            }
+
+            texts {
+              label {
+                contents: "Account"
+              }
+            }
+          }
+        }
+
+        codex = frame : form.formRowModel {
+          body {
+            texts {
+              label {
+                contents: "GPT-5.2 Codex"
+              }
+            }
+          }
+        }
+
+        mini = frame : form.formRowModel {
+          body {
+            border[0].visible: .false,
+
+            trail {
+              star {
+                contents: form.starOffGlyph
+              }
+            }
+
+            texts {
+              label {
+                contents: "GPT-5.2 Codex Mini"
+              }
+            }
+          }
+        }
+      }
+
+      openaiFooter = frame : form.formFooter {
+        footer {
+          contents: "2 models, 2 shown. Starred models show first in the model menu. Turn a model off to leave it out of the menu."
+        }
+      }
+    }
+  }
+}
+
+// Settings › Notifications: a host page, built from the host's settings.
+export notificationsPage = frame : settingsPage {
+  doc: "Settings › Notifications. The rows come from the host's notifications settings.",
+  meta: {
+    code: "apps/ios/src/settings/server-settings-page.tsx#ServerSettingsPage"
+  },
+  left: 1404px,
+  top: 0px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "Notifications"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [triggers, extras],
+
+    triggers = frame {
+      layout: {stack: {direction: .column}},
+      children: [whenTitle, whenCard, whenFooter],
+
+      whenTitle = frame : form.formTitle {
+        title {
+          contents: "Notify me when a chat"
+        }
+      }
+
+      whenCard = frame : form.formCard {
+        overrides: [
+          insert(fails, after = form.formCard.first),
+          insert(finishes, after = fails)
+        ],
+
+        first {
+          body {
+            border[0].visible: .true,
+
+            trail {
+              chevron {
+                display: .none
+              }
+
+              checkmark {
+                display: .visible
+              }
+            }
+
+            texts {
+              label {
+                contents: "Needs you"
+              }
+            }
+          }
+
+          tile {
+            display: .none
+          }
+
+          layout.grid.columns: 1fr
+        }
+
+        fails = frame : form.formRowPlain {
+          body {
+            trail {
+              chevron {
+                display: .none
+              }
+
+              checkmark {
+                display: .visible
+              }
+            }
+
+            texts {
+              label {
+                contents: "Fails"
+              }
+            }
+          }
+        }
+
+        finishes = frame : form.formRowPlain {
+          body {
+            border[0].visible: .false,
+
+            trail {
+              chevron {
+                display: .none
+              }
+            }
+
+            texts {
+              label {
+                contents: "Finishes"
+              }
+            }
+          }
+        }
+      }
+
+      whenFooter = frame : form.formFooter {
+        footer {
+          contents: "Choosing none turns notifications off."
+        }
+      }
+    }
+
+    extras = frame {
+      layout: {stack: {direction: .column}},
+      children: [extrasCard, extrasFooter],
+
+      extrasCard = frame : form.formCard {
+        overrides: [insert(dock, after = form.formCard.first)],
+
+        first {
+          body {
+            trail {
+              toggle {
+                fill[0].color: color.control.switch-off,
+                display: .visible,
+                layout.stack.justify-content: .start
+              }
+
+              chevron {
+                display: .none
+              }
+            }
+
+            border[0].visible: .true,
+
+            texts {
+              label {
+                contents: "Include subagent chats"
+              }
+            }
+          }
+
+          tile {
+            display: .none
+          }
+
+          layout.grid.columns: 1fr
+        }
+
+        dock = frame : form.formRowPlain {
+          body {
+            border[0].visible: .false,
+
+            trail {
+              chevron {
+                display: .none
+              }
+
+              toggle {
+                display: .visible
+              }
+            }
+
+            texts {
+              label {
+                contents: "Badge and bounce the Dock icon"
+              }
+            }
+          }
+        }
+      }
+
+      extrasFooter = frame : form.formFooter {
+        footer {
+          contents: "The Mac's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front."
+        }
+      }
+    }
+  }
+}
+
+// Settings › Folders: the host's folders. Tap one to start an agent in it.
+export foldersPage = frame : settingsPage {
+  doc: "Settings › Folders.",
+  meta: {code: "apps/ios/src/settings/projects-screen.tsx#ProjectsPage"},
+  left: 2106px,
+  top: 0px,
+
+  panel {
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    bar {
+      title {
+        contents: "Folders"
+      }
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 28px}},
+    padding: [geo.space.control, geo.space.gutter, 0px],
+    children: [folderList, addFolder],
+
+    folderList = frame {
+      layout: {stack: {direction: .column}},
+      children: [listTitle, listCard, listFooter],
+
+      listTitle = frame : form.formTitle {
+        title {
+          contents: "Folders on MacBook Pro"
+        }
+      }
+
+      listCard = frame : form.formCard {
+        overrides: [
+          insert(store, after = form.formCard.first),
+          insert(site, after = store),
+          insert(dotfiles, after = site)
+        ],
+
+        first {
+          tile {
+            fill[0].color: .transparent,
+
+            glyph {
+              width: 25px,
+              height: 20px,
+              contents: folderGlyph
+            }
+          }
+
+          body {
+            border[0].visible: .true,
+
+            trail {
+              chevron {
+                display: .none
+              }
+            }
+
+            texts {
+              label {
+                contents: "nyte"
+              }
+
+              detail {
+                display: .visible,
+                contents: "~/Developer · Trusted · Pinned"
+              }
+            }
+          }
+        }
+
+        store = frame : form.formRow {
+          tile {
+            fill[0].color: .transparent,
+
+            glyph {
+              width: 25px,
+              height: 20px,
+              contents: folderGlyph
+            }
+          }
+
+          body {
+            trail {
+              chevron {
+                display: .none
+              }
+            }
+
+            texts {
+              label {
+                contents: "nyte-store"
+              }
+
+              detail {
+                display: .visible,
+                contents: "~/Developer · Trusted"
+              }
+            }
+          }
+        }
+
+        site = frame : form.formRow {
+          tile {
+            fill[0].color: .transparent,
+
+            glyph {
+              width: 25px,
+              height: 20px,
+              contents: folderGlyph
+            }
+          }
+
+          body {
+            trail {
+              chevron {
+                display: .none
+              }
+            }
+
+            texts {
+              label {
+                contents: "website"
+              }
+
+              detail {
+                display: .visible,
+                contents: "~/Developer"
+              }
+            }
+          }
+        }
+
+        dotfiles = frame : form.formRow {
+          tile {
+            fill[0].color: .transparent,
+
+            glyph {
+              width: 25px,
+              height: 20px,
+              contents: folderGlyph
+            }
+          }
+
+          body {
+            border[0].visible: .false,
+
+            trail {
+              chevron {
+                display: .none
+              }
+            }
+
+            texts {
+              label {
+                contents: "dotfiles"
+              }
+
+              detail {
+                display: .visible,
+                contents: "~"
+              }
+            }
+          }
+        }
+      }
+
+      listFooter = frame : form.formFooter {
+        footer {
+          contents: "Tap an available folder to start a new agent there. Swipe one to pin, trust, rename or remove it."
+        }
+      }
+    }
+
+    addFolder = frame : form.formCard {
+      @with-variant(form.formRowAction)
+      first {
+        tile {
+          fill[0].color: .transparent,
+
+          glyph {
+            width: 25px,
+            height: 20px,
+            contents: folderAddGlyph
+          }
+        }
+
+        body {
+          texts {
+            label {
+              contents: "Add Folder…"
+            }
+          }
+        }
+      }
+    }
+  }
+}

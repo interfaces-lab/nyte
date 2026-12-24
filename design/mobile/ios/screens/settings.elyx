@@ -1,0 +1,501 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/device.elyx" as device
+import "components/form.elyx" as form
+import "components/sheet.elyx" as sheet
+import "screens/settings-pages.elyx" as pages
+import "icons/sf/tile-spending.png" as spendingGlyph
+import "icons/sf/tile-laptop.png" as laptopGlyph
+import "icons/sf/tile-host.png" as hostGlyph
+import "icons/sf/tile-add.png" as addGlyph
+import "icons/sf/tile-tailscale.png" as tailscaleGlyph
+import "icons/sf/tile-folders.png" as foldersGlyph
+import "icons/sf/tile-steer.png" as steerGlyph
+import "icons/sf/tile-models.png" as modelsGlyph
+import "icons/sf/tile-notifications.png" as notificationsGlyph
+import "icons/sf/tile-agents.png" as agentsGlyph
+import "icons/sf/tile-storage.png" as storageGlyph
+import "icons/sf/tile-appearance.png" as appearanceGlyph
+import "icons/sf/tile-font.png" as fontGlyph
+
+// The Settings sheet, opened from the home bar's Settings button. Shown at
+// its full scroll length.
+settings = frame {
+  doc: "Settings sheet, scrolled through its full length. Home Bar is gone: the home bar no longer has layouts to choose from.",
+  meta: {code: "apps/ios/src/settings/settings-screen.tsx#SettingsScreen"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: [color.role.grouped-page, color.control.sheet-scrim],
+  corner-radius: [62px, 62px, 0px, 0px],
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 0px],
+  children: [panel, statusBar],
+
+  panel = frame : sheet.sheetPanel {
+    height: .auto,
+    overrides: [insert(content, after = sheet.sheetPanel.bar)],
+
+    content = frame {
+      width: 100%,
+      layout: {
+        stack: {direction: .column, align-items: .center, item-gap: 28px}
+      },
+      padding: [geo.space.control, geo.space.gutter, 0px],
+      children: [limits, spending, hosts, network, delivery, server, display],
+
+      limits = frame {
+        doc: "Plan limits for each signed-in subscription, read from the host.",
+        layout: {stack: {direction: .column}},
+        children: [limitsTitle, limitsCard],
+
+        limitsTitle = frame : form.formTitle {
+          title {
+            contents: "Claude · Max"
+          }
+        }
+
+        limitsCard = frame : form.formCard {
+          overrides: [
+            insert(session, after = .nil),
+            insert(weekly, after = session),
+            remove(form.formCard.first)
+          ],
+
+          session = frame : form.formMeter {}
+
+          weekly = frame : form.formMeter {
+            border[0].visible: .false,
+
+            track {
+              bar {
+                width: 18%
+              }
+            }
+
+            line {
+              label {
+                contents: "Weekly limit"
+              }
+
+              used {
+                contents: "18%"
+              }
+            }
+
+            reset {
+              contents: "Resets Monday at 9:00"
+            }
+          }
+        }
+      }
+
+      spending = frame : form.formCard {
+        doc: "Closes the sheet and opens spending in the chat list.",
+
+        first {
+          tile {
+            fill[0].color: color.tile.green,
+
+            glyph {
+              width: 23px,
+              height: 17px,
+              contents: spendingGlyph
+            }
+          }
+
+          body {
+            texts {
+              label {
+                contents: "Spending"
+              }
+            }
+          }
+        }
+      }
+
+      hosts = frame {
+        layout: {stack: {direction: .column}},
+        children: [hostsTitle, hostsCard],
+
+        hostsTitle = frame : form.formTitle {
+          title {
+            contents: "Hosts"
+          }
+        }
+
+        hostsCard = frame : form.formCard {
+          overrides: [
+            insert(studio, after = form.formCard.first),
+            insert(addHost, after = studio)
+          ],
+
+          @with-variant(form.formRowCheck)
+          first {
+            tile {
+              fill[0].color: color.tile.blue,
+
+              glyph {
+                width: 26px,
+                height: 16px,
+                contents: laptopGlyph
+              }
+            }
+
+            body {
+              border[0].visible: .true,
+
+              texts {
+                detail {
+                  contents: "Connected over Tailscale",
+                  display: .visible
+                }
+
+                label {
+                  contents: "MacBook Pro"
+                }
+              }
+            }
+          }
+
+          studio = frame : form.formRow {
+            tile {
+              glyph {
+                width: 22px,
+                height: 19px,
+                contents: hostGlyph
+              }
+            }
+
+            body {
+              trail {
+                chevron {
+                  display: .none
+                }
+              }
+
+              texts {
+                label {
+                  contents: "Mac Studio"
+                }
+
+                detail {
+                  display: .visible,
+                  contents: "Last connected yesterday"
+                }
+              }
+            }
+          }
+
+          addHost = frame : form.formRowAction {
+            tile {
+              fill[0].color: color.tile.green,
+
+              glyph {
+                width: 17px,
+                height: 16px,
+                contents: addGlyph
+              }
+            }
+
+            body {
+              border[0].visible: .false,
+
+              texts {
+                label {
+                  contents: "Add Host"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      network = frame : form.formCard {
+        overrides: [insert(folders, after = form.formCard.first)],
+
+        first {
+          body {
+            border[0].visible: .true,
+
+            texts {
+              label {
+                contents: "Tailscale"
+              }
+            }
+
+            trail {
+              value {
+                contents: "Built-in"
+              }
+            }
+          }
+
+          tile {
+            glyph {
+              width: 19px,
+              height: 19px,
+              contents: tailscaleGlyph
+            }
+          }
+        }
+
+        folders = frame : form.formRow {
+          connections[0].target: pages.foldersPage,
+
+          tile {
+            fill[0].color: color.tile.blue,
+
+            glyph {
+              width: 21px,
+              height: 17px,
+              contents: foldersGlyph
+            }
+          }
+
+          body {
+            border[0].visible: .false,
+
+            trail {
+              value {
+                contents: "6"
+              }
+            }
+
+            texts {
+              label {
+                contents: "Folders"
+              }
+            }
+          }
+        }
+      }
+
+      delivery = frame {
+        layout: {stack: {direction: .column}},
+        children: [deliveryCard, deliveryFooter],
+
+        deliveryCard = frame : form.formCard {
+          @with-variant(form.formRowPicker)
+          first {
+            tile {
+              fill[0].color: color.tile.teal,
+
+              glyph {
+                width: 18px,
+                height: 15px,
+                contents: steerGlyph
+              }
+            }
+
+            body {
+              trail {
+                value {
+                  contents: "Steer"
+                }
+              }
+
+              texts {
+                label {
+                  contents: "While Working"
+                }
+              }
+            }
+          }
+        }
+
+        deliveryFooter = frame : form.formFooter {}
+      }
+
+      server = frame {
+        doc: "Pages the host serves. Their rows come from the host's settings feed.",
+        layout: {stack: {direction: .column}},
+        children: [serverTitle, serverCard],
+
+        serverTitle = frame : form.formTitle {
+          title {
+            contents: "On MacBook Pro"
+          }
+        }
+
+        serverCard = frame : form.formCard {
+          overrides: [
+            insert(notifications, after = form.formCard.first),
+            insert(agents, after = notifications),
+            insert(storage, after = agents),
+            insert(general, after = storage)
+          ],
+
+          first {
+            connections[0].target: pages.modelsPage,
+
+            tile {
+              fill[0].color: color.tile.orange,
+
+              glyph {
+                height: 20px,
+                contents: modelsGlyph
+              }
+            }
+
+            body {
+              border[0].visible: .true,
+
+              trail {
+                value {
+                  contents: "Claude, Codex"
+                }
+              }
+
+              texts {
+                label {
+                  contents: "Models"
+                }
+              }
+            }
+          }
+
+          notifications = frame : form.formRow {
+            connections[0].target: pages.notificationsPage,
+
+            tile {
+              fill[0].color: color.tile.red,
+
+              glyph {
+                width: 17px,
+                height: 20px,
+                contents: notificationsGlyph
+              }
+            }
+
+            body {
+              trail {
+                value {
+                  contents: "Needs you, Fails"
+                }
+              }
+
+              texts {
+                label {
+                  contents: "Notifications"
+                }
+              }
+            }
+          }
+
+          agents = frame : form.formRow {
+            tile {
+              fill[0].color: color.tile.indigo,
+
+              glyph {
+                width: 19px,
+                height: 18px,
+                contents: agentsGlyph
+              }
+            }
+
+            body {
+              texts {
+                label {
+                  contents: "Agents"
+                }
+              }
+            }
+          }
+
+          storage = frame : form.formRow {
+            tile {
+              glyph {
+                width: 22px,
+                height: 16px,
+                contents: storageGlyph
+              }
+            }
+
+            body {
+              texts {
+                label {
+                  contents: "Storage"
+                }
+              }
+            }
+          }
+
+          general = frame : form.formRow {
+            body {
+              border[0].visible: .false
+            }
+          }
+        }
+      }
+
+      display = frame {
+        layout: {stack: {direction: .column}},
+        children: [displayTitle, displayCard, version],
+
+        displayTitle = frame : form.formTitle {}
+
+        displayCard = frame : form.formCard {
+          overrides: [insert(font, after = form.formCard.first)],
+
+          @with-variant(form.formRowPicker)
+          first {
+            tile {
+              fill[0].color: color.tile.black,
+
+              glyph {
+                contents: appearanceGlyph
+              }
+            }
+
+            body {
+              border[0].visible: .true,
+
+              texts {
+                label {
+                  contents: "Appearance"
+                }
+              }
+            }
+          }
+
+          font = frame : form.formRowPicker {
+            tile {
+              fill[0].color: color.tile.indigo,
+
+              glyph {
+                width: 22px,
+                height: 14px,
+                contents: fontGlyph
+              }
+            }
+
+            body {
+              border[0].visible: .false,
+
+              texts {
+                label {
+                  contents: "Message Font"
+                }
+              }
+            }
+          }
+        }
+
+        version = frame : form.formFooter {
+          footer {
+            contents: "Nyte 1.4.0"
+          }
+        }
+      }
+    }
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+}

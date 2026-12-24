@@ -1,0 +1,105 @@
+/*
+ * Loaded only inside Elyx, from root.tsx. These rules draw what its renderer leaves out, so the canvas matches
+ * the app. None of them is a design change: those are in overlay.css.
+ */
+
+/* Elyx doesn't stretch this column through the absolutely placed rail. */
+nav[aria-label="Sessions and workspaces"],
+nav[aria-label="Sessions and workspaces"] > div {
+  height: 100%;
+}
+
+/* It approximates the composer's minmax() columns, and Tiptap's editor never mounts. */
+form[data-composer-frame="follow-up"] > div {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  height: 40px;
+}
+
+form[data-composer-frame="follow-up"] > div > div:last-child {
+  display: contents;
+}
+
+form[data-composer-frame="follow-up"] > div > div:first-child {
+  flex: 1;
+  color: var(--nyte-content-tertiary);
+}
+
+form[data-composer-frame="follow-up"] > div > div:first-child::before {
+  content: "Add a follow-up";
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+form[data-composer-frame="follow-up"] > div > div:last-child > :first-child {
+  order: -1;
+}
+
+form[data-composer-frame="follow-up"] > div > div:last-child > :not(:first-child) {
+  order: 1;
+  flex-shrink: 0;
+  max-width: none;
+}
+
+/* It sizes a flexible chat beside the rail from its contents. */
+[data-kit-rail-size="rows"] > :first-child {
+  flex: none;
+  width: calc(100% - 214px);
+}
+
+[data-kit-rail-size="icons"] > :first-child {
+  flex: none;
+  width: calc(100% - 40px);
+}
+
+/* It draws no masks, so the transcript would show through under the composer. */
+[data-kit-dock] {
+  background-color: var(--nyte-surface-material);
+}
+
+[data-kit-pane]:not([data-kit-focused]) [data-kit-dock] {
+  background-color: var(--nyte-surface-recessed-material);
+}
+
+/* The toggle group's pill is placed by measuring the pressed button. */
+[role="group"] [aria-pressed="true"] {
+  background-color: var(--nyte-fill-secondary);
+}
+
+/* It draws a menu's portal after the window and can't measure the button the menu opens from. */
+[data-kit-menu] {
+  position: absolute !important;
+  width: 200px;
+}
+
+[data-kit-menu="above"] {
+  top: calc(41px - 100vh);
+  right: 63px;
+}
+
+[data-kit-menu="below"] {
+  bottom: 41px;
+  right: 63px;
+}
+
+[data-kit-menu="pane"] {
+  top: calc(var(--kit-menu-top) - 100vh);
+  right: var(--kit-menu-end);
+}
+
+[data-kit-menu="scope"] {
+  top: calc(36px - 100vh);
+  left: 8px;
+  width: 420px;
+}
+
+/* It doesn't shrink a path's folder to make room for the file name. */
+@media (max-width: 480px) {
+  [data-kit-dir] {
+    display: block;
+    flex: 1 1 0 !important;
+    width: 0;
+  }
+}

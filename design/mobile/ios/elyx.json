@@ -1,0 +1,15 @@
+{
+  "files": {
+    "include": [".", "fonts/SFNS.ttf", "icons/sf"]
+  },
+  "fonts": {
+    "include": ["fonts"]
+  },
+  "canvasColor": { "file": "tokens/color.elyx", "token": "role.grouped-page" },
+  "defaults": {
+    "text": {
+      "font": { "family": "System Font", "style": "Regular" },
+      "fontSize": 17
+    }
+  }
+}

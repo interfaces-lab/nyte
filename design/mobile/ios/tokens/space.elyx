@@ -1,0 +1,64 @@
+// `space`, `sizes` and `radii` from apps/ios/src/ui/theme.ts, in points.
+export space = tokens {
+  tight: 4,
+  glyph-label: 6,
+  control: 8,
+  slot: 12,
+  gutter: 16,
+  sheet: 20,
+  turn: 24,
+  section: 32,
+  empty: 48
+}
+
+export sizes = tokens {
+  target: 44,
+  screen-button: 50,
+  glyph-slot: 28,
+  chip-padding: 14,
+  action-column: 400,
+  app-mark: 96,
+  app-mark-glyph: 72,
+  nyte-mark: 64,
+  intro-width: 320,
+  bar-button: 48,
+  row-single: 52,
+  row-chat: 64,
+  unread-dot: 8,
+  agent-tile: 32,
+  grouped-row: 62,
+  menu-width: 260,
+  menu-row: 44,
+  settings-tile: 29,
+  form-row: 52,
+  form-width: 370,
+  switch-width: 64,
+  switch-height: 28,
+  keyboard: 336,
+  key-height: 42
+}
+
+export radii = tokens {
+  tile: 8,
+  code: 12,
+  card: 16,
+  bubble: 20,
+  capsule: 9999,
+  app-mark: 26,
+  agent-tile: 8,
+  grouped-card: 22,
+  menu: 26,
+  settings-tile: 8,
+  form-card: 26,
+  sheet: 38,
+  palette: 30,
+  key: 8
+}
+
+// iPhone 17 Pro, in points.
+export device = tokens {
+  width: 402,
+  height: 874,
+  safe-top: 62,
+  safe-bottom: 34
+}

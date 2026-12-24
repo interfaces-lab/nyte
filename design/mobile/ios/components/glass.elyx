@@ -1,0 +1,213 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "icons/sf/gearshape.png" as gearshape
+import "icons/sf/filter.png" as filterGlyph
+import "icons/sf/chevron-down.png" as chevronDown
+import "icons/sf/laptop.png" as laptop
+import "icons/sf/magnifyingglass-small.png" as searchSmall
+import "icons/sf/square-and-pencil-white.png" as composeWhite
+import "icons/sf/ellipsis-bar.png" as ellipsisBar
+import "icons/sf/bar-eye.png" as eyeGlyph
+import "icons/sf/bar-eye-on.png" as eyeOnGlyph
+
+// `GlassDisc`: a round glass button holding one symbol, as in `HomeBar`.
+export glassDisc = frame {
+  meta: {code: "apps/ios/src/ui/glass.tsx#GlassDisc"},
+  left: 0px,
+  top: 0px,
+  width: geo.sizes.bar-button,
+  height: geo.sizes.bar-button,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: color.role.glass-button-tint,
+  border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.glass-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 10px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-lens,
+        offset: point(0px, 0px),
+        blur-radius: 8px,
+        spread: 1px
+      }
+    }
+  ],
+  filter: {
+    type: .glass,
+    depth: 0.25,
+    refraction: 0.7,
+    dispersion: 0,
+    light-angle: -45deg,
+    light-intensity: 0.9
+  },
+  corner-radius: geo.radii.capsule,
+  children: glyph,
+
+  glyph = asset {
+    width: 30px,
+    height: 30px,
+    contents: gearshape
+  }
+}
+
+// A navigation bar item on iOS 26: the system draws it in glass. A round
+// item holds one symbol.
+export toolbarCircle = frame : glassDisc {
+  meta: {code: "apps/ios/src/inbox/inbox-toolbar.tsx#InboxToolbar"},
+  left: 0px,
+  top: 100px,
+  width: geo.sizes.target,
+  height: geo.sizes.target,
+
+  glyph {
+    width: 25px,
+    height: 15px,
+    contents: filterGlyph
+  }
+}
+
+// `HostMenu`: the host's name in a glass capsule at the leading end of the
+// chat list's navigation bar. Opens the host menu.
+export hostChip = frame : glassDisc {
+  meta: {code: "apps/ios/src/inbox/host-menu.tsx#HostMenu"},
+  left: 0px,
+  top: 200px,
+  width: .auto,
+  height: geo.sizes.target,
+  padding-top: 0px,
+  padding-left: geo.sizes.chip-padding,
+  padding-bottom: 0px,
+  padding-right: geo.space.slot,
+  layout.stack.align-items: .center,
+  layout.stack.direction: .row,
+  layout.stack.item-gap: geo.space.control,
+  layout.stack.justify-content: .start,
+  overrides: [
+    insert(name, after = glassDisc.glyph),
+    insert(chevron, after = name)
+  ],
+
+  glyph {
+    width: 27px,
+    height: 16px,
+    contents: laptop
+  }
+
+  name = text : txt.hostName {
+    contents: "MacBook Pro"
+  }
+
+  chevron = asset {
+    width: 14px,
+    height: 9px,
+    contents: chevronDown
+  }
+}
+
+// One symbol in a shared glass capsule.
+export barSlot = frame {
+  left: 200px,
+  top: 300px,
+  width: geo.sizes.target,
+  height: geo.sizes.bar-button,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  children: glyph,
+
+  glyph = asset {
+    width: 23px,
+    height: 22px,
+    contents: searchSmall
+  }
+}
+
+// Related actions sharing one glass capsule, as SwiftUI draws buttons in one
+// `GlassEffectContainer`: Search, Filter, and the Active toggle.
+@variants(glassGroupActive)
+export glassGroup = frame : glassDisc {
+  left: 0px,
+  top: 300px,
+  width: .auto,
+  padding-top: 0px,
+  padding-left: geo.space.tight,
+  padding-bottom: 0px,
+  padding-right: geo.space.tight,
+  layout.stack.justify-content: .start,
+  overrides: [
+    insert(search, after = .nil),
+    insert(filter, after = search),
+    insert(active, after = filter),
+    remove(glassDisc.glyph)
+  ],
+
+  search = frame : barSlot {}
+
+  filter = frame : barSlot {
+    glyph {
+      width: 25px,
+      height: 15px,
+      contents: filterGlyph
+    }
+  }
+
+  active = frame : barSlot {
+    doc: "Active toggle: shows only chats that need you or are working.",
+
+    glyph {
+      width: 30px,
+      height: 20px,
+      contents: eyeGlyph
+    }
+  }
+}
+
+// The Active toggle on.
+glassGroupActive = frame : glassGroup {
+  left: 0px,
+  top: 380px,
+
+  active {
+    glyph {
+      height: 19px,
+      contents: eyeOnGlyph
+    }
+  }
+}
+
+// The screen's main action: glass tinted with the link color.
+export prominentDisc = frame : glassDisc {
+  left: 0px,
+  top: 460px,
+  border[0].visible: .false,
+  fill[0].color: color.role.accent,
+
+  glyph {
+    width: 28px,
+    height: 28px,
+    contents: composeWhite
+  }
+}
+
+// The chat list's "…" button: a 44pt glass disc that opens the host menu.
+export moreDisc = frame : toolbarCircle {
+  left: 0px,
+  top: 540px,
+
+  glyph {
+    width: 21px,
+    height: 7px,
+    contents: ellipsisBar
+  }
+}

@@ -1,0 +1,87 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/type.elyx" as typo
+import "components/text.elyx" as txt
+import "icons/status-cellular.svg" as cellular
+import "icons/status-wifi.svg" as wifi
+import "icons/status-battery.svg" as battery
+
+// The status bar and Dynamic Island of an iPhone 17 Pro. Place it at the top
+// of a screen with `ignore-stack`.
+export statusBar = frame {
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: 54px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  padding: [0px, geo.space.gutter],
+  children: [timeSlot, island, levelsSlot],
+
+  timeSlot = frame {
+    width: 120px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    padding: [2px, 0px, 0px, 8px],
+    children: time,
+
+    time = text : txt.buttonLabel {
+      contents: "9:41",
+      font-size: typo.size.status-time,
+      fill[0].color: color.system.ink
+    }
+  }
+
+  island = frame {
+    width: 126px,
+    height: 37px,
+    fill: color.system.island,
+    corner-radius: geo.radii.capsule
+  }
+
+  levelsSlot = frame {
+    width: 120px,
+    layout: {
+      stack: {justify-content: .center, align-items: .center, item-gap: 6px}
+    },
+    padding: [2px, 8px, 0px, 0px],
+    children: [cellularGlyph, wifiGlyph, batteryGlyph],
+
+    cellularGlyph = asset {
+      width: 19px,
+      height: 12px,
+      fill: color.system.ink,
+      contents: cellular
+    }
+
+    wifiGlyph = asset {
+      width: 17px,
+      height: 12px,
+      fill: color.system.ink,
+      contents: wifi
+    }
+
+    batteryGlyph = asset {
+      width: 27px,
+      height: 13px,
+      fill: color.system.ink,
+      contents: battery
+    }
+  }
+}
+
+// The home indicator. Place it at the bottom of a screen with `ignore-stack`.
+export homeIndicator = frame {
+  left: 0px,
+  top: 100px,
+  width: geo.device.width,
+  height: geo.device.safe-bottom,
+  layout: {stack: {justify-content: .center, align-items: .end}},
+  padding: [0px, 0px, 8px],
+  children: bar,
+
+  bar = frame {
+    width: 139px,
+    height: 5px,
+    fill: color.system.home-indicator,
+    corner-radius: geo.radii.capsule
+  }
+}

@@ -1,0 +1,315 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "icons/agents/claude.svg" as claudeMark
+import "icons/agents/codex.svg" as codexMark
+import "icons/sf/ellipsis-quiet.png" as ellipsisQuiet
+import "icons/sf/plus-circle.png" as plusCircle
+import "icons/sf/chevron-down.png" as chevronDown
+import "icons/sf/chevron-right.png" as chevronRight
+
+// A folder's name above its card, with New chat and collapse.
+export folderHeader = frame {
+  left: 0px,
+  top: 80px,
+  width: geo.device.width,
+  height: 40px,
+  layout: {
+    grid: {
+      columns: [1fr, 32px, 32px],
+      column-gap: geo.space.tight,
+      align-items: .center
+    }
+  },
+  padding: [0px, geo.space.sheet, 0px, geo.space.turn],
+  children: [name, add, collapse],
+
+  name = text : txt.folderLabel {
+    contents: "nyte"
+  }
+
+  add = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: plus,
+
+    plus = asset {
+      width: 20px,
+      height: 20px,
+      contents: plusCircle
+    }
+  }
+
+  collapse = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: chevron,
+
+    chevron = asset {
+      width: 14px,
+      height: 9px,
+      contents: chevronDown
+    }
+  }
+}
+
+// The agent a chat runs, as a small tile. The dot marks an unread chat.
+@variants(codexTile)
+export agentTile = frame {
+  left: 0px,
+  top: 160px,
+  width: geo.sizes.agent-tile,
+  height: geo.sizes.agent-tile,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: color.agent.claude-plate,
+  border: color.role.tile-edge,
+  corner-radius: geo.radii.agent-tile,
+  corner-smoothing: 0.6,
+  children: [mark, unread],
+
+  mark = asset {
+    width: 20px,
+    height: 20px,
+    fill: color.agent.claude-ink,
+    contents: claudeMark
+  }
+
+  unread = frame {
+    left: 24px,
+    top: -4px,
+    width: 12px,
+    height: 12px,
+    display: .none,
+    ignore-stack: .true,
+    fill: color.role.accent,
+    border: {color: color.role.grouped-card, width: 2px, position: .outside},
+    corner-radius: geo.radii.capsule
+  }
+}
+
+export codexTile = frame : agentTile {
+  left: 200px,
+  top: 160px,
+  fill[0].color: color.agent.codex-plate,
+
+  mark {
+    fill[0].color: color.agent.codex-ink,
+    contents: codexMark
+  }
+}
+
+// A chat inside a folder's card: agent, title, what it is doing now, and
+// when it last changed.
+@variants(needsYouGroupedRow, failedGroupedRow, finishedGroupedRow)
+export groupedRow = frame {
+  meta: {code: "apps/ios/src/inbox/session-row.tsx#SessionRow"},
+  left: 0px,
+  top: 240px,
+  width: 370px,
+  layout: {
+    grid: {
+      columns: [32px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [tile, body],
+
+  tile = frame : agentTile {}
+
+  body = frame {
+    min-height: geo.sizes.grouped-row,
+    layout: {
+      grid: {
+        columns: [1fr, .auto, 11px],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .center
+      }
+    },
+    border: {color: color.role.divider, width: 0.5px, sides: .bottom},
+    padding: [10px, geo.space.gutter, 10px, 0px],
+    children: [texts, trail, chevron],
+
+    texts = frame {
+      layout: {stack: {direction: .column, item-gap: 1px}},
+      children: [title, detail],
+
+      title = text : txt.listTitle {
+        contents: "Port sidebar status to SwiftUI"
+      }
+
+      detail = text : txt.meta {
+        contents: "Editing sidebar-status.swift",
+        fill[0].color: color.role.secondary-label
+      }
+    }
+
+    trail = frame {
+      layout: {stack: {direction: .column, align-items: .end, item-gap: 6px}},
+      children: [working, badge, time],
+
+      working = asset {
+        doc: "Shown while the agent works.",
+        width: 15px,
+        height: 5px,
+        contents: ellipsisQuiet
+      }
+
+      badge = frame {
+        display: .none,
+        layout: {stack: {}},
+        fill: color.role.badge-fill,
+        corner-radius: geo.radii.capsule,
+        padding: [2px, 7px],
+        children: label,
+
+        label = text : txt.badgeLabel {
+          contents: "Needs you"
+        }
+      }
+
+      time = text : txt.stamp {
+        contents: "1m"
+      }
+    }
+
+    chevron = asset {
+      width: 11px,
+      height: 14px,
+      contents: chevronRight
+    }
+  }
+}
+
+needsYouGroupedRow = frame : groupedRow {
+  left: 0px,
+  top: 340px,
+
+  tile {
+    fill[0].color: color.agent.codex-plate,
+
+    mark {
+      fill[0].color: color.agent.codex-ink,
+      contents: codexMark
+    }
+
+    unread {
+      display: .visible
+    }
+  }
+
+  body {
+    trail {
+      badge {
+        fill[0].color: color.role.glass-prominent-tint,
+
+        label {
+          fill[0].color: color.role.link
+        }
+
+        display: .visible
+      }
+
+      working {
+        display: .none
+      }
+
+      time {
+        contents: "3m"
+      }
+    }
+
+    texts {
+      title {
+        contents: "Add a fulfilled_at column",
+        font-style: "Semibold"
+      }
+
+      detail {
+        contents: "Run pnpm db:migrate?"
+      }
+    }
+  }
+}
+
+failedGroupedRow = frame : groupedRow {
+  left: 0px,
+  top: 440px,
+
+  body {
+    texts {
+      detail {
+        fill[0].color: color.role.error-ink,
+        contents: "Tests failed: 2 of 48"
+      }
+
+      title {
+        contents: "Fix flaky auth test on CI"
+      }
+    }
+
+    trail {
+      working {
+        display: .none
+      }
+
+      time {
+        contents: "14m"
+      }
+    }
+  }
+}
+
+finishedGroupedRow = frame : groupedRow {
+  left: 0px,
+  top: 540px,
+
+  body {
+    texts {
+      detail {
+        fill[0].color: color.role.tertiary-label,
+        contents: "Done"
+      }
+
+      title {
+        contents: "Draft App Store notes"
+      }
+    }
+
+    trail {
+      working {
+        display: .none
+      }
+
+      time {
+        contents: "5h"
+      }
+    }
+  }
+}
+
+// The white card that holds one folder's chats, inset from the screen edges.
+export folderCard = frame {
+  left: 0px,
+  top: 640px,
+  width: 370px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.grouped-card,
+  corner-radius: geo.radii.grouped-card,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [first, second],
+
+  first = frame : groupedRow {}
+
+  second = frame : finishedGroupedRow {
+    body {
+      border[0].visible: .false
+    }
+  }
+}

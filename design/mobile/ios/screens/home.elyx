@@ -1,0 +1,493 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/device.elyx" as device
+import "components/glass.elyx" as glass
+import "components/grouped-list.elyx" as grouped
+import "components/menu.elyx" as menu
+import "icons/sf/menu-qrcode.png" as qrcodeGlyph
+import "icons/sf/menu-plus.png" as plusGlyph
+import "icons/sf/menu-usage.png" as usageGlyph
+import "icons/sf/menu-archive.png" as archiveGlyph
+import "icons/sf/menu-collapse.png" as collapseGlyph
+
+// The chat list: chats grouped by folder in inset cards on a grey page.
+@variants(homeActive, homeHostMenu, homeMoreMenu)
+export home = frame {
+  doc: "Chats grouped by folder, one card per folder.",
+  meta: {code: "apps/ios/src/inbox/inbox-screen.tsx#InboxScreen"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: color.role.grouped-page,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 0px],
+  children: [
+    topBarSpace,
+    nyteHeader,
+    nyteCard,
+    storeHeader,
+    storeCard,
+    siteHeader,
+    siteCard,
+    statusBar,
+    topBar,
+    scrollEdge,
+    controls,
+    homeIndicator
+  ],
+
+  topBarSpace = frame {
+    width: 100%,
+    height: geo.sizes.target
+  }
+
+  nyteHeader = frame : grouped.folderHeader {
+    height: 48px,
+    padding-top: geo.space.control,
+    padding-left: geo.space.turn,
+    padding-bottom: 0px,
+    padding-right: geo.space.sheet,
+
+    name {
+      contents: "nyte"
+    }
+  }
+
+  nyteCard = frame : grouped.folderCard {
+    overrides: [insert(third, after = grouped.folderCard.second)],
+
+    @with-variant(grouped.groupedRow)
+    second {
+      body {
+        border[0].visible: .true
+      }
+    }
+
+    @with-variant(grouped.needsYouGroupedRow)
+    first {}
+
+    third = frame : grouped.groupedRow {
+      tile {
+        fill[0].color: color.agent.codex-plate,
+
+        mark {
+          fill[0].color: color.agent.codex-ink,
+          contents: grouped.codexMark
+        }
+      }
+
+      body {
+        border[0].visible: .false,
+
+        texts {
+          title {
+            contents: "Add retries to webhook delivery"
+          }
+
+          detail {
+            contents: "Running vitest"
+          }
+        }
+
+        trail {
+          time {
+            contents: "6m"
+          }
+        }
+      }
+    }
+  }
+
+  storeHeader = frame : grouped.folderHeader {
+    height: 52px,
+    padding-top: geo.space.slot,
+    padding-left: geo.space.turn,
+    padding-bottom: 0px,
+    padding-right: geo.space.sheet,
+
+    name {
+      contents: "nyte-store"
+    }
+  }
+
+  storeCard = frame : grouped.folderCard {
+    @with-variant(grouped.failedGroupedRow)
+    first {
+      body {
+        texts {
+          title {
+            font-style: "Semibold"
+          }
+        }
+      }
+
+      tile {
+        unread {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  siteHeader = frame : grouped.folderHeader {
+    height: 52px,
+    padding-top: geo.space.slot,
+    padding-left: geo.space.turn,
+    padding-bottom: 0px,
+    padding-right: geo.space.sheet,
+
+    name {
+      contents: "website"
+    }
+  }
+
+  siteCard = frame : grouped.folderCard {
+    overrides: [insert(third, after = grouped.folderCard.second)],
+
+    second {
+      tile {
+        fill[0].color: color.agent.codex-plate,
+
+        mark {
+          fill[0].color: color.agent.codex-ink,
+          contents: grouped.codexMark
+        }
+      }
+
+      body {
+        border[0].visible: .true,
+
+        trail {
+          time {
+            contents: "2d"
+          }
+        }
+
+        texts {
+          title {
+            contents: "Bump Expo SDK and pods"
+          }
+        }
+      }
+    }
+
+    @with-variant(grouped.finishedGroupedRow)
+    first {
+      body {
+        border[0].visible: .true,
+
+        trail {
+          time {
+            contents: "1d"
+          }
+        }
+
+        texts {
+          title {
+            contents: "Tighten pricing page copy"
+          }
+        }
+      }
+    }
+
+    third = frame : grouped.finishedGroupedRow {
+      body {
+        border[0].visible: .false,
+
+        texts {
+          title {
+            contents: "Compress hero images"
+          }
+        }
+
+        trail {
+          time {
+            contents: "3d"
+          }
+        }
+      }
+    }
+  }
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  topBar = frame {
+    doc: "Floats over the list. The host selector switches and pairs hosts. The … button opens the host menu.",
+    left: 0px,
+    top: geo.device.safe-top,
+    width: geo.device.width,
+    height: geo.sizes.target,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [0px, geo.space.gutter],
+    children: [hostSelector, more],
+
+    hostSelector = frame : glass.hostChip {}
+
+    more = frame : glass.moreDisc {}
+  }
+
+  scrollEdge = frame {
+    doc: "The system's soft scroll edge: content blurs as it passes under the controls. No fade to the page color.",
+    left: 0px,
+    bottom: 0px,
+    width: geo.device.width,
+    height: 120px,
+    ignore-stack: .true,
+    filter: {
+      type: .background-blur,
+      start: {position: point(50%, 0%), radius: 0px},
+      end: {position: point(50%, 100%), radius: 6px}
+    }
+  }
+
+  controls = frame {
+    doc: "Settings at the leading end. Search, Filter and the Active toggle share one capsule. New chat is the one tinted control.",
+    left: 0px,
+    bottom: 30px,
+    width: geo.device.width,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [0px, geo.space.turn],
+    children: [settings, trailing],
+
+    settings = frame : glass.glassDisc {}
+
+    trailing = frame {
+      layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
+      children: [actions, newChat],
+
+      actions = frame : glass.glassGroup {}
+
+      newChat = frame : glass.prominentDisc {}
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+// The Active toggle on: only chats that need you or are working.
+homeActive = frame : home {
+  left: 702px,
+  top: 0px,
+
+  controls {
+    trailing {
+      @with-variant(glass.glassGroupActive)
+      actions {}
+    }
+  }
+
+  storeCard {
+    first {
+      body {
+        border[0].visible: .false
+      }
+    }
+
+    second {
+      display: .none
+    }
+  }
+
+  siteCard {
+    display: .none
+  }
+
+  siteHeader {
+    display: .none
+  }
+}
+
+// The host selector, open: switch to another host or pair a new one.
+homeHostMenu = frame : home {
+  left: 1404px,
+  top: 0px,
+  overrides: [insert(hostMenu, after = home.homeIndicator)],
+
+  hostMenu = frame : menu.menuPanel {
+    left: geo.space.gutter,
+    top: 114px,
+    ignore-stack: .true,
+    overrides: [
+      insert(hostsTitle, after = .nil),
+      insert(studio, after = menu.menuPanel.second),
+      insert(divider, after = studio),
+      insert(scan, after = divider),
+      insert(addHost, after = scan)
+    ],
+
+    @with-variant(menu.menuRow)
+    second {
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "Mac Studio"
+        }
+      }
+    }
+
+    @with-variant(menu.menuDetailRow)
+    first {
+      slot {
+        glyph {
+          width: 18px,
+          height: 16px,
+          contents: menu.checkmark
+        }
+      }
+
+      texts {
+        label {
+          contents: "MacBook Pro"
+        }
+      }
+    }
+
+    hostsTitle = frame : menu.menuTitle {}
+
+    studio = frame : menu.menuRow {
+      slot {
+        glyph {
+          display: .none
+        }
+      }
+
+      texts {
+        label {
+          contents: "staging-1"
+        }
+      }
+    }
+
+    divider = frame : menu.menuDivider {}
+
+    scan = frame : menu.menuRow {
+      slot {
+        glyph {
+          width: 20px,
+          height: 19px,
+          contents: qrcodeGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Scan Pairing Code"
+        }
+      }
+    }
+
+    addHost = frame : menu.menuRow {
+      slot {
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: plusGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Add Host by Address"
+        }
+      }
+    }
+  }
+}
+
+// The … button, open: what belongs to this host and this list.
+homeMoreMenu = frame : home {
+  left: 2106px,
+  top: 0px,
+  overrides: [insert(moreMenu, after = home.homeIndicator)],
+
+  moreMenu = frame : menu.menuPanel {
+    doc: "Connection opens the connection screen. Usage opens spending for this host. Collapse All Folders folds every card to its header.",
+    left: 126px,
+    top: 114px,
+    ignore-stack: .true,
+    overrides: [
+      insert(archived, after = menu.menuPanel.second),
+      insert(divider, after = archived),
+      insert(collapseAll, after = divider)
+    ],
+
+    @with-variant(menu.menuRow)
+    second {
+      slot {
+        glyph {
+          width: 24px,
+          height: 18px,
+          contents: usageGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Usage"
+        }
+      }
+    }
+
+    @with-variant(menu.menuDetailRow)
+    first {
+      texts {
+        detail {
+          contents: "Connected over Tailscale"
+        }
+      }
+    }
+
+    archived = frame : menu.menuRow {
+      slot {
+        glyph {
+          width: 20px,
+          height: 18px,
+          contents: archiveGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Archived Chats"
+        }
+      }
+    }
+
+    divider = frame : menu.menuDivider {}
+
+    collapseAll = frame : menu.menuRow {
+      slot {
+        glyph {
+          width: 21px,
+          height: 23px,
+          contents: collapseGlyph
+        }
+      }
+
+      texts {
+        label {
+          contents: "Collapse All Folders"
+        }
+      }
+    }
+  }
+}

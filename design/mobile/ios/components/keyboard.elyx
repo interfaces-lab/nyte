@@ -1,0 +1,281 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+
+// One key: a white rounded cap with a 1pt shadow under it.
+@variants(keyDark)
+export key = frame {
+  left: 0px,
+  top: 0px,
+  width: 34px,
+  height: geo.sizes.key-height,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: color.control.key,
+  shadow: {
+    drop-shadow: {
+      color: color.control.key-shadow,
+      offset: point(0px, 1px),
+      blur-radius: 0px
+    }
+  },
+  corner-radius: geo.radii.key,
+  children: cap,
+
+  cap = text : txt.body {
+    contents: "q",
+    font-size: 23,
+    letter-spacing: 0
+  }
+}
+
+// A function key: shift, delete, 123, return.
+keyDark = frame : key {
+  left: 50px,
+  top: 0px,
+  fill[0].color: color.control.key-dark,
+
+  cap {
+    contents: "123",
+    font-size: 16
+  }
+}
+
+// The system keyboard, light appearance, with an empty suggestion bar.
+export keyboard = frame {
+  left: 0px,
+  top: 80px,
+  width: geo.device.width,
+  height: geo.sizes.keyboard,
+  layout: {stack: {direction: .column, align-items: .center, item-gap: 12px}},
+  fill: color.control.keyboard,
+  filter: {type: .background-blur, radius: 30px, saturation: 1.8},
+  padding: [46px, 4px, 0px],
+  children: [row1, row2, row3, row4],
+
+  row1 = frame {
+    layout: {stack: {item-gap: 6px}},
+    children: [kq, kw, ke, kr, kt, ky, ku, ki, ko, kp],
+
+    kq = frame : key {
+      cap {
+        contents: "q"
+      }
+    }
+
+    kw = frame : key {
+      cap {
+        contents: "w"
+      }
+    }
+
+    ke = frame : key {
+      cap {
+        contents: "e"
+      }
+    }
+
+    kr = frame : key {
+      cap {
+        contents: "r"
+      }
+    }
+
+    kt = frame : key {
+      cap {
+        contents: "t"
+      }
+    }
+
+    ky = frame : key {
+      cap {
+        contents: "y"
+      }
+    }
+
+    ku = frame : key {
+      cap {
+        contents: "u"
+      }
+    }
+
+    ki = frame : key {
+      cap {
+        contents: "i"
+      }
+    }
+
+    ko = frame : key {
+      cap {
+        contents: "o"
+      }
+    }
+
+    kp = frame : key {
+      cap {
+        contents: "p"
+      }
+    }
+  }
+
+  row2 = frame {
+    layout: {stack: {item-gap: 6px}},
+    children: [ka, ks, kd, kf, kg, kh, kj, kk, kl],
+
+    ka = frame : key {
+      cap {
+        contents: "a"
+      }
+    }
+
+    ks = frame : key {
+      cap {
+        contents: "s"
+      }
+    }
+
+    kd = frame : key {
+      cap {
+        contents: "d"
+      }
+    }
+
+    kf = frame : key {
+      cap {
+        contents: "f"
+      }
+    }
+
+    kg = frame : key {
+      cap {
+        contents: "g"
+      }
+    }
+
+    kh = frame : key {
+      cap {
+        contents: "h"
+      }
+    }
+
+    kj = frame : key {
+      cap {
+        contents: "j"
+      }
+    }
+
+    kk = frame : key {
+      cap {
+        contents: "k"
+      }
+    }
+
+    kl = frame : key {
+      cap {
+        contents: "l"
+      }
+    }
+  }
+
+  row3 = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    padding: [0px, 2px],
+    children: [shift, letters, delete],
+
+    shift = frame : keyDark {
+      width: 44px,
+
+      cap {
+        contents: "⇧",
+        font-size: 20
+      }
+    }
+
+    letters = frame {
+      layout: {stack: {item-gap: 6px}},
+      children: [kz, kx, kc, kv, kb, kn, km],
+
+      kz = frame : key {
+        cap {
+          contents: "z"
+        }
+      }
+
+      kx = frame : key {
+        cap {
+          contents: "x"
+        }
+      }
+
+      kc = frame : key {
+        cap {
+          contents: "c"
+        }
+      }
+
+      kv = frame : key {
+        cap {
+          contents: "v"
+        }
+      }
+
+      kb = frame : key {
+        cap {
+          contents: "b"
+        }
+      }
+
+      kn = frame : key {
+        cap {
+          contents: "n"
+        }
+      }
+
+      km = frame : key {
+        cap {
+          contents: "m"
+        }
+      }
+    }
+
+    delete = frame : keyDark {
+      width: 44px,
+
+      cap {
+        contents: "⌫",
+        font-size: 20
+      }
+    }
+  }
+
+  row4 = frame {
+    width: 100%,
+    layout: {stack: {item-gap: 6px}},
+    padding: [0px, 2px],
+    children: [numbers, space, search],
+
+    numbers = frame : keyDark {
+      width: 88px
+    }
+
+    space = frame : key {
+      width: 206px,
+
+      cap {
+        contents: "space",
+        font-size: 16
+      }
+    }
+
+    search = frame : keyDark {
+      width: 88px,
+      fill[0].color: color.role.accent,
+
+      cap {
+        fill[0].color: color.role.link-ink,
+        contents: "search",
+        font-size: 16
+      }
+    }
+  }
+}

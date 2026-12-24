@@ -1,0 +1,217 @@
+import "components/window.elyx" as win
+
+leftClosed = frame : win.window {
+  doc: "Today's layout. The rail sits inside the chat, on the side the workbench opens from.",
+  left: 0px,
+  top: 0px,
+
+  shell {
+    props: {placement: "left", workbench: "rail"}
+  }
+}
+
+leftBeside = frame : win.window {
+  doc: "Today's layout. The pane header is cut to ⋯ and the workbench toggle.",
+  left: 1700px,
+  top: 0px,
+
+  shell {
+    props: {placement: "left", workbench: "open"}
+  }
+}
+
+leftCovering = frame : win.window {
+  doc: "Today's layout. Maximized, or a window too narrow for both. The strip starts with Chat, to go back.",
+  left: 3400px,
+  top: 0px,
+
+  shell {
+    props: {placement: "left", workbench: "maximized"}
+  }
+}
+
+leftPaneMenu = frame : win.window {
+  doc: "The same pane header in all four positions: ⋯, Close when split, and the workbench toggle. Open in New Window and Maximize Pane need a menu bar item first.",
+  left: 5100px,
+  top: 0px,
+  width: 1440px,
+
+  shell {
+    props: {
+      menu: "pane",
+      panes: "beside",
+      placement: "left",
+      workbench: "icons"
+    }
+  }
+}
+
+rightClosed = frame : win.window {
+  doc: "The rail and the workbench toggle move to the left of the chat.",
+  left: 0px,
+  top: 1100px,
+
+  shell {
+    props: {placement: "right", workbench: "rail"}
+  }
+}
+
+rightBeside = frame : win.window {
+  doc: "The whole row mirrors: workbench, chat, sidebar. The workbench strip clears the traffic lights.",
+  left: 1700px,
+  top: 1100px,
+
+  shell {
+    props: {placement: "right", workbench: "open"}
+  }
+}
+
+rightCovering = frame : win.window {
+  doc: "The workbench covers the chat and still clears the traffic lights.",
+  left: 3400px,
+  top: 1100px,
+
+  shell {
+    props: {placement: "right", workbench: "maximized"}
+  }
+}
+
+rightHiddenClosed = frame : win.window {
+  doc: "The chat holds both top corners. Its header clears the traffic lights and the sidebar toggle.",
+  left: 0px,
+  top: 2200px,
+
+  shell {
+    props: {navigation: "hidden", placement: "right", workbench: "rail"}
+  }
+}
+
+rightHiddenBeside = frame : win.window {
+  doc: "The workbench clears the traffic lights. The chat clears the toggle.",
+  left: 1700px,
+  top: 2200px,
+
+  shell {
+    props: {navigation: "hidden", placement: "right", workbench: "open"}
+  }
+}
+
+rightHiddenCovering = frame : win.window {
+  doc: "The workbench strip clears both corners.",
+  left: 3400px,
+  top: 2200px,
+
+  shell {
+    props: {navigation: "hidden", placement: "right", workbench: "maximized"}
+  }
+}
+
+rightPeek = frame : win.window {
+  doc: "Hidden, with the pointer at the right edge. The sidebar floats and nothing resizes.",
+  left: 5100px,
+  top: 2200px,
+
+  shell {
+    props: {navigation: "peek", placement: "right", workbench: "open"}
+  }
+}
+
+aboveClosed = frame : win.window {
+  doc: "The sidebar becomes a bar: the open folder has its chats as tabs.",
+  left: 0px,
+  top: 3300px,
+
+  shell {
+    props: {placement: "above", workbench: "rail"}
+  }
+}
+
+aboveBeside = frame : win.window {
+  doc: "The bar clears the traffic lights, so no pane has to.",
+  left: 1700px,
+  top: 3300px,
+
+  shell {
+    props: {placement: "above", workbench: "open"}
+  }
+}
+
+aboveCovering = frame : win.window {
+  doc: "The bar stays. The workbench covers the chat only.",
+  left: 3400px,
+  top: 3300px,
+
+  shell {
+    props: {placement: "above", workbench: "maximized"}
+  }
+}
+
+abovePeek = frame : win.window {
+  doc: "Hidden, with the pointer at the top edge. The bar floats over the pane headers.",
+  left: 5100px,
+  top: 3300px,
+
+  shell {
+    props: {navigation: "peek", placement: "above", workbench: "open"}
+  }
+}
+
+aboveList = frame : win.window {
+  doc: "The folder button opens the full chat list, with a filter on top. ⌘K still searches everything.",
+  left: 6800px,
+  top: 3300px,
+
+  shell {
+    props: {navigation: "list", placement: "above", workbench: "open"}
+  }
+}
+
+aboveMenu = frame : win.window {
+  doc: "What the bar no longer shows, in one fixed order.",
+  left: 8500px,
+  top: 3300px,
+
+  shell {
+    props: {menu: "bar", placement: "above", workbench: "open"}
+  }
+}
+
+belowClosed = frame : win.window {
+  doc: "The first header clears the traffic lights only. The bar hides from its ⋯ menu or with ⌘B.",
+  left: 0px,
+  top: 4400px,
+
+  shell {
+    props: {placement: "below", workbench: "rail"}
+  }
+}
+
+belowBeside = frame : win.window {
+  doc: "Panes reach the top.",
+  left: 1700px,
+  top: 4400px,
+
+  shell {
+    props: {placement: "below", workbench: "open"}
+  }
+}
+
+belowCovering = frame : win.window {
+  doc: "The workbench strip clears the traffic lights.",
+  left: 3400px,
+  top: 4400px,
+
+  shell {
+    props: {placement: "below", workbench: "maximized"}
+  }
+}
+
+belowList = frame : win.window {
+  doc: "The list opens upward. Below has no peek: a floating bar would cover the composer.",
+  left: 6800px,
+  top: 4400px,
+
+  shell {
+    props: {navigation: "list", placement: "below", workbench: "open"}
+  }
+}

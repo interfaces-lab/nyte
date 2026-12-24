@@ -1,0 +1,50 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "icons/app-mark-moons.svg" as moons
+import "icons/nyte-mark.svg" as monoMoons
+
+// The app icon plate with the four moons.
+export appMark = frame {
+  meta: {code: "apps/ios/src/computers/nyte-mark.tsx#AppMark"},
+  left: 0px,
+  top: 0px,
+  width: geo.sizes.app-mark,
+  height: geo.sizes.app-mark,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: {
+    linear-gradient: {
+      stops: [
+        stop(0%, color.mark.plate-top),
+        stop(100%, color.mark.plate-bottom)
+      ]
+    }
+  },
+  border: color.mark.plate-edge,
+  shadow: {
+    drop-shadow: {
+      color: color.mark.plate-shadow,
+      offset: point(0px, 8px),
+      blur-radius: 20px
+    }
+  },
+  corner-radius: geo.radii.app-mark,
+  corner-smoothing: 0.6,
+  children: glyph,
+
+  glyph = asset {
+    width: geo.sizes.app-mark-glyph,
+    height: geo.sizes.app-mark-glyph,
+    contents: moons
+  }
+}
+
+// The four moons alone, in one ink.
+export nyteMark = asset {
+  meta: {code: "apps/ios/src/computers/nyte-mark.tsx#NyteMark"},
+  left: 160px,
+  top: 0px,
+  width: geo.sizes.nyte-mark,
+  height: geo.sizes.nyte-mark,
+  fill: color.role.label,
+  contents: monoMoons
+}

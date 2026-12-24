@@ -1,0 +1,147 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "icons/sf/menu-checkmark.png" as checkmark
+import "icons/sf/menu-network.png" as network
+
+// One action in a pull-down menu. iOS 26 puts the symbol before the label.
+@variants(menuDetailRow)
+export menuRow = frame {
+  left: 0px,
+  top: 0px,
+  width: geo.sizes.menu-width,
+  min-height: geo.sizes.menu-row,
+  layout: {
+    grid: {
+      columns: [24px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, geo.space.gutter],
+  children: [slot, texts],
+
+  slot = frame {
+    width: 24px,
+    height: 24px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 18px,
+      height: 16px,
+      contents: checkmark
+    }
+  }
+
+  texts = frame {
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    children: [label, detail],
+
+    label = text : txt.body {
+      contents: "MacBook Pro"
+    }
+
+    detail = text : txt.meta {
+      display: .none,
+      contents: "Connected",
+      fill[0].color: color.role.secondary-label
+    }
+  }
+}
+
+// A row with a second line, such as the connection's state.
+menuDetailRow = frame : menuRow {
+  left: 0px,
+  top: 60px,
+  padding-top: 10px,
+  padding-left: geo.space.gutter,
+  padding-bottom: 12px,
+  padding-right: geo.space.gutter,
+
+  slot {
+    glyph {
+      width: 19px,
+      height: 19px,
+      contents: network
+    }
+  }
+
+  texts {
+    label {
+      contents: "Connection"
+    }
+
+    detail {
+      display: .visible
+    }
+  }
+}
+
+// A section's title, above its rows.
+export menuTitle = frame {
+  left: 0px,
+  top: 140px,
+  width: geo.sizes.menu-width,
+  layout: {stack: {}},
+  padding: [10px, geo.space.gutter, 2px, 52px],
+  children: title,
+
+  title = text : txt.meta {
+    contents: "Hosts",
+    fill[0].color: color.role.secondary-label
+  }
+}
+
+// The rule between a menu's sections.
+export menuDivider = frame {
+  left: 0px,
+  top: 200px,
+  width: geo.sizes.menu-width,
+  layout: {stack: {}},
+  padding: [6px, 0px],
+  children: rule,
+
+  rule = frame {
+    width: 100%,
+    height: 0.5px,
+    fill: color.role.menu-divider
+  }
+}
+
+// The menu's glass panel. It grows from the button that opens it and does
+// not dim the screen.
+export menuPanel = frame {
+  left: 300px,
+  top: 0px,
+  width: geo.sizes.menu-width,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.menu-glass,
+  border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.menu-shadow,
+        offset: point(0px, 16px),
+        blur-radius: 48px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.8},
+  corner-radius: geo.radii.menu,
+  corner-smoothing: 0.6,
+  padding: [6px, 0px],
+  children: [first, second],
+
+  first = frame : menuRow {}
+
+  second = frame : menuDetailRow {}
+}

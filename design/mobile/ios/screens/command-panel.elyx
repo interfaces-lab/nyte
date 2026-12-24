@@ -1,0 +1,211 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "icons/sf/tile-general.png" as generalGlyph
+import "components/palette.elyx" as palette
+import "components/keyboard.elyx" as keys
+import "screens/home.elyx" as homeScreen
+import "icons/sf/tile-chats.png" as chatsGlyph
+import "icons/sf/tile-active.png" as activeGlyph
+import "icons/sf/tile-folder.png" as folderGlyph
+
+// Pulling the chat list down: the search field grows out of the space above
+// the first folder. Releasing past the threshold opens the command panel.
+homePull = frame : homeScreen.home {
+  doc: "Pulling the list down. Past 88pt the field fills and a light tap confirms; release opens the command panel.",
+  left: 0px,
+  top: 0px,
+  overrides: [insert(pullField, after = homeScreen.home.topBarSpace)],
+
+  pullField = frame {
+    width: 100%,
+    height: 76px,
+    opacity: 0.7,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    padding: [geo.space.slot, 40px, geo.space.tight],
+    children: field,
+
+    field = frame : palette.paletteField {
+      width: 100%,
+      border[0].color: color.role.glass-rim,
+      border[0].position: .outside,
+      border[0].width: 0.5px,
+      fill[0].color: color.role.glass-button-tint
+    }
+  }
+}
+
+// The command panel, open. The field has focus, so the keyboard is up.
+commandPanel = frame : homeScreen.home {
+  doc: "Command panel with an empty query: quick actions, active chats, then views, folders and hosts. Fling the grabber up to close.",
+  meta: {code: "apps/ios/src/inbox/command-palette.tsx#CommandPalette"},
+  left: 702px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = homeScreen.home.homeIndicator),
+    insert(panel, after = scrim),
+    insert(keyboard, after = panel)
+  ],
+
+  scrim = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    ignore-stack: .true,
+    fill: color.control.sheet-scrim
+  }
+
+  panel = frame : palette.palettePanel {
+    left: geo.space.gutter,
+    top: 68px,
+    height: 458px,
+    ignore-stack: .true,
+    overrides: [
+      insert(quickTitle, after = palette.palettePanel.fieldRow),
+      insert(newAgent, after = quickTitle),
+      insert(openSettings, after = newAgent),
+      insert(chatsTitle, after = openSettings),
+      insert(migration, after = chatsTitle),
+      insert(sidebar, after = migration),
+      insert(webhooks, after = sidebar),
+      insert(viewsTitle, after = webhooks),
+      insert(allChats, after = viewsTitle),
+      insert(activeChats, after = allChats),
+      insert(foldersTitle, after = activeChats),
+      insert(inNyte, after = foldersTitle)
+    ],
+
+    quickTitle = frame : palette.paletteHeader {}
+
+    newAgent = frame : palette.paletteRow {
+      doc: "Highlighted: Return runs it.",
+      fill[0].color: color.control.field-fill
+    }
+
+    openSettings = frame : palette.paletteRow {
+      tile {
+        fill[0].color: color.tile.gray,
+
+        glyph {
+          contents: generalGlyph
+        }
+      }
+
+      label {
+        contents: "Settings"
+      }
+    }
+
+    chatsTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Active chats"
+      }
+    }
+
+    migration = frame : palette.paletteChat {
+      agent {
+        fill[0].color: color.agent.codex-plate,
+
+        mark {
+          fill[0].color: color.agent.codex-ink,
+          contents: homeScreen.grouped.codexMark
+        }
+      }
+    }
+
+    sidebar = frame : palette.paletteChat {
+      detail {
+        fill[0].color: color.role.secondary-label,
+        contents: "Working"
+      }
+
+      label {
+        contents: "Port sidebar status to SwiftUI"
+      }
+    }
+
+    webhooks = frame : palette.paletteChat {
+      agent {
+        fill[0].color: color.agent.codex-plate,
+
+        mark {
+          fill[0].color: color.agent.codex-ink,
+          contents: homeScreen.grouped.codexMark
+        }
+      }
+
+      detail {
+        fill[0].color: color.role.secondary-label,
+        contents: "Working"
+      }
+
+      label {
+        contents: "Add webhook retries"
+      }
+    }
+
+    viewsTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Chat views"
+      }
+    }
+
+    allChats = frame : palette.paletteRow {
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          width: 21px,
+          height: 18px,
+          contents: chatsGlyph
+        }
+      }
+
+      label {
+        contents: "All chats"
+      }
+    }
+
+    activeChats = frame : palette.paletteRow {
+      tile {
+        fill[0].color: color.tile.indigo,
+
+        glyph {
+          width: 23px,
+          height: 16px,
+          contents: activeGlyph
+        }
+      }
+
+      label {
+        contents: "Active chats"
+      }
+    }
+
+    foldersTitle = frame : palette.paletteHeader {
+      title {
+        contents: "Start in folder"
+      }
+    }
+
+    inNyte = frame : palette.paletteRow {
+      tile {
+        glyph {
+          width: 21px,
+          height: 17px,
+          contents: folderGlyph
+        }
+      }
+
+      label {
+        contents: "New agent in nyte"
+      }
+    }
+  }
+
+  keyboard = frame : keys.keyboard {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}

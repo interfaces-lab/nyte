@@ -1,0 +1,3 @@
+# SF Pro ships with macOS and is not redistributable. Copy it locally:
+# cp /System/Library/Fonts/SFNS.ttf design/mobile/ios/fonts/
+SFNS.ttf

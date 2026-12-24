@@ -1,0 +1,80 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/glass.elyx" as glass
+import "icons/sf/nav-close.png" as closeGlyph
+import "icons/sf/nav-back.png" as backGlyph
+
+// A sheet's navigation bar: a glass back button on pushed pages, the title,
+// and a glass close button.
+@variants(sheetBarPushed)
+export sheetBar = frame {
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: 60px,
+  layout: {
+    grid: {
+      columns: [44px, 1fr, 44px],
+      column-gap: geo.space.control,
+      justify-items: .center,
+      align-items: .center
+    }
+  },
+  padding: [geo.space.gutter, geo.space.gutter, 0px],
+  children: [back, title, close],
+
+  back = frame : glass.toolbarCircle {
+    display: .hidden,
+
+    glyph {
+      width: 15px,
+      height: 20px,
+      contents: backGlyph
+    }
+  }
+
+  title = text : txt.title {
+    contents: "Settings"
+  }
+
+  close = frame : glass.toolbarCircle {
+    glyph {
+      width: 18px,
+      height: 17px,
+      contents: closeGlyph
+    }
+  }
+}
+
+// A page pushed inside the sheet: back instead of an empty slot.
+sheetBarPushed = frame : sheetBar {
+  left: 0px,
+  top: 100px,
+
+  title {
+    contents: "Models"
+  }
+
+  back {
+    display: .visible
+  }
+}
+
+// The sheet's panel. iOS 26 lifts a large sheet off the screen behind it,
+// which shows dimmed above the sheet's top edge.
+export sheetPanel = frame {
+  left: 0px,
+  top: 200px,
+  width: geo.device.width,
+  height: 812px,
+  layout: {stack: {direction: .column, align-items: .center}},
+  fill: color.role.grouped-page,
+  corner-radius: [geo.radii.sheet, geo.radii.sheet, 0px, 0px],
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [0px, 0px, geo.space.section],
+  children: bar,
+
+  bar = frame : sheetBar {}
+}

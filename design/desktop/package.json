@@ -1,0 +1,8 @@
+{
+  "name": "nyte-desktop-design",
+  "private": true,
+  "type": "module",
+  "elyx": {
+    "root": "./kit/root.tsx#RenderRoot"
+  }
+}

@@ -1,0 +1,69 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+
+// SwiftUI `.glassEffect(.regular.interactive().tint(...))` in a capsule. Glass
+// bends and lights what sits behind it, so it reads as glass only over content.
+@variants(prominentGlassButton)
+export glassButton = frame {
+  meta: {code: "apps/ios/src/ui/glass-button.tsx#GlassButton"},
+  left: 0px,
+  top: 0px,
+  width: 362px,
+  height: geo.sizes.screen-button,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: color.role.glass-button-tint,
+  border: {color: color.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.glass-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 10px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-lens,
+        offset: point(0px, 0px),
+        blur-radius: 8px,
+        spread: 1px
+      }
+    }
+  ],
+  filter: {
+    type: .glass,
+    depth: 0.25,
+    refraction: 0.7,
+    dispersion: 0,
+    light-angle: -45deg,
+    light-intensity: 0.9
+  },
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.gutter],
+  children: label,
+
+  label = text : txt.buttonLabel {
+    contents: "Paste Pairing Link"
+  }
+}
+
+// `prominent`: `.glassProminent`, glass filled with the link color.
+export prominentGlassButton = frame : glassButton {
+  left: 0px,
+  top: 120px,
+  border[0].visible: .false,
+  fill[0].color: color.role.accent,
+
+  label {
+    fill[0].color: color.role.link-ink,
+    contents: "Scan Pairing Code"
+  }
+}

@@ -1,0 +1,73 @@
+import "components/changes-panel.elyx" as changes
+
+ready = frame : changes.panel {
+  doc: "A message is written. The message and its button share one box, and the button is as wide as its label.",
+  left: 0px,
+  top: 0px,
+
+  changes {
+    props: {state: "ready"}
+  }
+}
+
+empty = frame : changes.panel {
+  doc: "Nothing written yet, so Commit and Push is off. Writing the message from the diff needs a new server call.",
+  left: 900px,
+  top: 0px,
+
+  changes {
+    props: {state: "empty"}
+  }
+}
+
+checksFailed = frame : changes.panel {
+  doc: "A pull request is open and its checks fail. Re-running checks and reading their logs need new server calls.",
+  left: 1800px,
+  top: 0px,
+
+  changes {
+    props: {state: "checks"}
+  }
+}
+
+merged = frame : changes.panel {
+  doc: "The branch has landed, so the panel offers to clean up. Pull and Delete Branch need new server calls.",
+  left: 2700px,
+  top: 0px,
+
+  changes {
+    props: {state: "merged"}
+  }
+}
+
+scopeMenu = frame : changes.panel {
+  doc: "Commits sit in the same menu as the scopes, with search on top. Replaces the Commits submenu.",
+  left: 3600px,
+  top: 0px,
+
+  changes {
+    props: {scopeMenu: .true, state: "ready"}
+  }
+}
+
+narrow = frame : changes.panel {
+  doc: "At 360, the narrowest a workbench gets.",
+  left: 4500px,
+  top: 0px,
+  width: 360px,
+
+  changes {
+    props: {state: "ready"}
+  }
+}
+
+@with-context(appearance="dark")
+dark = frame : changes.panel {
+  doc: "Only the colors change.",
+  left: 5200px,
+  top: 0px,
+
+  changes {
+    props: {state: "ready"}
+  }
+}

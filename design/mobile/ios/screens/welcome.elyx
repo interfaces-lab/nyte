@@ -1,0 +1,132 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "components/text.elyx" as txt
+import "components/app-mark.elyx" as mark
+import "components/glass-button.elyx" as glass
+import "components/device.elyx" as device
+
+@variants(welcomeRepair)
+welcome = frame {
+  doc: "First launch: no Mac is paired.",
+  meta: {code: "apps/ios/src/computers/welcome-screen.tsx#WelcomeScreen"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: color.role.paper,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [geo.device.safe-top, 0px, 50px],
+  children: [statusBar, middle, actions, homeIndicator],
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px,
+    ignore-stack: .true
+  }
+
+  middle = frame {
+    width: 100%,
+    height: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .stretch
+      }
+    },
+    padding: [0px, geo.space.section],
+    children: intro,
+
+    intro = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .center,
+          item-gap: geo.space.slot
+        }
+      },
+      padding: [geo.space.empty, 0px],
+      children: [markSlot, heading, instructions],
+
+      markSlot = frame {
+        layout: {stack: {}},
+        padding: [0px, 0px, geo.space.slot],
+        children: monoMark,
+
+        monoMark = asset : mark.nyteMark {}
+      }
+
+      heading = text : txt.screenTitle {
+        contents: "Pair with Your Mac",
+        align: .center
+      }
+
+      instructions = text : txt.body {
+        width: 100%,
+        contents: "Open Nyte on your Mac, then choose\nPair Device in Remote Access settings.",
+        align: .center,
+        fill[0].color: color.role.secondary-label
+      }
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.slot
+      }
+    },
+    padding: [0px, geo.space.turn],
+    children: [notice, scanButton, pasteButton],
+
+    notice = text : txt.content {
+      doc: "Shown when saved pairings can no longer be read.",
+      width: 100%,
+      display: .none,
+      contents: "Pair with your Mac again to restore access.",
+      align: .center,
+      fill[0].color: color.role.secondary-label
+    }
+
+    scanButton = frame : glass.prominentGlassButton {
+      width: 100%,
+
+      label {
+        contents: "Scan Pairing Code"
+      }
+    }
+
+    pasteButton = frame : glass.glassButton {
+      width: 100%,
+
+      label {
+        contents: "Paste Pairing Link"
+      }
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    bottom: 0px,
+    ignore-stack: .true
+  }
+}
+
+welcomeRepair = frame : welcome {
+  doc: "Saved pairings can no longer be read, so the Mac has to be paired again.",
+  left: 702px,
+  top: 0px,
+
+  actions {
+    notice {
+      display: .visible
+    }
+  }
+}

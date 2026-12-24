@@ -1,0 +1,79 @@
+/*
+ * What the app's own styles can't do yet. Each rule is a change the feature needs in the renderer.
+ */
+
+/* titlebar.stylex.ts: the toggle follows the sidebar's edge. */
+[data-kit-toggle="right"] {
+  inset-inline: auto 14px !important;
+}
+
+/* workbench.stylex.ts panelCardBeside: the gap faces the chat, whichever side that is. */
+[data-kit-workbench="left"]:not([data-kit-covering]) > [data-nyte-workbench] {
+  margin-inline: 0 8px !important;
+}
+
+/* pane-chrome.stylex.ts headerLead: the workbench header clears the window's buttons when it is under them. */
+[data-kit-workbench][data-kit-lead] > [data-nyte-workbench] > div:last-child > [data-pane-header] {
+  padding-inline-start: max(6px, var(--kit-lead)) !important;
+}
+
+/* pane-chrome.stylex.ts: the same clearance at the trailing corner, for a right sidebar's toggle. */
+[data-kit-trail="workbench"] [data-nyte-workbench] > div:last-child > [data-pane-header],
+[data-kit-trail="chat"] [data-kit-end] > [data-pane-header] {
+  padding-inline-end: var(--kit-trail) !important;
+}
+
+/* workbench-stage.tsx WorkbenchRailSeat: the closed rail sits on the workbench's side. */
+[data-kit-rail="left"] {
+  flex-direction: row-reverse;
+}
+
+/* sidebar.tsx: the list the bar opens leaves out the actions the bar already shows. */
+[data-kit-list] > div > :first-child,
+[data-kit-list] > div > :last-child {
+  display: none !important;
+}
+
+[data-kit-end],
+[data-kit-pane] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+[data-kit-start-toggle] {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* chat-panes.tsx: a left workbench's toggle moves to the start of the header, and dims with its pane's title. */
+[data-kit-pane]:not([data-kit-focused]) [data-kit-start-toggle] {
+  --nyte-content-secondary: var(--nyte-content-tertiary);
+  --nyte-content-primary: var(--nyte-content-tertiary);
+}
+
+/*
+ * One size on every edge: a 24px button with a 14px icon, as pane headers already have. The app's sidebar
+ * toggle, icon rail and panel toolbars are 28 and 16 today; the kit passes size="sm" for those.
+ */
+
+/* workbench-tab-strip.tsx: tab icons are 16, and so is the Chat button that leads the strip when it covers. */
+[data-nyte-workbench] [data-pane-header] [role="tab"] [data-nyte-icon],
+[data-nyte-workbench] [data-pane-header] button:not([aria-label]) [data-nyte-icon] {
+  width: 14px;
+  height: 14px;
+}
+
+/* window-switch.tsx: its icons are 12. The switch itself is already 24 tall. */
+[role="group"][aria-label="Window"] [data-nyte-icon] {
+  width: 14px;
+  height: 14px;
+}
+
+/* titlebar.stylex.ts: on a 24px button the dot moves out to the corner, clear of the icon. */
+[data-kit-attention] {
+  inset-block-start: 0 !important;
+  inset-inline-end: 0 !important;
+}
