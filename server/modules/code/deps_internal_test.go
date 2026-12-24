@@ -25,12 +25,12 @@ func TestGovulncheckFindingsAreOneRowForEachWeaknessWithHowFarTheCodeReachesIt(t
 		{
 			ID: "GO-2021-0113", Aliases: []string{"CVE-2021-38561", "GHSA-ppp9-7jff-5vj2"}, Summary: "Out-of-bounds read in golang.org/x/text/language",
 			Module: "golang.org/x/text", Version: "v0.3.0", Fixed: "v0.3.7", Reach: "called", Calls: "golang.org/x/text/language.ParseAcceptLanguage",
-			At: &Location{Path: "main.go", Line: 11, Column: 46},
+			At: &Site{Location{Path: "main.go", Line: 11, Column: 46}},
 		},
 		{
 			ID: "GO-2022-1059", Aliases: []string{"CVE-2022-32149", "GHSA-69ch-w2m2-3vjp"}, Summary: "Denial of service via crafted Accept-Language header in golang.org/x/text/language",
 			Module: "golang.org/x/text", Version: "v0.3.0", Fixed: "v0.3.8", Reach: "called", Calls: "golang.org/x/text/language.ParseAcceptLanguage",
-			At: &Location{Path: "main.go", Line: 11, Column: 46},
+			At: &Site{Location{Path: "main.go", Line: 11, Column: 46}},
 		},
 	}
 	same := func(a, b Vulnerability) bool {
