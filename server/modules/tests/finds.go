@@ -78,9 +78,9 @@ func (r *Runner) finds() *Finds {
 }
 
 func (f *Finds) valid() error {
-	for name, text := range map[string]string{"test": f.Test, "group": f.Group, "between": f.Between} {
-		if _, err := regexp.Compile(text); err != nil {
-			return fmt.Errorf("finds.%s is not a regular expression: %w", name, err)
+	for _, field := range [][2]string{{"test", f.Test}, {"group", f.Group}, {"between", f.Between}} {
+		if _, err := regexp.Compile(field[1]); err != nil {
+			return fmt.Errorf("finds.%s is not a regular expression: %w", field[0], err)
 		}
 	}
 	switch {
@@ -313,6 +313,7 @@ type declaration struct {
 const (
 	computed = "its name is computed when the file runs"
 	tabled   = "its tests are named from a table when the file runs"
+	unnamed  = "the row's pattern matches there without the name of a test"
 	grouped  = "a group it is in has a name that is computed when the file runs"
 )
 
@@ -324,6 +325,12 @@ func (b *blanked) declarations(pattern string) []declaration {
 	name, table := matches.SubexpIndex("name"), matches.SubexpIndex("table")
 	var all []declaration
 	for _, m := range matches.FindAllSubmatchIndex(b.code, -1) {
+		// A group of the pattern need not be in a match, and a match may be
+		// of no text.
+		if name >= 0 && m[2*name] < 0 || name < 0 && m[0] == m[1] {
+			all = append(all, declaration{at: m[0], end: m[1], unknown: unnamed})
+			continue
+		}
 		if name >= 0 {
 			at := m[2*name]
 			all = append(all, declaration{at: at, end: b.ends(at), name: b.text[at:m[2*name+1]]})

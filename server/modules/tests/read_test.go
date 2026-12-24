@@ -249,6 +249,26 @@ func TestAJUnitFailureWithoutTextHasItsMessageAndAnotherDocumentIsNoReport(t *te
 	}
 }
 
+func TestAMatchOfARowsPatternThatNamesNoTestIsATestThatCantBeSelected(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string][]string{
+		`(?P<name>TestA)|TestB`: {"1 TestA", "2  " + unnamed},
+		`^`:                     {"1  " + unnamed},
+	} {
+		var got []string
+		for _, f := range (&Finds{Test: pattern}).find("TestA {}\nTestB {}\n") {
+			got = append(got, strings.TrimSpace(fmt.Sprintf("%d %s %s", f.line, strings.Join(f.names, " "), f.unknown)))
+		}
+		differ(t, "the tests "+pattern+" finds", got, want)
+	}
+	// Of two patterns that can't be used, the same is named each time.
+	for range 20 {
+		if err := (&Finds{Test: "(", Between: "("}).valid(); !strings.HasPrefix(err.Error(), "finds.test ") {
+			t.Fatalf("two patterns that can't be used are refused with %q, want the first", err)
+		}
+	}
+}
+
 func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 	t.Parallel()
 	src := in("/scratch/nod", "scripts/calc.test.mjs=", "scripts/ok.test.mjs=", "scripts/broken.test.mjs=")
