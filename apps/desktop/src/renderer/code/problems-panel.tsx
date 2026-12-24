@@ -1,6 +1,6 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { DiagnosticIcon } from "@nyte-ai/ui/editor/diagnostic";
-import type { DiagnosticSeverity } from "@nyte-ai/ui/editor/diagnostic";
 import { Row } from "@nyte-ai/ui/row";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -9,25 +9,26 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
+import { ProblemsCheck } from "./problems.ts";
+import type { CheckedProblems, Problem } from "./problems.ts";
 
-type ProblemSeverity = DiagnosticSeverity;
+type ProblemEntry = Problem;
 
-interface ProblemEntry {
-  readonly path: string;
-  readonly line: number;
-  readonly column: number;
-  readonly severity: ProblemSeverity;
-  readonly message: string;
-  readonly source?: string | null;
-  readonly code?: string | null;
+type ProblemSeverity = Problem["severity"];
+
+interface ProblemsSource {
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly paths: readonly string[];
+  readonly diagnostics: readonly ProblemEntry[];
 }
 
-interface ProblemsPanelProps {
-  readonly diagnostics: readonly ProblemEntry[];
+interface ProblemsPanelProps extends ProblemsSource {
   readonly onSelect: (path: string, line: number) => void;
   readonly onClose: () => void;
 }
@@ -81,12 +82,25 @@ function formatSourceCode(
   return cleanSource ?? cleanCode;
 }
 
-export function ProblemsPanel({
-  diagnostics,
-  onSelect,
-  onClose,
-}: ProblemsPanelProps): ReactElement {
+function useProblems(source: ProblemsSource): CheckedProblems | undefined {
+  const { connection, folder, paths, diagnostics } = source;
+  const checks = connection.supports("code.check");
+  const [check] = useState(() => new ProblemsCheck(connection, folder));
+  const checked = useSyncExternalStore(check.subscribe, check.get);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- The check is a call to the server, asked again when the open files or what their language servers report change.
+  useEffect(() => {
+    if (checks) check.update(paths, diagnostics);
+  }, [checks, check, paths, diagnostics]);
+  useMountEffect(() => () => check.stop());
+
+  return checks ? checked : { problems: diagnostics, note: undefined };
+}
+
+export function ProblemsPanel({ onSelect, onClose, ...source }: ProblemsPanelProps): ReactElement {
   const [filter, setFilter] = useState<ProblemFilter>("all");
+  const checked = useProblems(source);
+  const diagnostics = checked?.problems ?? [];
 
   const errorCount = diagnostics.filter((entry) => entry.severity === "error").length;
   const warningCount = diagnostics.filter((entry) => entry.severity === "warning").length;
@@ -140,8 +154,13 @@ export function ProblemsPanel({
         />
       </header>
 
+      {checked?.note !== undefined && (
+        <p role="note" {...props(text.sm, styles.note, hairline.blockEnd)}>
+          {checked.note}
+        </p>
+      )}
       <div {...props(styles.list)}>
-        {visible.length === 0 ? (
+        {checked === undefined ? null : visible.length === 0 ? (
           <p {...props(text.sm, styles.empty)}>
             {diagnostics.length === 0
               ? "No problems in open files."
@@ -228,6 +247,14 @@ const styles = create({
     overscrollBehavior: "contain",
     padding: space.s1_5,
     gap: space.px,
+  },
+  note: {
+    margin: 0,
+    paddingBlock: space.s1_5,
+    paddingInline: space.s3,
+    flexShrink: 0,
+    color: role.contentSecondary,
+    textWrap: "pretty",
   },
   origin: {
     flexShrink: 1,
