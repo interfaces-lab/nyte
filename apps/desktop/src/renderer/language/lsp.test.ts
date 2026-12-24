@@ -18,6 +18,7 @@ import {
   parseLspDiagnostics,
   parsePrepareRename,
   rankCompletionCandidates,
+  requestCodeActions,
   toFileUri,
   workspaceEditChanges,
 } from "./lsp.ts";
@@ -84,6 +85,7 @@ describe("parseLspDiagnostics", () => {
         source: "ts",
         code: "2304",
         range: { start: { line: 2, character: 4 }, end: { line: 2, character: 10 } },
+        raw: raw[0],
       },
       {
         path: "src/app.ts",
@@ -94,6 +96,7 @@ describe("parseLspDiagnostics", () => {
         source: "eslint",
         code: "no-unused-vars",
         range: { start: { line: 5, character: 0 }, end: { line: 5, character: 8 } },
+        raw: raw[1],
       },
       {
         path: "src/app.ts",
@@ -104,6 +107,7 @@ describe("parseLspDiagnostics", () => {
         source: null,
         code: null,
         range: { start: { line: 8, character: 1 }, end: { line: 8, character: 3 } },
+        raw: raw[2],
       },
       {
         path: "src/app.ts",
@@ -114,9 +118,39 @@ describe("parseLspDiagnostics", () => {
         source: null,
         code: null,
         range: { start: { line: 9, character: 0 }, end: { line: 9, character: 2 } },
+        raw: raw[3],
       },
     ]);
   });
+});
+
+test("a diagnostic goes back to the server that sent it as it was sent", async () => {
+  const sent = {
+    range: { start: { line: 0, character: 17 }, end: { line: 0, character: 25 } },
+    severity: 1,
+    message: "Cannot find name 'greeting'.",
+    source: "ts",
+    code: 2304,
+    data: { fix: 7 },
+  };
+  const asked: unknown[] = [];
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- the one call the request makes
+  const connection = {
+    call: (_method: string, { params }: { readonly params: unknown }) => {
+      asked.push(params);
+
+      return Promise.resolve({ result: [] });
+    },
+  } as unknown as Connection;
+
+  await requestCodeActions({
+    connection,
+    folder: "/repo",
+    path: "b.ts",
+    range: sent.range,
+    diagnostics: parseLspDiagnostics([sent], "b.ts").items,
+  });
+  expect(asked).toMatchObject([{ context: { diagnostics: [sent] } }]);
 });
 
 describe("parseLocationTargets", () => {
