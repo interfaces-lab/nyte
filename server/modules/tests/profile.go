@@ -568,11 +568,15 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 
 	// The profile is the file the row names, or every file of the folder it
 	// names, in order.
-	out := strings.ReplaceAll(u.row.Profile.Out, "{tmp}", tmp)
-	files, _ := filepath.Glob(filepath.Join(out, "*"))
-	if info, err := os.Stat(out); err == nil && !info.IsDir() {
-		files = []string{out}
+	out := u.out(u.row.Profile.Out, tmp)
+	files := []string{out}
+	if entries, err := os.ReadDir(out); err == nil {
+		files = nil
+		for _, entry := range entries {
+			files = append(files, filepath.Join(out, entry.Name()))
+		}
 	}
+	files = slices.DeleteFunc(files, func(file string) bool { return !d.wrote(file) })
 	var profile sampled
 	for _, file := range files {
 		from, err := os.Open(file) //nolint:gosec // G304: a file the command wrote where the row said, in the folder made for it.
