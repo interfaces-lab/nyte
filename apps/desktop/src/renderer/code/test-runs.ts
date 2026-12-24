@@ -304,6 +304,13 @@ export class TestRuns {
     };
   }
 
+  /** Saves the open files among these that have unsaved text, for what reads the disk. */
+  async save(paths: readonly string[]): Promise<void> {
+    await Promise.all(
+      paths.flatMap((path) => (this.open.get(path) ?? []).map((held) => held.save())),
+    );
+  }
+
   /** Takes what the server says of an open file's text. */
   text(path: string, text: DocumentText): void {
     this.publish({
@@ -359,7 +366,7 @@ export class TestRuns {
 
     this.begin(asked, unsaved, this.state.files.get(asked.path));
     try {
-      await Promise.all((this.open.get(asked.path) ?? []).map((held) => held.save()));
+      await this.save([asked.path]);
       const file = (await this.list(asked.path)) ?? this.state.files.get(asked.path);
 
       if (signal.aborted) return;

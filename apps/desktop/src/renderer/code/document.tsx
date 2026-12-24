@@ -47,9 +47,11 @@ import {
   reviewPointerHandlers,
   useReviewSession,
 } from "./review-view.tsx";
+import { BreakpointFields, GutterBreakpoints } from "./debug-view.tsx";
+import { useDocumentMarks } from "./document-marks.ts";
+import type { DocumentMarks } from "./document-marks.ts";
 import { TestRunsContext } from "./test-runs.ts";
-import type { DocumentTests } from "./test-session.ts";
-import { FailureNotes, GutterTests, useDocumentTests } from "./test-view.tsx";
+import { FailureNotes, GutterTests } from "./test-view.tsx";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { CursorLocation } from "./status-bar.tsx";
@@ -135,7 +137,16 @@ function DocumentSession(
 
   const [latestCallbacks] = useState(() => latestValue(input));
   const runs = use(TestRunsContext);
-  const { annotations, tests } = useDocumentTests(path, () => viewer.current);
+  const marks = useDocumentMarks(
+    path,
+    () => viewer.current,
+    (at) => {
+      const { lineCount } = getEditor()?.getEditState()?.document ?? { lineCount: 0 };
+
+      return at > lineCount ? undefined : lineText(getEditor(), at - 1);
+    },
+  );
+  const { annotations, tests, debug } = marks;
   const unsaved = useRef(false);
   const review = useReviewSession({
     connection,
@@ -199,6 +210,7 @@ function DocumentSession(
     ...(opening === undefined ? {} : { opening }),
     onReady: (text) => {
       review.opened(text);
+      debug?.ready(text);
       setLoad({ kind: "ready" });
       announced.current();
     },
@@ -238,6 +250,7 @@ function DocumentSession(
       );
     },
     review: () => review.handle,
+    debug: () => debug,
     reveal: (target) => {
       const current = latestCallbacks.get();
 
@@ -258,12 +271,16 @@ function DocumentSession(
 
   useMountEffect(() => {
     review.bind({ save: () => opened.save(false), scrollToLine: (to) => opened.scrollToLine(to) });
-    if (seed !== undefined) review.opened(seed);
+    if (seed !== undefined) {
+      review.opened(seed);
+      debug?.ready(seed);
+    }
     flushed.current = opened.flush;
     announced.current = announce;
     if (seed !== undefined) announce();
     const stopReview = review.start();
     const stopTests = tests?.start();
+    const stopDebug = debug?.start();
     const closeTests = runs?.opened(path, {
       save: () => (unsaved.current ? opened.save(false) : Promise.resolve()),
     });
@@ -280,6 +297,8 @@ function DocumentSession(
       clearTimeout(symbolTimer.current);
       stopReview();
       stopTests?.();
+      stopDebug?.();
+      marks.slots.stop();
       closeTests?.();
       stopDiagnostics.abort();
     };
@@ -339,7 +358,7 @@ function DocumentSession(
       wordWrap={wordWrap}
       semanticTokens={(signal) => connection.call("language.tokens", { folder, path }, { signal })}
       review={review}
-      tests={tests}
+      marks={marks}
       onCursor={input.onCursor}
       onEdited={() => {
         unsaved.current = true;
@@ -367,7 +386,7 @@ function DocumentCodeView({
   wordWrap,
   semanticTokens,
   review,
-  tests,
+  marks,
   onCursor,
   onEdited,
   onUnmount,
@@ -388,11 +407,12 @@ function DocumentCodeView({
   readonly wordWrap: boolean;
   readonly semanticTokens: SemanticSource["fetch"];
   readonly review: ReviewSession;
-  readonly tests: DocumentTests | null;
+  readonly marks: DocumentMarks;
   readonly onCursor: ((cursor: CursorLocation | null) => void) | undefined;
   readonly onEdited: () => void;
   readonly onUnmount: () => void;
 }): ReactElement {
+  const { tests, debug } = marks;
   const [initialText] = useState(readText);
   const pendingLine = useRef<number | undefined>(line);
   const unmounted = useEffectEvent(onUnmount);
@@ -475,6 +495,7 @@ function DocumentCodeView({
       if (editor.type === "file") {
         review.attached();
         tests?.attached();
+        debug?.attached();
         if (pendingFocusRef.current) {
           pendingFocusRef.current = false;
           focusEditorWithoutScroll(editor, viewer.current, latestView.get().line);
@@ -497,7 +518,9 @@ function DocumentCodeView({
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
       review.attach(node);
+      marks.slots.attach(node);
       tests?.attach(node);
+      debug?.attach(node);
       const targetLine = pendingLine.current;
 
       if (targetLine !== undefined && viewer.current !== null) {
@@ -523,6 +546,7 @@ function DocumentCodeView({
       (...[annotation]: CodeViewAnnotationArgs<undefined>): ReactElement => (
         <>
           {tests !== null && <FailureNotes session={tests} line={annotation.lineNumber} />}
+          {debug !== null && <BreakpointFields session={debug} line={annotation.lineNumber} />}
           <ReviewAnnotation session={review} line={annotation.lineNumber} />
         </>
       ),
@@ -545,6 +569,10 @@ function DocumentCodeView({
     <div
       ref={container}
       {...reviewPointerHandlers(review)}
+      onPointerMoveCapture={(event) => debug?.pointerMoved(event.nativeEvent)}
+      onPointerOutCapture={(event) => {
+        if (event.relatedTarget === null) debug?.pointerMoved(new Event("pointerleave"));
+      }}
       onKeyDownCapture={(event) => {
         if (fromReviewUi(event)) return;
         intellisense.onKeyDown(event);
@@ -569,6 +597,7 @@ function DocumentCodeView({
           opened.edited(event.changes);
           review.edited();
           tests?.edited(event.changes);
+          debug?.edited(event.changes);
           semantic.edited(event.changes);
           intellisense.onEditChange(event.changes);
           const editor = opened.editor();
@@ -586,6 +615,7 @@ function DocumentCodeView({
       />
       <IntellisensePopups {...intellisense.popupProps} />
       {tests !== null && <GutterTests path={path} session={tests} />}
+      {debug !== null && <GutterBreakpoints session={debug} />}
       <FileReviewBar session={review} path={path} />
     </div>
   );

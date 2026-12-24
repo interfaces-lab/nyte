@@ -95,7 +95,8 @@ if (container !== null) {
   document.title = windowTitle(folder);
   applyAppearance(settings);
   ensureHighlighterPreloaded();
-  window.addEventListener("beforeunload", () => connection.close());
+  // WARNING: not beforeunload. A window's listeners run in the order they were added, capture or not, and what this window runs is ended over the connection there.
+  window.addEventListener("pagehide", () => connection.close());
 
   const reveal = pageRevealGate();
 

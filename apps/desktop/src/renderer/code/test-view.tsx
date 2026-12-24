@@ -21,52 +21,47 @@ import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage } from "../../shared/error-message.ts";
 import { uncheckedNote } from "../language/engine.ts";
-import { AnnotationLines } from "./annotation-lines.ts";
+import { adapterFor } from "./breakpoints.ts";
+import { SendStopContext } from "./debug-view.tsx";
+import type { SendStop } from "./debug-view.tsx";
+import { DebuggerContext, useDebugger } from "./debugger.ts";
+import type { Debugger } from "./debugger.ts";
 import { plural } from "./format.ts";
+import { gutterSlot } from "./gutter-slots.ts";
 import { testControl } from "./test-marker.stylex.ts";
 import { resultHolds, marksIn, TestRunsContext, testState, useTestRuns } from "./test-runs.ts";
 import type { TestMark, TestRuns, TestState } from "./test-runs.ts";
-import { DocumentTests, testSlot } from "./test-session.ts";
+import type { DocumentTests } from "./test-session.ts";
 
 type SendFailure = (failure: TestsFailure) => Promise<void>;
 
 const SendFailureContext = createContext<SendFailure | null>(null);
 
-/** What the panes of a code window share: its toasts, and its tests with the way to send a failure. */
+/** What the panes of a code window share: its toasts, its tests and its debugger, with the ways to send a failure and a stop. */
 export function CodeProviders({
   runs,
   send,
+  debug,
+  sendStop,
   children,
 }: {
   readonly runs: TestRuns;
   readonly send: SendFailure;
+  readonly debug: Debugger;
+  readonly sendStop: SendStop;
   readonly children: ReactNode;
 }): ReactElement {
   return (
     <ToastProvider>
       <TestRunsContext value={runs}>
-        <SendFailureContext value={send}>{children}</SendFailureContext>
+        <SendFailureContext value={send}>
+          <DebuggerContext value={debug}>
+            <SendStopContext value={sendStop}>{children}</SendStopContext>
+          </DebuggerContext>
+        </SendFailureContext>
       </TestRunsContext>
     </ToastProvider>
   );
-}
-
-/** One document's tests, and the lines of it that have something under them. */
-export function useDocumentTests(
-  path: string,
-  viewer: ConstructorParameters<typeof AnnotationLines>[1],
-): { readonly annotations: AnnotationLines; readonly tests: DocumentTests | null } {
-  const runs = use(TestRunsContext);
-  const [held] = useState(() => {
-    const annotations = new AnnotationLines(path, viewer);
-
-    return {
-      annotations,
-      tests: runs === null ? null : new DocumentTests(path, runs, annotations),
-    };
-  });
-
-  return held;
 }
 
 const STATES: Readonly<
@@ -139,6 +134,7 @@ function TestControl({
   readonly test: TestsDeclares;
 }): ReactElement | null {
   const { runs, state: held } = useTestRuns();
+  const { debug, state: debugging } = useDebugger();
 
   if (runs === null) return null;
   const state = testState(held, path, test);
@@ -183,6 +179,17 @@ function TestControl({
           Run Test
         </ContextMenuItem>
         <ContextMenuItem onClick={() => start(true)}>Run Test with Coverage</ContextMenuItem>
+        {debug !== null &&
+          adapterFor(debugging.adapters, path)?.launches.includes("test") === true && (
+            <ContextMenuItem
+              icon="bug"
+              onClick={() =>
+                void debug.launch({ kind: "test", path, test: { name: test.name, run: test.run } })
+              }
+            >
+              Debug Test
+            </ContextMenuItem>
+          )}
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -204,7 +211,7 @@ export function GutterTests({
     tests
       .filter((placed) => drawn.has(placed.line))
       .map(({ test, line }) => (
-        <div key={`${String(line)}:${test.name}`} slot={testSlot(line)}>
+        <div key={`${String(line)}:${test.name}`} slot={gutterSlot("test", line)}>
           <TestControl path={path} test={test} />
         </div>
       )),

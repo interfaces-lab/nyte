@@ -12,6 +12,7 @@ import type { DocumentHandle } from "./document-handle.ts";
 import { codeHighlighterOptions, editorHighlighterOptions } from "../editing/syntax-themes.ts";
 import { baseName } from "./format.ts";
 import type { TestCommands } from "./test-runs.ts";
+import type { DebugCommands } from "./window-debug.ts";
 import { MAX_PANES, closeTab, listPanes, tabKey } from "./split-layout.ts";
 import type { SplitLayout, Tab } from "./split-layout.ts";
 
@@ -141,7 +142,16 @@ interface CommandSpecsInput {
   readonly reviewing?: number;
   /** Undefined against a server that has no `tests.list`. */
   readonly tests?: TestCommands | undefined;
+  /** Undefined against a server that has no debugger for the editor. */
+  readonly debug?: DebugCommands | undefined;
 }
+
+const DEBUG_KEYS: Readonly<Record<string, readonly [plain: string, shifted?: string]>> = {
+  F5: ["debug-go", "debug-stop"],
+  F9: ["toggle-breakpoint", "edit-breakpoint"],
+  F10: ["debug-step-over"],
+  F11: ["debug-step-into", "debug-step-out"],
+};
 
 export function shortcutCommand(
   event: KeyboardEvent,
@@ -158,7 +168,20 @@ export function shortcutCommand(
     return event.shiftKey ? "review-previous" : "review-next";
   }
 
+  // WARNING: a terminal takes the function keys its program reads, and prevents what they do.
+  const taken = event.isComposing || event.defaultPrevented;
+
+  if (!taken && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    const keys = Object.hasOwn(DEBUG_KEYS, event.key) ? DEBUG_KEYS[event.key] : undefined;
+
+    if (keys !== undefined) return (event.shiftKey ? keys[1] : keys[0]) ?? null;
+  }
+
   if (event.isComposing || !(event.metaKey || event.ctrlKey)) return null;
+
+  if (event.code === "Semicolon" && !event.altKey) {
+    return event.shiftKey ? "debug-step-out" : "debug-step-into";
+  }
 
   const key = event.key.toLowerCase();
 
@@ -312,6 +335,40 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       push(["clear-coverage", "Clear Coverage", "Tests", "eraser"]);
     }
     push(["toggle-tests", "Toggle Tests", "Layout", "test-tube"]);
+  }
+
+  if (input.debug !== undefined) {
+    const { state, ran } = input.debug;
+
+    if (currentTab?.kind === "file") {
+      push(
+        [
+          "debug-test",
+          "Debug Test at Cursor",
+          "Debug",
+          "bug",
+          state === "none" ? ["F5"] : undefined,
+        ],
+        ["debug-file", "Debug File", "Debug", "bug"],
+        ["toggle-breakpoint", "Toggle Breakpoint at Cursor", "Debug", "square", ["F9"]],
+        ["edit-breakpoint", "Edit Breakpoint at Cursor…", "Debug", "pencil", ["⇧", "F9"]],
+      );
+    }
+    if (ran) push(["debug-last", "Debug Last Again", "Debug", "refresh"]);
+    if (state === "stopped") {
+      push(
+        ["debug-go", "Continue", "Debug", "play", ["F5"]],
+        ["debug-step-over", "Step Over", "Debug", "step-over", ["F10"]],
+        ["debug-step-into", "Step Into", "Debug", "step-into", ["F11"]],
+        ["debug-step-out", "Step Out", "Debug", "step-out", ["⇧", "F11"]],
+        ["debug-run-to-cursor", "Run to Cursor", "Debug", "arrow-right"],
+      );
+    }
+    if (state === "running") push(["debug-pause", "Pause Program", "Debug", "pause"]);
+    if (state !== "none") {
+      push(["debug-stop", "Stop Program", "Debug", "square", ["⇧", "F5"]]);
+    }
+    push(["toggle-debug", "Toggle Debug", "Layout", "bug"]);
   }
 
   if (input.paneCount < MAX_PANES) {

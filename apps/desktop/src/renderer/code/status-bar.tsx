@@ -18,6 +18,9 @@ import { baseName, LANGUAGE_STATE_LABELS, plural } from "./format.ts";
 import { GitBranchMenu } from "./git-branch-menu.tsx";
 import { activeWork, nextStatusPoll, workDetail, workLabel } from "./language-status.ts";
 import type { StatusPolling } from "./language-status.ts";
+import { takesQuestions, underDebugger } from "./debug-program.ts";
+import { placeLabel, programLabel, programLabelNow, sessionLabel } from "./debug-text.ts";
+import { useDebugger } from "./debugger.ts";
 import { askedLabel, needsLook, runSummary, useTestRuns } from "./test-runs.ts";
 
 export interface CursorLocation {
@@ -38,6 +41,9 @@ interface StatusBarProps {
   readonly testsOpen?: boolean;
   /** Undefined against a server that can't list tests. */
   readonly onToggleTests?: (() => void) | undefined;
+  readonly debugOpen?: boolean;
+  /** Undefined against a server that has no debugger for the editor. */
+  readonly onToggleDebug?: (() => void) | undefined;
   readonly reviewFiles?: number;
   readonly onReview?: () => void;
   readonly onToggleProblems: () => void;
@@ -260,6 +266,67 @@ function TestsToggle({
   );
 }
 
+function DebugToggle({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const { shown, now: state, launching, sessions, titles } = useDebugger().state;
+  const live = state !== undefined && underDebugger(state);
+  const others = sessions.filter(
+    (session) => session.id !== shown?.program.id && session.status === "stopped",
+  );
+  const stopped = live && takesQuestions(state);
+  const now = live
+    ? stopped
+      ? `stopped at ${placeLabel(state.stop?.path, state.stop?.line)}`
+      : "running"
+    : launching?.phase === "starting"
+      ? "starting"
+      : undefined;
+  const more =
+    others.length === 0
+      ? undefined
+      : `${now === undefined ? "" : "+"}${plural(others.length, "program")} stopped`;
+  const title = [
+    ...(live
+      ? [
+          `${programLabel(state.session, shown?.target, titles)}: ${programLabelNow(state, false)}`,
+          ...(shown?.own === true ? ["It ends when this window closes"] : []),
+        ]
+      : []),
+    ...others.map(
+      (session) => `${programLabel(session, undefined, titles)}: ${sessionLabel(session)}`,
+    ),
+  ].join("\n");
+
+  return (
+    <Toggle
+      size="xs"
+      icon="bug"
+      pressed={open}
+      title={title === "" ? "Debug" : title}
+      onPressedChange={onToggle}
+    >
+      Debug
+      {(now !== undefined || more !== undefined) && (
+        <span
+          role="status"
+          {...props(
+            (stopped || more !== undefined) && intent.warning,
+            styles.tests,
+            (stopped || more !== undefined) && styles.testsTinted,
+          )}
+        >
+          {[now, more].filter((part) => part !== undefined).join(", ")}
+        </span>
+      )}
+    </Toggle>
+  );
+}
+
 export function StatusBar({
   connection,
   folder,
@@ -272,6 +339,8 @@ export function StatusBar({
   terminalOpen = false,
   testsOpen = false,
   onToggleTests,
+  debugOpen = false,
+  onToggleDebug,
   reviewFiles = 0,
   onReview,
   onToggleProblems,
@@ -327,6 +396,7 @@ export function StatusBar({
           </span>
         </Toggle>
         {onToggleTests !== undefined && <TestsToggle open={testsOpen} onToggle={onToggleTests} />}
+        {onToggleDebug !== undefined && <DebugToggle open={debugOpen} onToggle={onToggleDebug} />}
         <Toggle size="xs" icon="console" pressed={terminalOpen} onPressedChange={onToggleTerminal}>
           Terminal
         </Toggle>
