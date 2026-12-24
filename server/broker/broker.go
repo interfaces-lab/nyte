@@ -16,6 +16,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/activity"
@@ -46,6 +47,7 @@ type Broker struct {
 	models     *models.Models
 	trees      *tree.Ledger
 	home       string
+	env        agentenv.Env
 	listed     []extensions.Tool
 	tools      map[string]tool
 }
@@ -110,10 +112,11 @@ type runToolResult struct {
 	Edits   []chats.Write `json:"edits,omitzero"`
 }
 
-func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, catalog *models.Models, trees *tree.Ledger, home string) *Broker {
+func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, catalog *models.Models, trees *tree.Ledger, home string, env agentenv.Env) *Broker {
 	b := &Broker{
 		trees:      trees,
 		home:       home,
+		env:        env,
 		models:     catalog,
 		chats:      c,
 		files:      files,

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
@@ -143,6 +145,9 @@ func TestMain(m *testing.M) {
 
 var chat = id.NewChat()
 
+// itsServer is the home and the link the terminals of these tests are told of.
+var itsServer = agentenv.Env{Home: "/the/servers/home", Bin: "/the/servers/bin"}
+
 func start(tb testing.TB) *nytetest.Client {
 	tb.Helper()
 
@@ -182,7 +187,7 @@ func serveTerms(tb testing.TB, recorded *store.Store) (*nytetest.Client, *termin
 	tb.Helper()
 
 	lanes := data.New(tb.Context(), data.TicketTTL)
-	terms := terminals.New(recorded, lanes, newActivity(tb), thisServer, nil)
+	terms := terminals.New(recorded, lanes, newActivity(tb), thisServer, itsServer, nil)
 	if _, err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
@@ -362,6 +367,28 @@ func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 
 	if text, want := screenOf(t, v.snapshot, ""), "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; text != want {
 		t.Errorf("the snapshot shows %q, want %q", text, want)
+	}
+}
+
+func TestACommandIsToldItsServersHomeAndItsChatAndTheOwnersShellIsNot(t *testing.T) {
+	t.Parallel()
+
+	r := start(t)
+	command, shell := newID(), newID()
+	const tell = `echo "told $NYTE_HOME $NYTE_CHAT ${PATH%%:*} end"`
+
+	r.Call("terminals.start", params{"id": command, "folder": t.TempDir(), "chat": chat.String(), "command": tell + "; read line", "columns": 200, "rows": 24}).AssertOK()
+	ran := connect(t, r, command, "phone", "iPhone", epochOf(t, r, command), 0)
+	want := []byte("told " + itsServer.Home + " " + chat.String() + " " + itsServer.Bin + " end")
+	ran.until("the command's answer", func() bool { return bytes.Contains(ran.out, want) })
+
+	r.Call("terminals.start", params{"id": shell, "folder": t.TempDir(), "chat": chat.String(), "columns": 200, "rows": 24}).AssertOK()
+	r.Call("terminals.write", params{"id": shell, "data": tell + "\n"}).AssertOK()
+	typed := connect(t, r, shell, "phone", "iPhone", epochOf(t, r, shell), 0)
+	answer := regexp.MustCompile(`told [^$\r\n]* end`)
+	typed.until("the shell's answer", func() bool { return answer.Match(typed.out) })
+	if got := answer.Find(typed.out); bytes.Contains(got, []byte(itsServer.Home)) || bytes.Contains(got, []byte(chat.String())) || bytes.Contains(got, []byte(itsServer.Bin)) {
+		t.Errorf("the owner's shell answered %q, want the environment the server had, without its home, link or the chat", got)
 	}
 }
 

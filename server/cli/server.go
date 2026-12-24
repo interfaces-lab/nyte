@@ -28,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/machine"
 	"github.com/interfaces-lab/nyte/server/internal/power"
 	"github.com/interfaces-lab/nyte/server/internal/procinfo"
@@ -222,6 +223,7 @@ func (e *env) run(opts *runOptions) error {
 		name, hostname = name+" ("+apart+")", hostname+"-"+apart
 	}
 
+	agents := agentenv.Env{Home: p.home, Bin: p.bin}
 	server, err := app.New(ctx, app.Options{
 		Version:     e.version,
 		Build:       build,
@@ -232,6 +234,7 @@ func (e *env) run(opts *runOptions) error {
 		Attachments: filepath.Join(p.server, "attachments"),
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
+		Agents:      agents,
 		Home:        home,
 		Name:        name,
 		Hostname:    dnsname.SanitizeHostname(hostname),
@@ -256,7 +259,7 @@ func (e *env) run(opts *runOptions) error {
 
 	var engine, upkeep sync.WaitGroup
 	if opts.engine {
-		engine.Go(func() { superviseEngine(ctx, log, p, opts.node, server.Trees) })
+		engine.Go(func() { superviseEngine(ctx, log, p, opts.node, agents, server.Trees) })
 	}
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
 	upkeep.Go(func() { server.KeepAwake(ctx, log) })
@@ -332,7 +335,7 @@ func uiFolder() (string, error) {
 	return filepath.Join(dir, uiSource), nil
 }
 
-func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, trees *tree.Ledger) {
+func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, agents agentenv.Env, trees *tree.Ledger) {
 	pause := time.Second
 	resolve := func() (string, string, error) {
 		self, err := procinfo.Executable()
@@ -368,7 +371,7 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 				Path:   runs,
 				Args:   []string{worker, p.engine},
 				Dir:    p.home,
-				Env:    []string{"NYTE_HOME=" + p.home, "ELECTRON_RUN_AS_NODE=1"},
+				Env:    append(agents.Vars(nil), "ELECTRON_RUN_AS_NODE=1"),
 				Output: lines,
 				Ledger: trees,
 			})

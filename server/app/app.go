@@ -14,6 +14,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/broker"
 	"github.com/interfaces-lab/nyte/server/chats"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/data"
 	"github.com/interfaces-lab/nyte/server/internal/id"
 	"github.com/interfaces-lab/nyte/server/internal/tree"
@@ -60,6 +61,10 @@ type Options struct {
 	Hostname string
 
 	Trees string
+
+	// Agents is what the server adds to the environment of what it starts for
+	// an agent. New links its Bin to this executable.
+	Agents agentenv.Env
 
 	After func(time.Duration) <-chan time.Time
 
@@ -178,6 +183,12 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		}
 	}
 
+	if opts.Agents != (agentenv.Env{}) {
+		if err = opts.Agents.Link(); err != nil {
+			return nil, errors.Join(err, st.Close())
+		}
+	}
+
 	a.review = review.New(st, func(write func()) { a.files.Exclusive(write) })
 	if err = a.review.Load(ctx); err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -236,7 +247,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.uploads = attachments.New(opts.Attachments, a.chats)
 	a.data = data.New(ctx, data.TicketTTL)
 	st.OnDelete(a.activity.Withdraw)
-	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Log)
+	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
 	a.language = language.New(a.files, a.Trees)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
@@ -260,7 +271,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	})
 	a.Tailscale = a.tailscale
 	a.ports = ports.New(a.data)
-	a.broker = broker.New(a.chats, a.files, a.terminals, a.activity, a.extensions, a.language, a.models, a.Trees, opts.Home)
+	a.broker = broker.New(a.chats, a.files, a.terminals, a.activity, a.extensions, a.language, a.models, a.Trees, opts.Home, opts.Agents)
 	a.broker.ReportLostJobs(ctx, lost)
 
 	a.readMemory = a.memory
@@ -352,11 +363,11 @@ func Manifest() api.Manifest {
 		secrets:    secrets.New(""),
 		settings:   settings.New(nil, builtIn, builtInSections),
 		tailscale:  tailscale.New(tailscale.Options{}),
-		terminals:  terminals.New(nil, nil, nil, "", nil),
+		terminals:  terminals.New(nil, nil, nil, "", agentenv.Env{}, nil),
 		workspaces: workspaces.New(nil, ""),
 	}
 	s.extensions = extensions.New(nil, s.settings, nil)
-	s.broker = broker.New(nil, nil, nil, nil, s.extensions, nil, nil, nil, "")
+	s.broker = broker.New(nil, nil, nil, nil, s.extensions, nil, nil, nil, "", agentenv.Env{})
 	return s.registry(Options{}, "").Manifest()
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/internal/agentenv"
 	"github.com/interfaces-lab/nyte/server/internal/storetest"
 )
 
@@ -135,6 +136,7 @@ func (a *App) start() {
 			Name:        "Test Mac",
 			Tailscale:   filepath.Join(a.home, "tailscale"),
 			Trees:       filepath.Join(a.home, "trees"),
+			Agents:      agentenv.Env{Home: a.home, Bin: filepath.Join(a.home, "bin")},
 			After:       a.clock.after,
 			Stop:        func() {},
 		})

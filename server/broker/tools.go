@@ -123,7 +123,8 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 	progress := newStreamed(call)
 	defer progress.stop()
 
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: progress, Ledger: b.trees})
+	chat := call.Chat()
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Env: b.env.Vars(&chat), Output: progress, Ledger: b.trees})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
