@@ -1,0 +1,192 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-photo.elyx" as photo
+import "components/composer-empty.elyx" as empty
+import "screens/chat/attachment-menu.elyx" as toAttachmentMenu
+import "screens/chat/staged-attachments.elyx" as toStagedAttachments
+
+// The camera, inside the attachment surface. Always dark.
+export cameraPanel = frame : ph.chat {
+  doc: "Live. The shutter takes one photo, closes the panel and stages it. It is disabled while the camera starts and while it takes the photo, and looks the same.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+
+    controls {
+      back {
+        connections[0].target: toAttachmentMenu.attachmentMenu,
+        meta: {actions: "camera.back", surface: "ios-chat/Camera panel"}
+      }
+    }
+
+    shutter {
+      connections[0].target: toStagedAttachments.stagedAttachments,
+      meta: {actions: "camera.shutter", surface: "ios-chat/Camera panel"}
+    }
+  }
+}
+
+starting = frame : ph.chat {
+  doc: "The camera has not started. The shutter does nothing yet.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+
+    view {
+      display: .none
+    }
+  }
+}
+
+captureFailed = frame : ph.chat {
+  doc: "Taking the photo failed. Try again takes another.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 1560px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(failure, after = photo.cameraLive.view)],
+
+    failure = frame {
+      left: 16px,
+      top: 16px,
+      width: 346px,
+      layout: {stack: {direction: .column, item-gap: geo.space.control}},
+      fill: ship.dark.elevated,
+      corner-radius: geo.radii.card,
+      corner-smoothing: 0.6,
+      padding: geo.space.gutter,
+      children: [words, retry],
+
+      words = text : ct.content {
+        contents: "Couldn't take photo. Try again.",
+        fill[0].color: ship.dark.label
+      }
+
+      retry = frame : part.buttonOutline {
+        meta: {actions: "camera.retry", surface: "ios-chat/Camera panel"},
+        fill[0].color: ship.dark.button-fill,
+
+        label {
+          fill[0].color: ship.dark.label,
+          contents: "Try again"
+        }
+      }
+    }
+  }
+}
+
+accessOff = frame : ph.chat {
+  doc: "Camera access refused.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 2340px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = photo.cameraLive.view)],
+
+    view {
+      display: .none
+    }
+
+    shutter {
+      display: .none
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 190px,
+      width: 378px,
+
+      words {
+        title {
+          fill[0].color: ship.dark.label,
+          contents: "Camera access is off"
+        }
+
+        detail {
+          display: .none
+        }
+      }
+
+      action {
+        fill[0].color: ship.dark.accent,
+        meta: {actions: "camera.settings", surface: "ios-chat/Camera panel"},
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+    }
+  }
+}
+
+unavailable = frame : ph.chat {
+  doc: "No back camera. There is nothing to do but go back.",
+  meta: {surface: "ios-chat/Camera panel"},
+  left: 3120px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.cameraLive {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = photo.cameraLive.view)],
+
+    view {
+      display: .none
+    }
+
+    shutter {
+      display: .none
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 225px,
+      width: 378px,
+
+      words {
+        title {
+          fill[0].color: ship.dark.label,
+          contents: "Camera unavailable"
+        }
+
+        detail {
+          display: .none
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+
+      action {
+        display: .none
+      }
+    }
+  }
+}

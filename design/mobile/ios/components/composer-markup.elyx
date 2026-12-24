@@ -1,0 +1,228 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-photo.elyx" as photo
+import "icons/sf/composer-checkmark-17-label-semibold-n.png" as iCheckmark17LabelSemiboldN
+import "icons/sf/composer-plus-14-dlabel.png" as iPlus14Dlabel
+
+// Markup's photo, points and controls. Always dark.
+// `Marker`: a numbered point on the photo.
+@with-context(appearance="dark")
+export marker = frame {
+  meta: {code: "apps/ios/src/annotate/markup-marker.tsx#Marker"},
+  left: 0px,
+  top: 0px,
+  width: dim.sizes.marker,
+  height: dim.sizes.marker,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.markup.red,
+  border: {color: ship.markup.white, width: 2px},
+  corner-radius: geo.radii.capsule,
+  children: number,
+
+  number = text : ct.meta {
+    contents: "1",
+    font-style: "Semibold",
+    fill[0].color: ship.role.ink-on-solid
+  }
+}
+
+// `SelectionRing`.
+@with-context(appearance="dark")
+export ring = frame {
+  left: 60px,
+  top: 0px,
+  width: dim.sizes.marker-ring,
+  height: dim.sizes.marker-ring,
+  border: {color: ship.markup.white, dash: [3px, 3px]},
+  corner-radius: geo.radii.capsule
+}
+
+// `InkSwatches`: one ink. The chosen one has a ring.
+@with-context(appearance="dark")
+export swatch = frame {
+  left: 140px,
+  top: 0px,
+  width: 44px,
+  height: 44px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  border: {color: ship.markup.none, width: 2px},
+  corner-radius: geo.radii.capsule,
+  children: dot,
+
+  dot = frame {
+    width: 28px,
+    height: 28px,
+    fill: ship.markup.red,
+    corner-radius: geo.radii.capsule
+  }
+}
+
+// A point in the row of chips.
+@with-context(appearance="dark")
+export pointChip = frame {
+  left: 0px,
+  top: 80px,
+  height: geo.sizes.target,
+  layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  fill: ship.role.button-fill,
+  border: {color: ship.markup.none, width: 2px},
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.gutter],
+  children: [badge, label],
+
+  badge = frame {
+    width: 20px,
+    height: 20px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.markup.red,
+    corner-radius: geo.radii.capsule,
+    children: number,
+
+    number = text : ct.meta {
+      contents: "1",
+      font-style: "Semibold",
+      fill[0].color: ship.role.ink-on-solid
+    }
+  }
+
+  label = text : ct.cardButton {
+    contents: "Point 1"
+  }
+}
+
+// `MarkupControls`: inks, points, then the hint.
+@with-context(appearance="dark")
+export controls = frame {
+  meta: {code: "apps/ios/src/annotate/markup-controls.tsx"},
+  left: 0px,
+  top: 160px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .stretch,
+      item-gap: geo.space.tight
+    }
+  },
+  padding: [geo.space.control, 0px, 50px],
+  children: [inks, points, hint],
+
+  inks = frame {
+    width: 100%,
+    layout: {stack: {item-gap: geo.space.control}},
+    padding: [geo.space.control, geo.space.gutter],
+    children: [red, yellow, green, blue, white],
+
+    red = frame : swatch {
+      border[0].color: ship.markup.white
+    }
+
+    yellow = frame : swatch {
+      dot {
+        fill[0].color: ship.markup.yellow
+      }
+    }
+
+    green = frame : swatch {
+      dot {
+        fill[0].color: ship.markup.green
+      }
+    }
+
+    blue = frame : swatch {
+      dot {
+        fill[0].color: ship.markup.blue
+      }
+    }
+
+    white = frame : swatch {
+      dot {
+        fill[0].color: ship.markup.white
+      }
+    }
+  }
+
+  points = frame {
+    width: 100%,
+    layout: {stack: {item-gap: geo.space.control}},
+    padding: [geo.space.control, geo.space.gutter],
+    children: add,
+
+    add = frame : part.buttonOutline {
+      glyph {
+        width: 14px,
+        height: 14px,
+        contents: iPlus14Dlabel,
+        display: .visible
+      }
+
+      label {
+        contents: "Add Point"
+      }
+    }
+  }
+
+  hint = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+    padding: [0px, geo.space.gutter],
+    children: words,
+
+    words = text : ct.meta {
+      width: 370px,
+      contents: "Draw on the photo, or add a point and say what should change."
+    }
+  }
+}
+
+// The editor. Save has no tint of its own, so it takes the bar's light ink. The
+// other states change what is on the photo and the last row.
+@with-context(appearance="dark")
+export editor = frame : ph.phoneDark {
+  left: 480px,
+  top: 0px,
+  overrides: [insert(stage, after = .nil), insert(bottom, after = stage)],
+
+  nav {
+    trail {
+      overrides: [insert(save, after = ph.phone.nav.trail.more)]
+    }
+  }
+
+  save = frame : part.barProminent {
+    fill[0].color: ship.role.label,
+
+    glyph {
+      width: 19px,
+      height: 18px,
+      contents: iCheckmark17LabelSemiboldN
+    }
+  }
+
+  stage = frame {
+    left: 16px,
+    top: 146px,
+    width: 370px,
+    height: 481px,
+    corner-radius: geo.radii.code,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: picture,
+
+    picture = frame : photo.screenshot {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+
+  bottom = frame : controls {
+    left: 0px,
+    bottom: 0px
+  }
+}

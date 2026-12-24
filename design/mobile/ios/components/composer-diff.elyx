@@ -1,0 +1,89 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+
+// `DiffLineView`: one line of a file's diff, number and sign first.
+@variants(added, removed)
+export context = frame {
+  meta: {code: "apps/ios/src/changes/diff-line.tsx#DiffLineView"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {grid: {columns: [36px, 20px, 1fr], justify-items: .stretch}},
+  children: [number, sign, code],
+
+  number = text : ct.code {
+    contents: "12",
+    align: .right,
+    fill[0].color: ship.role.tertiary-label
+  }
+
+  sign = text : ct.code {
+    contents: " ",
+    align: .center,
+    fill[0].color: ship.role.tertiary-label
+  }
+
+  code = text : ct.code {
+    width: 100%,
+    contents: "const limit = 6;"
+  }
+}
+
+export added = frame : context {
+  left: 0px,
+  top: 40px,
+  fill[0].color: ship.role.added-line,
+
+  sign {
+    fill[0].color: ship.role.success-ink,
+    contents: "+"
+  }
+
+  number {
+    fill[0].color: ship.role.success-ink
+  }
+}
+
+export removed = frame : context {
+  left: 0px,
+  top: 80px,
+  fill[0].color: ship.role.removed-line,
+
+  sign {
+    fill[0].color: ship.role.error-ink,
+    contents: "−"
+  }
+
+  number {
+    fill[0].color: ship.role.error-ink
+  }
+}
+
+// The header of a hunk.
+export hunk = frame {
+  left: 0px,
+  top: 120px,
+  width: geo.device.width,
+  layout: {
+    grid: {
+      columns: [36px, 1fr],
+      column-gap: geo.space.control,
+      justify-items: .stretch
+    }
+  },
+  fill: ship.role.hunk-header,
+  padding: [geo.space.tight, 0px],
+  children: [space, code],
+
+  space = frame {
+    width: 36px,
+    height: 18px
+  }
+
+  code = text : ct.code {
+    width: 100%,
+    contents: "@@ -10,6 +10,9 @@",
+    fill[0].color: ship.role.link
+  }
+}

@@ -1,0 +1,92 @@
+import "components/composer-phone.elyx" as ph
+import "components/composer-alert.elyx" as alert
+import "components/composer-changes.elyx" as chg
+import "screens/chat/changed-files.elyx" as toChangedFiles
+
+// What came of creating a pull request.
+export pullRequestResultAlert = frame : chg.pageFiles {
+  doc: "If the branch already had one, the title reads A pull request is already open for this branch: with its number and title. A failure shows a toast instead.",
+  meta: {surface: "ios-chat/Pull request result alert"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(over, after = ph.phone.nav)],
+
+  over = frame : alert.alertStacked {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      actions {
+        cancel {
+          connections[0].target: toChangedFiles.changedFiles,
+          meta: {
+            actions: "pr-result.ok",
+            surface: "ios-chat/Pull request result alert"
+          },
+
+          label {
+            contents: "OK"
+          }
+        }
+
+        confirm {
+          meta: {
+            actions: "pr-result.open",
+            surface: "ios-chat/Pull request result alert"
+          },
+
+          label {
+            contents: "Open on GitHub"
+          }
+        }
+      }
+
+      words {
+        message {
+          display: .none
+        }
+
+        title {
+          contents: "Opened a pull request."
+        }
+      }
+    }
+  }
+}
+
+withoutLink = frame : chg.pageFiles {
+  doc: "The result had no address.",
+  meta: {surface: "ios-chat/Pull request result alert"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(over, after = ph.phone.nav)],
+
+  over = frame : alert.alertStacked {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      words {
+        message {
+          display: .none
+        }
+
+        title {
+          contents: "Opened a pull request."
+        }
+      }
+
+      actions {
+        confirm {
+          display: .none
+        }
+
+        cancel {
+          label {
+            contents: "OK"
+          }
+        }
+      }
+    }
+  }
+}

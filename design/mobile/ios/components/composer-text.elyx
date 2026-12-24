@@ -1,0 +1,138 @@
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/text.elyx" as txt
+
+// Text styles from `textStyles` in apps/ios/src/ui/theme.ts, inked with the
+// roles that ship, so a dark board resolves them dark.
+// `textStyles.title`: 17pt semibold.
+export title = text : txt.title {
+  left: 0px,
+  top: 0px,
+  contents: "Title",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.rowLabel` and `body`: 17pt regular.
+export label = text : txt.body {
+  left: 0px,
+  top: 50px,
+  contents: "Row label",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.rowTitle`: 17pt medium.
+export rowTitle = text : txt.rowTitle {
+  left: 0px,
+  top: 100px,
+  contents: "Row title",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.content`: 15pt regular.
+export content = text : txt.content {
+  left: 0px,
+  top: 150px,
+  contents: "Content",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.cardButton`: 15pt medium.
+export cardButton = text : txt.content {
+  left: 0px,
+  top: 200px,
+  contents: "Card button",
+  font-style: "Medium",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.cardButtonStrong`: 15pt semibold.
+export cardButtonStrong = text : txt.content {
+  left: 0px,
+  top: 250px,
+  contents: "Card button",
+  font-style: "Semibold",
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.hostName`: 16pt semibold.
+export hostName = text : txt.hostName {
+  left: 0px,
+  top: 300px,
+  contents: "Host name",
+  fill[0].color: ship.role.label
+}
+
+// NDS `Text size="base" tone="secondary"`: 13pt regular.
+export meta = text : txt.meta {
+  left: 0px,
+  top: 350px,
+  contents: "Meta",
+  fill[0].color: ship.role.secondary-label
+}
+
+// NDS `Text size="sm" tone="tertiary"`: 12pt regular.
+export stamp = text : txt.stamp {
+  left: 0px,
+  top: 400px,
+  contents: "2m",
+  fill[0].color: ship.role.tertiary-label
+}
+
+// `textStyles.chipLabel`: 14pt medium.
+export chipLabel = text : txt.content {
+  left: 0px,
+  top: 450px,
+  contents: "Chip label",
+  font-size: dim.size.chip-label,
+  font-style: "Medium",
+  line-height: dim.leading.chip-label,
+  fill[0].color: ship.role.secondary-label
+}
+
+// `textStyles.effortValue`: 28pt medium.
+export effortValue = text : txt.screenTitle {
+  left: 0px,
+  top: 500px,
+  contents: "High",
+  font-size: dim.size.effort-value,
+  font-style: "Medium",
+  line-height: dim.leading.effort-value,
+  letter-spacing: -2.5%,
+  fill[0].color: ship.role.label
+}
+
+// The title of SwiftUI's `ContentUnavailableView`: 22pt bold.
+export unavailableTitle = text : txt.title {
+  left: 0px,
+  top: 560px,
+  contents: "No terminals",
+  font-size: dim.size.unavailable,
+  font-style: "Bold",
+  line-height: dim.leading.unavailable,
+  fill[0].color: ship.role.label
+}
+
+// `textStyles.code`: 13pt Menlo.
+export code = text : txt.meta {
+  left: 0px,
+  top: 610px,
+  contents: "const a = 1;",
+  font-size: dim.size.code,
+  font-family: dim.family.mono,
+  line-height: dim.leading.code,
+  letter-spacing: 0,
+  fill[0].color: ship.role.label
+}
+
+// The terminal's cells: 11.5pt. The app draws them in SF Mono, which Elyx
+// can't load from the system, so Menlo stands in.
+export cell = text : txt.meta {
+  left: 0px,
+  top: 650px,
+  contents: "$ pnpm test",
+  font-size: dim.size.terminal,
+  font-family: dim.family.mono,
+  line-height: dim.leading.terminal,
+  letter-spacing: 0,
+  fill[0].color: ship.terminal.text
+}

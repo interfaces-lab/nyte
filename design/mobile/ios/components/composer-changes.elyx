@@ -1,0 +1,327 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-phone.elyx" as ph
+import "components/composer-row.elyx" as row
+import "icons/sf/composer-doc-fill-20-error-semibold.png" as iDocFill20ErrorSemibold
+import "icons/sf/composer-doc-fill-20-success-semibold.png" as iDocFill20SuccessSemibold
+
+// Changed Files: the tabs, the toolbar, and the page its menus and alerts sit on.
+// SwiftUI's segmented picker, large.
+export tabs = frame {
+  left: 0px,
+  top: 0px,
+  width: 370px,
+  height: 40px,
+  layout: {
+    grid: {
+      columns: [1fr, 1fr, 1fr],
+      justify-items: .stretch,
+      align-items: .stretch
+    }
+  },
+  fill: ship.system.fill,
+  corner-radius: geo.radii.capsule,
+  padding: 3px,
+  children: [agent, mac, all],
+
+  agent = frame {
+    height: 34px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.system.segment,
+    shadow: {
+      drop-shadow: {
+        color: ship.system.segment-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    corner-radius: geo.radii.capsule,
+    children: label,
+
+    label = text : ct.cardButtonStrong {
+      contents: "Agent Edits",
+      fill[0].color: ship.system.ink
+    }
+  }
+
+  mac = frame {
+    height: 34px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: geo.radii.capsule,
+    children: label,
+
+    label = text : ct.cardButton {
+      contents: "On Mac",
+      fill[0].color: ship.system.ink
+    }
+  }
+
+  all = frame {
+    height: 34px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: geo.radii.capsule,
+    children: label,
+
+    label = text : ct.cardButton {
+      contents: "All Changes",
+      fill[0].color: ship.system.ink
+    }
+  }
+}
+
+// The tabs with On Mac chosen, and with All Changes chosen.
+export tabsMac = frame : tabs {
+  left: 0px,
+  top: 60px,
+
+  mac {
+    shadow[0].drop-shadow.color: ship.system.segment-shadow,
+    fill[0].color: ship.system.segment,
+    shadow[0].drop-shadow.offset: [0px, 2px],
+    shadow[0].drop-shadow.blur-radius: 6px,
+
+    label {
+      font-style: "Semibold"
+    }
+  }
+
+  agent {
+    fill[0].visible: .false,
+    shadow[0].drop-shadow.visible: .false,
+
+    label {
+      font-style: "Medium"
+    }
+  }
+}
+
+export tabsAll = frame : tabs {
+  left: 0px,
+  top: 120px,
+
+  all {
+    shadow[0].drop-shadow.color: ship.system.segment-shadow,
+    fill[0].color: ship.system.segment,
+    shadow[0].drop-shadow.offset: [0px, 2px],
+    shadow[0].drop-shadow.blur-radius: 6px,
+
+    label {
+      font-style: "Semibold"
+    }
+  }
+
+  agent {
+    fill[0].visible: .false,
+    shadow[0].drop-shadow.visible: .false,
+
+    label {
+      font-style: "Medium"
+    }
+  }
+}
+
+// `variant="prominent"` with the merge tint.
+export merge = frame {
+  left: 0px,
+  top: 180px,
+  height: geo.sizes.target,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.role.merge-action,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.sizes.chip-padding],
+  children: label,
+
+  label = text : ct.title {
+    contents: "Ask to Merge",
+    fill[0].color: ship.role.ink-on-solid
+  }
+}
+
+// The page. The title gives way to the toolbar.
+export page = frame : ph.phone {
+  left: 480px,
+  top: 0px,
+  overrides: [insert(body, after = .nil)],
+
+  nav {
+    layout.grid.columns: [44px, 1fr, 180px],
+
+    middle {
+      title {
+        contents: "Changed Files"
+      }
+    }
+
+    trail {
+      overrides: [insert(ask, after = ph.phone.nav.trail.more)]
+    }
+  }
+
+  ask = frame : merge {}
+
+  body = frame {
+    left: 0px,
+    top: dim.sizes.nav-bottom,
+    width: geo.device.width,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: header,
+
+    header = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          direction: .column,
+          align-items: .stretch,
+          item-gap: geo.space.slot
+        }
+      },
+      padding: [geo.space.tight, geo.space.gutter, geo.space.slot],
+      children: [tabs, caption],
+
+      tabs = frame : ::tabs {}
+
+      caption = text : ct.meta {
+        width: 100%,
+        contents: "Files each agent run changed, by edit tools and commands alike."
+      }
+    }
+  }
+}
+
+// The page with files, under a menu or an alert.
+export pageFiles = frame : page {
+  left: 960px,
+  top: 0px,
+
+  body {
+    overrides: [
+      insert(a, after = page.body.header),
+      insert(b, after = a),
+      insert(c, after = b),
+      insert(d, after = c)
+    ]
+  }
+
+  a = frame : row.fileRow {}
+
+  b = frame : row.fileRow {
+    body {
+      texts {
+        detail {
+          subrange[0].range: [15, 18],
+          subrange[0].fill[0].color: ship.role.success-ink,
+          contents: "src/webhooks · New"
+        }
+
+        line {
+          stat {
+            removed {
+              display: .none
+            }
+
+            added {
+              contents: "+61"
+            }
+          }
+
+          name {
+            contents: "retry.test.ts"
+          }
+        }
+      }
+    }
+
+    slot {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iDocFill20SuccessSemibold
+      }
+    }
+  }
+
+  c = frame : row.fileRow {
+    body {
+      texts {
+        line {
+          name {
+            contents: "deliveries.ts"
+          }
+
+          stat {
+            added {
+              contents: "+12"
+            }
+
+            removed {
+              contents: "−9"
+            }
+          }
+        }
+
+        detail {
+          contents: "src/store"
+        }
+      }
+    }
+  }
+
+  d = frame : row.fileRow {
+    body {
+      texts {
+        line {
+          name {
+            fill[0].color: ship.role.secondary-label,
+            contents: "backoff.ts",
+            strikethrough: .single
+          }
+
+          stat {
+            added {
+              display: .none
+            }
+
+            removed {
+              contents: "−38"
+            }
+          }
+        }
+
+        detail {
+          subrange[0].range: [15, 22],
+          subrange[0].fill[0].color: ship.role.error-ink,
+          contents: "src/webhooks · Deleted"
+        }
+      }
+
+      border[0].visible: .false
+    }
+
+    slot {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iDocFill20ErrorSemibold
+      }
+    }
+  }
+}
+
+// A row lifted off the page while its menu is open.
+export lifted = frame : row.fileRow {
+  left: 480px,
+  top: 960px,
+  width: 386px,
+  corner-radius: geo.radii.card,
+  corner-smoothing: 0.6,
+  fill[0].color: ship.role.paper,
+  shadow[0].drop-shadow.blur-radius: 28px,
+  shadow[0].drop-shadow.color: ship.role.shadow,
+  shadow[0].drop-shadow.offset: [0px, 8px],
+
+  body {
+    border[0].visible: .false
+  }
+}

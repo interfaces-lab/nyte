@@ -1,0 +1,138 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/composer-chat-drawer.svg" as drawerArt
+import "icons/sf/composer-apple-terminal-48-secondary-n.png" as iAppleTerminal48SecondaryN
+
+// SwiftUI's `ContentUnavailableView`, as `Unavailable` fills it.
+export unavailable = frame {
+  meta: {code: "apps/ios/src/ui/unavailable.tsx#Unavailable"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: geo.space.gutter
+    }
+  },
+  padding: [0px, 40px],
+  children: [glyph, words, action],
+
+  glyph = asset {
+    width: 68px,
+    height: 52px,
+    contents: iAppleTerminal48SecondaryN
+  }
+
+  words = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .center,
+        item-gap: geo.space.glyph-label
+      }
+    },
+    children: [title, detail],
+
+    title = text : ct.unavailableTitle {
+      width: 100%,
+      contents: "No terminals",
+      align: .center
+    }
+
+    detail = text : ct.content {
+      width: 100%,
+      contents: "Start a shell on MacBook Pro here.",
+      align: .center,
+      fill[0].color: ship.role.secondary-label
+    }
+  }
+
+  action = frame : prominent {}
+}
+
+// `glassProminent`, large, in the accent.
+@variants(plain)
+export prominent = frame {
+  left: 460px,
+  top: 0px,
+  height: geo.sizes.screen-button,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.role.selected-accent,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.sheet],
+  children: label,
+
+  label = text : ct.label {
+    contents: "New Terminal",
+    fill[0].color: ship.role.ink-on-solid
+  }
+}
+
+// `glass`, large.
+export plain = frame : prominent {
+  left: 460px,
+  top: 80px,
+  border[0].color: ship.role.glass-rim,
+  border[0].position: .outside,
+  border[0].width: 0.5px,
+  fill[0].color: ship.role.glass-button-tint,
+
+  label {
+    fill[0].color: ship.role.label,
+    contents: "Reload"
+  }
+}
+
+// `OfflineEmptyState`: the host is lost and nothing is saved.
+export offline = frame {
+  meta: {code: "apps/ios/src/ui/offline-empty-state.tsx#OfflineEmptyState"},
+  left: 0px,
+  top: 320px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  padding: [0px, geo.space.section, geo.space.section],
+  children: [drawing, title, detail, signIn],
+
+  drawing = asset {
+    width: 192px,
+    height: 128px,
+    contents: drawerArt
+  }
+
+  title = text : ct.title {
+    width: 306px,
+    contents: "No folders saved on this iPhone",
+    align: .center
+  }
+
+  detail = text : ct.content {
+    width: 306px,
+    contents: "Connect to Wi-Fi or cellular data. Nyte will reconnect to MacBook Pro automatically.",
+    align: .center,
+    fill[0].color: ship.role.secondary-label
+  }
+
+  signIn = frame {
+    display: .none,
+    layout: {stack: {}},
+    padding: [geo.space.control, 0px, 0px],
+    children: button,
+
+    button = frame : part.button {
+      label {
+        contents: "Sign In to Tailscale"
+      }
+    }
+  }
+}

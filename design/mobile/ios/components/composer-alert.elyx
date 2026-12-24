@@ -1,0 +1,130 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+
+// The system alert on iOS 26, which `Alert.alert` presents.
+// A button in an alert.
+@variants(preferredButton, destructiveButton)
+export button = frame {
+  left: 0px,
+  top: 0px,
+  width: 132px,
+  height: 48px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.system.fill,
+  corner-radius: geo.radii.capsule,
+  children: label,
+
+  label = text : ct.rowTitle {
+    contents: "Cancel",
+    fill[0].color: ship.system.ink
+  }
+}
+
+// `isPreferred`: filled with the tint.
+export preferredButton = frame : button {
+  left: 160px,
+  top: 0px,
+  fill[0].color: ship.system.tint,
+
+  label {
+    fill[0].color: ship.role.ink-on-solid,
+    contents: "Ask to Merge",
+    font-style: "Semibold"
+  }
+}
+
+// `style: "destructive"`.
+export destructiveButton = frame : button {
+  left: 320px,
+  top: 0px,
+
+  label {
+    fill[0].color: ship.system.destructive,
+    contents: "Delete File"
+  }
+}
+
+// The alert over a dimmed screen. Two short buttons sit side by side.
+@variants(alertStacked)
+export alert = frame {
+  left: 0px,
+  top: 100px,
+  width: geo.device.width,
+  height: geo.device.height,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.system.scrim,
+  children: panel,
+
+  panel = frame {
+    width: dim.sizes.alert,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    fill: ship.system.alert,
+    border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+    shadow: {
+      drop-shadow: {
+        color: color.role.menu-shadow,
+        offset: point(0px, 12px),
+        blur-radius: 40px
+      }
+    },
+    filter: {type: .background-blur, radius: 30px, saturation: 1.8},
+    corner-radius: dim.radii.alert,
+    corner-smoothing: 0.6,
+    padding: 14px,
+    children: [words, actions],
+
+    words = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: geo.space.glyph-label}},
+      padding: [geo.space.control, geo.space.control, geo.sizes.chip-padding],
+      children: [title, message],
+
+      title = text : ct.title {
+        width: 100%,
+        contents: "Ask to Merge?",
+        fill[0].color: ship.system.ink
+      }
+
+      message = text : ct.content {
+        width: 100%,
+        contents: "The agent on MacBook Pro squashes these changes and merges the branch into its base.",
+        fill[0].color: ship.system.ink
+      }
+    }
+
+    actions = frame {
+      width: 100%,
+      layout: {stack: {item-gap: geo.space.control}},
+      children: [cancel, confirm],
+
+      cancel = frame : button {}
+
+      confirm = frame : preferredButton {}
+    }
+  }
+}
+
+// Buttons too long for half the width stack, with Cancel last.
+export alertStacked = frame : alert {
+  left: 500px,
+  top: 100px,
+
+  panel {
+    actions {
+      layout.stack.direction: .column,
+      layout.stack.align-items: .stretch,
+      overrides: [move(alert.panel.actions.confirm, after = .nil)],
+
+      confirm {
+        width: 100%
+      }
+
+      cancel {
+        width: 100%
+      }
+    }
+  }
+}

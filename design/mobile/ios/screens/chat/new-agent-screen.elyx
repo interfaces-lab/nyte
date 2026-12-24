@@ -1,0 +1,333 @@
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-capsule.elyx" as cap
+import "components/composer-empty.elyx" as empty
+import "icons/composer-tailnet.svg" as tailnetArt
+import "icons/sf/composer-exclamationmark-triangle-48-secondary-n.png" as iExclamationmarkTriangle48SecondaryN
+import "icons/sf/composer-folder-badge-plus-48-secondary-n.png" as iFolderBadgePlus48SecondaryN
+import "screens/chat/model-picker.elyx" as toModelPicker
+import "screens/chat/project-menu.elyx" as toProjectMenu
+
+// A new chat: a blank page over the composer.
+export newAgentScreen = frame : ph.phone {
+  doc: "Ready. The composer starts at rest and opens on a tap. Cmd+[ goes back.",
+  meta: {actions: "new-agent.back-key", surface: "ios-chat/New agent screen"},
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(keyboard, after = ph.phone.homeIndicator),
+    insert(dock, after = keyboard)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  keyboard = frame : part.keyboard {
+    left: 0px,
+    top: 538px
+  }
+
+  dock = frame : cap.dockNew {
+    left: 0px,
+    bottom: 336px,
+
+    open {
+      controls {
+        options {
+          model {
+            connections[0].target: toModelPicker.modelPicker,
+            meta: {
+              actions: "new-agent.model",
+              surface: "ios-chat/New agent screen"
+            }
+          }
+
+          project {
+            connections[0].target: toProjectMenu.projectMenu,
+            meta: {
+              actions: "new-agent.project",
+              surface: "ios-chat/New agent screen"
+            }
+          }
+        }
+
+        trailing {
+          disc {
+            meta: {
+              actions: "new-agent.send",
+              surface: "ios-chat/New agent screen"
+            }
+          }
+        }
+      }
+
+      field {
+        words {
+          contents: "Compress the hero images"
+        }
+      }
+    }
+  }
+}
+
+atRest = frame : ph.phone {
+  doc: "As it opens.",
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(dock, after = ph.phone.homeIndicator)],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}
+
+loading = frame : ph.phone {
+  doc: "The project chip reads Loading… until the folders arrive.",
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 1560px,
+  top: 0px,
+  overrides: [
+    insert(line, after = ph.phone.nav),
+    insert(dock, after = ph.phone.homeIndicator)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  line = frame : part.loadingLine {
+    left: 0px,
+    top: 480px
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}
+
+failed = frame : ph.phone {
+  doc: "The server's message sits under the title.",
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 2340px,
+  top: 0px,
+  overrides: [
+    insert(state, after = ph.phone.nav),
+    insert(dock, after = ph.phone.homeIndicator)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 420px,
+
+    glyph {
+      width: 60px,
+      height: 53px,
+      contents: iExclamationmarkTriangle48SecondaryN
+    }
+
+    action {
+      display: .none
+    }
+
+    words {
+      title {
+        contents: "Couldn't load folders"
+      }
+
+      detail {
+        contents: "The server took too long to answer."
+      }
+    }
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}
+
+noFolders = frame : ph.phone {
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 3120px,
+  top: 0px,
+  overrides: [
+    insert(state, after = ph.phone.nav),
+    insert(dock, after = ph.phone.homeIndicator)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 410px,
+
+    glyph {
+      width: 73px,
+      height: 55px,
+      contents: iFolderBadgePlus48SecondaryN
+    }
+
+    action {
+      display: .none
+    }
+
+    words {
+      title {
+        contents: "No folders on MacBook Pro"
+      }
+
+      detail {
+        contents: "Add a folder in Nyte on your Mac, then start an agent here."
+      }
+    }
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}
+
+offline = frame : ph.phone {
+  doc: "The phone is offline and has no saved folders.",
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 3900px,
+  top: 0px,
+  overrides: [
+    insert(state, after = ph.phone.nav),
+    insert(dock, after = ph.phone.homeIndicator)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  state = frame : empty.offline {
+    left: 0px,
+    top: 350px
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}
+
+signIn = frame : ph.phone {
+  doc: "Tailscale needs a sign-in. When it has stopped, the button reads Start Tailscale.",
+  meta: {surface: "ios-chat/New agent screen"},
+  left: 0px,
+  top: 1060px,
+  overrides: [
+    insert(state, after = ph.phone.nav),
+    insert(dock, after = ph.phone.homeIndicator)
+  ],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+  }
+
+  state = frame : empty.offline {
+    left: 0px,
+    top: 310px,
+
+    drawing {
+      width: 216px,
+      height: 144px,
+      contents: tailnetArt
+    }
+
+    title {
+      contents: "Connect through Nyte"
+    }
+
+    detail {
+      contents: "Sign in with the Tailscale account used on MacBook Pro. No separate VPN app is needed."
+    }
+
+    signIn {
+      display: .visible
+    }
+  }
+
+  dock = frame : cap.dockRest {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        words {
+          contents: "Ask an agent…"
+        }
+      }
+    }
+  }
+}

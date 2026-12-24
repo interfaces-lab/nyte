@@ -1,0 +1,134 @@
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-terminal.elyx" as term
+import "components/composer-sheet.elyx" as sheets
+import "screens/chat/terminal.elyx" as toTerminal
+
+// The terminal's text, to select and copy.
+export terminalTextSheet = frame : term.terminalPage {
+  doc: "Opens scrolled to the end.",
+  meta: {
+    actions: "terminal-text.select",
+    surface: "ios-chat/Terminal text sheet"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(output, after = .nil)],
+
+      bar {
+        lead {
+          overrides: [insert(copy, after = .nil)],
+
+          close {
+            display: .none
+          }
+        }
+
+        title {
+          contents: "Terminal Text"
+        }
+
+        trail {
+          overrides: [insert(done, after = .nil)]
+        }
+      }
+    }
+
+    copy = frame : part.glassPill {
+      meta: {
+        actions: "terminal-text.copy-all",
+        surface: "ios-chat/Terminal text sheet"
+      },
+      connections[0].target: toTerminal.terminal,
+
+      label {
+        contents: "Copy All",
+        font-style: "Regular"
+      }
+    }
+
+    done = frame : part.barProminent {
+      meta: {
+        actions: "terminal-text.done",
+        surface: "ios-chat/Terminal text sheet"
+      },
+      connections[0].target: toTerminal.terminal
+    }
+
+    output = text : ct.cell {
+      meta: {
+        actions: "terminal-text.link",
+        surface: "ios-chat/Terminal text sheet"
+      },
+      left: 17px,
+      top: 80px,
+      width: 352px,
+      contents: " ✓ src/webhooks/retry.test.ts (6 tests) 41ms\n ✓ src/webhooks/queue.test.ts (11 tests) 88ms\n ✓ src/store/deliveries.test.ts (9 tests) 120ms\n\n Test Files  3 passed (3)\n      Tests  26 passed (26)\n   Duration  1.42s\n\n Report  https://ci.example.com/runs/4182\n\n~/nyte $ ",
+      fill[0].color: ship.system.ink,
+      subrange[0].fill[0].color: ship.system.tint,
+      subrange[0].range: [223, 255],
+      subrange[0].underline: .single
+    }
+  }
+}
+
+full = frame : term.terminalPage {
+  doc: "Full height.",
+  meta: {surface: "ios-chat/Terminal text sheet"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheetFull {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(output, after = .nil)],
+
+      bar {
+        lead {
+          overrides: [insert(copy, after = .nil)],
+
+          close {
+            display: .none
+          }
+        }
+
+        title {
+          contents: "Terminal Text"
+        }
+
+        trail {
+          overrides: [insert(done, after = .nil)]
+        }
+      }
+    }
+
+    copy = frame : part.glassPill {
+      label {
+        contents: "Copy All",
+        font-style: "Regular"
+      }
+    }
+
+    done = frame : part.barProminent {}
+
+    output = text : ct.cell {
+      left: 17px,
+      top: 80px,
+      width: 368px,
+      contents: "~/nyte $ pnpm test\n\n> nyte@0.4.0 test\n> vitest run\n\n ✓ src/webhooks/retry.test.ts (6 tests) 41ms\n ✓ src/webhooks/queue.test.ts (11 tests) 88ms\n ✓ src/store/deliveries.test.ts (9 tests) 120ms\n\n Test Files  3 passed (3)\n      Tests  26 passed (26)\n   Duration  1.42s\n\n~/nyte $ ",
+      fill[0].color: ship.system.ink
+    }
+  }
+}

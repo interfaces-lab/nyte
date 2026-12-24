@@ -1,0 +1,393 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-capsule.elyx" as cap
+import "components/composer-photo.elyx" as photo
+import "components/composer-row.elyx" as row
+import "screens/chat/chat-composer.elyx" as toChatComposer
+import "screens/chat/photos-panel.elyx" as toPhotosPanel
+
+// Recent photos, fanned out of a held plus button.
+export recentPhotosTray = frame : ph.chat {
+  doc: "Holding + for 280 ms fans out up to four photos. Dragging onto one and letting go attaches it, and the tray stays open. A swipe down or a tap above closes it.",
+  meta: {
+    actions: "hold-tray.close hold-tray.swipe",
+    surface: "ios-chat/Recent photos tray"
+  },
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(photos, after = band),
+    insert(tiles, after = photos),
+    insert(dock, after = tiles)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 546px
+  }
+
+  photos = frame : part.trayPhotos {
+    meta: {actions: "hold-tray.photos", surface: "ios-chat/Recent photos tray"},
+    left: 20px,
+    top: 646px,
+    connections[0].target: toPhotosPanel.photosPanel
+  }
+
+  tiles = frame {
+    left: 20px,
+    top: 694px,
+    layout: {stack: {item-gap: geo.space.control}},
+    children: [a, b, c, d],
+
+    a = frame : photo.trayTile {
+      meta: {actions: "hold-tray.tile", surface: "ios-chat/Recent photos tray"},
+      connections[0].target: ::chosen,
+
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.screenshot {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 130%
+      }
+    }
+
+    b = frame : photo.trayTile {}
+
+    c = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          insert(length, after = pic),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.sea {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+
+      length = frame : photo.videoBadge {
+        left: 6px,
+        bottom: 6px
+      }
+    }
+
+    d = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.plant {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px,
+
+    rest {
+      line {
+        add {
+          connections[0].target: toChatComposer.chatComposer,
+          meta: {
+            actions: "composer.add-close",
+            surface: "ios-chat/Chat composer"
+          }
+        }
+      }
+    }
+  }
+}
+
+export chosen = frame : ph.chat {
+  doc: "One attached. It joins the composer below, which grows. When the message is full the other tiles do nothing and look the same.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 780px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(photos, after = band),
+    insert(tiles, after = photos),
+    insert(dock, after = tiles)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 428px
+  }
+
+  photos = frame : part.trayPhotos {
+    left: 20px,
+    top: 528px
+  }
+
+  tiles = frame {
+    left: 20px,
+    top: 576px,
+    layout: {stack: {item-gap: geo.space.control}},
+    children: [a, b, c, d],
+
+    a = frame : photo.trayTileChosen {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.screenshot {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 130%
+      }
+    }
+
+    b = frame : photo.trayTile {}
+
+    c = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          insert(length, after = pic),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.sea {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+
+      length = frame : photo.videoBadge {
+        left: 6px,
+        bottom: 6px
+      }
+    }
+
+    d = frame : photo.trayTile {
+      clip {
+        overrides: [
+          insert(pic, after = .nil),
+          remove(photo.trayTile.clip.image)
+        ]
+      }
+
+      pic = frame : photo.plant {
+        left: 0px,
+        top: 0px,
+        width: 100%,
+        height: 100%
+      }
+    }
+  }
+
+  dock = frame : cap.dock {
+    left: 0px,
+    bottom: 34px,
+
+    open {
+      overrides: [insert(strip, after = .nil)],
+
+      field {
+        words {
+          fill[0].color: ship.role.secondary-label,
+          contents: "Reply to agent…"
+        }
+
+        caret {
+          display: .none
+        }
+      }
+
+      controls {
+        add {
+          glyph {
+            transform: [0.707, -0.707, 11, 0.707, 0.707, -4.6]
+          }
+        }
+      }
+    }
+
+    strip = frame {
+      width: 100%,
+      layout: {stack: {item-gap: dim.sizes.thumb-gap}},
+      padding: [12px, 6px, 6px],
+      children: one,
+
+      one = frame : photo.thumb {}
+    }
+  }
+}
+
+undetermined = frame : ph.chat {
+  doc: "Photo access not asked for yet.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 1560px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 628px,
+
+    actions {
+      album {
+        connections[0].target: toPhotosPanel.photosPanel,
+        meta: {
+          actions: "hold-tray.album",
+          surface: "ios-chat/Recent photos tray"
+        }
+      }
+
+      main {
+        connections[0].target: ::recentPhotosTray,
+        meta: {
+          actions: "hold-tray.allow",
+          surface: "ios-chat/Recent photos tray"
+        }
+      }
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}
+
+denied = frame : ph.chat {
+  doc: "Access refused.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 2340px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 614px,
+
+    actions {
+      main {
+        meta: {
+          actions: "hold-tray.settings",
+          surface: "ios-chat/Recent photos tray"
+        },
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+    }
+
+    header {
+      title {
+        contents: "Photo access is off"
+      }
+    }
+
+    words {
+      contents: "Enable Photos in Settings to preview and attach recent shots from here."
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}
+
+noPhotos = frame : ph.chat {
+  doc: "Access is given but nothing is shared.",
+  meta: {surface: "ios-chat/Recent photos tray"},
+  left: 3120px,
+  top: 0px,
+  overrides: [
+    insert(band, after = ph.phone.nav),
+    insert(access, after = band),
+    insert(dock, after = access)
+  ],
+
+  band = frame : cap.trayBand {
+    left: 0px,
+    top: 518px,
+    height: 270px
+  }
+
+  access = frame : row.accessCard {
+    left: 16px,
+    top: 614px,
+
+    actions {
+      main {
+        meta: {
+          actions: "hold-tray.choose",
+          surface: "ios-chat/Recent photos tray"
+        },
+
+        label {
+          contents: "Choose Photos"
+        }
+      }
+    }
+
+    header {
+      title {
+        contents: "No recent photos"
+      }
+    }
+
+    words {
+      contents: "Choose photos to share with Nyte or open the photo album."
+    }
+  }
+
+  dock = frame : cap.dockTray {
+    left: 0px,
+    bottom: 34px
+  }
+}

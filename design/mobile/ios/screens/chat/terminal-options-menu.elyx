@@ -1,0 +1,121 @@
+import "tokens/composer-color.elyx" as ship
+import "components/composer-phone.elyx" as ph
+import "components/composer-terminal.elyx" as term
+import "components/composer-menu.elyx" as sys
+import "icons/sf/composer-arrow-clockwise-14-white.png" as iArrowClockwise14White
+import "icons/sf/composer-stop-fill-14-error.png" as iStopFill14Error
+import "screens/chat/terminal.elyx" as toTerminal
+import "screens/chat/terminals.elyx" as toTerminals
+
+export terminalOptionsMenu = frame : term.terminalPage {
+  doc: "A running shell. Closing asks nothing and goes back to the list.",
+  meta: {surface: "ios-chat/Terminal options menu"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(panel, after = ph.phone.nav)],
+
+  panel = frame : sys.panel {
+    left: 126px,
+    top: 112px,
+    overrides: [insert(stop, after = .nil), insert(close, after = stop)],
+
+    stop = frame : sys.item {
+      meta: {
+        actions: "terminal-menu.stop",
+        surface: "ios-chat/Terminal options menu"
+      },
+      connections[0].target: toTerminal.exited
+    }
+
+    close = frame : sys.destructiveItem {
+      meta: {
+        actions: "terminal-menu.close",
+        surface: "ios-chat/Terminal options menu"
+      },
+      connections[0].target: toTerminals.terminals
+    }
+  }
+}
+
+exitedShell = frame : term.terminalPage {
+  doc: "An exited shell.",
+  meta: {surface: "ios-chat/Terminal options menu"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(panel, after = ph.phone.nav)],
+
+  body {
+    header {
+      action {
+        glyph {
+          width: 14px,
+          height: 14px,
+          contents: iArrowClockwise14White
+        }
+
+        label {
+          contents: "Rerun"
+        }
+      }
+
+      line {
+        contents: "Exited with code 1 · 5m ago"
+      }
+    }
+  }
+
+  panel = frame : sys.panel {
+    left: 126px,
+    top: 112px,
+    overrides: [insert(close, after = .nil)],
+
+    close = frame : sys.destructiveItem {}
+  }
+}
+
+runningJob = frame : term.terminalPage {
+  doc: "An agent's running job.",
+  meta: {surface: "ios-chat/Terminal options menu"},
+  left: 1560px,
+  top: 0px,
+  overrides: [insert(panel, after = ph.phone.nav)],
+
+  body {
+    header {
+      action {
+        fill[0].color: ship.role.button-fill,
+
+        label {
+          fill[0].color: ship.role.error-ink,
+          contents: "Stop"
+        }
+
+        glyph {
+          width: 14px,
+          height: 14px,
+          contents: iStopFill14Error
+        }
+      }
+
+      line {
+        contents: "Running · Sized for MacBook Pro · 80 × 24"
+      }
+    }
+  }
+
+  nav {
+    middle {
+      title {
+        contents: "pnpm test --watch"
+      }
+    }
+  }
+
+  panel = frame : sys.panel {
+    left: 126px,
+    top: 112px,
+    overrides: [insert(stop, after = .nil)],
+
+    stop = frame : sys.item {}
+  }
+}

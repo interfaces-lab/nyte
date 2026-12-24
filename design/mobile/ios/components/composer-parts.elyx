@@ -1,0 +1,253 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/glass.elyx" as glass
+import "components/keyboard.elyx" as keys
+import "components/composer-text.elyx" as ct
+import "icons/composer-loader.svg" as loaderArt
+import "icons/sf/composer-arrow-up-16-label-bold.png" as iArrowUp16LabelBold
+import "icons/sf/composer-checkmark-17-white-semibold-n.png" as iCheckmark17WhiteSemiboldN
+import "icons/sf/composer-chevron-left-17-label-semibold-n.png" as iChevronLeft17LabelSemiboldN
+import "icons/sf/composer-chevron-left-19-label-medium-n.png" as iChevronLeft19LabelMediumN
+import "icons/sf/composer-keyboard-14-white.png" as iKeyboard14White
+import "icons/sf/composer-photo-on-rectangle-17-label-semibold-n.png" as iPhotoOnRectangle17LabelSemiboldN
+
+// Small controls the chat surfaces share.
+// `Loader`: a three-quarter ring that turns every 800 ms.
+export loader = asset {
+  meta: {code: "apps/ios/src/ui/loader.tsx#Loader"},
+  left: 0px,
+  top: 0px,
+  width: 16px,
+  height: 16px,
+  fill: ship.role.secondary-label,
+  contents: loaderArt
+}
+
+// The caret in the link color.
+export caret = frame {
+  left: 40px,
+  top: 0px,
+  width: 2px,
+  height: 22px,
+  fill: ship.role.link,
+  corner-radius: 1px
+}
+
+// `Button`, solid, 44pt: `lg` with a 17pt label.
+@variants(buttonOutline, buttonSolidMedium, buttonOutlineMedium)
+export button = frame {
+  meta: {code: "apps/ios/src/ui/button.tsx#Button"},
+  left: 0px,
+  top: 60px,
+  height: geo.sizes.target,
+  layout: {
+    stack: {
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  fill: ship.role.strong-action,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.sheet],
+  children: [glyph, label],
+
+  glyph = asset {
+    width: 14px,
+    height: 14px,
+    display: .none,
+    contents: iKeyboard14White
+  }
+
+  label = text : ct.title {
+    contents: "Rerun",
+    fill[0].color: ship.role.ink-on-strong
+  }
+}
+
+// `outline`, `lg`: a filled capsule with no ring.
+export buttonOutline = frame : button {
+  left: 200px,
+  top: 60px,
+  fill[0].color: ship.role.button-fill,
+
+  label {
+    fill[0].color: ship.role.label,
+    contents: "Show 24 more lines"
+  }
+}
+
+// `solid`, `md`: a 15pt label.
+export buttonSolidMedium = frame : button {
+  left: 0px,
+  top: 130px,
+
+  label {
+    contents: "Allow Photos",
+    font-size: 15,
+    line-height: 1.333
+  }
+}
+
+// `outline`, `md`: a card with a 1pt ring.
+export buttonOutlineMedium = frame : button {
+  left: 200px,
+  top: 130px,
+  border[0].color: ship.role.quiet-rule,
+  fill[0].color: ship.role.elevated,
+
+  label {
+    fill[0].color: ship.role.label,
+    contents: "Open Album",
+    font-size: 15,
+    font-style: "Medium",
+    line-height: 1.333
+  }
+}
+
+// `GlassButton`: SwiftUI glass with a 17pt semibold label.
+@variants(glassIcon)
+export glassPill = frame : glass.glassDisc {
+  meta: {code: "apps/ios/src/ui/glass-button.tsx#GlassButton"},
+  left: 0px,
+  top: 200px,
+  width: .auto,
+  height: geo.sizes.target,
+  padding-left: geo.sizes.chip-padding,
+  padding-right: geo.sizes.chip-padding,
+  border[0].color: ship.role.glass-rim,
+  fill[0].color: ship.role.glass-button-tint,
+  layout.stack.item-gap: geo.space.glyph-label,
+  overrides: [insert(label, after = glass.glassDisc.glyph)],
+
+  glyph {
+    display: .none
+  }
+
+  label = text : ct.title {
+    contents: "Done"
+  }
+}
+
+// A round glass button holding one symbol.
+export glassIcon = frame : glassPill {
+  left: 200px,
+  top: 200px,
+  width: geo.sizes.target,
+  padding-left: 0px,
+  padding-right: 0px,
+
+  glyph {
+    width: 13px,
+    height: 18px,
+    contents: iChevronLeft17LabelSemiboldN,
+    display: .visible
+  }
+
+  label {
+    display: .none
+  }
+}
+
+// A navigation bar button: 44pt of system glass around one symbol.
+@variants(barProminent)
+export barButton = frame : glass.toolbarCircle {
+  left: 340px,
+  top: 200px,
+  border[0].color: ship.role.glass-rim,
+  fill[0].color: ship.role.glass-button-tint,
+
+  glyph {
+    width: 14px,
+    height: 20px,
+    contents: iChevronLeft19LabelMediumN
+  }
+}
+
+// `variant="prominent"`: filled with the tint.
+export barProminent = frame : barButton {
+  left: 460px,
+  top: 200px,
+  border[0].visible: .false,
+  fill[0].color: ship.system.tint,
+
+  glyph {
+    width: 19px,
+    height: 18px,
+    contents: iCheckmark17WhiteSemiboldN
+  }
+}
+
+// `GlassDisc`, 36pt: the composer's trailing button.
+export disc = frame : glass.glassDisc {
+  meta: {code: "apps/ios/src/composer/trailing-action.tsx#TrailingAction"},
+  left: 0px,
+  top: 270px,
+  width: dim.sizes.disc,
+  height: dim.sizes.disc,
+  fill[0].color: ship.role.glass-button-tint,
+
+  glyph {
+    width: 16px,
+    height: 16px,
+    contents: iArrowUp16LabelBold
+  }
+}
+
+// A spinner beside a line of text, centered in its place.
+export loadingLine = frame {
+  left: 0px,
+  top: 330px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.glyph-label
+    }
+  },
+  children: [spinner, label],
+
+  spinner = asset : loader {}
+
+  label = text : ct.meta {
+    contents: "Loading folders…"
+  }
+}
+
+// The system keyboard with the return key a text view shows.
+export keyboard = frame : keys.keyboard {
+  left: 0px,
+  top: 380px,
+
+  row4 {
+    search {
+      fill[0].color: color.control.key-dark,
+
+      cap {
+        fill[0].color: ship.role.label,
+        contents: "return"
+      }
+    }
+  }
+}
+
+// `GlassButton` at its regular 36pt, over the recent photos.
+export trayPhotos = frame : glassPill {
+  left: 0px,
+  top: 760px,
+  height: 36px,
+
+  glyph {
+    width: 26px,
+    height: 21px,
+    contents: iPhotoOnRectangle17LabelSemiboldN,
+    display: .visible
+  }
+
+  label {
+    contents: "Photos"
+  }
+}

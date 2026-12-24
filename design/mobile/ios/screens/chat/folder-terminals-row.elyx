@@ -1,0 +1,122 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-phone.elyx" as ph
+import "components/composer-row.elyx" as row
+import "components/composer-menu.elyx" as sys
+import "icons/sf/composer-plus-16-label-n.png" as iPlus16LabelN
+import "screens/chat/terminal.elyx" as toTerminal
+import "screens/chat/terminals.elyx" as toTerminals
+
+// The way from a folder's page to its terminals.
+export folderTerminalsRow = frame : row.folderPage {
+  doc: "On a folder's page, above its chats. The rest of the page belongs to the home surfaces.",
+  meta: {surface: "ios-chat/Folder terminals row"},
+  left: 0px,
+  top: 0px,
+
+  body {
+    line {
+      connections[0].target: toTerminals.terminals,
+      meta: {
+        actions: "folder-terminals.open",
+        surface: "ios-chat/Folder terminals row"
+      }
+    }
+  }
+}
+
+noneYet = frame : row.folderPage {
+  doc: "No terminals: the label alone.",
+  meta: {surface: "ios-chat/Folder terminals row"},
+  left: 780px,
+  top: 0px,
+
+  body {
+    line {
+      body {
+        min-height: 52px,
+
+        texts {
+          detail {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+}
+
+folderMissing = frame : row.folderPage {
+  doc: "The folder is gone from the host. The row still opens, but a long press offers nothing.",
+  meta: {surface: "ios-chat/Folder terminals row"},
+  left: 1560px,
+  top: 0px,
+
+  body {
+    summary {
+      overrides: [insert(gone, after = row.folderPage.body.summary.spot)]
+    }
+  }
+
+  gone = text : ct.meta {
+    contents: "This folder cannot start a chat right now."
+  }
+}
+
+menuOpen = frame : row.folderPage {
+  doc: "A long press.",
+  meta: {surface: "ios-chat/Folder terminals row"},
+  left: 2340px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : row.folderRow {
+    left: 8px,
+    top: 158px,
+    width: 386px,
+    corner-radius: geo.radii.card,
+    corner-smoothing: 0.6,
+    fill[0].color: ship.role.paper,
+    shadow[0].drop-shadow.blur-radius: 28px,
+    shadow[0].drop-shadow.color: ship.role.shadow,
+    shadow[0].drop-shadow.offset: [0px, 8px]
+  }
+
+  panel = frame : sys.panel {
+    left: 24px,
+    top: 230px,
+    overrides: [insert(start, after = .nil)],
+
+    start = frame : sys.item {
+      meta: {
+        actions: "folder-terminals.new",
+        surface: "ios-chat/Folder terminals row"
+      },
+      connections[0].target: toTerminal.typing,
+
+      slot {
+        glyph {
+          width: 17px,
+          height: 16px,
+          contents: iPlus16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "New Terminal"
+        }
+      }
+    }
+  }
+}

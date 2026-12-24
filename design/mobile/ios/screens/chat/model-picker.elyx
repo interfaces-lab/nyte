@@ -1,0 +1,475 @@
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-sheet.elyx" as sheets
+import "components/composer-model.elyx" as wheel
+import "components/composer-empty.elyx" as empty
+import "icons/sf/composer-cpu-48-secondary-n.png" as iCpu48SecondaryN
+import "icons/sf/composer-exclamationmark-triangle-48-secondary-n.png" as iExclamationmarkTriangle48SecondaryN
+import "screens/chat/chat-composer.elyx" as toChatComposer
+import "screens/chat/effort-page.elyx" as toEffortPage
+
+// The models a chat can use, on a wheel.
+export modelPicker = frame : ph.chat {
+  doc: "Half height; the grabber takes it to full height, and down closes it. Scrolling the wheel chooses nothing. In a new chat the choice waits for Send.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(search, after = sheets.sheet.panel.bar),
+        insert(list, after = search)
+      ],
+
+      bar {
+        lead {
+          close {
+            connections[0].target: toChatComposer.chatComposer,
+            meta: {
+              actions: "model-picker.close",
+              surface: "ios-chat/Model picker"
+            }
+          }
+        }
+      }
+
+      grabber {
+        connections[0].target: ::full,
+        meta: {actions: "model-picker.resize", surface: "ios-chat/Model picker"}
+      }
+    }
+
+    search = frame : wheel.searchField {
+      meta: {actions: "model-picker.search", surface: "ios-chat/Model picker"},
+      left: 16px,
+      top: 70px
+    }
+
+    list = frame : wheel.modelWheel {
+      meta: {actions: "model-picker.scroll", surface: "ios-chat/Model picker"},
+      left: 16px,
+      top: 122px,
+
+      chosen {
+        connections[0].target: toEffortPage.effortPage,
+        meta: {actions: "model-picker.effort", surface: "ios-chat/Model picker"}
+      }
+
+      d {
+        meta: {actions: "model-picker.model", surface: "ios-chat/Model picker"}
+      }
+    }
+  }
+}
+
+export full = frame : ph.chat {
+  doc: "Full height.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheetFull {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(search, after = sheets.sheet.panel.bar),
+        insert(list, after = search)
+      ]
+    }
+
+    search = frame : wheel.searchField {
+      left: 16px,
+      top: 70px,
+      width: 370px
+    }
+
+    list = frame : wheel.modelWheel {
+      left: 16px,
+      top: 122px,
+      width: 370px,
+      height: 690px,
+
+      a {
+        top: 162px,
+        opacity: 0.9,
+
+        name {
+          font-size: 17
+        }
+
+        padding-left: 20px
+      }
+
+      b {
+        top: 214px,
+
+        name {
+          font-size: 17
+        }
+
+        padding-left: 20px,
+        opacity: 1
+      }
+
+      c {
+        top: 266px
+      }
+
+      chosen {
+        top: 318px,
+        width: 370px
+      }
+
+      d {
+        top: 378px
+      }
+
+      e {
+        top: 430px,
+
+        name {
+          font-size: 17
+        }
+
+        padding-left: 20px,
+        opacity: 1
+      }
+
+      f {
+        top: 482px,
+        opacity: 0.9,
+
+        name {
+          font-size: 17
+        }
+
+        padding-left: 20px
+      }
+    }
+  }
+}
+
+saving = frame : ph.chat {
+  doc: "Saving a new choice. The other rows are disabled but look the same.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 1560px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(search, after = sheets.sheet.panel.bar),
+        insert(list, after = search)
+      ]
+    }
+
+    search = frame : wheel.searchField {
+      left: 16px,
+      top: 70px
+    }
+
+    list = frame : wheel.modelWheel {
+      left: 16px,
+      top: 122px,
+
+      d {
+        busy {
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+offline = frame : ph.chat {
+  doc: "The host is lost, so the rows are disabled. A save that fails shows the server's message in the same line.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 2340px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(line, after = sheets.sheet.panel.bar),
+        insert(search, after = line),
+        insert(list, after = search)
+      ]
+    }
+
+    line = text : ct.meta {
+      left: 16px,
+      top: 70px,
+      width: 354px,
+      contents: "Can't change the model. MacBook Pro isn’t connected.",
+      fill[0].color: ship.role.error-ink
+    }
+
+    search = frame : wheel.searchField {
+      left: 16px,
+      top: 96px
+    }
+
+    list = frame : wheel.modelWheel {
+      left: 16px,
+      top: 148px,
+      height: 286px,
+
+      b {
+        top: 12px
+      }
+
+      c {
+        top: 64px
+      }
+
+      chosen {
+        top: 116px
+      }
+
+      d {
+        top: 176px
+      }
+
+      e {
+        top: 228px
+      }
+
+      a {
+        display: .none
+      }
+
+      f {
+        display: .none
+      }
+    }
+  }
+}
+
+noEffort = frame : ph.chat {
+  doc: "The chosen model has one level, so its row has no chip and is not a button.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 3120px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(search, after = sheets.sheet.panel.bar),
+        insert(list, after = search)
+      ]
+    }
+
+    search = frame : wheel.searchField {
+      left: 16px,
+      top: 70px
+    }
+
+    list = frame : wheel.modelWheel {
+      left: 16px,
+      top: 122px,
+
+      chosen {
+        chip {
+          display: .none
+        }
+
+        name {
+          contents: "Claude Haiku 4.5"
+        }
+      }
+
+      f {
+        display: .none
+      }
+
+      c {
+        name {
+          contents: "Claude Opus 4.5"
+        }
+      }
+
+      d {
+        name {
+          contents: "Gemini 3 Pro"
+        }
+      }
+
+      e {
+        name {
+          contents: "Gemini 3 Flash"
+        }
+      }
+    }
+  }
+}
+
+noMatch = frame : ph.chat {
+  doc: "Nothing matches the search. With an empty search and every model hidden it reads Every model is hidden. Show some in Settings › Models.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 3900px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [
+        insert(search, after = sheets.sheet.panel.bar),
+        insert(line, after = search)
+      ]
+    }
+
+    search = frame : wheel.searchField {
+      left: 16px,
+      top: 70px,
+
+      words {
+        fill[0].color: ship.role.label,
+        contents: "llama"
+      }
+    }
+
+    line = text : ct.meta {
+      left: 16px,
+      top: 134px,
+      width: 354px,
+      contents: "No models match that.",
+      align: .center
+    }
+  }
+}
+
+loading = frame : ph.chat {
+  meta: {surface: "ios-chat/Model picker"},
+  left: 0px,
+  top: 1060px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(line, after = sheets.sheet.panel.bar)]
+    }
+
+    line = frame : part.loadingLine {
+      left: 0px,
+      top: 102px,
+      width: 386px,
+
+      label {
+        contents: "Loading models…"
+      }
+    }
+  }
+}
+
+failed = frame : ph.chat {
+  doc: "The server's message sits under the title.",
+  meta: {surface: "ios-chat/Model picker"},
+  left: 780px,
+  top: 1060px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(state, after = sheets.sheet.panel.bar)]
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 90px,
+      width: 386px,
+
+      glyph {
+        width: 60px,
+        height: 53px,
+        contents: iExclamationmarkTriangle48SecondaryN
+      }
+
+      action {
+        display: .none
+      }
+
+      words {
+        title {
+          contents: "Couldn't load models"
+        }
+
+        detail {
+          contents: "The server took too long to answer."
+        }
+      }
+    }
+  }
+}
+
+noModels = frame : ph.chat {
+  meta: {surface: "ios-chat/Model picker"},
+  left: 1560px,
+  top: 1060px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : sheets.sheet {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      overrides: [insert(state, after = sheets.sheet.panel.bar)]
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 90px,
+      width: 386px,
+
+      glyph {
+        width: 60px,
+        height: 56px,
+        contents: iCpu48SecondaryN
+      }
+
+      action {
+        display: .none
+      }
+
+      words {
+        title {
+          contents: "No models available"
+        }
+
+        detail {
+          contents: "Enable a model on your Mac, then come back."
+        }
+      }
+    }
+  }
+}

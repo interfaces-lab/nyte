@@ -1,0 +1,76 @@
+import "components/composer-phone.elyx" as ph
+import "components/composer-alert.elyx" as alert
+import "components/composer-markup.elyx" as mark
+import "icons/composer-stroke.svg" as strokeArt
+import "screens/chat/markup.elyx" as toMarkup
+import "screens/chat/staged-attachments.elyx" as toStagedAttachments
+
+@with-context(appearance="dark")
+export discardMarkupAlert = frame : mark.editor {
+  doc: "Leaving markup with changes.",
+  meta: {surface: "ios-chat/Discard markup alert"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(over, after = ph.phone.nav)],
+
+  stage {
+    overrides: [insert(stroke, after = mark.editor.stage.picture)]
+  }
+
+  stroke = asset {
+    left: 4px,
+    top: 316px,
+    width: 170px,
+    height: 70px,
+    contents: strokeArt
+  }
+
+  over = frame : alert.alertStacked {
+    left: 0px,
+    top: 0px,
+
+    panel {
+      actions {
+        overrides: [
+          insert(discard, after = .nil),
+          remove(alert.alert.panel.actions.confirm)
+        ],
+
+        cancel {
+          connections[0].target: toMarkup.markup,
+          meta: {
+            actions: "discard-markup.keep",
+            surface: "ios-chat/Discard markup alert"
+          },
+
+          label {
+            contents: "Keep Editing"
+          }
+        }
+      }
+
+      words {
+        message {
+          contents: "Your changes to this photo's markup are lost."
+        }
+
+        title {
+          contents: "Discard Changes"
+        }
+      }
+    }
+
+    discard = frame : alert.destructiveButton {
+      meta: {
+        actions: "discard-markup.discard",
+        surface: "ios-chat/Discard markup alert"
+      },
+      width: 100%,
+      connections[0].target: toStagedAttachments.stagedAttachments,
+
+      label {
+        contents: "Discard Changes"
+      }
+    }
+  }
+}

@@ -1,0 +1,607 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "icons/sf/composer-completion-file.png" as fileIcon
+import "icons/sf/composer-apple-terminal-20-secondary-semibold.png" as iAppleTerminal20SecondarySemibold
+import "icons/sf/composer-camera-20-label-semibold.png" as iCamera20LabelSemibold
+import "icons/sf/composer-checkmark-circle-20-success-semibold.png" as iCheckmarkCircle20SuccessSemibold
+import "icons/sf/composer-chevron-right-12-tertiary-semibold.png" as iChevronRight12TertiarySemibold
+import "icons/sf/composer-doc-fill-20-secondary-semibold.png" as iDocFill20SecondarySemibold
+import "icons/sf/composer-doc-richtext-fill-56-gray-light-n.png" as iDocRichtextFill56GrayLightN
+import "icons/sf/composer-folder-fill-18-link-semibold.png" as iFolderFill18LinkSemibold
+import "icons/sf/composer-paperclip-20-label-semibold.png" as iPaperclip20LabelSemibold
+import "icons/sf/composer-photo-on-rectangle-20-label-semibold.png" as iPhotoOnRectangle20LabelSemibold
+import "icons/sf/composer-photo-on-rectangle-angled-20-label.png" as iPhotoOnRectangleAngled20Label
+import "icons/sf/composer-progress-indicator-20-link-semibold.png" as iProgressIndicator20LinkSemibold
+import "icons/sf/composer-stop-fill-20-white.png" as iStopFill20White
+
+// `Row` in apps/ios/src/ui/row.tsx, for the lists the chat surfaces show.
+// `size="double"`: a glyph, a title with its meta, and a line below.
+@variants(terminalRow)
+export fileRow = frame {
+  meta: {code: "apps/ios/src/changes/file-row.tsx#FileRow"},
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  layout: {
+    grid: {
+      columns: [28px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [slot, body],
+
+  slot = frame {
+    width: geo.sizes.glyph-slot,
+    height: geo.sizes.glyph-slot,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      contents: iDocFill20SecondarySemibold
+    }
+  }
+
+  body = frame {
+    min-height: dim.sizes.row-double,
+    layout: {
+      grid: {
+        columns: [1fr, .auto],
+        column-gap: geo.space.control,
+        justify-items: .stretch,
+        align-items: .center,
+        align-content: .center
+      }
+    },
+    border: {color: ship.role.divider, width: 0.5px, sides: .bottom},
+    padding: [geo.space.control, geo.space.gutter, geo.space.control, 0px],
+    children: [texts, trail],
+
+    texts = frame {
+      layout: {stack: {direction: .column, align-items: .stretch}},
+      children: [line, detail],
+
+      line = frame {
+        width: 100%,
+        layout: {
+          grid: {
+            columns: [1fr, .auto],
+            column-gap: geo.space.control,
+            justify-items: .stretch,
+            align-items: .center
+          }
+        },
+        children: [name, stat],
+
+        name = text : ct.label {
+          contents: "retry.ts"
+        }
+
+        stat = frame {
+          layout: {stack: {item-gap: geo.space.control}},
+          children: [added, removed],
+
+          added = text : ct.code {
+            contents: "+48",
+            fill[0].color: ship.role.success-ink
+          }
+
+          removed = text : ct.code {
+            contents: "−6",
+            fill[0].color: ship.role.error-ink
+          }
+        }
+      }
+
+      detail = text : ct.meta {
+        contents: "src/webhooks"
+      }
+    }
+
+    trail = frame {
+      layout: {stack: {align-items: .center}},
+      children: chevron,
+
+      chevron = asset {
+        width: 12px,
+        height: 12px,
+        contents: iChevronRight12TertiarySemibold
+      }
+    }
+  }
+}
+
+// A terminal: its state, command, and age.
+export terminalRow = frame : fileRow {
+  meta: {code: "apps/ios/src/terminal/terminals-screen.tsx#TerminalRow"},
+  left: 0px,
+  top: 100px,
+
+  slot {
+    glyph {
+      width: 20px,
+      height: 20px,
+      contents: iProgressIndicator20LinkSemibold
+    }
+  }
+
+  body {
+    trail {
+      display: .none
+    }
+
+    texts {
+      line {
+        overrides: [insert(age, after = fileRow.body.texts.line.name)],
+
+        stat {
+          display: .none
+        }
+
+        name {
+          contents: "pnpm test --watch",
+          font-style: "Medium"
+        }
+      }
+
+      detail {
+        subrange[0].range: [0, 7],
+        subrange[0].fill[0].color: ship.role.link,
+        contents: "Running · Agent job"
+      }
+    }
+  }
+
+  age = text : ct.stamp {
+    contents: "4m"
+  }
+}
+
+// A group's title and count in All Changes.
+export groupHeading = frame {
+  left: 0px,
+  top: 200px,
+  width: geo.device.width,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  padding: [geo.space.slot, geo.space.gutter, geo.space.tight],
+  children: [title, count],
+
+  title = text : ct.meta {
+    contents: "Unstaged"
+  }
+
+  count = text : ct.meta {
+    contents: "2"
+  }
+}
+
+// `size="line"`: a suggestion, its detail on the same line.
+export suggestionRow = frame {
+  meta: {code: "apps/ios/src/composer/suggestion-menu.tsx#SuggestionMenu"},
+  left: 0px,
+  top: 260px,
+  width: dim.sizes.capsule,
+  layout: {
+    grid: {
+      columns: [28px, 1fr],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, 0px, 0px, geo.space.gutter],
+  children: [mark, body],
+
+  mark = asset {
+    width: 28px,
+    height: 28px,
+    contents: fileIcon
+  }
+
+  body = frame {
+    height: dim.sizes.row-line,
+    layout: {stack: {align-items: .center}},
+    border: {color: ship.role.divider, width: 0.5px, sides: .bottom},
+    overflow: .clip,
+    children: label,
+
+    label = text : ct.label {
+      contents: "retry.ts · src/webhooks",
+      subrange[0].fill[0].color: ship.role.secondary-label,
+      subrange[0].range: [8, 23]
+    }
+  }
+}
+
+// `lane="circle"`: a choice in the attachment menu.
+export choiceRow = frame {
+  meta: {code: "apps/ios/src/composer/attachment-surface.tsx#AttachmentSurface"},
+  left: 0px,
+  top: 340px,
+  width: 220px,
+  height: geo.sizes.target,
+  layout: {
+    grid: {
+      columns: [44px, 1fr, 16px],
+      column-gap: geo.space.slot,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  padding: [0px, geo.space.gutter],
+  children: [circle, label, busy],
+
+  circle = frame {
+    width: 44px,
+    height: 44px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.role.translucent-card,
+    corner-radius: geo.radii.capsule,
+    children: glyph,
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      contents: iCamera20LabelSemibold
+    }
+  }
+
+  label = text : ct.label {
+    contents: "Camera"
+  }
+
+  busy = asset : part.loader {
+    display: .hidden
+  }
+}
+
+// `PhotoAccessRequestCard`: what holding + shows without photos.
+export accessCard = frame {
+  meta: {code: "apps/ios/src/composer/hold-tray.tsx#PhotoAccessRequestCard"},
+  left: 0px,
+  top: 420px,
+  width: dim.sizes.capsule,
+  layout: {stack: {direction: .column, item-gap: geo.space.control}},
+  fill: ship.role.elevated,
+  shadow: [
+    {
+      drop-shadow: {
+        color: ship.role.shadow-ring,
+        offset: point(0px, 0px),
+        blur-radius: 0px,
+        spread: 0.5px
+      }
+    },
+    {
+      drop-shadow: {
+        color: ship.role.shadow,
+        offset: point(0px, 8px),
+        blur-radius: 28px
+      }
+    }
+  ],
+  corner-radius: geo.radii.card,
+  corner-smoothing: 0.6,
+  padding: geo.space.slot,
+  children: [header, words, actions],
+
+  header = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+    children: [glyph, title],
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      contents: iPhotoOnRectangleAngled20Label
+    }
+
+    title = text : ct.title {
+      contents: "Quick photo previews"
+    }
+  }
+
+  words = text : ct.meta {
+    width: 100%,
+    contents: "Allow photo access to fan out recent shots whenever you hold +."
+  }
+
+  actions = frame {
+    layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+    padding: [geo.space.tight, 0px, 0px],
+    children: [main, album],
+
+    main = frame : part.buttonSolidMedium {}
+
+    album = frame : part.buttonOutlineMedium {}
+  }
+}
+
+// `AttachmentSurface`, as a menu.
+export choiceMenu = frame {
+  left: 460px,
+  top: 0px,
+  width: 220px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: ship.role.glass-tint,
+  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: ship.role.shadow,
+        offset: point(0px, 8px),
+        blur-radius: 28px
+      }
+    },
+    {
+      inner-shadow: {
+        color: ship.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.8},
+  corner-radius: dim.radii.attach-menu,
+  corner-smoothing: 0.6,
+  padding: [geo.space.control, 0px],
+  children: [camera, photos, files],
+
+  camera = frame : choiceRow {}
+
+  photos = frame : choiceRow {
+    circle {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iPhotoOnRectangle20LabelSemibold
+      }
+    }
+
+    label {
+      contents: "Photos"
+    }
+  }
+
+  files = frame : choiceRow {
+    circle {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iPaperclip20LabelSemibold
+      }
+    }
+
+    label {
+      contents: "Files"
+    }
+  }
+}
+
+// A file in the system's picker.
+export pickerFile = frame {
+  left: 460px,
+  top: 200px,
+  width: 110px,
+  layout: {
+    stack: {direction: .column, align-items: .center, item-gap: geo.space.tight}
+  },
+  children: [glyph, name, size],
+
+  glyph = asset {
+    width: 60px,
+    height: 69px,
+    contents: iDocRichtextFill56GrayLightN
+  }
+
+  name = text : ct.content {
+    contents: "spec.pdf"
+  }
+
+  size = text : ct.meta {
+    contents: "1.2 MB"
+  }
+}
+
+// Where a list of terminals, or a folder's page, is.
+export location = frame {
+  left: 460px,
+  top: 340px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  children: [glyph, path],
+
+  glyph = asset {
+    width: 18px,
+    height: 18px,
+    contents: iFolderFill18LinkSemibold
+  }
+
+  path = text : ct.meta {
+    contents: "~/Developer/nyte"
+  }
+}
+
+// `SwipeActions`: the strip a row uncovers.
+export swipeStrip = frame {
+  meta: {code: "apps/ios/src/ui/swipe-actions.tsx#SwipeActions"},
+  left: 460px,
+  top: 400px,
+  width: 80px,
+  height: 60px,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .center,
+      align-items: .center,
+      item-gap: geo.space.tight
+    }
+  },
+  fill: color.tile.red,
+  children: [glyph, label],
+
+  glyph = asset {
+    width: 20px,
+    height: 20px,
+    contents: iStopFill20White
+  }
+
+  label = text : ct.meta {
+    contents: "Stop",
+    fill[0].color: ship.role.ink-on-solid
+  }
+}
+
+// `FolderTerminalsRow`.
+export folderRow = frame : fileRow {
+  meta: {
+    code: "apps/ios/src/terminal/folder-terminals-row.tsx#FolderTerminalsRow"
+  },
+  left: 460px,
+  top: 500px,
+  padding-left: geo.space.turn,
+
+  body {
+    border[0].visible: .false,
+    min-height: 58px,
+
+    texts {
+      line {
+        stat {
+          display: .none
+        }
+
+        name {
+          contents: "Terminals"
+        }
+      }
+
+      detail {
+        contents: "2 running · 2 exited"
+      }
+    }
+
+    padding-right: geo.space.turn
+  }
+
+  slot {
+    glyph {
+      width: 20px,
+      height: 20px,
+      contents: iAppleTerminal20SecondarySemibold
+    }
+  }
+}
+
+// A folder's page, for the row that sits on it.
+export folderPage = frame : ph.phone {
+  left: 940px,
+  top: 0px,
+  overrides: [insert(body, after = .nil)],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+
+    middle {
+      title {
+        contents: "nyte"
+      }
+    }
+  }
+
+  body = frame {
+    left: 0px,
+    top: dim.sizes.nav-bottom,
+    width: geo.device.width,
+    layout: {stack: {direction: .column, align-items: .stretch}},
+    children: [summary, line, one, two],
+
+    summary = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: geo.space.slot}},
+      padding: [geo.space.control, geo.space.turn, geo.space.gutter],
+      children: spot,
+
+      spot = frame : location {}
+    }
+
+    line = frame : folderRow {}
+
+    one = frame : terminalRow {
+      padding-left: geo.space.turn,
+
+      body {
+        texts {
+          detail {
+            subrange[0].range: [0, 16],
+            contents: "Editing retry.ts"
+          }
+
+          line {
+            name {
+              contents: "Webhook retries"
+            }
+
+            age {
+              contents: "1m"
+            }
+          }
+        }
+
+        padding-right: geo.space.turn
+      }
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 20px,
+          contents: iProgressIndicator20LinkSemibold
+        }
+      }
+    }
+
+    two = frame : terminalRow {
+      padding-left: geo.space.turn,
+
+      body {
+        texts {
+          detail {
+            subrange[0].range: [0, 4],
+            subrange[0].fill[0].color: ship.role.success-ink,
+            contents: "Done"
+          }
+
+          line {
+            name {
+              contents: "Add a fulfilled_at column"
+            }
+
+            age {
+              contents: "5h"
+            }
+          }
+        }
+
+        border[0].visible: .false,
+        padding-right: geo.space.turn
+      }
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 20px,
+          contents: iCheckmarkCircle20SuccessSemibold
+        }
+      }
+    }
+  }
+}

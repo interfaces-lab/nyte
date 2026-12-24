@@ -1,0 +1,343 @@
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-photo.elyx" as photo
+import "components/composer-empty.elyx" as empty
+import "screens/chat/photo-peek.elyx" as peek
+import "icons/sf/composer-ellipsis-17-label-semibold-n.png" as iEllipsis17LabelSemiboldN
+import "screens/chat/attachment-menu.elyx" as toAttachmentMenu
+import "screens/chat/staged-attachments.elyx" as toStagedAttachments
+
+// Recent photos, picked without leaving the chat.
+export photosPanel = frame : ph.chat {
+  doc: "The newest 24 photos and videos. A tap attaches one; holding it for 400 ms opens it.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    controls {
+      trail {
+        done {
+          connections[0].target: toStagedAttachments.stagedAttachments,
+          meta: {actions: "photos-panel.done", surface: "ios-chat/Photos panel"}
+        }
+      }
+
+      back {
+        connections[0].target: toAttachmentMenu.attachmentMenu,
+        meta: {actions: "photos-panel.back", surface: "ios-chat/Photos panel"}
+      }
+    }
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px,
+
+      a {
+        connections[0].target: peek.photoPeek,
+        connections[0].label: "Hold",
+        meta: {
+          actions: "photos-panel.add photos-panel.peek",
+          surface: "ios-chat/Photos panel"
+        }
+      }
+    }
+  }
+}
+
+chosen = frame : ph.chat {
+  doc: "Two chosen, numbered in order. At ten attachments the other cells stop responding but look the same.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 780px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(grid, after = .nil)],
+
+    controls {
+      trail {
+        done {
+          label {
+            contents: "Done · 2"
+          }
+        }
+      }
+    }
+
+    grid = frame : photo.grid {
+      left: 0px,
+      top: 0px,
+      overrides: [
+        insert(one, after = photo.grid.a),
+        insert(two, after = photo.grid.d),
+        remove(photo.grid.e),
+        remove(photo.grid.b)
+      ],
+
+      one = frame : photo.cellChosen {
+        meta: {actions: "photos-panel.remove", surface: "ios-chat/Photos panel"}
+      }
+
+      two = frame : photo.cellChosen {
+        badge {
+          number {
+            contents: "2"
+          }
+        }
+
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.lamp {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+    }
+  }
+}
+
+limited = frame : ph.chat {
+  doc: "Only some photos are shared. The … button closes the panel and opens the system's photo sharing picker. At ten attachments it is enabled but does nothing.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 1560px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(cells, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    cells = frame {
+      left: 0px,
+      top: 0px,
+      width: 378px,
+      layout: {stack: {item-gap: 0.4px}},
+      children: [a, b, c],
+
+      a = frame : photo.cell {}
+
+      b = frame : photo.cell {
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.plant {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+
+      c = frame : photo.cell {
+        clip {
+          overrides: [insert(pic, after = .nil), remove(photo.cell.clip.image)]
+        }
+
+        pic = frame : photo.lamp {
+          left: 0px,
+          top: 0px,
+          width: 100%,
+          height: 100%
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      meta: {actions: "photos-panel.manage", surface: "ios-chat/Photos panel"},
+
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+undetermined = frame : ph.chat {
+  doc: "Photo access not asked for yet.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 2340px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 168px,
+      width: 378px,
+
+      action {
+        connections[0].target: ::photosPanel,
+        meta: {actions: "photos-panel.allow", surface: "ios-chat/Photos panel"},
+
+        label {
+          contents: "Allow Photos"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+
+      words {
+        detail {
+          contents: "Choose photos right from your composer without leaving the chat."
+        }
+
+        title {
+          contents: "Allow photo access"
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+denied = frame : ph.chat {
+  doc: "Access refused. Open Settings goes to Nyte's page in iOS Settings.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 3120px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 190px,
+      width: 378px,
+
+      action {
+        meta: {
+          actions: "photos-panel.settings",
+          surface: "ios-chat/Photos panel"
+        },
+
+        label {
+          contents: "Open Settings"
+        }
+      }
+
+      glyph {
+        display: .none
+      }
+
+      words {
+        detail {
+          display: .none
+        }
+
+        title {
+          contents: "Photo access is off"
+        }
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}
+
+noPhotos = frame : ph.chat {
+  doc: "Nothing is shared. A failed load shows Couldn't load photos in the same place.",
+  meta: {surface: "ios-chat/Photos panel"},
+  left: 3900px,
+  top: 0px,
+  overrides: [insert(card, after = ph.phone.nav)],
+
+  card = frame : photo.attachPanel {
+    left: 12px,
+    top: 355px,
+    overrides: [insert(state, after = .nil)],
+
+    controls {
+      trail {
+        overrides: [insert(manage, after = .nil)]
+      }
+    }
+
+    state = frame : empty.unavailable {
+      left: 0px,
+      top: 225px,
+      width: 378px,
+
+      glyph {
+        display: .none
+      }
+
+      words {
+        detail {
+          display: .none
+        }
+
+        title {
+          contents: "No shared photos"
+        }
+      }
+
+      action {
+        display: .none
+      }
+    }
+
+    manage = frame : part.glassIcon {
+      glyph {
+        width: 19px,
+        height: 7px,
+        contents: iEllipsis17LabelSemiboldN
+      }
+    }
+  }
+}

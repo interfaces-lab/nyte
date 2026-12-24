@@ -28,6 +28,14 @@ design/shipped/desktop/kit/build.sh
 design/desktop/kit/build.sh
 ```
 
+The iOS boards need their glyphs, which can't be redistributed and so are ignored by git too. From `design/mobile/ios`, on a Mac:
+
+```sh
+pnpm --dir ../../../apps/ios icons:sync
+swift scripts/sf-symbols.swift
+swift scripts/composer-symbols.swift
+```
+
 `elyx` is in `/Applications/Elyx.app/Contents/Resources/bin` when it is not on your `PATH`.
 
 ## Desktop scenes

@@ -1,0 +1,57 @@
+// Sizes from apps/ios/src/composer/composer-geometry.ts and the components
+// around it, in points.
+export sizes = tokens {
+  capsule: 370,
+  capsule-inset: 6,
+  field-inset: 9,
+  disc: 36,
+  thumb: 56,
+  thumb-gap: 10,
+  file-chip: 188,
+  remove: 22,
+  grid-cell: 125.7,
+  tray-tile: 80,
+  panel: 378,
+  wheel-row: 46,
+  wheel-choice: 54,
+  effort-chip: 36,
+  effort-track: 56,
+  row-line: 52,
+  row-double: 60,
+  marker: 28,
+  marker-ring: 46,
+  alert: 300,
+  nav-bottom: 116
+}
+
+export radii = tokens {
+  composer: 28,
+  attach-menu: 38,
+  panel: 35,
+  panel-bottom: 43,
+  thumb: 12,
+  tray-tile: 16,
+  peek: 16,
+  alert: 34
+}
+
+// Sizes `type.elyx` has no name for, from `typeScale` in theme.ts.
+export size = tokens {
+  chip-label: 14,
+  effort-value: 28,
+  unavailable: 22,
+  code: 13,
+  terminal: 11.5
+}
+
+export leading = tokens {
+  chip-label: 1.286,
+  effort-value: 1.214,
+  unavailable: 1.273,
+  code: 1.385,
+  terminal: 1.217
+}
+
+export family = tokens {
+  mono: "Menlo"
+}

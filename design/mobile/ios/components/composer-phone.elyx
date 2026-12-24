@@ -1,0 +1,235 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/device.elyx" as device
+import "components/glass.elyx" as glass
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/sf/composer-arrow-uturn-backward-17-dlabel-semibold-n.png" as iArrowUturnBackward17DlabelSemiboldN
+import "icons/sf/composer-ellipsis-19-label-semibold-n.png" as iEllipsis19LabelSemiboldN
+import "icons/sf/composer-xmark-17-dlabel-semibold-n.png" as iXmark17DlabelSemiboldN
+
+// The phone the chat surfaces sit on: white paper, a native navigation bar.
+@variants(phoneDark)
+export phone = frame {
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: ship.role.paper,
+  corner-radius: 62px,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [nav, statusBar, homeIndicator],
+
+  statusBar = frame : device.statusBar {
+    left: 0px,
+    top: 0px
+  }
+
+  nav = frame {
+    left: 0px,
+    top: geo.device.safe-top,
+    width: geo.device.width,
+    height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [96px, 1fr, 96px],
+        justify-items: .stretch,
+        align-items: .center
+      }
+    },
+    padding: [0px, geo.space.gutter],
+    children: [lead, middle, trail],
+
+    lead = frame {
+      layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+      children: back,
+
+      back = frame : part.barButton {}
+    }
+
+    middle = frame {
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: title,
+
+      title = text : ct.title {
+        contents: "New Agent"
+      }
+    }
+
+    trail = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          justify-content: .end,
+          align-items: .center,
+          item-gap: geo.space.control
+        }
+      },
+      children: more,
+
+      more = frame : part.barButton {
+        glyph {
+          width: 21px,
+          height: 7px,
+          contents: iEllipsis19LabelSemiboldN
+        }
+      }
+    }
+  }
+
+  homeIndicator = frame : device.homeIndicator {
+    left: 0px,
+    top: 840px
+  }
+}
+
+// The same phone where the app forces dark.
+@with-context(appearance="dark")
+export phoneDark = frame : phone {
+  left: 780px,
+  top: 0px,
+
+  statusBar {
+    timeSlot {
+      time {
+        fill[0].color: ship.system.ink
+      }
+    }
+
+    levelsSlot {
+      cellularGlyph {
+        fill[0].color: ship.system.ink
+      }
+
+      wifiGlyph {
+        fill[0].color: ship.system.ink
+      }
+
+      batteryGlyph {
+        fill[0].color: ship.system.ink
+      }
+    }
+  }
+
+  homeIndicator {
+    bar {
+      fill[0].color: ship.system.ink
+    }
+  }
+
+  nav {
+    lead {
+      back {
+        glyph {
+          width: 18px,
+          height: 17px,
+          contents: iXmark17DlabelSemiboldN
+        }
+      }
+    }
+
+    trail {
+      more {
+        glyph {
+          width: 21px,
+          height: 20px,
+          contents: iArrowUturnBackward17DlabelSemiboldN
+        }
+      }
+    }
+
+    middle {
+      title {
+        contents: "Markup"
+      }
+    }
+  }
+}
+
+// A chat, for what sits over it. The chat's own surfaces are drawn elsewhere.
+@variants(chatTyping)
+export chat = frame : phone {
+  left: 1560px,
+  top: 0px,
+  overrides: [insert(transcript, after = .nil)],
+
+  nav {
+    middle {
+      overrides: [insert(capsule, after = .nil)],
+
+      title {
+        display: .none
+      }
+    }
+  }
+
+  capsule = frame : glass.glassDisc {
+    width: .auto,
+    height: geo.sizes.target,
+    padding-left: geo.sizes.chip-padding,
+    padding-right: geo.sizes.chip-padding,
+    fill[0].color: ship.role.glass-tint,
+    overrides: [insert(name, after = .nil), remove(glass.glassDisc.glyph)],
+
+    name = text : ct.hostName {
+      contents: "Webhook retries"
+    }
+  }
+
+  transcript = frame {
+    left: 0px,
+    top: 128px,
+    width: geo.device.width,
+    layout: {
+      stack: {
+        direction: .column,
+        align-items: .stretch,
+        item-gap: geo.space.turn
+      }
+    },
+    padding: [0px, geo.space.gutter],
+    children: [ask, reply],
+
+    ask = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .end}},
+      children: bubble,
+
+      bubble = frame {
+        max-width: 300px,
+        layout: {stack: {}},
+        fill: ship.role.human-bubble,
+        corner-radius: geo.radii.bubble,
+        corner-smoothing: 0.6,
+        padding: [10px, geo.sizes.chip-padding],
+        children: words,
+
+        words = text : ct.label {
+          contents: "Retry failed webhooks with backoff"
+        }
+      }
+    }
+
+    reply = text : ct.label {
+      width: 100%,
+      contents: "Failed deliveries now go back on the queue with a delay that doubles each time, up to six tries. After the sixth, the delivery is marked dead and shows in the log."
+    }
+  }
+}
+
+// The same chat with the keyboard up.
+export chatTyping = frame : chat {
+  left: 2340px,
+  top: 0px,
+  overrides: [insert(keyboard, after = phone.homeIndicator)],
+
+  homeIndicator {
+    display: .none
+  }
+
+  keyboard = frame : part.keyboard {
+    left: 0px,
+    top: 538px
+  }
+}

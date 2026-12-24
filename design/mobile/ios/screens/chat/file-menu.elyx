@@ -1,0 +1,455 @@
+import "tokens/composer-color.elyx" as ship
+import "components/menu.elyx" as menu
+import "components/composer-phone.elyx" as ph
+import "components/composer-menu.elyx" as sys
+import "components/composer-changes.elyx" as chg
+import "icons/sf/composer-doc-fill-20-error-semibold.png" as iDocFill20ErrorSemibold
+import "icons/sf/composer-doc-fill-20-success-semibold.png" as iDocFill20SuccessSemibold
+import "icons/sf/composer-arrow-uturn-backward-16-red-n.png" as iArrowUturnBackward16RedN
+import "icons/sf/composer-doc-on-doc-16-label-n.png" as iDocOnDoc16LabelN
+import "icons/sf/composer-eye-16-label-n.png" as iEye16LabelN
+import "icons/sf/composer-trash-16-red-n.png" as iTrash16RedN
+import "screens/chat/discard-file-alert.elyx" as toDiscardFileAlert
+
+// A long press on a changed file.
+export fileMenu = frame : chg.pageFiles {
+  doc: "Agent Edits: look at the file or copy its absolute path. Until the folder is known there is no menu.",
+  meta: {surface: "ios-chat/File menu"},
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : chg.lifted {
+    left: 8px,
+    top: 220px
+  }
+
+  panel = frame : sys.panel {
+    left: 16px,
+    top: 294px,
+    overrides: [insert(look, after = .nil), insert(copy, after = look)],
+
+    look = frame : sys.item {
+      meta: {actions: "file-menu.quick-look", surface: "ios-chat/File menu"},
+
+      slot {
+        glyph {
+          width: 25px,
+          height: 17px,
+          contents: iEye16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Quick Look"
+        }
+      }
+    }
+
+    copy = frame : sys.item {
+      meta: {actions: "file-menu.copy-path", surface: "ios-chat/File menu"},
+
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: iDocOnDoc16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Path"
+        }
+      }
+    }
+  }
+}
+
+discardable = frame : chg.pageFiles {
+  doc: "On Mac and All Changes can also undo a file. The menu says Discard, the alert Revert.",
+  meta: {surface: "ios-chat/File menu"},
+  left: 780px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  body {
+    header {
+      overrides: [insert(chosen, after = .nil)],
+
+      tabs {
+        display: .none
+      }
+
+      caption {
+        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
+      }
+    }
+  }
+
+  chosen = frame : chg.tabsMac {}
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : chg.lifted {
+    left: 8px,
+    top: 220px
+  }
+
+  panel = frame : sys.panel {
+    left: 16px,
+    top: 294px,
+    overrides: [
+      insert(look, after = .nil),
+      insert(copy, after = look),
+      insert(discard, after = copy)
+    ],
+
+    look = frame : sys.item {
+      slot {
+        glyph {
+          width: 25px,
+          height: 17px,
+          contents: iEye16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Quick Look"
+        }
+      }
+    }
+
+    copy = frame : sys.item {
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: iDocOnDoc16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Path"
+        }
+      }
+    }
+
+    discard = frame : sys.destructiveItem {
+      meta: {actions: "file-menu.discard", surface: "ios-chat/File menu"},
+      connections[0].target: toDiscardFileAlert.discardFileAlert,
+
+      slot {
+        glyph {
+          height: 18px,
+          contents: iArrowUturnBackward16RedN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Discard Changes"
+        }
+      }
+    }
+  }
+}
+
+newFile = frame : chg.pageFiles {
+  doc: "A new or untracked file is deleted instead.",
+  meta: {surface: "ios-chat/File menu"},
+  left: 1560px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  body {
+    header {
+      overrides: [insert(chosen, after = .nil)],
+
+      tabs {
+        display: .none
+      }
+
+      caption {
+        contents: "Current changes on MacBook Pro for these files. Can include edits made outside this chat."
+      }
+    }
+  }
+
+  chosen = frame : chg.tabsMac {}
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : chg.lifted {
+    left: 8px,
+    top: 280px,
+
+    body {
+      texts {
+        detail {
+          subrange[0].range: [15, 18],
+          subrange[0].fill[0].color: ship.role.success-ink,
+          contents: "src/webhooks · New"
+        }
+
+        line {
+          stat {
+            removed {
+              display: .none
+            }
+
+            added {
+              contents: "+61"
+            }
+          }
+
+          name {
+            contents: "retry.test.ts"
+          }
+        }
+      }
+    }
+
+    slot {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iDocFill20SuccessSemibold
+      }
+    }
+  }
+
+  panel = frame : sys.panel {
+    left: 16px,
+    top: 354px,
+    overrides: [
+      insert(look, after = .nil),
+      insert(copy, after = look),
+      insert(remove-file, after = copy)
+    ],
+
+    look = frame : sys.item {
+      slot {
+        glyph {
+          width: 25px,
+          height: 17px,
+          contents: iEye16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Quick Look"
+        }
+      }
+    }
+
+    copy = frame : sys.item {
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: iDocOnDoc16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Path"
+        }
+      }
+    }
+
+    remove-file = frame : sys.destructiveItem {
+      meta: {actions: "file-menu.delete", surface: "ios-chat/File menu"},
+      connections[0].target: toDiscardFileAlert.untracked,
+
+      slot {
+        glyph {
+          width: 18px,
+          height: 21px,
+          contents: iTrash16RedN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Delete File"
+        }
+      }
+    }
+  }
+}
+
+deletedFile = frame : chg.pageFiles {
+  doc: "A deleted file has nothing to look at.",
+  meta: {surface: "ios-chat/File menu"},
+  left: 2340px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : chg.lifted {
+    left: 8px,
+    top: 400px,
+
+    body {
+      texts {
+        line {
+          name {
+            fill[0].color: ship.role.secondary-label,
+            contents: "backoff.ts",
+            strikethrough: .single
+          }
+
+          stat {
+            added {
+              display: .none
+            }
+
+            removed {
+              contents: "−38"
+            }
+          }
+        }
+
+        detail {
+          subrange[0].range: [15, 22],
+          subrange[0].fill[0].color: ship.role.error-ink,
+          contents: "src/webhooks · Deleted"
+        }
+      }
+    }
+
+    slot {
+      glyph {
+        width: 20px,
+        height: 20px,
+        contents: iDocFill20ErrorSemibold
+      }
+    }
+  }
+
+  panel = frame : sys.panel {
+    left: 16px,
+    top: 474px,
+    overrides: [insert(copy, after = .nil)],
+
+    copy = frame : sys.item {
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: iDocOnDoc16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Path"
+        }
+      }
+    }
+  }
+}
+
+refused = frame : chg.pageFiles {
+  doc: "The host is lost. The reason heads the menu, and what needs the host is disabled.",
+  meta: {surface: "ios-chat/File menu"},
+  left: 3120px,
+  top: 0px,
+  overrides: [
+    insert(scrim, after = ph.phone.nav),
+    insert(raised, after = scrim),
+    insert(panel, after = raised)
+  ],
+
+  scrim = frame : sys.scrim {
+    left: 0px,
+    top: 0px
+  }
+
+  raised = frame : chg.lifted {
+    left: 8px,
+    top: 220px
+  }
+
+  panel = frame : sys.panel {
+    left: 16px,
+    top: 294px,
+    overrides: [
+      insert(why, after = .nil),
+      insert(look, after = why),
+      insert(copy, after = look)
+    ],
+
+    why = frame : menu.menuTitle {
+      padding-left: 16px,
+
+      title {
+        width: 100%,
+        contents: "MacBook Pro isn’t connected."
+      }
+    }
+
+    look = frame : sys.disabledItem {
+      slot {
+        glyph {
+          width: 25px,
+          height: 17px,
+          contents: iEye16LabelN
+        }
+      }
+    }
+
+    copy = frame : sys.item {
+      slot {
+        glyph {
+          width: 20px,
+          height: 23px,
+          contents: iDocOnDoc16LabelN
+        }
+      }
+
+      texts {
+        label {
+          contents: "Copy Path"
+        }
+      }
+    }
+  }
+}

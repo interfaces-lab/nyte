@@ -1,0 +1,960 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/sf/composer-checkmark-11-white-bold.png" as iCheckmark11WhiteBold
+import "icons/sf/composer-chevron-left-17-dlabel-semibold-n.png" as iChevronLeft17DlabelSemiboldN
+import "icons/sf/composer-doc-richtext-fill-20-secondary-semibold.png" as iDocRichtextFill20SecondarySemibold
+import "icons/sf/composer-plus-circle-17-label-medium-n.png" as iPlusCircle17LabelMediumN
+import "icons/sf/composer-video-fill-14-white-semibold.png" as iVideoFill14WhiteSemibold
+import "icons/sf/composer-xmark-9-white-bold.png" as iXmark9WhiteBold
+
+// Stand-ins for the owner's photos: drawn, so no image is in the repository.
+// Every part is a percentage, so one works as a thumbnail and full size.
+// A screenshot of a web page, the usual thing to mark up.
+export screenshot = frame {
+  left: 0px,
+  top: 0px,
+  width: 200px,
+  height: 260px,
+  fill: #fdfcf9,
+  overflow: .clip,
+  children: [
+    bar,
+    logo,
+    hero,
+    heading,
+    lineOne,
+    lineTwo,
+    button,
+    cardOne,
+    cardTwo
+  ],
+
+  bar = frame {
+    left: 0%,
+    top: 0%,
+    width: 100%,
+    height: 9%,
+    fill: #20304a
+  }
+
+  logo = frame {
+    left: 5%,
+    top: 3%,
+    width: 16%,
+    height: 3%,
+    fill: #ffffffcc,
+    corner-radius: 2px
+  }
+
+  hero = frame {
+    left: 0%,
+    top: 9%,
+    width: 100%,
+    height: 34%,
+    fill: {linear-gradient: {stops: [stop(0%, #f3c892), stop(100%, #e58f6b)]}}
+  }
+
+  heading = frame {
+    left: 7%,
+    top: 49%,
+    width: 62%,
+    height: 5%,
+    fill: #20304a,
+    corner-radius: 2px
+  }
+
+  lineOne = frame {
+    left: 7%,
+    top: 58%,
+    width: 84%,
+    height: 2.4%,
+    fill: #a9adb5,
+    corner-radius: 2px
+  }
+
+  lineTwo = frame {
+    left: 7%,
+    top: 62.5%,
+    width: 70%,
+    height: 2.4%,
+    fill: #a9adb5,
+    corner-radius: 2px
+  }
+
+  button = frame {
+    left: 7%,
+    top: 69%,
+    width: 34%,
+    height: 7.5%,
+    fill: #d9643a,
+    corner-radius: 4px
+  }
+
+  cardOne = frame {
+    left: 7%,
+    top: 82%,
+    width: 41%,
+    height: 24%,
+    fill: #e8e6df,
+    corner-radius: 4px
+  }
+
+  cardTwo = frame {
+    left: 52%,
+    top: 82%,
+    width: 41%,
+    height: 24%,
+    fill: #e8e6df,
+    corner-radius: 4px
+  }
+}
+
+// Hills at dusk.
+export hills = frame {
+  left: 260px,
+  top: 0px,
+  width: 200px,
+  height: 260px,
+  fill: {
+    linear-gradient: {
+      stops: [stop(0%, #7fa3cf), stop(55%, #f0c9a4), stop(100%, #e6a57a)]
+    }
+  },
+  overflow: .clip,
+  children: [sun, far, near],
+
+  sun = shape {
+    left: 60%,
+    top: 30%,
+    width: 18%,
+    height: 14%,
+    fill: #fff2d6,
+    type: .ellipse
+  }
+
+  far = shape {
+    left: -30%,
+    top: 54%,
+    width: 110%,
+    height: 70%,
+    fill: #6d86a0,
+    type: .ellipse
+  }
+
+  near = shape {
+    left: 20%,
+    top: 66%,
+    width: 130%,
+    height: 70%,
+    fill: #3f5a5c,
+    type: .ellipse
+  }
+}
+
+// A plant on a sill.
+export plant = frame {
+  left: 520px,
+  top: 0px,
+  width: 200px,
+  height: 260px,
+  fill: #dfe5dc,
+  overflow: .clip,
+  children: [sill, leafOne, leafTwo, leafThree, pot],
+
+  sill = frame {
+    left: 0%,
+    top: 78%,
+    width: 100%,
+    height: 22%,
+    fill: #b9a58c
+  }
+
+  leafOne = shape {
+    left: 18%,
+    top: 20%,
+    width: 34%,
+    height: 42%,
+    fill: #4c7a55,
+    type: .ellipse
+  }
+
+  leafTwo = shape {
+    left: 46%,
+    top: 14%,
+    width: 34%,
+    height: 46%,
+    fill: #6a9a6c,
+    type: .ellipse
+  }
+
+  leafThree = shape {
+    left: 34%,
+    top: 32%,
+    width: 32%,
+    height: 36%,
+    fill: #3a6446,
+    type: .ellipse
+  }
+
+  pot = frame {
+    left: 34%,
+    top: 62%,
+    width: 32%,
+    height: 26%,
+    fill: #c56f4a,
+    corner-radius: 6px
+  }
+}
+
+// A desk lamp in the dark.
+export lamp = frame {
+  left: 780px,
+  top: 0px,
+  width: 200px,
+  height: 260px,
+  fill: {linear-gradient: {stops: [stop(0%, #232838), stop(100%, #453b46)]}},
+  overflow: .clip,
+  children: [glow, shade, stem, desk],
+
+  glow = shape {
+    left: 16%,
+    top: 34%,
+    width: 68%,
+    height: 56%,
+    fill: #f7c87833,
+    type: .ellipse
+  }
+
+  shade = frame {
+    left: 34%,
+    top: 26%,
+    width: 32%,
+    height: 18%,
+    fill: #f2b65a,
+    corner-radius: 8px
+  }
+
+  stem = frame {
+    left: 48.5%,
+    top: 44%,
+    width: 3%,
+    height: 38%,
+    fill: #c9c4bd
+  }
+
+  desk = frame {
+    left: 0%,
+    top: 82%,
+    width: 100%,
+    height: 18%,
+    fill: #6d4b3a
+  }
+}
+
+// A sea horizon.
+export sea = frame {
+  left: 1040px,
+  top: 0px,
+  width: 200px,
+  height: 260px,
+  fill: {
+    linear-gradient: {
+      stops: [
+        stop(0%, #bfe0ee),
+        stop(50%, #eaf3ef),
+        stop(50%, #4f93a8),
+        stop(100%, #24576d)
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [sail, hull],
+
+  sail = frame {
+    left: 56%,
+    top: 38%,
+    width: 7%,
+    height: 12%,
+    fill: .white
+  }
+
+  hull = frame {
+    left: 52%,
+    top: 50%,
+    width: 16%,
+    height: 3%,
+    fill: #8b3f36,
+    corner-radius: 3px
+  }
+}
+
+// `VideoBadge`: length of a video, on its poster.
+export videoBadge = frame {
+  meta: {code: "apps/ios/src/composer/video-badge.tsx#VideoBadge"},
+  left: 0px,
+  top: 320px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.tight}},
+  fill: ship.role.media-control,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.glyph-label],
+  children: [glyph, time],
+
+  glyph = asset {
+    width: 14px,
+    height: 14px,
+    contents: iVideoFill14WhiteSemibold
+  }
+
+  time = text : ct.meta {
+    contents: "0:14",
+    fill[0].color: ship.role.ink-on-solid
+  }
+}
+
+// Removes a staged item: 22pt with a 2pt ring, hung off the corner.
+export remove = frame {
+  left: 100px,
+  top: 320px,
+  width: dim.sizes.remove,
+  height: dim.sizes.remove,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: ship.role.media-control,
+  border: {color: ship.role.elevated, width: 2px, position: .outside},
+  corner-radius: geo.radii.capsule,
+  children: glyph,
+
+  glyph = asset {
+    width: 9px,
+    height: 9px,
+    contents: iXmark9WhiteBold
+  }
+}
+
+// `StagedThumb`: a photo in the strip.
+@variants(thumbPreparing)
+export thumb = frame {
+  meta: {code: "apps/ios/src/composer/staged-thumb.tsx#StagedThumb"},
+  left: 0px,
+  top: 380px,
+  width: dim.sizes.thumb,
+  height: dim.sizes.thumb,
+  children: [clip, remove],
+
+  clip = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    corner-radius: dim.radii.thumb,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: image,
+
+    image = frame : screenshot {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 130%
+    }
+  }
+
+  remove = frame : ::remove {
+    left: 40px,
+    top: -6px
+  }
+}
+
+// A photo still being prepared: dimmed under a spinner.
+export thumbPreparing = frame : thumb {
+  left: 100px,
+  top: 380px,
+
+  clip {
+    overrides: [insert(dim-layer, after = thumb.clip.image)]
+  }
+
+  dim-layer = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.role.media-preparing,
+    children: spinner,
+
+    spinner = asset : part.loader {
+      fill[0].color: ship.role.ink-on-solid
+    }
+  }
+}
+
+// `StagedFileChip`: a file beside the photos.
+@variants(videoChip)
+export fileChip = frame {
+  meta: {code: "apps/ios/src/composer/staged-file.tsx#StagedFileChip"},
+  left: 260px,
+  top: 380px,
+  height: dim.sizes.thumb,
+  max-width: dim.sizes.file-chip,
+  layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  fill: ship.role.translucent-card,
+  corner-radius: dim.radii.thumb,
+  corner-smoothing: 0.6,
+  padding: [0px, geo.space.gutter, 0px, geo.space.slot],
+  children: [glyph, words, remove],
+
+  glyph = asset {
+    width: 20px,
+    height: 20px,
+    contents: iDocRichtextFill20SecondarySemibold
+  }
+
+  words = frame {
+    layout: {stack: {direction: .column}},
+    children: [name, size],
+
+    name = text : ct.cardButton {
+      contents: "spec.pdf"
+    }
+
+    size = text : ct.meta {
+      contents: "1.2 MB"
+    }
+  }
+
+  remove = frame : ::remove {
+    top: -6px,
+    right: -6px,
+    ignore-stack: .true
+  }
+}
+
+// A video: its poster in place of the glyph.
+export videoChip = frame : fileChip {
+  left: 480px,
+  top: 380px,
+  padding-left: geo.space.control,
+  overrides: [insert(poster, after = .nil)],
+
+  glyph {
+    display: .none
+  }
+
+  words {
+    name {
+      contents: "demo.mov"
+    }
+
+    size {
+      contents: "0:14 · 8.4 MB"
+    }
+  }
+
+  poster = frame {
+    width: 40px,
+    height: 40px,
+    corner-radius: geo.space.control,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: [image, preparing],
+
+    image = frame : sea {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+
+    preparing = frame {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%,
+      display: .none,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: ship.role.media-preparing,
+      children: spinner,
+
+      spinner = asset : part.loader {
+        fill[0].color: ship.role.ink-on-solid
+      }
+    }
+  }
+}
+
+// The attachment surface at full size: 12pt from the screen's edges.
+export attachPanel = frame {
+  meta: {code: "apps/ios/src/composer/attachment-surface.tsx#AttachmentSurface"},
+  left: 0px,
+  top: 480px,
+  width: dim.sizes.panel,
+  height: 507px,
+  fill: ship.role.glass-tint,
+  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: ship.role.shadow,
+        offset: point(0px, 8px),
+        blur-radius: 28px
+      }
+    },
+    {
+      inner-shadow: {
+        color: ship.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.8},
+  corner-radius: [
+    dim.radii.panel,
+    dim.radii.panel,
+    dim.radii.panel-bottom,
+    dim.radii.panel-bottom
+  ],
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: controls,
+
+  controls = frame {
+    left: 21px,
+    bottom: 21px,
+    width: 336px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [back, trail],
+
+    back = frame : part.glassIcon {}
+
+    trail = frame {
+      layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+      children: done,
+
+      done = frame : part.glassPill {}
+    }
+  }
+}
+
+// The camera forces dark on the panel's body and its back button.
+export cameraLive = frame : attachPanel {
+  meta: {code: "apps/ios/src/composer/camera-panel.tsx#CameraPanel"},
+  left: 480px,
+  top: 480px,
+  fill[0].color: ship.dark.paper,
+  overrides: [insert(view, after = .nil), insert(shutter, after = view)],
+
+  controls {
+    back {
+      fill[0].color: ship.dark.glass-button-tint,
+      border[0].color: ship.dark.glass-rim,
+      shadow[1].inner-shadow.color: ship.dark.glass-rim,
+
+      glyph {
+        width: 13px,
+        height: 18px,
+        contents: iChevronLeft17DlabelSemiboldN
+      }
+    }
+
+    trail {
+      display: .none
+    }
+  }
+
+  view = frame : plant {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%
+  }
+
+  shutter = frame {
+    left: 161px,
+    bottom: 16px,
+    width: 56px,
+    height: 56px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    border: {color: ship.role.ink-on-solid, width: 4px},
+    corner-radius: geo.radii.capsule,
+    children: button,
+
+    button = frame {
+      width: 44px,
+      height: 44px,
+      fill: ship.role.ink-on-solid,
+      corner-radius: geo.radii.capsule
+    }
+  }
+}
+
+// A cell in the photo grid. Chosen, it shrinks and carries its number.
+@variants(cellChosen)
+export cell = frame {
+  meta: {code: "apps/ios/src/composer/attachment-photo-grid.tsx#PhotoCell"},
+  left: 960px,
+  top: 480px,
+  width: dim.sizes.grid-cell,
+  height: dim.sizes.grid-cell,
+  children: clip,
+
+  clip = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    overflow: .clip,
+    children: image,
+
+    image = frame : hills {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+}
+
+export cellChosen = frame : cell {
+  left: 1140px,
+  top: 480px,
+  overrides: [insert(badge, after = cell.clip)],
+
+  clip {
+    left: 7%,
+    top: 7%,
+    width: 86%,
+    height: 86%,
+    corner-radius: dim.radii.thumb,
+    corner-smoothing: 0.6
+  }
+
+  badge = frame {
+    top: 8px,
+    right: 8px,
+    height: 24px,
+    min-width: 24px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.role.selected-accent,
+    border: {color: ship.role.ink-on-solid, width: 2px},
+    corner-radius: geo.radii.capsule,
+    children: number,
+
+    number = text : ct.meta {
+      contents: "1",
+      fill[0].color: ship.role.ink-on-solid
+    }
+  }
+}
+
+// Three by four cells, half a point apart.
+export grid = frame {
+  left: 960px,
+  top: 660px,
+  width: dim.sizes.panel,
+  layout: {stack: {item-gap: 0.4px, wrap: .true, line-gap: 0.5px}},
+  children: [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o],
+
+  a = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : screenshot {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 130%
+    }
+  }
+
+  b = frame : cell {}
+
+  c = frame : cell {
+    clip {
+      overrides: [
+        insert(pic, after = .nil),
+        insert(badge, after = pic),
+        remove(cell.clip.image)
+      ]
+    }
+
+    pic = frame : sea {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+
+    badge = frame : videoBadge {
+      left: 6px,
+      bottom: 6px
+    }
+  }
+
+  d = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : plant {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+
+  e = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : lamp {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+
+  f = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : screenshot {
+      left: 0px,
+      top: 0px,
+      width: 130%,
+      height: 180%
+    }
+  }
+
+  g = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : sea {
+      left: 0px,
+      top: 0px,
+      width: 160%,
+      height: 120%
+    }
+  }
+
+  h = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : plant {
+      left: -30%,
+      top: -20%,
+      width: 160%,
+      height: 150%
+    }
+  }
+
+  i = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : hills {
+      left: -40%,
+      top: -40%,
+      width: 180%,
+      height: 150%
+    }
+  }
+
+  j = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : lamp {
+      left: -20%,
+      top: -10%,
+      width: 140%,
+      height: 140%
+    }
+  }
+
+  k = frame : cell {}
+
+  l = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : screenshot {
+      left: 0px,
+      top: -60%,
+      width: 100%,
+      height: 180%
+    }
+  }
+
+  m = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : plant {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+
+  n = frame : cell {
+    clip {
+      overrides: [insert(pic, after = .nil), remove(cell.clip.image)]
+    }
+
+    pic = frame : sea {
+      left: -30%,
+      top: 0px,
+      width: 130%,
+      height: 130%
+    }
+  }
+
+  o = frame : cell {}
+}
+
+// A tile in the hold tray.
+@variants(trayTileChosen)
+export trayTile = frame {
+  meta: {code: "apps/ios/src/composer/hold-tray-tile.tsx#HoldTrayTile"},
+  left: 1400px,
+  top: 480px,
+  width: dim.sizes.tray-tile,
+  height: dim.sizes.tray-tile,
+  fill: ship.role.opaque-card,
+  shadow: [
+    {
+      drop-shadow: {
+        color: ship.role.shadow-ring,
+        offset: point(0px, 0px),
+        blur-radius: 0px,
+        spread: 0.5px
+      }
+    },
+    {
+      drop-shadow: {
+        color: ship.role.shadow,
+        offset: point(0px, 8px),
+        blur-radius: 28px
+      }
+    }
+  ],
+  corner-radius: dim.radii.tray-tile,
+  corner-smoothing: 0.6,
+  children: clip,
+
+  clip = frame {
+    left: 0px,
+    top: 0px,
+    width: 100%,
+    height: 100%,
+    corner-radius: dim.radii.tray-tile,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: image,
+
+    image = frame : hills {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+}
+
+export trayTileChosen = frame : trayTile {
+  left: 1540px,
+  top: 480px,
+  border[0].color: ship.role.selected-accent,
+  border[0].position: .outside,
+  border[0].width: 3px,
+  overrides: [insert(badge, after = trayTile.clip)],
+
+  badge = frame {
+    top: 6px,
+    right: 6px,
+    width: 24px,
+    height: 24px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: ship.role.selected-accent,
+    border: {color: ship.role.ink-on-solid, width: 2px},
+    corner-radius: geo.radii.capsule,
+    children: glyph,
+
+    glyph = asset {
+      width: 11px,
+      height: 11px,
+      contents: iCheckmark11WhiteBold
+    }
+  }
+}
+
+// `PhotoPeekOverlay`: the photo over a dark blur, its action 16pt below.
+export peek = frame {
+  meta: {
+    code: "apps/ios/modules/nyte-photo-access/ios/PhotoPeekView.swift#PhotoPeekOverlay"
+  },
+  left: 1720px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: ship.system.peek-scrim,
+  filter: {type: .background-blur, radius: 24px},
+  children: [picture, action],
+
+  picture = frame {
+    left: 16px,
+    top: 155px,
+    width: 370px,
+    height: 480px,
+    corner-radius: dim.radii.peek,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: image,
+
+    image = frame : screenshot {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 100%
+    }
+  }
+
+  action = frame : part.glassPill {
+    left: 111px,
+    top: 651px,
+    width: 180px,
+    padding-left: 0px,
+    padding-right: 0px,
+
+    label {
+      fill[0].color: ship.system.ink,
+      contents: "Add to Message",
+      font-style: "Regular"
+    }
+
+    glyph {
+      width: 21px,
+      height: 21px,
+      contents: iPlusCircle17LabelMediumN,
+      display: .visible
+    }
+  }
+}

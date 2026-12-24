@@ -1,0 +1,334 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/sf/composer-chevron-right-12-tertiary-semibold.png" as iChevronRight12TertiarySemibold
+import "icons/sf/composer-magnifyingglass-17-secondary.png" as iMagnifyingglass17Secondary
+
+// The model picker's wheel and effort slider.
+// `ModelRow`: a model that is not chosen. Rows fade and shrink away from the
+// centre of the wheel, so a board sets each one's opacity and size.
+export modelRow = frame {
+  meta: {code: "apps/ios/src/composer/model-picker-screen.tsx#ModelRow"},
+  left: 0px,
+  top: 0px,
+  width: 354px,
+  height: dim.sizes.wheel-row,
+  layout: {
+    grid: {
+      columns: [1fr, 16px],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  padding: [0px, geo.space.sheet],
+  children: [name, busy],
+
+  name = text : ct.label {
+    contents: "Claude Sonnet 4.5",
+    fill[0].color: ship.role.secondary-label
+  }
+
+  busy = asset : part.loader {
+    display: .hidden
+  }
+}
+
+// `EffortDots`: where the level sits among the model's levels.
+export effortDots = frame {
+  left: 0px,
+  top: 60px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.tight}},
+  children: [a, b, c, d, e],
+
+  a = frame {
+    width: 3px,
+    height: 3px,
+    fill: ship.role.secondary-label,
+    corner-radius: 2px
+  }
+
+  b = frame {
+    width: 3px,
+    height: 3px,
+    fill: ship.role.secondary-label,
+    corner-radius: 2px
+  }
+
+  c = frame {
+    width: 3px,
+    height: 3px,
+    fill: ship.role.secondary-label,
+    corner-radius: 2px
+  }
+
+  d = frame {
+    width: 2.5px,
+    height: 13px,
+    fill: ship.role.label,
+    corner-radius: 2px
+  }
+
+  e = frame {
+    width: 3px,
+    height: 3px,
+    fill: ship.role.track-mark,
+    corner-radius: 2px
+  }
+}
+
+// `ChosenModelRow`: the chosen model with its effort.
+export chosenRow = frame {
+  meta: {code: "apps/ios/src/composer/model-picker-screen.tsx#ChosenModelRow"},
+  left: 0px,
+  top: 100px,
+  width: 354px,
+  height: dim.sizes.wheel-choice,
+  layout: {
+    grid: {
+      columns: [1fr, .auto],
+      column-gap: geo.space.control,
+      justify-items: .stretch,
+      align-items: .center,
+      align-content: .center
+    }
+  },
+  fill: ship.role.button-fill,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.space.control, 0px, geo.space.sheet],
+  children: [name, chip],
+
+  name = text : ct.title {
+    contents: "Claude Opus 4.5"
+  }
+
+  chip = frame {
+    height: dim.sizes.effort-chip,
+    layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+    fill: ship.role.chip-on-fill,
+    shadow: {
+      drop-shadow: {
+        color: ship.role.chip-shadow,
+        offset: point(0px, 6px),
+        blur-radius: 18px,
+        spread: -8px
+      }
+    },
+    corner-radius: geo.radii.capsule,
+    padding: [0px, geo.space.control, 0px, geo.space.slot],
+    children: [dots, level, chevron],
+
+    dots = frame : effortDots {}
+
+    level = text : ct.chipLabel {
+      contents: "High"
+    }
+
+    chevron = asset {
+      width: 12px,
+      height: 12px,
+      contents: iChevronRight12TertiarySemibold
+    }
+  }
+}
+
+// `SearchField`.
+export searchField = frame {
+  meta: {code: "apps/ios/src/ui/search-field.tsx#SearchField"},
+  left: 0px,
+  top: 180px,
+  width: 354px,
+  height: geo.sizes.target,
+  layout: {stack: {align-items: .center, item-gap: geo.space.control}},
+  fill: ship.role.button-fill,
+  corner-radius: geo.radii.capsule,
+  padding: [0px, geo.sizes.chip-padding],
+  children: [glyph, words],
+
+  glyph = asset {
+    width: 17px,
+    height: 17px,
+    contents: iMagnifyingglass17Secondary
+  }
+
+  words = text : ct.label {
+    contents: "Search models",
+    fill[0].color: ship.role.secondary-label
+  }
+}
+
+// `ModelWheel` at half height: the chosen row in the centre.
+export modelWheel = frame {
+  left: 420px,
+  top: 0px,
+  width: 354px,
+  height: 312px,
+  overflow: .clip,
+  children: [a, b, c, chosen, d, e, f],
+
+  a = frame : modelRow {
+    left: 0px,
+    top: -36px,
+    opacity: 0.2,
+    padding-left: 16px,
+
+    name {
+      contents: "GPT-5.2",
+      font-size: 13.9
+    }
+  }
+
+  b = frame : modelRow {
+    left: 0px,
+    top: 25px,
+    opacity: 0.53,
+    padding-left: 18px,
+
+    name {
+      contents: "GPT-5.2 Codex",
+      font-size: 15.2
+    }
+  }
+
+  c = frame : modelRow {
+    left: 0px,
+    top: 77px
+  }
+
+  chosen = frame : chosenRow {
+    left: 0px,
+    top: 129px
+  }
+
+  d = frame : modelRow {
+    left: 0px,
+    top: 189px,
+
+    name {
+      contents: "Claude Haiku 4.5"
+    }
+  }
+
+  e = frame : modelRow {
+    left: 0px,
+    top: 241px,
+    opacity: 0.53,
+    padding-left: 18px,
+
+    name {
+      contents: "Gemini 3 Pro",
+      font-size: 15.2
+    }
+  }
+
+  f = frame : modelRow {
+    left: 0px,
+    top: 300px,
+    opacity: 0.2,
+    padding-left: 16px,
+
+    name {
+      contents: "Gemini 3 Flash",
+      font-size: 13.9
+    }
+  }
+}
+
+// `EffortSlider`: a filled track with one mark per level.
+export effortSlider = frame {
+  meta: {code: "apps/ios/src/composer/effort-slider.tsx#EffortSlider"},
+  left: 420px,
+  top: 360px,
+  width: 354px,
+  height: dim.sizes.effort-track,
+  fill: ship.role.button-fill,
+  corner-radius: geo.radii.capsule,
+  overflow: .clip,
+  children: [filled, a, b, c, d, e],
+
+  filled = frame {
+    left: 0px,
+    top: 0px,
+    width: 283px,
+    height: 100%,
+    layout: {stack: {justify-content: .end, align-items: .center}},
+    fill: ship.role.strong-action,
+    corner-radius: geo.radii.capsule,
+    padding: [0px, 14px, 0px, 0px],
+    children: thumb,
+
+    thumb = frame {
+      width: 3px,
+      height: 22px,
+      fill: ship.role.ink-on-strong,
+      corner-radius: 3px
+    }
+  }
+
+  a = frame {
+    left: 33.4px,
+    top: 26px,
+    width: 4px,
+    height: 4px,
+    fill: ship.role.track-mark-on-fill,
+    corner-radius: 2px
+  }
+
+  b = frame {
+    left: 104.2px,
+    top: 26px,
+    width: 4px,
+    height: 4px,
+    fill: ship.role.track-mark-on-fill,
+    corner-radius: 2px
+  }
+
+  c = frame {
+    left: 175px,
+    top: 26px,
+    width: 4px,
+    height: 4px,
+    fill: ship.role.track-mark-on-fill,
+    corner-radius: 2px
+  }
+
+  d = frame {
+    left: 245.8px,
+    top: 26px,
+    width: 4px,
+    height: 4px,
+    display: .none,
+    fill: ship.role.track-mark-on-fill,
+    corner-radius: 2px
+  }
+
+  e = frame {
+    left: 316.6px,
+    top: 26px,
+    width: 4px,
+    height: 4px,
+    fill: ship.role.track-mark,
+    corner-radius: 2px
+  }
+}
+
+// `EffortPage`: the level in large type over its slider.
+export effortStage = frame {
+  meta: {code: "apps/ios/src/composer/model-picker-screen.tsx#EffortPage"},
+  left: 420px,
+  top: 460px,
+  width: 354px,
+  layout: {
+    stack: {direction: .column, align-items: .center, item-gap: geo.space.turn}
+  },
+  children: [level, slider],
+
+  level = text : ct.effortValue {
+    contents: "High"
+  }
+
+  slider = frame : effortSlider {}
+}

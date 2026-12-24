@@ -1,0 +1,96 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/sf/composer-xmark-17-label-semibold-n.png" as iXmark17LabelSemiboldN
+
+// A form sheet with a native bar, over a dimmed screen.
+@variants(sheetFull)
+export sheet = frame {
+  left: 0px,
+  top: 0px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: ship.system.scrim,
+  children: panel,
+
+  panel = frame {
+    left: 8px,
+    bottom: 8px,
+    width: 386px,
+    height: 434px,
+    fill: ship.role.elevated,
+    corner-radius: [34px, 34px, 54px, 54px],
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: [grabber, bar],
+
+    grabber = frame {
+      left: 175px,
+      top: 5px,
+      width: 36px,
+      height: 5px,
+      fill: ship.system.grabber,
+      corner-radius: geo.radii.capsule
+    }
+
+    bar = frame {
+      left: 0px,
+      top: 16px,
+      width: 100%,
+      height: geo.sizes.target,
+      layout: {
+        grid: {
+          columns: [96px, 1fr, 96px],
+          justify-items: .stretch,
+          align-items: .center
+        }
+      },
+      padding: [0px, geo.space.gutter],
+      children: [lead, title, trail],
+
+      lead = frame {
+        layout: {stack: {}},
+        children: close,
+
+        close = frame : part.barButton {
+          glyph {
+            width: 18px,
+            height: 17px,
+            contents: iXmark17LabelSemiboldN
+          }
+        }
+      }
+
+      title = text : ct.title {
+        width: 100%,
+        contents: "Model",
+        align: .center
+      }
+
+      trail = frame {
+        width: 100%,
+        layout: {stack: {justify-content: .end}}
+      }
+    }
+  }
+}
+
+// At full height the sheet meets the screen's edges.
+export sheetFull = frame : sheet {
+  left: 500px,
+  top: 0px,
+
+  panel {
+    left: 0px,
+
+    grabber {
+      left: 183px
+    }
+
+    bottom: 0px,
+    width: geo.device.width,
+    height: 812px,
+    corner-radius: [38px, 38px, 0px, 0px]
+  }
+}

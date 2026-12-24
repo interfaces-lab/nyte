@@ -1,0 +1,315 @@
+import "tokens/composer-color.elyx" as ship
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-row.elyx" as row
+import "components/composer-terminal.elyx" as term
+import "icons/sf/composer-bubble-left-fill-20-secondary-semibold.png" as iBubbleLeftFill20SecondarySemibold
+import "components/composer-empty.elyx" as empty
+import "screens/chat/terminal.elyx" as termFile
+import "screens/chat/terminal-row-menu.elyx" as rowMenu
+import "icons/sf/composer-exclamationmark-triangle-48-secondary-n.png" as iExclamationmarkTriangle48SecondaryN
+import "icons/sf/composer-xmark-20-white.png" as iXmark20White
+
+// The shells and jobs of a chat or a folder.
+export terminals = frame : term.listPage {
+  doc: "Running first, then newest first. A folder's list is titled nyte Terminals. A long press on the finished agent job opens a menu with no items.",
+  meta: {surface: "ios-chat/Terminals"},
+  left: 0px,
+  top: 0px,
+
+  nav {
+    trail {
+      more {
+        connections[0].target: termFile.typing,
+        meta: {actions: "terminals.new", surface: "ios-chat/Terminals"}
+      }
+    }
+  }
+
+  body {
+    b {
+      connections[0].target: termFile.terminal,
+      connections[1].target: rowMenu.terminalRowMenu,
+      connections[1].label: "Hold",
+      meta: {
+        actions: "terminals.row terminals.row-hold",
+        surface: "ios-chat/Terminals"
+      }
+    }
+
+    a {
+      connections[0].target: termFile.agentJob
+    }
+  }
+}
+
+swipeStop = frame : term.listPage {
+  doc: "Swiping a running one left. A swipe past half the row stops it.",
+  meta: {surface: "ios-chat/Terminals"},
+  left: 780px,
+  top: 0px,
+  overrides: [
+    insert(strip, after = ph.phone.nav),
+    insert(pulled, after = strip)
+  ],
+
+  body {
+    b {
+      display: .hidden
+    }
+  }
+
+  strip = frame : row.swipeStrip {
+    meta: {actions: "terminals.swipe-stop", surface: "ios-chat/Terminals"},
+    left: 322px,
+    top: 226px
+  }
+
+  pulled = frame : row.terminalRow {
+    left: -80px,
+    top: 226px,
+    fill[0].color: ship.role.paper,
+
+    body {
+      texts {
+        detail {
+          subrange[0].range: [0, 4],
+          subrange[0].fill[0].color: ship.role.secondary-label,
+          contents: "Idle"
+        }
+
+        line {
+          age {
+            contents: "12m"
+          }
+
+          name {
+            contents: "Shell"
+          }
+        }
+      }
+    }
+
+    slot {
+      glyph {
+        contents: iBubbleLeftFill20SecondarySemibold
+      }
+    }
+  }
+}
+
+swipeClose = frame : term.listPage {
+  doc: "Swiping an exited shell. Finished agent jobs have no swipe.",
+  meta: {surface: "ios-chat/Terminals"},
+  left: 1560px,
+  top: 0px,
+  overrides: [
+    insert(strip, after = ph.phone.nav),
+    insert(pulled, after = strip)
+  ],
+
+  body {
+    d {
+      display: .hidden
+    }
+  }
+
+  strip = frame : row.swipeStrip {
+    meta: {actions: "terminals.swipe-close", surface: "ios-chat/Terminals"},
+    left: 322px,
+    top: 346px,
+
+    glyph {
+      width: 20px,
+      height: 20px,
+      contents: iXmark20White
+    }
+
+    label {
+      contents: "Close"
+    }
+  }
+
+  pulled = frame : row.terminalRow {
+    left: -80px,
+    top: 346px,
+    fill[0].color: ship.role.paper,
+
+    body {
+      texts {
+        detail {
+          subrange[0].range: [0, 26],
+          subrange[0].fill[0].color: ship.role.secondary-label,
+          contents: "Exited when it was stopped · web"
+        }
+
+        line {
+          age {
+            contents: "3h"
+          }
+
+          name {
+            contents: "Shell"
+          }
+        }
+      }
+
+      border[0].visible: .false
+    }
+
+    slot {
+      glyph {
+        contents: iBubbleLeftFill20SecondarySemibold
+      }
+    }
+  }
+}
+
+noTerminals = frame : term.listPage {
+  meta: {surface: "ios-chat/Terminals"},
+  left: 2340px,
+  top: 0px,
+  overrides: [insert(state, after = ph.phone.nav)],
+
+  body {
+    a {
+      display: .none
+    }
+
+    b {
+      display: .none
+    }
+
+    c {
+      display: .none
+    }
+
+    d {
+      display: .none
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 380px,
+
+    action {
+      connections[0].target: termFile.typing,
+      meta: {actions: "terminals.new-empty", surface: "ios-chat/Terminals"}
+    }
+  }
+}
+
+cannotStart = frame : term.listPage {
+  doc: "The folder is unknown or missing, so nothing can start. The button in the bar is also disabled while a shell starts.",
+  meta: {surface: "ios-chat/Terminals"},
+  left: 3120px,
+  top: 0px,
+  overrides: [insert(state, after = ph.phone.nav)],
+
+  body {
+    display: .none
+  }
+
+  nav {
+    trail {
+      more {
+        glyph {
+          opacity: 0.35
+        }
+      }
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 380px,
+
+    action {
+      display: .none
+    }
+  }
+}
+
+loading = frame : term.listPage {
+  meta: {surface: "ios-chat/Terminals"},
+  left: 3900px,
+  top: 0px,
+  overrides: [insert(spinner, after = ph.phone.nav)],
+
+  body {
+    a {
+      display: .none
+    }
+
+    b {
+      display: .none
+    }
+
+    c {
+      display: .none
+    }
+
+    d {
+      display: .none
+    }
+  }
+
+  spinner = asset : part.loader {
+    left: 191px,
+    top: 480px,
+    width: 20px,
+    height: 20px
+  }
+}
+
+failed = frame : term.listPage {
+  doc: "The server's message sits under the title.",
+  meta: {surface: "ios-chat/Terminals"},
+  left: 0px,
+  top: 1060px,
+  overrides: [insert(state, after = ph.phone.nav)],
+
+  body {
+    a {
+      display: .none
+    }
+
+    b {
+      display: .none
+    }
+
+    c {
+      display: .none
+    }
+
+    d {
+      display: .none
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 400px,
+
+    glyph {
+      width: 60px,
+      height: 53px,
+      contents: iExclamationmarkTriangle48SecondaryN
+    }
+
+    action {
+      display: .none
+    }
+
+    words {
+      title {
+        contents: "Couldn’t load terminals"
+      }
+
+      detail {
+        contents: "The server took too long to answer."
+      }
+    }
+  }
+}

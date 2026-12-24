@@ -1,0 +1,369 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/composer-text.elyx" as ct
+import "components/composer-parts.elyx" as part
+import "icons/sf/composer-chevron-down-12-tertiary-n.png" as iChevronDown12TertiaryN
+import "icons/sf/composer-chevron-down-12-tertiary-semibold.png" as iChevronDown12TertiarySemibold
+import "icons/sf/composer-folder-14-secondary-n.png" as iFolder14SecondaryN
+import "icons/sf/composer-mic-24-label.png" as iMic24Label
+import "icons/sf/composer-pencil-14-secondary-semibold.png" as iPencil14SecondarySemibold
+import "icons/sf/composer-plus-22-label.png" as iPlus22Label
+
+// The composer: one glass capsule docked over the chat.
+// `ModelChip`: opens the model picker.
+export modelChip = frame {
+  meta: {code: "apps/ios/src/composer/model-chip.tsx#ModelChip"},
+  left: 0px,
+  top: 0px,
+  height: geo.sizes.target,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  children: [name, level, chevron],
+
+  name = text : ct.cardButton {
+    contents: "Claude Opus 4.5"
+  }
+
+  level = text : ct.content {
+    contents: "High",
+    fill[0].color: ship.role.secondary-label
+  }
+
+  chevron = asset {
+    width: 12px,
+    height: 12px,
+    contents: iChevronDown12TertiarySemibold
+  }
+}
+
+// `ProjectChip`: the folder the next chat starts in.
+export projectChip = frame {
+  meta: {code: "apps/ios/src/composer/start-options.tsx#ProjectChip"},
+  left: 260px,
+  top: 0px,
+  height: geo.sizes.target,
+  max-width: 128px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.glyph-label}},
+  children: [folder, name, chevron],
+
+  folder = asset {
+    width: 19px,
+    height: 15px,
+    contents: iFolder14SecondaryN
+  }
+
+  name = text : ct.cardButton {
+    contents: "nyte",
+    fill[0].color: ship.role.secondary-label
+  }
+
+  chevron = asset {
+    width: 14px,
+    height: 8px,
+    contents: iChevronDown12TertiaryN
+  }
+}
+
+// Between the project and the model.
+export chipRule = frame {
+  left: 380px,
+  top: 15px,
+  width: 1px,
+  height: 14px,
+  fill: ship.role.divider
+}
+
+// `ComposerCapsule`, open: focused, or holding a draft.
+export capsule = frame {
+  meta: {code: "apps/ios/src/composer/composer-capsule.tsx#ComposerCapsule"},
+  left: 0px,
+  top: 80px,
+  width: dim.sizes.capsule,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: ship.role.glass-tint,
+  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.glass-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 10px
+      }
+    },
+    {
+      inner-shadow: {
+        color: ship.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    },
+    {
+      inner-shadow: {
+        color: color.role.glass-lens,
+        offset: point(0px, 0px),
+        blur-radius: 8px,
+        spread: 1px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 20px, saturation: 1.6},
+  corner-radius: dim.radii.composer,
+  corner-smoothing: 0.6,
+  padding: [0px, dim.sizes.capsule-inset],
+  children: [field, controls],
+
+  field = frame {
+    width: 100%,
+    min-height: geo.sizes.target,
+    layout: {stack: {align-items: .center}},
+    padding: [10px, dim.sizes.field-inset],
+    children: [words, caret],
+
+    words = text : ct.label {
+      contents: "Also log each retry"
+    }
+
+    caret = frame : part.caret {}
+  }
+
+  controls = frame {
+    width: 100%,
+    height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [44px, 1fr, 44px],
+        column-gap: geo.space.tight,
+        justify-items: .stretch,
+        align-items: .center
+      }
+    },
+    children: [add, options, trailing],
+
+    add = frame {
+      width: geo.sizes.target,
+      height: geo.sizes.target,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 22px,
+        height: 22px,
+        contents: iPlus22Label
+      }
+    }
+
+    options = frame {
+      layout: {stack: {align-items: .center, item-gap: geo.space.slot}},
+      children: model,
+
+      model = frame : modelChip {}
+    }
+
+    trailing = frame {
+      width: geo.sizes.target,
+      height: geo.sizes.target,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: disc,
+
+      disc = frame : part.disc {}
+    }
+  }
+}
+
+// At rest: one line, with the options hidden.
+export capsuleRest = frame : capsule {
+  left: 0px,
+  top: 200px,
+  height: geo.sizes.target,
+  corner-radius: geo.radii.capsule,
+  layout.stack.align-items: .center,
+  layout.stack.direction: .row,
+  overrides: [
+    insert(line, after = .nil),
+    remove(capsule.controls),
+    remove(capsule.field)
+  ],
+
+  line = frame {
+    width: 100%,
+    height: geo.sizes.target,
+    layout: {
+      grid: {
+        columns: [44px, 1fr, 44px],
+        column-gap: geo.space.tight,
+        justify-items: .stretch,
+        align-items: .center
+      }
+    },
+    children: [add, words, mic],
+
+    add = frame {
+      width: geo.sizes.target,
+      height: geo.sizes.target,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 22px,
+        height: 22px,
+        contents: iPlus22Label
+      }
+    }
+
+    words = text : ct.label {
+      contents: "Reply to agent…",
+      fill[0].color: ship.role.secondary-label
+    }
+
+    mic = frame {
+      width: geo.sizes.target,
+      height: geo.sizes.target,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = asset {
+        width: 24px,
+        height: 24px,
+        contents: iMic24Label
+      }
+    }
+  }
+}
+
+// `NoteRow`: what the composer is doing, with the way out.
+export note = frame {
+  meta: {code: "apps/ios/src/composer/composer-notes.tsx#ComposerNotes"},
+  left: 0px,
+  top: 280px,
+  width: 354px,
+  layout: {
+    grid: {
+      columns: [16px, 1fr, .auto],
+      column-gap: geo.space.glyph-label,
+      justify-items: .stretch,
+      align-items: .center
+    }
+  },
+  children: [slot, words, action],
+
+  slot = frame {
+    width: 16px,
+    height: 18px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: glyph,
+
+    glyph = asset {
+      width: 14px,
+      height: 14px,
+      contents: iPencil14SecondarySemibold
+    }
+  }
+
+  words = text : ct.meta {
+    contents: "Editing · a queued message",
+    subrange[0].fill[0].color: ship.role.label,
+    subrange[0].range: [0, 7]
+  }
+
+  action = text : ct.meta {
+    contents: "Cancel",
+    fill[0].color: ship.role.label
+  }
+}
+
+// `StatusLine`: a refusal, or what a send waits for.
+export status = text : ct.meta {
+  left: 0px,
+  top: 320px,
+  width: 354px,
+  contents: "Will send when MacBook Pro is back"
+}
+
+// The dock: notes above the capsule, 8pt clear of what is below. Place it
+// with `bottom` on the home indicator or the keyboard.
+@variants(dockRest)
+export dock = frame {
+  left: 0px,
+  top: 360px,
+  width: geo.device.width,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: geo.space.control
+    }
+  },
+  padding: [geo.space.control, 0px],
+  children: open,
+
+  open = frame : capsule {}
+}
+
+export dockRest = frame : dock {
+  left: 0px,
+  top: 500px,
+  overrides: [insert(rest, after = .nil), remove(dock.open)],
+
+  rest = frame : capsuleRest {}
+}
+
+// The composer while recent photos are fanned out: the plus turns to a cross.
+export dockTray = frame : dockRest {
+  left: 0px,
+  top: 580px,
+
+  rest {
+    line {
+      add {
+        glyph {
+          transform: [0.707, -0.707, 11, 0.707, 0.707, -4.6]
+        }
+      }
+    }
+  }
+}
+
+// The paper that fades in behind the tray.
+export trayBand = frame {
+  left: 0px,
+  top: 680px,
+  width: geo.device.width,
+  height: 242px,
+  fill: {
+    linear-gradient: {
+      stops: [
+        stop(0%, ship.role.tray-band-clear),
+        stop(40%, ship.role.tray-band),
+        stop(100%, ship.role.tray-band)
+      ]
+    }
+  }
+}
+
+// A new chat's composer: the project comes before the model, whose name gives way.
+export dockNew = frame : dock {
+  left: 480px,
+  top: 360px,
+
+  open {
+    controls {
+      options {
+        overrides: [
+          insert(project, after = .nil),
+          insert(rule, after = project)
+        ],
+
+        model {
+          name {
+            contents: "Claude Opus…"
+          }
+        }
+      }
+    }
+  }
+
+  project = frame : projectChip {}
+
+  rule = frame : chipRule {}
+}

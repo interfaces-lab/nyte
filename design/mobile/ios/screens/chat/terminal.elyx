@@ -1,0 +1,313 @@
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "components/composer-parts.elyx" as part
+import "components/composer-phone.elyx" as ph
+import "components/composer-terminal.elyx" as term
+import "components/composer-empty.elyx" as empty
+import "screens/chat/terminal-text-sheet.elyx" as textSheet
+import "icons/sf/composer-arrow-clockwise-14-white.png" as iArrowClockwise14White
+import "icons/sf/composer-stop-fill-14-error.png" as iStopFill14Error
+import "icons/sf/composer-text-bubble-14-label.png" as iTextBubble14Label
+import "screens/chat/terminal-key-bar.elyx" as toTerminalKeyBar
+import "screens/chat/terminal-options-menu.elyx" as toTerminalOptionsMenu
+
+// One terminal, watched or typed into from the phone.
+export terminal = frame : term.terminalPage {
+  doc: "Sized for the Mac: 80 columns shrunk to fit. A hardware keyboard's keys go to the terminal once the phone takes over.",
+  meta: {actions: "terminal.hardware-keys", surface: "ios-chat/Terminal"},
+  left: 0px,
+  top: 0px,
+
+  nav {
+    trail {
+      more {
+        connections[0].target: toTerminalOptionsMenu.terminalOptionsMenu,
+        meta: {actions: "terminal.options", surface: "ios-chat/Terminal"}
+      }
+    }
+  }
+
+  body {
+    card {
+      connections[0].target: textSheet.terminalTextSheet,
+      connections[0].label: "Hold",
+      doc: "Read only until taken over. Pinching zooms up to 3 times, and a long press opens the text.",
+      meta: {
+        actions: "terminal.copy-text terminal.zoom",
+        surface: "ios-chat/Terminal"
+      }
+    }
+
+    header {
+      action {
+        connections[0].target: ::typing,
+        meta: {actions: "terminal.take", surface: "ios-chat/Terminal"}
+      }
+    }
+  }
+}
+
+export typing = frame : term.typingPage {
+  doc: "Sized for this phone. A tap shows the keyboard, and dragging scrolls back. The label says phone on iPad too.",
+  meta: {surface: "ios-chat/Terminal"},
+  left: 780px,
+  top: 0px,
+
+  bar {
+    connections[0].target: toTerminalKeyBar.terminalKeyBar
+  }
+
+  body {
+    header {
+      back {
+        connections[0].target: ::terminal,
+        meta: {actions: "terminal.give-back", surface: "ios-chat/Terminal"}
+      }
+    }
+
+    card {
+      meta: {
+        actions: "terminal.focus terminal.scrollback",
+        surface: "ios-chat/Terminal"
+      }
+    }
+  }
+}
+
+export agentJob = frame : term.terminalPage {
+  doc: "An agent's job, read only.",
+  meta: {surface: "ios-chat/Terminal"},
+  left: 1560px,
+  top: 0px,
+
+  body {
+    header {
+      action {
+        fill[0].color: ship.role.button-fill,
+
+        label {
+          fill[0].color: ship.role.error-ink,
+          contents: "Stop"
+        }
+
+        meta: {actions: "terminal.stop-job", surface: "ios-chat/Terminal"},
+
+        glyph {
+          width: 14px,
+          height: 14px,
+          contents: iStopFill14Error
+        }
+      }
+
+      line {
+        contents: "Running · Sized for MacBook Pro · 80 × 24"
+      }
+    }
+  }
+
+  nav {
+    middle {
+      title {
+        contents: "pnpm test --watch"
+      }
+    }
+  }
+}
+
+export exited = frame : term.terminalPage {
+  doc: "Rerun shows nothing when it fails. An agent's finished job has no Rerun and no options.",
+  meta: {surface: "ios-chat/Terminal"},
+  left: 2340px,
+  top: 0px,
+
+  body {
+    header {
+      overrides: [
+        insert(actions, after = term.terminalPage.body.header.line),
+        remove(term.terminalPage.body.header.action)
+      ],
+
+      line {
+        contents: "Exited with code 1 · 5m ago"
+      }
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        item-gap: geo.space.control,
+        wrap: .true,
+        line-gap: geo.space.control
+      }
+    },
+    children: [rerun, send],
+
+    rerun = frame : part.button {
+      meta: {actions: "terminal.rerun", surface: "ios-chat/Terminal"},
+
+      glyph {
+        width: 14px,
+        height: 14px,
+        display: .visible,
+        contents: iArrowClockwise14White
+      }
+    }
+
+    send = frame : part.buttonOutline {
+      meta: {actions: "terminal.send-output", surface: "ios-chat/Terminal"},
+
+      glyph {
+        width: 14px,
+        height: 14px,
+        contents: iTextBubble14Label,
+        display: .visible
+      }
+
+      label {
+        contents: "Send output to chat"
+      }
+    }
+  }
+}
+
+sendingOutput = frame : term.terminalPage {
+  doc: "Sending the last 200 lines. It stays here, and neither success nor failure is shown.",
+  meta: {surface: "ios-chat/Terminal"},
+  left: 3120px,
+  top: 0px,
+
+  body {
+    header {
+      overrides: [
+        insert(actions, after = term.terminalPage.body.header.line),
+        remove(term.terminalPage.body.header.action)
+      ],
+
+      line {
+        contents: "Exited with code 1 · 5m ago"
+      }
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        item-gap: geo.space.control,
+        wrap: .true,
+        line-gap: geo.space.control
+      }
+    },
+    children: [rerun, send],
+
+    rerun = frame : part.button {
+      glyph {
+        width: 14px,
+        height: 14px,
+        display: .visible,
+        contents: iArrowClockwise14White
+      }
+    }
+
+    send = frame : part.buttonOutline {
+      overrides: [insert(spinner, after = .nil)],
+
+      label {
+        contents: "Send output to chat"
+      }
+
+      spinner = asset : part.loader {
+        fill[0].color: ship.role.label
+      }
+    }
+  }
+}
+
+connecting = frame : term.terminalPage {
+  meta: {surface: "ios-chat/Terminal"},
+  left: 3900px,
+  top: 0px,
+
+  body {
+    card {
+      height: 666px,
+
+      output {
+        display: .none
+      }
+    }
+
+    header {
+      action {
+        display: .none
+      }
+
+      line {
+        contents: "Connecting…"
+      }
+    }
+  }
+}
+
+reconnecting = frame : term.terminalPage {
+  doc: "The line gives the reason. It can also read Connecting to the terminal.",
+  meta: {surface: "ios-chat/Terminal"},
+  left: 0px,
+  top: 1060px,
+
+  body {
+    card {
+      height: 666px
+    }
+
+    header {
+      action {
+        display: .none
+      }
+
+      line {
+        contents: "The connection to the terminal closed."
+      }
+    }
+  }
+}
+
+closed = frame : ph.phone {
+  meta: {surface: "ios-chat/Terminal"},
+  left: 780px,
+  top: 1060px,
+  overrides: [insert(state, after = ph.phone.nav)],
+
+  nav {
+    trail {
+      display: .hidden
+    }
+
+    middle {
+      title {
+        contents: "Terminal"
+      }
+    }
+  }
+
+  state = frame : empty.unavailable {
+    left: 0px,
+    top: 400px,
+
+    action {
+      display: .none
+    }
+
+    words {
+      title {
+        contents: "Terminal closed"
+      }
+
+      detail {
+        contents: "This terminal is no longer on the server."
+      }
+    }
+  }
+}

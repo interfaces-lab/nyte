@@ -1,0 +1,156 @@
+import "tokens/color.elyx" as color
+import "tokens/space.elyx" as geo
+import "tokens/composer-color.elyx" as ship
+import "tokens/composer-size.elyx" as dim
+import "components/menu.elyx" as menu
+import "components/composer-text.elyx" as ct
+import "icons/sf/composer-arrow-triangle-pull-16-label-n.png" as iArrowTrianglePull16LabelN
+import "icons/sf/composer-stop-circle-16-label-n.png" as iStopCircle16LabelN
+import "icons/sf/composer-xmark-circle-16-red-n.png" as iXmarkCircle16RedN
+
+// System menus on iOS 26: the navigation bar's menus and long-press menus.
+// One item. The symbol keeps its own size in a 24pt slot.
+@variants(destructiveItem, disabledItem)
+export item = frame : menu.menuRow {
+  left: 0px,
+  top: 0px,
+  layout.grid.align-content: .center,
+
+  slot {
+    glyph {
+      width: 19px,
+      height: 19px,
+      contents: iStopCircle16LabelN
+    }
+  }
+
+  texts {
+    label {
+      contents: "Stop"
+    }
+  }
+}
+
+export destructiveItem = frame : item {
+  left: 0px,
+  top: 60px,
+
+  texts {
+    label {
+      fill[0].color: ship.system.destructive,
+      contents: "Close Terminal"
+    }
+  }
+
+  slot {
+    glyph {
+      width: 19px,
+      height: 19px,
+      contents: iXmarkCircle16RedN
+    }
+  }
+}
+
+@variants(disabledDetailItem)
+export disabledItem = frame : item {
+  left: 0px,
+  top: 120px,
+
+  texts {
+    label {
+      fill[0].color: ship.system.disabled-ink,
+      contents: "Quick Look"
+    }
+  }
+
+  slot {
+    opacity: 0.35
+  }
+}
+
+// A disabled item that says why.
+export disabledDetailItem = frame : disabledItem {
+  left: 0px,
+  top: 180px,
+  padding-top: 10px,
+  padding-bottom: 12px,
+
+  texts {
+    detail {
+      fill[0].color: ship.system.disabled-ink,
+      width: 100%,
+      contents: "Opening…",
+      display: .visible
+    }
+
+    label {
+      width: 100%,
+      contents: "Create Pull Request"
+    }
+  }
+
+  slot {
+    glyph {
+      width: 13px,
+      height: 19px,
+      contents: iArrowTrianglePull16LabelN
+    }
+  }
+}
+
+// The panel, empty: a board adds its items.
+export panel = frame : menu.menuPanel {
+  left: 320px,
+  top: 0px,
+  overrides: [remove(menu.menuPanel.second), remove(menu.menuPanel.first)]
+}
+
+// A dimmed screen behind a long-press menu.
+export scrim = frame {
+  left: 0px,
+  top: 280px,
+  width: geo.device.width,
+  height: geo.device.height,
+  fill: ship.system.scrim,
+  filter: {type: .background-blur, radius: 6px}
+}
+
+// `SuggestionMenu`: glass over the composer, for files, commands and skills.
+export suggestionPanel = frame {
+  left: 640px,
+  top: 0px,
+  width: dim.sizes.capsule,
+  height: 52px,
+  layout: {stack: {direction: .column, align-items: .stretch}},
+  fill: ship.role.glass-tint,
+  border: {color: ship.role.glass-rim, width: 0.5px, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: color.role.glass-shadow,
+        offset: point(0px, 2px),
+        blur-radius: 10px
+      }
+    },
+    {
+      inner-shadow: {
+        color: ship.role.glass-highlight,
+        offset: point(0px, 1px),
+        blur-radius: 1.5px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.8},
+  corner-radius: dim.radii.composer,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
+// One line in place of the rows.
+export suggestionNotice = text : ct.label {
+  left: 640px,
+  top: 100px,
+  width: 100%,
+  contents: "Looking for files…",
+  fill[0].color: ship.role.secondary-label
+}
