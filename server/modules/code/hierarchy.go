@@ -481,26 +481,33 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (caller
 	if err != nil {
 		return callersResult{}, err
 	}
-	functions, because, err := q.prepared(server, calledBy, t.place)
-	switch {
-	case err != nil:
-		return callersResult{}, err
-	case because != nil:
-		return callersResult{Answer: *because}, nil
-	}
 	type call struct {
 		place
 		by item
 	}
 	var made []call
-	for _, function := range functions {
-		callers, err := q.items(server, incoming, map[string]any{"item": function.raw})
-		if err != nil {
+	// A twin is the same function declared for another build of the code:
+	// what calls it there calls the one API, so its callers are asked for
+	// too, from the twin, where the provider answers for its build.
+	for _, from := range append([]place{t.place}, found.twins...) {
+		functions, because, err := q.prepared(server, calledBy, from)
+		switch {
+		case err != nil:
 			return callersResult{}, err
+		case because != nil && from == t.place:
+			return callersResult{Answer: *because}, nil
+		case because != nil:
+			q.gap(fmt.Sprintf("callers of the twin at %s:%d", q.shown(from.file), from.at.Line+1), because.Reason)
 		}
-		for _, by := range callers {
-			for _, at := range by.sites {
-				made = append(made, call{place{file: by.file, at: at}, by})
+		for _, function := range functions {
+			callers, err := q.items(server, incoming, map[string]any{"item": function.raw})
+			if err != nil {
+				return callersResult{}, err
+			}
+			for _, by := range callers {
+				for _, at := range by.sites {
+					made = append(made, call{place{file: by.file, at: at}, by})
+				}
 			}
 		}
 	}
@@ -508,8 +515,8 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (caller
 	// A use the provider knows from another view of the code is not among
 	// the calls it lists for the symbol, since it lists them from the view of
 	// the symbol's file. Asked what the function around such a use calls, it
-	// answers from the view of that file: the use is a call when the symbol
-	// is among them, called there.
+	// answers from the view of that file: the use is a call when the symbol,
+	// or its twin, is among them, called there.
 	apart := slices.DeleteFunc(slices.Clone(found.apart), func(use place) bool {
 		return slices.ContainsFunc(made, func(c call) bool { return c.place == use })
 	})
@@ -555,7 +562,7 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p symbolParams) (caller
 			}
 		}
 		if slices.ContainsFunc(called[by.place], func(callee item) bool {
-			return slices.Contains(found.declared, callee.place) && slices.Contains(callee.sites, use.at)
+			return (slices.Contains(found.declared, callee.place) || slices.Contains(found.twins, callee.place)) && slices.Contains(callee.sites, use.at)
 		}) {
 			made = append(made, call{use, item{place: by.place, kind: by.kind}})
 		}

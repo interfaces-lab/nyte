@@ -309,6 +309,36 @@ func TestAFileAnEditorShowsIsNotTakenForOneTheServerLoadedAtTheStart(t *testing.
 	})
 }
 
+func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, map[string]string{
+		"go.mod":              "module example.com/fake\n",
+		"lib/host.go":         "def host\n",
+		"lib/host_foreign.go": "def host\n",
+		"app/main.go":         "import ../lib/host.go\ndef start\n  call host\n",
+		// In the other build, a call in a function and one in none.
+		"app/only_foreign.go": "import ../lib/host.go\ndef far\n  call host\n\ncall host\n",
+	})
+	fakeServer(t, dir, "gopls", "NYTE_TEST_LOADS=1")
+	owner := nytetest.New(t).Owner()
+
+	for symbol, twin := range map[string]string{"lib/host.go:host": "lib/host_foreign.go:1", "lib/host_foreign.go:host": "lib/host.go:1"} {
+		first := owner.Call("code.callers", params{"folder": dir, "symbol": symbol})
+		got := first.Decode[called]("")
+		want := []string{
+			"app/main.go:3:8 call host, in function start",
+			"app/only_foreign.go:3:8 call host, in function far",
+			"app/only_foreign.go:5:6 call host, in module only_foreign.go",
+		}
+		if !slices.Equal(sites(got.Callers), want) || got.Answer.State != code.Complete || !strings.HasSuffix(got.Answer.Checked, "; declared again for another build at "+twin) {
+			t.Errorf("the callers of %s are\n%s\n%+v\nwant, complete and with the twin at %s named,\n%s", symbol, strings.Join(sites(got.Callers), "\n"), got.Answer, twin, strings.Join(want, "\n"))
+		}
+		if a, b := string(first.JSON().Raw("")), string(owner.Call("code.callers", params{"folder": dir, "symbol": symbol}).JSON().Raw("")); a != b {
+			t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
+		}
+	}
+}
+
 // TestGoplsAnswersTheHierarchiesOfAWorkspace runs the gopls on this machine,
 // when it has one.
 func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
