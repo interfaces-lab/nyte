@@ -31,6 +31,11 @@ func (s *Server) Pulls(file string) bool {
 // server that leaves the code out.
 func (s *Server) Uncoded() string { return s.in.server.uncoded }
 
+// Unparsed is the source of the error the server finds in a file it can't
+// parse, as its row says, where it answers for such a file as for one with
+// nothing to change. It is empty when the row names none.
+func (s *Server) Unparsed() string { return s.in.server.unparsed }
+
 // Tells says the server's row has it publish all it has to say about a file
 // once each time the file is opened in it, which Told reads.
 func (s *Server) Tells() bool { return s.in.server.tells }

@@ -157,3 +157,28 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 	}
 	owner.Call("code.format", params{"folder": dir, "paths": []string{"lib/gone.go"}}).AssertCode(api.CodeNotFound)
 }
+
+func TestAFileItsProviderCantParseIsNotAnsweredAsOneWithNothingToChange(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, map[string]string{
+		"go.mod":       "module example.com/fake\n",
+		"lib/fine.go":  "def fine\n",
+		"lib/other.go": "import fine.go\nimport fine.go\ndef other\n",
+		"lib/torn.go":  "def torn\nunparsed expected ')', found '{'\n",
+	})
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1")
+	owner := nytetest.New(t).Owner()
+	before := files(t, dir)
+
+	torn := []code.Unchecked{{What: "lib/torn.go", Why: "gopls: 2:1: expected ')', found '{'"}}
+	for method, asked := range map[string]params{"code.imports": {"paths": []string{"lib"}}, "code.fix": {"path": "lib"}} {
+		asked["folder"] = dir
+		if got := owner.Call(method, asked).Decode[acted](""); got.Applied || got.Answer.State != code.Partial || !slices.Equal(got.Answer.Unchecked, torn) {
+			t.Errorf("%s of a folder with a file its provider can't parse answers %+v, want it partial and the file named with why", method, got)
+		}
+	}
+	sameFiles(t, "after partial answers", files(t, dir), before)
+	if fine := owner.Call("code.imports", params{"folder": dir, "paths": []string{"lib/fine.go"}}).Decode[acted](""); fine.Answer.State != code.Complete || fine.Unchanged != 1 {
+		t.Errorf("a file with its imports in order answers %+v, want it complete", fine)
+	}
+}
