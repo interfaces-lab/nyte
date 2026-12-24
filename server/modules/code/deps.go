@@ -265,11 +265,16 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 	if len(what) == 0 {
 		what = []string{"upgrades", "vulnerabilities"}
 	}
+	var unique []string
 	for _, each := range what {
 		if each != "upgrades" && each != "vulnerabilities" {
 			return depsResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("what has %q; it lists upgrades, vulnerabilities, or both", each)}
 		}
+		if !slices.Contains(unique, each) {
+			unique = append(unique, each)
+		}
 	}
+	what = unique
 	q := c.ask(ctx, string(p.Folder))
 	defer q.done()
 	result := depsResult{Upgrades: []Upgrade{}, Vulnerabilities: []Vulnerability{}}

@@ -210,3 +210,32 @@ func TestPlannedCommandCollectsEditSentWithResponse(t *testing.T) {
 		sameFiles(t, "after planned upgrade with rushed edit", files(t, dir), before)
 	}
 }
+
+func TestDuplicateDepsSelectorsRunOnce(t *testing.T) {
+	t.Parallel()
+	dir := repository(t, stock)
+	captured, err := filepath.Abs(filepath.Join("testdata", "gopls-vulncheck.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "asked")
+	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_ACTS=1", "NYTE_TEST_VULNS="+captured, "NYTE_TEST_ASKED="+log)
+	owner := nytetest.New(t).Owner()
+
+	upgrades := owner.Call("code.deps", params{"folder": dir, "what": []string{"upgrades", "upgrades"}}).Decode[depended]("")
+	if len(upgrades.Upgrades) != 2 || upgrades.Answer.Checked != "2 upgrades" {
+		t.Fatalf("duplicate upgrades answered %+v, want 2 upgrades once", upgrades)
+	}
+	asked, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(asked), "workspace/executeCommand"); n != 2 {
+		t.Fatalf("duplicate upgrades ran %d executeCommand requests (check_upgrades + settle), want 2\n%s", n, asked)
+	}
+
+	vulns := owner.Call("code.deps", params{"folder": dir, "what": []string{"vulnerabilities", "vulnerabilities"}}).Decode[depended]("")
+	if len(vulns.Vulnerabilities) != 2 || vulns.Answer.Checked != "2 vulnerabilities" {
+		t.Fatalf("duplicate vulnerabilities answered %+v, want 2 vulnerabilities once", vulns)
+	}
+}
