@@ -18,13 +18,12 @@ import (
 // reportLimit is the longest report of a checker that is read.
 const reportLimit = 64 << 20
 
+const reportIncomplete = "its report says it did not run to its end"
+
 // reported is a checker's report as its reader read it.
 type reported struct {
 	findings []noted
-	// finished is what the report says of whether the checker ran to its
-	// end, and nil when it doesn't say. unfinished is why it did not, in the
-	// report's words.
-	finished   *bool
+	// unfinished is nonempty when the report says the checker did not run to its end.
 	unfinished string
 }
 
@@ -134,23 +133,17 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 	var read reported
 	for _, run := range *log.Runs {
 		for _, invocation := range run.Invocations {
-			if invocation.ExecutionSuccessful == nil {
+			if invocation.ExecutionSuccessful == nil || *invocation.ExecutionSuccessful || read.unfinished != "" {
 				continue
 			}
-			if read.finished == nil {
-				read.finished = new(true)
-			}
-			if *invocation.ExecutionSuccessful || !*read.finished {
-				continue
-			}
-			*read.finished = false
-			read.unfinished = invocation.ExitCodeDescription
+			why := invocation.ExitCodeDescription
 			for _, notification := range invocation.ToolExecutionNotifications {
 				if notification.Level == "error" && strings.TrimSpace(notification.Message.Text) != "" {
-					read.unfinished = notification.Message.Text
+					why = notification.Message.Text
 					break
 				}
 			}
+			read.unfinished = cmp.Or(firstLine(why), reportIncomplete)
 		}
 		for _, result := range run.Results {
 			if result.Kind == "pass" || result.Kind == "notApplicable" {
@@ -234,18 +227,21 @@ func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 	case report.OK == nil:
 		return reported{}, errors.New("it does not say whether it is ok")
 	}
-	finished := *report.OK
-	read := reported{finished: &finished}
-	if !finished && report.Error != nil {
-		read.unfinished = report.Error.Message
+	var read reported
+	if !*report.OK {
+		why := ""
+		if report.Error != nil {
+			why = report.Error.Message
+		}
+		read.unfinished = cmp.Or(firstLine(why), reportIncomplete)
 	}
-	if skipped := len(report.SkippedProjects); skipped > 0 && finished {
-		finished, read.unfinished = false, "react-doctor skipped "+count(skipped, "project")
+	if skipped := len(report.SkippedProjects); skipped > 0 && read.unfinished == "" {
+		read.unfinished = "react-doctor skipped " + count(skipped, "project")
 	}
 	var seen []string
 	for _, project := range report.Projects {
-		if (project.Complete == nil || !*project.Complete) && finished {
-			finished, read.unfinished = false, "react-doctor did not check all of "+project.PackageRoot
+		if (project.Complete == nil || !*project.Complete) && read.unfinished == "" {
+			read.unfinished = "react-doctor did not check all of " + project.PackageRoot
 			if len(project.SkippedChecks) > 0 {
 				read.unfinished += ": it skipped " + strings.Join(project.SkippedChecks, ", ")
 			}
