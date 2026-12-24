@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { serveRenderer } from "./bench-app.ts";
 import { browserSession } from "./browser-bench.ts";
 import type { BrowserReport } from "./browser-bench.ts";
+import { codeSession } from "./code-bench.ts";
+import type { CodeReport } from "./code-bench.ts";
 import { launch, memory, readyWindow } from "./bench-driver.ts";
 import type { BenchOptions, Context, MemoryRow, Section } from "./bench-driver.ts";
 import { nyteBinary, scratchFolder, seed, startServer } from "./bench-server.ts";
@@ -39,6 +41,7 @@ export interface Report {
   readonly idle?: readonly MemoryRow[];
   readonly hidden?: readonly HiddenRun[];
   readonly browser?: BrowserReport;
+  readonly code?: CodeReport;
   readonly quit: boolean;
 }
 
@@ -92,6 +95,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
       const idle = await memory(app, record.id);
       const hidden = wants("hidden") ? await hiddenRuns(context, app, record.id) : undefined;
       const browser = wants("browser") ? await browserSession(context, app, record.id) : undefined;
+      const code = wants("code") ? await codeSession(context, app, record.id) : undefined;
       const session = wants("memory") ? await memorySession(context, app, record.id) : undefined;
 
       done = {
@@ -115,6 +119,7 @@ export async function runWindowBench(label: string, options: BenchOptions): Prom
         idle,
         ...(hidden === undefined ? {} : { hidden }),
         ...(browser === undefined ? {} : { browser }),
+        ...(code === undefined ? {} : { code }),
       };
     } finally {
       quit = await app.close();

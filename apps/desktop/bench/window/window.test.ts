@@ -28,7 +28,7 @@ function modes(names: string | undefined): readonly HiddenMode[] {
 }
 
 function sections(names: string | undefined): readonly Section[] {
-  if (names === undefined) return SECTIONS;
+  if (names === undefined) return SECTIONS.filter((section) => section !== "code");
 
   return names.split(",").map((name) => {
     const section = SECTIONS.find((known) => known === name);

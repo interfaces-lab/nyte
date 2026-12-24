@@ -1,3 +1,4 @@
+import { codeLines } from "./code-bench.ts";
 import type { HiddenRun } from "./hidden-bench.ts";
 import type { MemoryReport } from "./memory-bench.ts";
 import type { RevealSummary } from "./reveal-bench.ts";
@@ -90,6 +91,7 @@ export function summary(report: Report): string {
           `agent browser: ${String(report.browser.checks - report.browser.failures.length)} of ${String(report.browser.checks)} checks; ten clicks ${String(report.browser.tenCallsMs)} ms in ten calls, ${String(report.browser.tenStepsMs)} ms in one`,
           ...report.browser.failures,
         ]),
+    ...(report.code === undefined ? [] : codeLines(report.code)),
     ...(report.quit ? [] : ["the app didn't quit in 15 s and was killed"]),
   ].join("\n");
 }
