@@ -32,8 +32,8 @@ func (s *session) beside(chat string) *turn {
 func TestASideChatOnlyReads(t *testing.T) {
 	t.Parallel()
 
-	reads := []string{"read", "list", "code_definition"}
-	changes := []string{"shell", "edit", "job", "code_rename", "thread_start"}
+	reads := []string{"read", "list"}
+	changes := []string{"shell", "edit", "job", "thread_start"}
 
 	r := connect(t)
 	main := r.start("go", params{"folder": realTempDir(t)})

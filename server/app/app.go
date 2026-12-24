@@ -277,7 +277,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	})
 	a.Tailscale = a.tailscale
 	a.ports = ports.New(a.data)
-	a.broker = broker.New(a.chats, a.files, a.terminals, a.activity, a.extensions, a.language, a.models, a.Trees, opts.Home, opts.Agents)
+	a.broker = broker.New(a.chats, a.files, a.terminals, a.activity, a.extensions, a.models, a.Trees, opts.Home, opts.Agents)
 	a.broker.ReportLostJobs(ctx, lost)
 
 	a.readMemory = a.memory
@@ -375,7 +375,7 @@ func Manifest() api.Manifest {
 		workspaces: workspaces.New(nil, ""),
 	}
 	s.extensions = extensions.New(nil, s.settings, nil)
-	s.broker = broker.New(nil, nil, nil, nil, s.extensions, nil, nil, nil, "", agentenv.Env{})
+	s.broker = broker.New(nil, nil, nil, nil, s.extensions, nil, nil, "", agentenv.Env{})
 	return s.registry(Options{}, "").Manifest()
 }
 
