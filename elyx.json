@@ -1,8 +1,14 @@
 {
+  "name": "nyte",
+  "workspace": {
+    "members": ["design/nds", "design/desktop", "design/mobile/ios"]
+  },
   "git": {
     "flow": "relaxed"
   },
-  "files": {
-    "include": ["."]
+  "color": {
+    "space": "p3",
+    "depth": "RGBA16",
+    "encoding": "hex"
   }
 }
