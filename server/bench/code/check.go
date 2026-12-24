@@ -75,7 +75,7 @@ func outputWith(ctx context.Context, env []string, dir, name string, args ...str
 	cmd.Env = append(os.Environ(), env...)
 	printed, err := cmd.CombinedOutput()
 	if len(printed) > 2000 {
-		printed = append([]byte("...\n"), printed[len(printed)-2000:]...)
+		printed = []byte("...\n" + ending(string(printed)))
 	}
 	if err != nil {
 		return string(printed), fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, printed)

@@ -533,8 +533,7 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 				if err := owner.Call(ctx, "entries.read", map[string]any{"chat": chat, "entry": st.Result}, &result); err != nil {
 					return err
 				}
-				text := result.text()
-				made.Output = text[max(0, len(text)-2000):]
+				made.Output = ending(result.text())
 			}
 			r.Calls = append(r.Calls, made)
 			if st.Child == "" {
@@ -550,6 +549,12 @@ func (b bench) calls(ctx context.Context, owner *client.Client, chat string, s s
 		}
 	}
 	return nil
+}
+
+// ending is the last 2000 bytes of a text, less what is left of a character the
+// cut goes through: a record is JSON, which takes no part of one.
+func ending(text string) string {
+	return strings.ToValidUTF8(text[max(0, len(text)-2000):], "")
 }
 
 func appendRecord(path string, r record) error {
