@@ -68,7 +68,10 @@
   "providers": {
     "gopls": {
       "wrap": ["sh", "{folder}/server/scripts/vt.sh"],
-      "options": { "buildFlags": ["-tags=codebench,delegation,memload,ts_omit_peerapiserver"] }
+      "options": {
+        "buildFlags": ["-tags=codebench,delegation,memload,ts_omit_peerapiserver"],
+        "gofumpt": true
+      }
     }
   }
 }
