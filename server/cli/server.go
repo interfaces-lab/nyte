@@ -234,6 +234,7 @@ func (e *env) run(opts *runOptions) error {
 		Attachments: filepath.Join(p.server, "attachments"),
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
+		Profiles:    filepath.Join(p.server, "profiles"),
 		Agents:      agents,
 		Home:        home,
 		Name:        name,

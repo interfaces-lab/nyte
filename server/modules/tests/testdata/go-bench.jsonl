@@ -1,0 +1,16 @@
+{"Time":"2026-12-24T06:10:48.469489-05:00","Action":"start","Package":"example.com/hot"}
+{"Time":"2026-12-24T06:10:48.561594-05:00","Action":"run","Package":"example.com/hot","Test":"TestSum"}
+{"Time":"2026-12-24T06:10:48.561651-05:00","Action":"output","Package":"example.com/hot","Test":"TestSum","Output":"=== RUN   TestSum\n","OutputType":"frame"}
+{"Time":"2026-12-24T06:10:48.561691-05:00","Action":"output","Package":"example.com/hot","Test":"TestSum","Output":"--- PASS: TestSum (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-24T06:10:48.561703-05:00","Action":"pass","Package":"example.com/hot","Test":"TestSum","Elapsed":0}
+{"Time":"2026-12-24T06:10:48.561909-05:00","Action":"output","Package":"example.com/hot","Output":"goos: darwin\n"}
+{"Time":"2026-12-24T06:10:48.561922-05:00","Action":"output","Package":"example.com/hot","Output":"goarch: arm64\n"}
+{"Time":"2026-12-24T06:10:48.561928-05:00","Action":"output","Package":"example.com/hot","Output":"pkg: example.com/hot\n"}
+{"Time":"2026-12-24T06:10:48.561934-05:00","Action":"output","Package":"example.com/hot","Output":"cpu: Apple M4 Pro\n"}
+{"Time":"2026-12-24T06:10:48.561939-05:00","Action":"run","Package":"example.com/hot","Test":"BenchmarkSum"}
+{"Time":"2026-12-24T06:10:48.561943-05:00","Action":"output","Package":"example.com/hot","Test":"BenchmarkSum","Output":"=== RUN   BenchmarkSum\n","OutputType":"frame"}
+{"Time":"2026-12-24T06:10:48.561948-05:00","Action":"output","Package":"example.com/hot","Test":"BenchmarkSum","Output":"BenchmarkSum\n"}
+{"Time":"2026-12-24T06:10:49.579835-05:00","Action":"output","Package":"example.com/hot","Test":"BenchmarkSum","Output":"BenchmarkSum-12    \t   10000\t    101758 ns/op\n"}
+{"Time":"2026-12-24T06:10:49.579887-05:00","Action":"output","Package":"example.com/hot","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-24T06:10:49.580377-05:00","Action":"output","Package":"example.com/hot","Output":"ok  \texample.com/hot\t1.111s\n"}
+{"Time":"2026-12-24T06:10:49.580398-05:00","Action":"pass","Package":"example.com/hot","Elapsed":1.111}

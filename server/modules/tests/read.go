@@ -11,7 +11,7 @@ import (
 )
 
 // A reader reads one format of results, whatever runner wrote it. readers
-// are the formats a row's reader can name, and profiles those its coverage
+// are the formats a row's reader can name, and covers those its coverage
 // can.
 var (
 	readers = map[string]func(io.Reader, source) (report, error){
@@ -19,7 +19,7 @@ var (
 		"junit":        readJUnit,
 		"tap":          readTAP,
 	}
-	profiles = map[string]func(io.Reader, source) ([]measured, error){
+	covers = map[string]func(io.Reader, source) ([]measured, error){
 		"go-cover": readGoCover,
 		"lcov":     readLcov,
 	}
@@ -47,6 +47,16 @@ type report struct {
 	// running names the tests that began and had not ended where the results
 	// stop.
 	running []string
+	// benchmarks has each benchmark that ran to its end.
+	benchmarks []benched
+}
+
+type benched struct {
+	suite, name string
+	// runs is how many times its body ran, and each what one run cost, as
+	// the runner writes it.
+	runs int64
+	each string
 }
 
 type tested struct {

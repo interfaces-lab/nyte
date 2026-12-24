@@ -64,6 +64,9 @@ type Options struct {
 
 	Trees string
 
+	// Profiles is the folder the profiles nyte profile captures are kept in.
+	Profiles string
+
 	// Agents is what the server adds to the environment of what it starts for
 	// an agent. New links its Bin to this executable.
 	Agents agentenv.Env
@@ -254,7 +257,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
 	a.language = language.New(a.files, a.Trees)
 	a.code = code.New(a.files, a.language, opts.After)
-	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After)
+	a.tests = tests.New(a.files, a.Trees, opts.Agents, opts.After, opts.Profiles)
 	lost, err := a.terminals.Recover(ctx)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
@@ -371,7 +374,7 @@ func Manifest() api.Manifest {
 		settings:   settings.New(nil, builtIn, builtInSections),
 		tailscale:  tailscale.New(tailscale.Options{}),
 		terminals:  terminals.New(nil, nil, nil, "", agentenv.Env{}, nil),
-		tests:      tests.New(nil, nil, agentenv.Env{}, nil),
+		tests:      tests.New(nil, nil, agentenv.Env{}, nil, ""),
 		workspaces: workspaces.New(nil, ""),
 	}
 	s.extensions = extensions.New(nil, s.settings, nil)
