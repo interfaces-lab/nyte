@@ -23,9 +23,13 @@ import (
 //	class <name>      declares a class; the lines after it that start with two spaces and def declare its methods
 //	alias <name>      exports under the same name what an imported file declares
 //	use <name>        uses what the file or an imported file declares; a method is written Class.name
+//	call <name>       is a use that calls it, from the def above when only calls are between, else from the file
+//	is <name>         is a use that makes the class above a kind of it
 //	warn <text>       is a warning, and note <text> a hint
 //
-// and anything else is prose. A use of what nothing declares is an error.
+// and anything else is prose. A use of what nothing declares is an error. A
+// call of a name that ends in ! is a call through a value: the server names
+// no function for it, and says a call is being written after the !.
 // Asked to rename to refused, it refuses. A project is a folder's files. Like tsc --lsp,
 // the server answers references from the projects that have a file open, and
 // with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
@@ -36,8 +40,8 @@ import (
 // With NYTE_TEST_LOADS it loads its root when it starts, as gopls does: it
 // answers references from every file under the folder it runs in, read from
 // the disk, but for two kinds it didn't load. It refuses a question about a
-// file with foreign in its name until it is shown the file, and then answers
-// from a view that has the file too. A file with late in its name it loads
+// file with foreign in its name, or as its first line on disk, until it is
+// shown the file, and then answers from a view that has the file too. A file with late in its name it loads
 // once it is asked about it. It writes the path of each file it is shown to
 // the file NYTE_TEST_OPENED names.
 type fake struct {
@@ -66,10 +70,12 @@ type (
 		Children       []outlined `json:"children,omitzero"`
 	}
 	// word is a name written in a line: what the line does with it, the class
-	// it is a member of, and where it starts.
+	// it is a member of, and where it starts. A use that calls or is has how
+	// say so, and of count, among its file's words, the def it calls from or
+	// the class it is about; of is -1 without one.
 	word struct {
-		verb, class, name string
-		line, column      int
+		verb, how, class, name string
+		line, column, of       int
 	}
 )
 
@@ -141,6 +147,7 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				} `json:"contentChanges"`
 				Position point  `json:"position"`
 				NewName  string `json:"newName"`
+				Item     named  `json:"item"`
 				Context  struct {
 					IncludeDeclaration bool `json:"includeDeclaration"`
 				} `json:"context"`
@@ -154,7 +161,7 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			file = parsed.Path
 		}
 		var result any
-		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename"}, m.Method) {
+		if slices.Contains([]string{"textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/implementation", "textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy"}, m.Method) {
 			if _, shown := f.open[file]; !shown && unloaded(file) {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "no package metadata for file " + file}})
 				continue
@@ -168,6 +175,8 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			capabilities := map[string]any{
 				"textDocumentSync": 1, "documentSymbolProvider": true, "definitionProvider": true, "referencesProvider": true,
 				"renameProvider": map[string]any{"prepareProvider": true}, "diagnosticProvider": map[string]any{"interFileDependencies": true},
+				"implementationProvider": true, "callHierarchyProvider": true, "typeHierarchyProvider": true,
+				"signatureHelpProvider": map[string]any{"triggerCharacters": []string{"!"}},
 			}
 			for lacked := range strings.SplitSeq(os.Getenv("NYTE_TEST_LACKS"), ",") {
 				delete(capabilities, lacked)
@@ -205,6 +214,8 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			}
 		case "textDocument/references":
 			result = f.references(file, m.Params.Position, m.Params.Context.IncludeDeclaration)
+		case "textDocument/implementation", "textDocument/signatureHelp", "textDocument/prepareCallHierarchy", "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls", "textDocument/prepareTypeHierarchy", "typeHierarchy/supertypes", "typeHierarchy/subtypes":
+			result = f.hierarchy(m.Method, file, m.Params.Position, m.Params.Item)
 		case "textDocument/diagnostic":
 			result = map[string]any{"kind": "full", "items": f.diagnose(file)}
 		case "textDocument/prepareRename":
@@ -266,7 +277,8 @@ func (f *fake) diagnose(file string) []any {
 }
 
 func unloaded(file string) bool {
-	return os.Getenv("NYTE_TEST_LOADS") != "" && strings.Contains(filepath.Base(file), "foreign")
+	text, _ := os.ReadFile(file)
+	return os.Getenv("NYTE_TEST_LOADS") != "" && (strings.Contains(filepath.Base(file), "foreign") || strings.HasPrefix(string(text), "foreign\n"))
 }
 
 func (f *fake) text(file string) string {
@@ -281,24 +293,43 @@ func (f *fake) words(file string) []word {
 	var (
 		found []word
 		class string
+		// The words of the def calls are made from, and of the class.
+		body, kind = -1, -1
 	)
 	for n, line := range strings.Split(f.text(file), "\n") {
 		verb, name, ok := strings.Cut(strings.TrimPrefix(line, "  "), " ")
+		how := ""
+		if verb == "call" || verb == "is" {
+			how, verb = verb, "use"
+		}
 		if !ok || !slices.Contains([]string{"import", "def", "class", "alias", "use"}, verb) {
-			class = ""
+			class, body, kind = "", -1, -1
 			continue
 		}
-		w := word{verb: verb, name: name, line: n, column: len(line) - len(name)}
+		w := word{verb: verb, how: how, name: name, line: n, column: len(line) - len(name), of: -1}
+		if how != "call" {
+			body = -1
+		}
 		switch {
+		case how == "call":
+			w.of = body
+			if inside, member, dotted := strings.Cut(name, "."); dotted {
+				w.class, w.name, w.column = inside, member, w.column+len(inside)+1
+			}
+		case how == "is":
+			w.of = kind
 		case verb == "class":
-			class = name
+			class, kind = name, len(found)
 		case verb == "def" && strings.HasPrefix(line, "  "):
-			w.class = class
+			w.class, body = class, len(found)
 		case verb == "use" && strings.Contains(name, "."):
 			w.class, w.name, _ = strings.Cut(name, ".")
 			w.column += len(w.class) + 1
 		default:
-			class = ""
+			class, kind = "", -1
+			if verb == "def" {
+				body = len(found)
+			}
 		}
 		found = append(found, w)
 	}
@@ -359,6 +390,23 @@ func (f *fake) references(file string, at point, declaration bool) []spot {
 	if !ok {
 		return found
 	}
+	for _, each := range f.loaded(file) {
+		for _, w := range f.words(each) {
+			to, what, ok := f.resolve(each, w)
+			if w.verb == "import" || !ok || to != target || what != declared {
+				continue
+			}
+			if each != target || w != declared || declaration {
+				found = append(found, located(each, w))
+			}
+		}
+	}
+	return found
+}
+
+// loaded lists the files the server answers a question about a file from,
+// in path order.
+func (f *fake) loaded(file string) []string {
 	projects := map[string]bool{filepath.Dir(file): true}
 	if os.Getenv("NYTE_TEST_VIEWS") == "" {
 		for open := range f.open {
@@ -385,25 +433,15 @@ func (f *fake) references(file string, at point, declaration bool) []spot {
 		}
 	}
 	slices.Sort(files)
-	for _, each := range files {
-		for _, w := range f.words(each) {
-			to, what, ok := f.resolve(each, w)
-			if w.verb == "import" || !ok || to != target || what != declared {
-				continue
-			}
-			if each != target || w != declared || declaration {
-				found = append(found, located(each, w))
-			}
-		}
-	}
-	return found
+	return files
 }
 
 func (f *fake) outline(file string) []outlined {
 	found := []outlined{}
-	for _, w := range f.words(file) {
+	words := f.words(file)
+	for i, w := range words {
 		at := located(file, w).Range
-		s := outlined{Name: w.name, Kind: 12, Range: at, SelectionRange: at}
+		s := outlined{Name: w.name, Kind: 12, Range: span{Start: at.Start, End: extent(words, i)}, SelectionRange: at}
 		switch {
 		case w.verb == "class":
 			s.Kind = 5
